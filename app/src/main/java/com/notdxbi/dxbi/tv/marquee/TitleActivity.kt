@@ -951,9 +951,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
                 addState(intArrayOf(), round(Color.TRANSPARENT, 8, ctx))
             }
         }
-        // a strip in the provider's colour (Torrentio blue, Easynews green)
+        // no coloured strip on the left (Bikram: it made the list busy); the provider's colour stays on its name
         val stripe = View(ctx)
-        main.addView(stripe, LinearLayout.LayoutParams(ctx.dp(4), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginEnd = ctx.dp(8) })
         // the tile: resolution, the picture under it, then the sound
         val tile = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -989,7 +988,12 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         val bottom = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val from = ctx.label("", 11f, Ui.MUTED, bold = true)
         bottom.addView(from, LinearLayout.LayoutParams(0, wrap, 1f))
-        val runs = ctx.label("", 11f, Ui.MUTED, bold = true).apply { tag = "runs" }
+        // the running time as a chip, so it stands out
+        val runs = ctx.label("", 11f, Ui.TEXT, bold = true).apply {
+            tag = "runs"
+            background = round(Ui.SURFACE_2, 10, ctx, 1, 0xFF6E7480.toInt())
+            setPadding(ctx.dp(7), ctx.dp(2), ctx.dp(7), ctx.dp(2))
+        }
         bottom.addView(runs)
         words.addView(bottom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap).apply { topMargin = ctx.dp(2) })
         main.addView(words, LinearLayout.LayoutParams(0, wrap, 1f))
@@ -1024,10 +1028,9 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         for ((text, kind) in s.badges()) holder.badges.addView(ctx.badge(text, kind), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(4) })
         holder.size.text = s.size
         holder.name.text = s.fileName.ifEmpty { s.name }
-        holder.stripe.background = round(s.providerColor, 2, ctx)
         holder.from.text = s.provider.uppercase() + if (s.group.isEmpty()) "" else "  |  ${s.group}"
         holder.from.setTextColor(s.providerColor)
-        (holder.from.parent as View).findViewWithTag<TextView>("runs").apply { text = s.duration; visibility = if (s.duration.isEmpty()) View.GONE else View.VISIBLE }
+        (holder.from.parent as View).findViewWithTag<TextView>("runs").apply { text = if (s.duration.isEmpty()) "" else "⏱ ${s.duration}"; visibility = if (s.duration.isEmpty()) View.GONE else View.VISIBLE }
         holder.main.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} ${s.from}"
         holder.main.setOnClickListener { onPlay(s) }
     }
