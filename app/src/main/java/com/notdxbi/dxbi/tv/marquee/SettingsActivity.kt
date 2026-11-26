@@ -137,6 +137,15 @@ class SettingsActivity : AppCompatActivity() {
             else Row.Action("Emby account", "Sign in to list your copies as sources and show Emby rows", "Sign in") { embySignIn() },
             Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
+            Row.Head("movielib"),
+            Row.Action("movielib server", movielib.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a ⬇ button", "Change") {
+                pasteKey("movielib server", "movielib_url", "Your movielib's address, such as https://movielib.home.example.example.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
+                    if (Prefs.text("movielib_key").isEmpty()) null else movielib.test(Prefs.text("movielib_key"), movielib.normal(u))
+                }
+            },
+            Row.Action("movielib API key", health("movielib_key") { movielib.test(it) } ?: masked(Prefs.text("movielib_key"), "movielib > Settings > General > API Key · paste it from the Google TV app"), "Paste") {
+                pasteKey("movielib API key", "movielib_key", "movielib's API key (Settings > General > Security). Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it. OK on a release then sends it to movielib's download client.") { k -> movielib.test(k) }
+            },
         ) },
         Section("Trakt & TMDB", R.drawable.ic_mq_discover, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
