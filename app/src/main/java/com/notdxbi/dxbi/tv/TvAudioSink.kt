@@ -27,8 +27,14 @@ class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
         private const val ZERO: Short = 0
     }
 
+    /**
+     * Formats never sent out as they are. Settings → Audio can turn either off for a TV and soundbar
+     * that take it (a Fire TV with a TrueHD or DTS soundbar): then it passes straight through where the
+     * output takes it, and is still decoded and converted where it doesn't.
+     */
     private fun heavy(format: Format) = when (format.sampleMimeType) {
-        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS, MimeTypes.AUDIO_DTS_X, MimeTypes.AUDIO_TRUEHD -> true
+        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS, MimeTypes.AUDIO_DTS_X -> com.notdxbi.dxbi.tv.marquee.Prefs.convertDts
+        MimeTypes.AUDIO_TRUEHD -> com.notdxbi.dxbi.tv.marquee.Prefs.convertTrueHd
         else -> false
     }
 
