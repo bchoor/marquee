@@ -93,5 +93,5 @@ dependencies {
     // the sign-in QR code, drawn on the TV
     implementation("com.google.zxing:core:3.5.3")
     // trailers in Marquee's own player: the YouTube trailer's video and sound addresses
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.5")
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
 }
