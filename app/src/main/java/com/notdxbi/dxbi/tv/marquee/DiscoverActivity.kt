@@ -146,7 +146,7 @@ class DiscoverActivity : AppCompatActivity() {
             modes.addView(chip(name).apply {
                 isFocusable = true
                 isSelected = (i == 1) == like
-                setOnClickListener { if (like != (i == 1)) { like = i == 1; save(); paint(); reload() } }
+                setOnClickListener { if (like != (i == 1)) { like = i == 1; save(); paint(); reload(); modes.getChildAt(i)?.requestFocus() } }
             }, gap())
         }
         chips.removeAllViews()
