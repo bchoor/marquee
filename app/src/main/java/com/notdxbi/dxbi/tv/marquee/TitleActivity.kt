@@ -254,11 +254,14 @@ class TitleActivity : AppCompatActivity() {
             background = round(0xE616181D.toInt(), 12, this@TitleActivity)
             setPadding(dp(12), dp(14), dp(12), dp(8))
         }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), 0) }
+        // the heading and its count sit on one baseline; the Filter chip is centred on the row's height (as on a series)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), 0) }
+        val words = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
         panelHeading = label("Sources", 18f, bold = true)
-        head.addView(panelHeading)
+        words.addView(panelHeading)
         sourcesStatus = label("", 11f, Ui.MUTED)
-        head.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        words.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         // three zones: the heading and filters stay put, and only the list under them moves
         val zone = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
