@@ -56,8 +56,8 @@ class TitleActivity : AppCompatActivity() {
     private lateinit var logo: ImageView
     private lateinit var facts: TextView
     private lateinit var playButton: LinearLayout
-    private lateinit var trailerButton: LinearLayout
-    private lateinit var watchButton: LinearLayout
+    private lateinit var trailerButton: View
+    private lateinit var watchButton: View
     private lateinit var episodesBox: LinearLayout
     private lateinit var seasonsRow: LinearLayout
     private lateinit var episodesList: RecyclerView
@@ -294,11 +294,13 @@ class TitleActivity : AppCompatActivity() {
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) } }
         playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
-        trailerButton = pillButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
-        watchButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleWatchlist() } }
+        // Trailer and My List are icons only on a series (Bikram): the icons say what they do
+        trailerButton = iconButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
+        watchButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleWatchlist() } }
         // no Play button on a series (Bikram): OK on an episode plays it, resuming where you left off
         playButton.visibility = View.GONE
-        buttons.addView(playButton, gap()); buttons.addView(trailerButton, gap()); buttons.addView(watchButton, gap())
+        val iconGap = { LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) } }
+        buttons.addView(playButton, gap()); buttons.addView(trailerButton, iconGap()); buttons.addView(watchButton, iconGap())
         header.addView(buttons)
         left.addView(header)
         // kept for fill(), not shown on this layout
@@ -851,7 +853,11 @@ class TitleActivity : AppCompatActivity() {
 
     private fun updateWatchButton() {
         val on = Play.inWatchlist(item.id)
-        setPill(watchButton, if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add, "My List")
+        val icon = if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add
+        when (val b = watchButton) {
+            is LinearLayout -> setPill(b, icon, "My List")
+            is ImageView -> { b.setImageResource(icon); b.contentDescription = if (on) "Remove from My List" else "Add to My List" }
+        }
     }
 
     private fun toggleWatchlist() {
