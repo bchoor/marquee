@@ -299,7 +299,12 @@ class PlayerControls(
     }
 
     override fun closePanel(): Boolean {
-        statsPanel?.let { it.remove(); statsPanel = null; opener?.requestFocus(); poke(); return true }
+        statsPanel?.let {
+            it.remove(); statsPanel = null
+            handler.removeCallbacks(tick) // (show() starts it again)
+            show(); opener?.requestFocus(); poke()
+            return true
+        }
         if (!panelOpen) return false
         panel.visibility = View.GONE
         panelRows.removeAllViews()
@@ -558,6 +563,11 @@ class PlayerControls(
         closePanel()
         opener = from
         statsPanel = StatsPanel(activity, panel.parent as android.widget.FrameLayout)
+        // the stats have the screen to themselves: the controls go away (the stats keep updating), Back brings them back
+        root.visibility = View.GONE
+        clock?.visibility = View.GONE
+        playerView.subtitleView?.translationY = 0f
+        handler.removeCallbacks(hide)
         paint()
     }
 
@@ -739,13 +749,12 @@ class PlayerControls(
         )
     }
 
-    // ---- What Marquee costs the TV: memory, CPU, GPU ----
+    // ---- What Marquee costs the TV: memory and CPU (the TV keeps the GPU's load private) ----
     private var cpuTicks = -1L
     private var cpuText: String? = null
     private var pss = 0L
     private var pssAt = 0L
     private var cpuAt = 0L
-    private val gpuPaths = listOf("/sys/kernel/gpu/gpu_busy", "/sys/class/misc/mali0/device/utilization", "/sys/devices/platform/mali/utilization", "/proc/mali/utilization")
 
     private fun tvColumn(): StatsPanel.Column {
         val am = activity.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -769,8 +778,6 @@ class PlayerControls(
             }
             if (cpuTicks < 0 || t - cpuAt >= 1000) { cpuTicks = ticks; cpuAt = t }
         } catch (_: Exception) { cpuText = null }
-        // GPU: Mali reports its load in sysfs, where the TV lets apps read it
-        val gpu = gpuPaths.firstNotNullOfOrNull { path -> try { java.io.File(path).readText().trim().takeIf { it.isNotEmpty() }?.let { path to it } } catch (_: Exception) { null } }
         val slate = 0xFF5A6478.toInt()
         return StatsPanel.Column(
             "This TV", R.drawable.ic_mq_tv,
@@ -781,10 +788,9 @@ class PlayerControls(
             ),
             rows = listOf(
                 "CPU" to cpuText,
-                "GPU" to gpu?.second?.filter { it.isDigit() }?.take(3)?.takeIf { it.isNotEmpty() }?.let { "$it% busy" },
                 "Memory" to "${mb(total)} total",
             ),
-            raw = listOfNotNull("PSS ${mb(mine)} · availMem ${mb(free)}", gpu?.first?.let { "GPU $it" }),
+            raw = listOf("PSS ${mb(mine)} · availMem ${mb(free)}"),
         )
     }
 

@@ -32,7 +32,10 @@ import kotlinx.coroutines.launch
  * opens; Back (or Left on a row with nothing to change) returns to the sections.
  * Everything is kept on the TV in the "marquee" preferences ([Prefs]).
  */
-class SettingsActivity : AppCompatActivity() {
+open class SettingsActivity : AppCompatActivity() {
+    /** Opened from Live TV's side menu (LiveSettingsActivity): see-through, the channel keeps playing behind */
+    protected open val overLive = false
+
     /** One row of a section */
     private sealed class Row(val title: String, val desc: String = "") {
         class Head(t: String) : Row(t)
@@ -119,7 +122,9 @@ class SettingsActivity : AppCompatActivity() {
         Section("Audio & subtitles", R.drawable.ic_mq_tv, "Defaults for every title. The player's menu changes them for one film.") { listOf(
             Row.Head("Audio"),
             Row.Opt("Audio language", "", "a_lang", listOf("English", "Original", "Hindi", "Spanish"), 0),
-            Row.Opt("Sound output", "DTS and TrueHD always become Dolby Digital 5.1. Always: stereo too, so the TV never switches its HDMI sound (the switch can leave the Bravia silent)", "sound_out", listOf("Auto", "Always Dolby Digital"), 0),
+            Row.Sw("Convert TrueHD", "On: decoded and sent as Dolby Digital 5.1, for TVs that won't pass TrueHD to the soundbar (Sony). Off: sent as it is, for a Fire TV and a soundbar that plays TrueHD", "conv_truehd", true),
+            Row.Sw("Convert DTS", "On: DTS and DTS-HD decoded and sent as Dolby Digital 5.1, for soundbars that can't play DTS (Bose). Off: sent as it is, for soundbars that play DTS", "conv_dts", true),
+            Row.Opt("Sound output", "Always: stereo becomes Dolby Digital too, so the TV never switches its HDMI sound (the switch can leave the Bravia silent)", "sound_out", listOf("Auto", "Always Dolby Digital"), 0),
             Row.Sw("Night mode", "Quieter explosions, louder voices (on sound the TV mixes, not on Dolby sent as is)", "night", false),
             Row.Head("Subtitles"),
             Row.Opt("Subtitles", "", "subs", listOf("Off", "Forced only", "Always"), 1),
@@ -167,11 +172,11 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Ui.BG) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(if (overLive) 0xD90B1026.toInt() else Ui.BG) }
         rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(28), dp(14), dp(20))
-            setBackgroundColor(0xFF0E1430.toInt())
+            setBackgroundColor(if (overLive) 0xE60E1430.toInt() else 0xFF0E1430.toInt())
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), 0, 0, dp(18)) }
         brand.addView(label("Settings", 22f, bold = true))
