@@ -51,6 +51,8 @@ object Play : PlaybackBus.Listener {
     suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false) {
         if (source.url.isEmpty()) { Toast.makeText(context, "This source has no link to play", Toast.LENGTH_SHORT).show(); return }
         if (!auto) autoInARow = 0
+        // Resume picks this source again next time (a newer pick replaces it)
+        Prefs.setText("last_source:$videoId", source.key)
         val subtitles = subtitles(addons, item.type, videoId)
         val stream = JSONObject()
             .put("url", source.url)
