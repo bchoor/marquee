@@ -96,6 +96,9 @@ section{padding-block:64px;border-top:1px solid var(--line)}
 .step p{color:var(--muted)}
 code{font-size:14px;background:var(--navy-3);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
 
+.shot{margin:0;display:flex;flex-direction:column;gap:10px}
+.shot img{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);display:block}
+.shot figcaption{font-size:13px;color:var(--muted)}
 footer{border-top:1px solid var(--line);padding-block:36px 48px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:10px}
 footer .row{display:flex;gap:20px;flex-wrap:wrap}
 </style>
@@ -110,12 +113,12 @@ footer .row{display:flex;gap:20px;flex-wrap:wrap}
   <div class="hero">
     <div>
       <h1>Your library on the <span>big screen</span>, fast.</h1>
-      <p class="lede">A free, open-source video player for Android TV. Your media server, free catalogs and watchlist in one app built for the remote.</p>
+      <p class="lede">A free, open-source video player for Android TV. About 5 MB, quick on small processors and little memory, with nothing cut from the look.</p>
       <div class="ctas">
         <a class="btn primary" href="https://github.com/bchoor/marquee/releases/latest">Download for Android TV</a>
         <a class="btn ghost" href="https://github.com/bchoor/marquee">View the source</a>
       </div>
-      <p class="small">Android TV and Google TV 7.0 or newer. Google Play listing coming soon.</p>
+      <p class="small">Android TV and Google TV 7.0 or newer, 32- and 64-bit ARM. Google Play listing coming soon.</p>
     </div>
     <div class="tv" aria-hidden="true">
       <div class="screen">
@@ -131,21 +134,26 @@ footer .row{display:flex;gap:20px;flex-wrap:wrap}
   <div class="sec-h"><h2>Made for the couch</h2><p>Every screen works with a D-pad. No mouse, no touchscreen, no waiting on a web page.</p></div>
   <div class="grid">
     <div class="feat"><h3>Best version first</h3><p>When a title has several files, Marquee lists the best picture and sound first: 4K over 1080p, Dolby Vision over HDR over SDR, Atmos over the rest.</p></div>
-    <div class="feat"><h3>Its own player</h3><p>Built on Media3. 4K HDR and Dolby Vision go straight to the TV's decoder. Subtitles are small, low and easy to read.</p></div>
+    <div class="feat"><h3>Small and quick</h3><p>About 5 MB in all. Built for TVs with small processors and little free memory, and it keeps its blur, animation and artwork.</p></div>
+    <div class="feat"><h3>The TV's own decoder</h3><p>Every video format the TV's hardware can decode plays on it directly, including 4K HDR10 and Dolby Vision. Subtitles are small, low and easy to read.</p></div>
     <div class="feat"><h3>Stats while you watch</h3><p>Video, sound, network, buffer and display in columns, so you can see why a stream stutters.</p></div>
     <div class="feat"><h3>Resume where you were</h3><p>Open a show and the focus lands on the episode you were watching. Press OK and it carries on.</p></div>
     <div class="feat"><h3>Trailers and ratings</h3><p>Trailers on every title page. IMDb and Rotten Tomatoes scores beside the poster.</p></div>
-    <div class="feat"><h3>Live TV, coming next</h3><p>Add a channel playlist you have the rights to and flip channels with the remote.</p></div>
   </div>
 </div></section>
 
 <section><div class="wrap">
-  <div class="sec-h"><h2>Every channel reaches your soundbar</h2><p>Many TVs pass Dolby through but can't send DTS or TrueHD to a soundbar. Marquee converts those on the fly, so you keep surround sound.</p></div>
+  <div class="sec-h"><h2>Every channel reaches your soundbar</h2><p>Some TVs won't hand TrueHD to the soundbar, and some soundbars can't play DTS. Marquee re-encodes those in real time, so you keep surround sound.</p></div>
   <div class="path">
     <div><b>In the file</b><span>DTS, DTS-HD, TrueHD</span><em>Formats many soundbars can't take</em></div>
     <div><b>On the TV</b><span>Decoded, then re-encoded live</span><em>All channels kept</em></div>
     <div><b>To the soundbar</b><span>Dolby Digital 5.1, 640 kb/s</span><em>Dolby Digital Plus and Atmos pass straight through</em></div>
   </div>
+</div></section>
+
+<section><div class="wrap">
+  <div class="sec-h"><h2>See what the stream is doing</h2><p>Press the stats button for video, sound, network, buffer and display in columns, live.</p></div>
+  <figure class="shot"><img src="https://raw.githubusercontent.com/bchoor/marquee/main/docs/screens/stats-overlay.png" alt="Marquee's stream stats over Big Buck Bunny" loading="lazy" width="1920" height="1080"><figcaption>Big Buck Bunny, © Blender Foundation, CC BY 3.0.</figcaption></figure>
 </div></section>
 
 <section><div class="wrap">
