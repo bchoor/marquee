@@ -22,9 +22,13 @@ android {
         applicationId = "com.bchoor.marquee"
         minSdk = 24
         targetSdk = 35
-        // above every build made in the dx.bi fork (2.38.5 = 23805), so this one installs over them
-        versionCode = 30001
-        versionName = "1.0"
+        // The version comes from the release tag (vMAJOR.MINOR.PATCH, passed in as MARQUEE_VERSION).
+        // versionCode = 30000 + MAJOR*10000 + MINOR*100 + PATCH: above every build made in the
+        // dx.bi fork (2.38.5 = 23805), so a release installs over them, and it rises with every cut.
+        val version = (System.getenv("MARQUEE_VERSION") ?: "0.0.0").removePrefix("v")
+        val (major, minor, patch) = version.split(".").map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        versionCode = 30000 + major * 10000 + minor * 100 + patch
+        versionName = version
     }
 
     signingConfigs {

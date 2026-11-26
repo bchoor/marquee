@@ -56,6 +56,8 @@ jobs:
           DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
           DXBI_TV_KEY_ALIAS: dxbi-tv
           DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          # a release builds as its tag (v0.1.0 → versionName 0.1.0); a manual run builds as 0.0.0
+          MARQUEE_VERSION: ${{ github.event.release.tag_name || '0.0.0' }}
 
       - uses: actions/upload-artifact@v4
         with:
