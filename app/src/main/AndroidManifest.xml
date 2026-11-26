@@ -39,6 +39,7 @@
 
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.HomeActivity"
+            android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
@@ -52,18 +53,21 @@
 
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.LoginActivity"
+            android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
+            android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.SettingsActivity"
+            android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
@@ -71,6 +75,7 @@
 
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.SearchActivity"
+            android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
