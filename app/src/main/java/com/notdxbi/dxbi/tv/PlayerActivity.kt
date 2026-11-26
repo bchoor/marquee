@@ -344,7 +344,7 @@ class PlayerActivity : AppCompatActivity() {
             loading.visibility = if (spin) View.VISIBLE else View.GONE
             val stage = if (spin && waited >= 2) arrival(now) else { lastBytesAt = 0; rate = 0.0; "" }
             loadingWords.text = when {
-                now < busyUntil -> "The source is busy · trying again…"
+                now < busyUntil -> "Getting the file ready…"
                 waited >= 45 -> "$stage\nThis source isn't starting · Back to pick another"
                 waited >= 15 -> "$stage\nBack tries another source"
                 else -> stage
@@ -484,7 +484,30 @@ class PlayerActivity : AppCompatActivity() {
             .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
             .setTransferListener(received)
-        val dataSource = extras?.dataSource(online) ?: online
+        // A Torrentio link is a redirect that Torrentio works out with Real-Debrid on every request,
+        // and the player opens a file several times while starting (the header, then the index at
+        // the end). Asking Torrentio each time ran into its limit (429). So the link is followed
+        // once, and the player reads the file's own address from then on.
+        val resolved = java.util.concurrent.ConcurrentHashMap<String, Uri>()
+        val addonHeaders = headers.toMap()
+        val once = androidx.media3.datasource.ResolvingDataSource.Factory(online, object : androidx.media3.datasource.ResolvingDataSource.Resolver {
+            override fun resolveDataSpec(spec: androidx.media3.datasource.DataSpec): androidx.media3.datasource.DataSpec {
+                val key = spec.uri.toString()
+                if (!key.contains("/resolve/")) return spec
+                resolved[key]?.let { return spec.withUri(it) }
+                val asked = okhttp3.Request.Builder().url(key).header("Range", "bytes=0-0")
+                for ((k, v) in addonHeaders) asked.header(k, v)
+                if (!ownAgent) asked.header("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}")
+                val req = asked.build()
+                http.newCall(req).execute().use { r ->
+                    if (r.code == 429) throw androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException(429, r.message, null, r.headers.toMultimap(), spec, ByteArray(0))
+                    val final = Uri.parse(r.request.url.toString())
+                    if (r.isSuccessful && final.toString() != key) resolved[key] = final
+                    return if (r.isSuccessful) spec.withUri(final) else spec
+                }
+            }
+        })
+        val dataSource = extras?.dataSource(once) ?: once
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
         // spinner that never ends
