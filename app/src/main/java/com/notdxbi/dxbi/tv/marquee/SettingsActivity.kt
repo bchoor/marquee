@@ -455,7 +455,8 @@ class SettingsActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val by = if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
                 when (r) {
-                    is Row.Opt -> change(r, by)
+                    // Left past the first value goes to the menu, like every other row
+                    is Row.Opt -> if (by < 0 && Prefs.choice(r.key, r.default) <= 0) toRail() else change(r, by)
                     is Row.Sw -> { val want = by > 0; if (Prefs.on(r.key, r.default) != want) { Prefs.setOn(r.key, want); r.after(); render() } else if (by < 0) toRail() }
                     is Row.Chips -> { val n = cell + by; if (n in r.options.indices) { cell = n; paintCells(f) } else if (n < 0) toRail() }
                     is Row.AddonLine -> { val n = cell + by; if (n in 0..1) { cell = n; paintCells(f) } else if (n < 0) toRail() }
