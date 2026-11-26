@@ -69,7 +69,7 @@ class SearchActivity : AppCompatActivity() {
         recentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(10), 0, 0) }
         recentBox.addView(label("Recent searches", 14f, Ui.MUTED, bold = true))
         recent = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(10), dp(40), dp(10)) }
-        recentBox.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(recent) })
+        recentBox.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; addView(recent) })
         recentBox.addView(label("Long-press a search to remove it", 11f, Ui.MUTED).apply { setPadding(dp(4), dp(2), 0, 0) })
         root.addView(recentBox)
         band = DetailsBand(this, "")
@@ -80,7 +80,7 @@ class SearchActivity : AppCompatActivity() {
             adapter = rows
             itemAnimator = null
             clipToPadding = false
-            clipChildren = false
+            clipChildren = true
             setPadding(0, dp(10), 0, dp(200))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
