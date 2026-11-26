@@ -1,6 +1,6 @@
 # Marquee
 
-A native Android TV app for watching what your [Stremio](https://www.stremio.com) add-ons find. It has its own TV screens and its own player, and no web page. It is made for a Sony Bravia, a 32-bit ARM Android TV, and works with a remote.
+A native Android TV app for watching what your [Stremio](https://www.stremio.com) add-ons find. It has its own TV screens and its own player, and no web page. It is made for a Sony Bravia (32-bit ARM) and also runs on 64-bit ARM devices such as the Fire TV Cube. It works with a remote.
 
 You sign in with your Stremio account, and Marquee uses that account's add-ons (for example Torrentio with Real-Debrid, or AIOStreams) and your library.
 
@@ -31,7 +31,7 @@ native/ac3enc/build.sh      # builds libac3enc.so (FFmpeg's ac3 encoder) into ap
 ./gradlew assembleRelease   # signed if keystore.properties or the DXBI_TV_KEYSTORE* variables are set
 ```
 
-Releases are signed with the key Marquee has always used, so a new build installs over the copy on the TV.
+Release builds carry 32- and 64-bit ARM code. Releases are signed with the key Marquee has always used, so a new build installs over the copy on the TV.
 
 ## Credits
 
