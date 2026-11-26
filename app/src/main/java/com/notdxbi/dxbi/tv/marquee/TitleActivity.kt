@@ -57,6 +57,7 @@ class TitleActivity : AppCompatActivity() {
     /** Series only: the description and cast under the title, folded away while the remote is in the episodes */
     private var blurb: LinearLayout? = null
     private var castLine: TextView? = null
+    private var blurbPoster: ImageView? = null
     private var folded = false
     private lateinit var logo: ImageView
     private lateinit var facts: TextView
@@ -385,16 +386,36 @@ class TitleActivity : AppCompatActivity() {
         left.addView(header)
         // the show's description and cast: shown when the page opens, folded away once you move through the episodes
         facts = label("")
-        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // words on the left (logo, description, Starring and the other facts), the portrait poster on
+        // their right, so the picture sits near the middle of the screen; the words are never taller
+        // than the poster (Bikram, 2026-11-26): what doesn't fit is cut at a whole line
+        val posterH = dp(228)
+        val b = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         blurb = b
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // the show's logo art over its description (Bikram): it folds away with it
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; visibility = View.GONE }
-        b.addView(logo, LinearLayout.LayoutParams(dp(320), dp(80)).apply { bottomMargin = dp(10) })
-        desc = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
-        b.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        val c = label("", 12f, Ui.MUTED, lines = 1)
+        words.addView(logo, LinearLayout.LayoutParams(dp(300), dp(64)).apply { bottomMargin = dp(10) })
+        desc = label("", 14f, lines = 4).apply { setLineSpacing(0f, 1.15f) }
+        words.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val c = label("", 12f, Ui.MUTED, lines = 6).apply { setLineSpacing(0f, 1.2f) }
         castLine = c
-        b.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        words.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
+        // the facts get whatever height is left under the description, in whole lines
+        c.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val t = v as TextView
+            val fit = (t.height / t.lineHeight.coerceAtLeast(1)).coerceAtLeast(0)
+            if (fit != t.maxLines) t.post { t.maxLines = fit.coerceAtLeast(1); t.visibility = if (fit == 0) View.INVISIBLE else View.VISIBLE }
+        }
+        b.addView(words, LinearLayout.LayoutParams(0, posterH, 1f))
+        val pv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = round(Ui.SURFACE_2, 10, this@TitleActivity)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        blurbPoster = pv
+        b.addView(pv, LinearLayout.LayoutParams(posterH * 2 / 3, posterH).apply { marginStart = dp(24) })
         left.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); marginStart = dp(54) })
 
         // episodes: season chips, then the season's episodes one under another
@@ -660,18 +681,9 @@ class TitleActivity : AppCompatActivity() {
             line("Country", meta.optString("country").takeIf { it != "null" }.orEmpty())
             line("Awards", meta.optString("awards").takeIf { it != "null" && it != "N/A" }.orEmpty())
         }
-        castLine?.let { c ->
-            val cast = meta.optJSONArray("cast").strings().take(4).joinToString(", ")
-            c.text = android.text.SpannableStringBuilder().apply {
-                if (cast.isNotEmpty()) {
-                    append("Starring  ")
-                    setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), 0, length, 0)
-                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
-                    append(cast)
-                }
-            }
-            c.visibility = if (cast.isEmpty()) View.GONE else View.VISIBLE
-        }
+        // a show: Starring and the other facts beside its poster
+        castLine?.text = facts.text
+        blurbPoster?.let { pv -> poster.takeIf { it.startsWith("http") }?.let { pv.load(it) } }
         val seasonCount = meta.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
         // IMDb from the add-on, then Rotten Tomatoes / Metacritic from OMDb once looked up
         fun paintMeta() {
