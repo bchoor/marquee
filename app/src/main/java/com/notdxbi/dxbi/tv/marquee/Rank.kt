@@ -19,6 +19,31 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     private fun has(re: String) = Regex(re, RegexOption.IGNORE_CASE).containsMatchIn(all)
 
+    /**
+     * How long the file runs, when the add-on says so ("⏱ 2h 15m", "Duration: 1:52:30", "136 min");
+     * swarmio's lines carry no running time, so its sources show none. Empty when unknown.
+     */
+    val duration: String = run {
+        val t = text
+        Regex("""(?:⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,2}):(\d{2}):\d{2}""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+            return@run fmt(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
+        }
+        Regex("""\b(\d{1,2})\s?h(?:rs?|ours?)?\s?(\d{1,2})\s?m(?:in|ins)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+            return@run fmt(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
+        }
+        Regex("""(?:⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,3})\s?m(?:in|ins)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+            return@run fmt(m.groupValues[1].toInt())
+        }
+        Regex("""\b(\d{2,3})\s?min(?:s|utes)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m -> return@run fmt(m.groupValues[1].toInt()) }
+        ""
+    }
+
+    private fun fmt(min: Int) = when {
+        min <= 0 || min > 600 -> ""
+        min < 60 -> "$min min"
+        else -> "${min / 60}h ${"%02d".format(min % 60)}m"
+    }
+
     /** A file on Bikram's own Emby server: always ready to play */
     val local: Boolean = addon.id == Emby.ADDON_ID
 
