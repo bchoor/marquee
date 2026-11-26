@@ -664,6 +664,11 @@ class PlayerActivity : AppCompatActivity() {
                 override fun behindMs() = behindLive()
                 override fun showMenu() { controls.show() }
                 override fun leave() { finishWith() }
+                override fun browse(key: String) {
+                    com.notdxbi.dxbi.tv.marquee.Live.goTo = key
+                    startActivity(android.content.Intent(this@PlayerActivity, com.notdxbi.dxbi.tv.marquee.LiveHomeActivity::class.java))
+                    @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+                }
                 override fun flash(text: String) {
                     seekFlash.text = text
                     seekFlash.visibility = View.VISIBLE
@@ -870,8 +875,20 @@ class PlayerActivity : AppCompatActivity() {
         super.onPause()
         // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
         // the progress so far is kept
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode) player?.pause()
+        // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
+        if (live == null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
         report()
+    }
+
+    /** Live TV: covered completely (a film, the Home button) it pauses, and plays again when it shows */
+    private var liveResume = false
+    override fun onStop() {
+        super.onStop()
+        if (live != null && player?.playWhenReady == true) { player?.pause(); liveResume = true }
+    }
+    override fun onStart() {
+        super.onStart()
+        if (liveResume) { liveResume = false; player?.play() }
     }
 
     override fun onUserLeaveHint() {

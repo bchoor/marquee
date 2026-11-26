@@ -27,6 +27,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         fun behindMs(): Long
         fun showMenu()
         fun leave()
+        /** A Marquee page picked from the side menu, opened over the playing channel */
+        fun browse(key: String) { Live.goTo = key; leave() }
         fun flash(text: String)
     }
 
@@ -197,7 +199,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     code == KeyEvent.KEYCODE_DPAD_UP -> railIdx = (railIdx - 1).coerceAtLeast(0)
                     code == KeyEvent.KEYCODE_DPAD_DOWN -> railIdx = (railIdx + 1).coerceAtMost(items.size - 1)
                     // only picking a page closes Live
-                    ok -> { if (repeat == 0) { Live.goTo = items[railIdx].first; close(); host.leave() }; return true }
+                    ok -> { if (repeat == 0) { close(); host.browse(items[railIdx].first) }; return true }
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> { s = S.GROUPS }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> Unit
                     else -> return false

@@ -33,7 +33,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Home, laid out like Netflix on a TV: a menu on the left that opens with its names when the remote
  * goes into it, a big picture of the focused title, and rows of posters
  */
-class HomeActivity : AppCompatActivity() {
+open class HomeActivity : AppCompatActivity() {
+    /** Shown over a playing Live TV channel (LiveHomeActivity): see-through, and Live TV or Back returns to the channel */
+    protected open val overLive = false
+    private val pageBg get() = if (overLive) 0xD90B1026.toInt() else Ui.BG
     private lateinit var backdrop: ImageView
     private lateinit var exitNote: android.widget.TextView
     private val hideExit = Runnable { exitNote.animate().alpha(0f).setDuration(200).withEndAction { exitNote.visibility = View.GONE }.start() }
@@ -91,15 +94,15 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG); clipChildren = false }
+        val root = FrameLayout(this).apply { setBackgroundColor(pageBg); clipChildren = false }
 
         // the focused title's picture, top right, fading into the background
         val picture = FrameLayout(this)
         backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         picture.addView(backdrop, match())
-        picture.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.BG, 0x000B1026)) },
+        picture.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(pageBg, 0x000B1026)) },
             FrameLayout.LayoutParams(dp(280), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
-        picture.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BG, 0x000B1026)) },
+        picture.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(pageBg, 0x000B1026)) },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(160), Gravity.BOTTOM))
         root.addView(picture, FrameLayout.LayoutParams(dp(660), dp(372), Gravity.TOP or Gravity.END))
 
@@ -126,7 +129,7 @@ class HomeActivity : AppCompatActivity() {
         rail = menu()
         root.addView(rail, FrameLayout.LayoutParams(dp(RAIL_SHUT), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
         // the animated splash covers Home until its first row is in
-        if (savedInstanceState == null && Api.authKey != null) splash = Splash(this).also { root.addView(it.view, match()); it.start() }
+        if (savedInstanceState == null && Api.authKey != null && !overLive) splash = Splash(this).also { root.addView(it.view, match()); it.start() }
         // "Press Back again to exit": shows after Back from the open menu
         exitNote = label("Press Back again to exit Marquee", 16f, Ui.TEXT, bold = true).apply {
             background = round(0xF2141A36.toInt(), 24, this@HomeActivity, 1, Ui.ACCENT)
@@ -147,6 +150,7 @@ class HomeActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when {
                     !railOpen -> railItems.firstOrNull { it.first == page }?.second?.requestFocus()
+                    overLive -> backToLive()
                     exitNote.visibility == View.VISIBLE -> {
                         // a clean close: the next launch starts fresh
                         finishAffinity()
@@ -162,6 +166,12 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    /** Over Live TV: close, and the channel playing behind is full screen again */
+    private fun backToLive() {
+        finish()
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
     private fun inside(parent: View, v: View): Boolean {
@@ -198,7 +208,7 @@ class HomeActivity : AppCompatActivity() {
         add("search", R.drawable.ic_mq_search, "Search") { startActivity(Intent(this@HomeActivity, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS)) }
         add("discover", R.drawable.ic_mq_discover, "Discover") { startActivity(Intent(this@HomeActivity, DiscoverActivity::class.java)) }
         add(HOME, R.drawable.ic_mq_home, "Home") { showPage(HOME) }
-        add("live", R.drawable.ic_mq_live, "Live TV") { Live.open(this@HomeActivity) }
+        add("live", R.drawable.ic_mq_live, "Live TV") { if (overLive) backToLive() else Live.open(this@HomeActivity) }
         add(SHOWS, R.drawable.ic_mq_tv, "Shows") { showPage(SHOWS) }
         add(MOVIES, R.drawable.ic_mq_movie, "Movies") { showPage(MOVIES) }
         add(COLLECTIONS, R.drawable.ic_mq_collections, "Collections") { showPage(COLLECTIONS) }

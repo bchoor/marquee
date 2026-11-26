@@ -8,4 +8,9 @@
         <item name="android:windowAnimationStyle">@null</item>
         <item name="colorAccent">#FF8A3D</item>
     </style>
+    <!-- Marquee's pages over a playing Live TV channel: the channel shows through -->
+    <style name="Theme.Marquee.OverLive">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>
