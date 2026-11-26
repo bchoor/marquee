@@ -394,6 +394,8 @@ class HomeActivity : AppCompatActivity() {
             lifecycleScope.launch { refreshLibrary(); refreshKeepGoing() }
         }
         hero?.let { show(it) }
+        // a page picked from Live TV's side menu opens once Live has closed
+        Live.goTo?.let { k -> Live.goTo = null; railItems.firstOrNull { it.first == k && it.second.visibility == View.VISIBLE }?.second?.let { v -> v.post { v.performClick() } } }
     }
 
     private fun signIn() {
