@@ -462,6 +462,20 @@ class HomeActivity : AppCompatActivity() {
 
     private fun focusRow(index: Int) = focusCard(index, 0)
 
+    /** The first row's poster straight below [v] on screen (Down from a hero button lands under it) */
+    private fun cardBelow(v: View): Int {
+        val list = rowList(rowsView.layoutManager?.findViewByPosition(0)) ?: return 0
+        val at = IntArray(2).also { v.getLocationOnScreen(it) }[0] + v.width / 2
+        var best = 0; var gap = Int.MAX_VALUE
+        for (k in 0 until list.childCount) {
+            val c = list.getChildAt(k)
+            val x = IntArray(2).also { c.getLocationOnScreen(it) }[0] + c.width / 2
+            val pos = list.getChildAdapterPosition(c)
+            if (pos != RecyclerView.NO_POSITION && kotlin.math.abs(x - at) < gap) { gap = kotlin.math.abs(x - at); best = pos }
+        }
+        return best
+    }
+
     private fun rowList(box: View?): RecyclerView? =
         (box as? ViewGroup)?.let { b -> (0 until b.childCount).map { b.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView }
 
@@ -520,7 +534,7 @@ class HomeActivity : AppCompatActivity() {
             val i = buttons.indexOfFirst { inside(it, f) }
             when (code) {
                 KeyEvent.KEYCODE_DPAD_UP -> {}
-                KeyEvent.KEYCODE_DPAD_DOWN -> focusRow(0)
+                KeyEvent.KEYCODE_DPAD_DOWN -> focusCard(0, cardBelow(f))
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (i > 0) { if (i == 1) reachedStartAt = event.eventTime; buttons[i - 1].requestFocus() }
                     else if (event.repeatCount == 0 && event.eventTime - reachedStartAt > 400) railItemForPage()?.requestFocus()
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (i in 0 until buttons.size - 1) buttons[i + 1].requestFocus()
