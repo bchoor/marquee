@@ -140,6 +140,15 @@ open class SettingsActivity : AppCompatActivity() {
             else Row.Action("Emby account", "Sign in to list your copies as sources and show Emby rows", "Sign in") { embySignIn() },
             Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
+            Row.Head("Radarr"),
+            Row.Action("Radarr server", Radarr.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a Download button", "Change") {
+                pasteKey("Radarr server", "radarr_url", "Your Radarr's address, such as https://radarr.lan.homeyfy.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
+                    if (Prefs.text("radarr_key").isEmpty()) null else Radarr.test(Prefs.text("radarr_key"), Radarr.normal(u))
+                }
+            },
+            Row.Action("Radarr API key", health("radarr_key") { Radarr.test(it) } ?: masked(Prefs.text("radarr_key"), "Radarr > Settings > General > API Key · paste it from the Google TV app"), "Paste") {
+                pasteKey("Radarr API key", "radarr_key", "Radarr's API key (Settings > General > Security). Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it. OK on a release then sends it to Radarr's download client.") { k -> Radarr.test(k) }
+            },
         ) },
         Section("Trakt & TMDB", R.drawable.ic_mq_discover, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
@@ -187,11 +196,11 @@ open class SettingsActivity : AppCompatActivity() {
 
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(32), dp(28), dp(32), 0) }
         titleView = label("", 26f, bold = true)
-        ledeView = label("", 12f, Ui.MUTED, lines = 2)
+        ledeView = label("", 12f, Ui.MUTED, lines = 2, reserve = true)
         panel.addView(titleView)
         panel.addView(ledeView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(14) })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(48)); clipToPadding = false }
-        scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(list); clipToPadding = false }
+        scroll = vScroll(this, list).apply { isFocusable = false; clipToPadding = false }
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setContentView(root)
@@ -625,6 +634,12 @@ open class SettingsActivity : AppCompatActivity() {
             .setNeutralButton("Remove") { _, _ -> Prefs.setText(pref, ""); checked.remove(pref); render() }
             .setNegativeButton("Cancel", null)
             .show()
+            .also { d ->
+                // Done on the keyboard saves, as Save does (a full-screen keyboard can hide the buttons)
+                input.setOnEditorActionListener { _, action, e ->
+                    if (action == EditorInfo.IME_ACTION_DONE || (e?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && e.action == android.view.KeyEvent.ACTION_DOWN)) { d.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.performClick(); true } else false
+                }
+            }
     }
 
     /** Trakt's code on screen; Marquee checks every few seconds until it's entered at trakt.tv/activate */

@@ -57,6 +57,7 @@ object Tmdb {
     private val LISTS = listOf(
         List("Trending Movies", "/trending/movie/week", "movie"),
         List("Trending Shows", "/trending/tv/week", "series"),
+        List("Popular Bollywood", "/discover/movie?with_original_language=hi&sort_by=popularity.desc&vote_count.gte=50", "movie"),
         List("Best Comedies", discover("movie", COMEDY), "movie"),
         List("Best Comedy Shows", discover("tv", COMEDY), "series"),
         List("Top Rated Movies", "/movie/top_rated", "movie"),
@@ -113,6 +114,52 @@ object Tmdb {
 
     private suspend fun items(path: String, type: String): kotlin.collections.List<Item> =
         toItems(call(path)?.optJSONArray("results").objects().map { (if (type == "movie") "movie" else "tv") to it })
+
+    // ---- Search by actor ----
+
+    /**
+     * Actors whose name matches the search, each with the films and shows they're in, best known first.
+     * A misspelt name ("Varun Shawna") finds nobody as a whole, so each word is tried on its own and the
+     * names closest to what was typed are kept.
+     */
+    suspend fun people(text: String): kotlin.collections.List<Row> = coroutineScope {
+        if (!enabled || text.trim().length < 3) return@coroutineScope emptyList()
+        suspend fun find(q: String) = call("/search/person?query=${java.net.URLEncoder.encode(q, "UTF-8")}&include_adult=false")
+            ?.optJSONArray("results").objects()
+            .filter { it.optString("known_for_department") == "Acting" && it.optDouble("popularity", 0.0) >= 0.3 }
+        val typed = text.trim().lowercase()
+        var found = find(typed)
+        if (found.isEmpty()) {
+            val words = typed.split(Regex("""\s+""")).filter { it.length >= 3 }
+            if (words.size > 1) found = words.map { w -> async { find(w) } }.awaitAll().flatten()
+                .distinctBy { it.optInt("id") }
+                .sortedWith(compareBy<JSONObject> { -closeness(typed, it.optString("name").lowercase()) }.thenByDescending { it.optDouble("popularity", 0.0) })
+                .filter { closeness(typed, it.optString("name").lowercase()) >= 0.5 }
+        }
+        android.util.Log.i("Marquee", "people \"$typed\": ${found.size} found, ${found.take(3).joinToString { it.optString("name") }}")
+        found.take(2).map { p ->
+            async {
+                val credits = call("/person/${p.optInt("id")}/combined_credits")?.optJSONArray("cast").objects()
+                    .filter { it.optString("media_type") in setOf("movie", "tv") }
+                    // talk shows and award nights list everyone: keep roles, not appearances
+                    .filter { it.optString("media_type") == "movie" || it.optInt("episode_count", 0) >= 3 }
+                    .distinctBy { it.optString("media_type") + it.optInt("id") }
+                    .sortedByDescending { it.optDouble("popularity", 0.0) }
+                    .take(20)
+                val items = toItems(credits.map { it.optString("media_type") to it })
+                items.takeIf { it.isNotEmpty() }?.let { Row("Starring ${p.optString("name")}", it, kind = "person") }
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    /** How alike two names are, 0 to 1: the share of letters in matching order (longest common subsequence) */
+    private fun closeness(a: String, b: String): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 1..a.length) for (j in 1..b.length)
+            d[i][j] = if (a[i - 1] == b[j - 1]) d[i - 1][j - 1] + 1 else maxOf(d[i - 1][j], d[i][j - 1])
+        return d[a.length][b.length].toDouble() / maxOf(a.length, b.length)
+    }
 
     // ---- Discover ----
 
@@ -184,7 +231,7 @@ object Tmdb {
      * Titles like all the seeds together: each seed's recommendations and similar titles (two pages),
      * ranked by how many seeds point at them, then by how high each seed ranks them. Seeds themselves are left out.
      */
-    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, kind: String? = null): kotlin.collections.List<Item> = coroutineScope {
+    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, kind: String? = null, lang: String = ""): kotlin.collections.List<Item> = coroutineScope {
         if (!enabled || seeds.isEmpty()) return@coroutineScope emptyList()
         val score = HashMap<String, Double>()
         val hits = HashMap<String, Int>()
@@ -206,6 +253,8 @@ object Tmdb {
             }
         }
         val ranked = found.keys.filter { kind == null || it.startsWith("$kind/") }
+            // Bollywood: only Hindi-language titles
+            .filter { lang.isEmpty() || found.getValue(it).second.optString("original_language") == lang }
             .sortedWith(compareByDescending<String> { hits[it] ?: 0 }.thenByDescending { score[it] ?: 0.0 })
             .take(60).map { found.getValue(it) }
         toItems(ranked)

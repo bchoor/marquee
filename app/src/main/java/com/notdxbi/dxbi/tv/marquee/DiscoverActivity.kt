@@ -68,10 +68,10 @@ class DiscoverActivity : AppCompatActivity() {
         root.addView(top)
 
         chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(10), dp(40), dp(6)) }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; addView(chips) },
+        root.addView(hScroll(this, chips),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         seedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(6), dp(40), dp(6)) }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; addView(seedRow) })
+        root.addView(hScroll(this, seedRow))
 
         val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(8), 0, dp(4)) }
         status = label("", 14f, Ui.MUTED)
@@ -84,13 +84,11 @@ class DiscoverActivity : AppCompatActivity() {
         adapter = CardsAdapter(items, false, { band.show(it) }, { Session.open(this, it) })
         val cardW = dp(112) + dp(22)
         val span = (resources.displayMetrics.widthPixels - dp(64)) / cardW
-        grid = RecyclerView(this).apply {
+        grid = scrollList(this).apply {
             layoutManager = GridLayoutManager(context, span.coerceAtLeast(4))
             adapter = this@DiscoverActivity.adapter
             itemAnimator = null
-            clipToPadding = false
             // cards scrolled up stop at the grid's top edge instead of drawing over the filters
-            clipChildren = true
             setPadding(dp(8), dp(12), dp(8), dp(160))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             addItemDecoration(object : RecyclerView.ItemDecoration() {
@@ -152,7 +150,7 @@ class DiscoverActivity : AppCompatActivity() {
             }, gap())
         }
         chips.removeAllViews()
-        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv") else listOf("Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
+        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD) else listOf("Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
         val kindNow = if (like) likeKind else if (filter.lang == "hi") BOLLYWOOD else filter.kind
         for ((name, k) in kinds) chips.addView(chip(name).apply {
             isFocusable = true
@@ -270,7 +268,7 @@ class DiscoverActivity : AppCompatActivity() {
             loading = true
             status.text = "Finding titles like ${seeds.joinToString(", ") { it.name }}…"
             job = lifecycleScope.launch {
-                val got = Tmdb.likeThese(seeds, likeKind).filter(::passes)
+                val got = (if (likeKind == BOLLYWOOD) Tmdb.likeThese(seeds, "movie", "hi") else Tmdb.likeThese(seeds, likeKind)).filter(::passes)
                 loading = false
                 replaceWith(got)
                 status.text = if (got.isEmpty()) "Nothing like those passed the filters" else "${got.size} titles, most alike first"

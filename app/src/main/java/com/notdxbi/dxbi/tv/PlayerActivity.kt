@@ -490,7 +490,7 @@ class PlayerActivity : AppCompatActivity() {
         // once, and the player reads the file's own address from then on.
         val resolved = java.util.concurrent.ConcurrentHashMap<String, Uri>()
         val addonHeaders = headers.toMap()
-        val once = androidx.media3.datasource.ResolvingDataSource.Factory(online, object : androidx.media3.datasource.ResolvingDataSource.Resolver {
+        val once = androidx.media3.datasource.ResolvingDataSource.Factory(com.notdxbi.dxbi.tv.marquee.YtChunks(online), object : androidx.media3.datasource.ResolvingDataSource.Resolver {
             override fun resolveDataSpec(spec: androidx.media3.datasource.DataSpec): androidx.media3.datasource.DataSpec {
                 val key = spec.uri.toString()
                 if (!key.contains("/resolve/")) return spec
@@ -528,6 +528,11 @@ class PlayerActivity : AppCompatActivity() {
         val renderers = Renderers()
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+
+        // The TV has one hardware decoder for 4K. A Live TV channel still playing behind Marquee's pages
+        // holds it, and a film or episode then fails over to a software decoder that can't play 4K, so the
+        // player closes. The channel lets go of it first; it starts again, at live, when you come back to it.
+        if (isLive) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
 
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(StreamBuffer.make(this))
@@ -680,6 +685,10 @@ class PlayerActivity : AppCompatActivity() {
             live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
                 override fun play(url: String, title: String) {
                     findViewById<TextView>(R.id.top_title_name)?.text = title
+                    // A fresh decoder for every channel: the TV's decoder, reused across a change of
+                    // resolution (SD to HD), kept the old picture frozen while the new sound played.
+                    // stop() releases it; the last frame stays up until the new channel's first one.
+                    exo.stop()
                     exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
                     exo.prepare()
                     exo.playWhenReady = true
@@ -918,8 +927,15 @@ class PlayerActivity : AppCompatActivity() {
         super.onResume()
         if (live != null && liveLeft) {
             liveLeft = false
-            player?.let { it.seekToDefaultPosition(); it.play() }
+            player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.seekToDefaultPosition(); it.play() }
         }
+    }
+
+    /** Live TV behind a film that is starting: stop, which frees the decoders (onResume prepares again) */
+    private fun yieldDecoder() {
+        if (live == null) return
+        liveLeft = true
+        player?.stop()
     }
 
     override fun onUserLeaveHint() {
@@ -997,7 +1013,7 @@ class PlayerActivity : AppCompatActivity() {
         val box = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleBox
         if (!styled) subs.setStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
             if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), Typeface.create("sans-serif-medium", Typeface.NORMAL)))
-        if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.05f) }
+        if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.03f) }
         subs.setApplyEmbeddedFontSizes(false)
         if (subs.parent !== overlay) {
             (subs.parent as? android.view.ViewGroup)?.removeView(subs)
@@ -1032,6 +1048,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!closed) finishWith()
         handler.removeCallbacksAndMessages(null)
         if (PlaybackBus.player === this) PlaybackBus.player = null
+        if (liveOne?.get() === this) liveOne = null
         if (::controls.isInitialized) controls.release()
         if (::zoom.isInitialized) zoom.release()
         extras?.release()
@@ -1129,6 +1146,8 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STREAM = "stream"
+        /** The Live TV player, if one is open: a film starting asks it to give up the decoders */
+        private var liveOne: java.lang.ref.WeakReference<PlayerActivity>? = null
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
     }

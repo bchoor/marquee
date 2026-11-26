@@ -49,7 +49,7 @@ class SearchActivity : AppCompatActivity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
         box = EditText(this).apply {
-            hint = if (collectionsFirst) "Search collections, movies and shows" else "Search movies, shows and collections"
+            hint = if (collectionsFirst) "Search collections, movies and shows" else "Search movies, shows, actors and collections"
             setHintTextColor(Ui.MUTED)
             setTextColor(Ui.TEXT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
@@ -69,18 +69,16 @@ class SearchActivity : AppCompatActivity() {
         recentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(10), 0, 0) }
         recentBox.addView(label("Recent searches", 14f, Ui.MUTED, bold = true))
         recent = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(10), dp(40), dp(10)) }
-        recentBox.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; addView(recent) })
+        recentBox.addView(hScroll(this, recent))
         recentBox.addView(label("Long-press a search to remove it", 11f, Ui.MUTED).apply { setPadding(dp(4), dp(2), 0, 0) })
         root.addView(recentBox)
         band = DetailsBand(this, "")
         band.view.visibility = android.view.View.GONE
         root.addView(band.view)
-        list = RecyclerView(this).apply {
+        list = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context)
             adapter = rows
             itemAnimator = null
-            clipToPadding = false
-            clipChildren = true
             setPadding(0, dp(10), 0, dp(200))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
@@ -160,6 +158,8 @@ class SearchActivity : AppCompatActivity() {
         val coroutineScope = lifecycleScope
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
         val collections = coroutineScope.async { withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
+        // actors too ("varun" finds Varun Dhawan and Varun Sharma): a row of each one's films and shows
+        val people = coroutineScope.async { withTimeoutOrNull(30_000) { Tmdb.people(q) }.orEmpty() }
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
@@ -189,6 +189,7 @@ class SearchActivity : AppCompatActivity() {
             found += items.size
         }
         if (!collectionsFirst) addCollections(collections.await())
+        for (r in people.await()) { fresh.add(r); show(false); found += r.items.size }
         show(true)
         status.text = if (found == 0) "Nothing found for “$q”" else ""
     }

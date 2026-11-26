@@ -217,6 +217,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
         holder.card.setOnClickListener { onOpen(item) }
         holder.card.setOnFocusChangeListener { v, has ->
             if (has) v.unclipParents()
+            v.brighten(has)
             v.animate().scaleX(if (has) 1.08f else 1f).scaleY(if (has) 1.08f else 1f).setDuration(120).start()
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             if (has) onFocus(item)
@@ -248,11 +249,9 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
             clipToPadding = false
         }
         val title = ctx.label("", 16f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(8)) }
-        val list = RecyclerView(ctx).apply {
+        val list = scrollList(ctx).apply {
             layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false).apply { initialPrefetchItemCount = 6 }
             setRecycledViewPool(pool)
-            clipChildren = false
-            clipToPadding = false
             // room for the focused card to grow and show its whole ring
             setPadding(ctx.dp(16), ctx.dp(10), ctx.dp(48), ctx.dp(10))
             itemAnimator = null

@@ -44,12 +44,18 @@ fun round(color: Int, radiusDp: Int, ctx: Context, stroke: Int = 0, strokeColor:
     if (stroke > 0) setStroke(ctx.dp(stroke), strokeColor)
 }
 
-fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.TEXT, bold: Boolean = false, lines: Int = 1) = TextView(this).apply {
+/**
+ * A line or block of words. [reserve]: it always takes the height of all its [lines], even when the
+ * words are shorter or empty, so text that changes with the remote (a poster's plot, a hero title)
+ * never moves what sits under it up and down (Bikram, 2026-11-26: use it for every such text).
+ */
+fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.TEXT, bold: Boolean = false, lines: Int = 1, reserve: Boolean = false) = TextView(this).apply {
     this.text = text
     setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
     setTextColor(color)
     if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
+    if (reserve && lines > 0) setLines(lines)
     includeFontPadding = false
 }
 
@@ -75,9 +81,25 @@ fun View.focusGrow(scale: Float = 1.06f) {
     isClickable = true
     setOnFocusChangeListener { v, has ->
         if (has) v.unclipParents()
+        v.brighten(has)
         v.animate().scaleX(if (has) scale else 1f).scaleY(if (has) scale else 1f).setDuration(120).start()
         v.elevation = if (has) v.dp(6).toFloat() else 0f
     }
+}
+
+/**
+ * The card on the remote gets a touch brighter (Bikram, 2026-11-26: a white wash muted the
+ * poster's colours instead). Drawn through a hardware layer only while focused.
+ */
+fun View.brighten(on: Boolean) {
+    if (!on) { setLayerType(View.LAYER_TYPE_NONE, null); return }
+    val k = 1.08f
+    val m = android.graphics.ColorMatrix(floatArrayOf(
+        k, 0f, 0f, 0f, 0f,
+        0f, k, 0f, 0f, 0f,
+        0f, 0f, k, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f))
+    setLayerType(View.LAYER_TYPE_HARDWARE, android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(m) })
 }
 
 /**
@@ -94,6 +116,40 @@ fun View.unclipParents() {
         p = p.parent
     }
 }
+
+/**
+ * The one way to make a scroller (Bikram, 2026-11-26: "the affordance managed centrally").
+ * Every scroller clips to its own edges, whatever its parents do, so what scrolls out of it is never
+ * drawn behind another panel (a focused view unclips its parents, which used to let rows spill).
+ * Rows fade out at both edges, and the fade is also the margin a focused item is scrolled to,
+ * so the pill or card on the remote is always whole and never sliced at the edge.
+ */
+fun <T : View> T.clipsOwnEdges(): T = apply {
+    outlineProvider = android.view.ViewOutlineProvider.BOUNDS
+    clipToOutline = true
+    // its own edge is the only cut: a focused card may grow past its slot (the row's clipChildren
+    // used to slice the grown poster flat at its top and right)
+    if (this is ViewGroup) { clipChildren = false; clipToPadding = false }
+}
+
+/** A sideways row of chips or pills; [edge] is the fade and the room kept for the focused one */
+fun hScroll(ctx: Context, content: View, edge: Int = 24) = android.widget.HorizontalScrollView(ctx).apply {
+    isHorizontalScrollBarEnabled = false
+    clipToPadding = false
+    isHorizontalFadingEdgeEnabled = true
+    setFadingEdgeLength(dp(edge))
+    setPadding(dp(edge), paddingTop, dp(edge), paddingBottom)
+    addView(content)
+}.clipsOwnEdges()
+
+/** An up-and-down scroller */
+fun vScroll(ctx: Context, content: View) = android.widget.ScrollView(ctx).apply {
+    isVerticalScrollBarEnabled = false
+    addView(content)
+}.clipsOwnEdges()
+
+/** A list or row of cards */
+fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).clipsOwnEdges()
 
 /**
  * A round icon button that opens into a pill with its name while the remote is on it ("Trailer",
