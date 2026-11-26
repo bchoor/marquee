@@ -587,6 +587,9 @@ class HomeActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Words looked up for titles that came without them (Continue watching, My List), kept so they don't flicker */
+    private val descriptions = HashMap<String, String>()
+
     /** The hero follows the remote: title, words and picture of whatever is focused */
     private fun show(item: Item) {
         hero = item
@@ -606,15 +609,16 @@ class HomeActivity : AppCompatActivity() {
         meta()
         Session.caption(item) { if (hero?.id == item.id) meta() }
         Omdb.fetch(item.id) { if (hero?.id == item.id) meta() }
-        heroText.text = item.description
+        heroText.text = item.description.ifEmpty { descriptions[item.id].orEmpty() }
         updateListButton()
         pictureJob?.cancel()
         pictureJob = lifecycleScope.launch {
             delay(220) // not while the remote is racing along a row
             backdrop.load(backdropFor(item))
-            if (item.description.isEmpty()) {
+            if (item.description.isEmpty() && !descriptions.containsKey(item.id)) {
                 val meta = Session.meta(item.type, item.id) ?: return@launch
-                if (hero?.id == item.id) heroText.text = meta.optString("description")
+                descriptions[item.id] = meta.optString("description")
+                if (hero?.id == item.id) heroText.text = descriptions[item.id]
             }
         }
     }

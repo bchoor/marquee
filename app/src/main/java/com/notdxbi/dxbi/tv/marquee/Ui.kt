@@ -120,7 +120,9 @@ fun Context.pillButton(icon: Int?, text: String, primary: Boolean = false, sub: 
         isDuplicateParentStateEnabled = true
     }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
     val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
-    words.addView(context.label(text, 15f, bold = true).apply { setTextColor(fg); isDuplicateParentStateEnabled = true })
+    // one line that is never cut short: the button grows with its word ("Play" to "Resume S1 · E4")
+    words.addView(context.label(text, 15f, bold = true, lines = 0).apply { isSingleLine = true; setTextColor(fg); isDuplicateParentStateEnabled = true },
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     if (sub != null) words.addView(context.label(sub, 10f, bold = true).apply { setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(0xFF3A3F48.toInt(), if (primary) 0xFF3A3F48.toInt() else Ui.MUTED))); isDuplicateParentStateEnabled = true; tag = "sub" })
     addView(words)
     focusGrow(1.04f)
