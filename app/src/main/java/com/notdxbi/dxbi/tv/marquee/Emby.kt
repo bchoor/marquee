@@ -1,0 +1,209 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * Bikram's own Emby server (h4ultra), as a source beside the add-ons and as rows on Home.
+ * Titles are matched by IMDb id: Emby's movies and shows are read once (id and IMDb id only) and kept
+ * for a while; a title page then asks Emby for that one item's files.
+ * The sign-in token is kept on the TV only (the "marquee" preferences), never anywhere else.
+ */
+object Emby {
+    const val ADDON_ID = "marquee.emby"
+    const val DEFAULT_SERVER = "http://192.168.4.7:8096"
+
+    /** Emby's sources carry this add-on, so the ranking, cards and filters treat them like any other */
+    val addon = Addon("emby://local", JSONObject().put("id", ADDON_ID).put("name", "Emby"))
+
+    private val JSON = "application/json".toMediaType()
+    private val http by lazy { Api.http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
+
+    // ---- What's kept on the TV ----
+    var server: String
+        get() = Prefs.text("emby_server").ifEmpty { DEFAULT_SERVER }
+        set(v) = Prefs.setText("emby_server", v)
+    private var token: String
+        get() = Prefs.text("emby_token")
+        set(v) = Prefs.setText("emby_token", v)
+    private var userId: String
+        get() = Prefs.text("emby_user_id")
+        set(v) = Prefs.setText("emby_user_id", v)
+    var userName: String
+        get() = Prefs.text("emby_user_name")
+        private set(v) = Prefs.setText("emby_user_name", v)
+    private val deviceId: String
+        get() = Prefs.text("emby_device").ifEmpty { UUID.randomUUID().toString().also { Prefs.setText("emby_device", it) } }
+
+    val signedIn get() = Prefs.ready && token.isNotEmpty() && userId.isNotEmpty()
+
+    private fun authHeader(): String =
+        "Emby UserId=\"${userId}\", Client=\"Marquee\", Device=\"Android TV\", DeviceId=\"$deviceId\", Version=\"1\"" +
+            (if (token.isNotEmpty()) ", Token=\"$token\"" else "")
+
+    private suspend fun call(path: String, body: JSONObject? = null): Any = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(server.trimEnd('/') + path)
+            .header("X-Emby-Authorization", authHeader())
+            .header("Accept", "application/json")
+        if (token.isNotEmpty()) b.header("X-Emby-Token", token)
+        if (body != null) b.post(body.toString().toRequestBody(JSON))
+        http.newCall(b.build()).execute().use { r ->
+            if (r.code == 401) throw ApiError("sign in again in Settings")
+            if (!r.isSuccessful) throw ApiError("answered ${r.code}")
+            val text = r.body?.string().orEmpty().trim()
+            if (text.startsWith("[")) org.json.JSONArray(text) else JSONObject(text.ifEmpty { "{}" })
+        }
+    }
+
+    private suspend fun obj(path: String) = call(path) as? JSONObject ?: JSONObject()
+
+    /** Signs in with an Emby user name and password; only the token Emby gives back is kept */
+    suspend fun signIn(serverUrl: String, user: String, password: String) {
+        val clean = serverUrl.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
+        server = clean
+        token = ""
+        userId = ""
+        val r = call("/Users/AuthenticateByName", JSONObject().put("Username", user).put("Pw", password)) as JSONObject
+        val t = r.optString("AccessToken")
+        val u = r.optJSONObject("User")
+        if (t.isEmpty() || u == null) throw ApiError("Emby gave no session")
+        token = t
+        userId = u.optString("Id")
+        userName = u.optString("Name", user)
+        index = null
+    }
+
+    fun signOut() {
+        token = ""
+        userId = ""
+        userName = ""
+        index = null
+    }
+
+    // ---- IMDb id to Emby items ----
+    private class Entry(val id: String, val type: String)
+    private var index: Map<String, List<Entry>>? = null
+    private var indexAt = 0L
+    private val indexLock = Mutex()
+
+    private fun imdbOf(o: JSONObject): String {
+        val ids = o.optJSONObject("ProviderIds") ?: return ""
+        for (k in ids.keys()) if (k.equals("imdb", true)) return ids.optString(k).trim()
+        return ""
+    }
+
+    /** Every movie and show Emby has, by IMDb id (read again after 10 minutes) */
+    private suspend fun index(): Map<String, List<Entry>> = indexLock.withLock {
+        index?.takeIf { System.currentTimeMillis() - indexAt < 10 * 60_000 }?.let { return it }
+        val r = obj("/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds&EnableImages=false&EnableUserData=false")
+        val map = HashMap<String, MutableList<Entry>>()
+        for (o in r.optJSONArray("Items").objects()) {
+            val imdb = imdbOf(o)
+            if (imdb.startsWith("tt")) map.getOrPut(imdb) { mutableListOf() } += Entry(o.optString("Id"), o.optString("Type"))
+        }
+        index = map
+        indexAt = System.currentTimeMillis()
+        map
+    }
+
+    /**
+     * The files Emby has for this title (a movie's id, or an episode's "tt…:season:episode"), as sources.
+     * Empty when signed out or when Emby doesn't have it; throws when Emby can't be reached.
+     */
+    suspend fun sources(type: String, videoId: String): List<Source> {
+        if (!signedIn || !videoId.startsWith("tt")) return emptyList()
+        val parts = videoId.split(':')
+        val entries = index()[parts[0]].orEmpty()
+        val items = if (type == "series" && parts.size >= 3) {
+            val season = parts[parts.size - 2].toIntOrNull() ?: return emptyList()
+            val episode = parts.last().toIntOrNull() ?: return emptyList()
+            entries.filter { it.type == "Series" }.flatMap { s ->
+                obj("/Shows/${s.id}/Episodes?UserId=$userId&EnableImages=false&EnableUserData=false").optJSONArray("Items").objects()
+                    .filter { it.optInt("ParentIndexNumber", -1) == season && it.optInt("IndexNumber", -1) == episode }
+                    .map { it.optString("Id") }
+            }
+        } else entries.filter { it.type == "Movie" }.map { it.id }
+        return items.flatMap { id ->
+            val item = obj("/Users/$userId/Items/$id?Fields=MediaSources,Path")
+            item.optJSONArray("MediaSources").objects().map { source(id, item, it) }
+        }
+    }
+
+    /** One Emby file as a source: its streams written out the way add-ons describe theirs, so the same ranking reads it */
+    private fun source(itemId: String, item: JSONObject, ms: JSONObject): Source {
+        val streams = ms.optJSONArray("MediaStreams").objects()
+        val video = streams.firstOrNull { it.optString("Type") == "Video" }
+        val audios = streams.filter { it.optString("Type") == "Audio" }
+        val audio = audios.firstOrNull { it.optBoolean("IsDefault") } ?: audios.firstOrNull()
+        val width = video?.optInt("Width") ?: 0
+        val height = video?.optInt("Height") ?: 0
+        val res = when { width >= 3200 || height >= 2000 -> "2160p"; width >= 1800 || height >= 1000 -> "1080p"; width >= 1200 || height >= 700 -> "720p"; width > 0 -> "480p"; else -> "" }
+        val range = listOf(video?.optString("VideoRange"), video?.optString("ExtendedVideoType"), video?.optString("ExtendedVideoSubTypeDescription"), video?.optString("DisplayTitle"))
+            .filterNotNull().joinToString(" ")
+        val picture = when {
+            Regex("""dolby ?vision|\bdovi\b""", RegexOption.IGNORE_CASE).containsMatchIn(range) -> "Dolby Vision"
+            Regex("""hdr10\+|hdr10plus""", RegexOption.IGNORE_CASE).containsMatchIn(range) -> "HDR10+"
+            Regex("""hdr|hlg""", RegexOption.IGNORE_CASE).containsMatchIn(range) -> "HDR"
+            else -> ""
+        }
+        val path = ms.optString("Path").ifEmpty { item.optString("Path") }
+        val fileName = path.substringAfterLast('/').substringAfterLast('\\')
+        val sound = audio?.let { listOf(it.optString("DisplayTitle"), it.optString("Codec"), it.optString("Profile")).joinToString(" ") }.orEmpty()
+        val size = ms.optLong("Size").takeIf { it > 0 }?.let { "%.2f GB".format(it / 1e9) }.orEmpty()
+        val container = ms.optString("Container").substringBefore(',').ifEmpty { fileName.substringAfterLast('.', "mkv") }
+        val url = server.trimEnd('/') + "/Videos/$itemId/stream.$container?Static=true&MediaSourceId=" +
+            URLEncoder.encode(ms.optString("Id"), "UTF-8") + "&api_key=" + URLEncoder.encode(token, "UTF-8")
+        val label = ms.optString("Name").takeIf { it.isNotEmpty() && ms.optString("Name") != item.optString("Name") }
+        val json = JSONObject()
+            .put("url", url)
+            .put("name", "Emby")
+            .put("title", listOfNotNull(label, fileName, listOf(res, picture, sound, size).filter { it.isNotBlank() }.joinToString(" ")).joinToString("\n"))
+            .put("behaviorHints", JSONObject().put("filename", fileName.ifEmpty { "emby/$itemId/${ms.optString("Id")}" }))
+        return Source(addon, json)
+    }
+
+    // ---- Rows on Home ----
+    private fun image(id: String, kind: String, tag: String, height: Int) =
+        if (tag.isEmpty()) "" else "${server.trimEnd('/')}/Items/$id/Images/$kind?maxHeight=$height&quality=90&tag=$tag"
+
+    private fun item(o: JSONObject): Item? {
+        val imdb = imdbOf(o).takeIf { it.startsWith("tt") } ?: return null
+        val id = o.optString("Id")
+        val poster = image(id, "Primary", o.optJSONObject("ImageTags")?.optString("Primary").orEmpty(), 450)
+        if (poster.isEmpty()) return null
+        val backdrop = o.optJSONArray("BackdropImageTags")?.optString(0).orEmpty()
+        return Item(
+            id = imdb,
+            type = if (o.optString("Type") == "Series") "series" else "movie",
+            name = o.optString("Name"),
+            poster = poster,
+            background = image(id, "Backdrop/0", backdrop, 1080),
+            description = o.optString("Overview"),
+            year = o.optInt("ProductionYear").takeIf { it > 0 }?.toString().orEmpty(),
+        )
+    }
+
+    /** "Emby · Recently added movies" and "… shows": newest first, only titles Marquee can open (with an IMDb id) */
+    suspend fun rows(): List<Row> {
+        if (!signedIn) return emptyList()
+        val fields = "Fields=ProviderIds,Overview,ProductionYear&ImageTypeLimit=1&EnableUserData=false&Recursive=true&Limit=40"
+        val movies = obj("/Users/$userId/Items?IncludeItemTypes=Movie&SortBy=DateCreated&SortOrder=Descending&$fields").optJSONArray("Items").objects().mapNotNull(::item)
+        val shows = obj("/Users/$userId/Items?IncludeItemTypes=Series&SortBy=DateLastContentAdded&SortOrder=Descending&$fields").optJSONArray("Items").objects().mapNotNull(::item)
+        return listOfNotNull(
+            movies.takeIf { it.isNotEmpty() }?.let { Row(ROW_MOVIES, it, kind = "movie") },
+            shows.takeIf { it.isNotEmpty() }?.let { Row(ROW_SHOWS, it, kind = "series") },
+        )
+    }
+
+    const val ROW_MOVIES = "Emby · Recently added movies"
+    const val ROW_SHOWS = "Emby · Recently added shows"
+}

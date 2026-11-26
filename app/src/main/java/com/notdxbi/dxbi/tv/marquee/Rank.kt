@@ -18,7 +18,10 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     private fun has(re: String) = Regex(re, RegexOption.IGNORE_CASE).containsMatchIn(all)
 
-    val instant: Boolean = run {
+    /** A file on Bikram's own Emby server: always ready to play */
+    val local: Boolean = addon.id == Emby.ADDON_ID
+
+    val instant: Boolean = local || run {
         val first = name.lines().firstOrNull().orEmpty()
         val bracket = Regex("""^\s*\[([^\]]+)]""").find(first)?.groupValues?.get(1)
         (bracket != null && Regex("""\+|⚡|instant|cached""", RegexOption.IGNORE_CASE).containsMatchIn(bracket)) ||
@@ -103,7 +106,7 @@ class Source(val addon: Addon, val json: JSONObject) {
     }
 
     private val kindScore: Int = when (kind) { "Remux" -> 4; "BluRay" -> 3; "WEB" -> 2; "HDTV" -> 1; "CAM" -> -50; else -> 0 }
-    private val resTier: Int = when { res >= 2160 -> 4; res >= 1440 -> 3; res >= 1080 -> 2; res >= 720 -> 1; else -> 0 }
+    val resTier: Int = when { res >= 2160 -> 4; res >= 1440 -> 3; res >= 1080 -> 2; res >= 720 -> 1; else -> 0 }
 
     val score: Double = (if (instant) 1e7 else 0.0) + (if (pending) -1e7 else 0.0) +
         resTier * 1e6 + picture * 1e5 + sound * 1e4 + kindScore * 1e3 +
@@ -120,7 +123,8 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     /** The flags on the card's top line, in reading order (resolution, picture and sound are on the tile) */
     fun badges(): List<Pair<String, Badge>> = buildList {
-        if (instant) add("⚡ INSTANT" to Badge.GO)
+        if (local) add("MY COPY" to Badge.GOLD)
+        if (instant && !local) add("⚡ INSTANT" to Badge.GO)
         if (pending) add("DOWNLOAD FIRST" to Badge.WARN)
         if (edition.isNotEmpty()) add(edition to when (edition) {
             "EXTENDED" -> Badge.EXTENDED
@@ -159,6 +163,7 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     /** One colour per provider, so they can be told apart at a glance */
     val providerColor: Int = when {
+        local -> 0xFFFF8A3D.toInt()
         provider.startsWith("Torrentio") -> 0xFF5AA9FF.toInt()
         provider.startsWith("Easynews") -> 0xFF6FE3BC.toInt()
         provider.startsWith("TorBox") -> 0xFFC79BFF.toInt()
@@ -183,7 +188,19 @@ class Source(val addon: Addon, val json: JSONObject) {
             fun big(s: Source) = (Prefs.max4kGb > 0 && s.res >= 2160 && s.sizeBytes > Prefs.max4kGb * 1e9) ||
                 (Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
             val ranked = if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e7 else 0.0 }
-            return ranked.sortedBy { big(it) }
+            return preferMine(ranked.sortedBy { big(it) })
+        }
+
+        /**
+         * Settings → Local library → Prefer my copy. "When as good": an Emby file goes first when its
+         * resolution and picture are at least those of the best add-on source. "Always": Emby files go first.
+         */
+        private fun preferMine(list: List<Source>): List<Source> {
+            val mine = list.filter { it.local }
+            if (mine.isEmpty() || Prefs.embyPrefer == 0) return list
+            val best = list.firstOrNull { !it.local } ?: return list
+            val first = if (Prefs.embyPrefer == 2) mine else mine.filter { it.resTier >= best.resTier && it.picture >= best.picture }
+            return first + (list - first.toSet())
         }
     }
 }
