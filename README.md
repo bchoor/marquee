@@ -32,7 +32,7 @@ A small, fast, native video player for Android TV. It has its own TV screens and
 
 ## Building
 
-The app builds in GitHub Actions: **Actions → Build → Run workflow**. The signed APK is the run's `marquee` artifact.
+The app builds in GitHub Actions: **Actions → Build → Run workflow**. The signed APKs, one per processor (`marquee-arm32.apk`, `marquee-arm64.apk`), are the run's `marquee` artifact.
 
 To build it locally you need JDK 17 or 21, the Android SDK (platform 35) and the NDK for the Dolby Digital encoder:
 
