@@ -194,7 +194,7 @@ class HomeActivity : AppCompatActivity() {
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
-    private fun catalogSettings() = "${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}"
+    private fun catalogSettings() = "${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}"
 
     private fun openRail(open: Boolean) {
         if (open == railOpen) return
@@ -387,6 +387,15 @@ class HomeActivity : AppCompatActivity() {
         Session.addons = addons
         refreshLibrary()
         loadedWith = catalogSettings()
+        // Settings → Local library: Emby's recently added rows, after Continue watching and My List
+        if (Prefs.embyRows && Emby.signedIn) launch {
+            val got = withTimeoutOrNull(15_000) { try { Emby.rows() } catch (_: Exception) { null } }.orEmpty()
+            if (got.isEmpty()) return@launch
+            val at = allRows.indexOfLast { it.title == CONTINUE || it.title == MY_LIST_ROW } + 1
+            allRows.addAll(at, got)
+            render()
+            firstFocus()
+        }
         val catalogs = addons.filter { Prefs.catalogsOn(it.id) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }.take(Prefs.homeRows)
         // every catalog is asked at once; rows still appear in the add-ons' order

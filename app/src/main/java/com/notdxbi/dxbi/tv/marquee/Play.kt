@@ -108,7 +108,8 @@ object Play : PlaybackBus.Listener {
             async(Dispatchers.IO) {
                 withTimeoutOrNull(20_000) { try { Api.get(a.streamUrl(item.type, n.videoId)).optJSONArray("streams").objects().map { Source(a, it) } } catch (_: Exception) { null } }.orEmpty()
             }
-        }.awaitAll().flatten().filter { it.url.isNotEmpty() }
+        }.awaitAll().flatten().filter { it.url.isNotEmpty() } +
+            withTimeoutOrNull(15_000) { try { Emby.sources(item.type, n.videoId) } catch (_: Exception) { null } }.orEmpty()
         val best = Source.limited(found).firstOrNull { !it.pending } ?: Source.limited(found).firstOrNull()
         if (best == null) { Toast.makeText(app, "No sources for ${n.label}", Toast.LENGTH_LONG).show(); return@launch }
         if (auto) autoInARow++ else autoInARow = 0
