@@ -127,7 +127,7 @@ object Tmdb {
         .also { if (it.isNotEmpty()) genreLists[kind] = it })
 
     /** What Discover asks TMDB for; years are inclusive, 0 means open */
-    data class Filter(val kind: String = "movie", val genre: Int = 0, val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc")
+    data class Filter(val kind: String = "movie", val genre: Int = 0, val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc", val lang: String = "")
 
     /** One page of titles that pass the filter, with whether more pages follow */
     suspend fun discover(f: Filter, page: Int): Pair<kotlin.collections.List<Item>, Boolean> {
@@ -138,6 +138,8 @@ object Tmdb {
         val q = buildString {
             append("/discover/${f.kind}?page=$page&sort_by=$sort&include_adult=false")
             if (f.genre > 0) append("&with_genres=${f.genre}")
+            // Bollywood: Hindi-language films
+            if (f.lang.isNotEmpty()) append("&with_original_language=${f.lang}")
             if (f.from > 0) append("&$date.gte=${f.from}-01-01")
             append("&$date.lte=${if (f.to > 0) "${f.to}-12-31" else today}")
             if (f.score > 0) append("&vote_average.gte=${f.score}")

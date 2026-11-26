@@ -150,13 +150,15 @@ class DiscoverActivity : AppCompatActivity() {
             }, gap())
         }
         chips.removeAllViews()
-        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv") else listOf("Movies" to "movie", "Shows" to "tv")
-        val kindNow = if (like) likeKind else filter.kind
+        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv") else listOf("Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
+        val kindNow = if (like) likeKind else if (filter.lang == "hi") BOLLYWOOD else filter.kind
         for ((name, k) in kinds) chips.addView(chip(name).apply {
             isFocusable = true
             isSelected = k == kindNow
             setOnClickListener {
-                if (like) likeKind = k else if (k != null && k != filter.kind) { filter = filter.copy(kind = k, genre = 0); genres = emptyList() }
+                if (like) likeKind = k
+                else if (k == BOLLYWOOD) { if (filter.lang != "hi") { if (filter.kind != "movie") { filter = filter.copy(genre = 0); genres = emptyList() }; filter = filter.copy(kind = "movie", lang = "hi") } }
+                else if (k != null && (k != filter.kind || filter.lang.isNotEmpty())) { if (k != filter.kind) genres = emptyList(); filter = filter.copy(kind = k, genre = if (k != filter.kind) 0 else filter.genre, lang = "") }
                 save(); paint(); reload()
                 chips.getChildAt(kinds.indexOfFirst { it.second == k })?.requestFocus()
             }
@@ -176,7 +178,7 @@ class DiscoverActivity : AppCompatActivity() {
         if (filter.genre != 0 || filter.from != 0 || filter.to != 0 || filter.score != 0.0 || filter.sort != "popularity.desc")
             chips.addView(chip("Clear").apply {
                 isFocusable = true
-                setOnClickListener { filter = Tmdb.Filter(kind = filter.kind); save(); paint(); reload(); chips.getChildAt(0)?.requestFocus() }
+                setOnClickListener { filter = Tmdb.Filter(kind = filter.kind, lang = filter.lang); save(); paint(); reload(); chips.getChildAt(0)?.requestFocus() }
             }, gap())
 
         seedRow.removeAllViews()
@@ -303,7 +305,7 @@ class DiscoverActivity : AppCompatActivity() {
             adapter.notifyItemRangeInserted(start, fresh.size)
             status.text = when {
                 items.isEmpty() -> "Nothing matches: try fewer filters"
-                else -> "${if (filter.kind == "movie") "Movies" else "Shows"} · ${listOfNotNull(genres.firstOrNull { it.id == filter.genre }?.name, yearName().takeIf { filter.from != 0 || filter.to != 0 }, scoreName().takeIf { filter.score > 0 }?.let { "score $it" }).joinToString(" · ").ifEmpty { "everything" }}"
+                else -> "${if (filter.lang == "hi") "Bollywood" else if (filter.kind == "movie") "Movies" else "Shows"} · ${listOfNotNull(genres.firstOrNull { it.id == filter.genre }?.name, yearName().takeIf { filter.from != 0 || filter.to != 0 }, scoreName().takeIf { filter.score > 0 }?.let { "score $it" }).joinToString(" · ").ifEmpty { "everything" }}"
             }
             // a short page can't scroll, so ask for the next straight away
             if (more && items.size < 40) loadPage()
@@ -314,7 +316,7 @@ class DiscoverActivity : AppCompatActivity() {
 
     private fun save() {
         val j = JSONObject().put("like", like).put("kind", filter.kind).put("genre", filter.genre).put("from", filter.from).put("to", filter.to)
-            .put("score", filter.score).put("sort", filter.sort).put("likeKind", likeKind ?: "")
+            .put("score", filter.score).put("sort", filter.sort).put("lang", filter.lang).put("likeKind", likeKind ?: "")
             .put("seeds", JSONArray().apply { seeds.forEach { put(JSONObject().put("kind", it.kind).put("id", it.id).put("name", it.name).put("year", it.year).put("poster", it.poster)) } })
         prefs.edit().putString("discover", j.toString()).apply()
     }
@@ -322,10 +324,12 @@ class DiscoverActivity : AppCompatActivity() {
     private fun restore() {
         val j = try { JSONObject(prefs.getString("discover", null) ?: return) } catch (_: Exception) { return }
         like = j.optBoolean("like")
-        filter = Tmdb.Filter(j.optString("kind", "movie"), j.optInt("genre"), j.optInt("from"), j.optInt("to"), j.optDouble("score", 0.0), j.optString("sort", "popularity.desc"))
+        filter = Tmdb.Filter(j.optString("kind", "movie"), j.optInt("genre"), j.optInt("from"), j.optInt("to"), j.optDouble("score", 0.0), j.optString("sort", "popularity.desc"), j.optString("lang"))
         likeKind = j.optString("likeKind").ifEmpty { null }
         j.optJSONArray("seeds").objects().forEach { seeds.add(Tmdb.Seed(it.optString("kind"), it.optInt("id"), it.optString("name"), it.optString("year"), it.optString("poster"))) }
     }
 
     override fun onDestroy() { job?.cancel(); super.onDestroy() }
+
+    private companion object { const val BOLLYWOOD = "bollywood" }
 }
