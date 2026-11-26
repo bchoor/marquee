@@ -622,6 +622,16 @@ class PlayerActivity : AppCompatActivity() {
             exo.setMediaSource(androidx.media3.exoplayer.source.MergingMediaSource(
                 factory.createMediaSource(item), factory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))), startMs)
         } else if (!isLive) exo.setMediaItem(item, startMs)
+        // Every text subtitle sits on the bottom line, whatever position the file gives it (SDH tracks
+        // often lift a speaker's line or put sound effects mid-picture; Bikram, 2026-11-26). Only a line
+        // the file puts in the top quarter stays up there, as on-screen text is often covered on purpose.
+        // Picture subtitles (PGS, VobSub) are left where the disc drew them. Registered after the
+        // PlayerView's own listener, so these cues are the ones shown.
+        exo.addListener(object : Player.Listener {
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                playerView.subtitleView?.setCues(cueGroup.cues.map { bottomLine(it) })
+            }
+        })
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
@@ -1002,6 +1012,22 @@ class PlayerActivity : AppCompatActivity() {
      * player instead, over the part of the picture that's on screen: under the video as before,
      * and never past the screen's edges whatever the zoom. Re-measured only when the frame moves.
      */
+    private fun bottomLine(cue: androidx.media3.common.text.Cue): androidx.media3.common.text.Cue {
+        if (cue.bitmap != null) return cue
+        val unset = androidx.media3.common.text.Cue.DIMEN_UNSET
+        val fractionTop = cue.lineType == androidx.media3.common.text.Cue.LINE_TYPE_FRACTION && cue.line != unset && cue.line < 0.25f &&
+            cue.lineAnchor != androidx.media3.common.text.Cue.ANCHOR_TYPE_END
+        val numberTop = cue.lineType == androidx.media3.common.text.Cue.LINE_TYPE_NUMBER && cue.line != unset && cue.line >= 0f && cue.line < 4f
+        if (fractionTop || numberTop) return cue
+        return cue.buildUpon()
+            .setLine(unset, androidx.media3.common.text.Cue.TYPE_UNSET)
+            .setLineAnchor(androidx.media3.common.text.Cue.TYPE_UNSET)
+            .setPosition(unset)
+            .setPositionAnchor(androidx.media3.common.text.Cue.TYPE_UNSET)
+            .setTextAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+            .build()
+    }
+
     private fun subtitlesOnScreen() {
         val subs = playerView.subtitleView ?: return
         val overlay = playerView.overlayFrameLayout ?: return
@@ -1013,7 +1039,7 @@ class PlayerActivity : AppCompatActivity() {
         val box = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleBox
         if (!styled) subs.setStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
             if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), Typeface.create("sans-serif-medium", Typeface.NORMAL)))
-        if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.05f) }
+        if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.03f) }
         subs.setApplyEmbeddedFontSizes(false)
         if (subs.parent !== overlay) {
             (subs.parent as? android.view.ViewGroup)?.removeView(subs)
