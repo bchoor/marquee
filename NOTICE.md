@@ -1,14 +1,22 @@
-# Marquee: copyright and licence
+# Marquee: copyright and licences
 
 Copyright (C) 2026 bchoor
 
-Marquee is free software: you can redistribute it and/or modify it under the terms of the GNU
-General Public License as published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version. See [LICENSE](LICENSE).
+Marquee has two kinds of code, under two licences:
+
+| Code | Licence | Text |
+|---|---|---|
+| Marquee's own code: Home, Search, Discover, title pages, Settings, Emby, Trakt, TMDB and OMDb, source ranking, the sound converter (`TvAudioSink`, `native/ac3enc`), the stats panel, and the build | Apache-2.0 | [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) |
+| The player that came from dx.bi: `PlayerActivity`, `PlayerControls`, `SoundMode`, `PictureZoom`, `PlaybackBus`, `PhoneHooks`, `Phone`, `SeekLine`, `DelayedText`, the player layout and its drawables | GPL-3.0-or-later | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
+
+[REUSE.toml](REUSE.toml) lists exactly which file is under which licence.
+
+**The app as a whole** (the APK and every release) contains GPL-3.0 code, so it is distributed under
+GPL-3.0-or-later ([LICENSE](LICENSE)). Apache-2.0 is compatible with GPL-3.0, so the Apache-2.0 files can be
+used on their own under Apache-2.0, or as part of the app under GPL-3.0.
 
 Marquee is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
-even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-General Public License for more details.
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 ## Built on dx.bi
 
