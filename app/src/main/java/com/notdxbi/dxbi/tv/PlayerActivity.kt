@@ -457,7 +457,8 @@ class PlayerActivity : AppCompatActivity() {
 
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(StreamBuffer.make(this))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(errors))
+            // the stats panel's measured bitrates count samples as they're read (Bitrates)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory())).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() })
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(SEEK_STEP_MS)
