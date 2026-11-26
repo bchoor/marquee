@@ -138,7 +138,7 @@ class SettingsActivity : AppCompatActivity() {
             Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
             Row.Head("Radarr"),
-            Row.Action("Radarr server", Radarr.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a ⬇ button", "Change") {
+            Row.Action("Radarr server", Radarr.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a Download button", "Change") {
                 pasteKey("Radarr server", "radarr_url", "Your Radarr's address, such as https://radarr.lan.homeyfy.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
                     if (Prefs.text("radarr_key").isEmpty()) null else Radarr.test(Prefs.text("radarr_key"), Radarr.normal(u))
                 }

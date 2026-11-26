@@ -101,7 +101,7 @@ class TitleActivity : AppCompatActivity() {
     private var addedHere = false
     private var sent = false
     private var downloadButton: View? = null
-    /** Under the buttons: "⬇ Sent to Radarr · …" or "✓ In your library" */
+    /** Under the buttons: "Sent to Radarr · …" or "✓ In your library" */
     private var downloadNote: TextView? = null
     private lateinit var panelHeading: TextView
     private lateinit var addonHead: TextView
@@ -1064,7 +1064,7 @@ class TitleActivity : AppCompatActivity() {
             addedHere = false
             Toast.makeText(this@TitleActivity, "Sent to $client via Radarr. Emby adds it when it lands.", Toast.LENGTH_LONG).show()
             val what = listOf(s.resLabel, s.pictureLabel).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" ")
-            note("⬇ Sent to Radarr · ${listOf(what, client).filter { it.isNotEmpty() }.joinToString(" · ")} · progress is in Radarr")
+            note("Sent to Radarr · ${listOf(what, client).filter { it.isNotEmpty() }.joinToString(" · ")} · progress is in Radarr")
             leaveDownload()
             downloadButton?.visibility = View.GONE
             playButton.requestFocus()
