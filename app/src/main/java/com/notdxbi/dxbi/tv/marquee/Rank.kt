@@ -102,8 +102,10 @@ class Source(val addon: Addon, val json: JSONObject) {
     /** Dolby Vision 4, HDR10+ 3, HDR10 2 (Blu-ray DV plays its HDR10 picture here), other HDR 1, SDR 0 */
     val picture: Int = when {
         dv && !dv7 -> 4
+        // Blu-ray Dolby Vision plays as HDR10 here, so it ranks (and is labelled) as HDR10 even when it says HDR10+
+        dv7 -> 2
         has("""\bhdr10\+|\bhdr10plus\b""") -> 3
-        dv7 || has("""\bhdr10\b""") -> 2
+        has("""\bhdr10\b""") -> 2
         hdr -> 1
         else -> 0
     }

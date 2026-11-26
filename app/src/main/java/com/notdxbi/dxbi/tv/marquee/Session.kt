@@ -280,4 +280,7 @@ fun setPill(button: LinearLayout, iconRes: Int?, text: String, sub: String? = nu
     val words = button.getChildAt(button.childCount - 1) as LinearLayout
     (words.getChildAt(0) as android.widget.TextView).text = text
     if (sub != null) (words.findViewWithTag<android.widget.TextView>("sub"))?.text = sub
+    // a longer word ("Play" to "Play next") must widen the button, not be cut to "Pl…"
+    var v: android.view.View? = words
+    while (v != null) { v.requestLayout(); v = v.parent as? android.view.View }
 }
