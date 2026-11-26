@@ -88,7 +88,8 @@ class DiscoverActivity : AppCompatActivity() {
             adapter = this@DiscoverActivity.adapter
             itemAnimator = null
             clipToPadding = false
-            clipChildren = false
+            // cards scrolled up stop at the grid's top edge instead of drawing over the filters
+            clipChildren = true
             setPadding(dp(8), dp(12), dp(8), dp(160))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             addItemDecoration(object : RecyclerView.ItemDecoration() {
