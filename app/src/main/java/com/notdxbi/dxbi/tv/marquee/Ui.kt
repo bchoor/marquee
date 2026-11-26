@@ -108,12 +108,13 @@ fun Context.pillButton(icon: Int?, text: String, primary: Boolean = false, sub: 
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     setPadding(dp(16), dp(10), dp(18), dp(10))
-    val normal = if (primary) Color.WHITE else Ui.BUTTON
+    // only the focused button is white, so the remote's spot is never in doubt; the main action is a lighter grey
+    val normal = if (primary) 0xFF4A5170.toInt() else Ui.BUTTON
     background = android.graphics.drawable.StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, 8, this@pillButton, 3, Ui.ACCENT))
         addState(intArrayOf(), round(normal, 8, this@pillButton))
     }
-    val fg = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, if (primary) Ui.BG else Color.WHITE))
+    val fg = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Color.WHITE))
     if (icon != null) addView(ImageView(context).apply {
         setImageResource(icon)
         imageTintList = fg
@@ -123,7 +124,8 @@ fun Context.pillButton(icon: Int?, text: String, primary: Boolean = false, sub: 
     // one line that is never cut short: the button grows with its word ("Play" to "Resume S1 · E4")
     words.addView(context.label(text, 15f, bold = true, lines = 0).apply { isSingleLine = true; setTextColor(fg); isDuplicateParentStateEnabled = true },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-    if (sub != null) words.addView(context.label(sub, 10f, bold = true).apply { setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(0xFF3A3F48.toInt(), if (primary) 0xFF3A3F48.toInt() else Ui.MUTED))); isDuplicateParentStateEnabled = true; tag = "sub" })
+    if (sub != null) words.addView(context.label(sub, 10f, bold = true, lines = 0).apply { isSingleLine = true; ellipsize = null; setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(0xFF3A3F48.toInt(), if (primary) 0xFFD5D8E0.toInt() else Ui.MUTED))); isDuplicateParentStateEnabled = true; tag = "sub" },
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     addView(words)
     focusGrow(1.04f)
 }

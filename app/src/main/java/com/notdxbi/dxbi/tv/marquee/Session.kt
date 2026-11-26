@@ -280,7 +280,7 @@ fun android.content.Context.chip(text: String): android.widget.TextView = label(
     setPadding(dp(12), dp(6), dp(12), dp(6))
     background = android.graphics.drawable.StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), round(android.graphics.Color.WHITE, 16, this@chip))
-        addState(intArrayOf(android.R.attr.state_selected), round(Ui.SURFACE_2, 16, this@chip, 2, Ui.ACCENT))
+        addState(intArrayOf(android.R.attr.state_selected), round(0xFF3A3150.toInt(), 16, this@chip))
         addState(intArrayOf(), round(Ui.SURFACE_2, 16, this@chip))
     }
     setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.ACCENT, Ui.TEXT)))

@@ -48,7 +48,28 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var rail: LinearLayout
     private lateinit var dim: View
     private val railItems = mutableListOf<Pair<String, LinearLayout>>()
-    private val rows = RowsAdapter({ show(it) }, { Session.open(this, it) })
+    private val rows = RowsAdapter({ show(it) }, { remember(it); Session.open(this, it) })
+
+    /** The card that opened a title (its row's name and the title), so coming back puts the remote on it again */
+    private var openedFrom: Pair<String?, String>? = null
+
+    private fun remember(item: Item) {
+        val f = currentFocus
+        val at = if (f == null || !::rowsView.isInitialized) -1 else rowsView.findContainingViewHolder(f)?.bindingAdapterPosition ?: -1
+        openedFrom = rows.rows.getOrNull(at)?.title to item.id
+    }
+
+    /** Back from a title or the player: the same card, in the same row (or wherever that title now is) */
+    private fun refocusOpened() {
+        val (rowTitle, id) = openedFrom ?: return
+        openedFrom = null
+        rowsView.post {
+            var r = rows.rows.indexOfFirst { it.title == rowTitle && it.items.any { i -> i.id == id } }
+            if (r < 0) r = rows.rows.indexOfFirst { it.items.any { i -> i.id == id } }
+            if (r < 0) return@post
+            focusCard(r, rows.rows[r].items.indexOfFirst { it.id == id })
+        }
+    }
     /** Every row we have; [rows] shows the ones for the page chosen in the menu */
     private val allRows = mutableListOf<Row>()
     private var page = HOME
@@ -368,6 +389,7 @@ class HomeActivity : AppCompatActivity() {
             paintRail()
             render()
             placeLibraryRows()
+            refocusOpened()
             lifecycleScope.launch { refreshLibrary(); refreshKeepGoing() }
         }
         hero?.let { show(it) }
