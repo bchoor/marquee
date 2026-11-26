@@ -728,13 +728,15 @@ class TitleActivity : AppCompatActivity() {
         episodesList.adapter = rowsOf
         val at = list.indexOfFirst { it.optString("id") == videoId }
         if (at > 0) episodesList.scrollToPosition(at)
-        // the season's own trailers go under its last episode: Trailer 1, Trailer 2…
+        // the season's own trailers go at the top, before episode 1: Trailer 1, Trailer 2…
         lifecycleScope.launch {
             val yts = try { Tmdb.seasonTrailers(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyList() }
             if (season != s || episodesList.adapter !== rowsOf || yts.isEmpty()) return@launch
             rowsOf.addTrailers(yts.mapIndexed { i, yt ->
                 JSONObject().put("trailer", yt).put("name", "Trailer ${i + 1}").put("thumbnail", "https://img.youtube.com/vi/$yt/mqdefault.jpg")
             })
+            // the episode you're on stays in view under the trailers
+            if (at > 0 && !episodesList.hasFocus()) episodesList.scrollToPosition(at + yts.size)
         }
     }
 
@@ -1372,17 +1374,21 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
  *              The crew lands somewhere that is not on any chart.
  * The one whose sources are showing has a tangerine ring; the remote's has a white one.
  */
+private const val EPISODE = 0
+private const val TRAILER = 1
+
 class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state: (JSONObject) -> Pair<String, Float>,
                   private val onFocus: (JSONObject) -> Unit, private val onPick: (JSONObject) -> Unit,
                   private val onTrailer: (String, String) -> Unit) : RecyclerView.Adapter<EpisodeRows.Holder>() {
     val items: MutableList<JSONObject> = list.toMutableList()
 
-    /** The season's trailers, after its episodes */
+    /** The season's trailers, at the top of its episodes (Bikram, 2026-11-26) */
     fun addTrailers(trailers: List<JSONObject>) {
-        val at = items.size
-        items.addAll(trailers)
-        notifyItemRangeInserted(at, trailers.size)
+        items.addAll(0, trailers)
+        notifyItemRangeInserted(0, trailers.size)
     }
+
+    override fun getItemViewType(position: Int) = if (items[position].optString("trailer").isNotEmpty()) TRAILER else EPISODE
     class Holder(val row: LinearLayout, val image: ImageView, val number: TextView, val bar: View, val name: TextView, val meta: TextView, val blurb: TextView) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
@@ -1397,6 +1403,9 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
+        val trailer = viewType == TRAILER
+        // a trailer looks like what it is: a peach card with a TRAILER tag and a play mark on its still
+        val tint = (Ui.PEACH and 0x00FFFFFF) or 0x1F000000
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1406,7 +1415,11 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), round(0xFF232A4F.toInt(), 10, ctx, 2, Color.WHITE))
                 addState(intArrayOf(android.R.attr.state_selected), round(Color.TRANSPARENT, 10, ctx, 2, Ui.ACCENT))
-                addState(intArrayOf(), round(Color.TRANSPARENT, 10, ctx))
+                addState(intArrayOf(), round(if (trailer) tint else Color.TRANSPARENT, 10, ctx))
+            }
+            if (trailer) background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), round(0xFF3A2E3F.toInt(), 10, ctx, 2, Color.WHITE))
+                addState(intArrayOf(), round(tint, 10, ctx, 1, (Ui.PEACH and 0x00FFFFFF) or 0x66000000))
             }
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(3) }
         }
@@ -1421,9 +1434,21 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
         thumb.addView(image, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
         thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START))
+        if (trailer) {
+            thumb.addView(ctx.label("▶", 16f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0x99000000.toInt()) }
+                setPadding(ctx.dp(3), 0, 0, 0)
+            }, FrameLayout.LayoutParams(ctx.dp(26), ctx.dp(26), Gravity.CENTER))
+            thumb.addView(ctx.label("TRAILER", 8f, Ui.BG, bold = true).apply {
+                letterSpacing = 0.08f
+                background = round(Ui.PEACH, 3, ctx)
+                setPadding(ctx.dp(4), ctx.dp(1), ctx.dp(4), ctx.dp(1))
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(3), ctx.dp(3), 0, 0) })
+        }
         row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(84), ctx.dp(47)).apply { marginEnd = ctx.dp(10) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val name = ctx.label("", 13f, bold = true)
+        val name = ctx.label("", 13f, if (trailer) Ui.PEACH else Ui.TEXT, bold = true)
         val meta = ctx.label("", 11f, Ui.MUTED)
         val blurb = ctx.label("", 10f, 0xFF9AA1B8.toInt())
         words.addView(name)
@@ -1439,7 +1464,7 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
         val yt = ep.optString("trailer")
         if (yt.isNotEmpty()) {
             holder.row.isSelected = false
-            holder.number.text = "▶"
+            holder.number.text = ""
             holder.name.text = ep.optString("name")
             holder.meta.text = "This season · YouTube"
             holder.meta.visibility = View.VISIBLE
