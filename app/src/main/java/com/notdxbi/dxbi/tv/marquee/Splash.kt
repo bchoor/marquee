@@ -2,100 +2,296 @@ package com.notdxbi.dxbi.tv.marquee
 
 import android.animation.ValueAnimator
 import android.app.Activity
-import android.graphics.Outline
-import android.graphics.drawable.GradientDrawable
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.os.SystemClock
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
-import android.view.animation.OvershootInterpolator
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.PathParser
 import com.notdxbi.dxbi.tv.R
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * The splash while Home loads (the brand's timing): the ticket drops in, its perforation stitches
- * down, the play button punches through, the name rises in, and a light sheen loops until Home is
- * ready. The lockup is a quarter of the screen's width.
+ * The splash while Home loads, "Weld and punch" (brand README, about 3.8 s): a welding torch cuts the
+ * play triangle out of the ticket in sparks, the piece hangs by a thread, sways and falls, then the 3D
+ * play button flies in and slams into the hole (jolt, shock ring, spark burst) and MARQUEE rises in.
+ * Drawn on a canvas in the lockup's 108 x 72 units; the lockup is a quarter of the screen's width.
  */
 class Splash(private val activity: Activity) {
-    val view = FrameLayout(activity).apply { setBackgroundColor(Ui.BG); isClickable = true }
-    private val lockup = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-    private val ticket = FrameLayout(activity)
-    private val perforation = image(R.drawable.splash_perforation)
-    private val play = image(R.drawable.splash_play)
-    private val sheen = View(activity)
-    private val word = ImageView(activity).apply { setImageResource(R.drawable.marquee_wordmark); adjustViewBounds = true }
-    private var started = 0L
+    private val canvasView = Stage(activity)
+    val view: View get() = canvasView
     private var finished = false
-    private var loop: ValueAnimator? = null
 
-    private fun image(res: Int) = ImageView(activity).apply { setImageResource(res); scaleType = ImageView.ScaleType.FIT_XY }
+    fun start() = canvasView.begin()
 
-    fun start() {
-        started = SystemClock.uptimeMillis()
-        val w = activity.resources.displayMetrics.widthPixels / 4
-        val h = w * 72 / 108
-        ticket.addView(image(R.drawable.splash_ticket), FrameLayout.LayoutParams(w, h))
-        // the sheen: a soft white band, kept inside the ticket's body
-        sheen.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x00FFFFFF, 0x59FFFFFF, 0x00FFFFFF))
-        sheen.rotation = 18f
-        sheen.alpha = 0f
-        ticket.addView(sheen, FrameLayout.LayoutParams(w * 22 / 108, h * 2, Gravity.TOP).apply { topMargin = -h / 2 })
-        ticket.addView(perforation, FrameLayout.LayoutParams(w, h))
-        ticket.addView(play, FrameLayout.LayoutParams(w, h))
-        ticket.clipToOutline = true
-        ticket.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) = o.setRoundRect(w * 22 / 108, h * 14 / 72, w * 86 / 108, h * 58 / 72, w * 6f / 108)
-        }
-        lockup.addView(ticket, LinearLayout.LayoutParams(w, h))
-        lockup.addView(word, LinearLayout.LayoutParams(w * 62 / 100, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = w * 3 / 100 })
-        view.addView(lockup, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-
-        // 0–420 ms: the ticket fades and scales in with a slight overshoot
-        ticket.alpha = 0f; ticket.scaleX = 0.82f; ticket.scaleY = 0.82f; ticket.rotation = -4f
-        ticket.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f).setDuration(420).setInterpolator(OvershootInterpolator(1.4f)).start()
-        // 250–650 ms: the perforation stitches down
-        perforation.pivotY = h * 18f / 72; perforation.scaleY = 0f
-        perforation.animate().scaleY(1f).setStartDelay(250).setDuration(400).setInterpolator(DecelerateInterpolator()).start()
-        // 550–930 ms: the play button punches through
-        play.pivotX = w * 62f / 108; play.pivotY = h * 36f / 72; play.scaleX = 0f; play.scaleY = 0f
-        play.animate().scaleX(1f).scaleY(1f).setStartDelay(550).setDuration(380).setInterpolator(OvershootInterpolator(2f)).start()
-        // 750–1150 ms: the name rises in
-        word.alpha = 0f; word.translationY = activity.dp(10).toFloat()
-        word.animate().alpha(1f).translationY(0f).setStartDelay(750).setDuration(400).setInterpolator(DecelerateInterpolator()).start()
-        // from 1.3 s: the sheen sweeps the ticket every 1.8 s until Home is ready
-        view.postDelayed({
-            if (finished) return@postDelayed
-            sheen.alpha = 1f
-            loop = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1800
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener { a ->
-                    val t = (a.animatedValue as Float / 0.55f).coerceAtMost(1f)
-                    sheen.translationX = w * (0.1f + 0.8f * t)
-                }
-                start()
-            }
-        }, 1300)
-        // never stuck on the splash
-        view.postDelayed({ done() }, 10_000)
-    }
-
-    /** Home is ready: fade out (after at least 1.3 s on screen) */
+    /** Home is ready: fade out, but not before the play button has landed */
     fun done() {
         if (finished) return
-        val wait = (1300 - (SystemClock.uptimeMillis() - started)).coerceAtLeast(0)
         finished = true
-        view.postDelayed({
-            loop?.cancel()
-            lockup.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(280).start()
-            view.animate().alpha(0f).setStartDelay(200).setDuration(240).withEndAction { (view.parent as? ViewGroup)?.removeView(view) }.start()
+        val wait = (READY_MS - canvasView.elapsed()).coerceAtLeast(0)
+        canvasView.postDelayed({
+            canvasView.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(280)
+                .withEndAction { (canvasView.parent as? ViewGroup)?.removeView(canvasView) }.start()
         }, wait)
+    }
+
+    private inner class Stage(context: Context) : View(context) {
+        private var t0 = 0L
+        private val still = !ValueAnimator.areAnimatorsEnabled()
+        private val ticket = PathParser.createPathFromPathData(T).apply {
+            addPath(PathParser.createPathFromPathData(TRI))
+            fillType = Path.FillType.EVEN_ODD
+        }
+        private val tri = PathParser.createPathFromPathData(TRI)
+        private val seam = Path().apply { moveTo(52f, 26f); lineTo(68f, 36f); lineTo(52f, 46f); lineTo(52f, 29f) }
+        private val seamMeasure = PathMeasure(seam, false)
+        private val seamLength = seamMeasure.length
+        private val top = poly(52f, 26f, 68f, 36f, 56.5f, 36f)
+        private val left = poly(52f, 26f, 56.5f, 36f, 52f, 46f)
+        private val bottom = poly(52f, 46f, 56.5f, 36f, 68f, 36f)
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        private val perf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 2.5f; color = Ui.BG
+            pathEffect = DashPathEffect(floatArrayOf(3.5f, 4f), 0f)
+        }
+        private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Ui.ACCENT
+            typeface = ResourcesCompat.getFont(context, R.font.space_grotesk_bold)
+        }
+        private val part = Path()
+
+        private inner class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val max: Float) { var life = 0 }
+        private val sparks = ArrayList<Spark>()
+
+        init { setBackgroundColor(Ui.BG); isClickable = true }
+
+        fun begin() { t0 = SystemClock.uptimeMillis(); invalidate(); postDelayed({ this@Splash.done() }, 10_000) } // never stuck on the splash
+        fun elapsed() = if (still) END_MS.toLong() else SystemClock.uptimeMillis() - t0
+
+        override fun onDraw(c: Canvas) {
+            super.onDraw(c)
+            val t = elapsed().toFloat()
+            val w = width / 4f // the lockup: a quarter of the screen
+            val s = w / 108f
+            val gap = width * 0.022f
+            val textSize = width * 0.026f
+            val total = 72f * s + gap + textSize
+            val ox = (width - w) / 2f
+            val oy = (height - total) / 2f
+
+            c.save()
+            c.translate(ox, oy)
+            c.scale(s, s)
+            drawTicket(c, t)
+            c.restore()
+            drawWord(c, t, oy + 72f * s + gap, textSize)
+            if (!still && t < END_MS) postInvalidateOnAnimation()
+        }
+
+        private fun drawTicket(c: Canvas, t: Float) {
+            // 0–420 ms: fades in, scale .82 -> 1, rotate -4 -> 0, a little overshoot
+            val inP = ease(IN, t / 420f)
+            val hit = HIT_MS.toFloat()
+            c.save()
+            // the jolt at impact
+            if (t in hit..hit + 260f) {
+                val (jx, jy) = keys2((t - hit) / 260f, floatArrayOf(0f, 2.2f, -1.6f, 0.8f, 0f), floatArrayOf(0f, 1f, -0.6f, 0f, 0f))
+                c.translate(jx, jy)
+            }
+            val sc = 0.82f + 0.18f * inP
+            c.rotate(-4f * (1f - inP), 54f, 36f)
+            c.scale(sc, sc, 54f, 36f)
+            val alpha = (t / 420f).coerceIn(0f, 1f)
+            fill.color = Ui.ACCENT; fill.alpha = (255 * alpha).toInt()
+            c.drawPath(ticket, fill)
+            perf.alpha = (255 * alpha).toInt()
+            c.drawLine(40f, 18f, 40f, 54f, perf)
+
+            // the cut line, drawn as the torch goes, fading once the piece has fallen
+            val p = ((t - CUT_MS) / CUT_LEN).coerceIn(0f, 1f)
+            val cutAlpha = when { t < CUT_MS -> 0f; t < FALL_MS + 200 -> 1f; else -> 1f - ((t - FALL_MS - 200) / 200f).coerceIn(0f, 1f) }
+            if (cutAlpha > 0f && p > 0f) {
+                part.reset(); seamMeasure.getSegment(0f, seamLength * p, part, true)
+                stroke.color = Ui.BG; stroke.strokeWidth = 1.1f; stroke.alpha = (255 * cutAlpha).toInt(); stroke.shader = null
+                c.drawPath(part, stroke)
+            }
+
+            // the piece: in place, then hanging by its corner and swaying, then falling away
+            if (t < FALL_MS + 620) {
+                c.save()
+                if (t >= FALL_MS) {
+                    val f = ease(FALL, (t - FALL_MS) / 620f)
+                    c.translate(6f * f, 90f * f)
+                    c.rotate(70f * f)
+                }
+                if (t >= SWING_MS) {
+                    val k = ease(INOUT, (t - SWING_MS) / 800f)
+                    c.rotate(keys(k, floatArrayOf(0f, 34f, 14f, 28f, 22f), floatArrayOf(0f, 0.3f, 0.55f, 0.8f, 1f)), 52f, 27.5f)
+                }
+                fill.color = Ui.ACCENT
+                fill.alpha = if (t >= FALL_MS) (255 * (1f - ease(FALL, (t - FALL_MS) / 620f))).toInt() else (255 * alpha).toInt()
+                c.drawPath(tri, fill)
+                c.restore()
+            }
+
+            // the shock ring and the spark burst at impact
+            if (t >= hit && t < hit + 500f) {
+                val k = ease(OUT, (t - hit) / 500f)
+                stroke.color = Ui.PEACH; stroke.strokeWidth = 1.2f; stroke.alpha = (255 * 0.9f * (1f - k)).toInt()
+                c.drawCircle(58f, 36f, 6f * (0.6f + 2.6f * k), stroke)
+            }
+            if (t >= hit && t < hit + 380f) {
+                val k = ease(OUT, (t - hit) / 380f)
+                val g = 0.6f + 0.9f * k
+                stroke.color = Ui.PEACH; stroke.strokeWidth = 1f; stroke.alpha = (255 * (1f - k)).toInt()
+                for (i in 0 until 8) {
+                    val a = i / 8.0 * Math.PI * 2 + 0.3
+                    c.drawLine(58f + (cos(a) * 9 * g).toFloat(), 36f + (sin(a) * 9 * g).toFloat(), 58f + (cos(a) * 14 * g).toFloat(), 36f + (sin(a) * 14 * g).toFloat(), stroke)
+                }
+            }
+
+            // the 3D play button flies in, spinning, and squashes as it lands
+            if (t >= FLY_MS || still) {
+                c.save()
+                val e = if (still) 1f else ease(FLY, (t - FLY_MS) / 620f)
+                val tx = keys(e, floatArrayOf(-150f, -100f, 0f), floatArrayOf(0f, 0.3f, 1f))
+                val ty = keys(e, floatArrayOf(-70f, -48f, 0f), floatArrayOf(0f, 0.3f, 1f))
+                val sc2 = keys(e, floatArrayOf(3.2f, 2.6f, 1f), floatArrayOf(0f, 0.3f, 1f))
+                val rot = keys(e, floatArrayOf(-320f, -220f, 0f), floatArrayOf(0f, 0.3f, 1f))
+                val op = (e / 0.3f).coerceIn(0f, 1f)
+                c.translate(tx, ty)
+                c.scale(sc2, sc2, 58f, 36f)
+                c.rotate(rot, 58f, 36f)
+                if (t in hit..hit + 260f) {
+                    val k = (t - hit) / 260f
+                    c.scale(keys(k, floatArrayOf(1.22f, 0.94f, 1f), floatArrayOf(0f, 0.5f, 1f)), keys(k, floatArrayOf(0.86f, 1.06f, 1f), floatArrayOf(0f, 0.5f, 1f)), 58f, 36f)
+                }
+                val a = (255 * op).toInt()
+                fill.alpha = 255
+                fill.color = 0xFF3A4A8C.toInt(); fill.alpha = a; c.drawPath(top, fill)
+                fill.color = 0xFF1F2A5C.toInt(); fill.alpha = a; c.drawPath(left, fill)
+                fill.color = Ui.BG; fill.alpha = a; c.drawPath(bottom, fill)
+                stroke.color = 0xFF6F7FC4.toInt(); stroke.strokeWidth = 0.8f; stroke.alpha = a
+                c.drawLine(52f, 26f, 68f, 36f, stroke)
+                c.restore()
+            }
+
+            // the torch: a glowing seam behind it, sparks thrown up, then the seam cools
+            if (!still) weld(c, t, p)
+            c.restore()
+        }
+
+        private fun weld(c: Canvas, t: Float, p: Float) {
+            val cutting = t >= CUT_MS && t <= CUT_MS + CUT_LEN
+            val hotAlpha = when { t < CUT_MS -> 0f; cutting -> 1f; else -> 1f - ((t - CUT_MS - CUT_LEN) / 500f).coerceIn(0f, 1f) }
+            if (hotAlpha > 0f) {
+                part.reset(); seamMeasure.getSegment(seamLength * (p - 0.09f).coerceAtLeast(0f), seamLength * p, part, true)
+                stroke.shader = null; stroke.color = 0xFFFFB35C.toInt()
+                stroke.strokeWidth = 3f; stroke.alpha = (90 * hotAlpha).toInt(); c.drawPath(part, stroke)
+                stroke.strokeWidth = 1.5f; stroke.alpha = (255 * hotAlpha).toInt(); c.drawPath(part, stroke)
+            }
+            if (cutting) {
+                val pos = FloatArray(2)
+                seamMeasure.getPosTan(seamLength * p, pos, null)
+                val (x, y) = pos[0] to pos[1]
+                val r = 4f + Math.random().toFloat() * 2.2f
+                glow.shader = RadialGradient(x, y, r, intArrayOf(0xFFFFF7D6.toInt(), 0xE6FFD27A.toInt(), 0x00FF6A00), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+                c.drawCircle(x, y, r, glow)
+                fill.color = Color.WHITE; fill.alpha = 255
+                c.drawCircle(x, y, 1.2f, fill)
+                repeat(4) {
+                    val a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6
+                    val v = 0.6 + Math.random() * 1.1
+                    sparks += Spark(x, y, (cos(a) * v).toFloat(), (sin(a) * v * 0.8).toFloat(), 18f + Math.random().toFloat() * 22f)
+                }
+            }
+            val it = sparks.iterator()
+            while (it.hasNext()) {
+                val sp = it.next()
+                sp.vy += 0.07f; sp.x += sp.vx; sp.y += sp.vy; sp.life++
+                val k = 1f - sp.life / sp.max
+                if (k <= 0f) { it.remove(); continue }
+                stroke.shader = null
+                stroke.color = if (k > 0.6f) 0xFFFFF3C4.toInt() else if (k > 0.3f) 0xFFFFB35C.toInt() else 0xFFFF6A00.toInt()
+                stroke.strokeWidth = 0.5f + k * 0.5f
+                stroke.alpha = (255 * k).toInt()
+                c.drawLine(sp.x, sp.y, sp.x - sp.vx * 1.6f, sp.y - sp.vy * 1.6f, stroke)
+            }
+        }
+
+        /** MARQUEE, each letter rising 0.6 em and fading in, 35 ms apart */
+        private fun drawWord(c: Canvas, t: Float, y: Float, size: Float) {
+            letters.textSize = size
+            val spacing = size * 0.14f
+            val word = "MARQUEE"
+            val widths = word.map { letters.measureText(it.toString()) }
+            val total = widths.sum() + spacing * word.length + spacing
+            var x = (width - total) / 2f + spacing
+            val base = y + size * 0.8f
+            word.forEachIndexed { i, ch ->
+                val k = if (still) 1f else ease(RISE, (t - WORD_MS - i * 35f) / 400f)
+                letters.alpha = (255 * k).toInt()
+                if (k > 0f) c.drawText(ch.toString(), x, base + size * 0.6f * (1f - k), letters)
+                x += widths[i] + spacing
+            }
+        }
+    }
+
+    private companion object {
+        const val T = "M28 14h52a6 6 0 0 1 6 6v9a7 7 0 0 0 0 14v9a6 6 0 0 1-6 6H28a6 6 0 0 1-6-6v-9a7 7 0 0 0 0-14v-9a6 6 0 0 1 6-6z"
+        const val TRI = "M52 26L68 36L52 46z"
+        const val CUT_MS = 550f
+        const val CUT_LEN = 1300f
+        const val SWING_MS = CUT_MS + CUT_LEN + 80f // 1930
+        const val FALL_MS = SWING_MS + 820f // 2750
+        const val FLY_MS = FALL_MS + 450f // 3200
+        const val HIT_MS = 3820L // FLY_MS + 620
+        const val WORD_MS = HIT_MS + 150f
+        /** Home can take over once the button has landed and the name is up */
+        const val READY_MS = 4300L
+        const val END_MS = 4700f
+
+        val IN = floatArrayOf(0.2f, 1.4f, 0.4f, 1f)
+        val FALL = floatArrayOf(0.5f, 0f, 0.9f, 0.5f)
+        val FLY = floatArrayOf(0.6f, 0f, 0.9f, 0.6f)
+        val INOUT = floatArrayOf(0.42f, 0f, 0.58f, 1f)
+        val OUT = floatArrayOf(0f, 0f, 0.58f, 1f)
+        val RISE = floatArrayOf(0.2f, 0.8f, 0.2f, 1f)
+
+        fun poly(vararg p: Float) = Path().apply { moveTo(p[0], p[1]); var i = 2; while (i < p.size) { lineTo(p[i], p[i + 1]); i += 2 }; close() }
+
+        /** A CSS cubic-bezier easing at progress [x] (clamped to 0..1) */
+        fun ease(b: FloatArray, x: Float): Float {
+            val px = x.coerceIn(0f, 1f)
+            if (px == 0f || px == 1f) return px
+            fun bez(t: Float, a: Float, c: Float) = 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * c + t * t * t
+            var lo = 0f; var hi = 1f; var t = px
+            repeat(24) { t = (lo + hi) / 2; if (bez(t, b[0], b[2]) < px) lo = t else hi = t }
+            return bez(t, b[1], b[3])
+        }
+
+        /** Linear between keyframes [v] at offsets [at] */
+        fun keys(k: Float, v: FloatArray, at: FloatArray): Float {
+            if (k <= at.first()) return v.first()
+            for (i in 1 until at.size) if (k <= at[i]) return v[i - 1] + (v[i] - v[i - 1]) * (k - at[i - 1]) / (at[i] - at[i - 1])
+            return v.last()
+        }
+
+        /** Two tracks of evenly spaced keyframes */
+        fun keys2(k: Float, a: FloatArray, b: FloatArray): Pair<Float, Float> {
+            val at = FloatArray(a.size) { it / (a.size - 1f) }
+            return keys(k, a, at) to keys(k, b, at)
+        }
     }
 }
