@@ -28,7 +28,6 @@ class CollectionActivity : AppCompatActivity() {
     private lateinit var count: TextView
     private lateinit var bar: View
     private lateinit var track: View
-    private lateinit var upNext: TextView
     private lateinit var playNext: LinearLayout
     private lateinit var list: RecyclerView
     private lateinit var status: TextView
@@ -79,8 +78,7 @@ class CollectionActivity : AppCompatActivity() {
         content.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         content.addView(label(intent.getStringExtra("description").orEmpty(), 14f, lines = 2).apply { setLineSpacing(0f, 1.15f) },
             LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-        upNext = label("", 14f, Ui.MUTED)
-        content.addView(upNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        // no "Up next" line: the UP NEXT tag on the poster says it (Bikram, 2026-11-26)
         playNext = pillButton(R.drawable.ic_mq_play, "Play", primary = true).apply {
             setOnClickListener { Collections.standing(films).next?.let { Session.open(this@CollectionActivity, it.item(), autoplay = true) } }
             visibility = View.INVISIBLE
@@ -125,7 +123,6 @@ class CollectionActivity : AppCompatActivity() {
         count.text = if (s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"
         bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { width = (dp(200) * s.watched / s.total.coerceAtLeast(1)) }
         bar.requestLayout()
-        upNext.text = s.next?.let { "Up next: ${it.title} (${it.year})" }.orEmpty()
         playNext.visibility = if (s.next != null) View.VISIBLE else View.GONE
         adapter.next = s.next?.id
         val before = adapter.films
@@ -152,7 +149,7 @@ class CollectionActivity : AppCompatActivity() {
             val ctx = parent.context
             // poster as tall as the row allows, under 198dp, with room left for the title and year
             // lines and the focus grow: the words under a card are never cut by the screen's edge
-            val room = parent.height - parent.paddingTop - parent.paddingBottom - ctx.dp(56)
+            val room = parent.height - parent.paddingTop - parent.paddingBottom - ctx.dp(76)
             val h = if (room > 0) minOf(ctx.dp(198), room) else ctx.dp(198)
             val w = h * 2 / 3
             val box = LinearLayout(ctx).apply {
@@ -187,7 +184,7 @@ class CollectionActivity : AppCompatActivity() {
             val line = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
             card.addView(line, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
             box.addView(card, LinearLayout.LayoutParams(w, h))
-            val title = ctx.label("", 13f, bold = true)
+            val title = ctx.label("", 13f, bold = true, lines = 2) // a long title wraps instead of being cut
             box.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(8) })
             val info = ctx.label("", 11f, Ui.MUTED)
             box.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(3) })
