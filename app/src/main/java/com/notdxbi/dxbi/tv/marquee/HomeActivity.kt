@@ -171,6 +171,17 @@ open class HomeActivity : AppCompatActivity() {
     }
 
     /** Over Live TV: close, and the channel playing behind is full screen again */
+    private var nowPlaying: LinearLayout? = null
+
+    /** "Now playing · CNBC UK", with the programme on now under it */
+    private fun paintNowPlaying() {
+        val b = nowPlaying ?: return
+        val c = Live.byId(Live.lastId)
+        if (c == null) { b.visibility = View.GONE; return }
+        b.visibility = View.VISIBLE
+        setPill(b, null, "Now playing · ${c.name}", Epg.nowNext(c.tvg).first?.title.orEmpty())
+    }
+
     private fun backToLive() {
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
@@ -406,11 +417,18 @@ open class HomeActivity : AppCompatActivity() {
         // My List is a round icon, as on the title pages: + to add, ✓ once it's on the list
         listButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleList() } }
         buttons.addView(listButton, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) })
+        // over Live TV: the channel playing behind, one press away (Bikram, 2026-11-26)
+        if (overLive) {
+            nowPlaying = pillButton(R.drawable.ic_mq_live, "Now playing", sub = "").apply { setOnClickListener { backToLive() } }
+            buttons.addView(nowPlaying, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+            paintNowPlaying()
+        }
         addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
     }
 
     override fun onResume() {
         super.onResume()
+        paintNowPlaying()
         if (Api.authKey == null) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
         if (!loaded) { loaded = true; loadAll() } else {
