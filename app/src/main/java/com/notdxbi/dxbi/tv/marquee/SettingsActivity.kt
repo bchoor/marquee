@@ -634,6 +634,12 @@ open class SettingsActivity : AppCompatActivity() {
             .setNeutralButton("Remove") { _, _ -> Prefs.setText(pref, ""); checked.remove(pref); render() }
             .setNegativeButton("Cancel", null)
             .show()
+            .also { d ->
+                // Done on the keyboard saves, as Save does (a full-screen keyboard can hide the buttons)
+                input.setOnEditorActionListener { _, action, e ->
+                    if (action == EditorInfo.IME_ACTION_DONE || (e?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && e.action == android.view.KeyEvent.ACTION_DOWN)) { d.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.performClick(); true } else false
+                }
+            }
     }
 
     /** Trakt's code on screen; Marquee checks every few seconds until it's entered at trakt.tv/activate */
