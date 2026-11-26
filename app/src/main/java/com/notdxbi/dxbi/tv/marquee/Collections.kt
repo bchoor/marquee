@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -138,6 +139,27 @@ object Collections {
             }
             .sortedByDescending { it.second.lastWatched }
             .map { (c, s, _) -> c.copy(progress = s.watched.toFloat() / s.total, subtitle = "${s.watched} / ${s.total}" + (s.next?.let { " · Next: ${it.title}" } ?: "")) }
+    }
+
+    // ---- Pinned collections: your own list, kept on this TV (the Stremio library holds titles only) ----
+
+    fun pinned(): List<Item> = try {
+        JSONArray(Prefs.text("pinned_collections").ifEmpty { "[]" }).objects().map { o ->
+            Item(o.optString("id"), TYPE, o.optString("name"), o.optString("poster"), o.optString("background"), o.optString("description"), "")
+        }.onEach { items.putIfAbsent(it.id, it) }
+    } catch (_: Exception) { emptyList() }
+
+    fun isPinned(id: String) = pinned().any { it.id == id }
+
+    /** Pins or unpins; the newest pin comes first. Answers whether it's pinned now. */
+    fun togglePin(item: Item): Boolean {
+        val now = pinned()
+        val on = now.none { it.id == item.id }
+        val next = if (on) listOf(item) + now else now.filter { it.id != item.id }
+        Prefs.setText("pinned_collections", JSONArray(next.map { i ->
+            JSONObject().put("id", i.id).put("name", i.name).put("poster", i.poster).put("background", i.background).put("description", i.description)
+        }).toString())
+        return on
     }
 
     /** Tiles elsewhere: a ✓ on finished ones, "n / total" on started ones */

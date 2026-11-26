@@ -246,8 +246,9 @@ class HomeActivity : AppCompatActivity() {
     private fun render() {
         val shown = watchedHidden(when (page) {
             HOME -> allRows.filter { showAnime || it.kind != ANIME }
-            MY_LIST -> allRows.filter { it.title == MY_LIST_ROW }
+            MY_LIST -> allRows.filter { it.title == MY_LIST_ROW } + pinnedRow()
             COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
+                .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
             ANIME -> allRows.filter { it.kind == ANIME }
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
@@ -312,7 +313,8 @@ class HomeActivity : AppCompatActivity() {
         heroText.text = item.description
         heroMeta.text = "Collection"
         setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, "Play next")
-        listButton.visibility = View.GONE
+        listButton.visibility = View.VISIBLE
+        updateListButton()
         backdrop.load(backdropFor(item))
         pictureJob?.cancel()
         pictureJob = lifecycleScope.launch {
@@ -585,15 +587,25 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /** ＋ My List, or ✓ My List once it's on the list */
+    /** Your pinned collections, newest pin first */
+    private fun pinnedRow(): List<Row> = Collections.pinned().takeIf { it.isNotEmpty() }
+        ?.let { listOf(Row(PINNED, it.map(Collections::marked), wide = true, kind = COLLECTIONS)) }.orEmpty()
+
+    /** ＋ My List, or ✓ My List once it's on the list (for a collection: pinned) */
     private fun updateListButton() {
-        val on = hero?.let { Play.inWatchlist(it.id) } == true
+        val on = hero?.let { if (it.type == Collections.TYPE) Collections.isPinned(it.id) else Play.inWatchlist(it.id) } == true
         setPill(listButton, if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add, "My List")
         listButton.contentDescription = if (on) "Remove from My List" else "Add to My List"
     }
 
     private fun toggleList() {
         val item = hero ?: return
+        if (item.type == Collections.TYPE) {
+            val on = Collections.togglePin(item)
+            updateListButton()
+            Toast.makeText(this, if (on) "Pinned to My List" else "Unpinned", Toast.LENGTH_SHORT).show()
+            return
+        }
         val on = !Play.inWatchlist(item.id)
         Play.setWatchlist(item, on) { ok ->
             if (!ok) { Toast.makeText(this, "Couldn't update My List", Toast.LENGTH_SHORT).show(); return@setWatchlist }
@@ -618,6 +630,7 @@ class HomeActivity : AppCompatActivity() {
     companion object {
         const val CONTINUE = "Continue watching"
         const val MY_LIST_ROW = "My List"
+        const val PINNED = "Pinned collections"
         const val HOME = "home"
         const val SHOWS = "shows"
         const val MOVIES = "movies"
