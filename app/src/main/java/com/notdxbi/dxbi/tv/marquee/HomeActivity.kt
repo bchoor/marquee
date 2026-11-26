@@ -312,7 +312,7 @@ class HomeActivity : AppCompatActivity() {
     private fun showCollection(item: Item) {
         heroText.text = item.description
         heroMeta.text = "Collection"
-        setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, "Play next")
+        setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, "Play")
         listButton.visibility = View.VISIBLE
         updateListButton()
         backdrop.load(backdropFor(item))
