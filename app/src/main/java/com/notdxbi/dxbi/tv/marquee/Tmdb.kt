@@ -111,14 +111,102 @@ object Tmdb {
             .map { it.optString("key") }.distinct()
     }
 
-    private suspend fun items(path: String, type: String): kotlin.collections.List<Item> = coroutineScope {
-        val kind = if (type == "movie") "movie" else "tv"
-        val results = call(path)?.optJSONArray("results").objects()
+    private suspend fun items(path: String, type: String): kotlin.collections.List<Item> =
+        toItems(call(path)?.optJSONArray("results").objects().map { (if (type == "movie") "movie" else "tv") to it })
+
+    // ---- Discover ----
+
+    /** A genre to filter by: TMDB's id and name */
+    class Genre(val id: Int, val name: String)
+
+    private val genreLists = ConcurrentHashMap<String, kotlin.collections.List<Genre>>()
+
+    /** TMDB's genres for movies ("movie") or shows ("tv") */
+    suspend fun genres(kind: String): kotlin.collections.List<Genre> = genreLists[kind] ?: (call("/genre/$kind/list")?.optJSONArray("genres").objects()
+        .map { Genre(it.optInt("id"), it.optString("name")) }
+        .also { if (it.isNotEmpty()) genreLists[kind] = it })
+
+    /** What Discover asks TMDB for; years are inclusive, 0 means open */
+    data class Filter(val kind: String = "movie", val genre: Int = 0, val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc")
+
+    /** One page of titles that pass the filter, with whether more pages follow */
+    suspend fun discover(f: Filter, page: Int): Pair<kotlin.collections.List<Item>, Boolean> {
+        if (!enabled) return emptyList<Item>() to false
+        val date = if (f.kind == "movie") "primary_release_date" else "first_air_date"
+        val today = java.time.LocalDate.now().toString()
+        val sort = when (f.sort) { "date.desc" -> "$date.desc"; else -> f.sort }
+        val q = buildString {
+            append("/discover/${f.kind}?page=$page&sort_by=$sort&include_adult=false")
+            if (f.genre > 0) append("&with_genres=${f.genre}")
+            if (f.from > 0) append("&$date.gte=${f.from}-01-01")
+            append("&$date.lte=${if (f.to > 0) "${f.to}-12-31" else today}")
+            if (f.score > 0) append("&vote_average.gte=${f.score}")
+            // a score needs enough voters to mean something; "top rated" needs more
+            append("&vote_count.gte=${when { f.sort.startsWith("vote_average") -> if (f.kind == "movie") 1000 else 300; f.score > 0 -> 150; else -> 20 }}")
+        }
+        val j = call(q) ?: return emptyList<Item>() to false
+        val items = toItems(j.optJSONArray("results").objects().map { f.kind to it })
+        return items to (page < j.optInt("total_pages", 1).coerceAtMost(500))
+    }
+
+    /** A title picked to find more like it */
+    class Seed(val kind: String, val id: Int, val name: String, val year: String, val poster: String)
+
+    /** Movies and shows whose name matches, most popular first */
+    suspend fun findSeeds(text: String): kotlin.collections.List<Seed> {
+        if (!enabled || text.isBlank()) return emptyList()
+        val q = java.net.URLEncoder.encode(text.trim(), "UTF-8")
+        return call("/search/multi?query=$q&include_adult=false")?.optJSONArray("results").objects()
+            .filter { it.optString("media_type") in setOf("movie", "tv") }
+            .take(10)
+            .map { r ->
+                val kind = r.optString("media_type")
+                Seed(kind, r.optInt("id"), r.optString(if (kind == "movie") "title" else "name"),
+                    r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4),
+                    r.optString("poster_path").let { if (it.isEmpty() || it == "null") "" else IMG + "w185" + it })
+            }
+    }
+
+    /**
+     * Titles like all the seeds together: each seed's recommendations and similar titles (two pages),
+     * ranked by how many seeds point at them, then by how high each seed ranks them. Seeds themselves are left out.
+     */
+    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, kind: String? = null): kotlin.collections.List<Item> = coroutineScope {
+        if (!enabled || seeds.isEmpty()) return@coroutineScope emptyList()
+        val score = HashMap<String, Double>()
+        val hits = HashMap<String, Int>()
+        val found = HashMap<String, Pair<String, JSONObject>>()
+        val answers = seeds.flatMap { s ->
+            listOf("recommendations?page=1", "recommendations?page=2", "similar?page=1").map { tail ->
+                async { s to call("/${s.kind}/${s.id}/$tail")?.optJSONArray("results").objects() }
+            }
+        }.awaitAll()
+        val seen = HashMap<Seed, MutableSet<String>>()
+        for ((s, results) in answers) {
+            val mine = seen.getOrPut(s) { HashSet() }
+            results.forEachIndexed { i, r ->
+                val k = "${s.kind}/${r.optInt("id")}"
+                if (seeds.any { "${it.kind}/${it.id}" == k }) return@forEachIndexed
+                found[k] = s.kind to r
+                score[k] = (score[k] ?: 0.0) + 1.0 / (i + 2)
+                if (mine.add(k)) hits[k] = (hits[k] ?: 0) + 1
+            }
+        }
+        val ranked = found.keys.filter { kind == null || it.startsWith("$kind/") }
+            .sortedWith(compareByDescending<String> { hits[it] ?: 0 }.thenByDescending { score[it] ?: 0.0 })
+            .take(60).map { found.getValue(it) }
+        toItems(ranked)
+    }
+
+    /** TMDB results (each with its kind) as posters, with their IMDb ids; anime and titles with no poster are left out */
+    private suspend fun toItems(results: kotlin.collections.List<Pair<String, JSONObject>>): kotlin.collections.List<Item> = coroutineScope {
+        results
             // anime stays hidden: Japanese animation is left out of these rows
-            .filter { r -> !(r.optString("original_language") == "ja" && r.optJSONArray("genre_ids")?.let { g -> (0 until g.length()).any { g.optInt(it) == 16 } } == true) }
-            .filter { it.optString("poster_path").isNotEmpty() }
-        results.map { r ->
+            .filter { (_, r) -> !(r.optString("original_language") == "ja" && r.optJSONArray("genre_ids")?.let { g -> (0 until g.length()).any { g.optInt(it) == 16 } } == true) }
+            .filter { (_, r) -> r.optString("poster_path").let { it.isNotEmpty() && it != "null" } }
+            .map { (kind, r) ->
             async {
+                val type = if (kind == "movie") "movie" else "series"
                 val imdb = imdbOf(kind, r.optInt("id")) ?: return@async null
                 val date = r.optString(if (kind == "movie") "release_date" else "first_air_date")
                 val vote = r.optDouble("vote_average", 0.0)
