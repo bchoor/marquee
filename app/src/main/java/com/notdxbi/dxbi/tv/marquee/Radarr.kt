@@ -227,12 +227,20 @@ object Radarr {
                 else -> null
             }
         }
+        // the client's own speed: its time left is what's left at the speed it's getting now
+        val speed = r.optString("timeleft").takeIf { it.isNotEmpty() && it != "null" }?.let { t ->
+            val days = if ('.' in t.substringBefore(':')) t.substringBefore('.').toIntOrNull() ?: 0 else 0
+            val hms = t.substringAfter('.', t).takeIf { '.' in t.substringBefore(':') } ?: t
+            val p = hms.split(':').mapNotNull { it.substringBefore('.').toIntOrNull() }
+            val secs = days * 86400L + if (p.size == 3) p[0] * 3600L + p[1] * 60L + p[2] else 0L
+            if (secs > 0 && left > 0) speedName(left / secs) else null
+        }
         val line = when {
             state.equals("importPending", true) || state.equals("importing", true) -> "Importing into your library…"
             status.equals("warning", true) || state.equals("failedPending", true) -> "Download stalled in ${client.ifEmpty { "the client" }} · see Radarr"
             status.equals("queued", true) || (pct == 0 && left >= size) -> "Queued in ${client.ifEmpty { "the download client" }}"
             status.equals("completed", true) -> "Downloaded · importing…"
-            else -> listOfNotNull("Downloading $pct%", eta, client.ifEmpty { null }).joinToString(" · ")
+            else -> listOfNotNull("Downloading $pct%", speed, eta, client.ifEmpty { null }).joinToString(" · ")
         }
         return Progress(line, false)
     }
@@ -246,6 +254,12 @@ object Radarr {
         val ids = q.optJSONArray("records").objects().filter { it.optInt("movieId") == movieId }.map { it.optInt("id") }
         for (id in ids) call("/queue/$id?removeFromClient=true&blocklist=true", "DELETE")
         return ids.isNotEmpty()
+    }
+
+    /** 12.4 MB/s, 850 KB/s */
+    private fun speedName(bytesPerSec: Double): String = when {
+        bytesPerSec >= 1e6 -> String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSec / 1e6)
+        else -> "${maxOf(1, (bytesPerSec / 1e3).toInt())} KB/s"
     }
 
     private suspend fun clientFor(protocol: String): String = try {
