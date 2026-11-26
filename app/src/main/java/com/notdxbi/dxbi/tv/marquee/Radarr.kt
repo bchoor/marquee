@@ -46,7 +46,14 @@ object Radarr {
                 val text = r.body?.string().orEmpty().trim()
                 if (r.code == 401) throw ApiError("Radarr rejected the API key")
                 if (r.code == 404 && path.startsWith("/release")) throw NotInCache()
-                if (!r.isSuccessful) throw ApiError("Radarr answered ${r.code}")
+                if (!r.isSuccessful) {
+                    // Radarr says why in the body: a list of {propertyName, errorMessage} or {message}
+                    val why = try {
+                        if (text.startsWith("[")) JSONArray(text).optJSONObject(0)?.optString("errorMessage")
+                        else JSONObject(text).optString("message")
+                    } catch (_: Exception) { null }?.trim()?.takeIf { it.isNotEmpty() }
+                    throw ApiError(why?.let { "Radarr: $it" } ?: "Radarr answered ${r.code}")
+                }
                 if (text.startsWith("[")) JSONArray(text) else JSONObject(text.ifEmpty { "{}" })
             }
         }
