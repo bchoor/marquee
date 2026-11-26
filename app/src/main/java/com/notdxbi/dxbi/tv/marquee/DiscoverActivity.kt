@@ -150,7 +150,7 @@ class DiscoverActivity : AppCompatActivity() {
             }, gap())
         }
         chips.removeAllViews()
-        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv") else listOf("Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
+        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD) else listOf("Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
         val kindNow = if (like) likeKind else if (filter.lang == "hi") BOLLYWOOD else filter.kind
         for ((name, k) in kinds) chips.addView(chip(name).apply {
             isFocusable = true
@@ -268,7 +268,7 @@ class DiscoverActivity : AppCompatActivity() {
             loading = true
             status.text = "Finding titles like ${seeds.joinToString(", ") { it.name }}…"
             job = lifecycleScope.launch {
-                val got = Tmdb.likeThese(seeds, likeKind).filter(::passes)
+                val got = (if (likeKind == BOLLYWOOD) Tmdb.likeThese(seeds, "movie", "hi") else Tmdb.likeThese(seeds, likeKind)).filter(::passes)
                 loading = false
                 replaceWith(got)
                 status.text = if (got.isEmpty()) "Nothing like those passed the filters" else "${got.size} titles, most alike first"
