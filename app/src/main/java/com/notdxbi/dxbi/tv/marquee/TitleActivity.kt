@@ -327,12 +327,14 @@ class TitleActivity : AppCompatActivity() {
         // the show's description and cast: shown when the page opens, folded away once you move through the episodes
         logo = ImageView(this)
         facts = label("")
-        blurb = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        blurb = b
         desc = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
-        blurb.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        castLine = label("", 12f, Ui.MUTED, lines = 1)
-        blurb.addView(castLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        left.addView(blurb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); marginStart = dp(54) })
+        b.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val c = label("", 12f, Ui.MUTED, lines = 1)
+        castLine = c
+        b.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        left.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); marginStart = dp(54) })
 
         // episodes: season chips, then the season's episodes one under another
         episodesBox = LinearLayout(this).apply {
