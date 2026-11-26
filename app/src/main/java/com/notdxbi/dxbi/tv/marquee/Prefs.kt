@@ -83,6 +83,9 @@ object Prefs {
     val audioLanguage get() = listOf("en", null, "hi", "es")[choice("a_lang", 0).coerceIn(0, 3)]
     /** 0 auto, 1 always Dolby Digital (stereo and mono encoded too) */
     val soundOut get() = choice("sound_out", 0)
+    /** Settings → Audio: decode TrueHD / DTS and send them on as Dolby Digital 5.1 (on), or pass them straight through where the TV's output takes them (off) */
+    val convertTrueHd get() = on("conv_truehd", true)
+    val convertDts get() = on("conv_dts", true)
     val nightMode get() = on("night", false)
     /** 0 off, 1 forced only, 2 always */
     val subtitles get() = choice("subs", 1)
