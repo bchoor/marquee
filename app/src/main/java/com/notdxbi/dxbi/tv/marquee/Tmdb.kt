@@ -57,6 +57,7 @@ object Tmdb {
     private val LISTS = listOf(
         List("Trending Movies", "/trending/movie/week", "movie"),
         List("Trending Shows", "/trending/tv/week", "series"),
+        List("Popular Bollywood", "/discover/movie?with_original_language=hi&sort_by=popularity.desc&vote_count.gte=50", "movie"),
         List("Best Comedies", discover("movie", COMEDY), "movie"),
         List("Best Comedy Shows", discover("tv", COMEDY), "series"),
         List("Top Rated Movies", "/movie/top_rated", "movie"),
@@ -229,7 +230,7 @@ object Tmdb {
      * Titles like all the seeds together: each seed's recommendations and similar titles (two pages),
      * ranked by how many seeds point at them, then by how high each seed ranks them. Seeds themselves are left out.
      */
-    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, kind: String? = null): kotlin.collections.List<Item> = coroutineScope {
+    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, kind: String? = null, lang: String = ""): kotlin.collections.List<Item> = coroutineScope {
         if (!enabled || seeds.isEmpty()) return@coroutineScope emptyList()
         val score = HashMap<String, Double>()
         val hits = HashMap<String, Int>()
@@ -251,6 +252,8 @@ object Tmdb {
             }
         }
         val ranked = found.keys.filter { kind == null || it.startsWith("$kind/") }
+            // Bollywood: only Hindi-language titles
+            .filter { lang.isEmpty() || found.getValue(it).second.optString("original_language") == lang }
             .sortedWith(compareByDescending<String> { hits[it] ?: 0 }.thenByDescending { score[it] ?: 0.0 })
             .take(60).map { found.getValue(it) }
         toItems(ranked)
