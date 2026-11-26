@@ -34,6 +34,9 @@ object Prefs {
     val stopAfter get() = STOP_AFTER[choice("still", 2).coerceIn(0, 3)]
     /** 0 always, 1 ask, 2 never */
     val resume get() = choice("resume", 0)
+    /** The source last played for a movie or an episode (its [Source.key]), so Resume goes back to it */
+    fun lastSource(videoId: String) = text("last_src/$videoId")
+    fun setLastSource(videoId: String, key: String) = setText("last_src/$videoId", key)
 
     // ---- Sources ----
     val PER_RES = listOf(3, 5, 10, 0)
