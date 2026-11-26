@@ -49,7 +49,7 @@ class SearchActivity : AppCompatActivity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
         box = EditText(this).apply {
-            hint = if (collectionsFirst) "Search collections, movies and shows" else "Search movies, shows and collections"
+            hint = if (collectionsFirst) "Search collections, movies and shows" else "Search movies, shows, actors and collections"
             setHintTextColor(Ui.MUTED)
             setTextColor(Ui.TEXT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
@@ -158,6 +158,8 @@ class SearchActivity : AppCompatActivity() {
         val coroutineScope = lifecycleScope
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
         val collections = coroutineScope.async { withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
+        // actors too ("varun" finds Varun Dhawan and Varun Sharma): a row of each one's films and shows
+        val people = coroutineScope.async { withTimeoutOrNull(15_000) { Tmdb.people(q) }.orEmpty() }
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
@@ -187,6 +189,7 @@ class SearchActivity : AppCompatActivity() {
             found += items.size
         }
         if (!collectionsFirst) addCollections(collections.await())
+        for (r in people.await()) { fresh.add(r); show(false); found += r.items.size }
         show(true)
         status.text = if (found == 0) "Nothing found for “$q”" else ""
     }
