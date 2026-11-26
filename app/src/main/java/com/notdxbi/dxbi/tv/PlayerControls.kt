@@ -69,9 +69,7 @@ class PlayerControls(
     private val handler = Handler(Looper.getMainLooper())
     private var opener: View? = null
     private var lastFocus: View = play
-    private var stats: List<TextView>? = null
-    private var panelWidth = 0
-    private var panelStart = 0
+    private var statsPanel: StatsPanel? = null
     // what the stats panel reports that the player only tells as it happens
     private var videoDecoder = ""
     private var audioDecoder = ""
@@ -94,7 +92,7 @@ class PlayerControls(
         .map { activity.findViewById<View>(it) }
 
     override val visible get() = root.visibility == View.VISIBLE
-    override val panelOpen get() = panel.visibility == View.VISIBLE
+    override val panelOpen get() = panel.visibility == View.VISIBLE || statsPanel != null
 
     init {
         exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
@@ -263,7 +261,7 @@ class PlayerControls(
         timeLeft.text = if (duration > 0) "-" + time(duration - at) else "--:--"
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
-        stats?.let { cols -> statsColumns(cols.size).forEachIndexed { i, t -> cols[i].text = t } }
+        statsPanel?.show(statsColumns())
     }
 
     private fun time(ms: Long): String {
@@ -276,6 +274,15 @@ class PlayerControls(
 
     /** The remote stays inside an open menu: up and down move through it, sideways does nothing */
     override fun panelKey(code: Int): Boolean {
+        statsPanel?.let { p ->
+            // the stats take the remote: OK shows or hides the raw details, Back closes
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { p.toggleDetails(); paint() }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
+                else -> return false
+            }
+            return true
+        }
         if (!panelOpen) return false
         val rows = (0 until panelRows.childCount).map { panelRows.getChildAt(it) }.filter { it.isFocusable }
         val at = rows.indexOf(panelRows.findFocus())
@@ -289,10 +296,9 @@ class PlayerControls(
     }
 
     override fun closePanel(): Boolean {
+        statsPanel?.let { it.remove(); statsPanel = null; opener?.requestFocus(); poke(); return true }
         if (!panelOpen) return false
         panel.visibility = View.GONE
-        if (stats != null) panel.layoutParams = (panel.layoutParams as android.widget.FrameLayout.LayoutParams).apply { width = panelWidth; marginStart = panelStart }
-        stats = null
         panelRows.removeAllViews()
         opener?.requestFocus()
         poke()
@@ -492,176 +498,235 @@ class PlayerControls(
         else -> "$count channels"
     }
 
-    /** Stream stats as a wide sheet in columns, so every section shows at once (one column on a narrow screen) */
+    /** Stream stats, design A "Panel": across the top, so the timeline and buttons stay visible below */
     private fun showStats(from: View) {
-        openPanel(from, "Stream stats")
-        val wide = activity.resources.configuration.screenWidthDp >= 720
-        val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
-        panelWidth = lp.width; panelStart = lp.marginStart
-        if (wide) panel.layoutParams = lp.apply { width = ViewGroup.LayoutParams.MATCH_PARENT; marginStart = marginEnd }
-        val count = if (wide) 3 else 1
-        val holder = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; isFocusable = true }
-        val cols = List(count) {
-            TextView(activity).apply {
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setLineSpacing(0f, 1.2f)
-                setPadding(dp(12), 0, dp(12), dp(10))
-                holder.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            }
-        }
-        panelRows.addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        stats = cols
-        holder.requestFocus()
+        closePanel()
+        opener = from
+        statsPanel = StatsPanel(activity, panel.parent as android.widget.FrameLayout)
         paint()
     }
 
-    /** The sections, spread over the columns: picture | sound | network and the TV */
-    private fun statsColumns(count: Int): List<String> {
-        val s = statsText().split("\n\n")
-        if (count == 1) return listOf(s.joinToString("\n\n"))
-        val v = s.filter { it.startsWith("— VIDEO") || it.startsWith("— DISPLAY") }
-        val a = s.filter { it.startsWith("— AUDIO") }
-        val rest = s - v.toSet() - a.toSet()
-        return listOf(v, a, rest).map { it.joinToString("\n\n") }
+    private fun statsColumns() = listOf(pictureColumn(), soundColumn(), connectionColumn(), tvColumn())
+
+    // frames shown per second, measured from the decoder's count (the file only says what it should be)
+    private var fpsCount = -1
+    private var fpsAt = 0L
+    private var fpsNow = 0f
+
+    private fun codecName(mime: String?) = when (mime) {
+        null -> null
+        MimeTypes.VIDEO_H265 -> "HEVC"
+        MimeTypes.VIDEO_H264 -> "H.264"
+        MimeTypes.VIDEO_AV1 -> "AV1"
+        MimeTypes.VIDEO_VP9 -> "VP9"
+        MimeTypes.VIDEO_DOLBY_VISION -> "HEVC"
+        else -> mime.substringAfter('/').removePrefix("x-").uppercase()
     }
 
-    private fun statsText(): String {
+    private fun mbps(bits: Int) = "%.1f Mbps".format(bits / 1_000_000f)
+    private fun trim(v: Float, unit: String) = "%.3f".format(v).trimEnd('0').trimEnd('.') + " $unit"
+
+    private fun pictureColumn(): StatsPanel.Column {
         val video = exo.videoFormat
-        val audio = exo.audioFormat
-        fun codec(mime: String?) = when (mime) {
-            null -> "—"
-            MimeTypes.VIDEO_H265 -> "HEVC"
-            MimeTypes.VIDEO_H264 -> "H.264"
-            MimeTypes.VIDEO_AV1 -> "AV1"
-            MimeTypes.VIDEO_VP9 -> "VP9"
-            MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
-            else -> mime.substringAfter('/').removePrefix("x-").uppercase()
+        val raw = mutableListOf<String>()
+        if (video == null) return StatsPanel.Column("Picture", R.drawable.ic_picture, "Waiting for video")
+        val c = video.colorInfo
+        val dv = video.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || video.codecs?.startsWith("dv") == true
+        val profile = video.codecs?.let { Regex("""dv\w{2}\.(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val picture = when {
+            dv -> "Dolby Vision"
+            c?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
+            c?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+            else -> "SDR"
         }
-        fun mbps(bits: Int) = "%.1f Mbps".format(bits / 1_000_000f)
-        val lines = mutableListOf<String>()
-
-        lines += "— VIDEO —"
-        if (video != null) {
-            val c = video.colorInfo
-            val picture = when {
-                video.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || video.codecs?.startsWith("dv") == true -> "Dolby Vision" + (video.codecs?.let { Regex("""dv\w{2}\.(\d+)""").find(it)?.groupValues?.get(1)?.let { p -> " P${p.toInt()}" } } ?: "")
-                c?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
-                c?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
-                else -> "SDR"
-            }
-            val res = when { video.height >= 2000 || video.width >= 3500 -> "4K"; video.height > 0 -> "${maxOf(video.height, video.width * 9 / 16)}p"; else -> null }
-            val fps = video.frameRate.takeIf { it > 0 }?.let { "%.3f fps".format(it).replace(Regex("""\.?0+ fps"""), " fps") }
-            lines += listOfNotNull(res, codec(video.sampleMimeType), picture, fps).joinToString(" · ")
-            val space = when (c?.colorSpace) { C.COLOR_SPACE_BT2020 -> "BT.2020"; C.COLOR_SPACE_BT709 -> "BT.709"; C.COLOR_SPACE_BT601 -> "BT.601"; else -> null }
-            val depth = c?.lumaBitdepth?.takeIf { it > 0 }?.let { "$it-bit" }
-            val rate = listOfNotNull(
-                video.averageBitrate.takeIf { it > 0 }?.let { "avg ${mbps(it)}" },
-                video.peakBitrate.takeIf { it > 0 }?.let { "peak ${mbps(it)}" },
-                video.bitrate.takeIf { it > 0 && video.averageBitrate <= 0 }?.let { mbps(it) },
-            )
-            lines += (listOf("${video.width} × ${video.height}") + listOfNotNull(space, depth) + rate).joinToString(" · ")
-        } else lines += "—"
-        if (videoDecoder.isNotEmpty()) lines += "Decoder " + videoDecoder + (if (videoDecoder.startsWith("c2.android") || videoDecoder.startsWith("OMX.google")) " (software)" else " (hardware)")
-        exo.videoDecoderCounters?.let { d ->
-            d.ensureUpdated()
-            lines += "Frames ${d.renderedOutputBufferCount} shown · ${d.droppedBufferCount} dropped" + (if (d.skippedOutputBufferCount > 0) " · ${d.skippedOutputBufferCount} skipped" else "")
+        val pictureColor = when (picture) { "Dolby Vision" -> 0xFFF5C46A.toInt(); "SDR" -> 0xFF9AA0AA.toInt(); else -> 0xFF7DB7FF.toInt() }
+        val res = when { video.height >= 2000 || video.width >= 3500 -> "4K"; video.height > 0 -> "${maxOf(video.height, video.width * 9 / 16)}p"; else -> null }
+        val chips = listOfNotNull(
+            res?.let { StatsPanel.Chip(it, com.notdxbi.dxbi.tv.marquee.Ui.PEACH, true) },
+            StatsPanel.Chip(picture + (if (dv && profile != null) " · P$profile" else ""), pictureColor, false),
+            codecName(video.sampleMimeType)?.let { StatsPanel.Chip(it, 0xFFB8BDC7.toInt(), false) },
+        )
+        val space = when (c?.colorSpace) { C.COLOR_SPACE_BT2020 -> "BT.2020"; C.COLOR_SPACE_BT709 -> "BT.709"; C.COLOR_SPACE_BT601 -> "BT.601"; else -> null }
+        val depth = c?.lumaBitdepth?.takeIf { it > 0 }?.let { "$it-bit" }
+        val counters = exo.videoDecoderCounters?.also { it.ensureUpdated() }
+        counters?.let { d ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (fpsCount < 0 || !exo.isPlaying) { fpsCount = d.renderedOutputBufferCount; fpsAt = now; if (!exo.isPlaying) fpsNow = 0f }
+            else if (now - fpsAt >= 1000) { fpsNow = (d.renderedOutputBufferCount - fpsCount) * 1000f / (now - fpsAt); fpsCount = d.renderedOutputBufferCount; fpsAt = now }
         }
+        val fileFps = video.frameRate.takeIf { it > 0 }
+        val fps = listOfNotNull(fileFps?.let { trim(it, "fps") }, fpsNow.takeIf { it > 0 }?.let { "playing %.1f".format(it) }).joinToString(" · ")
+        val bitrate = video.averageBitrate.takeIf { it > 0 } ?: video.bitrate.takeIf { it > 0 }
+        var tvMode: String? = null
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) activity.display?.let { d ->
+            val m = d.mode
+            tvMode = trim(m.refreshRate, "Hz")
+            val hdr = d.hdrCapabilities?.supportedHdrTypes?.map { when (it) { 1 -> "DV"; 2 -> "HDR10"; 3 -> "HLG"; 4 -> "HDR10+"; else -> "type $it" } }.orEmpty()
+            raw += "Display ${m.physicalWidth}×${m.physicalHeight} @ %.3f Hz".format(m.refreshRate) + (if (hdr.isNotEmpty()) " · " + hdr.joinToString(", ") else "")
+        }
+        raw.add(0, listOfNotNull(video.sampleMimeType, video.codecs).joinToString(" · "))
+        if (videoDecoder.isNotEmpty()) raw.add(1, videoDecoder + (if (videoDecoder.startsWith("c2.android") || videoDecoder.startsWith("OMX.google")) " (software)" else " (hardware)"))
+        video.peakBitrate.takeIf { it > 0 }?.let { raw += "Peak ${mbps(it)}" }
+        counters?.let { raw += "Frames ${it.renderedOutputBufferCount} shown" + (if (it.skippedOutputBufferCount > 0) " · ${it.skippedOutputBufferCount} skipped" else "") }
+        return StatsPanel.Column(
+            "Picture", R.drawable.ic_picture,
+            listOfNotNull(res, picture).joinToString(" · "),
+            chips = chips,
+            rows = listOf(
+                "Size" to (if (video.width > 0) "${video.width} × ${video.height}" else null),
+                "Colour" to listOfNotNull(space, depth).joinToString(" · "),
+                "Frame rate" to fps,
+                "Bitrate" to bitrate?.let { mbps(it) },
+                "Frames" to counters?.droppedBufferCount?.let { if (it == 0) "none dropped" else "$it dropped" },
+                "TV mode" to tvMode,
+            ),
+            raw = raw,
+        )
+    }
 
-        lines += ""
-        lines += "— AUDIO —"
+    private fun soundName(f: androidx.media3.common.Format): String {
+        val atmos = listOfNotNull(f.label, f.codecs).any { it.contains("atmos", true) }
+        return when (f.sampleMimeType) {
+            MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital+ Atmos"
+            MimeTypes.AUDIO_E_AC3 -> if (atmos) "Dolby Digital+ Atmos" else "Dolby Digital+"
+            MimeTypes.AUDIO_AC3 -> "Dolby Digital"
+            MimeTypes.AUDIO_TRUEHD -> if (atmos) "TrueHD Atmos" else "TrueHD"
+            MimeTypes.AUDIO_DTS -> "DTS"
+            MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
+            MimeTypes.AUDIO_DTS_EXPRESS -> "DTS Express"
+            MimeTypes.AUDIO_AAC -> "AAC"
+            MimeTypes.AUDIO_OPUS -> "Opus"
+            MimeTypes.AUDIO_FLAC -> "FLAC"
+            MimeTypes.AUDIO_MPEG -> "MP3"
+            MimeTypes.AUDIO_RAW -> "PCM"
+            else -> f.sampleMimeType?.substringAfter('/')?.removePrefix("x-")?.uppercase() ?: "Sound"
+        }
+    }
+
+    private fun languageName(code: String?) = code?.takeIf { it.isNotEmpty() && it != "und" }?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { it } }
+
+    private fun soundColumn(): StatsPanel.Column {
+        val audio = exo.audioFormat ?: return StatsPanel.Column("Sound", R.drawable.ic_audio, "Waiting for sound")
+        val name = soundName(audio)
+        val channels = audio.channelCount.takeIf { it > 0 }?.let { channelName(it) }
         val live = TvAudioSink.live
-        if (audio != null) {
-            lines += codec(audio.sampleMimeType).let { if (audio.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC) "E-AC3 Atmos" else it } +
-                (audio.channelCount.takeIf { it > 0 }?.let { " " + channelName(it) } ?: "") +
-                (audio.sampleRate.takeIf { it > 0 }?.let { " · ${it / 1000} kHz" } ?: "") +
-                (audio.bitrate.takeIf { it > 0 }?.let { " · ${it / 1000} kbps" } ?: "")
-            listOfNotNull(audio.language, audio.label).filter { it.isNotEmpty() && it != "und" }.takeIf { it.isNotEmpty() }?.let { lines += "Track " + it.joinToString(" · ") }
-        } else lines += "—"
-        // what the soundbar gets: converted live, or as the TV sends it
-        if (live.isNotEmpty()) lines += "→ To the TV: " + live.replace(" (encoded live from", " (live from") else if (audioOut.isNotEmpty()) lines += "→ To the TV: $audioOut"
-        if (audioDecoder.isNotEmpty()) lines += "Decoder $audioDecoder"
+        val chips = listOfNotNull(
+            channels?.let { StatsPanel.Chip(it, com.notdxbi.dxbi.tv.marquee.Ui.PEACH, true) },
+            when {
+                live.isNotEmpty() -> StatsPanel.Chip("Live encode", com.notdxbi.dxbi.tv.marquee.Ui.ACCENT, true)
+                audioOut.contains("passthrough") -> StatsPanel.Chip("Passthrough", com.notdxbi.dxbi.tv.marquee.Ui.GO, false)
+                audioOut.isNotEmpty() -> StatsPanel.Chip("Decoded", 0xFFB8BDC7.toInt(), false)
+                else -> null
+            },
+        )
+        val toTv = if (live.isNotEmpty()) live.substringBefore(" (encoded live") else audioOut.replace(" (passthrough)", "").replace(" (decoded)", "")
         val audioTracks = exo.currentTracks.groups.count { it.type == C.TRACK_TYPE_AUDIO }
         val textTracks = exo.currentTracks.groups.count { it.type == C.TRACK_TYPE_TEXT }
-        lines += "Tracks $audioTracks audio · $textTracks subtitles"
-        exo.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }?.let { g ->
-            val f = (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) }
-            if (f != null) lines += "Subtitles " + listOfNotNull(f.language, f.label, f.sampleMimeType?.substringAfter('/')).filter { it.isNotEmpty() }.joinToString(" · ")
+        val sub = exo.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }?.let { g ->
+            (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) }
         }
+        val raw = listOfNotNull(
+            audioDecoder.takeIf { it.isNotEmpty() }?.let { "Decoder $it" },
+            "${audio.sampleMimeType} → " + (if (live.isNotEmpty()) "audio/ac3 (live)" else audioOut.ifEmpty { "…" }),
+            listOfNotNull(audio.sampleRate.takeIf { it > 0 }?.let { "${it / 1000} kHz" }, audio.bitrate.takeIf { it > 0 }?.let { "${it / 1000} kbps" }).joinToString(" · ").ifEmpty { null },
+        )
+        return StatsPanel.Column(
+            "Sound", R.drawable.ic_audio, name,
+            chips = chips,
+            rows = listOf(
+                "From file" to listOfNotNull(name, channels).joinToString(" "),
+                "To the TV" to toTv,
+                "Language" to listOfNotNull(languageName(audio.language), audio.label?.takeIf { it.isNotEmpty() }).joinToString(" · "),
+                "Tracks" to "$audioTracks audio · $textTracks subs",
+                "Subtitles" to (sub?.let { listOfNotNull(languageName(it.language), it.label?.takeIf { l -> l.isNotEmpty() }).joinToString(" · ").ifEmpty { "On" } } ?: "Off"),
+            ),
+            raw = raw,
+        )
+    }
 
-        lines += ""
-        lines += "— NETWORK —"
-        // seconds of video downloaded ahead of what's playing, against the 60 s the player fills up to (StreamBuffer)
+    private fun connectionColumn(): StatsPanel.Column {
         val ahead = exo.totalBufferedDuration / 1000f
         val target = StreamBuffer.maxMs / 1000f
-        val full = (ahead / target * 16).toInt().coerceIn(0, 16)
-        lines += "Buffer [" + "■".repeat(full) + "·".repeat(16 - full) + "] %.1f of %.0f s".format(ahead, target)
-        lines += "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576)
-        if (bandwidth > 0) lines += "Download %.0f Mbps".format(bandwidth / 1_000_000f)
-        lines += "Stalls $stalls" + (if (firstFrameMs >= 0) " · started in %.1f s".format(firstFrameMs / 1000f) else "")
+        val trouble = exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING || ahead < 8f || stalls > 2
+        val color = if (trouble) com.notdxbi.dxbi.tv.marquee.Ui.WARN else com.notdxbi.dxbi.tv.marquee.Ui.GO
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
-        listOfNotNull(android.net.Uri.parse(stream.optString("url")).host, video?.containerMimeType?.substringAfter('/')?.removePrefix("x-"))
-            .takeIf { it.isNotEmpty() }?.let { lines += "From " + it.joinToString(" · ") }
-
-        lines += ""
-        lines += "— DISPLAY —"
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            activity.display?.let { d ->
-                val m = d.mode
-                val hdr = d.hdrCapabilities?.supportedHdrTypes?.map {
-                    when (it) { 1 -> "DV"; 2 -> "HDR10"; 3 -> "HLG"; 4 -> "HDR10+"; else -> "type $it" }
-                }.orEmpty()
-                lines += "${m.physicalWidth} × ${m.physicalHeight} · %.0f Hz".format(m.refreshRate) + (if (hdr.isNotEmpty()) " · " + hdr.joinToString(", ") else "")
-            }
+        val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
+        val service = when {
+            host.contains("real-debrid") || host.contains("rdeb") -> "Real-Debrid"
+            host.contains("alldebrid") -> "AllDebrid"
+            host.contains("premiumize") -> "Premiumize"
+            host.contains("torbox") -> "TorBox"
+            host.contains("easynews") -> "Easynews"
+            host.contains("elfhosted") -> "ElfHosted"
+            else -> null
         }
-        lines += ""
-        lines += "— THE TV —"
-        lines += deviceLines()
-        return lines.joinToString("\n")
+        val from = listOfNotNull(stream.optString("provider").takeIf { it.isNotEmpty() }, service).distinct().joinToString(" · ").ifEmpty { host }
+        return StatsPanel.Column(
+            "Connection", R.drawable.ic_stats,
+            if (trouble) "Buffering" else "Smooth", color,
+            bar = StatsPanel.Bar(listOf((ahead / target) to color)),
+            rows = listOf(
+                "Buffered" to "%.0f of %.0f s".format(ahead, target),
+                "Download" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Stalls" to (if (stalls == 0) "none" else "$stalls"),
+                "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
+                "From" to from,
+            ),
+            raw = listOfNotNull(
+                host.takeIf { it.isNotEmpty() },
+                exo.videoFormat?.containerMimeType,
+                "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576),
+            ),
+        )
     }
 
     // ---- What Marquee costs the TV: memory, CPU, GPU ----
     private var cpuTicks = -1L
+    private var cpuText: String? = null
     private var pss = 0L
     private var pssAt = 0L
     private var cpuAt = 0L
+    private val gpuPaths = listOf("/sys/kernel/gpu/gpu_busy", "/sys/class/misc/mali0/device/utilization", "/sys/devices/platform/mali/utilization", "/proc/mali/utilization")
 
-    private fun deviceLines(): List<String> {
-        val out = mutableListOf<String>()
+    private fun tvColumn(): StatsPanel.Column {
         val am = activity.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val t = android.os.SystemClock.elapsedRealtime()
         if (t - pssAt > 3000) { pss = android.os.Debug.getPss() * 1024L; pssAt = t } // (slow to read: every 3 s)
         val mine = pss // this app's own share (PSS)
-        val total = mi.totalMem
+        val total = mi.totalMem.coerceAtLeast(1)
         val free = mi.availMem
         val others = (total - free - mine).coerceAtLeast(0)
         fun mb(b: Long) = "%,d MB".format(b / 1_048_576)
-        // a bar of 30: Marquee ■, everything else ▒, free ·
-        val n = 20
-        val a = (mine * n / total).toInt().coerceIn(if (mine > 0) 1 else 0, n)
-        val b = (others * n / total).toInt().coerceIn(0, n - a)
-        out += "Memory [" + "■".repeat(a) + "▒".repeat(b) + "·".repeat(n - a - b) + "]"
-        out += "■ Marquee ${mb(mine)} · ▒ others ${mb(others)}"
-        out += "· free ${mb(free)} of ${mb(total)}"
         // CPU: this app's share of all cores since the last look (the TV keeps other apps' figures private)
         try {
             val f = java.io.File("/proc/self/stat").readText().substringAfterLast(')').trim().split(' ')
             val ticks = f[11].toLong() + f[12].toLong() // utime + stime
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (cpuTicks >= 0 && now > cpuAt) {
+            if (cpuTicks >= 0 && t - cpuAt >= 1000) {
                 val hz = android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK).coerceAtLeast(1)
                 val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                val pct = (ticks - cpuTicks) * 1000.0 / hz / (now - cpuAt) * 100 / cores
-                out += "CPU %.0f%% of %d cores".format(pct, cores)
-            } else out += "CPU measuring…"
-            cpuTicks = ticks; cpuAt = now
-        } catch (_: Exception) { out += "CPU not readable" }
+                val pct = (ticks - cpuTicks) * 1000.0 / hz / (t - cpuAt) * 100 / cores
+                cpuText = "%.0f%% of %d cores".format(pct, cores)
+            }
+            if (cpuTicks < 0 || t - cpuAt >= 1000) { cpuTicks = ticks; cpuAt = t }
+        } catch (_: Exception) { cpuText = null }
         // GPU: Mali reports its load in sysfs, where the TV lets apps read it
-        val gpu = listOf("/sys/kernel/gpu/gpu_busy", "/sys/class/misc/mali0/device/utilization", "/sys/devices/platform/mali/utilization", "/proc/mali/utilization")
-            .firstNotNullOfOrNull { path -> try { java.io.File(path).readText().trim().takeIf { it.isNotEmpty() } } catch (_: Exception) { null } }
-        out += if (gpu != null) "GPU busy ${gpu.filter { it.isDigit() }.take(3)}%" else "GPU load not readable"
-        return out
+        val gpu = gpuPaths.firstNotNullOfOrNull { path -> try { java.io.File(path).readText().trim().takeIf { it.isNotEmpty() }?.let { path to it } } catch (_: Exception) { null } }
+        val slate = 0xFF5A6478.toInt()
+        return StatsPanel.Column(
+            "This TV", R.drawable.ic_mq_tv,
+            "${mb(free)} free",
+            bar = StatsPanel.Bar(
+                listOf(mine.toFloat() / total to com.notdxbi.dxbi.tv.marquee.Ui.ACCENT, others.toFloat() / total to slate),
+                listOf("Marquee ${mb(mine)}" to com.notdxbi.dxbi.tv.marquee.Ui.ACCENT, "Other apps ${mb(others)}" to slate),
+            ),
+            rows = listOf(
+                "CPU" to cpuText,
+                "GPU" to gpu?.second?.filter { it.isDigit() }?.take(3)?.takeIf { it.isNotEmpty() }?.let { "$it% busy" },
+                "Memory" to "${mb(total)} total",
+            ),
+            raw = listOfNotNull("PSS ${mb(mine)} · availMem ${mb(free)}", gpu?.first?.let { "GPU $it" }),
+        )
     }
 
     private companion object {
