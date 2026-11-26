@@ -206,6 +206,7 @@ class CollectionActivity : AppCompatActivity() {
             h.card.contentDescription = f.title + if (watched) ", watched" else ""
             h.card.setOnClickListener { onOpen(f) }
             h.card.setOnFocusChangeListener { v, has ->
+                v.brighten(has)
                 v.animate().scaleX(if (has) 1.08f else 1f).scaleY(if (has) 1.08f else 1f).setDuration(120).start()
                 v.elevation = if (has) v.dp(6).toFloat() else 0f
             }
