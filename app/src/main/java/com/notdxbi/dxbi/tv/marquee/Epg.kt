@@ -68,7 +68,7 @@ object Epg {
 
     private val fmt = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
 
-    private fun time(s: String?): Long = try { fmt.parse(s?.trim() ?: return 0)?.time ?: 0 } catch (_: Exception) { 0 }
+    private fun time(s: String?): Long = if (s == null) 0 else try { fmt.parse(s.trim())?.time ?: 0 } catch (_: Exception) { 0 }
 
     /** Streams the file and keeps only programmes from 1 h ago to 12 h ahead */
     private fun parse(file: File) {
