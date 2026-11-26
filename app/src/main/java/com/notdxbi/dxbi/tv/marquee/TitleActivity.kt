@@ -612,12 +612,17 @@ class TitleActivity : AppCompatActivity() {
             c.visibility = if (cast.isEmpty()) View.GONE else View.VISIBLE
         }
         val seasonCount = meta.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
-        metaLine.text = listOf(
-            meta.optString("releaseInfo", meta.optString("year")),
-            if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
-            meta.optJSONArray("genres").strings().take(3).joinToString(", "),
-            meta.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" }?.let { "IMDb $it" }.orEmpty(),
-        ).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        // IMDb from the add-on, then Rotten Tomatoes / Metacritic from OMDb once looked up
+        fun paintMeta() {
+            metaLine.text = (listOf(
+                meta.optString("releaseInfo", meta.optString("year")),
+                if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
+                meta.optJSONArray("genres").strings().take(3).joinToString(", "),
+                meta.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty(),
+            ) + Omdb.labels(item.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        }
+        paintMeta()
+        Omdb.fetch(item.id) { if (!isDestroyed) paintMeta() }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
         trailerYt = Session.trailerId(meta)
         trailerButton.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
