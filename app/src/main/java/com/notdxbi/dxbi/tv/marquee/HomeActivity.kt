@@ -178,7 +178,7 @@ class HomeActivity : AppCompatActivity() {
         add(HOME, R.drawable.ic_mq_home, "Home") { showPage(HOME) }
         add(SHOWS, R.drawable.ic_mq_tv, "Shows") { showPage(SHOWS) }
         add(MOVIES, R.drawable.ic_mq_movie, "Movies") { showPage(MOVIES) }
-        add(COLLECTIONS, R.drawable.ic_mq_collections, "Collections", indent = true) { showPage(COLLECTIONS) }
+        add(COLLECTIONS, R.drawable.ic_mq_collections, "Collections") { showPage(COLLECTIONS) }
         add(ANIME, R.drawable.ic_mq_anime, "Anime") { showPage(ANIME) }
         add(MY_LIST, R.drawable.ic_mq_add, "My List") { showPage(MY_LIST) }
         add("settings", R.drawable.ic_mq_settings, "Settings") { settings() }
