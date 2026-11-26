@@ -25,13 +25,17 @@ class Source(val addon: Addon, val json: JSONObject) {
      */
     val duration: String = run {
         val t = text
-        Regex("""(?:⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,2}):(\d{2}):\d{2}""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+        // searchsrc++ writes "🕛 55m:12s" or "🕛 1h:52m:30s"
+        Regex("""(?:🕛|⏱️?|⌚|🕒)\s*(?:(\d{1,2})\s?h\s?:?\s?)?(\d{1,2})\s?m\b""").find(t)?.let { m ->
+            return@run fmt((m.groupValues[1].toIntOrNull() ?: 0) * 60 + m.groupValues[2].toInt())
+        }
+        Regex("""(?:🕛|⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,2}):(\d{2}):\d{2}""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
             return@run fmt(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
         }
         Regex("""\b(\d{1,2})\s?h(?:rs?|ours?)?\s?(\d{1,2})\s?m(?:in|ins)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
             return@run fmt(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
         }
-        Regex("""(?:⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,3})\s?m(?:in|ins)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+        Regex("""(?:🕛|⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,3})\s?m(?:in|ins)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
             return@run fmt(m.groupValues[1].toInt())
         }
         Regex("""\b(\d{2,3})\s?min(?:s|utes)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m -> return@run fmt(m.groupValues[1].toInt()) }
