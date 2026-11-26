@@ -253,7 +253,11 @@ class TitleActivity : AppCompatActivity() {
         }
         val viewport = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
         viewport.addView(list, match())
-        return viewport
+        // what the bolt on a card means
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(viewport, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        box.addView(label("⚡ = instant: ready to play now", 10f, Ui.MUTED).apply { setPadding(dp(6), dp(4), dp(6), dp(2)) })
+        return box
     }
 
     /**
@@ -955,7 +959,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         holder.size.text = s.size
         holder.name.text = s.fileName.ifEmpty { s.name }
         holder.stripe.background = round(s.providerColor, 2, ctx)
-        holder.from.text = s.provider.uppercase()
+        holder.from.text = s.provider.uppercase() + if (s.group.isEmpty()) "" else "  |  ${s.group}"
         holder.from.setTextColor(s.providerColor)
         holder.main.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} ${s.from}"
         holder.main.setOnClickListener { onPlay(s) }

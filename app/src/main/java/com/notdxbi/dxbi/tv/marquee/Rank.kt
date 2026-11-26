@@ -4,8 +4,9 @@ import org.json.JSONObject
 
 /**
  * A source, read from what its add-on says about it (name, title, file name).
- * Ranked: 4K > 1080p > 720p, then Dolby Vision > HDR > SDR, then Dolby sound (DTS last, still listed),
- * then disc > web. Cached (instant) sources come first, since the others only start a download.
+ * Ranked (Bikram, 2026-11-26): 4K > 1080p > 720p, then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then
+ * Torrentio first (it plays with no buffering), then bigger files first; sound (DTS last, still listed) and
+ * disc > web only break ties. Cached (instant) sources come first, since the others only start a download.
  */
 class Source(val addon: Addon, val json: JSONObject) {
     val url: String = json.optString("url")
@@ -98,7 +99,23 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     val size: String = if (sizeBytes <= 0) "" else if (sizeBytes >= 1e9) "%.1f GB".format(sizeBytes / 1e9) else "%.0f MB".format(sizeBytes / 1e6)
 
-    val picture: Int = when { dv && !dv7 -> 3; hdr -> 2; else -> 0 }
+    /** Dolby Vision 4, HDR10+ 3, HDR10 2 (Blu-ray DV plays its HDR10 picture here), other HDR 1, SDR 0 */
+    val picture: Int = when {
+        dv && !dv7 -> 4
+        has("""\bhdr10\+|\bhdr10plus\b""") -> 3
+        dv7 || has("""\bhdr10\b""") -> 2
+        hdr -> 1
+        else -> 0
+    }
+
+    /** Torrentio's debrid links start at once and don't stall, so they go first among equals */
+    val torrentio: Boolean = addon.name.contains("torrentio", true)
+
+    /** The release group at the end of the file name: Movie.2160p.WEB-DL.DV-NASHO.mkv → NASHO */
+    val group: String = Regex("""-([A-Za-z0-9]{2,15})(?:\[[^\]]*])?(?:\.(?:mkv|mp4|avi|ts|m2ts))?\s*$""", RegexOption.IGNORE_CASE)
+        .find(fileName.trim())?.groupValues?.get(1)
+        ?.takeIf { it.uppercase() !in setOf("DL", "HD", "RIP", "WEB", "X264", "X265", "H264", "H265", "HEVC", "AVC", "DTS", "MA", "DDP", "AAC", "AC3", "ATMOS", "HDR", "DV", "SDR", "UHD", "4K", "2160P", "1080P", "720P") }
+        .orEmpty()
 
     val sound: Int = when (audio) {
         "DD+ Atmos" -> 9; "DD+" -> 8; "TrueHD Atmos" -> 7; "DD" -> 6; "TrueHD" -> 5; "FLAC" -> 4; "AAC" -> 3; "" -> 2
@@ -108,9 +125,10 @@ class Source(val addon: Addon, val json: JSONObject) {
     private val kindScore: Int = when (kind) { "Remux" -> 4; "BluRay" -> 3; "WEB" -> 2; "HDTV" -> 1; "CAM" -> -50; else -> 0 }
     val resTier: Int = when { res >= 2160 -> 4; res >= 1440 -> 3; res >= 1080 -> 2; res >= 720 -> 1; else -> 0 }
 
-    val score: Double = (if (instant) 1e7 else 0.0) + (if (pending) -1e7 else 0.0) +
-        resTier * 1e6 + picture * 1e5 + sound * 1e4 + kindScore * 1e3 +
-        (sizeBytes / 1e9).coerceAtMost(99.0) - (if (lesser) 5e6 else 0.0)
+    val score: Double = (if (instant) 1e9 else 0.0) + (if (pending) -1e9 else 0.0) +
+        resTier * 1e7 + picture * 1e6 + (if (torrentio) 1e5 else 0.0) +
+        (sizeBytes / 1e9).coerceIn(0.0, 999.0) * 100 + sound * 5 + kindScore -
+        (if (lesser) 5e8 else 0.0)
 
     /** The picture, for the card's left tile under the resolution */
     val pictureLabel: String = when {
@@ -124,7 +142,7 @@ class Source(val addon: Addon, val json: JSONObject) {
     /** The flags on the card's top line, in reading order (resolution, picture and sound are on the tile) */
     fun badges(): List<Pair<String, Badge>> = buildList {
         if (local) add("MY COPY" to Badge.GOLD)
-        if (instant && !local) add("⚡ INSTANT" to Badge.GO)
+        if (instant && !local) add("⚡" to Badge.GO)
         if (pending) add("DOWNLOAD FIRST" to Badge.WARN)
         if (edition.isNotEmpty()) add(edition to when (edition) {
             "EXTENDED" -> Badge.EXTENDED
@@ -187,7 +205,7 @@ class Source(val addon: Addon, val json: JSONObject) {
             // files over the size limits are never hidden: they go after the rest (so behind More)
             fun big(s: Source) = (Prefs.max4kGb > 0 && s.res >= 2160 && s.sizeBytes > Prefs.max4kGb * 1e9) ||
                 (Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
-            val ranked = if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e7 else 0.0 }
+            val ranked = if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e9 else 0.0 }
             return preferMine(ranked.sortedBy { big(it) })
         }
 
