@@ -529,6 +529,11 @@ class PlayerActivity : AppCompatActivity() {
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
+        // The TV has one hardware decoder for 4K. A Live TV channel still playing behind Marquee's pages
+        // holds it, and a film or episode then fails over to a software decoder that can't play 4K, so the
+        // player closes. The channel lets go of it first; it starts again, at live, when you come back to it.
+        if (isLive) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
+
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(StreamBuffer.make(this))
             // the stats panel's measured bitrates count samples as they're read (Bitrates)
@@ -918,8 +923,15 @@ class PlayerActivity : AppCompatActivity() {
         super.onResume()
         if (live != null && liveLeft) {
             liveLeft = false
-            player?.let { it.seekToDefaultPosition(); it.play() }
+            player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.seekToDefaultPosition(); it.play() }
         }
+    }
+
+    /** Live TV behind a film that is starting: stop, which frees the decoders (onResume prepares again) */
+    private fun yieldDecoder() {
+        if (live == null) return
+        liveLeft = true
+        player?.stop()
     }
 
     override fun onUserLeaveHint() {
@@ -1032,6 +1044,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!closed) finishWith()
         handler.removeCallbacksAndMessages(null)
         if (PlaybackBus.player === this) PlaybackBus.player = null
+        if (liveOne?.get() === this) liveOne = null
         if (::controls.isInitialized) controls.release()
         if (::zoom.isInitialized) zoom.release()
         extras?.release()
@@ -1129,6 +1142,8 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STREAM = "stream"
+        /** The Live TV player, if one is open: a film starting asks it to give up the decoders */
+        private var liveOne: java.lang.ref.WeakReference<PlayerActivity>? = null
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
     }
