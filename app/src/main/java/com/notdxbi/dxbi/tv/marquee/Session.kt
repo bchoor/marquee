@@ -252,8 +252,6 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         val list = scrollList(ctx).apply {
             layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false).apply { initialPrefetchItemCount = 6 }
             setRecycledViewPool(pool)
-            clipChildren = false
-            clipToPadding = false
             // room for the focused card to grow and show its whole ring
             setPadding(ctx.dp(16), ctx.dp(10), ctx.dp(48), ctx.dp(10))
             itemAnimator = null

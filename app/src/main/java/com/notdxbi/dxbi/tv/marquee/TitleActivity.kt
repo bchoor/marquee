@@ -249,8 +249,6 @@ class TitleActivity : AppCompatActivity() {
         episodesList = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
             itemAnimator = null
-            clipToPadding = false
-            clipChildren = false
             setPadding(dp(12), dp(8), dp(40), dp(8))
         }
         episodesBox.addView(episodesList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(128)))
@@ -309,8 +307,6 @@ class TitleActivity : AppCompatActivity() {
             adapter = this@TitleActivity.adapter
             sourcesList = this
             itemAnimator = null
-            clipChildren = true
-            clipToPadding = true
             setPadding(0, dp(8), 0, dp(12))
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(20))
@@ -431,8 +427,6 @@ class TitleActivity : AppCompatActivity() {
         episodesList = scrollList(this).apply {
             layoutManager = KeylineLayout(context)
             itemAnimator = null
-            clipChildren = true
-            clipToPadding = true
             setPadding(0, dp(4), 0, dp(8))
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(16))

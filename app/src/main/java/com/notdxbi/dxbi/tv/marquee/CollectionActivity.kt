@@ -96,8 +96,6 @@ class CollectionActivity : AppCompatActivity() {
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
             adapter = this@CollectionActivity.adapter
             itemAnimator = null
-            clipToPadding = false
-            clipChildren = true
             setPadding(dp(4), dp(10), dp(48), dp(10))
         }
         // the row takes the height left under the header, and its cards are sized to fit it whole

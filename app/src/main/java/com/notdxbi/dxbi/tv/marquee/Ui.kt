@@ -87,11 +87,11 @@ fun View.focusGrow(scale: Float = 1.06f) {
  */
 fun View.brighten(on: Boolean) {
     if (!on) { setLayerType(View.LAYER_TYPE_NONE, null); return }
-    val k = 1.12f
+    val k = 1.08f
     val m = android.graphics.ColorMatrix(floatArrayOf(
-        k, 0f, 0f, 0f, 6f,
-        0f, k, 0f, 0f, 6f,
-        0f, 0f, k, 0f, 6f,
+        k, 0f, 0f, 0f, 0f,
+        0f, k, 0f, 0f, 0f,
+        0f, 0f, k, 0f, 0f,
         0f, 0f, 0f, 1f, 0f))
     setLayerType(View.LAYER_TYPE_HARDWARE, android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(m) })
 }
@@ -121,6 +121,9 @@ fun View.unclipParents() {
 fun <T : View> T.clipsOwnEdges(): T = apply {
     outlineProvider = android.view.ViewOutlineProvider.BOUNDS
     clipToOutline = true
+    // its own edge is the only cut: a focused card may grow past its slot (the row's clipChildren
+    // used to slice the grown poster flat at its top and right)
+    if (this is ViewGroup) { clipChildren = false; clipToPadding = false }
 }
 
 /** A sideways row of chips or pills; [edge] is the fade and the room kept for the focused one */
