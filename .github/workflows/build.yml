@@ -2,7 +2,7 @@ name: Build
 
 # Builds Marquee's signed APK, kept as the run's artifact "marquee".
 # Pushing a tag vX.Y.Z (matching version.txt) also publishes the GitHub release, with
-# docs/releases/vX.Y.Z.md as its notes and marquee.apk attached. See RELEASING.md.
+# docs/releases/vX.Y.Z.md as its notes and the two APKs attached (-32bit for the Bravia, -64bit for the Fire TV Cube). See RELEASING.md.
 #
 # Signed with Marquee's key, kept in the repository's secrets:
 #   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
@@ -59,7 +59,9 @@ jobs:
       - name: Build
         run: |
           ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk marquee.apk
+          # one APK per CPU: 32-bit for the Bravia, 64-bit for the Fire TV Cube
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk marquee-32bit.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk marquee-64bit.apk
         env:
           DXBI_TV_KEYSTORE: ${{ runner.temp }}/marquee.jks
           DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
@@ -69,13 +71,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: marquee
-          path: marquee.apk
+          path: |
+            marquee-32bit.apk
+            marquee-64bit.apk
           if-no-files-found: error
 
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          cp marquee.apk "marquee-${GITHUB_REF_NAME}.apk"
-          gh release create "$GITHUB_REF_NAME" "marquee-${GITHUB_REF_NAME}.apk" --title "Marquee $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          cp marquee-32bit.apk "marquee-${GITHUB_REF_NAME}-32bit.apk"
+          cp marquee-64bit.apk "marquee-${GITHUB_REF_NAME}-64bit.apk"
+          gh release create "$GITHUB_REF_NAME" "marquee-${GITHUB_REF_NAME}-32bit.apk" "marquee-${GITHUB_REF_NAME}-64bit.apk" --title "Marquee $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
         env:
           GH_TOKEN: ${{ github.token }}

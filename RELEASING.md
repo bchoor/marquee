@@ -15,7 +15,7 @@ Releases are cut by hand, with notes, whenever a batch of work is ready for the 
 2. On `main`, set `version.txt` to the new version.
 3. Write `docs/releases/vX.Y.Z.md`, following the shape of the earlier notes.
 4. Commit both, then tag and push: `git tag vX.Y.Z && git push origin main vX.Y.Z`.
-5. The Build workflow checks that the tag matches `version.txt` and that the notes exist. It builds the signed APK and publishes the GitHub release, with the notes and `marquee-vX.Y.Z.apk` attached.
+5. The Build workflow checks that the tag matches `version.txt` and that the notes exist. It builds the signed APK and publishes the GitHub release, with the notes and two APKs attached: `marquee-vX.Y.Z-32bit.apk` (the Bravia, armeabi-v7a) and `marquee-vX.Y.Z-64bit.apk` (the Fire TV Cube, arm64-v8a). Install the one that matches the device; both have the same version code.
 
 ## Notes shape
 
