@@ -39,6 +39,38 @@
             android:contentDescription="Back"
             android:src="@drawable/ic_back" />
 
+        <!-- what's playing, between Back and the clock -->
+        <LinearLayout
+            android:id="@+id/top_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="112dp"
+            android:layout_marginTop="30dp"
+            android:layout_marginEnd="300dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/top_title_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@android:color/white"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/top_title_episode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#CCFFFFFF"
+                android:textSize="14sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/controls_bottom"
             android:layout_width="match_parent"

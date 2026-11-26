@@ -55,6 +55,7 @@ object Play : PlaybackBus.Listener {
         val stream = JSONObject()
             .put("url", source.url)
             .put("title", item.name)
+            .put("episode", episodeLabel)
             .put("subtitle", listOf(episodeLabel, listOf(source.resLabel, source.audio).filter { it.isNotEmpty() }.joinToString(" · ")).filter { it.isNotEmpty() }.joinToString("  ·  "))
             .put("sourceKey", source.key)
             .put("provider", source.provider)
