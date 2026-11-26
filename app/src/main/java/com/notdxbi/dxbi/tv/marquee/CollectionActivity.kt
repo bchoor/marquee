@@ -36,6 +36,16 @@ class CollectionActivity : AppCompatActivity() {
     private var films: List<Collections.Film> = emptyList()
     private var focused = false
     private val id by lazy { intent.getStringExtra("id").orEmpty() }
+    private lateinit var pinButton: ImageView
+
+    private fun self() = Item(id, Collections.TYPE, intent.getStringExtra("name").orEmpty(), intent.getStringExtra("poster").orEmpty(),
+        intent.getStringExtra("background").orEmpty(), intent.getStringExtra("description").orEmpty(), "")
+
+    private fun paintPin() {
+        val on = Collections.isPinned(id)
+        pinButton.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
+        pinButton.contentDescription = if (on) "Unpin collection" else "Pin collection"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,7 +82,13 @@ class CollectionActivity : AppCompatActivity() {
             setOnClickListener { Collections.standing(films).next?.let { Session.open(this@CollectionActivity, it.item(), autoplay = true) } }
             visibility = View.INVISIBLE
         }
-        content.addView(playNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+        // Play next, then Pin: pinned collections come first on the Collections page and in My List
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
+        actions.addView(playNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
+        pinButton = iconButton(R.drawable.ic_mq_add, "Pin collection").apply { setOnClickListener { Collections.togglePin(self()); paintPin() } }
+        actions.addView(pinButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        paintPin()
+        content.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         status = label("Loading the films…", 14f, Ui.MUTED)
         content.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(28) })
         list = RecyclerView(this).apply {
@@ -194,7 +210,8 @@ class CollectionActivity : AppCompatActivity() {
         fun open(activity: android.app.Activity, item: Item) {
             activity.startActivity(Intent(activity, CollectionActivity::class.java)
                 .putExtra("id", item.id).putExtra("name", item.name)
-                .putExtra("background", item.background.ifEmpty { item.poster }).putExtra("description", item.description))
+                .putExtra("background", item.background.ifEmpty { item.poster }).putExtra("description", item.description)
+                .putExtra("poster", item.poster))
         }
     }
 }
