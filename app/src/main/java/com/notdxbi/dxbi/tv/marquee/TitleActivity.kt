@@ -864,6 +864,8 @@ class TitleActivity : AppCompatActivity() {
                     }
                     if (got == null && http == "ok") http = "timed out"
                     val playable = got.orEmpty().filter { it.url.isNotEmpty() }
+                        // Easynews searches by words: drop another film that merely ends in this title
+                        .filterNot { it.provider.startsWith("Easynews") && it.otherFilm(item.name) }
                     android.util.Log.i("MarqueeStreams", "addon=${a.name} host=${android.net.Uri.parse(a.base).host} http=$http streams=${got?.size ?: 0} withUrl=${playable.size} ms=${System.currentTimeMillis() - started}")
                     asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
