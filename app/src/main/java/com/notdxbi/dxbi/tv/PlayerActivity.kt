@@ -685,6 +685,10 @@ class PlayerActivity : AppCompatActivity() {
             live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
                 override fun play(url: String, title: String) {
                     findViewById<TextView>(R.id.top_title_name)?.text = title
+                    // A fresh decoder for every channel: the TV's decoder, reused across a change of
+                    // resolution (SD to HD), kept the old picture frozen while the new sound played.
+                    // stop() releases it; the last frame stays up until the new channel's first one.
+                    exo.stop()
                     exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
                     exo.prepare()
                     exo.playWhenReady = true
