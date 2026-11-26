@@ -30,3 +30,4 @@ credits further parts of that code:
   Apache 2.0.
 - [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor): GPL-3.0.
 - [FFmpeg](https://ffmpeg.org) (the ac3 encoder in `native/ac3enc`, and the audio decoder): LGPL-2.1-or-later.
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) Bold (`res/font/space_grotesk_bold.ttf`): SIL Open Font License 1.1.

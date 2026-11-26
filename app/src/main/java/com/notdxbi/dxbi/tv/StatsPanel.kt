@@ -1,0 +1,177 @@
+package com.notdxbi.dxbi.tv
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import com.notdxbi.dxbi.tv.marquee.Ui
+import com.notdxbi.dxbi.tv.marquee.round
+
+/**
+ * Stream stats, design A "Panel": a navy panel across the top of the picture with four columns
+ * (Picture, Sound, Connection, This TV), each a headline, chips, real bars and a few plain rows.
+ * Raw ids stay hidden until OK shows the details. The scrubber and buttons stay visible below it.
+ */
+class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
+    data class Chip(val text: String, val color: Int, val solid: Boolean)
+    /** Shares of the bar (0..1) with their colours, and an optional legend under it */
+    data class Bar(val parts: List<Pair<Float, Int>>, val legend: List<Pair<String, Int>> = emptyList())
+    data class Column(
+        val label: String,
+        val icon: Int,
+        val headline: String,
+        val headColor: Int = Ui.TEXT,
+        val chips: List<Chip> = emptyList(),
+        val bar: Bar? = null,
+        val rows: List<Pair<String, String?>> = emptyList(),
+        val raw: List<String> = emptyList(),
+    )
+
+    private val wide = ctx.resources.configuration.screenWidthDp >= 720
+    private val head: Typeface = ResourcesCompat.getFont(ctx, R.font.space_grotesk_bold) ?: Typeface.DEFAULT_BOLD
+    private val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val line = 0x14FFFFFF
+    private val weights = listOf(1f, 1.3f, 0.9f, 0.95f)
+    private val cells = mutableListOf<LinearLayout>()
+    private val shown = mutableListOf<Column?>()
+    private val hint = TextView(ctx)
+    var details = false
+        private set
+
+    val view = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        background = round(0xEB0B1026.toInt(), 16, ctx, 1, line)
+        setPadding(dp(8), dp(14), dp(8), dp(10))
+        isFocusable = true
+    }
+
+    private val columns = LinearLayout(ctx).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+
+    init {
+        view.addView(columns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        hint.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Ui.MUTED)
+            gravity = Gravity.END
+            setPadding(dp(16), dp(8), dp(16), 0)
+        }
+        paintHint()
+        view.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val inset = (ctx.resources.displayMetrics.widthPixels * 0.03f).toInt()
+        parent.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+            setMargins(inset, inset * 2 / 3, inset, 0)
+        })
+        view.requestFocus()
+    }
+
+    fun remove() = parent.removeView(view)
+
+    fun toggleDetails() {
+        details = !details
+        shown.indices.forEach { shown[it] = null } // repaint everything
+        paintHint()
+    }
+
+    private fun paintHint() {
+        hint.text = (if (details) "OK  hide details" else "OK  show details") + "     Back  close"
+    }
+
+    fun show(cols: List<Column>) {
+        while (cells.size < cols.size) {
+            if (cells.isNotEmpty()) columns.addView(View(ctx).apply { setBackgroundColor(line) },
+                if (wide) LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(0, dp(2), 0, dp(2)) }
+                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(dp(16), dp(6), dp(16), dp(6)) })
+            val cell = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), 0) }
+            columns.addView(cell,
+                if (wide) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weights.getOrElse(cells.size) { 1f })
+                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            cells += cell
+            shown += null
+        }
+        cols.forEachIndexed { i, c -> if (shown[i] != c) { fill(cells[i], c); shown[i] = c } }
+    }
+
+    private fun fill(cell: LinearLayout, c: Column) {
+        cell.removeAllViews()
+        // label: icon + caps
+        cell.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(ctx).apply { setImageResource(c.icon); setColorFilter(Ui.PEACH) }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) })
+            addView(text(c.label.uppercase(), 11f, Ui.PEACH, medium).apply { letterSpacing = 0.1f })
+        })
+        cell.addView(text(c.headline, 22f, c.headColor, head).apply { setPadding(0, dp(6), 0, dp(8)) })
+        if (c.chips.isNotEmpty()) {
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            c.chips.forEach { chip ->
+                row.addView(text(chip.text, 12f, if (chip.solid) Ui.BG else chip.color, medium).apply {
+                    background = round(if (chip.solid) chip.color else Color.TRANSPARENT, 6, ctx, if (chip.solid) 0 else 1, chip.color)
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+            }
+            cell.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
+        c.bar?.let { bar(cell, it) }
+        c.rows.filter { !it.second.isNullOrEmpty() }.forEach { (k, v) ->
+            cell.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(text(k, 13f, Ui.MUTED), LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(text(v!!, 13f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                setPadding(0, dp(2), 0, dp(2))
+            })
+        }
+        if (details && c.raw.isNotEmpty()) {
+            cell.addView(View(ctx).apply {
+                background = GradientDrawable().apply { setStroke(dp(1), 0x33FFFFFF, dp(4).toFloat(), dp(3).toFloat()) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(0, dp(8), 0, dp(6)) })
+            c.raw.forEach { cell.addView(text(it, 10f, Ui.MUTED, Typeface.MONOSPACE, lines = 2)) }
+        }
+    }
+
+    private fun bar(cell: LinearLayout, b: Bar) {
+        val track = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = round(0xFF1F2647.toInt(), 3, ctx)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        var used = 0f
+        b.parts.forEach { (share, color) ->
+            val s = share.coerceIn(0f, 1f - used)
+            used += s
+            if (s > 0f) track.addView(View(ctx).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, s))
+        }
+        if (used < 1f) track.addView(View(ctx), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - used))
+        cell.addView(track, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { bottomMargin = dp(if (b.legend.isEmpty()) 10 else 6) })
+        if (b.legend.isNotEmpty()) {
+            val legend = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            b.legend.forEach { (name, color) ->
+                legend.addView(View(ctx).apply { background = round(color, 2, ctx) }, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(5) })
+                legend.addView(text(name, 11f, Ui.MUTED), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) })
+            }
+            cell.addView(legend, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+    }
+
+    private fun text(s: String, sp: Float, color: Int, face: Typeface? = null, lines: Int = 1) = TextView(ctx).apply {
+        text = s
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        setTextColor(color)
+        if (face != null) typeface = face
+        maxLines = lines
+        ellipsize = TextUtils.TruncateAt.END
+        includeFontPadding = false
+    }
+
+    private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
+}
