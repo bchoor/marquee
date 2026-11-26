@@ -113,6 +113,8 @@ class TitleActivity : AppCompatActivity() {
     /** Under the buttons: "Sent to Radarr · …" or "✓ In your library" */
     private var downloadNote: TextView? = null
     private var cancelButton: View? = null
+    private var replaceButton: View? = null
+    private var downloadBar: android.widget.ProgressBar? = null
     private lateinit var panelHeading: TextView
     private lateinit var addonHead: TextView
 
@@ -242,9 +244,18 @@ class TitleActivity : AppCompatActivity() {
         // while a download sent from here is queued or running: stop it (and pick another release)
         cancelButton = iconButton(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() } }
         buttons.addView(cancelButton, iconGap())
+        // in the library already: replace that copy with another release (a wrong file, a better one)
+        replaceButton = iconButton(R.drawable.ic_mq_replace, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() } }
+        buttons.addView(replaceButton, iconGap())
         left.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
         downloadNote = label("", 12f, Ui.MUTED).apply { visibility = View.GONE }
         left.addView(downloadNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        downloadBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            visibility = View.GONE
+        }
+        left.addView(downloadBar, LinearLayout.LayoutParams(dp(280), dp(4)).apply { topMargin = dp(6) })
 
         // episodes (series only): season chips, then the episodes of that season
         episodesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
@@ -961,7 +972,11 @@ class TitleActivity : AppCompatActivity() {
         }
         // the best few of each resolution; the rest wait behind "More"
         val per = Prefs.perRes
-        val shown = if (per <= 0 || showAll) all else {
+        val shown = if (downloading) {
+            // Download: uncached torrents (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
+            if (showAll) all.sortedBy { if (Radarr.disc(it) || Radarr.kind(it) == Radarr.Kind.TORRENT) 1 else 0 }
+            else all.filter { !Radarr.disc(it) && Radarr.kind(it) != Radarr.Kind.TORRENT }
+        } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
             all.filter { s -> val tier = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
                 (seen.merge(tier, 1, Int::plus) ?: 0) <= per }
@@ -969,6 +984,7 @@ class TitleActivity : AppCompatActivity() {
         val before = adapter.items.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList()
         adapter.items = shown
         adapter.more = all.size - shown.size
+        adapter.download = downloading
         adapter.resumeKey = if (!downloading && resumeMs() > 30_000) pick()?.key.orEmpty() else ""
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         filterLabel()
@@ -1040,11 +1056,13 @@ class TitleActivity : AppCompatActivity() {
         val imdb = item.id.substringBefore(':')
         if (counts.containsKey("Emby")) {
             // already in the library: ⬇ fetches another copy in its place (a wrong file, a better release)
-            Radarr.forget(imdb); note("✓ In your library")
+            Radarr.forget(imdb)
+            // what you have: "✓ In your library · 4K DV · 34.5 GB WEB-DL"
+            val mine = sources.firstOrNull { it.local }
+            note("✓ In your library" + (mine?.let { m -> listOf(listOf(m.resLabel, m.pictureLabel).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" "), listOf(m.size, m.kind).filter { it.isNotEmpty() }.joinToString(" ")).filter { it.isNotEmpty() }.joinToString(" · ").takeIf { it.isNotEmpty() }?.let { " · $it" } } ?: ""))
             redownload = true
-            b.contentDescription = "Download another copy"
-            b.setOnClickListener { askRedownload() }
-            b.visibility = View.VISIBLE
+            b.visibility = View.GONE
+            replaceButton?.visibility = View.VISIBLE
             return
         }
         // already downloading (from this TV or anywhere else): show how it's going instead of the button,
@@ -1054,12 +1072,12 @@ class TitleActivity : AppCompatActivity() {
                 ?: try { Radarr.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             val p = id?.let { try { Radarr.progress(it) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } }
             if (id != null && p != null && p.line != null && !p.done) {
-                radarrId = id; sent = true; b.visibility = View.GONE; note(p.line); follow()
+                radarrId = id; sent = true; b.visibility = View.GONE; note(p.line); bar(p.pct); follow()
             } else {
                 // a download that was cancelled or finished elsewhere: offer the button again
                 if (Radarr.sentId(imdb) > 0) Radarr.forget(imdb)
                 if (id != null) radarrId = id
-                if (p?.done == true) note(p.line.orEmpty())
+                note(if (p?.done == true) p.line.orEmpty() else "Not in your library · ⬇ to download")
                 b.visibility = View.VISIBLE
             }
         }
@@ -1071,8 +1089,8 @@ class TitleActivity : AppCompatActivity() {
     private fun askRedownload() {
         if (downloading) { enterDownload(); return }
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Download another copy?")
-            .setMessage("Pick a release in the list. When you choose one, Marquee deletes the copy Radarr has now and downloads the new one in its place. Until you choose, nothing changes.")
+            .setTitle("Replace your copy?")
+            .setMessage("Pick a release in the list. Only when you choose one does Marquee delete the copy you have and download the new one in its place.")
             .setPositiveButton("Pick a release") { _, _ -> enterDownload() }
             .setNegativeButton("Keep my copy", null)
             .show()
@@ -1093,11 +1111,11 @@ class TitleActivity : AppCompatActivity() {
                 val p = try { Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                 when {
                     p == null -> {}
-                    p.done -> { cancelButton?.visibility = View.GONE; note(p.line.orEmpty()); Radarr.forget(imdb); return@launch }
-                    p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; note(p.line) }
+                    p.done -> { cancelButton?.visibility = View.GONE; bar(-1); note(p.line.orEmpty()); Radarr.forget(imdb); return@launch }
+                    p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
                     // not in the queue yet (just sent), or taken out of it: give up after a minute
                     // left the queue without a file (cancelled in Radarr or failed): Download comes back
-                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; Radarr.forget(imdb); sent = false; note("Not downloading any more"); downloadButton?.visibility = View.VISIBLE; return@launch }
+                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); sent = false; note("Not downloading any more · ⬇ to download"); downloadButton?.visibility = View.VISIBLE; return@launch }
                 }
                 kotlinx.coroutines.delay(5_000)
             }
@@ -1108,7 +1126,7 @@ class TitleActivity : AppCompatActivity() {
     private fun askCancel() {
         val id = radarrId.takeIf { it > 0 } ?: return
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Cancel this download?")
+            .setTitle("Stop this download?")
             .setMessage("Marquee takes it out of Radarr and the download client, and Radarr won't pick that release again. You can then download another one.")
             .setPositiveButton("Cancel download") { _, _ ->
                 lifecycleScope.launch {
@@ -1120,12 +1138,15 @@ class TitleActivity : AppCompatActivity() {
                     sent = false
                     cancelButton?.visibility = View.GONE
                     note("Download cancelled · pick another release with ⬇")
+                    bar(-1)
                     downloadButton?.apply { visibility = View.VISIBLE; requestFocus() }
                 }
             }
             .setNegativeButton("Keep it", null)
             .show()
     }
+
+    private fun bar(pct: Int) { downloadBar?.apply { visibility = if (pct >= 0) View.VISIBLE else View.GONE; if (pct >= 0) progress = pct } }
 
     private fun note(text: String) { downloadNote?.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE } }
 
@@ -1137,7 +1158,7 @@ class TitleActivity : AppCompatActivity() {
     private fun enterDownload() {
         if (downloading) { goToSide(toRight = true); return }
         downloading = true
-        panelHeading.text = "Download"
+        panelHeading.text = if (redownload) "Replace your copy" else "Download"
         addonHead.text = "FROM"
         (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.GONE
         addonFilter = null
@@ -1230,6 +1251,19 @@ class TitleActivity : AppCompatActivity() {
 
     /** OK on a release: Radarr sends it to its download client and imports it when it lands; Emby adds it from there */
     private fun send(s: Source) {
+        val what = listOf(s.resLabel, s.pictureLabel, s.audio).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" ")
+        val facts = listOf(what, s.size, Radarr.kind(s).label.lowercase().replaceFirstChar { it.uppercase() }).filter { it.isNotEmpty() }.joinToString(" · ")
+        val eta = Radarr.estimate(s.sizeBytes)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (redownload) "Replace your copy with this?" else "Download this?")
+            .setMessage(facts + "\n" + listOf(eta, "lands in Emby when done").filter { it.isNotEmpty() }.joinToString(" · ") +
+                if (redownload) "\nYour current copy is deleted first." else "")
+            .setPositiveButton(if (redownload) "Replace" else "Download") { _, _ -> sendNow(s) }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
+    private fun sendNow(s: Source) {
         Toast.makeText(this, "Sending to Radarr…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val client = try {
@@ -1258,6 +1292,7 @@ class TitleActivity : AppCompatActivity() {
             follow()
             leaveDownload()
             downloadButton?.visibility = View.GONE
+            replaceButton?.visibility = View.GONE
             playButton.requestFocus()
         }
     }
@@ -1310,6 +1345,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     var lit = false
     /** Sources left out by Settings → Sources per resolution: a "More" line at the end shows them */
     var more = 0
+    /** Listing releases to download: each card says where it comes from and how long it takes, the first is the best pick */
+    var download = false
 
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = if (position >= items.size) -1L else items[position].key.hashCode().toLong()
@@ -1405,7 +1442,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 
     override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int) {
         if (vh is MoreHolder) {
-            vh.text.text = "More · $more other source${if (more == 1) "" else "s"}"
+            vh.text.text = if (download) "More · $more hidden (uncached torrents, disc images)" else "More · $more other source${if (more == 1) "" else "s"}"
             vh.text.setOnClickListener { onMore() }
             return
         }
@@ -1426,8 +1463,15 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             // the resume source is marked by its ▶ RESUME word and a soft fill, never a ring: rings mean focus
             addState(intArrayOf(), if (resumes && lit) round(Ui.SURFACE, 8, ctx) else round(Color.TRANSPARENT, 8, ctx))
         }
-        for ((text, kind) in s.badges()) holder.badges.addView(ctx.badge(text, kind), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(4) })
-        holder.size.text = s.size
+        val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(4) } }
+        if (download) {
+            if (position == 0 && !Radarr.disc(s) && Radarr.kind(s) != Radarr.Kind.TORRENT) holder.badges.addView(ctx.badge("★ BEST PICK", Badge.GOLD), gap())
+            val k = Radarr.kind(s)
+            holder.badges.addView(ctx.badge(k.label, when (k) { Radarr.Kind.USENET -> Badge.SOLID; Radarr.Kind.CACHED -> Badge.GO; Radarr.Kind.TORRENT -> Badge.WARN }), gap())
+            if (Radarr.disc(s)) holder.badges.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
+        }
+        for ((text, kind) in s.badges()) holder.badges.addView(ctx.badge(text, kind), gap())
+        holder.size.text = if (download) listOf(s.size, Radarr.estimate(s.sizeBytes)).filter { it.isNotEmpty() }.joinToString(" · ") else s.size
         holder.name.text = s.fileName.ifEmpty { s.name }
         holder.from.text = s.provider.uppercase() + if (s.group.isEmpty()) "" else "  |  ${s.group}"
         holder.from.setTextColor(s.providerColor)
