@@ -78,7 +78,7 @@ class CollectionActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         upNext = label("", 14f, Ui.MUTED)
         content.addView(upNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        playNext = pillButton(R.drawable.ic_mq_play, "Play next", primary = true).apply {
+        playNext = pillButton(R.drawable.ic_mq_play, "Play", primary = true).apply {
             setOnClickListener { Collections.standing(films).next?.let { Session.open(this@CollectionActivity, it.item(), autoplay = true) } }
             visibility = View.INVISIBLE
         }
