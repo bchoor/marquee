@@ -39,4 +39,4 @@ Marquee is built on [dx.bi](https://github.com/notdxbi/dxbi-stremio) by notdxbi.
 
 ## Licence
 
-GPL-3.0-or-later, the same as dx.bi. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+Marquee's own code is Apache-2.0. The player code that came from dx.bi stays GPL-3.0-or-later, so the app as a whole is distributed under GPL-3.0-or-later. [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
