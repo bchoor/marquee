@@ -75,9 +75,25 @@ fun View.focusGrow(scale: Float = 1.06f) {
     isClickable = true
     setOnFocusChangeListener { v, has ->
         if (has) v.unclipParents()
+        v.brighten(has)
         v.animate().scaleX(if (has) scale else 1f).scaleY(if (has) scale else 1f).setDuration(120).start()
         v.elevation = if (has) v.dp(6).toFloat() else 0f
     }
+}
+
+/**
+ * The card on the remote gets a touch brighter (Bikram, 2026-11-26: a white wash muted the
+ * poster's colours instead). Drawn through a hardware layer only while focused.
+ */
+fun View.brighten(on: Boolean) {
+    if (!on) { setLayerType(View.LAYER_TYPE_NONE, null); return }
+    val k = 1.12f
+    val m = android.graphics.ColorMatrix(floatArrayOf(
+        k, 0f, 0f, 0f, 6f,
+        0f, k, 0f, 0f, 6f,
+        0f, 0f, k, 0f, 6f,
+        0f, 0f, 0f, 1f, 0f))
+    setLayerType(View.LAYER_TYPE_HARDWARE, android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(m) })
 }
 
 /**
