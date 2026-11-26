@@ -391,6 +391,7 @@ class PlayerActivity : AppCompatActivity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
         val exo = ExoPlayer.Builder(this, renderers)
+            .setLoadControl(StreamBuffer.make())
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(errors))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -874,4 +875,31 @@ class PlayerActivity : AppCompatActivity() {
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
     }
+}
+
+/**
+ * How much of the stream the player keeps ahead. Media3's stock buffer aims for 50 s but stops at
+ * 144,310,272 bytes, which holds only about 11 s of a 100 Mbps remux, so a burst in the bitrate drains it.
+ * Here the byte limit grows with the memory Android gives the app (largeHeap): up to 256 MB, leaving
+ * 128 MB of the heap for everything else. Low-bitrate streams still stop at 60 s, so they use no more.
+ * After a stall it waits for 10 s instead of 5 s, so one longer pause replaces a run of short ones.
+ */
+@androidx.media3.common.util.UnstableApi
+object StreamBuffer {
+    const val MAX_MS = 60_000
+    @Volatile var control: androidx.media3.exoplayer.DefaultLoadControl? = null
+    var capBytes = 0
+        private set
+
+    fun make(): androidx.media3.exoplayer.DefaultLoadControl {
+        val heap = Runtime.getRuntime().maxMemory()
+        capBytes = (heap - 128L * 1024 * 1024).coerceIn(androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MUXED_BUFFER_SIZE.toLong(), 256L * 1024 * 1024).toInt()
+        return androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(MAX_MS, MAX_MS, 2_500, 10_000)
+            .setTargetBufferBytes(capBytes)
+            .build().also { control = it }
+    }
+
+    /** Bytes held in the buffer now */
+    fun usedBytes(): Long = control?.allocator?.totalBytesAllocated?.toLong() ?: 0L
 }
