@@ -263,7 +263,8 @@ open class HomeActivity : AppCompatActivity() {
         }
         render()
         val first = rows.rows.firstOrNull()?.items?.firstOrNull()
-        if (first != null) { show(first); focusRow(0) }
+        // the new page's first title goes up top, and the remote lands on it once the rows are laid out
+        if (first != null) { show(first); rowsView.scrollToPosition(0); rowsView.post { lastContent = null; focusRow(0) } }
         else {
             status.visibility = View.VISIBLE
             status.text = when (p) {
