@@ -198,6 +198,7 @@ class HomeActivity : AppCompatActivity() {
         add("search", R.drawable.ic_mq_search, "Search") { startActivity(Intent(this@HomeActivity, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS)) }
         add("discover", R.drawable.ic_mq_discover, "Discover") { startActivity(Intent(this@HomeActivity, DiscoverActivity::class.java)) }
         add(HOME, R.drawable.ic_mq_home, "Home") { showPage(HOME) }
+        add("live", R.drawable.ic_mq_live, "Live TV") { Live.open(this@HomeActivity) }
         add(SHOWS, R.drawable.ic_mq_tv, "Shows") { showPage(SHOWS) }
         add(MOVIES, R.drawable.ic_mq_movie, "Movies") { showPage(MOVIES) }
         add(COLLECTIONS, R.drawable.ic_mq_collections, "Collections") { showPage(COLLECTIONS) }

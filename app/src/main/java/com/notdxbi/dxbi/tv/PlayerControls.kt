@@ -67,6 +67,8 @@ class PlayerControls(
     private val timeNow: TextView = activity.findViewById(R.id.time_now)
     private val timeLeft: TextView = activity.findViewById(R.id.time_left)
     private val handler = Handler(Looper.getMainLooper())
+    /** Live TV: how far behind live (the time on the right reads LIVE or -m:ss) */
+    var liveBehind: (() -> Long)? = null
     private var opener: View? = null
     private var lastFocus: View = play
     private var statsPanel: StatsPanel? = null
@@ -258,7 +260,8 @@ class PlayerControls(
         val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val at = scrubTo ?: exo.currentPosition
         timeNow.text = time(at)
-        timeLeft.text = if (duration > 0) "-" + time(duration - at) else "--:--"
+        val behind = liveBehind?.invoke()
+        timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) "-" + time(duration - at) else "--:--"
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
         statsPanel?.show(statsColumns())
