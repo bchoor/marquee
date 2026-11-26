@@ -2,7 +2,7 @@
 
 A small, fast, native video player for Android TV. It has its own TV screens and its own player, with no web page inside, and it works entirely with a remote.
 
-- **Small:** the whole app is about 5 MB, with code for both 32- and 64-bit ARM.
+- **Small:** under 4.4 MB. There is one APK per processor (32- and 64-bit ARM), and each carries only its own code.
 - **Fast on modest TVs:** it is built for TVs with small processors and little free memory, like a Sony Bravia with 32-bit ARM, and it also runs on 64-bit devices such as the Fire TV Cube. Blur, animation and artwork stay on; speed comes from doing less work per frame, not from cutting the look.
 - **Your sources:** sign in with a Stremio account to use its add-ons and library, connect your own Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
 
@@ -32,7 +32,7 @@ A small, fast, native video player for Android TV. It has its own TV screens and
 
 ## Building
 
-The app builds in GitHub Actions: **Actions → Build → Run workflow**. The signed APK is the run's `marquee` artifact.
+The app builds in GitHub Actions: **Actions → Build → Run workflow**. The signed APKs, one per processor (`marquee-arm32.apk`, `marquee-arm64.apk`), are the run's `marquee` artifact.
 
 To build it locally you need JDK 17 or 21, the Android SDK (platform 35) and the NDK for the Dolby Digital encoder:
 
