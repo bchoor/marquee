@@ -1,23 +1,33 @@
 # Marquee
 
-A native Android TV app for watching what your [Stremio](https://www.stremio.com) add-ons find. It has its own TV screens and its own player, and no web page. It is made for a Sony Bravia (32-bit ARM) and also runs on 64-bit ARM devices such as the Fire TV Cube. It works with a remote.
+A small, fast, native video player for Android TV. It has its own TV screens and its own player, with no web page inside, and it works entirely with a remote.
 
-You sign in with your Stremio account, and Marquee uses that account's add-ons (for example swarmio with Real-cachesvc, or aggsrc) and your library.
+- **Small:** the whole app is about 5 MB, with code for both 32- and 64-bit ARM.
+- **Fast on modest TVs:** it is built for TVs with small processors and little free memory, like a Sony Bravia with 32-bit ARM, and it also runs on 64-bit devices such as the Fire TV Cube. Blur, animation and artwork stay on; speed comes from doing less work per frame, not from cutting the look.
+- **Your sources:** sign in with a Stremio account to use its add-ons and library, connect your own Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
+
+## Picture and sound
+
+- **Video goes to the TV's own decoder.** Every format the TV's hardware can decode plays on it directly, including 4K, HDR10 and Dolby Vision, so the picture is what the TV shows from its own apps.
+- **Sound is converted live when it has to be.** Some TVs won't hand certain formats to the soundbar (Sony TVs and TrueHD), and some soundbars can't play them (Bose and DTS). Marquee decodes DTS, DTS-HD and TrueHD in software with FFmpeg and re-encodes them in real time to Dolby Digital 5.1 at 640 kb/s, so every channel still reaches the soundbar. Dolby Digital, Dolby Digital Plus and Atmos in DD+ pass straight through.
+
+![Stream stats over Big Buck Bunny](docs/screens/stats-overlay.png)
+
+*Stream stats while playing Big Buck Bunny (© Blender Foundation, CC BY 3.0).*
 
 ## What it does
 
-- **Home:** your add-ons' catalogs in rows, with each title's year and IMDb rating. A banner at the top shows the focused title.
+- **Home:** catalogs in rows, with each title's year and IMDb rating. A banner at the top shows the focused title.
 - **Search:** keeps a history of recent searches. Long-press removes one, and there's a "Clear history" button.
 - **Title page:** details on the left and sources on the right.
   - Sources are ranked by picture (4K > 1080p > 720p, Dolby Vision > HDR > SDR) and then by sound (Atmos > TrueHD > … > DTS last).
-  - Each source card shows its resolution, picture and sound. It also shows flags such as Instant, the edition (Extended, Theatrical, Director's Cut) and the size.
-  - Filters: All / 4K / 1080p picks one resolution. DV, Atmos and Instant can be switched on together, and a source must have every one that's on.
+  - Each source card shows its resolution, picture and sound, the edition (Extended, Theatrical, Director's Cut) and the size.
+  - Filters: All / 4K / 1080p picks one resolution. DV and Atmos can be switched on together, and a source must have every one that's on.
 - **Trailers:** play in Marquee's own player, read with [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor). If YouTube can't be read, the trailer falls back to YouTube's embedded player.
 - **Player:** built on Media3 / ExoPlayer.
-  - DTS and TrueHD are decoded in software with FFmpeg, then sent to the TV as Dolby Digital 5.1 at 640 kbps, encoded live. This keeps all the channels on soundbars that can't take DTS.
   - Subtitles have a modern look: white text with a soft shadow, small and low on the screen.
-  - A busy source (HTTP 429) is retried with backoff. A source that sends nothing for 90 s stops with that reason.
-  - While a source starts, the loading words say what's happening. For example, "searchsrc is preparing the file…", then how fast it arrives.
+  - A busy server (HTTP 429) is retried with backoff. A source that sends nothing for 90 s stops with that reason.
+  - While a source starts, the loading words say what's happening and how fast the file arrives.
   - Stream stats appear in columns: video, audio and what reaches the TV, network and buffer, the display, and the TV's memory, CPU and GPU.
 
 ## Building
@@ -35,7 +45,7 @@ Release builds carry 32- and 64-bit ARM code. Releases are signed with the key M
 
 ## Credits
 
-Marquee is built on [dx.bi](https://github.com/notdxbi/dxbi-stremio) by notdxbi. Its player (`PlayerActivity`, `PlayerControls`, `TvAudioSink` and the code around them) started as dx.bi TV's player. Marquee is not made or endorsed by dx.bi. See [NOTICE.md](NOTICE.md).
+Only the video player is borrowed. Marquee's player (`PlayerActivity`, `PlayerControls` and the small helpers around them) started as the player in [dx.bi](https://github.com/notdxbi/dxbi-stremio) TV by notdxbi. Everything else, including the screens, source ranking, the live sound converter and the stats, is Marquee's own. Marquee is not made or endorsed by dx.bi. See [NOTICE.md](NOTICE.md).
 
 ## Licence
 
