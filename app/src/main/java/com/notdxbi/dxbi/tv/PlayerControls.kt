@@ -443,22 +443,56 @@ class PlayerControls(
             }
         }
         if (number == 0 && type == C.TRACK_TYPE_AUDIO) row("No other audio", false) {}
-        // ask the subtitle add-ons again, by the file's name, and add what they find
+        // every subtitle the add-ons offer, in a list to filter by language and pick from
         if (type == C.TRACK_TYPE_TEXT && activity.canFindSubtitles()) {
             heading("More")
-            var searching = false
-            lateinit var find: TextView
-            find = row("Find more subtitles", false, keepOpen = true) {
-                if (searching) return@row
-                searching = true
-                find.text = "Searching your subtitle add-ons…"
-                activity.findSubtitles { n ->
-                    searching = false
-                    if (n == 0) { find.text = "No more found · try again"; return@findSubtitles }
-                    find.text = "Added $n"
-                    // the new ones show once the video has reloaded them
-                    handler.postDelayed({ if (panel.visibility == View.VISIBLE) showTracks(from, type, title) }, 1500)
-                }
+            row("Find subtitles…", false, keepOpen = true) { showSubtitleSearch(from) }
+        }
+        focusFirst()
+    }
+
+    private var foundSubs: List<PlayerActivity.FoundSub>? = null
+    private var subLanguage: String? = null
+
+    /** "Find subtitles": the add-ons' subtitles by language (the languages first, as a filter), then pick one */
+    private fun showSubtitleSearch(from: View, refresh: Boolean = true) {
+        openPanel(from, "Find subtitles")
+        pickRows.clear()
+        val list = foundSubs
+        if (refresh || list == null) {
+            row("Searching your subtitle add-ons…", false, keepOpen = true) {}
+            focusFirst()
+            activity.searchSubtitles { found ->
+                foundSubs = found
+                if (panel.visibility == View.VISIBLE && panelTitle.text.toString() == "Find subtitles") showSubtitleSearch(from, refresh = false)
+            }
+            return
+        }
+        if (list.isEmpty()) {
+            row("Your subtitle add-ons have none for this video · try again", false, keepOpen = true) { showSubtitleSearch(from) }
+            focusFirst()
+            return
+        }
+        val first = listOf("eng", "en", "hin", "hi")
+        val langs = list.groupBy { it.lang.lowercase() }.entries
+            .sortedWith(compareBy({ first.indexOf(it.key).let { i -> if (i < 0) 99 else i } }, { -it.value.size }))
+        val chosen = subLanguage?.takeIf { l -> langs.any { it.key == l } } ?: langs.first().key
+        heading("Language")
+        for ((lang, subs) in langs) {
+            row("${com.notdxbi.dxbi.tv.marquee.Play.language(lang).ifEmpty { "Unknown" }} · ${subs.size}", lang == chosen, keepOpen = true) {
+                subLanguage = lang
+                showSubtitleSearch(from, refresh = false)
+            }
+        }
+        val selected = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+            .flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.mapNotNull { g.getTrackFormat(it).id } }
+        val subs = langs.first { it.key == chosen }.value
+        heading("${com.notdxbi.dxbi.tv.marquee.Play.language(chosen).ifEmpty { "Unknown" }} · ${subs.size} found")
+        subs.forEachIndexed { i, sub ->
+            val tags = listOfNotNull(sub.addon, "matches this file".takeIf { sub.matched }, "loaded".takeIf { sub.loaded }).joinToString(" · ")
+            val on = activity.subtitleIdOf(sub.url)?.let { id -> selected.any { it == id || it.endsWith(":$id") } } == true
+            row("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang).ifEmpty { "Subtitle" }} ${i + 1} · $tags", on) {
+                activity.useSubtitle(sub)
             }
         }
         focusFirst()

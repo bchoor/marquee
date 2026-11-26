@@ -67,45 +67,79 @@ class PlayerActivity : AppCompatActivity() {
     /** Whether the subtitles menu can offer "Find more subtitles" (the page sent where to ask) */
     fun canFindSubtitles() = !separateAudio && (subSearch?.length() ?: 0) > 0
 
+    /** One subtitle an add-on offers: [matched] when it was found by this file's name; [loaded] when the video has it */
+    class FoundSub(val url: String, val lang: String, val addon: String, val matched: Boolean, val loaded: Boolean)
+
+    /** The subtitle id each loaded address has, to pick it once the video reloads */
+    private val subIds = mutableMapOf<String, String>()
+    private var pendingSub: String? = null
+
     /**
-     * Asks the subtitle add-ons again (with a longer wait than at the start, and by file name), adds what's new
-     * to the video's subtitles and reloads it at the same spot. [done] gets how many were added.
+     * Every subtitle the add-ons offer for this video (asked again, also by the file's name, with a longer
+     * wait than at the start), the ones found by the file's name first. [done] gets the list.
      */
-    fun findSubtitles(done: (Int) -> Unit) {
-        val search = subSearch ?: return done(0)
-        val exo = player ?: return done(0)
+    fun searchSubtitles(done: (List<FoundSub>) -> Unit) {
+        val search = subSearch ?: return done(emptyList())
         lifecycleScope.launch {
-            val found = mutableListOf<Pair<String, org.json.JSONObject>>()
-            kotlinx.coroutines.coroutineScope {
+            val found = kotlinx.coroutines.coroutineScope {
                 (0 until search.length()).mapNotNull { search.optJSONObject(it) }.map { q ->
                     async {
+                        val byName = "filename=" in q.optString("url")
                         try { com.notdxbi.dxbi.tv.marquee.Api.get(q.optString("url"), 20_000).optJSONArray("subtitles")
-                            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { q.optString("name") to it } } ?: emptyList() }
+                            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Triple(q.optString("name"), byName, it) } } ?: emptyList() }
                         catch (_: Exception) { emptyList() }
                     }
-                }.awaitAll().flatten().let { found += it }
+                }.awaitAll().flatten()
             }
-            val first = listOf("eng", "en", "hin", "hi")
-            val fresh = found.filter { (_, s) -> s.optString("url").isNotEmpty() && subSeen.add(s.optString("url")) }
-                .sortedBy { (_, s) -> first.indexOf(s.optString("lang").lowercase()).let { if (it < 0) 99 else it } }
-                .take(40)
-            fresh.forEachIndexed { i, (name, s) ->
-                val u = s.optString("url")
-                val lang = s.optString("lang")
-                subConfigs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(u))
-                    .setId("found-${subConfigs.size}-$i")
-                    .setMimeType(subtitleMime(u))
-                    .setLanguage(lang.ifEmpty { null })
-                    .setLabel("${com.notdxbi.dxbi.tv.marquee.Play.language(lang)} · $name")
-                    .build()
+            val byUrl = LinkedHashMap<String, FoundSub>()
+            for ((name, byName, sub) in found) {
+                val u = sub.optString("url").takeIf { it.isNotEmpty() } ?: continue
+                val had = byUrl[u]
+                if (had == null || byName && !had.matched) byUrl[u] = FoundSub(u, sub.optString("lang"), name, byName, u in subSeen)
             }
-            if (fresh.isNotEmpty()) {
-                val at = exo.currentPosition
-                exo.setMediaItem(MediaItem.Builder().setUri(Uri.parse(playUrl)).setSubtitleConfigurations(subConfigs.toList()).build(), at)
-                exo.prepare()
-            }
-            done(fresh.size)
+            // the subtitles loaded at the start count too, though an add-on may not offer them again
+            done(byUrl.values.sortedByDescending { it.matched })
         }
+    }
+
+    fun subtitleIdOf(url: String): String? = subIds[url]
+
+    /** Switches to [sub], first adding it to the video (which reloads where it is) when it isn't loaded yet */
+    fun useSubtitle(sub: FoundSub) {
+        val exo = player ?: return
+        val known = subIds[sub.url]
+        if (known != null && selectSubtitle(known, exo.currentTracks)) return
+        if (known == null) {
+            val id = "found-${subConfigs.size}"
+            subIds[sub.url] = id
+            subSeen += sub.url
+            subConfigs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                .setId(id)
+                .setMimeType(subtitleMime(sub.url))
+                .setLanguage(sub.lang.ifEmpty { null })
+                .setLabel("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang)} · ${sub.addon}")
+                .build()
+            val at = exo.currentPosition
+            exo.setMediaItem(MediaItem.Builder().setUri(Uri.parse(playUrl)).setSubtitleConfigurations(subConfigs.toList()).build(), at)
+            exo.prepare()
+        }
+        pendingSub = subIds[sub.url]
+    }
+
+    /** Turns on the subtitle track with this id; false when the video doesn't have it (yet) */
+    private fun selectSubtitle(id: String, tracks: Tracks): Boolean {
+        val exo = player ?: return false
+        for (g in tracks.groups) if (g.type == C.TRACK_TYPE_TEXT) for (i in 0 until g.length) {
+            val fid = g.getTrackFormat(i).id ?: continue
+            if (fid == id || fid.endsWith(":$id")) {
+                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i))
+                    .build()
+                return true
+            }
+        }
+        return false
     }
 
     private lateinit var playerView: PlayerView
@@ -511,7 +545,7 @@ class PlayerActivity : AppCompatActivity() {
                 val s = list.optJSONObject(i) ?: continue
                 val subUrl = s.optString("url").takeIf { it.isNotEmpty() } ?: continue
                 subtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                    .setId(extras?.subtitleId(s.optString("source", "addon"), i))
+                    .setId((extras?.subtitleId(s.optString("source", "addon"), i) ?: "start-$i").also { subIds[subUrl] = it })
                     .setMimeType(subtitleMime(subUrl))
                     .setLanguage(s.optString("lang").ifEmpty { null })
                     .setLabel(s.optString("label").ifEmpty { s.optString("lang") })
@@ -563,6 +597,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (AudioMemory.has(this@PlayerActivity, sourceKey)) AudioMemory.restore(this@PlayerActivity, sourceKey, exo, tracks)
                     else AudioMemory.preferDolby(exo, tracks)
                 }
+                pendingSub?.let { id -> if (selectSubtitle(id, tracks)) pendingSub = null }
                 val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.map { i -> g.getTrackFormat(i).id } }
                 if (text.isNotEmpty() && text != lastText) exo.seekTo(exo.currentPosition)
                 lastText = text
