@@ -196,7 +196,7 @@ open class SettingsActivity : AppCompatActivity() {
 
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(32), dp(28), dp(32), 0) }
         titleView = label("", 26f, bold = true)
-        ledeView = label("", 12f, Ui.MUTED, lines = 2)
+        ledeView = label("", 12f, Ui.MUTED, lines = 2, reserve = true)
         panel.addView(titleView)
         panel.addView(ledeView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(14) })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(48)); clipToPadding = false }

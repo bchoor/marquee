@@ -217,7 +217,7 @@ class TitleActivity : AppCompatActivity() {
         left.addView(title, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
         metaLine = label("", 13f, Ui.MUTED)
         left.addView(metaLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        desc = label("", 14f, lines = 4).apply { setLineSpacing(0f, 1.15f) }
+        desc = label("", 14f, lines = 4, reserve = true).apply { setLineSpacing(0f, 1.15f) }
         left.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         // Starring, Director, Writers, Country, Awards
         facts = label("", 12f, Ui.MUTED, lines = 5).apply { setLineSpacing(0f, 1.25f) }

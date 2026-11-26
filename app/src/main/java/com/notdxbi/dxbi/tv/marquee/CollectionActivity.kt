@@ -182,7 +182,7 @@ class CollectionActivity : AppCompatActivity() {
             val line = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
             card.addView(line, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
             box.addView(card, LinearLayout.LayoutParams(w, h))
-            val title = ctx.label("", 13f, bold = true, lines = 2) // a long title wraps instead of being cut
+            val title = ctx.label("", 13f, bold = true, lines = 2, reserve = true) // a long title wraps; every card keeps two lines so the years line up
             box.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(8) })
             val info = ctx.label("", 11f, Ui.MUTED)
             box.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(3) })
