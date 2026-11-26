@@ -139,15 +139,22 @@ class SettingsActivity : AppCompatActivity() {
         ) },
         Section("Trakt & TMDB", R.drawable.ic_mq_tv, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
+            Row.Action("Trakt Client ID", masked(Prefs.text("trakt_client_id"), "From your app at trakt.tv/oauth/applications · paste it from the Google TV app"), "Paste") {
+                pasteKey("Trakt Client ID", "trakt_client_id", "The Client ID of your Trakt app (about 43 characters). Paste it with the Google TV app's keyboard on your phone.") { k ->
+                    if (k.length < 20) "That's too short for a Trakt Client ID" else null
+                }
+            },
             when {
-                !Trakt.available -> Row.Info("Trakt account", "This build has no Trakt app keys") { "Not set up" }
+                !Trakt.available -> Row.Info("Trakt account", "Paste the Client ID first") { "Not set up" }
                 Trakt.signedIn -> Row.Action("Trakt account", "Signed in${if (Trakt.userName.isNotEmpty()) " as ${Trakt.userName}" else ""} · stored on this TV only", "Sign out") { traktSignOut() }
                 else -> Row.Action("Trakt account", "Your watchlist and picks for you on Home; My List and what you finish go to Trakt", "Sign in") { traktSignIn() }
             },
             if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Trakt Watchlist, Recommended Movies and Recommended Shows", "trakt_rows", true) else null,
             Row.Head("TMDB"),
-            if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated and the best of each genre", "tmdb_rows", true)
-            else Row.Info("Browse rows", "This build has no TMDB key") { "Not set up" },
+            Row.Action("TMDB key", masked(Prefs.text("tmdb_key"), "Free at themoviedb.org > Settings > API · paste it from the Google TV app"), "Paste") {
+                pasteKey("TMDB key", "tmdb_key", "Your TMDB API Key (32 characters) or API Read Access Token. Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it.") { k -> Tmdb.test(k) }
+            },
+            if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated, the best of each genre, and season trailers", "tmdb_rows", true) else null,
         ) },
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
             Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
@@ -561,6 +568,39 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
             .show()
         user.requestFocus()
+    }
+
+    private fun masked(k: String, empty: String) = if (k.isEmpty()) empty else "${k.take(3)}••••${k.takeLast(3)} · saved on this TV"
+
+    /** A pasted key: [check] says why it's wrong (null when it's fine); only a good key is saved */
+    private fun pasteKey(title: String, pref: String, message: String, check: suspend (String) -> String?) {
+        val input = EditText(this).apply {
+            setText(Prefs.text(pref))
+            hint = "Paste here"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val key = input.text.toString().trim().replace(Regex("""\s"""), "")
+                if (key.isEmpty()) return@setPositiveButton
+                lifecycleScope.launch {
+                    val why = check(key)
+                    if (why == null) {
+                        Prefs.setText(pref, key)
+                        Toast.makeText(this@SettingsActivity, "$title saved", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(this@SettingsActivity, "$why. Nothing was saved.", Toast.LENGTH_LONG).show()
+                    render()
+                }
+            }
+            .setNeutralButton("Remove") { _, _ -> Prefs.setText(pref, ""); render() }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     /** Trakt's code on screen; Marquee checks every few seconds until it's entered at trakt.tv/activate */
