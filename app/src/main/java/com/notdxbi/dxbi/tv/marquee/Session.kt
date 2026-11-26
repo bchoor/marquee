@@ -179,7 +179,16 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
         holder.card.contentDescription = item.name
         if (wide) {
             (holder.card.tag as android.widget.TextView).text = item.name
-            holder.sub?.text = item.subtitle
+            // Continue watching: "94 min left · 2006 · ★ 8.0" (collections keep their own line)
+            fun fillWide() {
+                holder.sub?.text = if (item.type == Collections.TYPE) item.subtitle
+                    else listOf(item.subtitle, Session.yearOf(item), Session.scoresLine(item)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            }
+            fillWide()
+            if (item.type != Collections.TYPE) {
+                Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
+                if (Prefs.underPosters != 0) Omdb.fetch(item.id) { if (holder.bindingAdapterPosition == position) fillWide() }
+            }
             holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (holder.card.layoutParams.width * item.progress).toInt() }
             holder.image.load(backdropFor(item))
         } else {
