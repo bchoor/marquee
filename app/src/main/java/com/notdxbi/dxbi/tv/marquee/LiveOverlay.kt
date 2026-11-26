@@ -378,8 +378,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         head.addView(act.label("${list.size} channels", 13f, Ui.MUTED))
         listBox.addView(head)
         if (list.isEmpty()) { listBox.addView(act.label("Nothing here yet", 15f, Ui.MUTED).apply { setPadding(act.dp(10), 0, 0, 0) }); return }
-        val vis = 9
-        val start = (listIdx - 4).coerceIn(0, (list.size - vis).coerceAtLeast(0))
+        // as many rows as fit the screen's height (each row has the channel and the programme on now),
+        // so the last one is never cut off at the bottom
+        val rowDp = 64
+        val vis = ((act.resources.configuration.screenHeightDp - 24 - 20 - 44) / rowDp).coerceIn(3, 12)
+        val start = (listIdx - vis / 2).coerceIn(0, (list.size - vis).coerceAtLeast(0))
         for (i in start until minOf(list.size, start + vis)) {
             val c = list[i]
             val f = s == S.LIST && i == listIdx
