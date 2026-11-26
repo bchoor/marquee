@@ -113,7 +113,6 @@ class TitleActivity : AppCompatActivity() {
     private var downloadNote: TextView? = null
     private lateinit var panelHeading: TextView
     private lateinit var addonHead: TextView
-    private var instantCaption: View? = null
 
     private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
@@ -177,8 +176,8 @@ class TitleActivity : AppCompatActivity() {
         // the resolution is one choice (All, 4K or 1080p); DV, Atmos and Instant are switches that
         // all have to hold (DV and Atmos on: Dolby Vision sources with Atmos sound); All clears them
         for (f in listOf("All", "4K", "1080p") + TOGGLES) {
-            (if (f in TOGGLES) mustRow else qualityRow).addView(chip(f).apply {
-                tag = f
+            (if (f in TOGGLES) mustRow else qualityRow).addView(chip(if (f == "Instant") "⚡ Instant" else f).apply {
+                tag = f  // the bolt is the one on the source cards: it means ready to play now
                 setOnClickListener {
                     when {
                         f in TOGGLES -> if (!toggles.remove(f)) toggles.add(f)
@@ -337,10 +336,8 @@ class TitleActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         viewport.addView(waitBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(4), Gravity.TOP))
-        // what the bolt on a card means
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(viewport, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        box.addView(label("⚡ = instant: ready to play now", 10f, Ui.MUTED).apply { setPadding(dp(6), dp(4), dp(6), dp(2)); instantCaption = this })
         return box
     }
 
@@ -1073,7 +1070,6 @@ class TitleActivity : AppCompatActivity() {
         downloading = true
         panelHeading.text = "Download"
         addonHead.text = "FROM"
-        instantCaption?.visibility = View.GONE
         (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.GONE
         addonFilter = null
         showAll = false
@@ -1155,7 +1151,6 @@ class TitleActivity : AppCompatActivity() {
         waiting()
         panelHeading.text = "Sources"
         addonHead.text = "ADD-ON"
-        instantCaption?.visibility = View.VISIBLE
         (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.VISIBLE
         addonFilter = null
         showAll = false
