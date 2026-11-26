@@ -60,7 +60,7 @@ class CollectionActivity : AppCompatActivity() {
         root.addView(picture, FrameLayout.LayoutParams(dp(680), dp(384), Gravity.TOP or Gravity.END))
         backdrop.load(intent.getStringExtra("background")?.ifEmpty { null })
 
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(24), 0, 0); clipChildren = false; clipToPadding = false }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(24), 0, dp(12)); clipChildren = false; clipToPadding = false }
         // Back, as on every other page
         content.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } },
             LinearLayout.LayoutParams(dp(40), dp(40)).apply { bottomMargin = dp(12) })
@@ -102,7 +102,8 @@ class CollectionActivity : AppCompatActivity() {
             clipChildren = true
             setPadding(dp(4), dp(10), dp(48), dp(10))
         }
-        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // the row takes the height left under the header, and its cards are sized to fit it whole
+        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(content, match())
         setContentView(root)
     }
@@ -149,7 +150,11 @@ class CollectionActivity : AppCompatActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val ctx = parent.context
-            val w = ctx.dp(132)
+            // poster as tall as the row allows, under 198dp, with room left for the title and year
+            // lines and the focus grow: the words under a card are never cut by the screen's edge
+            val room = parent.height - parent.paddingTop - parent.paddingBottom - ctx.dp(56)
+            val h = if (room > 0) minOf(ctx.dp(198), room) else ctx.dp(198)
+            val w = h * 2 / 3
             val box = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 clipChildren = false
@@ -181,7 +186,7 @@ class CollectionActivity : AppCompatActivity() {
             card.addView(View(ctx).apply { setBackgroundColor(0x40FFFFFF) }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
             val line = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
             card.addView(line, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
-            box.addView(card, LinearLayout.LayoutParams(w, ctx.dp(198)))
+            box.addView(card, LinearLayout.LayoutParams(w, h))
             val title = ctx.label("", 13f, bold = true)
             box.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(8) })
             val info = ctx.label("", 11f, Ui.MUTED)
@@ -197,7 +202,7 @@ class CollectionActivity : AppCompatActivity() {
             h.shade.visibility = if (watched) View.VISIBLE else View.GONE
             h.check.visibility = if (watched) View.VISIBLE else View.GONE
             h.tag.visibility = if (f.id == next) View.VISIBLE else View.GONE
-            h.line.layoutParams = (h.line.layoutParams as FrameLayout.LayoutParams).apply { width = (h.card.context.dp(132) * part).toInt() }
+            h.line.layoutParams = (h.line.layoutParams as FrameLayout.LayoutParams).apply { width = (h.card.width.takeIf { it > 0 } ?: h.card.layoutParams.width).let { (it * part).toInt() } }
             h.title.text = f.title
             h.title.setTextColor(if (watched) Ui.MUTED else Ui.TEXT)
             h.info.text = listOf(f.year, f.rating.takeIf { it.isNotEmpty() }?.let { "IMDb $it" }.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  ")
