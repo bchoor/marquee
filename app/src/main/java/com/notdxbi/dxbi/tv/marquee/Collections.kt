@@ -60,6 +60,14 @@ object Collections {
 
     fun known(id: String): Item? = items[id]
 
+    /** Collections whose name matches (the add-on's ctmdb.search catalog): "thor" finds the Thor Collection */
+    suspend fun search(q: String): List<Item> = try {
+        val extra = "search=" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")
+        Api.get("$BASE/catalog/$TYPE/ctmdb.search/$extra.json", 15_000).optJSONArray("metas").objects()
+            .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") }
+            .onEach { items.putIfAbsent(it.id, it) }
+    } catch (_: Exception) { emptyList() }
+
     /** A featured franchise as a tile: the picture is its first part's (or first film's) */
     suspend fun featuredItems(): List<Item> = coroutineScope {
         FEATURED.map { f -> async {

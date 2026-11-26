@@ -174,7 +174,7 @@ class HomeActivity : AppCompatActivity() {
             railItems.add(key to item)
             addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(4) })
         }
-        add("search", R.drawable.ic_mq_search, "Search") { startActivity(Intent(this@HomeActivity, SearchActivity::class.java)) }
+        add("search", R.drawable.ic_mq_search, "Search") { startActivity(Intent(this@HomeActivity, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS)) }
         add(HOME, R.drawable.ic_mq_home, "Home") { showPage(HOME) }
         add(SHOWS, R.drawable.ic_mq_tv, "Shows") { showPage(SHOWS) }
         add(MOVIES, R.drawable.ic_mq_movie, "Movies") { showPage(MOVIES) }
