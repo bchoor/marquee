@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -102,6 +103,9 @@ object Play : PlaybackBus.Listener {
         }
         playing = item
         playingVideo = videoId
+        lastSource = source
+        // the next episode's sources are fetched quietly while this one plays, so Next starts at once
+        prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
         val json = stream.toString()
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
@@ -115,16 +119,36 @@ object Play : PlaybackBus.Listener {
         return try { Locale.forLanguageTag(c).isO3Language == Locale.forLanguageTag(want).isO3Language } catch (_: Exception) { false }
     }
 
-    /** The countdown ran out (or Play next was pressed): the next episode's best source, by the same ranking and limits */
-    private fun playNext(item: Item, n: Next, auto: Boolean) = scope.launch {
-        val addons = Session.ensureAddons().filter { it.supports("stream", item.type, n.videoId) && Prefs.streamsOn(it.id) }
-        val found = addons.map { a ->
-            async(Dispatchers.IO) {
-                withTimeoutOrNull(20_000) { try { Api.get(a.streamUrl(item.type, n.videoId)).optJSONArray("streams").objects().map { Source(a, it) } } catch (_: Exception) { null } }.orEmpty()
+    /** What this episode is playing from, so the next one keeps the same add-on and resolution */
+    private var lastSource: Source? = null
+    private var prefetch: Pair<String, kotlinx.coroutines.Deferred<List<Source>>>? = null
+
+    private suspend fun sourcesFor(item: Item, videoId: String): List<Source> {
+        val addons = Session.ensureAddons().filter { it.supports("stream", item.type, videoId) && Prefs.streamsOn(it.id) }
+        return addons.map { a ->
+            scope.async(Dispatchers.IO) {
+                withTimeoutOrNull(20_000) { try { Api.get(a.streamUrl(item.type, videoId)).optJSONArray("streams").objects().map { Source(a, it) } } catch (_: Exception) { null } }.orEmpty()
             }
         }.awaitAll().flatten().filter { it.url.isNotEmpty() } +
-            withTimeoutOrNull(15_000) { try { Emby.sources(item.type, n.videoId) } catch (_: Exception) { null } }.orEmpty()
-        val best = Source.limited(found).firstOrNull { !it.pending } ?: Source.limited(found).firstOrNull()
+            withTimeoutOrNull(15_000) { try { Emby.sources(item.type, videoId) } catch (_: Exception) { null } }.orEmpty()
+    }
+
+    /**
+     * The countdown ran out (or Play next was pressed): the next episode, from the sources fetched while
+     * this one played when they're ready. It stays with the add-on and resolution you were watching when the
+     * next episode has one, else takes the best by the same ranking and limits.
+     */
+    private fun playNext(item: Item, n: Next, auto: Boolean) = scope.launch {
+        Toast.makeText(app, "Loading ${n.label}…", Toast.LENGTH_SHORT).show()
+        val ready = prefetch?.takeIf { it.first == n.videoId }?.second
+        prefetch = null
+        val found = (if (ready != null && ready.isCompleted) try { ready.await() } catch (_: Exception) { null } else null)
+            ?.takeIf { it.isNotEmpty() } ?: run { ready?.cancel(); sourcesFor(item, n.videoId) }
+        val ranked = Source.limited(found)
+        val was = lastSource
+        fun tier(s: Source) = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
+        val best = was?.let { w -> ranked.firstOrNull { !it.pending && it.addon.id == w.addon.id && tier(it) == tier(w) } }
+            ?: ranked.firstOrNull { !it.pending } ?: ranked.firstOrNull()
         if (best == null) { Toast.makeText(app, "No sources for ${n.label}", Toast.LENGTH_LONG).show(); return@launch }
         if (auto) autoInARow++ else autoInARow = 0
         // the episode after that one, from the series' details
