@@ -59,6 +59,10 @@ class TitleActivity : AppCompatActivity() {
     private lateinit var sourcesStatus: TextView
     private lateinit var filterRow: LinearLayout
     private lateinit var addonRow: LinearLayout
+    // the filters stay folded away behind one button until they're wanted
+    private lateinit var filterButton: android.widget.TextView
+    private lateinit var filtersBox: LinearLayout
+    private var filtersOpen = false
     private lateinit var backButton: View
     private lateinit var buttonsRow: LinearLayout
     private lateinit var sourcesList: RecyclerView
@@ -158,10 +162,14 @@ class TitleActivity : AppCompatActivity() {
             clipChildren = false
             clipToPadding = false
         }
+        filterButton = chip("Filter").apply { setOnClickListener { showFilters(!filtersOpen) } }
+        head.addView(filterButton)
         zone.addView(head)
         right.addView(zone)
+        filtersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
+        zone.addView(filtersBox)
         addonRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(10), dp(2), 0) }
-        zone.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(addonRow) })
+        filtersBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(addonRow) })
         filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(8), dp(2), dp(8)) }
         // the resolution is one choice (All, 4K or 1080p); DV, Atmos and Instant are switches that
         // all have to hold (DV and Atmos on: Dolby Vision sources with Atmos sound); All clears them
@@ -186,7 +194,11 @@ class TitleActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         }
         mark()
-        zone.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(filterRow) })
+        filtersBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(filterRow) })
+        // Back folds the filters away before it leaves the page
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (filtersOpen) { showFilters(false); filterButton.requestFocus() } else finish() }
+        })
         val list = RecyclerView(this).apply {
             layoutManager = KeylineLayout(context)
             adapter = this@TitleActivity.adapter
@@ -252,8 +264,9 @@ class TitleActivity : AppCompatActivity() {
     )
 
     private fun rightLines(): List<Line> = listOfNotNull(
-        if (addonRow.childCount > 0) Line.Views { shownChildren(addonRow) } else null,
-        Line.Views { shownChildren(filterRow) },
+        Line.Views { listOf(filterButton) },
+        if (filtersOpen && addonRow.childCount > 0) Line.Views { shownChildren(addonRow) } else null,
+        if (filtersOpen) Line.Views { shownChildren(filterRow) } else null,
         if ((sourcesList.adapter?.itemCount ?: 0) > 0) Line.Strip(sourcesList, vertical = true) else null,
     )
 
@@ -488,6 +501,20 @@ class TitleActivity : AppCompatActivity() {
         render()
     }
 
+    private fun showFilters(open: Boolean) {
+        filtersOpen = open
+        filtersBox.visibility = if (open) View.VISIBLE else View.GONE
+        if (open) (shownChildren(addonRow).firstOrNull { it.isSelected } ?: shownChildren(filterRow).firstOrNull())?.requestFocus()
+        filterLabel()
+    }
+
+    /** "Filter", or what's on and how many sources it leaves: "Filter: 4K + DV · 23" */
+    private fun filterLabel() {
+        val on = listOfNotNull(addonFilter, filter.takeIf { it != "All" }) + TOGGLES.filter { it in toggles }
+        filterButton.text = (if (filtersOpen) "▴ " else "▾ ") + if (on.isEmpty()) "Filter" else "Filter: ${on.joinToString(" + ")} · ${adapter.items.size}"
+        filterButton.isSelected = on.isNotEmpty()
+    }
+
     private fun render() {
         adapter.items = sources.filter {
             (addonFilter == null || it.addon.name == addonFilter) && when (filter) {
@@ -497,6 +524,7 @@ class TitleActivity : AppCompatActivity() {
             } && ("DV" !in toggles || it.dv) && ("Atmos" !in toggles || it.atmos) && ("Instant" !in toggles || it.instant)
         }
         adapter.notifyDataSetChanged()
+        filterLabel()
         sources.firstOrNull()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
 
