@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.keystore
+*.jks
+keystore.properties
+.kotlin/
+.idea/
+
+# built in CI by native/ac3enc/build.sh
+app/src/main/jniLibs/*/libac3enc.so
