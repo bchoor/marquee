@@ -185,6 +185,7 @@ class TitleActivity : AppCompatActivity() {
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
         playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
+        litWithPlay()
         // Trailer and My List are round icons on every page (Bikram: the same thing looks the same everywhere)
         trailerButton = iconButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
         watchButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleWatchlist() } }
@@ -800,9 +801,22 @@ class TitleActivity : AppCompatActivity() {
         }
         adapter.items = shown
         adapter.more = all.size - shown.size
+        adapter.resumeKey = if (resumeMs() > 30_000) pick()?.key.orEmpty() else ""
         adapter.notifyDataSetChanged()
         filterLabel()
         pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
+    }
+
+    /** While Play / Resume has the focus, the source it will play is lit in the list (and scrolled to) */
+    private fun litWithPlay() {
+        val before = playButton.onFocusChangeListener
+        playButton.setOnFocusChangeListener { v, has ->
+            before?.onFocusChange(v, has)
+            adapter.lit = has
+            val key = pick()?.key
+            val at = adapter.items.indexOfFirst { it.key == key }
+            if (at >= 0) { adapter.notifyItemChanged(at); if (has && ::sourcesList.isInitialized) sourcesList.scrollToPosition(at) }
+        }
     }
 
     private fun resumeMs(): Long {
@@ -881,6 +895,10 @@ private val TOGGLES = listOf("DV", "Atmos", "Instant")
  */
 class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var items: List<Source> = emptyList()
+    /** The source Resume plays (the one you were watching): marked "Resume" */
+    var resumeKey = ""
+    /** True while Play / Resume has the focus: the source it plays gets an orange outline */
+    var lit = false
     /** Sources left out by Settings → Sources per resolution: a "More" line at the end shows them */
     var more = 0
 
@@ -982,6 +1000,12 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         tile.findViewWithTag<TextView>("snd").apply { text = s.soundLabel; visibility = if (s.soundLabel.isEmpty()) View.GONE else View.VISIBLE }
         tile.findViewWithTag<TextView>("atmos").visibility = if (s.atmos) View.VISIBLE else View.GONE
         holder.badges.removeAllViews()
+        val resumes = s.key == resumeKey
+        if (resumes) holder.badges.addView(ctx.label("▶ RESUME", 10f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(6) })
+        holder.main.background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, ctx, 2, Color.WHITE))
+            addState(intArrayOf(), if (resumes && lit) round(Ui.SURFACE, 8, ctx, 2, Ui.ACCENT) else round(Color.TRANSPARENT, 8, ctx))
+        }
         for ((text, kind) in s.badges()) holder.badges.addView(ctx.badge(text, kind), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(4) })
         holder.size.text = s.size
         holder.name.text = s.fileName.ifEmpty { s.name }

@@ -592,7 +592,7 @@ class HomeActivity : AppCompatActivity() {
         hero = item
         heroTitle.text = item.name
         if (item.type == Collections.TYPE) { showCollection(item); return }
-        setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, "Play")
+        setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, Session.playWord(item))
         listButton.visibility = View.VISIBLE
         fun meta() {
             val r = Session.ratingOf(item)

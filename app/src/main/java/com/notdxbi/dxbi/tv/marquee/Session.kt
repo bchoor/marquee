@@ -106,6 +106,14 @@ object Session {
                 videoId = video, subtitle = listOf(ep, "$left min left").filter { it.isNotEmpty() }.joinToString(" · "))
         }
 
+    /** "Resume" (with the episode, for a show) when the title was left part-way, else "Play" */
+    fun playWord(item: Item): String {
+        val state = Play.library[item.id]?.optJSONObject("state") ?: return "Play"
+        if (state.optLong("timeOffset") <= 30_000) return "Play"
+        val parts = state.optString("video_id").split(':')
+        return if (item.type == "series" && parts.size >= 3) "Resume S${parts[parts.size - 2]} · E${parts.last()}" else "Resume"
+    }
+
     fun watchlist(library: Collection<JSONObject>): List<Item> = library
         .filter { !it.optBoolean("removed") && !it.optBoolean("temp") }
         .sortedByDescending { it.optString("_mtime") }
