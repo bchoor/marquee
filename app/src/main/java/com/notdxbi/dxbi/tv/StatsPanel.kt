@@ -41,7 +41,8 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     private val head: Typeface = ResourcesCompat.getFont(ctx, R.font.space_grotesk_bold) ?: Typeface.DEFAULT_BOLD
     private val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val line = 0x14FFFFFF
-    private val weights = listOf(1f, 1.3f, 0.9f, 0.95f)
+    // four equal columns; a value too long for its column wraps to a second line instead of being cut
+    private val weights = listOf(1f, 1f, 1f, 1f)
     private val cells = mutableListOf<LinearLayout>()
     private val shown = mutableListOf<Column?>()
     /** The keys, drawn as small buttons: [OK] show details   [Back] close */
@@ -140,8 +141,8 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         c.rows.filter { !it.second.isNullOrEmpty() }.forEach { (k, v) ->
             cell.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(text(k, 13f, Ui.MUTED), LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT))
-                addView(text(v!!, 13f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(text(k, 13f, Ui.MUTED), LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(text(v!!, 13f, Ui.TEXT, lines = 2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 setPadding(0, dp(2), 0, dp(2))
             })
         }
@@ -169,10 +170,15 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         if (used < 1f) track.addView(View(ctx), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - used))
         cell.addView(track, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { bottomMargin = dp(if (b.legend.isEmpty()) 10 else 6) })
         if (b.legend.isNotEmpty()) {
-            val legend = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            // one entry per line, so "Other apps 2,927 MB" is never cut
+            val legend = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
             b.legend.forEach { (name, color) ->
-                legend.addView(View(ctx).apply { background = round(color, 2, ctx) }, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(5) })
-                legend.addView(text(name, 11f, Ui.MUTED), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) })
+                legend.addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    addView(View(ctx).apply { background = round(color, 2, ctx) }, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(5) })
+                    addView(text(name, 11f, Ui.MUTED))
+                    setPadding(0, dp(1), 0, dp(1))
+                })
             }
             cell.addView(legend, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }

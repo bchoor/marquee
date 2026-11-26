@@ -215,8 +215,8 @@ class TitleActivity : AppCompatActivity() {
         facts = label("", 12f, Ui.MUTED, lines = 5).apply { setLineSpacing(0f, 1.25f) }
         left.addView(facts, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
-        // Play and the round icons share one centre line (Bikram: clean shapes, nothing hanging off the top)
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; gravity = Gravity.CENTER_VERTICAL }
+        // Play and the round icons share one centre line
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
         playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
@@ -255,9 +255,9 @@ class TitleActivity : AppCompatActivity() {
             background = round(0xE616181D.toInt(), 12, this@TitleActivity)
             setPadding(dp(12), dp(14), dp(12), dp(8))
         }
-        // the heading and its count sit on one baseline; the Filter chip is centred on the row's height (as on a series)
+        // the words sit on one baseline; the Filter chip is centred on the row's height
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), 0) }
-        val words = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        val words = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = true }
         panelHeading = label("Sources", 18f, bold = true)
         words.addView(panelHeading)
         sourcesStatus = label("", 11f, Ui.MUTED)
@@ -406,7 +406,7 @@ class TitleActivity : AppCompatActivity() {
             setPadding(dp(10), dp(8), dp(8), dp(8))
         }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = true }
         panelHeading = label("Sources", 16f, bold = true)
         top.addView(panelHeading)
         sourcesStatus = label("", 11f, Ui.MUTED)
@@ -456,7 +456,7 @@ class TitleActivity : AppCompatActivity() {
         section("QUALITY", qualityRow)
         section("MUST HAVE · ALL THAT ARE ON", mustRow)
         s.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         sheetShow = pillButton(null, "Show sources", primary = true).apply { setOnClickListener { showFilters(false); goToSide(toRight = true) } }
         sheetClear = pillButton(null, "Clear").apply {
             setOnClickListener { filter = "All"; toggles.clear(); addonFilter = null; filtersTouched = true; addonChips(); markFilters(); render() }
@@ -645,12 +645,17 @@ class TitleActivity : AppCompatActivity() {
             c.visibility = if (cast.isEmpty()) View.GONE else View.VISIBLE
         }
         val seasonCount = meta.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
-        metaLine.text = listOf(
-            meta.optString("releaseInfo", meta.optString("year")),
-            if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
-            meta.optJSONArray("genres").strings().take(3).joinToString(", "),
-            meta.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" }?.let { "IMDb $it" }.orEmpty(),
-        ).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        // IMDb from the add-on, then Rotten Tomatoes / Metacritic from OMDb once looked up
+        fun paintMeta() {
+            metaLine.text = (listOf(
+                meta.optString("releaseInfo", meta.optString("year")),
+                if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
+                meta.optJSONArray("genres").strings().take(3).joinToString(", "),
+                meta.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty(),
+            ) + Omdb.labels(item.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        }
+        paintMeta()
+        Omdb.fetch(item.id) { if (!isDestroyed) paintMeta() }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
         trailerYt = Session.trailerId(meta)
         trailerButton.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
