@@ -19,9 +19,15 @@ Releases are cut by hand, with notes, whenever a batch of work is ready for the 
 
 ## Notes shape
 
+Notes follow bchoor/hub's style:
+
 ```
-## Shipped     new things you can see or use
-## Changed     things that work differently now
-## Fixed       bugs that are gone
+One line on what this release is.
+
+## Key takeaways
+- [Feature] / [Fix] / [Performance] one line each, most important first
+
+## Details
+### <area>   (Home and Search, Title page and sources, Player, Look, …)
+- what changed, written for the person watching the TV
 ```
-Write for the person watching the TV, not for the code. Leave out an empty section.
