@@ -20,14 +20,16 @@ import java.util.concurrent.TimeUnit
  * Trakt: sign in on the TV with a code (trakt.tv/activate), then the Watchlist and Recommended
  * rows on Home, My List kept in step with the Trakt watchlist, and what you finish marked watched.
  *
- * The app's id and secret are built in (GitHub secrets TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET);
+ * The app's Client ID is built in (GitHub secret TRAKT_CLIENT_ID). Trakt's newer apps issue no secret
+ * (PKCE apps): the code sign-in then sends the Client ID alone. TRAKT_CLIENT_SECRET is sent only when set.
+ *
  * the sign-in Trakt hands back is kept on this TV only (the "marquee" preferences).
  */
 object Trakt {
     private const val API = "https://api.trakt.tv"
     private val clientId get() = BuildConfig.TRAKT_CLIENT_ID
     private val clientSecret get() = BuildConfig.TRAKT_CLIENT_SECRET
-    val available get() = clientId.isNotEmpty() && clientSecret.isNotEmpty()
+    val available get() = clientId.isNotEmpty()
 
     private var access: String
         get() = Prefs.text("trakt_access")
@@ -59,6 +61,9 @@ object Trakt {
     }
 
     private class Answer(val code: Int, val body: String)
+
+    /** The app's own fields for Trakt's sign-in calls: the secret only when this app has one */
+    private fun app(j: JSONObject = JSONObject()) = j.put("client_id", clientId).also { if (clientSecret.isNotEmpty()) it.put("client_secret", clientSecret) }
 
     private suspend fun send(method: String, path: String, body: Any? = null, auth: Boolean = true): Answer = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(API + path)
@@ -97,7 +102,7 @@ object Trakt {
     /** One check whether the code was entered; on success the sign-in is saved */
     suspend fun poll(code: Code): Poll {
         val a = try {
-            send("POST", "/oauth/device/token", JSONObject().put("code", code.device).put("client_id", clientId).put("client_secret", clientSecret), auth = false)
+            send("POST", "/oauth/device/token", app(JSONObject().put("code", code.device)), auth = false)
         } catch (e: Exception) { return Poll.Waiting }
         return when (a.code) {
             200 -> { save(JSONObject(a.body)); loadUserName(); Poll.Done }
@@ -120,8 +125,7 @@ object Trakt {
     private suspend fun renew(): Boolean {
         if (refresh.isEmpty()) return false
         val a = try {
-            send("POST", "/oauth/token", JSONObject()
-                .put("refresh_token", refresh).put("client_id", clientId).put("client_secret", clientSecret)
+            send("POST", "/oauth/token", app(JSONObject().put("refresh_token", refresh))
                 .put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob").put("grant_type", "refresh_token"), auth = false)
         } catch (_: Exception) { return false }
         if (a.code !in 200..299) return false
@@ -140,7 +144,7 @@ object Trakt {
         if (token.isNotEmpty()) scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    send("POST", "/oauth/revoke", JSONObject().put("token", token).put("client_id", clientId).put("client_secret", clientSecret), auth = false)
+                    send("POST", "/oauth/revoke", app(JSONObject().put("token", token)), auth = false)
                 }
             } catch (_: Exception) { }
         }
