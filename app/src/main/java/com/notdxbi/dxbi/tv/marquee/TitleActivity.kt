@@ -40,6 +40,8 @@ class TitleActivity : AppCompatActivity() {
     private var showAll = false
     /** Only this add-on's sources (null: all of them) */
     private var addonFilter: String? = null
+    /** true once you change a filter here; until then the default filter gives way when it would hide every source */
+    private var filtersTouched = false
     private val counts = LinkedHashMap<String, Int>()
     private val failed = LinkedHashMap<String, String>()
     private var asking = 0
@@ -141,7 +143,7 @@ class TitleActivity : AppCompatActivity() {
                         f == "All" -> { filter = "All"; toggles.clear() }
                         else -> filter = if (filter == f) "All" else f
                     }
-                    markFilters(); render()
+                    filtersTouched = true; markFilters(); render()
                 }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         }
@@ -390,7 +392,7 @@ class TitleActivity : AppCompatActivity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
         sheetShow = pillButton(null, "Show sources", primary = true).apply { setOnClickListener { showFilters(false); goToSide(toRight = true) } }
         sheetClear = pillButton(null, "Clear").apply {
-            setOnClickListener { filter = "All"; toggles.clear(); addonFilter = null; addonChips(); markFilters(); render() }
+            setOnClickListener { filter = "All"; toggles.clear(); addonFilter = null; filtersTouched = true; addonChips(); markFilters(); render() }
         }
         buttons.addView(sheetShow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
         buttons.addView(sheetClear)
@@ -778,6 +780,12 @@ class TitleActivity : AppCompatActivity() {
                 "1080p" -> it.res in 1080..2159
                 else -> true
             } && ("DV" !in toggles || it.dv) && ("Atmos" !in toggles || it.atmos) && ("Instant" !in toggles || it.instant)
+        }
+        // a default filter (Settings > Sources) never hides every source: drop the resolution, then the switches
+        if (all.isEmpty() && !filtersTouched && addonFilter == null && limited(sources).isNotEmpty() && (filter != "All" || toggles.isNotEmpty())) {
+            if (filter != "All") filter = "All" else toggles.clear()
+            markFilters()
+            return render()
         }
         // the best few of each resolution; the rest wait behind "More"
         val per = Prefs.perRes
