@@ -191,7 +191,8 @@ class TitleActivity : AppCompatActivity() {
         facts = label("", 12f, Ui.MUTED, lines = 5).apply { setLineSpacing(0f, 1.25f) }
         left.addView(facts, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        // Play and the round icons share one centre line
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
         playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
@@ -424,7 +425,7 @@ class TitleActivity : AppCompatActivity() {
         section("QUALITY", qualityRow)
         section("MUST HAVE · ALL THAT ARE ON", mustRow)
         s.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         sheetShow = pillButton(null, "Show sources", primary = true).apply { setOnClickListener { showFilters(false); goToSide(toRight = true) } }
         sheetClear = pillButton(null, "Clear").apply {
             setOnClickListener { filter = "All"; toggles.clear(); addonFilter = null; filtersTouched = true; addonChips(); markFilters(); render() }
