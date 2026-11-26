@@ -46,6 +46,8 @@ class DiscoverActivity : AppCompatActivity() {
     private var page = 1
     private var more = false
     private var loading = false
+    /** Opened from More like this: the first result takes focus once it shows */
+    private var focusGrid = false
 
     private val prefs get() = getSharedPreferences("marquee", MODE_PRIVATE)
 
@@ -104,6 +106,20 @@ class DiscoverActivity : AppCompatActivity() {
         root.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
 
+        val from = intent.getStringExtra("like_imdb")
+        if (from != null) {
+            // opened from a title's More like this: Like these with just that title
+            like = true
+            status.text = "Finding titles like ${intent.getStringExtra("like_name").orEmpty()}…"
+            paint()
+            lifecycleScope.launch {
+                val s = Tmdb.seedFor(from, intent.getStringExtra("like_type").orEmpty())
+                if (s != null) { seeds.clear(); seeds.add(s); save() }
+                focusGrid = true
+                paint(); reload()
+            }
+            return
+        }
         paint()
         reload()
         modes.getChildAt(if (like) 1 else 0)?.requestFocus()
@@ -256,6 +272,7 @@ class DiscoverActivity : AppCompatActivity() {
                 items.addAll(got)
                 adapter.notifyDataSetChanged()
                 status.text = if (got.isEmpty()) "Nothing like those passed the filters" else "${got.size} titles, most alike first"
+                if (focusGrid) { focusGrid = false; grid.post { grid.getChildAt(0)?.requestFocus() ?: modes.getChildAt(1)?.requestFocus() } }
             }
         } else loadPage()
     }

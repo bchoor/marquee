@@ -191,6 +191,7 @@ class TitleActivity : AppCompatActivity() {
         watchButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleWatchlist() } }
         val iconGap = { LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) } }
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, iconGap()); buttons.addView(watchButton, iconGap())
+        if (Tmdb.enabled) buttons.addView(likeButton(), iconGap())
         left.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
 
         // episodes (series only): season chips, then the episodes of that season
@@ -239,6 +240,14 @@ class TitleActivity : AppCompatActivity() {
         setContentView(root)
         rightPane = right
         leftPane = left
+    }
+
+    /** More like this: Discover's "Like these", with this title picked */
+    private fun likeButton() = iconButton(R.drawable.ic_mq_discover, "More like this").apply {
+        setOnClickListener {
+            startActivity(android.content.Intent(this@TitleActivity, DiscoverActivity::class.java)
+                .putExtra("like_imdb", item.id.substringBefore(':')).putExtra("like_type", item.type).putExtra("like_name", item.name))
+        }
     }
 
     /** The sources list in its own box: cards stay inside it and fade out at its edges */
@@ -302,6 +311,7 @@ class TitleActivity : AppCompatActivity() {
         playButton.visibility = View.GONE
         val iconGap = { LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) } }
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, iconGap()); buttons.addView(watchButton, iconGap())
+        if (Tmdb.enabled) buttons.addView(likeButton(), iconGap())
         header.addView(buttons)
         left.addView(header)
         // kept for fill(), not shown on this layout
