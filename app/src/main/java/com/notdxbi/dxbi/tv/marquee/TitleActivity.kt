@@ -435,8 +435,9 @@ class TitleActivity : AppCompatActivity() {
     private fun shownChildren(row: LinearLayout) = (0 until row.childCount).map { row.getChildAt(it) }.filter { it.visibility == View.VISIBLE && it.isFocusable }
 
     private fun leftLines(): List<Line> = listOfNotNull(
-        Line.Views { listOf(backButton) },
-        Line.Views { shownChildren(buttonsRow) },
+        // a series has Back, the title and its icons on one row, so ◀ ▶ walk that row; a movie has Back above its buttons
+        if (series) Line.Views { listOf(backButton) + shownChildren(buttonsRow) } else Line.Views { listOf(backButton) },
+        if (series) null else Line.Views { shownChildren(buttonsRow) },
         if (episodesBox.visibility == View.VISIBLE) Line.Views { shownChildren(seasonsRow) } else null,
         if (episodesBox.visibility == View.VISIBLE) Line.Strip(episodesList, vertical = series) else null,
     )
