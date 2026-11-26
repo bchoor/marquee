@@ -15,6 +15,10 @@ A small, fast, native video player for Android TV. It has its own TV screens and
 
 *Stream stats while playing Big Buck Bunny (© Blender Foundation, CC BY 3.0).*
 
+![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
+
+*A DTS 5.1 track converted live to Dolby Digital 5.1 at 640 kb/s on a 32-bit Sony Bravia, using 9% of its 4 cores.*
+
 ## What it does
 
 - **Home:** catalogs in rows, with each title's year and IMDb rating. A banner at the top shows the focused title.
