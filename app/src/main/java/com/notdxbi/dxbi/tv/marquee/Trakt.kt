@@ -27,7 +27,8 @@ import java.util.concurrent.TimeUnit
  */
 object Trakt {
     private const val API = "https://api.trakt.tv"
-    private val clientId get() = BuildConfig.TRAKT_CLIENT_ID
+    /** The Client ID pasted in Settings, else the one built in */
+    private val clientId get() = Prefs.text("trakt_client_id").ifEmpty { BuildConfig.TRAKT_CLIENT_ID }
     private val clientSecret get() = BuildConfig.TRAKT_CLIENT_SECRET
     val available get() = clientId.isNotEmpty()
 

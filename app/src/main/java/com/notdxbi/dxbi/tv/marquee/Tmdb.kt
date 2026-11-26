@@ -25,8 +25,23 @@ import java.util.concurrent.TimeUnit
 object Tmdb {
     private const val API = "https://api.themoviedb.org/3"
     private const val IMG = "https://image.tmdb.org/t/p/"
-    private val token get() = BuildConfig.TMDB_TOKEN
+    /** The key pasted in Settings (the short API Key or the long Read Access Token), else the one built in */
+    private val token get() = Prefs.text("tmdb_key").ifEmpty { BuildConfig.TMDB_TOKEN }
     val enabled get() = token.isNotEmpty()
+
+    /** One lookup with a pasted key (Fight Club), before it's saved: null when it works, else why not */
+    suspend fun test(key: String): String? = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(request("$API/movie/550", key)).execute().use { r ->
+                when { r.isSuccessful -> null; r.code == 401 -> "TMDB rejected it"; else -> "TMDB said ${r.code}" }
+            }
+        } catch (e: Exception) { "couldn't reach TMDB (${e.message})" }
+    }
+
+    /** A long token goes in the Authorization header; a short API Key goes in the address */
+    private fun request(url: String, key: String): Request =
+        if (key.length > 40) Request.Builder().url(url).header("Authorization", "Bearer $key").header("accept", "application/json").build()
+        else Request.Builder().url(url + (if ('?' in url) "&" else "?") + "api_key=$key").header("accept", "application/json").build()
 
     private val http by lazy { Api.http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build() }
     private val limit = Semaphore(8)
@@ -60,7 +75,7 @@ object Tmdb {
     private suspend fun call(path: String): JSONObject? = withContext(Dispatchers.IO) {
         try {
             val url = API + path + (if ('?' in path) "&" else "?") + "language=en-US"
-            val req = Request.Builder().url(url).header("Authorization", "Bearer $token").header("accept", "application/json").build()
+            val req = request(url, token)
             limit.withPermit {
                 http.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
             }
