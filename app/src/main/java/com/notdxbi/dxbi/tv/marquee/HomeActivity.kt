@@ -26,6 +26,7 @@ import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -324,23 +325,38 @@ open class HomeActivity : AppCompatActivity() {
         if (page == COLLECTIONS) render()
     }
 
+    /**
+     * Rows show as each one arrives (Featured, then each catalog), instead of after every lookup is
+     * done; Keep going needs every collection's films, so it comes last and slides in on top.
+     */
     private fun loadCollections() {
         if (collectionsLoading) return
         collectionsLoading = true
         lifecycleScope.launch {
-            val featured = async { Collections.featuredItems() }
-            val catalogs = listOf("popular" to "Popular", "topRated" to "Top rated", "newReleases" to "New releases").map { (id, name) -> name to async { Collections.catalog(id) } }
-            val f = featured.await()
-            val lists = catalogs.map { (name, a) -> name to a.await() }
+            var keep: List<Item> = emptyList()
+            var f: List<Item> = emptyList()
+            val lists = linkedMapOf<String, List<Item>>("Popular" to emptyList(), "Top rated" to emptyList(), "New releases" to emptyList())
+            fun publish() {
+                val first = collectionRows.isEmpty()
+                collectionRows.clear()
+                if (keep.isNotEmpty()) collectionRows += Row(KEEP_GOING, keep, wide = true, kind = COLLECTIONS)
+                if (f.isNotEmpty()) collectionRows += Row("Featured", f, wide = true, kind = COLLECTIONS)
+                for ((name, items) in lists) if (items.isNotEmpty()) collectionRows += Row(name, items, wide = true, kind = COLLECTIONS)
+                if (page != COLLECTIONS || collectionRows.isEmpty()) return
+                // the first rows land the remote on them; later ones join in place without moving it
+                if (first) showPage(COLLECTIONS) else render()
+            }
+            val featured = async { Collections.featuredItems().also { f = it; publish() } }
+            val catalogs = listOf("popular" to "Popular", "topRated" to "Top rated", "newReleases" to "New releases").map { (id, name) ->
+                async { Collections.catalog(id).also { lists[name] = it; publish() } }
+            }
+            featured.await(); catalogs.awaitAll()
             // started collections: the featured ones and the first of each catalog
-            candidates = f + lists.flatMap { it.second.take(20) }
-            val keep = Collections.keepGoing(candidates)
-            collectionRows.clear()
-            if (keep.isNotEmpty()) collectionRows += Row(KEEP_GOING, keep, wide = true, kind = COLLECTIONS)
-            if (f.isNotEmpty()) collectionRows += Row("Featured", f, wide = true, kind = COLLECTIONS)
-            for ((name, items) in lists) if (items.isNotEmpty()) collectionRows += Row(name, items, wide = true, kind = COLLECTIONS)
+            candidates = f + lists.values.flatMap { it.take(20) }
+            keep = Collections.keepGoing(candidates)
+            publish()
             collectionsLoading = false
-            if (page == COLLECTIONS) showPage(COLLECTIONS)
+            if (page == COLLECTIONS && collectionRows.isEmpty()) showPage(COLLECTIONS)
         }
     }
 
