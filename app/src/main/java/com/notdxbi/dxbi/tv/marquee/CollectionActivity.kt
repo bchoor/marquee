@@ -99,7 +99,7 @@ class CollectionActivity : AppCompatActivity() {
             adapter = this@CollectionActivity.adapter
             itemAnimator = null
             clipToPadding = false
-            clipChildren = false
+            clipChildren = true
             setPadding(dp(4), dp(10), dp(48), dp(10))
         }
         content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

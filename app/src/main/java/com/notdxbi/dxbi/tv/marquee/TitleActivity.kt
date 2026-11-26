@@ -414,7 +414,8 @@ class TitleActivity : AppCompatActivity() {
             s.addView(label(name, 10f, 0xFF8F97B3.toInt(), bold = true).apply { letterSpacing = 0.08f },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
             row.setPadding(dp(2), dp(8), dp(2), dp(2))
-            s.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) })
+            // chips scrolled past the sheet's edge are cut off there, not drawn over the page
+            s.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; clipToPadding = false; addView(row) })
         }
         section("ADD-ON", addonRow)
         section("QUALITY", qualityRow)
