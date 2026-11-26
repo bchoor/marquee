@@ -85,7 +85,13 @@ class TitleActivity : AppCompatActivity() {
     /** Where the remote was on each side, to land there again when it comes back */
     private var lastLeft: View? = null
     private var lastRight: View? = null
-    private val adapter = SourcesAdapter({ play(it) }) { showAll = true; render() }
+    private val adapter: SourcesAdapter = SourcesAdapter({ play(it) }) {
+        // "More": the other sources join the list below, and the remote moves onto the first of them
+        val at = adapter.items.size
+        showAll = true
+        render()
+        sourcesList.post { sourcesList.findViewHolderForAdapterPosition(at)?.itemView?.requestFocus() }
+    }
     private var trailerYt: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -830,10 +836,11 @@ class TitleActivity : AppCompatActivity() {
             all.filter { s -> val tier = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
                 (seen.merge(tier, 1, Int::plus) ?: 0) <= per }
         }
+        val before = adapter.items.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList()
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.resumeKey = if (resumeMs() > 30_000) pick()?.key.orEmpty() else ""
-        adapter.notifyDataSetChanged()
+        adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         filterLabel()
         pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
@@ -951,9 +958,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             isFocusable = true
             isClickable = true
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, ctx, 2, Color.WHITE))
-                addState(intArrayOf(), round(Ui.SURFACE, 8, ctx))
+                addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, 8, ctx))
+                addState(intArrayOf(), round(Ui.BUTTON, 8, ctx))
             }
+            setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Ui.ACCENT)))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         })
         val wrap = LinearLayout.LayoutParams.WRAP_CONTENT

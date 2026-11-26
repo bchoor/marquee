@@ -38,6 +38,14 @@
         android:theme="@style/Theme.Marquee">
 
         <activity
+            android:name="com.notdxbi.dxbi.tv.marquee.LiveHomeActivity"
+            android:colorMode="wideColorGamut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.Marquee.OverLive" />
+
+        <activity
             android:name="com.notdxbi.dxbi.tv.marquee.HomeActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"

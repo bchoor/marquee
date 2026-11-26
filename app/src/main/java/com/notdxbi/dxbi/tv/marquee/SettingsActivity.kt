@@ -97,9 +97,8 @@ class SettingsActivity : AppCompatActivity() {
         },
         Section("Home & categories", R.drawable.ic_mq_home, "What you see on Home and in the side menu.") { listOf(
             Row.Head("Side menu"),
-            Row.Chips("Pages", "Shown in the side menu", listOf("Movies", "Shows", "Anime", "My List"),
+            Row.Chips("Pages", "Shown in the side menu. Anime also brings its rows to Home", listOf("Movies", "Shows", "Anime", "My List"),
                 { i -> Prefs.on(PAGE_KEYS[i], i != 2) }, { i, on -> Prefs.setOn(PAGE_KEYS[i], on); render() }),
-            Row.Sw("Show Anime", "Anime rows on Home and the Anime page", "anime", false) { render() },
             Row.Head("Home rows"),
             Row.Sw("Continue watching first", "", "cw_first", true),
             Row.Opt("Rows on Home", "Fewer rows load faster and use less memory", "home_rows", Prefs.HOME_ROWS.map { "$it" }, 1),
@@ -159,7 +158,6 @@ class SettingsActivity : AppCompatActivity() {
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
             Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
-            Row.Sw("Dim menus in a dark room", "Uses the TV's light sensor: Marquee's menus get dimmer as the room gets darker. Films are never dimmed", "room_dim", true),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Soon("Send log", "For a bug report: coming in a later release"),
             Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },

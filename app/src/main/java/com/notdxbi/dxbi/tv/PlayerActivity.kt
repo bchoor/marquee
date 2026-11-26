@@ -293,6 +293,22 @@ class PlayerActivity : AppCompatActivity() {
         private set
     private var audioRestored = false
 
+    /** Live TV (Marquee): its channel list, banner and keys over this player; null for films and episodes */
+    private var live: com.notdxbi.dxbi.tv.marquee.LiveOverlay? = null
+
+    /** How far a live channel is behind its live edge, in ms (0 at live) */
+    private fun behindLive(): Long {
+        val exo = player ?: return 0L
+        val off = exo.currentLiveOffset.takeIf { it != C.TIME_UNSET } ?: return 0L
+        val w = androidx.media3.common.Timeline.Window()
+        if (exo.currentTimeline.isEmpty) return 0L
+        exo.currentTimeline.getWindow(exo.currentMediaItemIndex, w)
+        val target = w.liveConfiguration?.targetOffsetMs?.takeIf { it != C.TIME_UNSET } ?: 0L
+        return (off - target).coerceAtLeast(0L)
+    }
+
+    private fun goLive() { player?.let { it.seekToDefaultPosition(); it.play() }; if (::controls.isInitialized) (controls as? PlayerControls)?.paint() }
+
     private val reportProgress = object : Runnable {
         override fun run() {
             report()
@@ -328,7 +344,7 @@ class PlayerActivity : AppCompatActivity() {
             loading.visibility = if (spin) View.VISIBLE else View.GONE
             val stage = if (spin && waited >= 2) arrival(now) else { lastBytesAt = 0; rate = 0.0; "" }
             loadingWords.text = when {
-                now < busyUntil -> "The source is busy · trying again…"
+                now < busyUntil -> "Getting the file ready…"
                 waited >= 45 -> "$stage\nThis source isn't starting · Back to pick another"
                 waited >= 15 -> "$stage\nBack tries another source"
                 else -> stage
@@ -446,6 +462,7 @@ class PlayerActivity : AppCompatActivity() {
         stream.optJSONObject("subtitleStyle")?.let { styleSubtitles(it) }
 
         val url = stream.optString("url")
+        val isLive = stream.optBoolean("live", false)
         sourceKey = stream.optString("sourceKey").ifEmpty { url.substringBefore('?') }
         if (url.isEmpty()) {
             finishWith(error = "no stream address")
@@ -467,7 +484,30 @@ class PlayerActivity : AppCompatActivity() {
             .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
             .setTransferListener(received)
-        val dataSource = extras?.dataSource(online) ?: online
+        // A Torrentio link is a redirect that Torrentio works out with Real-Debrid on every request,
+        // and the player opens a file several times while starting (the header, then the index at
+        // the end). Asking Torrentio each time ran into its limit (429). So the link is followed
+        // once, and the player reads the file's own address from then on.
+        val resolved = java.util.concurrent.ConcurrentHashMap<String, Uri>()
+        val addonHeaders = headers.toMap()
+        val once = androidx.media3.datasource.ResolvingDataSource.Factory(online, object : androidx.media3.datasource.ResolvingDataSource.Resolver {
+            override fun resolveDataSpec(spec: androidx.media3.datasource.DataSpec): androidx.media3.datasource.DataSpec {
+                val key = spec.uri.toString()
+                if (!key.contains("/resolve/")) return spec
+                resolved[key]?.let { return spec.withUri(it) }
+                val asked = okhttp3.Request.Builder().url(key).header("Range", "bytes=0-0")
+                for ((k, v) in addonHeaders) asked.header(k, v)
+                if (!ownAgent) asked.header("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}")
+                val req = asked.build()
+                http.newCall(req).execute().use { r ->
+                    if (r.code == 429) throw androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException(429, r.message, null, r.headers.toMultimap(), spec, ByteArray(0))
+                    val final = Uri.parse(r.request.url.toString())
+                    if (r.isSuccessful && final.toString() != key) resolved[key] = final
+                    return if (r.isSuccessful) spec.withUri(final) else spec
+                }
+            }
+        })
+        val dataSource = extras?.dataSource(once) ?: once
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
         // spinner that never ends
@@ -512,7 +552,12 @@ class PlayerActivity : AppCompatActivity() {
         (window.decorView as android.view.ViewGroup).addView(dim, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         upNextCard = findViewById(R.id.up_next)
         controls = extras?.controls(exo, sound, zoom, accent, next != null, showClock)
-            ?: PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null, ::seek, { PlaybackBus.listener?.onPartyLeave() }) { go -> finishWith(next = go) }
+            ?: PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null || isLive, ::seek, { PlaybackBus.listener?.onPartyLeave() }) { go -> if (isLive && go) goLive() else finishWith(next = go) }
+        if (isLive) {
+            (controls as? PlayerControls)?.liveBehind = ::behindLive
+            findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
+            findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
+        }
         PlaybackBus.player = this
         extras?.started(exo, controls)
         fitControls()
@@ -571,7 +616,7 @@ class PlayerActivity : AppCompatActivity() {
             val factory = DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(errors)
             exo.setMediaSource(androidx.media3.exoplayer.source.MergingMediaSource(
                 factory.createMediaSource(item), factory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))), startMs)
-        } else exo.setMediaItem(item, startMs)
+        } else if (!isLive) exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
@@ -583,6 +628,8 @@ class PlayerActivity : AppCompatActivity() {
                         findViewById<View>(R.id.ctl_stats)?.let { it.post { it.performClick() } }
                     }
                 }
+                // a live channel that stops: its next copy takes over
+                if (state == Player.STATE_ENDED && live != null) { if (exo.mediaItemCount > 0) live?.failed(); return }
                 if (state == Player.STATE_ENDED) finishWith(ended = true, next = upNextSeconds > 0 && !upNextDismissed && !upNextAsk, auto = true)
             }
 
@@ -604,6 +651,11 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                live?.let { l ->
+                    if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { exo.seekToDefaultPosition(); exo.prepare(); return }
+                    if (!l.failed()) exo.stop()
+                    return
+                }
                 lastError = describe(error)
                 // A phone: a format this player can't handle may play in another app. Handed on, it
                 // closes without an error (the page would otherwise move on to another stream)
@@ -623,8 +675,34 @@ class PlayerActivity : AppCompatActivity() {
                 if (!isPlaying && min > 0 && exo.playbackState == Player.STATE_READY) handler.postDelayed(screensaver, min * 60_000L)
             }
         })
-        exo.prepare()
-        exo.playWhenReady = true
+        if (isLive) {
+            playerView.setKeepContentOnPlayerReset(true)
+            live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
+                override fun play(url: String, title: String) {
+                    findViewById<TextView>(R.id.top_title_name)?.text = title
+                    exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+                    exo.prepare()
+                    exo.playWhenReady = true
+                }
+                override fun behindMs() = behindLive()
+                override fun showMenu() { controls.show() }
+                override fun leave() { finishWith() }
+                override fun browse(key: String) {
+                    com.notdxbi.dxbi.tv.marquee.Live.goTo = key
+                    startActivity(android.content.Intent(this@PlayerActivity, com.notdxbi.dxbi.tv.marquee.LiveHomeActivity::class.java))
+                    @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+                }
+                override fun flash(text: String) {
+                    seekFlash.text = text
+                    seekFlash.visibility = View.VISIBLE
+                    handler.removeCallbacks(hideFlash)
+                    handler.postDelayed(hideFlash, 3_000)
+                }
+            }).also { it.start() }
+        } else {
+            exo.prepare()
+            exo.playWhenReady = true
+        }
         handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
         if (showClock) handler.post(updateClock)
         handler.postDelayed(checkSkip, 500)
@@ -635,6 +713,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (controls.closePanel()) return
                 if (controls.visible) { controls.hide(); return }
+                if (live?.back() == true) return
                 finishWith()
             }
         })
@@ -654,6 +733,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             return true
         }
+        live?.let { l -> if (::controls.isInitialized && !controls.visible && !controls.panelOpen && l.key(event)) return true }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; controls.show(); return true }
@@ -795,6 +875,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun report() {
+        if (live != null) return
         val exo = player ?: return
         val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         if (extras?.keep(exo.currentPosition, duration, ended = false) != true) PlaybackBus.listener?.onProgress(exo.currentPosition, duration, !exo.isPlaying)
@@ -809,7 +890,7 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player
         val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
-        if (extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto)
+        if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto)
         finish()
     }
 
@@ -817,8 +898,20 @@ class PlayerActivity : AppCompatActivity() {
         super.onPause()
         // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
         // the progress so far is kept
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode) player?.pause()
+        // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
+        if (live == null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
         report()
+    }
+
+    /** Live TV: covered completely (a film, the Home button) it pauses, and plays again when it shows */
+    private var liveResume = false
+    override fun onStop() {
+        super.onStop()
+        if (live != null && player?.playWhenReady == true) { player?.pause(); liveResume = true }
+    }
+    override fun onStart() {
+        super.onStart()
+        if (liveResume) { liveResume = false; player?.play() }
     }
 
     override fun onUserLeaveHint() {

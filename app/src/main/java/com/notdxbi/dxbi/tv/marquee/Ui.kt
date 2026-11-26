@@ -29,7 +29,10 @@ object Ui {
     const val GO_BG = 0xFF173A30.toInt()
     const val WARN = 0xFFF5C46A.toInt()
     const val WARN_BG = 0xFF3A2F1E.toInt()
+    /** Every button at rest: one see-through grey, the same everywhere (focused buttons turn white) */
     const val BUTTON = 0x7376808A
+    /** The main action (Play) and a chosen chip: lighter, with the same see-through */
+    const val BUTTON_MAIN = 0x73B4BCC8
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -109,7 +112,7 @@ fun Context.pillButton(icon: Int?, text: String, primary: Boolean = false, sub: 
     gravity = Gravity.CENTER_VERTICAL
     setPadding(dp(16), dp(10), dp(18), dp(10))
     // only the focused button is white, so the remote's spot is never in doubt; the main action is a lighter grey
-    val normal = if (primary) 0xFF4A5170.toInt() else Ui.BUTTON
+    val normal = if (primary) Ui.BUTTON_MAIN else Ui.BUTTON
     background = android.graphics.drawable.StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, 8, this@pillButton, 3, Ui.ACCENT))
         addState(intArrayOf(), round(normal, 8, this@pillButton))
@@ -142,3 +145,21 @@ fun backdropFor(item: Item): String = item.background.ifEmpty {
 fun icon(ctx: Context, res: Int) = ContextCompat.getDrawable(ctx, res)
 
 @Suppress("unused") private val keep = R.drawable.ic_mq_play
+
+
+/**
+ * Changes what a list shows without starting it over: rows that stay keep their place (and the
+ * remote's spot), and only what was added or dropped moves. Every list in Marquee updates this way,
+ * so filtering, "More" and new results never reload the page or jump the focus.
+ * Set the adapter's new data first, then call this with the old and new lists.
+ */
+fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>, new: List<T>, same: (T, T) -> Boolean, unchanged: (T, T) -> Boolean = { _, _ -> false }) {
+    val was = old.toList()
+    val now = new.toList()
+    androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
+        override fun getOldListSize() = was.size
+        override fun getNewListSize() = now.size
+        override fun areItemsTheSame(a: Int, b: Int) = same(was[a], now[b])
+        override fun areContentsTheSame(a: Int, b: Int) = unchanged(was[a], now[b])
+    }, false).dispatchUpdatesTo(this)
+}
