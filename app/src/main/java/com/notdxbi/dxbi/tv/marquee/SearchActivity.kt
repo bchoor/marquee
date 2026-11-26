@@ -79,8 +79,6 @@ class SearchActivity : AppCompatActivity() {
             layoutManager = LinearLayoutManager(context)
             adapter = rows
             itemAnimator = null
-            clipToPadding = false
-            clipChildren = true
             setPadding(0, dp(10), 0, dp(200))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }

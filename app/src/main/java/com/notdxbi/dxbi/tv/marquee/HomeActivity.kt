@@ -115,9 +115,7 @@ open class HomeActivity : AppCompatActivity() {
             layoutManager = TopRowsLayout(context)
             adapter = rows
             itemAnimator = null
-            clipToPadding = false
             // rows scrolled past the list's edges are cut off there (never drawn over the hero or the rail)
-            clipChildren = true
             setPadding(0, 0, 0, dp(320))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             setItemViewCacheSize(4)
