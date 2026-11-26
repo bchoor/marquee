@@ -59,6 +59,11 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name="com.notdxbi.dxbi.tv.marquee.CollectionActivity"
+            android:colorMode="wideColorGamut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false" />
+        <activity
             android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
