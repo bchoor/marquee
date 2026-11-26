@@ -83,6 +83,19 @@ object Tmdb {
         return items("/$kind/$id/recommendations", type)
     }
 
+    private val tvIds = ConcurrentHashMap<String, Int>()
+
+    /** One season's trailers and teasers on YouTube (trailers first, oldest first), as YouTube ids */
+    suspend fun seasonTrailers(imdb: String, season: Int): kotlin.collections.List<String> {
+        if (!enabled || !imdb.startsWith("tt") || season < 1) return emptyList()
+        val id = tvIds[imdb] ?: call("/find/$imdb?external_source=imdb_id")?.optJSONArray("tv_results").objects().firstOrNull()?.optInt("id")
+            ?.also { tvIds[imdb] = it } ?: return emptyList()
+        return call("/tv/$id/season/$season/videos?include_video_language=en,null")?.optJSONArray("results").objects()
+            .filter { it.optString("site") == "YouTube" && it.optString("type") in setOf("Trailer", "Teaser") && it.optString("key").isNotEmpty() }
+            .sortedWith(compareBy({ if (it.optString("type") == "Trailer") 0 else 1 }, { it.optString("published_at") }))
+            .map { it.optString("key") }.distinct()
+    }
+
     private suspend fun items(path: String, type: String): kotlin.collections.List<Item> = coroutineScope {
         val kind = if (type == "movie") "movie" else "tv"
         val results = call(path)?.optJSONArray("results").objects()

@@ -598,11 +598,21 @@ class TitleActivity : AppCompatActivity() {
         season = s
         for (i in 0 until seasonsRow.childCount) seasonsRow.getChildAt(i).let { it.isSelected = it.tag == s }
         val list = episodes.filter { it.optInt("season") == s }
-        episodesList.adapter = EpisodeRows(list, videoId, ::episodeState,
+        val rowsOf = EpisodeRows(list, videoId, ::episodeState,
             onFocus = { ep -> focusEpisode(ep) },
-            onPick = { ep -> pickEpisode(ep) })
+            onPick = { ep -> pickEpisode(ep) },
+            onTrailer = { yt, label -> Play.trailer(this, yt, "${item.name} · Season $s · $label") })
+        episodesList.adapter = rowsOf
         val at = list.indexOfFirst { it.optString("id") == videoId }
         if (at > 0) episodesList.scrollToPosition(at)
+        // the season's own trailers go under its last episode: Trailer 1, Trailer 2…
+        lifecycleScope.launch {
+            val yts = try { Tmdb.seasonTrailers(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyList() }
+            if (season != s || episodesList.adapter !== rowsOf || yts.isEmpty()) return@launch
+            rowsOf.addTrailers(yts.mapIndexed { i, yt ->
+                JSONObject().put("trailer", yt).put("name", "Trailer ${i + 1}").put("thumbnail", "https://img.youtube.com/vi/$yt/mqdefault.jpg")
+            })
+        }
     }
 
     /** OK on an episode plays it (resuming where you left off, on the source you used last); its sources load first if needed */
@@ -1024,8 +1034,17 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
  *              The crew lands somewhere that is not on any chart.
  * The one whose sources are showing has a tangerine ring; the remote's has a white one.
  */
-class EpisodeRows(val items: List<JSONObject>, var chosen: String, private val state: (JSONObject) -> Pair<String, Float>,
-                  private val onFocus: (JSONObject) -> Unit, private val onPick: (JSONObject) -> Unit) : RecyclerView.Adapter<EpisodeRows.Holder>() {
+class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state: (JSONObject) -> Pair<String, Float>,
+                  private val onFocus: (JSONObject) -> Unit, private val onPick: (JSONObject) -> Unit,
+                  private val onTrailer: (String, String) -> Unit) : RecyclerView.Adapter<EpisodeRows.Holder>() {
+    val items: MutableList<JSONObject> = list.toMutableList()
+
+    /** The season's trailers, after its episodes */
+    fun addTrailers(trailers: List<JSONObject>) {
+        val at = items.size
+        items.addAll(trailers)
+        notifyItemRangeInserted(at, trailers.size)
+    }
     class Holder(val row: LinearLayout, val image: ImageView, val number: TextView, val bar: View, val name: TextView, val meta: TextView, val blurb: TextView) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
@@ -1079,6 +1098,22 @@ class EpisodeRows(val items: List<JSONObject>, var chosen: String, private val s
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val ep = items[position]
         val ctx = holder.row.context
+        val yt = ep.optString("trailer")
+        if (yt.isNotEmpty()) {
+            holder.row.isSelected = false
+            holder.number.text = "▶"
+            holder.name.text = ep.optString("name")
+            holder.meta.text = "This season · YouTube"
+            holder.meta.visibility = View.VISIBLE
+            holder.blurb.visibility = View.GONE
+            holder.bar.layoutParams = (holder.bar.layoutParams as FrameLayout.LayoutParams).apply { width = 0 }
+            holder.image.setImageDrawable(null)
+            holder.image.load(ep.optString("thumbnail"))
+            holder.row.contentDescription = holder.name.text
+            holder.row.setOnFocusChangeListener(null)
+            holder.row.setOnClickListener { onTrailer(yt, ep.optString("name")) }
+            return
+        }
         val n = ep.optInt("episode")
         holder.row.isSelected = ep.optString("id") == chosen
         holder.number.text = n.toString()
