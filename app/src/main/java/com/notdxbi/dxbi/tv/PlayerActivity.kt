@@ -490,7 +490,7 @@ class PlayerActivity : AppCompatActivity() {
         // once, and the player reads the file's own address from then on.
         val resolved = java.util.concurrent.ConcurrentHashMap<String, Uri>()
         val addonHeaders = headers.toMap()
-        val once = androidx.media3.datasource.ResolvingDataSource.Factory(online, object : androidx.media3.datasource.ResolvingDataSource.Resolver {
+        val once = androidx.media3.datasource.ResolvingDataSource.Factory(com.notdxbi.dxbi.tv.marquee.YtChunks(online), object : androidx.media3.datasource.ResolvingDataSource.Resolver {
             override fun resolveDataSpec(spec: androidx.media3.datasource.DataSpec): androidx.media3.datasource.DataSpec {
                 val key = spec.uri.toString()
                 if (!key.contains("/resolve/")) return spec
