@@ -85,7 +85,7 @@ class TitleActivity : AppCompatActivity() {
     /** Where the remote was on each side, to land there again when it comes back */
     private var lastLeft: View? = null
     private var lastRight: View? = null
-    private val adapter = SourcesAdapter({ play(it) }) {
+    private val adapter: SourcesAdapter = SourcesAdapter({ play(it) }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
         val at = adapter.items.size
         showAll = true
