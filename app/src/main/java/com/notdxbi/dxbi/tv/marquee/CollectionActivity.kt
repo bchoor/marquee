@@ -94,7 +94,7 @@ class CollectionActivity : AppCompatActivity() {
         content.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         status = label("Loading the films…", 14f, Ui.MUTED)
         content.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(28) })
-        list = RecyclerView(this).apply {
+        list = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
             adapter = this@CollectionActivity.adapter
             itemAnimator = null

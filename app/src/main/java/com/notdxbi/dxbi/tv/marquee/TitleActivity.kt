@@ -245,8 +245,8 @@ class TitleActivity : AppCompatActivity() {
         // episodes (series only): season chips, then the episodes of that season
         episodesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
         seasonsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(6), dp(2), dp(6)) }
-        episodesBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(seasonsRow) })
-        episodesList = RecyclerView(this).apply {
+        episodesBox.addView(hScroll(this, seasonsRow))
+        episodesList = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
             itemAnimator = null
             clipToPadding = false
@@ -304,7 +304,7 @@ class TitleActivity : AppCompatActivity() {
 
     /** The sources list in its own box: cards stay inside it and fade out at its edges */
     private fun sourcesViewport(): View {
-        val list = RecyclerView(this).apply {
+        val list = scrollList(this).apply {
             layoutManager = KeylineLayout(context)
             adapter = this@TitleActivity.adapter
             sourcesList = this
@@ -409,8 +409,8 @@ class TitleActivity : AppCompatActivity() {
         }
         seasonsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(2), dp(2), dp(6)) }
         // season chips scroll inside the left side and never run under the sources panel (room left for the focus grow)
-        episodesBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; clipToPadding = true; setPadding(dp(4), dp(4), dp(4), dp(4)); addView(seasonsRow) })
-        episodesList = RecyclerView(this).apply {
+        episodesBox.addView(hScroll(this, seasonsRow).apply { setPadding(paddingLeft, dp(4), paddingRight, dp(4)) })
+        episodesList = scrollList(this).apply {
             layoutManager = KeylineLayout(context)
             itemAnimator = null
             clipChildren = true
@@ -480,7 +480,7 @@ class TitleActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
             row.setPadding(dp(2), dp(8), dp(2), dp(2))
             // chips scrolled past the sheet's edge are cut off there, not drawn over the page
-            s.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; clipToPadding = false; addView(row) })
+            s.addView(hScroll(this, row, edge = 16))
         }
         section("ADD-ON", addonRow)
         section("QUALITY", qualityRow)

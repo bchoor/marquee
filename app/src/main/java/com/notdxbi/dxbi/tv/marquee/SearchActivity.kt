@@ -69,13 +69,13 @@ class SearchActivity : AppCompatActivity() {
         recentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(10), 0, 0) }
         recentBox.addView(label("Recent searches", 14f, Ui.MUTED, bold = true))
         recent = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(10), dp(40), dp(10)) }
-        recentBox.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; addView(recent) })
+        recentBox.addView(hScroll(this, recent))
         recentBox.addView(label("Long-press a search to remove it", 11f, Ui.MUTED).apply { setPadding(dp(4), dp(2), 0, 0) })
         root.addView(recentBox)
         band = DetailsBand(this, "")
         band.view.visibility = android.view.View.GONE
         root.addView(band.view)
-        list = RecyclerView(this).apply {
+        list = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context)
             adapter = rows
             itemAnimator = null

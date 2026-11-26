@@ -200,7 +200,7 @@ open class SettingsActivity : AppCompatActivity() {
         panel.addView(titleView)
         panel.addView(ledeView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(14) })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(48)); clipToPadding = false }
-        scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(list); clipToPadding = false }
+        scroll = vScroll(this, list).apply { isFocusable = false; clipToPadding = false }
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setContentView(root)

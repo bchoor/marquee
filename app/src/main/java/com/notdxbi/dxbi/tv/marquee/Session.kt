@@ -248,7 +248,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
             clipToPadding = false
         }
         val title = ctx.label("", 16f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(8)) }
-        val list = RecyclerView(ctx).apply {
+        val list = scrollList(ctx).apply {
             layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false).apply { initialPrefetchItemCount = 6 }
             setRecycledViewPool(pool)
             clipChildren = false

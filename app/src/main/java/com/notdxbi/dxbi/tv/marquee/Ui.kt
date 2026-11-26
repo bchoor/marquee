@@ -96,6 +96,37 @@ fun View.unclipParents() {
 }
 
 /**
+ * The one way to make a scroller (Bikram, 2026-11-26: "the affordance managed centrally").
+ * Every scroller clips to its own edges, whatever its parents do, so what scrolls out of it is never
+ * drawn behind another panel (a focused view unclips its parents, which used to let rows spill).
+ * Rows fade out at both edges, and the fade is also the margin a focused item is scrolled to,
+ * so the pill or card on the remote is always whole and never sliced at the edge.
+ */
+fun <T : View> T.clipsOwnEdges(): T = apply {
+    outlineProvider = android.view.ViewOutlineProvider.BOUNDS
+    clipToOutline = true
+}
+
+/** A sideways row of chips or pills; [edge] is the fade and the room kept for the focused one */
+fun hScroll(ctx: Context, content: View, edge: Int = 24) = android.widget.HorizontalScrollView(ctx).apply {
+    isHorizontalScrollBarEnabled = false
+    clipToPadding = false
+    isHorizontalFadingEdgeEnabled = true
+    setFadingEdgeLength(dp(edge))
+    setPadding(dp(edge), paddingTop, dp(edge), paddingBottom)
+    addView(content)
+}.clipsOwnEdges()
+
+/** An up-and-down scroller */
+fun vScroll(ctx: Context, content: View) = android.widget.ScrollView(ctx).apply {
+    isVerticalScrollBarEnabled = false
+    addView(content)
+}.clipsOwnEdges()
+
+/** A list or row of cards */
+fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).clipsOwnEdges()
+
+/**
  * A round icon button that opens into a pill with its name while the remote is on it ("Trailer",
  * "Add to My List"), and closes back to a circle when the remote moves on (Bikram, 2026-11-26).
  * The name is its contentDescription, so a button that changes ("On My List") says so.
