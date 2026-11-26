@@ -129,10 +129,11 @@ class SettingsActivity : AppCompatActivity() {
             Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
         ) },
         Section("Local library", R.drawable.ic_mq_movie, "Your own server, shown beside the add-ons.") { listOf(
-            Row.Info("Emby server", "h4ultra") { "192.168.4.7:8096" },
-            Row.Soon("Sign in to Emby", "Emby rows and sources come in the next release"),
-            Row.Soon("Show Emby rows on Home", ""),
-            Row.Soon("Prefer my copy", "Put an Emby file first when it matches the best source"),
+            Row.Info("Emby server", "h4ultra") { Emby.server.removePrefix("http://") },
+            if (Emby.signedIn) Row.Action("Emby account", "Signed in as ${Emby.userName} · stored on this TV only", "Sign out") { embySignOut() }
+            else Row.Action("Emby account", "Sign in to list your copies as sources and show Emby rows", "Sign in") { embySignIn() },
+            Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
+            Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
         ) },
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
             Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
@@ -508,6 +509,52 @@ class SettingsActivity : AppCompatActivity() {
             }
             render()
         }
+    }
+
+    /** Server, user and password typed on the TV; only the token Emby gives back is kept */
+    private fun embySignIn() {
+        fun field(text: String, hint: String, password: Boolean = false) = EditText(this).apply {
+            setText(text)
+            this.hint = hint
+            inputType = InputType.TYPE_CLASS_TEXT or if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+        }
+        val server = field(Emby.server.removePrefix("http://"), "Server (192.168.4.7:8096)")
+        val user = field(Emby.userName, "Emby user name")
+        val password = field("", "Password", password = true).apply { imeOptions = EditorInfo.IME_ACTION_DONE }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(server); addView(user); addView(password)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Sign in to Emby")
+            .setMessage("Your Emby user on h4ultra. The password is sent to Emby only; Marquee keeps the session Emby gives back, on this TV.")
+            .setView(box)
+            .setPositiveButton("Sign in") { _, _ ->
+                Toast.makeText(this, "Signing in to Emby…", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    try {
+                        Emby.signIn(server.text.toString(), user.text.toString().trim(), password.text.toString())
+                        Toast.makeText(this@SettingsActivity, "Signed in to Emby as ${Emby.userName}", Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this@SettingsActivity, "Emby sign-in failed (${e.message}). Nothing was saved.", Toast.LENGTH_LONG).show()
+                    }
+                    render()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+        user.requestFocus()
+    }
+
+    private fun embySignOut() {
+        AlertDialog.Builder(this)
+            .setTitle("Sign out of Emby on this TV?")
+            .setMessage("Emby rows and sources go away until you sign in again.")
+            .setPositiveButton("Sign out") { _, _ -> Emby.signOut(); render() }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun signOut() {
