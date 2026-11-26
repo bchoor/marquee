@@ -159,7 +159,7 @@ class SearchActivity : AppCompatActivity() {
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
         val collections = coroutineScope.async { withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
         // actors too ("varun" finds Varun Dhawan and Varun Sharma): a row of each one's films and shows
-        val people = coroutineScope.async { withTimeoutOrNull(15_000) { Tmdb.people(q) }.orEmpty() }
+        val people = coroutineScope.async { withTimeoutOrNull(30_000) { Tmdb.people(q) }.orEmpty() }
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return

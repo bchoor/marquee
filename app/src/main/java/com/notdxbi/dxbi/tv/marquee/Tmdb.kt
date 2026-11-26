@@ -136,7 +136,8 @@ object Tmdb {
                 .sortedWith(compareBy<JSONObject> { -closeness(typed, it.optString("name").lowercase()) }.thenByDescending { it.optDouble("popularity", 0.0) })
                 .filter { closeness(typed, it.optString("name").lowercase()) >= 0.5 }
         }
-        found.take(3).map { p ->
+        android.util.Log.i("Marquee", "people \"$typed\": ${found.size} found, ${found.take(3).joinToString { it.optString("name") }}")
+        found.take(2).map { p ->
             async {
                 val credits = call("/person/${p.optInt("id")}/combined_credits")?.optJSONArray("cast").objects()
                     .filter { it.optString("media_type") in setOf("movie", "tv") }
@@ -144,7 +145,7 @@ object Tmdb {
                     .filter { it.optString("media_type") == "movie" || it.optInt("episode_count", 0) >= 3 }
                     .distinctBy { it.optString("media_type") + it.optInt("id") }
                     .sortedByDescending { it.optDouble("popularity", 0.0) }
-                    .take(30)
+                    .take(20)
                 val items = toItems(credits.map { it.optString("media_type") to it })
                 items.takeIf { it.isNotEmpty() }?.let { Row("Starring ${p.optString("name")}", it, kind = "person") }
             }
