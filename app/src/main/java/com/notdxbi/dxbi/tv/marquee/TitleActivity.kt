@@ -392,22 +392,22 @@ class TitleActivity : AppCompatActivity() {
         val posterH = dp(228)
         val b = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         blurb = b
-        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val blurbWords = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // the show's logo art over its description (Bikram): it folds away with it
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; visibility = View.GONE }
-        words.addView(logo, LinearLayout.LayoutParams(dp(300), dp(64)).apply { bottomMargin = dp(10) })
+        blurbWords.addView(logo, LinearLayout.LayoutParams(dp(300), dp(64)).apply { bottomMargin = dp(10) })
         desc = label("", 14f, lines = 4).apply { setLineSpacing(0f, 1.15f) }
-        words.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        blurbWords.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val c = label("", 12f, Ui.MUTED, lines = 6).apply { setLineSpacing(0f, 1.2f) }
         castLine = c
-        words.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
+        blurbWords.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
         // the facts get whatever height is left under the description, in whole lines
         c.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             val t = v as TextView
             val fit = (t.height / t.lineHeight.coerceAtLeast(1)).coerceAtLeast(0)
             if (fit != t.maxLines) t.post { t.maxLines = fit.coerceAtLeast(1); t.visibility = if (fit == 0) View.INVISIBLE else View.VISIBLE }
         }
-        b.addView(words, LinearLayout.LayoutParams(0, posterH, 1f))
+        b.addView(blurbWords, LinearLayout.LayoutParams(0, posterH, 1f))
         val pv = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = round(Ui.SURFACE_2, 10, this@TitleActivity)
