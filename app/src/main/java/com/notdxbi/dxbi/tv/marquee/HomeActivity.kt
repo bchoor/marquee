@@ -342,7 +342,7 @@ class HomeActivity : AppCompatActivity() {
         addView(heroTitle, LinearLayout.LayoutParams(dp(480), LinearLayout.LayoutParams.WRAP_CONTENT))
         heroMeta = label("", 13f, Ui.MUTED)
         addView(heroMeta, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        heroText = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
+        heroText = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f); setLines(3); ellipsize = android.text.TextUtils.TruncateAt.END }
         addView(heroText, LinearLayout.LayoutParams(dp(440), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         val buttons = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
