@@ -159,6 +159,7 @@ class SettingsActivity : AppCompatActivity() {
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
             Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
+            Row.Sw("Dim menus in a dark room", "Uses the TV's light sensor: Marquee's menus get dimmer as the room gets darker. Films are never dimmed", "room_dim", true),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Soon("Send log", "For a bug report: coming in a later release"),
             Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },

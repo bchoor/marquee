@@ -28,6 +28,7 @@ class MarqueeApp : Application() {
         Prefs.init(this)
         Omdb.init(this)
         Tmdb.init(this)
+        RoomLight.init(this)
         PlaybackBus.listener = Play
         // posters: a quarter of memory, and 256 MB on the TV, fetched through the same client
         coil3.SingletonImageLoader.setSafe { ctx ->
