@@ -15,7 +15,7 @@ import android.widget.TextView
 /**
  * Live TV's own layers over the full-screen channel, worked with TiviMate's keys:
  * OK = info banner, Left = channel list (Left again = groups), Up = previous channel,
- * Down = recent channels (Down again = the player menu), Channel +/- = next/previous.
+ * Down = recent channels (Down again = the player menu), Right = the side panel, Channel +/- = next/previous.
  * Everything is see-through: the channel keeps playing full screen behind it.
  */
 class LiveOverlay(private val act: Activity, parent: FrameLayout, private val host: Host) {
@@ -28,7 +28,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         fun flash(text: String)
     }
 
-    private enum class S { NONE, BANNER, LIST, GROUPS, RECENT }
+    private enum class S { NONE, BANNER, LIST, GROUPS, RECENT, SIDE }
     private var s = S.NONE
     private val handler = Handler(Looper.getMainLooper())
     private val eaten = HashSet<Int>()
@@ -40,6 +40,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private var listIdx = 0
     private var groupIdx = 0
     private var recentIdx = 0
+    private var sideIdx = 0
 
     private val SEE = 0xB30B1026.toInt()
     private val SEE_2 = 0x990B1026.toInt()
@@ -48,12 +49,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val groupsBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(14), act.dp(28), act.dp(14), act.dp(20)); visibility = View.GONE }
     private val listBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE_2); setPadding(act.dp(12), act.dp(24), act.dp(12), act.dp(20)); visibility = View.GONE }
     private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(0xCC0B1026.toInt(), 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
+    private val sideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(18), act.dp(28), act.dp(18), act.dp(20)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
 
     init {
         val w = act.resources.displayMetrics.widthPixels
         root.addView(groupsBox, FrameLayout.LayoutParams((w * 0.2).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
         root.addView(listBox, FrameLayout.LayoutParams((w * 0.36).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
+        root.addView(sideBox, FrameLayout.LayoutParams((w * 0.26).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         root.addView(banner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(act.dp(40), 0, act.dp(40), act.dp(32)) })
         recentBox.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000B1026, 0xE60B1026.toInt()))
         root.addView(recentBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -136,7 +139,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             S.NONE, S.BANNER -> when {
                 ok -> { if (repeat == 0) { if (s == S.BANNER) close() else showBanner() } }
                 code == KeyEvent.KEYCODE_DPAD_LEFT -> openList()
-                code == KeyEvent.KEYCODE_DPAD_RIGHT -> { close(); host.showMenu() }
+                code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (repeat == 0) { sideIdx = 0; s = S.SIDE; render() } }
                 code == KeyEvent.KEYCODE_DPAD_UP -> { if (repeat == 0) previous?.let { tune(it) } }
                 code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (repeat == 0) openRecent() }
                 chUp -> zap(+1)
@@ -169,6 +172,19 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 }
                 render()
             }
+            S.SIDE -> {
+                val items = sideItems()
+                when {
+                    code == KeyEvent.KEYCODE_DPAD_UP -> sideIdx = (sideIdx - 1 + items.size) % items.size
+                    code == KeyEvent.KEYCODE_DPAD_DOWN -> sideIdx = (sideIdx + 1) % items.size
+                    ok -> { if (repeat == 0) items[sideIdx].go(); return true }
+                    code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> { close(); return true }
+                    chUp -> { close(); zap(+1); return true }
+                    chDown -> { close(); zap(-1); return true }
+                    else -> return false
+                }
+                render()
+            }
             S.RECENT -> {
                 val list = recentList()
                 when {
@@ -198,6 +214,18 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         render()
     }
 
+    private class Side(val name: String, val note: String, val enabled: Boolean = true, val go: () -> Unit)
+
+    /** The side panel (Right while watching): where to go from the channel */
+    private fun sideItems() = listOf(
+        Side("Channels", groupName(group)) { openList() },
+        Side("Groups", "${groupCount} groups") { openList(); groupIdx = group; s = S.GROUPS; render() },
+        Side("TV guide", "Coming with the programme guide", enabled = false) { },
+        Side("Recent channels", "${recentList().size} channels") { openRecent() },
+        Side("Player menu", "Pause, back to live, audio, subtitles") { close(); host.showMenu() },
+        Side("Leave Live TV", "Back to Marquee") { close(); host.leave() },
+    )
+
     private fun recentList() = Live.recent().filter { it.id != playing?.id }.take(8)
 
     private fun openRecent() { recentIdx = 0; s = S.RECENT; render() }
@@ -213,14 +241,20 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         handler.removeCallbacks(autoHide)
         groupsBox.visibility = if (s == S.GROUPS) View.VISIBLE else View.GONE
         listBox.visibility = if (s == S.LIST || s == S.GROUPS) View.VISIBLE else View.GONE
-        (listBox.layoutParams as FrameLayout.LayoutParams).marginStart = if (s == S.GROUPS) groupsBox.layoutParams.width else 0
-        listBox.requestLayout()
+        // the list slides right to make room for the groups, and back when they close
+        val shift = if (s == S.GROUPS) groupsBox.layoutParams.width.toFloat() else 0f
+        if (listBox.translationX != shift) {
+            if (listBox.visibility == View.VISIBLE && s != S.NONE) listBox.animate().translationX(shift).setDuration(160).start()
+            else { listBox.animate().cancel(); listBox.translationX = shift }
+        }
+        sideBox.visibility = if (s == S.SIDE) View.VISIBLE else View.GONE
         banner.visibility = if (s == S.BANNER) View.VISIBLE else View.GONE
         recentBox.visibility = if (s == S.RECENT) View.VISIBLE else View.GONE
         when (s) {
             S.BANNER -> { drawBanner(); handler.postDelayed(autoHide, 5_000) }
             S.LIST, S.GROUPS -> { drawList(); if (s == S.GROUPS) drawGroups() }
             S.RECENT -> { drawRecent(); handler.postDelayed(autoHide, 8_000) }
+            S.SIDE -> drawSide()
             S.NONE -> Unit
         }
     }
@@ -293,6 +327,19 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         banner.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val clock = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
         banner.addView(act.label(clock, 20f, Ui.TEXT, bold = true))
+    }
+
+    private fun drawSide() {
+        sideBox.removeAllViews()
+        sideBox.addView(act.label("LIVE TV", 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), 0, 0, act.dp(12)) })
+        sideItems().forEachIndexed { i, it ->
+            val f = i == sideIdx
+            val row = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
+            row.addView(act.label(it.name, 17f, if (f) Ui.BG else if (it.enabled) Ui.TEXT else Ui.MUTED, bold = true))
+            row.addView(act.label(it.note, 12f, if (f) 0xFF41475E.toInt() else Ui.MUTED))
+            focusBg(row, f)
+            sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
+        }
     }
 
     private fun drawRecent() {
