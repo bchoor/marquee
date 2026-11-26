@@ -43,6 +43,15 @@ object Omdb {
 
     val enabled get() = Prefs.omdbKey.isNotEmpty() && (Prefs.showRt || Prefs.showMc)
 
+    /** "🍅 92%" and "Metacritic 80", as switched on in Settings: empty until the title is looked up */
+    fun labels(id: String): List<String> {
+        val o = known(id) ?: return emptyList()
+        return listOfNotNull(
+            o.rt.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" },
+            o.mc.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" },
+        )
+    }
+
     private fun imdbOf(id: String) = id.substringBefore(':').takeIf { it.startsWith("tt") }
 
     /** The scores already known for a title (from memory or the TV's cache), else null */
