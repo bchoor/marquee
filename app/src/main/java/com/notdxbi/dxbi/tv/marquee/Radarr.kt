@@ -237,6 +237,17 @@ object Radarr {
         return Progress(line, false)
     }
 
+    /**
+     * Stops a film's download: takes it out of Radarr's queue and out of the download client, and puts that
+     * release on Radarr's blocklist so it isn't picked again. Returns false when nothing was queued.
+     */
+    suspend fun cancel(movieId: Int): Boolean {
+        val q = call("/queue?movieIds=$movieId&pageSize=20") as JSONObject
+        val ids = q.optJSONArray("records").objects().filter { it.optInt("movieId") == movieId }.map { it.optInt("id") }
+        for (id in ids) call("/queue/$id?removeFromClient=true&blocklist=true", "DELETE")
+        return ids.isNotEmpty()
+    }
+
     private suspend fun clientFor(protocol: String): String = try {
         (call("/downloadclient") as JSONArray).objects()
             .filter { it.optBoolean("enable") && it.optString("protocol").equals(protocol, true) }

@@ -112,6 +112,7 @@ class TitleActivity : AppCompatActivity() {
     private var downloadButton: View? = null
     /** Under the buttons: "Sent to Radarr · …" or "✓ In your library" */
     private var downloadNote: TextView? = null
+    private var cancelButton: View? = null
     private lateinit var panelHeading: TextView
     private lateinit var addonHead: TextView
 
@@ -238,6 +239,9 @@ class TitleActivity : AppCompatActivity() {
         // Download: only for a film Emby doesn't have, when Radarr is set up (shown once Emby has answered)
         downloadButton = iconButton(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() } }
         buttons.addView(downloadButton, iconGap())
+        // while a download sent from here is queued or running: stop it (and pick another release)
+        cancelButton = iconButton(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() } }
+        buttons.addView(cancelButton, iconGap())
         left.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
         downloadNote = label("", 12f, Ui.MUTED).apply { visibility = View.GONE }
         left.addView(downloadNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
@@ -1056,14 +1060,37 @@ class TitleActivity : AppCompatActivity() {
                 val p = try { Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                 when {
                     p == null -> {}
-                    p.done -> { note(p.line.orEmpty()); Radarr.forget(imdb); return@launch }
-                    p.line != null -> { gone = 0; note(p.line) }
+                    p.done -> { cancelButton?.visibility = View.GONE; note(p.line.orEmpty()); Radarr.forget(imdb); return@launch }
+                    p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; note(p.line) }
                     // not in the queue yet (just sent), or taken out of it: give up after a minute
-                    ++gone > 12 -> { note("Not in Radarr's queue any more · see Radarr"); return@launch }
+                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; note("Not in Radarr's queue any more · see Radarr"); return@launch }
                 }
                 kotlinx.coroutines.delay(5_000)
             }
         }
+    }
+
+    /** ✕: asks first, then stops the download and brings Download back so another release can be picked */
+    private fun askCancel() {
+        val id = radarrId.takeIf { it > 0 } ?: return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Cancel this download?")
+            .setMessage("Marquee takes it out of Radarr and the download client, and Radarr won't pick that release again. You can then download another one.")
+            .setPositiveButton("Cancel download") { _, _ ->
+                lifecycleScope.launch {
+                    try { Radarr.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                        Toast.makeText(this@TitleActivity, "Couldn't cancel it (${e.message})", Toast.LENGTH_LONG).show(); return@launch
+                    }
+                    followJob?.cancel()
+                    Radarr.forget(item.id.substringBefore(':'))
+                    sent = false
+                    cancelButton?.visibility = View.GONE
+                    note("Download cancelled · pick another release with ⬇")
+                    downloadButton?.apply { visibility = View.VISIBLE; requestFocus() }
+                }
+            }
+            .setNegativeButton("Keep it", null)
+            .show()
     }
 
     private fun note(text: String) { downloadNote?.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE } }
