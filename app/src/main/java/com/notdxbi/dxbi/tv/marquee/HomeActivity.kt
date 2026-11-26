@@ -722,7 +722,8 @@ open class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun settings() = startActivity(Intent(this, SettingsActivity::class.java))
+    // over Live TV, Settings is see-through too, so the channel keeps playing (Bikram, 2026-11-26)
+    private fun settings() = startActivity(Intent(this, if (overLive) LiveSettingsActivity::class.java else SettingsActivity::class.java))
 
     /** Keeps the focused row at the top, as Netflix does */
     private class TopRowsLayout(ctx: Context) : LinearLayoutManager(ctx) {

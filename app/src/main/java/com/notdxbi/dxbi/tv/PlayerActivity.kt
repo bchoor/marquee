@@ -900,18 +900,26 @@ class PlayerActivity : AppCompatActivity() {
         // the progress so far is kept
         // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
         if (live == null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
+        if (live != null) liveLeft = true
         report()
     }
 
-    /** Live TV: covered completely (a film, the Home button) it pauses, and plays again when it shows */
-    private var liveResume = false
+    /**
+     * Live TV: covered completely (a film, the Home button) it pauses. Coming back from any page
+     * (Home, Settings, a film), even one opened while paused, it jumps to live and plays
+     * (Bikram, 2026-11-26: not back to the paused spot)
+     */
+    private var liveLeft = false
     override fun onStop() {
         super.onStop()
-        if (live != null && player?.playWhenReady == true) { player?.pause(); liveResume = true }
+        if (live != null) player?.pause()
     }
-    override fun onStart() {
-        super.onStart()
-        if (liveResume) { liveResume = false; player?.play() }
+    override fun onResume() {
+        super.onResume()
+        if (live != null && liveLeft) {
+            liveLeft = false
+            player?.let { it.seekToDefaultPosition(); it.play() }
+        }
     }
 
     override fun onUserLeaveHint() {
