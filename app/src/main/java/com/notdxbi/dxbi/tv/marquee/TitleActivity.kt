@@ -951,9 +951,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             isFocusable = true
             isClickable = true
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, ctx, 2, Color.WHITE))
-                addState(intArrayOf(), round(Ui.SURFACE, 8, ctx))
+                addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, 8, ctx))
+                addState(intArrayOf(), round(Ui.BUTTON, 8, ctx))
             }
+            setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Ui.ACCENT)))
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         })
         val wrap = LinearLayout.LayoutParams.WRAP_CONTENT

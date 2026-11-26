@@ -400,7 +400,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(16), act.dp(12), act.dp(16), act.dp(12)) }
             tile.addView(act.label(c.name, 15f, if (f) Ui.BG else Ui.TEXT, bold = true))
             tile.addView(act.label(c.group, 12f, if (f) 0xFF41475E.toInt() else Ui.MUTED))
-            tile.background = round(if (f) Color.WHITE else 0x26FFFFFF, 8, act)
+            tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
             strip.addView(tile, LinearLayout.LayoutParams(act.dp(190), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(10) })
         }
         recentBox.addView(strip)
