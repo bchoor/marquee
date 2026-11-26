@@ -294,6 +294,8 @@ class TitleActivity : AppCompatActivity() {
         playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
         trailerButton = pillButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
         watchButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleWatchlist() } }
+        // no Play button on a series (Bikram): OK on an episode plays it, resuming where you left off
+        playButton.visibility = View.GONE
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, gap()); buttons.addView(watchButton, gap())
         header.addView(buttons)
         left.addView(header)
@@ -580,7 +582,8 @@ class TitleActivity : AppCompatActivity() {
             if (videoId != start.optString("id")) selectEpisode(start)
             else { episodeLabel = labelFor(videoId, start); (episodesList.adapter as? EpisodeRows)?.choose(videoId); forLine() }
             // the remote starts on the episode you're on, unless it has already moved
-            if (currentFocus === playButton) episodesList.post { if (currentFocus === playButton) enter(Line.Strip(episodesList, vertical = true)) }
+            val untouched = { currentFocus == null || currentFocus === playButton || currentFocus === backButton }
+            if (untouched()) episodesList.post { if (untouched()) enter(Line.Strip(episodesList, vertical = true)) }
         }
     }
 
@@ -590,9 +593,17 @@ class TitleActivity : AppCompatActivity() {
         val list = episodes.filter { it.optInt("season") == s }
         episodesList.adapter = EpisodeRows(list, videoId, ::episodeState,
             onFocus = { ep -> focusEpisode(ep) },
-            onPick = { ep -> episodeFocus?.cancel(); if (ep.optString("id") != videoId) selectEpisode(ep); goToSide(toRight = true) })
+            onPick = { ep -> pickEpisode(ep) })
         val at = list.indexOfFirst { it.optString("id") == videoId }
         if (at > 0) episodesList.scrollToPosition(at)
+    }
+
+    /** OK on an episode plays it (resuming where you left off, on the source you used last); its sources load first if needed */
+    private fun pickEpisode(ep: JSONObject) {
+        episodeFocus?.cancel()
+        if (ep.optString("id") == videoId && asking == 0 && sources.isNotEmpty()) { pick()?.let { play(it) }; return }
+        autoplay = true
+        if (ep.optString("id") != videoId) selectEpisode(ep) else loadSources()
     }
 
     /** ▲ ▼ through the episodes: the sources follow the one the remote rests on */
