@@ -67,7 +67,12 @@ object Radarr {
     suspend fun lookup(imdb: String): Movie? {
         val r = call("/movie/lookup/imdb?imdbId=$imdb")
         val o = (r as? JSONObject) ?: (r as? JSONArray)?.optJSONObject(0) ?: return null
-        return if (o.optInt("tmdbId") > 0) Movie(o) else null
+        val tmdb = o.optInt("tmdbId")
+        if (tmdb <= 0) return null
+        // the lookup never says whether the film is already added (its id is always empty, Radarr 7),
+        // so ask the library: adding a film that is already there is refused with a 400
+        if (o.optInt("id") <= 0) (call("/movie?tmdbId=$tmdb") as? JSONArray)?.optJSONObject(0)?.let { return Movie(it) }
+        return Movie(o)
     }
 
     /**
