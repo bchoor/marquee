@@ -109,6 +109,12 @@ class PlayerActivity : AppCompatActivity() {
     private var upNextSeconds = 0
     private var upNextLeft = 0
     private var upNextDismissed = false
+    /** Settings → Stop after: this card asks "Still watching?" and doesn't count down */
+    private var upNextAsk = false
+    // Settings → Screensaver: the picture dims after this long paused
+    private var dim: View? = null
+    private val screensaver = Runnable { dim?.animate()?.alpha(1f)?.setDuration(800)?.start() }
+    private var statsOpened = false
     private lateinit var upNextCard: View
     private val upNextCount = object : Runnable {
         override fun run() {
@@ -116,7 +122,7 @@ class PlayerActivity : AppCompatActivity() {
             if (upNextCard.visibility != View.VISIBLE) return
             if (exo.isPlaying) upNextLeft--
             findViewById<TextView>(R.id.up_next_count).text = upNextLeft.coerceAtLeast(0).toString()
-            if (upNextLeft <= 0) finishWith(next = true) else handler.postDelayed(this, 1000)
+            if (upNextLeft <= 0) finishWith(next = true, auto = true) else handler.postDelayed(this, 1000)
         }
     }
 
@@ -391,7 +397,7 @@ class PlayerActivity : AppCompatActivity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
         val exo = ExoPlayer.Builder(this, renderers)
-            .setLoadControl(StreamBuffer.make())
+            .setLoadControl(StreamBuffer.make(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(errors))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -407,6 +413,9 @@ class PlayerActivity : AppCompatActivity() {
         nextTitle = next?.optString("title").orEmpty()
         nextArt = next?.optString("thumbnail").orEmpty()
         upNextSeconds = if (next == null) 0 else stream.optString("upNext", "10").toIntOrNull() ?: 0
+        upNextAsk = stream.optBoolean("upNextAsk", false)
+        dim = View(this).apply { setBackgroundColor(0xE6000000.toInt()); alpha = 0f; isClickable = false; isFocusable = false }
+        (window.decorView as android.view.ViewGroup).addView(dim, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         upNextCard = findViewById(R.id.up_next)
         controls = extras?.controls(exo, sound, zoom, accent, next != null, showClock)
             ?: PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null, ::seek, { PlaybackBus.listener?.onPartyLeave() }) { go -> finishWith(next = go) }
@@ -431,7 +440,10 @@ class PlayerActivity : AppCompatActivity() {
             .setPreferredTextLanguage(subtitleLanguage)
             .setSelectUndeterminedTextLanguage(false)
             .apply { if (audioLanguage != null) setPreferredAudioLanguage(audioLanguage) }
+            // Settings → Subtitles: Off starts none, not even forced ones
+            .apply { if (stream.optBoolean("subsOff")) setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT) }
             .build()
+        if (com.notdxbi.dxbi.tv.marquee.Prefs.nightMode) sound.mode = SoundMode.MODES.first { it.label == "Night mode" }
 
         val subtitles = mutableListOf<MediaItem.SubtitleConfiguration>()
         stream.optJSONArray("subtitles")?.let { list ->
@@ -462,13 +474,24 @@ class PlayerActivity : AppCompatActivity() {
         } else exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) everReady = true
-                if (state == Player.STATE_ENDED) finishWith(ended = true, next = upNextSeconds > 0 && !upNextDismissed)
+                if (state == Player.STATE_READY) {
+                    everReady = true
+                    // Settings → Stream stats overlay
+                    if (!statsOpened && com.notdxbi.dxbi.tv.marquee.Prefs.statsOverlay) {
+                        statsOpened = true
+                        controls.show()
+                        findViewById<View>(R.id.ctl_stats)?.let { it.post { it.performClick() } }
+                    }
+                }
+                if (state == Player.STATE_ENDED) finishWith(ended = true, next = upNextSeconds > 0 && !upNextDismissed && !upNextAsk, auto = true)
             }
 
             // A subtitle switched on mid-line only shows from its next line: a seek to where we are
             // brings the current one up straight away
             override fun onTracksChanged(tracks: Tracks) {
+                tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g ->
+                    (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { matchFrameRate(g.getTrackFormat(it).frameRate) }
+                }
                 if (!audioRestored && tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                     audioRestored = true
                     if (AudioMemory.has(this@PlayerActivity, sourceKey)) AudioMemory.restore(this@PlayerActivity, sourceKey, exo, tracks)
@@ -490,7 +513,14 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) { extras?.changed() }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { extras?.changed() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                extras?.changed()
+                handler.removeCallbacks(screensaver)
+                dim?.animate()?.cancel()
+                dim?.alpha = 0f
+                val min = com.notdxbi.dxbi.tv.marquee.Prefs.screensaverMin
+                if (!isPlaying && min > 0 && exo.playbackState == Player.STATE_READY) handler.postDelayed(screensaver, min * 60_000L)
+            }
         })
         exo.prepare()
         exo.playWhenReady = true
@@ -515,6 +545,14 @@ class PlayerActivity : AppCompatActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val exo = player ?: return super.dispatchKeyEvent(event)
+        // any key wakes the screen from the screensaver (and the key does nothing else)
+        if ((dim?.alpha ?: 0f) > 0f) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                dim?.animate()?.cancel(); dim?.alpha = 0f
+                if (!exo.isPlaying) handler.postDelayed(screensaver, com.notdxbi.dxbi.tv.marquee.Prefs.screensaverMin * 60_000L)
+            }
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; controls.show(); return true }
@@ -593,11 +631,11 @@ class PlayerActivity : AppCompatActivity() {
     private fun showUpNext() {
         if (controls.visible) controls.hide()
         upNextLeft = upNextSeconds
-        findViewById<TextView>(R.id.up_next_title).text = nextTitle
-        findViewById<TextView>(R.id.up_next_count).text = upNextLeft.toString()
+        findViewById<TextView>(R.id.up_next_title).text = if (upNextAsk) "Still watching? Next: $nextTitle" else nextTitle
+        findViewById<TextView>(R.id.up_next_count).text = if (upNextAsk) "?" else upNextLeft.toString()
         upNextCard.visibility = View.VISIBLE
         findViewById<View>(R.id.up_next_play).requestFocus()
-        handler.postDelayed(upNextCount, 1000)
+        if (!upNextAsk) handler.postDelayed(upNextCount, 1000)
         if (nextArt.startsWith("https://")) kotlin.concurrent.thread(name = "dxbi-up-next-art") {
             val art = try { java.net.URL(nextArt).openStream().use { BitmapFactory.decodeStream(it) } } catch (_: Exception) { null }
             if (art != null) runOnUiThread { findViewById<ImageView>(R.id.up_next_art).setImageBitmap(art) }
@@ -662,7 +700,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Closes the player and says how it went ([positionMs]/[durationMs]: where another app left it, instead of this one) */
-    private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null) {
+    private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false) {
         if (closed) return
         closed = true
         handler.removeCallbacksAndMessages(null)
@@ -670,7 +708,7 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player
         val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
-        if (extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next)
+        if (extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto)
         finish()
     }
 
@@ -726,6 +764,20 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Settings → Match frame rate: the TV's mode with the film's rate (24p for films), same resolution, where it has one */
+    private var frameRateMatched = false
+    private fun matchFrameRate(fps: Float) {
+        if (frameRateMatched || fps <= 0f || !com.notdxbi.dxbi.tv.marquee.Prefs.matchFrameRate || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        frameRateMatched = true
+        @Suppress("DEPRECATION") val display = windowManager.defaultDisplay
+        val now = display.mode
+        val same = display.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+        val pick = same.firstOrNull { kotlin.math.abs(it.refreshRate - fps) < 0.05f }
+            ?: same.firstOrNull { kotlin.math.abs(it.refreshRate - fps * 2) < 0.1f } ?: return
+        android.util.Log.i("MarqueeFrameRate", "video ${fps} fps: mode ${now.refreshRate} Hz -> ${pick.refreshRate} Hz")
+        if (pick.modeId != now.modeId) window.attributes = window.attributes.apply { preferredDisplayModeId = pick.modeId }
+    }
+
     /**
      * Media3 draws subtitles inside the picture's frame, so zooming in (or Fill, or removing black
      * bars) scaled them with the picture and pushed them off the screen. They're drawn over the
@@ -738,8 +790,11 @@ class PlayerActivity : AppCompatActivity() {
         val frame = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame) ?: return
         // white words with a soft shadow, no black box (the TV's caption settings default to a box);
         // Stremio's own subtitle colours, when sent, replace this
-        if (!styled) subs.setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
-            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+        // Settings → Subtitles: size, and a soft shadow or a dark box behind the words
+        if (!styled) subtitleSize = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleSize
+        val box = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleBox
+        if (!styled) subs.setStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
+            if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), Typeface.create("sans-serif-medium", Typeface.NORMAL)))
         if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.05f) }
         subs.setApplyEmbeddedFontSizes(false)
         if (subs.parent !== overlay) {
@@ -886,17 +941,26 @@ class PlayerActivity : AppCompatActivity() {
  */
 @androidx.media3.common.util.UnstableApi
 object StreamBuffer {
-    const val MAX_MS = 60_000
+    /** Seconds ahead it fills up to: Settings → Load ahead */
+    @Volatile var maxMs = 30_000
+        private set
     @Volatile var control: androidx.media3.exoplayer.DefaultLoadControl? = null
     var capBytes = 0
         private set
 
-    fun make(): androidx.media3.exoplayer.DefaultLoadControl {
+    fun make(context: android.content.Context): androidx.media3.exoplayer.DefaultLoadControl {
+        com.notdxbi.dxbi.tv.marquee.Prefs.init(context)
+        val prefs = com.notdxbi.dxbi.tv.marquee.Prefs
+        maxMs = prefs.loadAheadS * 1000
+        // Settings → Memory cap, never more than the heap Android gives the app leaves room for
         val heap = Runtime.getRuntime().maxMemory()
-        capBytes = (heap - 128L * 1024 * 1024).coerceIn(androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MUXED_BUFFER_SIZE.toLong(), 256L * 1024 * 1024).toInt()
+        val room = (heap - 128L * 1024 * 1024).coerceAtLeast(androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MUXED_BUFFER_SIZE.toLong())
+        capBytes = minOf(prefs.memoryCapMb * 1024L * 1024, room).toInt()
+        val startMs = prefs.startAfterS * 1000
         return androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(MAX_MS, MAX_MS, 2_500, 10_000)
+            .setBufferDurationsMs(maxMs, maxMs, startMs, maxOf(startMs, 5_000))
             .setTargetBufferBytes(capBytes)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build().also { control = it }
     }
 

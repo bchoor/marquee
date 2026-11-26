@@ -593,7 +593,7 @@ class PlayerControls(
         lines += "— NETWORK —"
         // seconds of video downloaded ahead of what's playing, against the 60 s the player fills up to (StreamBuffer)
         val ahead = exo.totalBufferedDuration / 1000f
-        val target = StreamBuffer.MAX_MS / 1000f
+        val target = StreamBuffer.maxMs / 1000f
         val full = (ahead / target * 16).toInt().coerceIn(0, 16)
         lines += "Buffer [" + "■".repeat(full) + "·".repeat(16 - full) + "] %.1f of %.0f s".format(ahead, target)
         lines += "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576)

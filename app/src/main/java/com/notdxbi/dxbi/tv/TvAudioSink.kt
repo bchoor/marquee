@@ -24,6 +24,7 @@ class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
         /** What it's doing now, for the player's stats: "" when the sound goes out as it is */
         @Volatile var live = ""
         private const val BITRATE = 640_000
+        private const val ZERO: Short = 0
     }
 
     private fun heavy(format: Format) = when (format.sampleMimeType) {
@@ -53,6 +54,13 @@ class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
 
     private val encoding get() = handle != 0L
 
+    /**
+     * Settings → Sound output → Always Dolby Digital: stereo and mono are encoded too, so the TV's
+     * HDMI output stays in Dolby Digital. The Bravia mutes ARC when a Dolby stream closes and
+     * doesn't un-mute it for plain sound that follows (its audio log, 2026-11-26).
+     */
+    private val alwaysDolby get() = com.notdxbi.dxbi.tv.marquee.Prefs.soundOut == 1
+
     private fun stopEncoder() {
         if (handle != 0L) Ac3Native.close(handle)
         handle = 0L
@@ -64,7 +72,7 @@ class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
         val ac3 = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AC3).setChannelCount(6).setSampleRate(inputFormat.sampleRate).build()
         val wanted = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW &&
             inputFormat.pcmEncoding == C.ENCODING_PCM_16BIT &&
-            inputFormat.channelCount >= 6 &&
+            (inputFormat.channelCount >= 6 || (alwaysDolby && inputFormat.channelCount in 1..2)) &&
             inputFormat.sampleRate in setOf(48_000, 44_100, 32_000) &&
             Ac3Native.loaded &&
             super.getFormatSupport(ac3) == AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
@@ -80,7 +88,7 @@ class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
                 pending = false
                 accStartUs = C.TIME_UNSET
                 lastBuffer = null
-                live = "Dolby Digital 5.1 · ${BITRATE / 1000} kbps (encoded live from ${inChannels.let { if (it == 8) "7.1" else if (it == 6) "5.1" else "$it ch" }})"
+                live = "Dolby Digital 5.1 · ${BITRATE / 1000} kbps (encoded live from ${inChannels.let { if (it == 8) "7.1" else if (it == 6) "5.1" else if (it == 2) "stereo" else if (it == 1) "mono" else "$it ch" }})"
                 super.configure(ac3, 0, null)
                 return
             }
@@ -129,6 +137,12 @@ class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
             val b = i * inChannels
             if (inChannels == 6) {
                 for (c in 0 until 6) d.put(s.get(b + c))
+            } else if (inChannels == 2) {
+                // stereo stays on the front left and right (FL FR FC LFE BL BR)
+                d.put(s.get(b)); d.put(s.get(b + 1)); d.put(ZERO); d.put(ZERO); d.put(ZERO); d.put(ZERO)
+            } else if (inChannels == 1) {
+                // mono on the centre
+                d.put(ZERO); d.put(ZERO); d.put(s.get(b)); d.put(ZERO); d.put(ZERO); d.put(ZERO)
             } else {
                 // 7.1 (FL FR FC LFE BL BR SL SR): the side channels folded into the back ones
                 for (c in 0 until 4) d.put(s.get(b + c))

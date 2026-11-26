@@ -33,8 +33,11 @@ class TitleActivity : AppCompatActivity() {
     private var episodeLabel = ""
     private var autoplay = false
     private val sources = mutableListOf<Source>()
-    private var filter = "All"
-    private val toggles = mutableSetOf<String>()
+    // the Filter button starts where Settings → Sources says
+    private var filter = Prefs.defaultRes
+    private val toggles = Prefs.defaultMust.toMutableSet()
+    /** "More" pressed: every source, not only the best few of each resolution */
+    private var showAll = false
     /** Only this add-on's sources (null: all of them) */
     private var addonFilter: String? = null
     private val counts = LinkedHashMap<String, Int>()
@@ -69,7 +72,7 @@ class TitleActivity : AppCompatActivity() {
     /** Where the remote was on each side, to land there again when it comes back */
     private var lastLeft: View? = null
     private var lastRight: View? = null
-    private val adapter = SourcesAdapter { play(it) }
+    private val adapter = SourcesAdapter({ play(it) }) { showAll = true; render() }
     private var trailerYt: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,7 +126,7 @@ class TitleActivity : AppCompatActivity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
-        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { sources.firstOrNull()?.let { play(it) } } }
+        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { limited(sources).firstOrNull()?.let { play(it) } } }
         trailerButton = pillButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
         watchButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleWatchlist() } }
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, gap()); buttons.addView(watchButton, gap())
@@ -423,7 +426,8 @@ class TitleActivity : AppCompatActivity() {
         addonFilter = null
         render()
         val id = videoId
-        val askers = Session.addons.filter { it.supports("stream", item.type, id) }
+        showAll = false
+        val askers = Session.addons.filter { it.supports("stream", item.type, id) && Prefs.streamsOn(it.id) }
         if (askers.isEmpty()) { sourcesStatus.text = "None of your add-ons has sources for this"; return }
         asking = askers.size
         status()
@@ -459,7 +463,7 @@ class TitleActivity : AppCompatActivity() {
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 autoplay = false
-                sources.firstOrNull()?.let { play(it) }
+                limited(sources).firstOrNull()?.let { play(it) }
             }
             jobs.joinAll()
             if (sources.isEmpty()) setPill(playButton, null, playWord(), "No sources")
@@ -515,17 +519,28 @@ class TitleActivity : AppCompatActivity() {
         filterButton.isSelected = on.isNotEmpty()
     }
 
+    private fun limited(list: List<Source>) = Source.limited(list)
+
     private fun render() {
-        adapter.items = sources.filter {
+        val all = limited(sources).filter {
             (addonFilter == null || it.addon.name == addonFilter) && when (filter) {
                 "4K" -> it.res >= 2160
                 "1080p" -> it.res in 1080..2159
                 else -> true
             } && ("DV" !in toggles || it.dv) && ("Atmos" !in toggles || it.atmos) && ("Instant" !in toggles || it.instant)
         }
+        // the best few of each resolution; the rest wait behind "More"
+        val per = Prefs.perRes
+        val shown = if (per <= 0 || showAll) all else {
+            val seen = HashMap<Int, Int>()
+            all.filter { s -> val tier = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
+                (seen.merge(tier, 1, Int::plus) ?: 0) <= per }
+        }
+        adapter.items = shown
+        adapter.more = all.size - shown.size
         adapter.notifyDataSetChanged()
         filterLabel()
-        sources.firstOrNull()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
+        limited(sources).firstOrNull()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
 
     private fun resumeMs(): Long {
@@ -538,7 +553,28 @@ class TitleActivity : AppCompatActivity() {
 
 
     private fun play(source: Source) {
-        lifecycleScope.launch { Play.start(this@TitleActivity, item, videoId, episodeLabel, source, Session.addons, resumeMs()) }
+        val at = resumeMs()
+        val next = nextEpisode()
+        fun go(from: Long) = lifecycleScope.launch { Play.start(this@TitleActivity, item, videoId, episodeLabel, source, Session.addons, from, next) }
+        // Settings → Resume where I left off: Always, Ask or Never
+        when {
+            at <= 30_000 || Prefs.resume == 0 -> go(at)
+            Prefs.resume == 2 -> go(0)
+            else -> androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Resume from ${at / 60_000} min?")
+                .setPositiveButton("Resume") { _, _ -> go(at) }
+                .setNegativeButton("Start over") { _, _ -> go(0) }
+                .show()
+        }
+    }
+
+    /** The episode after this one (the next season's first after a season's last), for autoplay */
+    private fun nextEpisode(): Play.Next? {
+        if (item.type != "series" || episodes.isEmpty()) return null
+        val sorted = episodes.sortedWith(compareBy({ it.optInt("season") }, { it.optInt("episode") }))
+        val i = sorted.indexOfFirst { it.optString("id") == videoId }
+        val n = sorted.getOrNull(i + 1)?.takeIf { i >= 0 } ?: return null
+        return Play.Next(n.optString("id"), labelFor(n.optString("id"), n), n.optString("thumbnail"))
     }
 
     override fun onResume() {
@@ -568,18 +604,34 @@ private val TOGGLES = listOf("DV", "Atmos", "Instant")
  *   [ DD+  ]  swarmio · RD+
  *   [Atmos ]
  */
-class SourcesAdapter(private val onPlay: (Source) -> Unit) : RecyclerView.Adapter<SourcesAdapter.Holder>() {
+class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var items: List<Source> = emptyList()
+    /** Sources left out by Settings → Sources per resolution: a "More" line at the end shows them */
+    var more = 0
 
     init { setHasStableIds(true) }
-    override fun getItemId(position: Int) = items[position].key.hashCode().toLong()
-    override fun getItemCount() = items.size
+    override fun getItemId(position: Int) = if (position >= items.size) -1L else items[position].key.hashCode().toLong()
+    override fun getItemCount() = items.size + if (more > 0) 1 else 0
+    override fun getItemViewType(position: Int) = if (position >= items.size) 1 else 0
+
+    private class MoreHolder(val text: TextView) : RecyclerView.ViewHolder(text)
 
     class Holder(view: View, val main: LinearLayout, val stripe: View, val res: TextView, val pic: TextView, val badges: LinearLayout, val size: TextView,
                  val name: TextView, val from: TextView) : RecyclerView.ViewHolder(view)
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
+        if (viewType == 1) return MoreHolder(ctx.label("", 13f, Ui.ACCENT, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(ctx.dp(10), ctx.dp(12), ctx.dp(10), ctx.dp(12))
+            isFocusable = true
+            isClickable = true
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, ctx, 2, Color.WHITE))
+                addState(intArrayOf(), round(Ui.SURFACE, 8, ctx))
+            }
+            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        })
         val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -639,7 +691,13 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit) : RecyclerView.Adapte
         return Holder(row, main, stripe, res, pic, badges, size, name, from)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
+    override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int) {
+        if (vh is MoreHolder) {
+            vh.text.text = "More · $more other source${if (more == 1) "" else "s"}"
+            vh.text.setOnClickListener { onMore() }
+            return
+        }
+        val holder = vh as Holder
         val s = items[position]
         val ctx = holder.itemView.context
         holder.res.text = s.resLabel
