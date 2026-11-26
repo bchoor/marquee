@@ -17,7 +17,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -182,9 +181,19 @@ class HomeActivity : AppCompatActivity() {
         add(ANIME, R.drawable.ic_mq_anime, "Anime") { showPage(ANIME) }
         add(MY_LIST, R.drawable.ic_mq_add, "My List") { showPage(MY_LIST) }
         add("settings", R.drawable.ic_mq_settings, "Settings") { settings() }
-        railItems.first { it.first == ANIME }.second.visibility = if (showAnime) View.VISIBLE else View.GONE
+        pagesShown()
         paintRail()
     }
+
+    /** The side menu's pages, as chosen in Settings */
+    private fun pagesShown() {
+        for ((key, on) in listOf(MOVIES to Prefs.showMovies, SHOWS to Prefs.showShows, ANIME to showAnime, MY_LIST to Prefs.showLibrary))
+            railItems.firstOrNull { it.first == key }?.second?.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    /** What the rows were loaded with: a change in Settings loads them again */
+    private var loadedWith = ""
+    private fun catalogSettings() = "${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}"
 
     private fun openRail(open: Boolean) {
         if (open == railOpen) return
@@ -226,7 +235,7 @@ class HomeActivity : AppCompatActivity() {
 
     /** Fills the rows for the chosen page */
     private fun render() {
-        val shown = when (page) {
+        val shown = watchedHidden(when (page) {
             HOME -> allRows.filter { showAnime || it.kind != ANIME }
             MY_LIST -> allRows.filter { it.title == MY_LIST_ROW }
             ANIME -> allRows.filter { it.kind == ANIME }
@@ -236,11 +245,21 @@ class HomeActivity : AppCompatActivity() {
                     r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
                 }
             }
-        }
+        })
         rows.rows.clear()
         rows.rows.addAll(shown)
         rows.notifyDataSetChanged()
         if (shown.isNotEmpty()) status.visibility = View.GONE
+    }
+
+    /** Settings → Hide what I've watched: catalog rows leave out titles the library marks as watched */
+    private fun watchedHidden(list: List<Row>): List<Row> {
+        if (!Prefs.hideWatched) return list
+        fun watched(id: String) = Play.library[id]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
+        return list.mapNotNull { r ->
+            if (r.title == CONTINUE || r.title == MY_LIST_ROW) r
+            else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
+        }
     }
 
     // ---- The hero ----
@@ -269,7 +288,12 @@ class HomeActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (Api.authKey == null) { signIn(); return }
+        if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
         if (!loaded) { loaded = true; loadAll() } else {
+            pagesShown()
+            if (railItems.none { it.first == page && it.second.visibility == View.VISIBLE }) page = HOME
+            paintRail()
+            render()
             placeLibraryRows()
             lifecycleScope.launch { refreshLibrary() }
         }
@@ -293,7 +317,9 @@ class HomeActivity : AppCompatActivity() {
         }
         Session.addons = addons
         refreshLibrary()
-        val catalogs = addons.flatMap { it.homeCatalogs() }.filter { it.type == "movie" || it.type == "series" || it.type == "anime" }.take(40)
+        loadedWith = catalogSettings()
+        val catalogs = addons.filter { Prefs.catalogsOn(it.id) }.flatMap { it.homeCatalogs() }
+            .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }.take(Prefs.homeRows)
         // every catalog is asked at once; rows still appear in the add-ons' order
         val asked = catalogs.map { c ->
             c to async {
@@ -336,7 +362,7 @@ class HomeActivity : AppCompatActivity() {
         val wanted = listOfNotNull(
             Session.continueWatching(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) },
             Session.watchlist(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) },
-        )
+        ).let { if (Prefs.continueFirst) it else it.reversed() }
         val current = allRows.filter { it.title == CONTINUE || it.title == MY_LIST_ROW }
         fun sig(list: List<Row>) = list.joinToString("|") { r -> r.title + ":" + r.items.joinToString(",") { "${it.id}/${it.videoId}/${(it.progress * 100).toInt()}" } }
         if (sig(wanted) == sig(current)) return
@@ -455,11 +481,16 @@ class HomeActivity : AppCompatActivity() {
         heroTitle.text = item.name
         fun meta() {
             val r = Session.ratingOf(item)
+            val o = Omdb.known(item.id)
             heroMeta.text = listOf(Session.yearOf(item), if (item.type == "series") "Series" else if (item.type == "movie") "Movie" else "",
-                if (r.isEmpty()) "" else "★ $r IMDb", item.subtitle).filter { it.isNotEmpty() }.joinToString("  ·  ")
+                if (r.isEmpty() || !Prefs.showImdb) "" else "★ $r IMDb",
+                if (o == null || o.rt.isEmpty() || !Prefs.showRt) "" else "🍅 ${o.rt}",
+                if (o == null || o.mc.isEmpty() || !Prefs.showMc) "" else "Metacritic ${o.mc}",
+                item.subtitle).filter { it.isNotEmpty() }.joinToString("  ·  ")
         }
         meta()
         Session.caption(item) { if (hero?.id == item.id) meta() }
+        Omdb.fetch(item.id) { if (hero?.id == item.id) meta() }
         heroText.text = item.description
         updateListButton()
         pictureJob?.cancel()
@@ -491,25 +522,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun settings() {
-        val names = Session.addons.map { it.name }.toTypedArray<CharSequence>()
-        AlertDialog.Builder(this)
-            .setTitle("Your add-ons (from your Stremio account)")
-            .setItems(names, null)
-            .setPositiveButton("Sign out") { _, _ ->
-                Api.authKey = null
-                Play.library.clear()
-                Session.addons = emptyList()
-                signIn()
-            }
-            .setNeutralButton(if (showAnime) "Hide Anime" else "Show Anime") { _, _ ->
-                showAnime = !showAnime
-                railItems.first { it.first == ANIME }.second.visibility = if (showAnime) View.VISIBLE else View.GONE
-                if (page == ANIME || page == HOME) showPage(HOME) else render()
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
+    private fun settings() = startActivity(Intent(this, SettingsActivity::class.java))
 
     /** Keeps the focused row at the top, as Netflix does */
     private class TopRowsLayout(ctx: Context) : LinearLayoutManager(ctx) {

@@ -45,6 +45,9 @@ class Source(val addon: Addon, val json: JSONObject) {
         else -> ""
     }
 
+    /** Screener copies (DVDScr, BDScr, Screener): hidden with CAM and TS in Settings */
+    val screener: Boolean = has("""\b(?:dvd-?scr|bd-?scr|screener|scr)\b""")
+
     val dv: Boolean = has("""\b(?:dv|dovi|dolby[ .-]?vision)\b""")
     /** Blu-ray Dolby Vision is profile 7 (two layers): this TV plays its HDR10 picture instead */
     val dv7: Boolean = dv && (kind == "Remux" || kind == "BluRay") && !has("""\b(?:p8|dv ?8|profile ?8)\b""")
@@ -167,6 +170,20 @@ class Source(val addon: Addon, val json: JSONObject) {
         ?: fileName.ifEmpty { url.substringBefore('?') }
 
     val headers: JSONObject? = json.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
+
+    companion object {
+        /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
+        fun limited(list: List<Source>): List<Source> {
+            val has1080 = list.any { it.res in 1080..2159 }
+            val kept = list.filter { s ->
+                !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
+                    !(Prefs.hide720 && has1080 && s.res in 720..1079) &&
+                    !(Prefs.max4kGb > 0 && s.res >= 2160 && s.sizeBytes > Prefs.max4kGb * 1e9) &&
+                    !(Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
+            }
+            return if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e7 else 0.0 }
+        }
+    }
 }
 
 enum class Badge { SOLID, LINE, WARN, GOLD, GO, EXTENDED, THEATRICAL, CUT }

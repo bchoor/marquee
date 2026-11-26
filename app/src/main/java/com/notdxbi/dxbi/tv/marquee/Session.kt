@@ -64,6 +64,17 @@ object Session {
         return null
     }
 
+    /** Under a poster: the IMDb rating and/or the Rotten Tomatoes score, as chosen in Settings */
+    fun scoresLine(item: Item): String {
+        val imdb = ratingOf(item).takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "★ $it" }
+        val rt = Omdb.known(item.id)?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }
+        return when (Prefs.underPosters) {
+            0 -> imdb
+            1 -> rt
+            else -> listOfNotNull(imdb, rt).joinToString("  ")
+        }.orEmpty()
+    }
+
     fun trailerId(meta: JSONObject?): String? {
         meta ?: return null
         meta.optJSONArray("trailerStreams").objects().firstOrNull()?.optString("ytId")?.ifEmpty { null }?.let { return it }
@@ -174,11 +185,11 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             holder.image.load(item.poster.ifEmpty { null })
             fun fill() {
                 holder.year?.text = Session.yearOf(item)
-                val r = Session.ratingOf(item)
-                holder.rating?.text = if (r.isEmpty()) "" else "★ $r"
+                holder.rating?.text = Session.scoresLine(item)
             }
             fill()
             Session.caption(item) { if (holder.bindingAdapterPosition == position) fill() }
+            if (Prefs.underPosters != 0) Omdb.fetch(item.id) { if (holder.bindingAdapterPosition == position) fill() }
         }
         holder.card.setOnClickListener { onOpen(item) }
         holder.card.setOnFocusChangeListener { v, has ->

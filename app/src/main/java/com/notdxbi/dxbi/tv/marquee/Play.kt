@@ -23,6 +23,9 @@ class MarqueeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Api.init(this)
+        Play.init(this)
+        Prefs.init(this)
+        Omdb.init(this)
         PlaybackBus.listener = Play
     }
 }
@@ -36,8 +39,18 @@ object Play : PlaybackBus.Listener {
     /** The account's library, kept for progress and the watchlist */
     var library: MutableMap<String, JSONObject> = mutableMapOf()
 
-    suspend fun start(activity: Activity, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long) {
-        if (source.url.isEmpty()) { Toast.makeText(activity, "This source has no link to play", Toast.LENGTH_SHORT).show(); return }
+    /** The episode after the one playing, for autoplay */
+    class Next(val videoId: String, val label: String, val thumbnail: String)
+    private var next: Next? = null
+    /** Episodes started by the countdown in a row, with no button pressed: Settings → Stop after */
+    private var autoInARow = 0
+    private lateinit var app: Application
+
+    fun init(application: Application) { app = application }
+
+    suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false) {
+        if (source.url.isEmpty()) { Toast.makeText(context, "This source has no link to play", Toast.LENGTH_SHORT).show(); return }
+        if (!auto) autoInARow = 0
         val subtitles = subtitles(addons, item.type, videoId)
         val stream = JSONObject()
             .put("url", source.url)
@@ -52,11 +65,62 @@ object Play : PlaybackBus.Listener {
             .put("subtitles", subtitles)
         source.headers?.let { stream.put("headers", it) }
         if (resumeMs > 30_000) stream.put("startMs", resumeMs)
+        // Settings → Audio & subtitles
+        Prefs.audioLanguage?.let { stream.put("audioLanguage", it) }
+        when (Prefs.subtitles) {
+            0 -> stream.put("subsOff", true)
+            2 -> {
+                stream.put("subtitleLanguage", Prefs.subtitleLanguage)
+                // the first add-on subtitle in that language starts on
+                val want = Prefs.subtitleLanguage
+                for (i in 0 until subtitles.length()) {
+                    val sub = subtitles.optJSONObject(i) ?: continue
+                    if (sameLanguage(sub.optString("lang"), want)) { sub.put("start", true); break }
+                }
+            }
+        }
+        // Settings → Playback: the next episode's countdown, or "Still watching?" after a few in a row
+        this.next = if (Prefs.autoplayNext) next else null
+        this.next?.let { n ->
+            stream.put("next", JSONObject().put("title", n.label).put("thumbnail", n.thumbnail))
+            stream.put("upNext", "10")
+            if (Prefs.stopAfter > 0 && autoInARow >= Prefs.stopAfter) stream.put("upNextAsk", true)
+        }
         playing = item
         playingVideo = videoId
         val json = stream.toString()
         PlaybackBus.started(json)
-        activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json))
+        val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
+    private fun sameLanguage(code: String, want: String): Boolean {
+        val c = code.lowercase()
+        if (c == want) return true
+        return try { Locale.forLanguageTag(c).isO3Language == Locale.forLanguageTag(want).isO3Language } catch (_: Exception) { false }
+    }
+
+    /** The countdown ran out (or Play next was pressed): the next episode's best source, by the same ranking and limits */
+    private fun playNext(item: Item, n: Next, auto: Boolean) = scope.launch {
+        val addons = Session.ensureAddons().filter { it.supports("stream", item.type, n.videoId) && Prefs.streamsOn(it.id) }
+        val found = addons.map { a ->
+            async(Dispatchers.IO) {
+                withTimeoutOrNull(20_000) { try { Api.get(a.streamUrl(item.type, n.videoId)).optJSONArray("streams").objects().map { Source(a, it) } } catch (_: Exception) { null } }.orEmpty()
+            }
+        }.awaitAll().flatten().filter { it.url.isNotEmpty() }
+        val best = Source.limited(found).firstOrNull { !it.pending } ?: Source.limited(found).firstOrNull()
+        if (best == null) { Toast.makeText(app, "No sources for ${n.label}", Toast.LENGTH_LONG).show(); return@launch }
+        if (auto) autoInARow++ else autoInARow = 0
+        // the episode after that one, from the series' details
+        val meta = Session.meta(item.type, item.id)
+        val eps = meta?.optJSONArray("videos").objects().filter { it.optInt("season") > 0 }.sortedWith(compareBy({ it.optInt("season") }, { it.optInt("episode") }))
+        val i = eps.indexOfFirst { it.optString("id") == n.videoId }
+        val after = eps.getOrNull(i + 1)?.takeIf { i >= 0 }?.let { e ->
+            val p = e.optString("id").split(':')
+            Next(e.optString("id"), listOf(if (p.size >= 3) "S${p[p.size - 2]} E${p.last()}" else "", e.optString("name", e.optString("title"))).filter { it.isNotEmpty() }.joinToString(" · "), e.optString("thumbnail"))
+        }
+        start(app, item, n.videoId, n.label, best, Session.addons, 0, after, auto = true)
     }
 
     /** Subtitles from the subtitle add-ons (OpenSubtitles), English and Hindi listed first */
@@ -147,6 +211,9 @@ object Play : PlaybackBus.Listener {
     override fun onClosed() {
         val close = PlaybackBus.takePendingClose()?.let { JSONObject(it) } ?: return
         val item = playing ?: return
+        val n = next
+        if (close.optBoolean("next") && n != null) playNext(item, n, close.optBoolean("auto"))
+        else autoInARow = 0
         val time = close.optLong("timeMs")
         val duration = close.optLong("durationMs")
         if (duration <= 0 || time < 60_000 && !close.optBoolean("ended")) return

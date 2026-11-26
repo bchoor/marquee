@@ -63,6 +63,13 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name="com.notdxbi.dxbi.tv.marquee.SettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="stateHidden|adjustPan" />
+
+        <activity
             android:name="com.notdxbi.dxbi.tv.marquee.SearchActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"

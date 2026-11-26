@@ -1,0 +1,522 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import android.app.ActivityManager
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.notdxbi.dxbi.tv.BuildConfigVersion
+import com.notdxbi.dxbi.tv.R
+import kotlinx.coroutines.launch
+
+/**
+ * Settings, as mocked: sections on the left, the chosen section's rows on the right.
+ * Up and Down move; Right goes into the rows; Left and Right change a value there; OK toggles or
+ * opens; Back (or Left on a row with nothing to change) returns to the sections.
+ * Everything is kept on the TV in the "marquee" preferences ([Prefs]).
+ */
+class SettingsActivity : AppCompatActivity() {
+    /** One row of a section */
+    private sealed class Row(val title: String, val desc: String = "") {
+        class Head(t: String) : Row(t)
+        class Opt(t: String, d: String, val key: String, val options: List<String>, val default: Int, val after: () -> Unit = {}) : Row(t, d)
+        class Sw(t: String, d: String, val key: String, val default: Boolean, val after: () -> Unit = {}) : Row(t, d)
+        class Chips(t: String, d: String, val options: List<String>, val get: (Int) -> Boolean, val put: (Int, Boolean) -> Unit) : Row(t, d)
+        class Info(t: String, d: String, val value: () -> String) : Row(t, d)
+        class Action(t: String, d: String, val button: String, val run: (Row) -> Unit) : Row(t, d)
+        /** Shown so the page matches the plan, but not working yet */
+        class Soon(t: String, d: String) : Row(t, d)
+        class AddonLine(val addon: Addon) : Row(addon.name)
+        class Meter : Row("")
+    }
+
+    private class Section(val name: String, val icon: Int, val lede: String, val rows: () -> List<Row>)
+
+    private lateinit var rail: LinearLayout
+    private lateinit var titleView: TextView
+    private lateinit var ledeView: TextView
+    private lateinit var scroll: ScrollView
+    private lateinit var list: LinearLayout
+    private val railItems = mutableListOf<LinearLayout>()
+    private var current = 0
+    private var rows: List<Row> = emptyList()
+    /** The views of [rows], same order (null for rows the remote skips) */
+    private val rowViews = mutableListOf<View?>()
+    /** In a chips row or an add-on line: which chip or switch the remote is on */
+    private var cell = 0
+    private var inRows = false
+
+    private val sections by lazy { listOf(
+        Section("Playback", R.drawable.ic_mq_play, "How far ahead Marquee loads, and what happens between episodes.") { listOf(
+            Row.Head("Buffer"),
+            Row.Opt("Load ahead", "Stop filling at whichever limit comes first", "buf_sec", Prefs.LOAD_AHEAD.map { "$it s" }, 1) { refreshMeter() },
+            Row.Opt("Memory cap", "", "buf_mb", Prefs.MEMORY_CAP.map { "$it MB" }, 1) { refreshMeter() },
+            Row.Meter(),
+            Row.Opt("Start playing after", "Seconds loaded before the picture starts", "buf_start", Prefs.START_AFTER.map { "$it s" }, 0),
+            Row.Head("Episodes"),
+            Row.Sw("Autoplay next episode", "A countdown on the last 30 s of the credits", "autoplay", true),
+            Row.Soon("Skip intros", "Needs intro times for each episode: coming in a later release"),
+            Row.Opt("Stop after", "Ask \"Still watching?\" after this many episodes with no button press", "still", listOf("Never", "2 episodes", "3 episodes", "5 episodes"), 2),
+            Row.Opt("Resume where I left off", "", "resume", listOf("Always", "Ask", "Never"), 0),
+        ) },
+        Section("Sources", R.drawable.ic_mq_search, "Limits Marquee applies on the TV after the add-ons answer. Your add-ons are not changed.") { listOf(
+            Row.Head("Defaults for the Filter button"),
+            Row.Opt("Resolution", "", "src_res", listOf("All", "4K", "1080p"), 0),
+            Row.Chips("Must have", "A source needs every one that is on", listOf("DV", "Atmos", "Instant"),
+                { i -> listOf("DV", "Atmos", "Instant")[i] in Prefs.defaultMust },
+                { i, on -> val n = listOf("DV", "Atmos", "Instant")[i]; Prefs.setSet("src_must", Prefs.defaultMust.let { if (on) it + n else it - n }) }),
+            Row.Head("Limits"),
+            Row.Opt("Sources per resolution", "The best ones by the ranking; the rest stay behind \"More\"", "src_per_res", listOf("3", "5", "10", "All"), 1),
+            Row.Opt("Largest 4K file", "", "src_max4k", Prefs.MAX_4K.map { if (it == 0) "No limit" else "$it GB" }, 3),
+            Row.Opt("Largest 1080p file", "", "src_max1080", Prefs.MAX_1080.map { if (it == 0) "No limit" else "$it GB" }, 2),
+            Row.Sw("Hide CAM, TS and screeners", "", "src_hide_cam", true),
+            Row.Sw("Hide 720p when 1080p exists", "", "src_hide_720", true),
+            Row.Sw("Instant sources first", "Within the same picture and sound", "src_instant_first", true),
+        ) },
+        Section("Add-ons", R.drawable.ic_mq_add, "Your Stremio account's add-ons. Switches change Marquee only.") {
+            listOf<Row>(Row.Head("Add-on")) + Session.addons.map { Row.AddonLine(it) }.ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
+        },
+        Section("Home & categories", R.drawable.ic_mq_home, "What you see on Home and in the side menu.") { listOf(
+            Row.Head("Side menu"),
+            Row.Chips("Pages", "Shown in the side menu", listOf("Movies", "Shows", "Anime", "My List"),
+                { i -> Prefs.on(PAGE_KEYS[i], i != 2) }, { i, on -> Prefs.setOn(PAGE_KEYS[i], on); render() }),
+            Row.Sw("Show Anime", "Anime rows on Home and the Anime page", "anime", false) { render() },
+            Row.Head("Home rows"),
+            Row.Sw("Continue watching first", "", "cw_first", true),
+            Row.Opt("Rows on Home", "Fewer rows load faster and use less memory", "home_rows", Prefs.HOME_ROWS.map { "$it" }, 1),
+            Row.Soon("Arrange rows", "Move, hide or show each catalog row: coming in a later release"),
+            Row.Sw("Hide what I've watched", "In catalog rows (not in My List)", "hide_watched", false),
+            Row.Soon("Play the trailer in the banner", "Coming in a later release"),
+        ) },
+        Section("Ratings", R.drawable.ic_mq_bookmark, "Scores under posters and on the title page.") { listOf(
+            Row.Head("Show"),
+            Row.Sw("IMDb", "From Cinemeta, no key needed", "r_imdb", true),
+            Row.Sw("Rotten Tomatoes", "Critics score, from OMDb", "r_rt", true),
+            Row.Sw("Metacritic", "From OMDb, same key", "r_mc", false),
+            Row.Opt("Under posters show", "", "r_under", listOf("IMDb", "Rotten Tomatoes", "Both"), 2),
+            Row.Head("OMDb key"),
+            Row.Action("Key", "Free at omdbapi.com · stored on this TV only", "Enter key") { askKey(it) },
+            Row.Opt("Keep scores for", "Saves lookups: most rows reuse the cache", "r_cache", Prefs.CACHE_DAYS.map { if (it == 1) "1 day" else "$it days" }, 1),
+        ) },
+        Section("Audio & subtitles", R.drawable.ic_mq_tv, "Defaults for every title. The player's menu changes them for one film.") { listOf(
+            Row.Head("Audio"),
+            Row.Opt("Audio language", "", "a_lang", listOf("English", "Original", "Hindi", "Spanish"), 0),
+            Row.Opt("Sound output", "DTS and TrueHD always become Dolby Digital 5.1. Always: stereo too, so the TV never switches its HDMI sound (the switch can leave the Bravia silent)", "sound_out", listOf("Auto", "Always Dolby Digital"), 0),
+            Row.Sw("Night mode", "Quieter explosions, louder voices (on sound the TV mixes, not on Dolby sent as is)", "night", false),
+            Row.Head("Subtitles"),
+            Row.Opt("Subtitles", "", "subs", listOf("Off", "Forced only", "Always"), 1),
+            Row.Opt("Subtitle language", "", "sub_lang", listOf("English", "Hindi", "Spanish"), 0),
+            Row.Opt("Size", "", "sub_size", listOf("Small", "Medium", "Large"), 0),
+            Row.Opt("Background", "", "sub_bg", listOf("Shadow", "Box"), 0),
+            Row.Head("Picture"),
+            Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
+        ) },
+        Section("Local library", R.drawable.ic_mq_movie, "Your own server, shown beside the add-ons.") { listOf(
+            Row.Info("Emby server", "h4ultra") { "192.168.4.7:8096" },
+            Row.Soon("Sign in to Emby", "Emby rows and sources come in the next release"),
+            Row.Soon("Show Emby rows on Home", ""),
+            Row.Soon("Prefer my copy", "Put an Emby file first when it matches the best source"),
+        ) },
+        Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
+            Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
+            Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
+            Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
+            Row.Soon("Send log", "For a bug report: coming in a later release"),
+            Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },
+        ) },
+    ) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Prefs.init(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Ui.BG) }
+        rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(28), dp(14), dp(20))
+            setBackgroundColor(0xFF0E1430.toInt())
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), 0, 0, dp(18)) }
+        brand.addView(label("Settings", 22f, bold = true))
+        brand.addView(label("Marquee ${BuildConfigVersion.name(this)}", 11f, Ui.MUTED).apply { setPadding(dp(8), 0, 0, dp(3)) })
+        rail.addView(brand)
+        sections.forEachIndexed { i, s -> rail.addView(railItem(i, s)) }
+        root.addView(rail, LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(32), dp(28), dp(32), 0) }
+        titleView = label("", 26f, bold = true)
+        ledeView = label("", 12f, Ui.MUTED, lines = 2)
+        panel.addView(titleView)
+        panel.addView(ledeView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(14) })
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(48)); clipToPadding = false }
+        scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(list); clipToPadding = false }
+        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        setContentView(root)
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (inRows) toRail() else finish() }
+        })
+        show(0)
+        railItems[0].requestFocus()
+        // the add-ons are read again when Settings opened before Home loaded them
+        if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (current == 2) render() }
+    }
+
+    private fun railItem(i: Int, s: Section): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        isFocusable = true
+        isClickable = true
+        contentDescription = s.name
+        val ic = ImageView(context).apply { setImageResource(s.icon) }
+        addView(ic, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
+        val t = context.label(s.name, 15f, bold = true)
+        addView(t)
+        setOnFocusChangeListener { _, has -> if (has) { inRows = false; if (current != i) show(i) }; paintRail() }
+        setOnClickListener { enterRows() }
+        railItems.add(this)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+    }
+
+    private fun paintRail() {
+        railItems.forEachIndexed { i, item ->
+            val focused = item.isFocused
+            val here = i == current
+            item.background = when {
+                focused -> round(Color.WHITE, 8, this, 2, Ui.ACCENT)
+                here -> round(Ui.SURFACE, 8, this)
+                else -> null
+            }
+            val fg = if (focused) Ui.BG else if (here) Ui.TEXT else Ui.MUTED
+            (item.getChildAt(0) as ImageView).imageTintList = android.content.res.ColorStateList.valueOf(fg)
+            (item.getChildAt(1) as TextView).setTextColor(fg)
+        }
+    }
+
+    private fun show(i: Int) {
+        current = i
+        titleView.text = sections[i].name
+        ledeView.text = sections[i].lede
+        ledeView.visibility = if (sections[i].lede.isEmpty()) View.GONE else View.VISIBLE
+        render()
+        scroll.scrollTo(0, 0)
+        paintRail()
+    }
+
+    /** Builds the section's rows again (after a change that alters them), keeping the remote's place */
+    private fun render() {
+        val focusedIndex = rowViews.indexOfFirst { it?.isFocused == true }
+        rows = sections[current].rows()
+        list.removeAllViews()
+        rowViews.clear()
+        if (rows.any { it is Row.AddonLine }) list.addView(addonHeader())
+        for (r in rows) {
+            val v = viewFor(r)
+            rowViews.add(if (r is Row.Head || r is Row.Meter) null else v)
+            if (r is Row.Head && rows.any { it is Row.AddonLine }) continue
+            list.addView(v)
+        }
+        if (inRows && focusedIndex >= 0) rowViews.getOrNull(focusedIndex)?.requestFocus()
+    }
+
+    private fun addonHeader(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(14), 0, dp(14), dp(6))
+        addView(label("Add-on", 11f, Ui.MUTED), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(label("Home catalogs", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(label("Sources & subtitles", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    // ---- Rows ----
+    private fun rowBox(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        isFocusable = true
+        isClickable = true
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, this@SettingsActivity, 2, Ui.ACCENT))
+            addState(intArrayOf(), round(Ui.SURFACE, 8, this@SettingsActivity))
+        }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) }
+        setOnFocusChangeListener { v, has -> if (has) { inRows = true; cell = cell.coerceAtLeast(0); paintCells(v) } else paintCells(v) }
+    }
+
+    private fun words(box: LinearLayout, title: String, desc: String, dim: Boolean = false) {
+        val w = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        w.addView(label(title, 14f, if (dim) Ui.MUTED else Ui.TEXT, bold = true))
+        if (desc.isNotEmpty()) w.addView(label(desc, 11f, Ui.MUTED, lines = 2).apply { setPadding(0, dp(3), 0, 0) })
+        box.addView(w, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    private fun valueText(text: String, color: Int = Ui.PEACH) = label(text, 13f, color, bold = true).apply {
+        setPadding(dp(12), dp(5), dp(12), dp(5))
+        background = round(Ui.BG, 14, this@SettingsActivity)
+    }
+
+    private fun viewFor(r: Row): View = when (r) {
+        is Row.Head -> label(r.title.uppercase(), 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(12), 0, dp(6)) }
+        is Row.Opt -> rowBox().apply {
+            words(this, r.title, r.desc.ifEmpty { if (r.key == "buf_mb") capNote() else "" })
+            val i = Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)
+            addView(label("‹", 18f, Ui.ACCENT, bold = true).apply { tag = "arrow"; setPadding(0, 0, dp(8), 0) })
+            addView(valueText(r.options[i], if (r.key == "buf_mb" && Prefs.MEMORY_CAP[i] >= 256) Ui.WARN else Ui.PEACH))
+            addView(label("›", 18f, Ui.ACCENT, bold = true).apply { tag = "arrow"; setPadding(dp(8), 0, 0, 0) })
+            setOnClickListener { change(r, +1) }
+        }
+        is Row.Sw -> rowBox().apply {
+            words(this, r.title, r.desc)
+            addView(switchView(Prefs.on(r.key, r.default)))
+            setOnClickListener { Prefs.setOn(r.key, !Prefs.on(r.key, r.default)); r.after(); render() }
+        }
+        is Row.Chips -> rowBox().apply {
+            words(this, r.title, r.desc)
+            val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; tag = "cells" }
+            r.options.forEachIndexed { i, o ->
+                val on = r.get(i)
+                chips.addView(label(o, 12f, if (on) Ui.BG else Ui.MUTED, bold = true).apply {
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    background = round(if (on) Ui.PEACH else Ui.BG, 5, this@SettingsActivity, 1, if (on) Ui.PEACH else 0x1AFFFFFF)
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+            }
+            addView(chips)
+            setOnClickListener { r.put(cell, !r.get(cell)); render() }
+        }
+        is Row.Info -> rowBox().apply {
+            words(this, r.title, r.desc)
+            addView(label(r.value(), 13f, Ui.MUTED, bold = true))
+        }
+        is Row.Action -> rowBox().apply {
+            words(this, r.title, if (r.title == "Key") keyNote() else r.desc)
+            addView(valueText(r.button, Ui.ACCENT))
+            setOnClickListener { r.run(r) }
+        }
+        is Row.Soon -> rowBox().apply {
+            words(this, r.title, r.desc, dim = true)
+            addView(label("SOON", 10f, Ui.WARN, bold = true).apply { setPadding(dp(8), dp(3), dp(8), dp(3)); background = round(Ui.WARN_BG, 4, this@SettingsActivity) })
+        }
+        is Row.AddonLine -> rowBox().apply {
+            val a = r.addon
+            words(this, a.name, addonNote(a))
+            val cells = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; tag = "cells" }
+            cells.addView(cellView(if (a.homeCatalogs().isEmpty()) null else Prefs.catalogsOn(a.id)), LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
+            cells.addView(cellView(if (!hasSources(a)) null else Prefs.streamsOn(a.id)), LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(cells)
+            setOnClickListener {
+                if (cell == 0 && a.homeCatalogs().isNotEmpty()) Prefs.setCatalogs(a.id, !Prefs.catalogsOn(a.id))
+                if (cell == 1 && hasSources(a)) Prefs.setStreams(a.id, !Prefs.streamsOn(a.id))
+                render()
+            }
+        }
+        is Row.Meter -> meterView()
+    }
+
+    private fun hasSources(a: Addon) = listOf("stream", "subtitles").any { res -> a.manifest.optJSONArray("resources")?.let { arr ->
+        (0 until arr.length()).any { val x = arr.opt(it); (x as? String ?: (x as? org.json.JSONObject)?.optString("name")) == res } } == true }
+
+    private fun addonNote(a: Addon): String = listOfNotNull(
+        "Catalogs".takeIf { a.homeCatalogs().isNotEmpty() },
+        "Sources".takeIf { a.supportsAny("stream") },
+        "Subtitles".takeIf { a.supportsAny("subtitles") },
+        "Details".takeIf { a.supportsAny("meta") },
+    ).joinToString(", ").ifEmpty { a.manifest.optString("description").take(60) }
+
+    private fun Addon.supportsAny(res: String) = manifest.optJSONArray("resources")?.let { arr ->
+        (0 until arr.length()).any { val x = arr.opt(it); (x as? String ?: (x as? org.json.JSONObject)?.optString("name")) == res } } == true
+
+    private fun switchView(on: Boolean): View = FrameLayout(this).apply {
+        background = round(if (on) Ui.ACCENT else 0xFF3A4166.toInt(), 12, this@SettingsActivity)
+        addView(View(context).apply { background = round(if (on) Color.WHITE else 0xFFCFD3DE.toInt(), 9, this@SettingsActivity) },
+            FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER_VERTICAL or if (on) Gravity.END else Gravity.START).apply { marginStart = dp(3); marginEnd = dp(3) })
+        layoutParams = LinearLayout.LayoutParams(dp(42), dp(24))
+    }
+
+    private fun cellView(on: Boolean?): View = FrameLayout(this).apply {
+        if (on == null) addView(label("—", 14f, 0x30FFFFFF).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        else addView(switchView(on).apply { layoutParams = FrameLayout.LayoutParams(dp(42), dp(24), Gravity.CENTER) })
+        setPadding(0, dp(3), 0, dp(3))
+    }
+
+    /** The remote's cell in a chips row or an add-on line gets a ring */
+    private fun paintCells(row: View) {
+        val cells = row.findViewWithTag<LinearLayout>("cells") ?: return
+        for (i in 0 until cells.childCount) {
+            val c = cells.getChildAt(i)
+            c.foreground = if (row.isFocused && i == cell) round(Color.TRANSPARENT, 6, this, 2, Color.WHITE) else null
+        }
+    }
+
+    // ---- Buffer memory ----
+    private fun freeMb(): Long {
+        val info = ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+        return info.availMem / 1_048_576
+    }
+
+    private fun capNote(): String {
+        val mb = Prefs.memoryCapMb
+        return if (mb >= 256) "Risky on the Bravia: it may close other apps or Marquee itself" else "A 100 Mbps remux fills $mb MB in about ${(mb / 12.5).toInt()} s"
+    }
+
+    private fun meterView(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        tag = "meter"
+        setPadding(dp(14), dp(2), dp(14), dp(10))
+        fillMeter(this)
+    }
+
+    private fun fillMeter(box: LinearLayout) {
+        box.removeAllViews()
+        val free = freeMb().coerceAtLeast(1)
+        val cap = Prefs.memoryCapMb
+        val risky = cap >= 256
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = round(Ui.BG, 4, this@SettingsActivity); clipToOutline = true }
+        val share = (cap.toFloat() / free).coerceIn(0.02f, 1f)
+        bar.addView(View(this).apply { background = round(if (risky) Ui.WARN else Ui.ACCENT, 4, this@SettingsActivity) }, LinearLayout.LayoutParams(0, dp(8), share))
+        bar.addView(View(this), LinearLayout.LayoutParams(0, dp(8), 1f - share))
+        box.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)))
+        val webS = minOf(Prefs.loadAheadS, cap) // an 8 Mbps file is 1 MB a second
+        box.addView(label("Buffer up to $cap MB of the $free MB the TV has free now · remux ≈ ${(cap / 12.5).toInt()} s ahead · 8 Mbps web file: ${webS} s",
+            11f, if (cap > free) Ui.WARN else Ui.MUTED, lines = 2).apply { setPadding(0, dp(5), 0, 0) })
+    }
+
+    private fun refreshMeter() { list.findViewWithTag<LinearLayout>("meter")?.let { fillMeter(it) } }
+
+    // ---- Changing values ----
+    private fun change(r: Row.Opt, by: Int) {
+        val now = Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)
+        val next = (now + by).coerceIn(0, r.options.size - 1)
+        if (next == now) return
+        Prefs.setChoice(r.key, next)
+        r.after()
+        render()
+    }
+
+    private fun enterRows() {
+        val first = rowViews.indexOfFirst { it != null }
+        if (first < 0) return
+        cell = 0
+        rowViews[first]?.requestFocus()
+    }
+
+    private fun toRail() {
+        inRows = false
+        railItems[current].requestFocus()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        val f = currentFocus ?: return super.dispatchKeyEvent(event)
+        val code = event.keyCode
+        val railIndex = railItems.indexOf(f)
+        if (railIndex >= 0) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> railItems.getOrNull(railIndex - 1)?.requestFocus()
+                KeyEvent.KEYCODE_DPAD_DOWN -> railItems.getOrNull(railIndex + 1)?.requestFocus()
+                KeyEvent.KEYCODE_DPAD_RIGHT -> enterRows()
+                else -> return super.dispatchKeyEvent(event)
+            }
+            return true
+        }
+        val i = rowViews.indexOf(f)
+        if (i < 0) return super.dispatchKeyEvent(event)
+        val r = rows[i]
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> (i - 1 downTo 0).firstOrNull { rowViews[it] != null }?.let { cell = 0; rowViews[it]?.requestFocus() }
+                ?: scroll.smoothScrollTo(0, 0)
+            KeyEvent.KEYCODE_DPAD_DOWN -> (i + 1 until rowViews.size).firstOrNull { rowViews[it] != null }?.let { cell = 0; rowViews[it]?.requestFocus() }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val by = if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                when (r) {
+                    is Row.Opt -> change(r, by)
+                    is Row.Sw -> { val want = by > 0; if (Prefs.on(r.key, r.default) != want) { Prefs.setOn(r.key, want); r.after(); render() } else if (by < 0) toRail() }
+                    is Row.Chips -> { val n = cell + by; if (n in r.options.indices) { cell = n; paintCells(f) } else if (n < 0) toRail() }
+                    is Row.AddonLine -> { val n = cell + by; if (n in 0..1) { cell = n; paintCells(f) } else if (n < 0) toRail() }
+                    else -> if (by < 0) toRail()
+                }
+            }
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
+    // ---- Actions ----
+    private fun keyNote(): String {
+        val k = Prefs.omdbKey
+        val test = Prefs.text("omdb_test")
+        return if (k.isEmpty()) "Free at omdbapi.com · stored on this TV only" else "${k.take(2)}••••${k.takeLast(2)} · ${test.ifEmpty { "saved" }}"
+    }
+
+    private fun askKey(row: Row) {
+        val input = EditText(this).apply {
+            setText(Prefs.omdbKey)
+            hint = "OMDb API key (8 letters and digits)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        AlertDialog.Builder(this)
+            .setTitle("OMDb key")
+            .setMessage("Get a free key at omdbapi.com/apikey.aspx (it comes by email), then type it here. Marquee tests it with one lookup before saving it.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ -> testKey(input.text.toString().trim()) }
+            .setNeutralButton("Remove") { _, _ -> Prefs.omdbKey = ""; Prefs.setText("omdb_test", ""); Omdb.clear(this); render() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun testKey(key: String) {
+        if (key.isEmpty()) return
+        Toast.makeText(this, "Testing the key…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            when (val r = Omdb.test(key)) {
+                is Omdb.Test.Works -> {
+                    Prefs.omdbKey = key
+                    val note = "Key works" + (r.rt?.let { " · Rotten Tomatoes $it" } ?: "")
+                    Prefs.setText("omdb_test", note)
+                    Toast.makeText(this@SettingsActivity, note, Toast.LENGTH_LONG).show()
+                }
+                is Omdb.Test.Rejected -> Toast.makeText(this@SettingsActivity, "OMDb rejected this key (${r.why}). Nothing was saved.", Toast.LENGTH_LONG).show()
+                is Omdb.Test.Unreachable -> Toast.makeText(this@SettingsActivity, "Couldn't reach OMDb (${r.why}). Nothing was saved.", Toast.LENGTH_LONG).show()
+            }
+            render()
+        }
+    }
+
+    private fun signOut() {
+        AlertDialog.Builder(this)
+            .setTitle("Sign out of Stremio on this TV?")
+            .setMessage("Your account, add-ons and library stay as they are. You'll sign in again with your phone.")
+            .setPositiveButton("Sign out") { _, _ ->
+                Api.authKey = null
+                Play.library.clear()
+                Session.addons = emptyList()
+                startActivity(Intent(this, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    companion object {
+        private const val COL = 120
+        val PAGE_KEYS = listOf("page_movies", "page_shows", "anime", "page_library")
+    }
+}
