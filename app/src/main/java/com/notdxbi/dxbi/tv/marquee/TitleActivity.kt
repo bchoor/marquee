@@ -1047,10 +1047,22 @@ class TitleActivity : AppCompatActivity() {
             b.visibility = View.VISIBLE
             return
         }
-        // sent from this TV before: show how it's going instead of the button
-        val id = movielib.sentId(imdb)
-        if (id > 0) { movielibId = id; sent = true; b.visibility = View.GONE; follow(); return }
-        b.visibility = View.VISIBLE
+        // already downloading (from this TV or anywhere else): show how it's going instead of the button,
+        // so a second copy is never started by mistake. Only this film is asked about.
+        lifecycleScope.launch {
+            val id = movielib.sentId(imdb).takeIf { it > 0 }
+                ?: try { movielib.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            val p = id?.let { try { movielib.progress(it) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } }
+            if (id != null && p != null && p.line != null && !p.done) {
+                movielibId = id; sent = true; b.visibility = View.GONE; note(p.line); follow()
+            } else {
+                // a download that was cancelled or finished elsewhere: offer the button again
+                if (movielib.sentId(imdb) > 0) movielib.forget(imdb)
+                if (id != null) movielibId = id
+                if (p?.done == true) note(p.line.orEmpty())
+                b.visibility = View.VISIBLE
+            }
+        }
     }
 
     /** The film is in the library already: the release picked in Download replaces the copy movielib has */
@@ -1084,7 +1096,8 @@ class TitleActivity : AppCompatActivity() {
                     p.done -> { cancelButton?.visibility = View.GONE; note(p.line.orEmpty()); movielib.forget(imdb); return@launch }
                     p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; note(p.line) }
                     // not in the queue yet (just sent), or taken out of it: give up after a minute
-                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; note("Not in movielib's queue any more · see movielib"); return@launch }
+                    // left the queue without a file (cancelled in movielib or failed): Download comes back
+                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; movielib.forget(imdb); sent = false; note("Not downloading any more"); downloadButton?.visibility = View.VISIBLE; return@launch }
                 }
                 kotlinx.coroutines.delay(5_000)
             }
