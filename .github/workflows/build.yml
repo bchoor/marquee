@@ -1,0 +1,70 @@
+name: Build
+
+# Builds Marquee's signed APK (kept as the run's artifact "marquee"; attached to a release when one is published).
+#
+# Signed with Marquee's key, kept in the repository's secrets:
+#   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
+#   DXBI_TV_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
+# Without them the job stops before building: a differently signed APK can't install over Marquee.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.DXBI_TV_KEYSTORE_B64 != '' }}
+    steps:
+      - name: Signing key needed
+        if: env.HAS_KEY != 'true'
+        run: |
+          echo "::error::DXBI_TV_KEYSTORE_B64 isn't set: Marquee wasn't built."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Signing key
+        run: echo "${{ secrets.DXBI_TV_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/marquee.jks"
+
+      # the live Dolby Digital encoder: FFmpeg's ac3 encoder built with the runner's NDK (kept between runs)
+      - uses: actions/cache@v4
+        with:
+          path: native/ac3enc/.work/out-*
+          key: ac3enc-ffmpeg-6.1.2-${{ hashFiles('native/ac3enc/build.sh') }}
+
+      - name: Dolby Digital encoder
+        run: native/ac3enc/build.sh
+
+      # GitHub's Ubuntu runners come with the Android SDK (ANDROID_HOME); Gradle fetches what's missing
+      - name: Build
+        run: |
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk marquee.apk
+        env:
+          DXBI_TV_KEYSTORE: ${{ runner.temp }}/marquee.jks
+          DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          DXBI_TV_KEY_ALIAS: dxbi-tv
+          DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marquee
+          path: marquee.apk
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        run: gh release upload "${{ github.event.release.tag_name }}" marquee.apk --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
