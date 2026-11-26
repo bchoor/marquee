@@ -53,6 +53,10 @@ class TitleActivity : AppCompatActivity() {
     private lateinit var title: TextView
     private lateinit var metaLine: TextView
     private lateinit var desc: TextView
+    /** Series only: the description and cast under the title, folded away while the remote is in the episodes */
+    private var blurb: LinearLayout? = null
+    private var castLine: TextView? = null
+    private var folded = false
     private lateinit var logo: ImageView
     private lateinit var facts: TextView
     private lateinit var playButton: LinearLayout
@@ -187,7 +191,8 @@ class TitleActivity : AppCompatActivity() {
         facts = label("", 12f, Ui.MUTED, lines = 5).apply { setLineSpacing(0f, 1.25f) }
         left.addView(facts, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        // Play and the round icons share one centre line
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
         playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
@@ -221,10 +226,13 @@ class TitleActivity : AppCompatActivity() {
             background = round(0xE616181D.toInt(), 12, this@TitleActivity)
             setPadding(dp(12), dp(14), dp(12), dp(8))
         }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), 0) }
-        head.addView(label("Sources", 18f, bold = true))
+        // the words sit on one baseline; the Filter chip is centred on the row's height
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), 0) }
+        val words = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = true }
+        words.addView(label("Sources", 18f, bold = true))
         sourcesStatus = label("", 11f, Ui.MUTED)
-        head.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        words.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         // three zones: the heading and filters stay put, and only the list under them moves
         val zone = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -320,10 +328,17 @@ class TitleActivity : AppCompatActivity() {
         if (Tmdb.enabled) buttons.addView(likeButton(), iconGap())
         header.addView(buttons)
         left.addView(header)
-        // kept for fill(), not shown on this layout
+        // the show's description and cast: shown when the page opens, folded away once you move through the episodes
         logo = ImageView(this)
-        desc = label("")
         facts = label("")
+        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        blurb = b
+        desc = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
+        b.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val c = label("", 12f, Ui.MUTED, lines = 1)
+        castLine = c
+        b.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        left.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); marginStart = dp(54) })
 
         // episodes: season chips, then the season's episodes one under another
         episodesBox = LinearLayout(this).apply {
@@ -361,7 +376,7 @@ class TitleActivity : AppCompatActivity() {
             setPadding(dp(10), dp(8), dp(8), dp(8))
         }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = true }
         top.addView(label("Sources", 16f, bold = true))
         sourcesStatus = label("", 11f, Ui.MUTED)
         top.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
@@ -403,13 +418,14 @@ class TitleActivity : AppCompatActivity() {
             s.addView(label(name, 10f, 0xFF8F97B3.toInt(), bold = true).apply { letterSpacing = 0.08f },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
             row.setPadding(dp(2), dp(8), dp(2), dp(2))
-            s.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) })
+            // chips scrolled past the sheet's edge are cut off there, not drawn over the page
+            s.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; clipToPadding = false; addView(row) })
         }
         section("ADD-ON", addonRow)
         section("QUALITY", qualityRow)
         section("MUST HAVE · ALL THAT ARE ON", mustRow)
         s.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         sheetShow = pillButton(null, "Show sources", primary = true).apply { setOnClickListener { showFilters(false); goToSide(toRight = true) } }
         sheetClear = pillButton(null, "Clear").apply {
             setOnClickListener { filter = "All"; toggles.clear(); addonFilter = null; filtersTouched = true; addonChips(); markFilters(); render() }
@@ -525,6 +541,9 @@ class TitleActivity : AppCompatActivity() {
             is Line.Strip -> (line.list.findContainingItemView(f)?.let { line.list.getChildAdapterPosition(it) } ?: 0) to (line.list.adapter?.itemCount ?: 0)
         }
         val alongIsVertical = line is Line.Strip && line.vertical
+        // a series folds its description away once ▲ ▼ move through the episodes, and brings it back on the title row
+        if (series && !onRight && !inSheet && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN))
+            leftPane.post { currentFocus?.let { now -> if (inside(leftPane, now)) fold(inside(episodesBox, now)) } }
         fun step(d: Int): Boolean {
             val to = pos + d
             if (to !in 0 until count) return false
@@ -541,6 +560,15 @@ class TitleActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (alongIsVertical || !step(+1)) { if (!onRight && !inSheet) goToSide(toRight = true) }
         }
         return true
+    }
+
+    /** The one 0.3 s slide between the show's description and the full season and episode list */
+    private fun fold(on: Boolean) {
+        val b = blurb ?: return
+        if (folded == on) return
+        folded = on
+        android.transition.TransitionManager.beginDelayedTransition(leftPane as ViewGroup, android.transition.AutoTransition().setDuration(300))
+        b.visibility = if (on) View.GONE else View.VISIBLE
     }
 
     private fun fill(meta: JSONObject) {
@@ -571,13 +599,30 @@ class TitleActivity : AppCompatActivity() {
             line("Country", meta.optString("country").takeIf { it != "null" }.orEmpty())
             line("Awards", meta.optString("awards").takeIf { it != "null" && it != "N/A" }.orEmpty())
         }
+        castLine?.let { c ->
+            val cast = meta.optJSONArray("cast").strings().take(4).joinToString(", ")
+            c.text = android.text.SpannableStringBuilder().apply {
+                if (cast.isNotEmpty()) {
+                    append("Starring  ")
+                    setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), 0, length, 0)
+                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
+                    append(cast)
+                }
+            }
+            c.visibility = if (cast.isEmpty()) View.GONE else View.VISIBLE
+        }
         val seasonCount = meta.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
-        metaLine.text = listOf(
-            meta.optString("releaseInfo", meta.optString("year")),
-            if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
-            meta.optJSONArray("genres").strings().take(3).joinToString(", "),
-            meta.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" }?.let { "IMDb $it" }.orEmpty(),
-        ).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        // IMDb from the add-on, then Rotten Tomatoes / Metacritic from OMDb once looked up
+        fun paintMeta() {
+            metaLine.text = (listOf(
+                meta.optString("releaseInfo", meta.optString("year")),
+                if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
+                meta.optJSONArray("genres").strings().take(3).joinToString(", "),
+                meta.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty(),
+            ) + Omdb.labels(item.id)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        }
+        paintMeta()
+        Omdb.fetch(item.id) { if (!isDestroyed) paintMeta() }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
         trailerYt = Session.trailerId(meta)
         trailerButton.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
