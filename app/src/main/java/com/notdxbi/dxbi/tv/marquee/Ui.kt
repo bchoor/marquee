@@ -120,6 +120,12 @@ class IconPill(ctx: Context, private val sizePx: Int) : androidx.appcompat.widge
         }
     }
 
+    // a new name ("Add to My List" to "Remove from My List") resizes an open pill
+    override fun setContentDescription(contentDescription: CharSequence?) {
+        super.setContentDescription(contentDescription)
+        if (open > 0f) { requestLayout(); invalidate() }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(sizePx + (extra * open).toInt(), sizePx)
     }
