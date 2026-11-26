@@ -139,9 +139,9 @@ class SettingsActivity : AppCompatActivity() {
         ) },
         Section("Trakt & TMDB", R.drawable.ic_mq_tv, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
-            Row.Action("Trakt Client ID", masked(Prefs.text("trakt_client_id"), "From your app at trakt.tv/oauth/applications · paste it from the Google TV app"), "Paste") {
+            Row.Action("Trakt Client ID", health("trakt_client_id") { Trakt.test(it) } ?: masked(Prefs.text("trakt_client_id"), "From your app at trakt.tv/oauth/applications · paste it from the Google TV app"), "Paste") {
                 pasteKey("Trakt Client ID", "trakt_client_id", "The Client ID of your Trakt app (about 43 characters). Paste it with the Google TV app's keyboard on your phone.") { k ->
-                    if (k.length < 20) "That's too short for a Trakt Client ID" else null
+                    if (k.length < 20) "That's too short for a Trakt Client ID" else Trakt.test(k)
                 }
             },
             when {
@@ -151,7 +151,7 @@ class SettingsActivity : AppCompatActivity() {
             },
             if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Trakt Watchlist, Recommended Movies and Recommended Shows", "trakt_rows", true) else null,
             Row.Head("TMDB"),
-            Row.Action("TMDB key", masked(Prefs.text("tmdb_key"), "Free at themoviedb.org > Settings > API · paste it from the Google TV app"), "Paste") {
+            Row.Action("TMDB key", health("tmdb_key") { Tmdb.test(it) } ?: masked(Prefs.text("tmdb_key"), "Free at themoviedb.org > Settings > API · paste it from the Google TV app"), "Paste") {
                 pasteKey("TMDB key", "tmdb_key", "Your TMDB API Key (32 characters) or API Read Access Token. Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it.") { k -> Tmdb.test(k) }
             },
             if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated, the best of each genre, and season trailers", "tmdb_rows", true) else null,
@@ -570,6 +570,25 @@ class SettingsActivity : AppCompatActivity() {
         user.requestFocus()
     }
 
+    /** Each saved key's last check: null while it runs, "" when it works, else why not */
+    private val checked = HashMap<String, String?>()
+
+    /** A saved key's line with its health: checked once each time Settings opens (and after a paste) */
+    private fun health(pref: String, test: suspend (String) -> String?): String? {
+        val k = Prefs.text(pref).ifEmpty { return null }
+        val shown = "${k.take(3)}••••${k.takeLast(3)}"
+        if (pref !in checked) {
+            checked[pref] = null
+            lifecycleScope.launch { checked[pref] = test(k).orEmpty(); render() }
+        }
+        val r = checked[pref]
+        return when {
+            r == null -> "$shown · checking…"
+            r.isEmpty() -> "$shown · ✓ working"
+            else -> "$shown · ✗ $r"
+        }
+    }
+
     private fun masked(k: String, empty: String) = if (k.isEmpty()) empty else "${k.take(3)}••••${k.takeLast(3)} · saved on this TV"
 
     /** A pasted key: [check] says why it's wrong (null when it's fine); only a good key is saved */
@@ -593,12 +612,13 @@ class SettingsActivity : AppCompatActivity() {
                     val why = check(key)
                     if (why == null) {
                         Prefs.setText(pref, key)
+                        checked[pref] = ""
                         Toast.makeText(this@SettingsActivity, "$title saved", Toast.LENGTH_SHORT).show()
                     } else Toast.makeText(this@SettingsActivity, "$why. Nothing was saved.", Toast.LENGTH_LONG).show()
                     render()
                 }
             }
-            .setNeutralButton("Remove") { _, _ -> Prefs.setText(pref, ""); render() }
+            .setNeutralButton("Remove") { _, _ -> Prefs.setText(pref, ""); checked.remove(pref); render() }
             .setNegativeButton("Cancel", null)
             .show()
     }

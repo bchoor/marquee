@@ -90,6 +90,16 @@ object Trakt {
         } catch (_: Exception) { null }
     }
 
+    /** One call with a Client ID (trending movies, no sign-in needed): null when it works, else why not */
+    suspend fun test(id: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val r = Request.Builder().url("$API/movies/trending?limit=1").header("trakt-api-version", "2").header("trakt-api-key", id).build()
+            http.newCall(r).execute().use { a ->
+                when { a.isSuccessful -> null; a.code == 401 || a.code == 403 -> "Trakt doesn't know this Client ID"; else -> "Trakt said ${a.code}" }
+            }
+        } catch (e: Exception) { "couldn't reach Trakt (${e.message})" }
+    }
+
     // ---- Sign-in with a code ----
 
     suspend fun startSignIn(): Code {
