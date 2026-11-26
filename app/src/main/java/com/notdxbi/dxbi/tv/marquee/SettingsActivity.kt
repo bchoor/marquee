@@ -138,7 +138,7 @@ class SettingsActivity : AppCompatActivity() {
             Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
             Row.Head("movielib"),
-            Row.Action("movielib server", movielib.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a ⬇ button", "Change") {
+            Row.Action("movielib server", movielib.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a Download button", "Change") {
                 pasteKey("movielib server", "movielib_url", "Your movielib's address, such as https://movielib.home.example.example.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
                     if (Prefs.text("movielib_key").isEmpty()) null else movielib.test(Prefs.text("movielib_key"), movielib.normal(u))
                 }
