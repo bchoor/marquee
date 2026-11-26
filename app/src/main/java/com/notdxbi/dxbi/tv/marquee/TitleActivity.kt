@@ -23,6 +23,7 @@ import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -56,6 +57,7 @@ class TitleActivity : AppCompatActivity() {
     /** Series only: the description and cast under the title, folded away while the remote is in the episodes */
     private var blurb: LinearLayout? = null
     private var castLine: TextView? = null
+    private var blurbPoster: ImageView? = null
     private var folded = false
     private lateinit var logo: ImageView
     private lateinit var facts: TextView
@@ -89,7 +91,32 @@ class TitleActivity : AppCompatActivity() {
     /** Where the remote was on each side, to land there again when it comes back */
     private var lastLeft: View? = null
     private var lastRight: View? = null
-    private val adapter: SourcesAdapter = SourcesAdapter({ play(it) }) {
+    // ---- Download (a film not in Emby): the same panel lists movielib's releases, and OK sends one ----
+    /** True while the right panel lists releases to download instead of sources to play */
+    private var downloading = false
+    private val releases = mutableListOf<Source>()
+    private val releaseCounts = LinkedHashMap<String, Int>()
+    private var releaseStatus = ""
+    private var releaseJob: Job? = null
+    /** The indexers are being asked; [indexersDone] once they answered (so coming back doesn't ask again) */
+    private var searching = false
+    private var indexersDone = false
+    private val movieLock = kotlinx.coroutines.sync.Mutex()
+    /** The wait shown in the middle of the list while it's empty, and the thin bar over it once swarms are listed */
+    private var waitBox: View? = null
+    private var waitBar: View? = null
+    /** The film's id in movielib; [addedHere] when this page added it only to list its releases */
+    private var movielibId = 0
+    private var addedHere = false
+    private var sent = false
+    private var downloadButton: View? = null
+    /** Under the buttons: "Sent to movielib · …" or "✓ In your library" */
+    private var downloadNote: TextView? = null
+    private var cancelButton: View? = null
+    private lateinit var panelHeading: TextView
+    private lateinit var addonHead: TextView
+
+    private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
         val at = adapter.items.size
         showAll = true
@@ -128,7 +155,13 @@ class TitleActivity : AppCompatActivity() {
         if (series) buildSeries() else buildMovie()
         // Back folds the filters away before it leaves the page
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (filtersOpen) { showFilters(false); filterButton.requestFocus() } else finish() }
+            override fun handleOnBackPressed() {
+                when {
+                    filtersOpen -> { showFilters(false); filterButton.requestFocus() }
+                    downloading -> leaveDownload()
+                    else -> finish()
+                }
+            }
         })
         rightPane.rootView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             if (now == null) return@addOnGlobalFocusChangeListener
@@ -145,8 +178,8 @@ class TitleActivity : AppCompatActivity() {
         // the resolution is one choice (All, 4K or 1080p); DV, Atmos and Instant are switches that
         // all have to hold (DV and Atmos on: Dolby Vision sources with Atmos sound); All clears them
         for (f in listOf("All", "4K", "1080p") + TOGGLES) {
-            (if (f in TOGGLES) mustRow else qualityRow).addView(chip(f).apply {
-                tag = f
+            (if (f in TOGGLES) mustRow else qualityRow).addView(chip(if (f == "Instant") "⚡ Instant" else f).apply {
+                tag = f  // the bolt is the one on the source cards: it means ready to play now
                 setOnClickListener {
                     when {
                         f in TOGGLES -> if (!toggles.remove(f)) toggles.add(f)
@@ -185,7 +218,7 @@ class TitleActivity : AppCompatActivity() {
         left.addView(title, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
         metaLine = label("", 13f, Ui.MUTED)
         left.addView(metaLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        desc = label("", 14f, lines = 4).apply { setLineSpacing(0f, 1.15f) }
+        desc = label("", 14f, lines = 4, reserve = true).apply { setLineSpacing(0f, 1.15f) }
         left.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         // Starring, Director, Writers, Country, Awards
         facts = label("", 12f, Ui.MUTED, lines = 5).apply { setLineSpacing(0f, 1.25f) }
@@ -203,17 +236,23 @@ class TitleActivity : AppCompatActivity() {
         val iconGap = { LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) } }
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, iconGap()); buttons.addView(watchButton, iconGap())
         if (Tmdb.enabled) buttons.addView(likeButton(), iconGap())
+        // Download: only for a film Emby doesn't have, when movielib is set up (shown once Emby has answered)
+        downloadButton = iconButton(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() } }
+        buttons.addView(downloadButton, iconGap())
+        // while a download sent from here is queued or running: stop it (and pick another release)
+        cancelButton = iconButton(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() } }
+        buttons.addView(cancelButton, iconGap())
         left.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
+        downloadNote = label("", 12f, Ui.MUTED).apply { visibility = View.GONE }
+        left.addView(downloadNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
         // episodes (series only): season chips, then the episodes of that season
         episodesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
         seasonsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(6), dp(2), dp(6)) }
-        episodesBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(seasonsRow) })
-        episodesList = RecyclerView(this).apply {
+        episodesBox.addView(hScroll(this, seasonsRow))
+        episodesList = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
             itemAnimator = null
-            clipToPadding = false
-            clipChildren = false
             setPadding(dp(12), dp(8), dp(40), dp(8))
         }
         episodesBox.addView(episodesList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(128)))
@@ -229,7 +268,8 @@ class TitleActivity : AppCompatActivity() {
         // the words sit on one baseline; the Filter chip is centred on the row's height
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), 0) }
         val words = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = true }
-        words.addView(label("Sources", 18f, bold = true))
+        panelHeading = label("Sources", 18f, bold = true)
+        words.addView(panelHeading)
         sourcesStatus = label("", 11f, Ui.MUTED)
         words.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
@@ -266,23 +306,39 @@ class TitleActivity : AppCompatActivity() {
 
     /** The sources list in its own box: cards stay inside it and fade out at its edges */
     private fun sourcesViewport(): View {
-        val list = RecyclerView(this).apply {
+        val list = scrollList(this).apply {
             layoutManager = KeylineLayout(context)
             adapter = this@TitleActivity.adapter
             sourcesList = this
             itemAnimator = null
-            clipChildren = true
-            clipToPadding = true
             setPadding(0, dp(8), 0, dp(12))
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(20))
         }
         val viewport = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
         viewport.addView(list, match())
-        // what the bolt on a card means
+        // Download: the indexers can take a minute; say so in the middle of the empty list
+        waitBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            addView(android.widget.ProgressBar(context).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(label("Searching your indexers…", 15f, Ui.TEXT).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
+            addView(label("Each one is asked live, so this can take a minute", 12f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+        }
+        viewport.addView(waitBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // ...and once swarms are listed, a thin moving bar along the top while the indexers are still out
+        waitBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            visibility = View.GONE
+        }
+        viewport.addView(waitBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(4), Gravity.TOP))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(viewport, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        box.addView(label("⚡ = instant: ready to play now", 10f, Ui.MUTED).apply { setPadding(dp(6), dp(4), dp(6), dp(2)) })
         return box
     }
 
@@ -329,15 +385,37 @@ class TitleActivity : AppCompatActivity() {
         header.addView(buttons)
         left.addView(header)
         // the show's description and cast: shown when the page opens, folded away once you move through the episodes
-        logo = ImageView(this)
         facts = label("")
-        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // words on the left (logo, description, Starring and the other facts), the portrait poster on
+        // their right, so the picture sits near the middle of the screen; the words are never taller
+        // than the poster (Bikram, 2026-11-26): what doesn't fit is cut at a whole line
+        val posterH = dp(228)
+        val b = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         blurb = b
-        desc = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
-        b.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        val c = label("", 12f, Ui.MUTED, lines = 1)
+        val blurbWords = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // the show's logo art over its description (Bikram): it folds away with it
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; visibility = View.GONE }
+        blurbWords.addView(logo, LinearLayout.LayoutParams(dp(300), dp(64)).apply { bottomMargin = dp(10) })
+        desc = label("", 14f, lines = 4).apply { setLineSpacing(0f, 1.15f) }
+        blurbWords.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val c = label("", 12f, Ui.MUTED, lines = 6).apply { setLineSpacing(0f, 1.2f) }
         castLine = c
-        b.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        blurbWords.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
+        // the facts get whatever height is left under the description, in whole lines
+        c.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val t = v as TextView
+            val fit = (t.height / t.lineHeight.coerceAtLeast(1)).coerceAtLeast(0)
+            if (fit != t.maxLines) t.post { t.maxLines = fit.coerceAtLeast(1); t.visibility = if (fit == 0) View.INVISIBLE else View.VISIBLE }
+        }
+        b.addView(blurbWords, LinearLayout.LayoutParams(0, posterH, 1f))
+        val pv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = round(Ui.SURFACE_2, 10, this@TitleActivity)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        blurbPoster = pv
+        b.addView(pv, LinearLayout.LayoutParams(posterH * 2 / 3, posterH).apply { marginStart = dp(24) })
         left.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); marginStart = dp(54) })
 
         // episodes: season chips, then the season's episodes one under another
@@ -349,12 +427,10 @@ class TitleActivity : AppCompatActivity() {
         }
         seasonsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(2), dp(2), dp(6)) }
         // season chips scroll inside the left side and never run under the sources panel (room left for the focus grow)
-        episodesBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; clipToPadding = true; setPadding(dp(4), dp(4), dp(4), dp(4)); addView(seasonsRow) })
-        episodesList = RecyclerView(this).apply {
+        episodesBox.addView(hScroll(this, seasonsRow).apply { setPadding(paddingLeft, dp(4), paddingRight, dp(4)) })
+        episodesList = scrollList(this).apply {
             layoutManager = KeylineLayout(context)
             itemAnimator = null
-            clipChildren = true
-            clipToPadding = true
             setPadding(0, dp(4), 0, dp(8))
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(16))
@@ -377,7 +453,8 @@ class TitleActivity : AppCompatActivity() {
         }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = true }
-        top.addView(label("Sources", 16f, bold = true))
+        panelHeading = label("Sources", 16f, bold = true)
+        top.addView(panelHeading)
         sourcesStatus = label("", 11f, Ui.MUTED)
         top.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         words.addView(top)
@@ -415,11 +492,11 @@ class TitleActivity : AppCompatActivity() {
         head.addView(sheetCount, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
         s.addView(head)
         fun section(name: String, row: LinearLayout) {
-            s.addView(label(name, 10f, 0xFF8F97B3.toInt(), bold = true).apply { letterSpacing = 0.08f },
+            s.addView(label(name, 10f, 0xFF8F97B3.toInt(), bold = true).apply { letterSpacing = 0.08f; if (row === addonRow) addonHead = this },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
             row.setPadding(dp(2), dp(8), dp(2), dp(2))
             // chips scrolled past the sheet's edge are cut off there, not drawn over the page
-            s.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; clipToPadding = false; addView(row) })
+            s.addView(hScroll(this, row, edge = 16))
         }
         section("ADD-ON", addonRow)
         section("QUALITY", qualityRow)
@@ -512,6 +589,8 @@ class TitleActivity : AppCompatActivity() {
     }
 
     private fun goToSide(toRight: Boolean) {
+        // ◀ out of the download list puts the play sources back
+        if (!toRight && downloading) { leaveDownload(); return }
         val last = if (toRight) lastRight else lastLeft
         if (last != null && last.isAttachedToWindow && last.isShown && last.requestFocus()) return
         if (toRight) rightLines().let { (it.lastOrNull { l -> l is Line.Strip } ?: it.firstOrNull())?.let(::enter) }
@@ -579,8 +658,9 @@ class TitleActivity : AppCompatActivity() {
         title.text = name
         desc.text = item.description
         val logoUrl = meta.optString("logo")
-        if (logoUrl.startsWith("http") && !series) logo.load(logoUrl) {
-            listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; title.visibility = View.GONE })
+        if (logoUrl.startsWith("http")) logo.load(logoUrl) {
+            // a film's logo stands in for its name; a show keeps its name on the top line
+            listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; if (!series) title.visibility = View.GONE })
         }
         facts.text = android.text.SpannableStringBuilder().apply {
             fun line(name: String, value: String) {
@@ -599,18 +679,9 @@ class TitleActivity : AppCompatActivity() {
             line("Country", meta.optString("country").takeIf { it != "null" }.orEmpty())
             line("Awards", meta.optString("awards").takeIf { it != "null" && it != "N/A" }.orEmpty())
         }
-        castLine?.let { c ->
-            val cast = meta.optJSONArray("cast").strings().take(4).joinToString(", ")
-            c.text = android.text.SpannableStringBuilder().apply {
-                if (cast.isNotEmpty()) {
-                    append("Starring  ")
-                    setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), 0, length, 0)
-                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
-                    append(cast)
-                }
-            }
-            c.visibility = if (cast.isEmpty()) View.GONE else View.VISIBLE
-        }
+        // a show: Starring and the other facts beside its poster
+        castLine?.text = facts.text
+        blurbPoster?.let { pv -> poster.takeIf { it.startsWith("http") }?.let { pv.load(it) } }
         val seasonCount = meta.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
         // IMDb from the add-on, then Rotten Tomatoes / Metacritic from OMDb once looked up
         fun paintMeta() {
@@ -667,13 +738,15 @@ class TitleActivity : AppCompatActivity() {
         episodesList.adapter = rowsOf
         val at = list.indexOfFirst { it.optString("id") == videoId }
         if (at > 0) episodesList.scrollToPosition(at)
-        // the season's own trailers go under its last episode: Trailer 1, Trailer 2…
+        // the season's own trailers go at the top, before episode 1: Trailer 1, Trailer 2…
         lifecycleScope.launch {
             val yts = try { Tmdb.seasonTrailers(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyList() }
             if (season != s || episodesList.adapter !== rowsOf || yts.isEmpty()) return@launch
             rowsOf.addTrailers(yts.mapIndexed { i, yt ->
                 JSONObject().put("trailer", yt).put("name", "Trailer ${i + 1}").put("thumbnail", "https://img.youtube.com/vi/$yt/mqdefault.jpg")
             })
+            // the episode you're on stays in view under the trailers
+            if (at > 0 && !episodesList.hasFocus()) episodesList.scrollToPosition(at + yts.size)
         }
     }
 
@@ -792,6 +865,8 @@ class TitleActivity : AppCompatActivity() {
                     status()
                 }
             }
+            // a film Emby doesn't have can be downloaded through movielib: the ⬇ button shows once Emby has answered
+            if (!series) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 autoplay = false
@@ -804,6 +879,8 @@ class TitleActivity : AppCompatActivity() {
 
     /** "8 sources", plus any add-on that failed (the ones with nothing for this title stay quiet) */
     private fun status() {
+        waiting()
+        if (downloading) { sourcesStatus.text = releaseStatus; return }
         val parts = mutableListOf<String>()
         parts += if (sources.isEmpty() && asking == 0) "No sources found" else "${sources.size} sources"
         if (asking > 0) parts += "still asking $asking"
@@ -815,9 +892,11 @@ class TitleActivity : AppCompatActivity() {
     private fun addonChips() {
         val had = addonRow.findFocus() != null
         addonRow.removeAllViews()
-        val names = listOf<String?>(null) + counts.keys
+        val shownCounts = if (downloading) releaseCounts else counts
+        val names = listOf<String?>(null) + shownCounts.keys
         for (n in names) {
-            addonRow.addView(chip(if (n == null) "All" else "$n ${counts[n]}").apply {
+            // the add-on's own name only ("aggsrc", not "aggsrc | hosted"), so the chips fit the panel
+            addonRow.addView(chip(if (n == null) "All" else "${n.substringBefore(" | ").trim()} ${shownCounts[n]}").apply {
                 isSelected = n == addonFilter
                 setOnClickListener {
                     addonFilter = n
@@ -852,7 +931,7 @@ class TitleActivity : AppCompatActivity() {
             else (if (filtersOpen) "▴ " else "▾ ") + if (on.isEmpty()) "Filter" else "Filter: ${on.joinToString(" + ")} · ${adapter.items.size}"
         filterButton.isSelected = on.isNotEmpty()
         if (sheet != null) {
-            val all = limited(sources).size
+            val all = limited(listed()).size
             sheetCount.text = if (on.isEmpty()) "$all sources" else "$all → ${adapter.items.size} sources"
             setPill(sheetShow, null, "Show ${adapter.items.size} sources")
         }
@@ -860,16 +939,22 @@ class TitleActivity : AppCompatActivity() {
 
     private fun limited(list: List<Source>) = Source.limited(list)
 
+    /** What the panel lists: sources to play, or releases to download */
+    private fun listed(): List<Source> = if (downloading) releases else sources
+
+    private fun ranked(): List<Source> = limited(listed()).let { l -> if (downloading) l.sortedBy { it.audio.startsWith("DTS") } else l }
+
     private fun render() {
-        val all = limited(sources).filter {
+        val must = if (downloading) toggles - "Instant" else toggles
+        val all = ranked().filter {
             (addonFilter == null || it.addon.name == addonFilter) && when (filter) {
                 "4K" -> it.res >= 2160
                 "1080p" -> it.res in 1080..2159
                 else -> true
-            } && ("DV" !in toggles || it.dv) && ("Atmos" !in toggles || it.atmos) && ("Instant" !in toggles || it.instant)
+            } && ("DV" !in must || it.dv) && ("Atmos" !in must || it.atmos) && ("Instant" !in must || it.instant)
         }
         // a default filter (Settings > Sources) never hides every source: drop the resolution, then the switches
-        if (all.isEmpty() && !filtersTouched && addonFilter == null && limited(sources).isNotEmpty() && (filter != "All" || toggles.isNotEmpty())) {
+        if (all.isEmpty() && !filtersTouched && addonFilter == null && listed().isNotEmpty() && (filter != "All" || must.isNotEmpty())) {
             if (filter != "All") filter = "All" else toggles.clear()
             markFilters()
             return render()
@@ -884,10 +969,11 @@ class TitleActivity : AppCompatActivity() {
         val before = adapter.items.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList()
         adapter.items = shown
         adapter.more = all.size - shown.size
-        adapter.resumeKey = if (resumeMs() > 30_000) pick()?.key.orEmpty() else ""
+        adapter.resumeKey = if (!downloading && resumeMs() > 30_000) pick()?.key.orEmpty() else ""
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         filterLabel()
-        pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
+        waiting()
+        if (!downloading) pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
 
     /** While Play / Resume has the focus, the source it will play is lit in the list (and scrolled to) */
@@ -943,6 +1029,233 @@ class TitleActivity : AppCompatActivity() {
         val i = sorted.indexOfFirst { it.optString("id") == videoId }
         val n = sorted.getOrNull(i + 1)?.takeIf { i >= 0 } ?: return null
         return Play.Next(n.optString("id"), labelFor(n.optString("id"), n), n.optString("thumbnail"))
+    }
+
+    // ---- Download ----
+
+    /** After Emby answers: a film it has is "In your library"; one it doesn't, with movielib set up, gets the ⬇ button */
+    private fun decideDownload() {
+        val b = downloadButton ?: return
+        if (!movielib.enabled || sent) return
+        val imdb = item.id.substringBefore(':')
+        if (counts.containsKey("Emby")) {
+            // already in the library: ⬇ fetches another copy in its place (a wrong file, a better release)
+            movielib.forget(imdb); note("✓ In your library")
+            redownload = true
+            b.contentDescription = "Download another copy"
+            b.setOnClickListener { askRedownload() }
+            b.visibility = View.VISIBLE
+            return
+        }
+        // sent from this TV before: show how it's going instead of the button
+        val id = movielib.sentId(imdb)
+        if (id > 0) { movielibId = id; sent = true; b.visibility = View.GONE; follow(); return }
+        b.visibility = View.VISIBLE
+    }
+
+    /** The film is in the library already: the release picked in Download replaces the copy movielib has */
+    private var redownload = false
+
+    private fun askRedownload() {
+        if (downloading) { enterDownload(); return }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Download another copy?")
+            .setMessage("Pick a release in the list. When you choose one, Marquee deletes the copy movielib has now and downloads the new one in its place. Until you choose, nothing changes.")
+            .setPositiveButton("Pick a release") { _, _ -> enterDownload() }
+            .setNegativeButton("Keep my copy", null)
+            .show()
+    }
+
+    private var followJob: Job? = null
+
+    /** While the page is open, the line under the buttons follows the sent film through movielib's queue (every 5 s) */
+    private fun follow() {
+        followJob?.cancel()
+        val id = movielibId.takeIf { it > 0 } ?: return
+        val imdb = item.id.substringBefore(':')
+        followJob = lifecycleScope.launch {
+            var gone = 0
+            while (true) {
+                // nothing is asked while another page covers this one
+                if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
+                val p = try { movielib.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                when {
+                    p == null -> {}
+                    p.done -> { cancelButton?.visibility = View.GONE; note(p.line.orEmpty()); movielib.forget(imdb); return@launch }
+                    p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; note(p.line) }
+                    // not in the queue yet (just sent), or taken out of it: give up after a minute
+                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; note("Not in movielib's queue any more · see movielib"); return@launch }
+                }
+                kotlinx.coroutines.delay(5_000)
+            }
+        }
+    }
+
+    /** ✕: asks first, then stops the download and brings Download back so another release can be picked */
+    private fun askCancel() {
+        val id = movielibId.takeIf { it > 0 } ?: return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Cancel this download?")
+            .setMessage("Marquee takes it out of movielib and the download client, and movielib won't pick that release again. You can then download another one.")
+            .setPositiveButton("Cancel download") { _, _ ->
+                lifecycleScope.launch {
+                    try { movielib.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                        Toast.makeText(this@TitleActivity, "Couldn't cancel it (${e.message})", Toast.LENGTH_LONG).show(); return@launch
+                    }
+                    followJob?.cancel()
+                    movielib.forget(item.id.substringBefore(':'))
+                    sent = false
+                    cancelButton?.visibility = View.GONE
+                    note("Download cancelled · pick another release with ⬇")
+                    downloadButton?.apply { visibility = View.VISIBLE; requestFocus() }
+                }
+            }
+            .setNegativeButton("Keep it", null)
+            .show()
+    }
+
+    private fun note(text: String) { downloadNote?.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE } }
+
+    /**
+     * ⬇: the right panel lists what can be downloaded, best first, with the same cards and Filter. The
+     * add-on's swarms (swarmio) are there at once, since they go straight to movielib's swarm client;
+     * the releases from movielib's own indexers join them when the slower live search answers.
+     */
+    private fun enterDownload() {
+        if (downloading) { goToSide(toRight = true); return }
+        downloading = true
+        panelHeading.text = "Download"
+        addonHead.text = "FROM"
+        (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.GONE
+        addonFilter = null
+        showAll = false
+        lastRight = null
+        // the swarms the add-ons already gave this page, ready to send
+        val swarms = sources.mapNotNull { movielib.fromStream(it) }
+        val have = releases.map { it.key }.toSet()
+        releases.addAll(swarms.filter { it.key !in have })
+        countReleases()
+        if (!indexersDone) { searching = true; releaseStatus = releaseLine() }
+        addonChips(); status(); render()
+        if (releases.isNotEmpty()) goToSide(toRight = true)
+        if (indexersDone) return
+        releaseJob?.cancel()
+        releaseJob = lifecycleScope.launch {
+            var why: String? = null
+            try {
+                val got = movielib.releases(movielibMovie())
+                val keys = releases.map { it.key }.toSet()
+                releases.addAll(got.filter { it.key !in keys })
+                indexersDone = true
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { why = e.message ?: "no answer" }
+            searching = false
+            countReleases()
+            releaseStatus = releaseLine(why)
+            if (!downloading) return@launch
+            addonChips(); status(); render()
+            if (releases.isNotEmpty() && currentFocus.let { it == null || it === downloadButton }) goToSide(toRight = true)
+        }
+    }
+
+    private fun countReleases() {
+        val sorted = releases.sortedByDescending { it.score }
+        releases.clear(); releases.addAll(sorted)
+        releaseCounts.clear()
+        for (s in releases) releaseCounts.merge(s.addon.name, 1, Int::plus)
+    }
+
+    /** "6 swarms · searching your indexers…", "6 swarms · 14 from your indexers · best first" */
+    private fun releaseLine(failed: String? = null): String {
+        val swarms = releases.count { it.json.has("push") }
+        val indexed = releases.size - swarms
+        val parts = mutableListOf<String>()
+        if (swarms > 0) parts += "$swarms swarms"
+        when {
+            searching -> parts += "searching your indexers…"
+            failed != null -> parts += "indexers failed ($failed)"
+            indexed > 0 -> parts += "$indexed from your indexers"
+            else -> parts += "nothing on your indexers"
+        }
+        if (!searching && releases.isNotEmpty()) parts += "best first"
+        return parts.joinToString(" · ")
+    }
+
+    /** The film's id in movielib, adding it (unmonitored, no search) when movielib doesn't have it yet */
+    private suspend fun movielibMovie(): Int = movieLock.withLock {
+        if (movielibId == 0) {
+            val m = movielib.lookup(item.id.substringBefore(':')) ?: throw ApiError("movielib doesn't know this film")
+            if (m.id > 0) movielibId = m.id else { movielibId = movielib.add(m); addedHere = true }
+        }
+        movielibId
+    }
+
+    /** The spinner in the middle while the list is empty and the indexers are out; a thin bar over the list after */
+    private fun waiting() {
+        val wait = downloading && searching
+        val empty = adapter.items.isEmpty()
+        waitBox?.visibility = if (wait && empty) View.VISIBLE else View.GONE
+        waitBar?.visibility = if (wait && !empty) View.VISIBLE else View.GONE
+    }
+
+    /** Back (or ◀): the play sources come back; a film added here only to look is taken out of movielib again */
+    private fun leaveDownload() {
+        if (!downloading) return
+        downloading = false
+        releaseJob?.cancel()
+        searching = false
+        waiting()
+        panelHeading.text = "Sources"
+        addonHead.text = "ADD-ON"
+        (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.VISIBLE
+        addonFilter = null
+        showAll = false
+        lastRight = null
+        addonChips(); status(); render()
+        (downloadButton?.takeIf { it.isShown } ?: playButton).requestFocus()
+    }
+
+    /** OK on a release: movielib sends it to its download client and imports it when it lands; Emby adds it from there */
+    private fun send(s: Source) {
+        Toast.makeText(this, "Sending to movielib…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val client = try {
+                val id = movielibMovie()
+                // movielib only takes an upgrade over a file it has: the old copy goes first
+                if (redownload) movielib.dropFiles(id)
+                if (s.json.has("push")) movielib.push(id, s)
+                else try { movielib.grab(id, s) } catch (_: movielib.NotInCache) {
+                    // movielib forgets a search after a while: search again and send the same release
+                    val guid = s.json.optJSONObject("movielib")?.optString("guid")
+                    val again = movielib.releases(id).firstOrNull { it.json.optJSONObject("movielib")?.optString("guid") == guid }
+                        ?: throw ApiError("that release is gone now")
+                    movielib.grab(id, again)
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            sent = true
+            redownload = false
+            addedHere = false
+            Toast.makeText(this@TitleActivity, "Sent to $client via movielib. Emby adds it when it lands.", Toast.LENGTH_LONG).show()
+            val what = listOf(s.resLabel, s.pictureLabel).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" ")
+            note("Sent to ${client} via movielib${if (what.isNotEmpty()) " · $what" else ""} · waiting for it to start")
+            movielib.markSent(item.id.substringBefore(':'), movielibMovie())
+            follow()
+            leaveDownload()
+            downloadButton?.visibility = View.GONE
+            playButton.requestFocus()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // nothing was picked: the film this page added to movielib goes again (unmonitored, so it downloaded nothing)
+        if (addedHere && movielibId > 0) {
+            val id = movielibId
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { movielib.remove(id) } catch (_: Exception) {} }
+        }
     }
 
     override fun onResume() {
@@ -1118,17 +1431,21 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
  *              The crew lands somewhere that is not on any chart.
  * The one whose sources are showing has a tangerine ring; the remote's has a white one.
  */
+private const val EPISODE = 0
+private const val TRAILER = 1
+
 class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state: (JSONObject) -> Pair<String, Float>,
                   private val onFocus: (JSONObject) -> Unit, private val onPick: (JSONObject) -> Unit,
                   private val onTrailer: (String, String) -> Unit) : RecyclerView.Adapter<EpisodeRows.Holder>() {
     val items: MutableList<JSONObject> = list.toMutableList()
 
-    /** The season's trailers, after its episodes */
+    /** The season's trailers, at the top of its episodes (Bikram, 2026-11-26) */
     fun addTrailers(trailers: List<JSONObject>) {
-        val at = items.size
-        items.addAll(trailers)
-        notifyItemRangeInserted(at, trailers.size)
+        items.addAll(0, trailers)
+        notifyItemRangeInserted(0, trailers.size)
     }
+
+    override fun getItemViewType(position: Int) = if (items[position].optString("trailer").isNotEmpty()) TRAILER else EPISODE
     class Holder(val row: LinearLayout, val image: ImageView, val number: TextView, val bar: View, val name: TextView, val meta: TextView, val blurb: TextView) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
@@ -1143,6 +1460,9 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
+        val trailer = viewType == TRAILER
+        // a trailer looks like what it is: a peach card with a TRAILER tag and a play mark on its still
+        val tint = (Ui.PEACH and 0x00FFFFFF) or 0x1F000000
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1152,7 +1472,11 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), round(0xFF232A4F.toInt(), 10, ctx, 2, Color.WHITE))
                 addState(intArrayOf(android.R.attr.state_selected), round(Color.TRANSPARENT, 10, ctx, 2, Ui.ACCENT))
-                addState(intArrayOf(), round(Color.TRANSPARENT, 10, ctx))
+                addState(intArrayOf(), round(if (trailer) tint else Color.TRANSPARENT, 10, ctx))
+            }
+            if (trailer) background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), round(0xFF3A2E3F.toInt(), 10, ctx, 2, Color.WHITE))
+                addState(intArrayOf(), round(tint, 10, ctx, 1, (Ui.PEACH and 0x00FFFFFF) or 0x66000000))
             }
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(3) }
         }
@@ -1167,9 +1491,21 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
         thumb.addView(image, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
         thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START))
+        if (trailer) {
+            thumb.addView(ctx.label("▶", 16f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0x99000000.toInt()) }
+                setPadding(ctx.dp(3), 0, 0, 0)
+            }, FrameLayout.LayoutParams(ctx.dp(26), ctx.dp(26), Gravity.CENTER))
+            thumb.addView(ctx.label("TRAILER", 8f, Ui.BG, bold = true).apply {
+                letterSpacing = 0.08f
+                background = round(Ui.PEACH, 3, ctx)
+                setPadding(ctx.dp(4), ctx.dp(1), ctx.dp(4), ctx.dp(1))
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(3), ctx.dp(3), 0, 0) })
+        }
         row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(84), ctx.dp(47)).apply { marginEnd = ctx.dp(10) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val name = ctx.label("", 13f, bold = true)
+        val name = ctx.label("", 13f, if (trailer) Ui.PEACH else Ui.TEXT, bold = true)
         val meta = ctx.label("", 11f, Ui.MUTED)
         val blurb = ctx.label("", 10f, 0xFF9AA1B8.toInt())
         words.addView(name)
@@ -1185,7 +1521,7 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
         val yt = ep.optString("trailer")
         if (yt.isNotEmpty()) {
             holder.row.isSelected = false
-            holder.number.text = "▶"
+            holder.number.text = ""
             holder.name.text = ep.optString("name")
             holder.meta.text = "This season · YouTube"
             holder.meta.visibility = View.VISIBLE

@@ -33,6 +33,29 @@ class Splash(private val activity: Activity) {
 
     fun start() = canvasView.begin()
 
+    /**
+     * The thump when the play button slams into the ticket (Bikram). Loaded as the splash starts and
+     * timed off the same clock as the drawing, a little early to cover the soundbar's delay.
+     */
+    private var sounds: android.media.SoundPool? = null
+    private fun thump(t0: Long) {
+        val pool = android.media.SoundPool.Builder().setMaxStreams(1)
+            .setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            .build()
+        sounds = pool
+        pool.setOnLoadCompleteListener { p, id, status ->
+            if (status != 0) return@setOnLoadCompleteListener
+            val at = t0 + HIT_MS - SOUND_LEAD_MS
+            // loaded too late to land on the slam: stay quiet rather than thump off the beat
+            if (SystemClock.uptimeMillis() > at + 40) return@setOnLoadCompleteListener
+            android.os.Handler(android.os.Looper.getMainLooper()).postAtTime({ p.play(id, 1f, 1f, 1, 0, 1f) }, at)
+        }
+        pool.load(activity, R.raw.marquee_thump, 1)
+        canvasView.postDelayed({ sounds?.release(); sounds = null }, HIT_MS + 2_000)
+    }
+
     /** Home is ready: fade out, but not before the play button has landed */
     fun done() {
         if (finished) return
@@ -76,7 +99,10 @@ class Splash(private val activity: Activity) {
 
         init { setBackgroundColor(Ui.BG); isClickable = true }
 
-        fun begin() { t0 = SystemClock.uptimeMillis(); invalidate(); postDelayed({ this@Splash.done() }, 10_000) } // never stuck on the splash
+        fun begin() {
+            t0 = SystemClock.uptimeMillis(); invalidate(); postDelayed({ this@Splash.done() }, 10_000) // never stuck on the splash
+            if (!still) thump(t0)
+        }
         fun elapsed() = if (still) END_MS.toLong() else SystemClock.uptimeMillis() - t0
 
         override fun onDraw(c: Canvas) {
@@ -257,6 +283,8 @@ class Splash(private val activity: Activity) {
         const val FALL_MS = SWING_MS + 820f // 2750
         const val FLY_MS = FALL_MS + 450f // 3200
         const val HIT_MS = 3820L // FLY_MS + 620
+        /** How much earlier the thump starts than the slam is drawn: the TV's audio path to the soundbar lags the picture */
+        const val SOUND_LEAD_MS = 60L
         const val WORD_MS = HIT_MS + 150f
         /** Home can take over once the button has landed and the name is up */
         const val READY_MS = 4300L

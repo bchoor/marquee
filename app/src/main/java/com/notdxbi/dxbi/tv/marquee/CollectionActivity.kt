@@ -28,7 +28,6 @@ class CollectionActivity : AppCompatActivity() {
     private lateinit var count: TextView
     private lateinit var bar: View
     private lateinit var track: View
-    private lateinit var upNext: TextView
     private lateinit var playNext: LinearLayout
     private lateinit var list: RecyclerView
     private lateinit var status: TextView
@@ -60,7 +59,7 @@ class CollectionActivity : AppCompatActivity() {
         root.addView(picture, FrameLayout.LayoutParams(dp(680), dp(384), Gravity.TOP or Gravity.END))
         backdrop.load(intent.getStringExtra("background")?.ifEmpty { null })
 
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(24), 0, 0); clipChildren = false; clipToPadding = false }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(24), 0, dp(12)); clipChildren = false; clipToPadding = false }
         // Back, as on every other page
         content.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } },
             LinearLayout.LayoutParams(dp(40), dp(40)).apply { bottomMargin = dp(12) })
@@ -79,8 +78,7 @@ class CollectionActivity : AppCompatActivity() {
         content.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         content.addView(label(intent.getStringExtra("description").orEmpty(), 14f, lines = 2).apply { setLineSpacing(0f, 1.15f) },
             LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-        upNext = label("", 14f, Ui.MUTED)
-        content.addView(upNext, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        // no "Up next" line: the UP NEXT tag on the poster says it (Bikram, 2026-11-26)
         playNext = pillButton(R.drawable.ic_mq_play, "Play", primary = true).apply {
             setOnClickListener { Collections.standing(films).next?.let { Session.open(this@CollectionActivity, it.item(), autoplay = true) } }
             visibility = View.INVISIBLE
@@ -94,15 +92,14 @@ class CollectionActivity : AppCompatActivity() {
         content.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         status = label("Loading the films…", 14f, Ui.MUTED)
         content.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(28) })
-        list = RecyclerView(this).apply {
+        list = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
             adapter = this@CollectionActivity.adapter
             itemAnimator = null
-            clipToPadding = false
-            clipChildren = true
             setPadding(dp(4), dp(10), dp(48), dp(10))
         }
-        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // the row takes the height left under the header, and its cards are sized to fit it whole
+        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(content, match())
         setContentView(root)
     }
@@ -124,7 +121,6 @@ class CollectionActivity : AppCompatActivity() {
         count.text = if (s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"
         bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { width = (dp(200) * s.watched / s.total.coerceAtLeast(1)) }
         bar.requestLayout()
-        upNext.text = s.next?.let { "Up next: ${it.title} (${it.year})" }.orEmpty()
         playNext.visibility = if (s.next != null) View.VISIBLE else View.GONE
         adapter.next = s.next?.id
         val before = adapter.films
@@ -149,7 +145,11 @@ class CollectionActivity : AppCompatActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val ctx = parent.context
-            val w = ctx.dp(132)
+            // poster as tall as the row allows, under 198dp, with room left for the title and year
+            // lines and the focus grow: the words under a card are never cut by the screen's edge
+            val room = parent.height - parent.paddingTop - parent.paddingBottom - ctx.dp(76)
+            val h = if (room > 0) minOf(ctx.dp(198), room) else ctx.dp(198)
+            val w = h * 2 / 3
             val box = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 clipChildren = false
@@ -181,8 +181,8 @@ class CollectionActivity : AppCompatActivity() {
             card.addView(View(ctx).apply { setBackgroundColor(0x40FFFFFF) }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
             val line = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
             card.addView(line, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
-            box.addView(card, LinearLayout.LayoutParams(w, ctx.dp(198)))
-            val title = ctx.label("", 13f, bold = true)
+            box.addView(card, LinearLayout.LayoutParams(w, h))
+            val title = ctx.label("", 13f, bold = true, lines = 2, reserve = true) // a long title wraps; every card keeps two lines so the years line up
             box.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(8) })
             val info = ctx.label("", 11f, Ui.MUTED)
             box.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(3) })
@@ -197,13 +197,14 @@ class CollectionActivity : AppCompatActivity() {
             h.shade.visibility = if (watched) View.VISIBLE else View.GONE
             h.check.visibility = if (watched) View.VISIBLE else View.GONE
             h.tag.visibility = if (f.id == next) View.VISIBLE else View.GONE
-            h.line.layoutParams = (h.line.layoutParams as FrameLayout.LayoutParams).apply { width = (h.card.context.dp(132) * part).toInt() }
+            h.line.layoutParams = (h.line.layoutParams as FrameLayout.LayoutParams).apply { width = (h.card.width.takeIf { it > 0 } ?: h.card.layoutParams.width).let { (it * part).toInt() } }
             h.title.text = f.title
             h.title.setTextColor(if (watched) Ui.MUTED else Ui.TEXT)
             h.info.text = listOf(f.year, f.rating.takeIf { it.isNotEmpty() }?.let { "IMDb $it" }.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  ")
             h.card.contentDescription = f.title + if (watched) ", watched" else ""
             h.card.setOnClickListener { onOpen(f) }
             h.card.setOnFocusChangeListener { v, has ->
+                v.brighten(has)
                 v.animate().scaleX(if (has) 1.08f else 1f).scaleY(if (has) 1.08f else 1f).setDuration(120).start()
                 v.elevation = if (has) v.dp(6).toFloat() else 0f
             }
