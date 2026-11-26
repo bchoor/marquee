@@ -33,6 +33,7 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var box: EditText
     private lateinit var status: TextView
     private lateinit var list: RecyclerView
+    private val collectionsFirst by lazy { intent.getBooleanExtra("collections", false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +46,7 @@ class SearchActivity : AppCompatActivity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
         box = EditText(this).apply {
-            hint = "Search movies and shows"
+            hint = if (collectionsFirst) "Search collections, movies and shows" else "Search movies, shows and collections"
             setHintTextColor(Ui.MUTED)
             setTextColor(Ui.TEXT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
@@ -139,10 +140,19 @@ class SearchActivity : AppCompatActivity() {
         showRecent()
         if (q.length < 2) { status.text = ""; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
-        if (catalogs.isEmpty()) { status.text = "None of your add-ons can search"; return }
         status.text = "Searching…"
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
         val coroutineScope = lifecycleScope
+        // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
+        val collections = coroutineScope.async { withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
+        var found = 0
+        fun addCollections(items: List<Item>) {
+            if (items.isEmpty()) return
+            rows.rows.add(Row("Collections", items, wide = true, kind = "collections"))
+            rows.notifyItemInserted(rows.rows.size - 1)
+            found += items.size
+        }
+        if (collectionsFirst) addCollections(collections.await())
         val asked = catalogs.map { c ->
             c to coroutineScope.async {
                 withTimeoutOrNull(15_000) {
@@ -154,7 +164,6 @@ class SearchActivity : AppCompatActivity() {
                 }
             }
         }
-        var found = 0
         for ((c, answer) in asked) {
             val items = answer.await()?.let { fillCaptions(it) } ?: continue
             if (items.isEmpty()) continue
@@ -164,6 +173,7 @@ class SearchActivity : AppCompatActivity() {
             rows.notifyItemInserted(rows.rows.size - 1)
             found += items.size
         }
+        if (!collectionsFirst) addCollections(collections.await())
         status.text = if (found == 0) "Nothing found for “$q”" else ""
     }
 
