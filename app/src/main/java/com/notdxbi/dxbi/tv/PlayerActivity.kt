@@ -605,6 +605,8 @@ class PlayerActivity : AppCompatActivity() {
                         findViewById<View>(R.id.ctl_stats)?.let { it.post { it.performClick() } }
                     }
                 }
+                // a live channel that stops: its next copy takes over
+                if (state == Player.STATE_ENDED && live != null) { if (exo.mediaItemCount > 0) live?.failed(); return }
                 if (state == Player.STATE_ENDED) finishWith(ended = true, next = upNextSeconds > 0 && !upNextDismissed && !upNextAsk, auto = true)
             }
 
@@ -669,9 +671,10 @@ class PlayerActivity : AppCompatActivity() {
                     handler.postDelayed(hideFlash, 3_000)
                 }
             }).also { it.start() }
+        } else {
+            exo.prepare()
+            exo.playWhenReady = true
         }
-        exo.prepare()
-        exo.playWhenReady = true
         handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
         if (showClock) handler.post(updateClock)
         handler.postDelayed(checkSkip, 500)
