@@ -126,7 +126,7 @@ object Tmdb {
         if (!enabled || text.trim().length < 3) return@coroutineScope emptyList()
         suspend fun find(q: String) = call("/search/person?query=${java.net.URLEncoder.encode(q, "UTF-8")}&include_adult=false")
             ?.optJSONArray("results").objects()
-            .filter { it.optString("known_for_department") == "Acting" && it.optDouble("popularity", 0.0) >= 2.0 }
+            .filter { it.optString("known_for_department") == "Acting" && it.optDouble("popularity", 0.0) >= 0.3 }
         val typed = text.trim().lowercase()
         var found = find(typed)
         if (found.isEmpty()) {
