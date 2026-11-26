@@ -97,9 +97,8 @@ class SettingsActivity : AppCompatActivity() {
         },
         Section("Home & categories", R.drawable.ic_mq_home, "What you see on Home and in the side menu.") { listOf(
             Row.Head("Side menu"),
-            Row.Chips("Pages", "Shown in the side menu", listOf("Movies", "Shows", "Anime", "My List"),
+            Row.Chips("Pages", "Shown in the side menu. Anime also brings its rows to Home", listOf("Movies", "Shows", "Anime", "My List"),
                 { i -> Prefs.on(PAGE_KEYS[i], i != 2) }, { i, on -> Prefs.setOn(PAGE_KEYS[i], on); render() }),
-            Row.Sw("Show Anime", "Anime rows on Home and the Anime page", "anime", false) { render() },
             Row.Head("Home rows"),
             Row.Sw("Continue watching first", "", "cw_first", true),
             Row.Opt("Rows on Home", "Fewer rows load faster and use less memory", "home_rows", Prefs.HOME_ROWS.map { "$it" }, 1),
