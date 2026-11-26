@@ -84,7 +84,7 @@ class SettingsActivity : AppCompatActivity() {
                 { i, on -> val n = listOf("DV", "Atmos", "Instant")[i]; Prefs.setSet("src_must", Prefs.defaultMust.let { if (on) it + n else it - n }) }),
             Row.Head("Limits"),
             Row.Opt("Sources per resolution", "The best ones by the ranking; the rest stay behind \"More\"", "src_per_res", listOf("3", "5", "10", "All"), 1),
-            Row.Opt("Largest 4K file", "Bigger files go to the end of the list (under More), never hidden", "src_max4k", Prefs.MAX_4K.map { if (it == 0) "No limit" else "$it GB" }, 4),
+            Row.Opt("Largest 4K file", "Bigger files go to the end of the list (under More), never hidden", "src_max4k_v2", Prefs.MAX_4K.map { if (it == 0) "No limit" else "$it GB" }, 6),
             Row.Opt("Largest 1080p file", "Bigger files go to the end of the list (under More), never hidden", "src_max1080", Prefs.MAX_1080.map { if (it == 0) "No limit" else "$it GB" }, 2),
             Row.Sw("Hide CAM, TS and screeners", "", "src_hide_cam", true),
             Row.Sw("Hide 720p when 1080p exists", "", "src_hide_720", true),
