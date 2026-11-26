@@ -154,11 +154,11 @@ class HomeActivity : AppCompatActivity() {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(14), dp(24), dp(14), dp(24))
-        fun add(key: String, icon: Int, name: String, action: () -> Unit) {
+        fun add(key: String, icon: Int, name: String, indent: Boolean = false, action: () -> Unit) {
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(dp(if (indent) 22 else 12), dp(if (indent) 6 else 10), dp(12), dp(if (indent) 6 else 10))
                 isFocusable = true
                 isClickable = true
                 contentDescription = name
@@ -166,8 +166,8 @@ class HomeActivity : AppCompatActivity() {
                     addState(intArrayOf(android.R.attr.state_focused), round(0x33FFFFFF, 8, context))
                     addState(intArrayOf(), round(0x00000000, 8, context))
                 }
-                addView(ImageView(context).apply { setImageResource(icon) }, LinearLayout.LayoutParams(dp(24), dp(24)))
-                addView(context.label(name, 17f, bold = true).apply { visibility = View.GONE },
+                addView(ImageView(context).apply { setImageResource(icon) }, LinearLayout.LayoutParams(dp(if (indent) 20 else 24), dp(if (indent) 20 else 24)))
+                addView(context.label(name, if (indent) 15f else 17f, bold = true).apply { visibility = View.GONE },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(18) })
                 setOnClickListener { action() }
             }
@@ -178,6 +178,7 @@ class HomeActivity : AppCompatActivity() {
         add(HOME, R.drawable.ic_mq_home, "Home") { showPage(HOME) }
         add(SHOWS, R.drawable.ic_mq_tv, "Shows") { showPage(SHOWS) }
         add(MOVIES, R.drawable.ic_mq_movie, "Movies") { showPage(MOVIES) }
+        add(COLLECTIONS, R.drawable.ic_mq_collections, "Collections", indent = true) { showPage(COLLECTIONS) }
         add(ANIME, R.drawable.ic_mq_anime, "Anime") { showPage(ANIME) }
         add(MY_LIST, R.drawable.ic_mq_add, "My List") { showPage(MY_LIST) }
         add("settings", R.drawable.ic_mq_settings, "Settings") { settings() }
@@ -187,7 +188,7 @@ class HomeActivity : AppCompatActivity() {
 
     /** The side menu's pages, as chosen in Settings */
     private fun pagesShown() {
-        for ((key, on) in listOf(MOVIES to Prefs.showMovies, SHOWS to Prefs.showShows, ANIME to showAnime, MY_LIST to Prefs.showLibrary))
+        for ((key, on) in listOf(MOVIES to Prefs.showMovies, COLLECTIONS to Prefs.showMovies, SHOWS to Prefs.showShows, ANIME to showAnime, MY_LIST to Prefs.showLibrary))
             railItems.firstOrNull { it.first == key }?.second?.visibility = if (on) View.VISIBLE else View.GONE
     }
 
@@ -220,6 +221,13 @@ class HomeActivity : AppCompatActivity() {
     private fun showPage(p: String) {
         page = p
         paintRail()
+        if (p == COLLECTIONS && collectionRows.isEmpty()) {
+            render()
+            status.visibility = View.VISIBLE
+            status.text = "Loading collections…"
+            loadCollections()
+            return
+        }
         render()
         val first = rows.rows.firstOrNull()?.items?.firstOrNull()
         if (first != null) { show(first); focusRow(0) }
@@ -227,6 +235,7 @@ class HomeActivity : AppCompatActivity() {
             status.visibility = View.VISIBLE
             status.text = when (p) {
                 MY_LIST -> "My List is empty. Press ＋ My List on any title to add it."
+                COLLECTIONS -> "Couldn't load collections. Open the page again to retry."
                 ANIME -> "None of your add-ons has anime catalogs"
                 else -> "Nothing here yet"
             }
@@ -238,6 +247,7 @@ class HomeActivity : AppCompatActivity() {
         val shown = watchedHidden(when (page) {
             HOME -> allRows.filter { showAnime || it.kind != ANIME }
             MY_LIST -> allRows.filter { it.title == MY_LIST_ROW }
+            COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
             ANIME -> allRows.filter { it.kind == ANIME }
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
@@ -262,6 +272,65 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    // ---- Movies › Collections ----
+    private val collectionRows = mutableListOf<Row>()
+    private var collectionsLoading = false
+    private var candidates: List<Item> = emptyList()
+
+    /** Back from a film or a collection: Keep going and the ✓ marks catch up, without moving the remote */
+    private fun refreshKeepGoing() = lifecycleScope.launch {
+        if (candidates.isEmpty()) return@launch
+        val keep = Collections.keepGoing(candidates)
+        val at = collectionRows.indexOfFirst { it.title == KEEP_GOING }
+        if (at >= 0) collectionRows.removeAt(at)
+        if (keep.isNotEmpty()) collectionRows.add(0, Row(KEEP_GOING, keep, wide = true, kind = COLLECTIONS))
+        if (page == COLLECTIONS) render()
+    }
+
+    private fun loadCollections() {
+        if (collectionsLoading) return
+        collectionsLoading = true
+        lifecycleScope.launch {
+            val featured = async { Collections.featuredItems() }
+            val catalogs = listOf("popular" to "Popular", "topRated" to "Top rated", "newReleases" to "New releases").map { (id, name) -> name to async { Collections.catalog(id) } }
+            val f = featured.await()
+            val lists = catalogs.map { (name, a) -> name to a.await() }
+            // started collections: the featured ones and the first of each catalog
+            candidates = f + lists.flatMap { it.second.take(20) }
+            val keep = Collections.keepGoing(candidates)
+            collectionRows.clear()
+            if (keep.isNotEmpty()) collectionRows += Row(KEEP_GOING, keep, wide = true, kind = COLLECTIONS)
+            if (f.isNotEmpty()) collectionRows += Row("Featured", f, wide = true, kind = COLLECTIONS)
+            for ((name, items) in lists) if (items.isNotEmpty()) collectionRows += Row(name, items, wide = true, kind = COLLECTIONS)
+            collectionsLoading = false
+            if (page == COLLECTIONS) showPage(COLLECTIONS)
+        }
+    }
+
+    /** Collection tiles on the hero: how far you are, and Play next */
+    private fun showCollection(item: Item) {
+        heroText.text = item.description
+        heroMeta.text = "Collection"
+        setPill(heroPlay, R.drawable.ic_mq_play, "Play next")
+        listButton.visibility = View.GONE
+        backdrop.load(backdropFor(item))
+        pictureJob?.cancel()
+        pictureJob = lifecycleScope.launch {
+            val films = Collections.films(item.id)
+            if (hero?.id != item.id || films.isEmpty()) return@launch
+            val s = Collections.standing(films)
+            heroMeta.text = listOf("Collection", "${s.total} films", Collections.years(films),
+                if (s.watched >= s.total) "All watched" else "${s.watched} of ${s.total} watched",
+                s.next?.let { "Up next: ${it.title} (${it.year})" }.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            if (heroText.text.isNullOrEmpty()) heroText.text = Collections.known(item.id)?.description.orEmpty()
+        }
+    }
+
+    private fun playNext(item: Item) = lifecycleScope.launch {
+        val next = Collections.standing(Collections.films(item.id)).next ?: run { Session.open(this@HomeActivity, item); return@launch }
+        Session.open(this@HomeActivity, next.item(), autoplay = true)
+    }
+
     // ---- The hero ----
     private fun heroPanel(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -277,7 +346,7 @@ class HomeActivity : AppCompatActivity() {
         val buttons = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         heroButtons = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
-        heroPlay = pillButton(R.drawable.ic_mq_play, "Play", primary = true).apply { setOnClickListener { hero?.let { Session.open(this@HomeActivity, it, autoplay = true) } } }
+        heroPlay = pillButton(R.drawable.ic_mq_play, "Play", primary = true).apply { setOnClickListener { hero?.let { if (it.type == Collections.TYPE) playNext(it) else Session.open(this@HomeActivity, it, autoplay = true) } } }
         buttons.addView(heroPlay, gap())
         buttons.addView(pillButton(R.drawable.ic_mq_info, "More info").apply { setOnClickListener { hero?.let { Session.open(this@HomeActivity, it) } } }, gap())
         listButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() } }
@@ -295,7 +364,7 @@ class HomeActivity : AppCompatActivity() {
             paintRail()
             render()
             placeLibraryRows()
-            lifecycleScope.launch { refreshLibrary() }
+            lifecycleScope.launch { refreshLibrary(); refreshKeepGoing() }
         }
         hero?.let { show(it) }
     }
@@ -479,6 +548,9 @@ class HomeActivity : AppCompatActivity() {
     private fun show(item: Item) {
         hero = item
         heroTitle.text = item.name
+        if (item.type == Collections.TYPE) { showCollection(item); return }
+        setPill(heroPlay, R.drawable.ic_mq_play, "Play")
+        listButton.visibility = View.VISIBLE
         fun meta() {
             val r = Session.ratingOf(item)
             val o = Omdb.known(item.id)
@@ -542,6 +614,8 @@ class HomeActivity : AppCompatActivity() {
         const val MOVIES = "movies"
         const val ANIME = "anime"
         const val MY_LIST = "mylist"
+        const val COLLECTIONS = "collections"
+        const val KEEP_GOING = "Keep going"
         const val RAIL_SHUT = 76
         const val RAIL_OPEN = 230
     }
