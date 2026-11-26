@@ -574,7 +574,9 @@ class PlayerControls(
         }
         val fileFps = video.frameRate.takeIf { it > 0 }
         val fps = listOfNotNull(fileFps?.let { trim(it, "fps") }, fpsNow.takeIf { it > 0 }?.let { "playing %.1f".format(it) }).joinToString(" · ")
-        val bitrate = video.averageBitrate.takeIf { it > 0 } ?: video.bitrate.takeIf { it > 0 }
+        // what the file says, else what's measured as it's read (most MKVs don't say)
+        val bitrate = (video.averageBitrate.takeIf { it > 0 } ?: video.bitrate.takeIf { it > 0 })?.let { mbps(it) }
+            ?: Bitrates.of(video.id).takeIf { it > 0 }?.let { mbps(it.toInt()) + " (measured)" }
         var tvMode: String? = null
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) activity.display?.let { d ->
             val m = d.mode
@@ -594,7 +596,7 @@ class PlayerControls(
                 "Size" to (if (video.width > 0) "${video.width} × ${video.height}" else null),
                 "Colour" to listOfNotNull(space, depth).joinToString(" · "),
                 "Frame rate" to fps,
-                "Bitrate" to bitrate?.let { mbps(it) },
+                "Bitrate" to bitrate,
                 "Frames" to counters?.droppedBufferCount?.let { if (it == 0) "none dropped" else "$it dropped" },
                 "TV mode" to tvMode,
             ),
@@ -654,6 +656,8 @@ class PlayerControls(
             rows = listOf(
                 "From file" to listOfNotNull(name, channels).joinToString(" "),
                 "To the TV" to toTv,
+                "Bitrate" to ((audio.averageBitrate.takeIf { it > 0 } ?: audio.bitrate.takeIf { it > 0 })?.let { "${it / 1000} kbps" }
+                    ?: Bitrates.of(audio.id).takeIf { it > 0 }?.let { "${it / 1000} kbps (measured)" }),
                 "Language" to listOfNotNull(languageName(audio.language), audio.label?.takeIf { it.isNotEmpty() }).joinToString(" · "),
                 "Tracks" to "$audioTracks audio · $textTracks subs",
                 "Subtitles" to (sub?.let { listOfNotNull(languageName(it.language), it.label?.takeIf { l -> l.isNotEmpty() }).joinToString(" · ").ifEmpty { "On" } } ?: "Off"),
