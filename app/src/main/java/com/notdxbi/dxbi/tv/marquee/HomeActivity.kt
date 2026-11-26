@@ -42,7 +42,7 @@ class HomeActivity : AppCompatActivity() {
     /** When Left last landed on a row's first poster (or the first hero button) */
     private var reachedStartAt = 0L
     private lateinit var heroText: TextView
-    private lateinit var listButton: LinearLayout
+    private lateinit var listButton: ImageView
     private lateinit var rowsView: RecyclerView
     private lateinit var status: TextView
     private lateinit var rail: LinearLayout
@@ -351,8 +351,9 @@ class HomeActivity : AppCompatActivity() {
         heroPlay = pillButton(R.drawable.ic_mq_play, "Play", primary = true).apply { setOnClickListener { hero?.let { if (it.type == Collections.TYPE) playNext(it) else Session.open(this@HomeActivity, it, autoplay = true) } } }
         buttons.addView(heroPlay, gap())
         buttons.addView(pillButton(R.drawable.ic_mq_info, "More info").apply { setOnClickListener { hero?.let { Session.open(this@HomeActivity, it) } } }, gap())
-        listButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() } }
-        buttons.addView(listButton, gap())
+        // My List is a round icon, as on the title pages: + to add, ✓ once it's on the list
+        listButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleList() } }
+        buttons.addView(listButton, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) })
         addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
     }
 
@@ -594,23 +595,21 @@ class HomeActivity : AppCompatActivity() {
     /** ＋ My List, or ✓ My List once it's on the list (for a collection: pinned) */
     private fun updateListButton() {
         val on = hero?.let { if (it.type == Collections.TYPE) Collections.isPinned(it.id) else Play.inWatchlist(it.id) } == true
-        setPill(listButton, if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add, "My List")
+        listButton.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
         listButton.contentDescription = if (on) "Remove from My List" else "Add to My List"
     }
 
     private fun toggleList() {
         val item = hero ?: return
         if (item.type == Collections.TYPE) {
-            val on = Collections.togglePin(item)
+            Collections.togglePin(item)
             updateListButton()
-            Toast.makeText(this, if (on) "Pinned to My List" else "Unpinned", Toast.LENGTH_SHORT).show()
             return
         }
         val on = !Play.inWatchlist(item.id)
         Play.setWatchlist(item, on) { ok ->
             if (!ok) { Toast.makeText(this, "Couldn't update My List", Toast.LENGTH_SHORT).show(); return@setWatchlist }
             updateListButton()
-            Toast.makeText(this, if (on) "Added to My List" else "Removed from My List", Toast.LENGTH_SHORT).show()
             placeLibraryRows()
         }
     }

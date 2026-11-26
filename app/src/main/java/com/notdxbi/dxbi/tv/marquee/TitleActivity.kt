@@ -185,9 +185,11 @@ class TitleActivity : AppCompatActivity() {
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
         playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
-        trailerButton = pillButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
-        watchButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleWatchlist() } }
-        buttons.addView(playButton, gap()); buttons.addView(trailerButton, gap()); buttons.addView(watchButton, gap())
+        // Trailer and My List are round icons on every page (Bikram: the same thing looks the same everywhere)
+        trailerButton = iconButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
+        watchButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleWatchlist() } }
+        val iconGap = { LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) } }
+        buttons.addView(playButton, gap()); buttons.addView(trailerButton, iconGap()); buttons.addView(watchButton, iconGap())
         left.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
 
         // episodes (series only): season chips, then the episodes of that season
