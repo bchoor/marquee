@@ -21,6 +21,8 @@ object Live {
     class Copy(val url: String, val res: String, val height: Int)
     class Channel(val id: String, val name: String, val group: String, val copies: List<Copy>, val down: Int) {
         val best get() = copies.firstOrNull()
+        /** The guide's channel id (tvg-id) */
+        val tvg get() = id.substringAfter('|')
     }
     class Group(val name: String, val channels: List<Channel>)
 
