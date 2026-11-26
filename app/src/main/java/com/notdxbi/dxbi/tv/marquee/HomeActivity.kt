@@ -111,7 +111,7 @@ open class HomeActivity : AppCompatActivity() {
         content.addView(heroPanel(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(262)))
         status = label("Loading your catalogs…", 14f, Ui.MUTED).apply { setPadding(dp(16), 0, 0, dp(8)) }
         content.addView(status)
-        rowsView = RecyclerView(this).apply {
+        rowsView = scrollList(this).apply {
             layoutManager = TopRowsLayout(context)
             adapter = rows
             itemAnimator = null

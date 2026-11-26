@@ -68,10 +68,10 @@ class DiscoverActivity : AppCompatActivity() {
         root.addView(top)
 
         chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(10), dp(40), dp(6)) }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; addView(chips) },
+        root.addView(hScroll(this, chips),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         seedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(6), dp(40), dp(6)) }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; addView(seedRow) })
+        root.addView(hScroll(this, seedRow))
 
         val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(8), 0, dp(4)) }
         status = label("", 14f, Ui.MUTED)
@@ -84,7 +84,7 @@ class DiscoverActivity : AppCompatActivity() {
         adapter = CardsAdapter(items, false, { band.show(it) }, { Session.open(this, it) })
         val cardW = dp(112) + dp(22)
         val span = (resources.displayMetrics.widthPixels - dp(64)) / cardW
-        grid = RecyclerView(this).apply {
+        grid = scrollList(this).apply {
             layoutManager = GridLayoutManager(context, span.coerceAtLeast(4))
             adapter = this@DiscoverActivity.adapter
             itemAnimator = null
