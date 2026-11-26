@@ -88,7 +88,8 @@ class DiscoverActivity : AppCompatActivity() {
             adapter = this@DiscoverActivity.adapter
             itemAnimator = null
             clipToPadding = false
-            clipChildren = false
+            // cards scrolled up stop at the grid's top edge instead of drawing over the filters
+            clipChildren = true
             setPadding(dp(8), dp(12), dp(8), dp(160))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             addItemDecoration(object : RecyclerView.ItemDecoration() {
@@ -150,13 +151,15 @@ class DiscoverActivity : AppCompatActivity() {
             }, gap())
         }
         chips.removeAllViews()
-        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv") else listOf("Movies" to "movie", "Shows" to "tv")
-        val kindNow = if (like) likeKind else filter.kind
+        val kinds = if (like) listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv") else listOf("Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
+        val kindNow = if (like) likeKind else if (filter.lang == "hi") BOLLYWOOD else filter.kind
         for ((name, k) in kinds) chips.addView(chip(name).apply {
             isFocusable = true
             isSelected = k == kindNow
             setOnClickListener {
-                if (like) likeKind = k else if (k != null && k != filter.kind) { filter = filter.copy(kind = k, genre = 0); genres = emptyList() }
+                if (like) likeKind = k
+                else if (k == BOLLYWOOD) { if (filter.lang != "hi") { if (filter.kind != "movie") { filter = filter.copy(genre = 0); genres = emptyList() }; filter = filter.copy(kind = "movie", lang = "hi") } }
+                else if (k != null && (k != filter.kind || filter.lang.isNotEmpty())) { if (k != filter.kind) genres = emptyList(); filter = filter.copy(kind = k, genre = if (k != filter.kind) 0 else filter.genre, lang = "") }
                 save(); paint(); reload()
                 chips.getChildAt(kinds.indexOfFirst { it.second == k })?.requestFocus()
             }
@@ -176,7 +179,7 @@ class DiscoverActivity : AppCompatActivity() {
         if (filter.genre != 0 || filter.from != 0 || filter.to != 0 || filter.score != 0.0 || filter.sort != "popularity.desc")
             chips.addView(chip("Clear").apply {
                 isFocusable = true
-                setOnClickListener { filter = Tmdb.Filter(kind = filter.kind); save(); paint(); reload(); chips.getChildAt(0)?.requestFocus() }
+                setOnClickListener { filter = Tmdb.Filter(kind = filter.kind, lang = filter.lang); save(); paint(); reload(); chips.getChildAt(0)?.requestFocus() }
             }, gap())
 
         seedRow.removeAllViews()
@@ -257,20 +260,19 @@ class DiscoverActivity : AppCompatActivity() {
 
     private fun reload() {
         job?.cancel()
-        items.clear()
-        adapter.notifyDataSetChanged()
+        // the posters on screen stay until the new ones arrive, then change in place (no blank page)
+        replacing = true
         focusLine.text = ""
         page = 1; more = false; loading = false
-        if (!Tmdb.enabled) { status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
+        if (!Tmdb.enabled) { replaceWith(emptyList()); status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
         if (like) {
-            if (seeds.isEmpty()) { status.text = "Add one or more titles, and Marquee finds what's like all of them"; return }
+            if (seeds.isEmpty()) { replaceWith(emptyList()); status.text = "Add one or more titles, and Marquee finds what's like all of them"; return }
             loading = true
             status.text = "Finding titles like ${seeds.joinToString(", ") { it.name }}…"
             job = lifecycleScope.launch {
                 val got = Tmdb.likeThese(seeds, likeKind).filter(::passes)
                 loading = false
-                items.addAll(got)
-                adapter.notifyDataSetChanged()
+                replaceWith(got)
                 status.text = if (got.isEmpty()) "Nothing like those passed the filters" else "${got.size} titles, most alike first"
                 if (focusGrid) { focusGrid = false; grid.post { grid.getChildAt(0)?.requestFocus() ?: modes.getChildAt(1)?.requestFocus() } }
             }
@@ -286,6 +288,17 @@ class DiscoverActivity : AppCompatActivity() {
         return true
     }
 
+    /** Set by reload: the next answer replaces what's shown instead of adding to it */
+    private var replacing = false
+
+    private fun replaceWith(got: List<Item>) {
+        replacing = false
+        val before = items.toList()
+        items.clear()
+        items.addAll(got)
+        adapter.swapIn(before, items, { a, b -> a.id == b.id }, { a, b -> a == b })
+    }
+
     private fun loadPage() {
         loading = true
         if (items.isEmpty()) status.text = "Loading…"
@@ -297,13 +310,15 @@ class DiscoverActivity : AppCompatActivity() {
             loading = false
             more = next
             page = n + 1
-            val start = items.size
-            val fresh = got.filter { g -> items.none { it.id == g.id } }
-            items.addAll(fresh)
-            adapter.notifyItemRangeInserted(start, fresh.size)
+            if (replacing) replaceWith(got.distinctBy { it.id }) else {
+                val start = items.size
+                val fresh = got.filter { g -> items.none { it.id == g.id } }
+                items.addAll(fresh)
+                adapter.notifyItemRangeInserted(start, fresh.size)
+            }
             status.text = when {
                 items.isEmpty() -> "Nothing matches: try fewer filters"
-                else -> "${if (filter.kind == "movie") "Movies" else "Shows"} · ${listOfNotNull(genres.firstOrNull { it.id == filter.genre }?.name, yearName().takeIf { filter.from != 0 || filter.to != 0 }, scoreName().takeIf { filter.score > 0 }?.let { "score $it" }).joinToString(" · ").ifEmpty { "everything" }}"
+                else -> "${if (filter.lang == "hi") "Bollywood" else if (filter.kind == "movie") "Movies" else "Shows"} · ${listOfNotNull(genres.firstOrNull { it.id == filter.genre }?.name, yearName().takeIf { filter.from != 0 || filter.to != 0 }, scoreName().takeIf { filter.score > 0 }?.let { "score $it" }).joinToString(" · ").ifEmpty { "everything" }}"
             }
             // a short page can't scroll, so ask for the next straight away
             if (more && items.size < 40) loadPage()
@@ -314,7 +329,7 @@ class DiscoverActivity : AppCompatActivity() {
 
     private fun save() {
         val j = JSONObject().put("like", like).put("kind", filter.kind).put("genre", filter.genre).put("from", filter.from).put("to", filter.to)
-            .put("score", filter.score).put("sort", filter.sort).put("likeKind", likeKind ?: "")
+            .put("score", filter.score).put("sort", filter.sort).put("lang", filter.lang).put("likeKind", likeKind ?: "")
             .put("seeds", JSONArray().apply { seeds.forEach { put(JSONObject().put("kind", it.kind).put("id", it.id).put("name", it.name).put("year", it.year).put("poster", it.poster)) } })
         prefs.edit().putString("discover", j.toString()).apply()
     }
@@ -322,10 +337,12 @@ class DiscoverActivity : AppCompatActivity() {
     private fun restore() {
         val j = try { JSONObject(prefs.getString("discover", null) ?: return) } catch (_: Exception) { return }
         like = j.optBoolean("like")
-        filter = Tmdb.Filter(j.optString("kind", "movie"), j.optInt("genre"), j.optInt("from"), j.optInt("to"), j.optDouble("score", 0.0), j.optString("sort", "popularity.desc"))
+        filter = Tmdb.Filter(j.optString("kind", "movie"), j.optInt("genre"), j.optInt("from"), j.optInt("to"), j.optDouble("score", 0.0), j.optString("sort", "popularity.desc"), j.optString("lang"))
         likeKind = j.optString("likeKind").ifEmpty { null }
         j.optJSONArray("seeds").objects().forEach { seeds.add(Tmdb.Seed(it.optString("kind"), it.optInt("id"), it.optString("name"), it.optString("year"), it.optString("poster"))) }
     }
 
     override fun onDestroy() { job?.cancel(); super.onDestroy() }
+
+    private companion object { const val BOLLYWOOD = "bollywood" }
 }

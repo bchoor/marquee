@@ -221,6 +221,8 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             if (has) onFocus(item)
         }
+        // a card that keeps the focus while it is given another title (a new page's rows) shows the new one up top
+        if (holder.card.hasFocus()) onFocus(item)
     }
 }
 
@@ -280,8 +282,8 @@ fun android.content.Context.chip(text: String): android.widget.TextView = label(
     setPadding(dp(12), dp(6), dp(12), dp(6))
     background = android.graphics.drawable.StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), round(android.graphics.Color.WHITE, 16, this@chip))
-        addState(intArrayOf(android.R.attr.state_selected), round(0xFF3A3150.toInt(), 16, this@chip))
-        addState(intArrayOf(), round(Ui.SURFACE_2, 16, this@chip))
+        addState(intArrayOf(android.R.attr.state_selected), round(Ui.BUTTON_MAIN, 16, this@chip))
+        addState(intArrayOf(), round(Ui.BUTTON, 16, this@chip))
     }
     setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.ACCENT, Ui.TEXT)))
     focusGrow(1.05f)

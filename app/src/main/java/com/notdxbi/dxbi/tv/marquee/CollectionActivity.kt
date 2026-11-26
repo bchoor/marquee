@@ -127,8 +127,9 @@ class CollectionActivity : AppCompatActivity() {
         upNext.text = s.next?.let { "Up next: ${it.title} (${it.year})" }.orEmpty()
         playNext.visibility = if (s.next != null) View.VISIBLE else View.GONE
         adapter.next = s.next?.id
+        val before = adapter.films
         adapter.films = films
-        adapter.notifyDataSetChanged()
+        adapter.swapIn(before, films, { a, b -> a.id == b.id })
         if (!focused) {
             focused = true
             val at = films.indexOfFirst { it.id == s.next?.id }.coerceAtLeast(0)
