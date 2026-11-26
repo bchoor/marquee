@@ -15,10 +15,10 @@ import kotlinx.coroutines.launch
  * posters costs nothing. Details come from Session.meta, which keeps the last 150 titles.
  */
 class DetailsBand(private val act: AppCompatActivity, hint: String) {
-    private val title = act.label(hint, 22f, Ui.MUTED, bold = true)
-    private val facts = act.label("", 12f, Ui.MUTED)
-    private val plot = act.label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
-    private val cast = act.label("", 12f, Ui.MUTED)
+    private val title = act.label(hint, 22f, Ui.MUTED, bold = true, reserve = true)
+    private val facts = act.label("", 12f, Ui.MUTED, reserve = true)
+    private val plot = act.label("", 14f, lines = 3, reserve = true).apply { setLineSpacing(0f, 1.15f) }
+    private val cast = act.label("", 12f, Ui.MUTED, reserve = true)
     private var job: Job? = null
     private var shown: String? = null
 

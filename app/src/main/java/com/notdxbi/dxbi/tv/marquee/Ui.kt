@@ -44,12 +44,18 @@ fun round(color: Int, radiusDp: Int, ctx: Context, stroke: Int = 0, strokeColor:
     if (stroke > 0) setStroke(ctx.dp(stroke), strokeColor)
 }
 
-fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.TEXT, bold: Boolean = false, lines: Int = 1) = TextView(this).apply {
+/**
+ * A line or block of words. [reserve]: it always takes the height of all its [lines], even when the
+ * words are shorter or empty, so text that changes with the remote (a poster's plot, a hero title)
+ * never moves what sits under it up and down (Bikram, 2026-11-26: use it for every such text).
+ */
+fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.TEXT, bold: Boolean = false, lines: Int = 1, reserve: Boolean = false) = TextView(this).apply {
     this.text = text
     setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
     setTextColor(color)
     if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
+    if (reserve && lines > 0) setLines(lines)
     includeFontPadding = false
 }
 

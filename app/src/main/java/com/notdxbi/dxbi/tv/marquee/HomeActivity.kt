@@ -399,11 +399,11 @@ open class HomeActivity : AppCompatActivity() {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.BOTTOM
         setPadding(dp(16), dp(24), 0, dp(14))
-        heroTitle = label("", 30f, bold = true, lines = 2)
+        heroTitle = label("", 30f, bold = true, lines = 2, reserve = true)
         addView(heroTitle, LinearLayout.LayoutParams(dp(480), LinearLayout.LayoutParams.WRAP_CONTENT))
-        heroMeta = label("", 13f, Ui.MUTED)
+        heroMeta = label("", 13f, Ui.MUTED, reserve = true)
         addView(heroMeta, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        heroText = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f); setLines(3); ellipsize = android.text.TextUtils.TruncateAt.END }
+        heroText = label("", 14f, lines = 3, reserve = true).apply { setLineSpacing(0f, 1.15f) }
         addView(heroText, LinearLayout.LayoutParams(dp(440), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         val buttons = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
