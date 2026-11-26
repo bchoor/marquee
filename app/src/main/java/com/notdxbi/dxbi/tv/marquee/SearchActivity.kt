@@ -41,7 +41,8 @@ class SearchActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.BG)
             setPadding(dp(40), dp(28), 0, 0)
-            clipChildren = false
+            // results scroll under the search box, never over it
+            clipChildren = true
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
@@ -75,7 +76,7 @@ class SearchActivity : AppCompatActivity() {
             itemAnimator = null
             clipToPadding = false
             clipChildren = false
-            setPadding(0, 0, 0, dp(200))
+            setPadding(0, dp(10), 0, dp(200))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         root.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))

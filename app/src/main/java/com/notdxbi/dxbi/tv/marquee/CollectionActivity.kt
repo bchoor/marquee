@@ -60,7 +60,10 @@ class CollectionActivity : AppCompatActivity() {
         root.addView(picture, FrameLayout.LayoutParams(dp(680), dp(384), Gravity.TOP or Gravity.END))
         backdrop.load(intent.getStringExtra("background")?.ifEmpty { null })
 
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(36), 0, 0); clipChildren = false; clipToPadding = false }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(24), 0, 0); clipChildren = false; clipToPadding = false }
+        // Back, as on every other page
+        content.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } },
+            LinearLayout.LayoutParams(dp(40), dp(40)).apply { bottomMargin = dp(12) })
         kicker = label("COLLECTION", 12f, Ui.PEACH, bold = true).apply { letterSpacing = 0.12f }
         content.addView(kicker)
         content.addView(label(intent.getStringExtra("name").orEmpty(), 32f, bold = true, lines = 2), LinearLayout.LayoutParams(dp(520), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })

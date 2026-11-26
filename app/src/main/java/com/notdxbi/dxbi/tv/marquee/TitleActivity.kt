@@ -316,7 +316,8 @@ class TitleActivity : AppCompatActivity() {
             setPadding(dp(10), dp(10), dp(10), dp(6))
         }
         seasonsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(2), dp(2), dp(6)) }
-        episodesBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(seasonsRow) })
+        // season chips scroll inside the left side and never run under the sources panel (room left for the focus grow)
+        episodesBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = true; clipToPadding = true; setPadding(dp(4), dp(4), dp(4), dp(4)); addView(seasonsRow) })
         episodesList = RecyclerView(this).apply {
             layoutManager = KeylineLayout(context)
             itemAnimator = null
