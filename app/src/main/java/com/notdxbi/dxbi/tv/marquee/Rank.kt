@@ -177,11 +177,13 @@ class Source(val addon: Addon, val json: JSONObject) {
             val has1080 = list.any { it.res in 1080..2159 }
             val kept = list.filter { s ->
                 !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
-                    !(Prefs.hide720 && has1080 && s.res in 720..1079) &&
-                    !(Prefs.max4kGb > 0 && s.res >= 2160 && s.sizeBytes > Prefs.max4kGb * 1e9) &&
-                    !(Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
+                    !(Prefs.hide720 && has1080 && s.res in 720..1079)
             }
-            return if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e7 else 0.0 }
+            // files over the size limits are never hidden: they go after the rest (so behind More)
+            fun big(s: Source) = (Prefs.max4kGb > 0 && s.res >= 2160 && s.sizeBytes > Prefs.max4kGb * 1e9) ||
+                (Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
+            val ranked = if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e7 else 0.0 }
+            return ranked.sortedBy { big(it) }
         }
     }
 }

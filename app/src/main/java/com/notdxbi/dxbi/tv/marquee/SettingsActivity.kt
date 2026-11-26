@@ -60,6 +60,8 @@ class SettingsActivity : AppCompatActivity() {
     /** In a chips row or an add-on line: which chip or switch the remote is on */
     private var cell = 0
     private var inRows = false
+    /** While a section's rows are rebuilt, focus passes through the rail for a moment: ignore that */
+    private var rebuilding = false
 
     private val sections by lazy { listOf(
         Section("Playback", R.drawable.ic_mq_play, "How far ahead Marquee loads, and what happens between episodes.") { listOf(
@@ -82,8 +84,8 @@ class SettingsActivity : AppCompatActivity() {
                 { i, on -> val n = listOf("DV", "Atmos", "Instant")[i]; Prefs.setSet("src_must", Prefs.defaultMust.let { if (on) it + n else it - n }) }),
             Row.Head("Limits"),
             Row.Opt("Sources per resolution", "The best ones by the ranking; the rest stay behind \"More\"", "src_per_res", listOf("3", "5", "10", "All"), 1),
-            Row.Opt("Largest 4K file", "", "src_max4k", Prefs.MAX_4K.map { if (it == 0) "No limit" else "$it GB" }, 3),
-            Row.Opt("Largest 1080p file", "", "src_max1080", Prefs.MAX_1080.map { if (it == 0) "No limit" else "$it GB" }, 2),
+            Row.Opt("Largest 4K file", "Bigger files go to the end of the list (under More), never hidden", "src_max4k", Prefs.MAX_4K.map { if (it == 0) "No limit" else "$it GB" }, 4),
+            Row.Opt("Largest 1080p file", "Bigger files go to the end of the list (under More), never hidden", "src_max1080", Prefs.MAX_1080.map { if (it == 0) "No limit" else "$it GB" }, 2),
             Row.Sw("Hide CAM, TS and screeners", "", "src_hide_cam", true),
             Row.Sw("Hide 720p when 1080p exists", "", "src_hide_720", true),
             Row.Sw("Instant sources first", "Within the same picture and sound", "src_instant_first", true),
@@ -188,7 +190,7 @@ class SettingsActivity : AppCompatActivity() {
         addView(ic, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
         val t = context.label(s.name, 15f, bold = true)
         addView(t)
-        setOnFocusChangeListener { _, has -> if (has) { inRows = false; if (current != i) show(i) }; paintRail() }
+        setOnFocusChangeListener { _, has -> if (rebuilding) return@setOnFocusChangeListener; if (has) { inRows = false; if (current != i) show(i) }; paintRail() }
         setOnClickListener { enterRows() }
         railItems.add(this)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
@@ -222,6 +224,8 @@ class SettingsActivity : AppCompatActivity() {
     /** Builds the section's rows again (after a change that alters them), keeping the remote's place */
     private fun render() {
         val focusedIndex = rowViews.indexOfFirst { it?.isFocused == true }
+        val stay = inRows && focusedIndex >= 0
+        rebuilding = stay
         rows = sections[current].rows()
         list.removeAllViews()
         rowViews.clear()
@@ -232,7 +236,13 @@ class SettingsActivity : AppCompatActivity() {
             if (r is Row.Head && rows.any { it is Row.AddonLine }) continue
             list.addView(v)
         }
-        if (inRows && focusedIndex >= 0) rowViews.getOrNull(focusedIndex)?.requestFocus()
+        if (stay) {
+            val keep = cell
+            (rowViews.getOrNull(focusedIndex) ?: rowViews.lastOrNull { it != null })?.requestFocus()
+            cell = keep
+            inRows = true
+        }
+        rebuilding = false
     }
 
     private fun addonHeader(): View = LinearLayout(this).apply {

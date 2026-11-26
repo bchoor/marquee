@@ -37,13 +37,13 @@ object Prefs {
 
     // ---- Sources ----
     val PER_RES = listOf(3, 5, 10, 0)
-    val MAX_4K = listOf(0, 40, 60, 80)
+    val MAX_4K = listOf(0, 40, 60, 80, 100)
     val MAX_1080 = listOf(0, 10, 20, 30)
     /** "All", "4K" or "1080p": where the Filter button starts */
     val defaultRes get() = listOf("All", "4K", "1080p")[choice("src_res", 0).coerceIn(0, 2)]
     val defaultMust: Set<String> get() = if (ready && p.contains("src_must")) set("src_must") else setOf("Instant")
     val perRes get() = PER_RES[choice("src_per_res", 1).coerceIn(0, 3)]
-    val max4kGb get() = MAX_4K[choice("src_max4k", 3).coerceIn(0, 3)]
+    val max4kGb get() = MAX_4K[choice("src_max4k", 4).coerceIn(0, 4)]
     val max1080Gb get() = MAX_1080[choice("src_max1080", 2).coerceIn(0, 3)]
     val hideCam get() = on("src_hide_cam", true)
     val hide720 get() = on("src_hide_720", true)
