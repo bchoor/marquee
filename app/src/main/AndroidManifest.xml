@@ -29,6 +29,7 @@
     <application
         android:name="com.notdxbi.dxbi.tv.marquee.MarqueeApp"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:banner="@drawable/marquee_banner"
         android:icon="@mipmap/marquee_launcher"
         android:label="@string/marquee_name"
