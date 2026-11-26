@@ -80,18 +80,69 @@ fun View.focusGrow(scale: Float = 1.06f) {
     }
 }
 
-/** Lets a focused view grow past its parents' edges instead of being cut off */
+/**
+ * Lets a focused view grow past its parents' edges instead of being cut off, up to the nearest list
+ * or scrolling row: that one keeps clipping, so what scrolls past a panel's edge is cut off there and
+ * never drawn over the background (scrollers leave padding for the focus to grow into).
+ */
 fun View.unclipParents() {
     var p = parent
     while (p is ViewGroup) {
+        if (p is android.widget.ScrollView || p is android.widget.HorizontalScrollView || p is androidx.recyclerview.widget.RecyclerView) break
         p.clipChildren = false
         p.clipToPadding = false
         p = p.parent
     }
 }
 
-/** A round icon button (Back, Trailer…) with its name for TalkBack */
-fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.BUTTON): ImageView = ImageView(this).apply {
+/**
+ * A round icon button that opens into a pill with its name while the remote is on it ("Trailer",
+ * "Add to My List"), and closes back to a circle when the remote moves on (Bikram, 2026-11-26).
+ * The name is its contentDescription, so a button that changes ("On My List") says so.
+ */
+class IconPill(ctx: Context, private val sizePx: Int) : androidx.appcompat.widget.AppCompatImageView(ctx) {
+    private var open = 0f
+    private var anim: android.animation.ValueAnimator? = null
+    private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, ctx.resources.displayMetrics)
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val name get() = contentDescription?.toString().orEmpty()
+    private val extra get() = if (name.isEmpty()) 0 else (text.measureText(name) + sizePx * 0.45f).toInt()
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(open, if (gainFocus) 1f else 0f).apply {
+            duration = 160
+            addUpdateListener { open = it.animatedValue as Float; requestLayout(); invalidate() }
+            start()
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(sizePx + (extra * open).toInt(), sizePx)
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        // the icon stays in the circle on the left; the name fades in to its right
+        canvas.save()
+        canvas.translate(-(width - sizePx) / 2f, 0f)
+        super.onDraw(canvas)
+        canvas.restore()
+        if (open <= 0f || name.isEmpty()) return
+        text.color = if (isFocused) Ui.BG else Color.WHITE
+        text.alpha = (255 * open).toInt()
+        val y = height / 2f - (text.descent() + text.ascent()) / 2f
+        canvas.save()
+        canvas.clipRect(0, 0, width, height)
+        canvas.drawText(name, sizePx * 0.92f, y, text)
+        canvas.restore()
+    }
+}
+
+/** A round icon button (Back, Trailer…) that shows its name as a pill when focused */
+fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.BUTTON): ImageView = IconPill(this, dp(sizeDp)).apply {
     setImageResource(icon)
     contentDescription = name
     scaleType = ImageView.ScaleType.CENTER_INSIDE
