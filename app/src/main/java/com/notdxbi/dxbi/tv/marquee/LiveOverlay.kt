@@ -32,7 +32,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         fun flash(text: String)
     }
 
-    private enum class S { NONE, BANNER, LIST, GROUPS, RECENT, SIDE, RAIL }
+    private enum class S { NONE, BANNER, LIST, GROUPS, RECENT, SIDE, RAIL, SOURCES, GUIDE }
     private var s = S.NONE
     private val handler = Handler(Looper.getMainLooper())
     private val eaten = HashSet<Int>()
@@ -46,6 +46,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private var recentIdx = 0
     private var sideIdx = 0
     private var railIdx = 0
+    /** The Sources panel: whose sources, the one the remote is on, and where Back returns */
+    private var srcChannel: Live.Channel? = null
+    private var srcIdx = 0
+    private var srcFrom = S.NONE
+    private var guideIdx = 0
 
     private val SEE = 0xB30B1026.toInt()
     private val SEE_2 = 0x990B1026.toInt()
@@ -56,6 +61,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(0xCC0B1026.toInt(), 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
     private val sideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(18), act.dp(28), act.dp(18), act.dp(20)); visibility = View.GONE }
     private val railBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(0xE60B1026.toInt()); setPadding(act.dp(14), act.dp(24), act.dp(14), act.dp(24)); visibility = View.GONE }
+    private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xCC0B1026.toInt()); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
 
     init {
@@ -64,6 +70,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         root.addView(listBox, FrameLayout.LayoutParams((w * 0.36).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
         root.addView(railBox, FrameLayout.LayoutParams(act.dp(240), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
         root.addView(sideBox, FrameLayout.LayoutParams((w * 0.26).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
+        root.addView(guideBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(banner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(act.dp(40), 0, act.dp(40), act.dp(32)) })
         recentBox.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000B1026, 0xE60B1026.toInt()))
         root.addView(recentBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -78,6 +85,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             else if (!fresh && Live.channels.isEmpty()) host.flash("Couldn't load the live playlist")
         }
         if (!first || Live.channels.isNotEmpty()) startFirst()
+        // what's on: the guide is read in the background, and open lists redraw once it's in
+        Epg.load(act) { if (s != S.NONE) render() }
     }
 
     private fun startFirst() {
@@ -87,21 +96,21 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         tune(c)
     }
 
-    fun tune(c: Live.Channel) {
+    fun tune(c: Live.Channel, at: Int = 0) {
         if (playing?.id != c.id) previous = playing
         playing = c
-        copy = 0
+        copy = at.coerceIn(0, (c.copies.size - 1).coerceAtLeast(0))
         Live.watched(c)
-        c.best?.let { host.play(it.url, c.name) }
+        c.copies.getOrNull(copy)?.let { host.play(it.url, c.name) }
         showBanner()
     }
 
     /** The playing copy failed: the next copy takes over (true), or there is none left (false) */
     fun failed(): Boolean {
         val c = playing ?: return false
-        if (copy + 1 >= c.copies.size) { host.flash("${c.name}: no working copy right now"); return false }
+        if (copy + 1 >= c.copies.size) { host.flash("${c.name}: no working source right now"); return false }
         copy++
-        host.flash("${c.name}: trying copy ${copy + 1} of ${c.copies.size}")
+        host.flash("${c.name}: trying source ${copy + 1} of ${c.copies.size}")
         host.play(c.copies[copy].url, c.name)
         return true
     }
@@ -124,6 +133,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         S.NONE -> false
         S.GROUPS -> { s = S.LIST; render(); true }
         S.RAIL -> { s = S.GROUPS; render(); true }
+        S.SOURCES -> { if (srcFrom == S.LIST) { s = S.LIST; render() } else close(); true }
         else -> { close(); true }
     }
 
@@ -164,8 +174,37 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     chDown && n > 0 -> listIdx = (listIdx + 8).coerceAtMost(n - 1)
                     ok && n > 0 -> { val c = list[listIdx]; if (c.id == playing?.id) { close(); return true } else { tune(c); s = S.LIST } }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> { groupIdx = group; s = S.GROUPS }
+                    // Right on a channel: its sources
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT && n > 0 -> { if (repeat == 0) openSources(list[listIdx], S.LIST); return true }
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> { close(); return true }
                     else -> return ok || code in DPAD
+                }
+                render()
+            }
+            S.SOURCES -> {
+                val c = srcChannel ?: run { close(); return true }
+                val n = c.copies.size
+                when {
+                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> srcIdx = (srcIdx - 1 + n) % n
+                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> srcIdx = (srcIdx + 1) % n
+                    ok && n > 0 -> { if (repeat == 0) { val again = c.id == playing?.id && srcIdx == copy; if (!again) tune(c, srcIdx); close() }; return true }
+                    code == KeyEvent.KEYCODE_DPAD_LEFT -> { back(); return true }
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
+                    else -> return false
+                }
+                render()
+            }
+            S.GUIDE -> {
+                val list = groupChannels()
+                val n = list.size
+                when {
+                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> guideIdx = (guideIdx - 1 + n) % n
+                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> guideIdx = (guideIdx + 1) % n
+                    chUp && n > 0 -> guideIdx = (guideIdx - 8).coerceAtLeast(0)
+                    chDown && n > 0 -> guideIdx = (guideIdx + 8).coerceAtMost(n - 1)
+                    ok && n > 0 -> { if (repeat == 0) { tune(list[guideIdx]); close() }; return true }
+                    code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
+                    else -> return false
                 }
                 render()
             }
@@ -235,13 +274,30 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         render()
     }
 
+    private fun openSources(c: Live.Channel, from: S) {
+        srcChannel = c
+        srcFrom = from
+        srcIdx = if (c.id == playing?.id) copy else 0
+        s = S.SOURCES
+        render()
+    }
+
+    private fun openGuide() {
+        val now = playing
+        if (now != null && groupChannels().none { it.id == now.id }) group = Live.groups.indexOfFirst { it.name == now.group }.coerceAtLeast(0)
+        guideIdx = groupChannels().indexOfFirst { it.id == now?.id }.coerceAtLeast(0)
+        s = S.GUIDE
+        render()
+    }
+
     private class Side(val name: String, val note: String, val enabled: Boolean = true, val go: () -> Unit)
 
     /** The side panel (Right while watching): where to go from the channel */
     private fun sideItems() = listOf(
         Side("Channels", groupName(group)) { openList() },
+        Side("Sources", playing?.let { "${it.copies.size} for ${it.name}" } ?: "Nothing playing", enabled = playing != null) { playing?.let { openSources(it, S.NONE) } },
         Side("Groups", "${groupCount} groups") { openList(); groupIdx = group; s = S.GROUPS; render() },
-        Side("TV guide", "Coming with the programme guide", enabled = false) { },
+        Side("TV guide", "What's on in ${groupName(group)}") { openGuide() },
         Side("Recent channels", "${recentList().size} channels") { openRecent() },
         Side("Player menu", "Pause, back to live, audio, subtitles") { close(); host.showMenu() },
         Side("Leave Live TV", "Back to Marquee") { close(); host.leave() },
@@ -280,7 +336,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             if (listBox.visibility == View.VISIBLE && s != S.NONE) listBox.animate().translationX(shift).setDuration(160).start()
             else { listBox.animate().cancel(); listBox.translationX = shift }
         }
-        sideBox.visibility = if (s == S.SIDE) View.VISIBLE else View.GONE
+        sideBox.visibility = if (s == S.SIDE || s == S.SOURCES) View.VISIBLE else View.GONE
+        guideBox.visibility = if (s == S.GUIDE) View.VISIBLE else View.GONE
+        // the Sources panel opened from the list keeps the list beside it
+        if (s == S.SOURCES && srcFrom == S.LIST) { listBox.visibility = View.VISIBLE; drawList() }
         railBox.visibility = if (s == S.RAIL) View.VISIBLE else View.GONE
         banner.visibility = if (s == S.BANNER) View.VISIBLE else View.GONE
         recentBox.visibility = if (s == S.RECENT) View.VISIBLE else View.GONE
@@ -289,6 +348,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             S.LIST, S.GROUPS -> { drawList(); if (s == S.GROUPS) drawGroups() }
             S.RECENT -> { drawRecent(); handler.postDelayed(autoHide, 8_000) }
             S.SIDE -> drawSide()
+            S.SOURCES -> drawSources()
+            S.GUIDE -> drawGuide()
             S.RAIL -> drawRail()
             S.NONE -> Unit
         }
@@ -327,11 +388,33 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             row.addView(act.label((i + 1).toString(), 14f, if (f) Ui.BG else Ui.MUTED).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(act.dp(30), LinearLayout.LayoutParams.WRAP_CONTENT))
             val mid = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(14), 0, act.dp(8), 0) }
             mid.addView(act.label(c.name, 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
-            mid.addView(act.label(listOf(c.best?.res.orEmpty(), if (c.copies.size > 1) "${c.copies.size} copies" else "").filter { it.isNotEmpty() }.joinToString(" · "), 12f, if (f) 0xFF41475E.toInt() else Ui.MUTED))
+            // the programme on now, from the guide
+            val (now, _) = Epg.nowNext(c.tvg)
+            mid.addView(act.label(now?.title ?: if (Epg.ready) "No guide for this channel" else "", 13f, if (f) 0xFF7A3D12.toInt() else if (now != null) Ui.PEACH else Ui.MUTED).apply { setPadding(0, act.dp(3), 0, 0) })
+            if (f && now != null) mid.addView(progress(now, true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
             row.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (c.id == playing?.id) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true))
+            if (c.id == playing?.id) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
+            row.addView(count(c, f))
             focusBg(row, f)
             listBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(2) })
+        }
+    }
+
+    /** The round badge with how many sources a channel has (red when none works) */
+    private fun count(c: Live.Channel, focused: Boolean): TextView = act.label(c.copies.size.toString(), 12f, Color.WHITE, bold = true).apply {
+        gravity = Gravity.CENTER
+        minWidth = act.dp(26); minHeight = act.dp(26)
+        setPadding(act.dp(7), 0, act.dp(7), 0)
+        background = round(if (c.copies.isEmpty()) 0xFFE5484D.toInt() else if (focused) Ui.BG else 0x24FFFFFF, 13, act)
+    }
+
+    /** How far into its programme the channel is */
+    private fun progress(p: Epg.Prog, focused: Boolean): View {
+        val frac = ((System.currentTimeMillis() - p.start).toFloat() / (p.stop - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+        return LinearLayout(act).apply {
+            background = round(if (focused) 0xFFD9DCE6.toInt() else 0x2EFFFFFF, 2, act)
+            addView(View(act).apply { background = round(Ui.ACCENT, 2, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, frac))
+            addView(View(act), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - frac))
         }
     }
 
@@ -355,10 +438,13 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         top.addView(act.label(c.name, 22f, Ui.TEXT, bold = true))
         top.addView(mark(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = act.dp(14) })
         mid.addView(top)
+        val (now, next) = Epg.nowNext(c.tvg)
+        if (now != null) mid.addView(act.label("Now · ${now.title} · ${Epg.clock(now.start)}–${Epg.clock(now.stop)}", 16f, Ui.PEACH, bold = true).apply { setPadding(0, act.dp(8), 0, 0) })
+        if (next != null) mid.addView(act.label("Next · ${next.title} · ${Epg.clock(next.start)}", 14f, Ui.MUTED).apply { setPadding(0, act.dp(4), 0, 0) })
         val bits = listOfNotNull(c.group, c.copies.getOrNull(copy)?.res?.ifEmpty { null },
-            if (c.copies.size > 1) "copy ${copy + 1} of ${c.copies.size}" else null,
+            if (c.copies.size > 1) "source ${copy + 1} of ${c.copies.size}" else null,
             if (c.down > 0) "${c.down} down, hidden" else null)
-        mid.addView(act.label(bits.joinToString("  ·  "), 14f, Ui.MUTED).apply { setPadding(0, act.dp(6), 0, 0) })
+        mid.addView(act.label(bits.joinToString("  ·  "), 13f, Ui.MUTED).apply { setPadding(0, act.dp(6), 0, 0) })
         banner.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val clock = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
         banner.addView(act.label(clock, 20f, Ui.TEXT, bold = true))
@@ -387,6 +473,75 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             focusBg(row, f)
             sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
         }
+    }
+
+    private fun drawSources() {
+        sideBox.removeAllViews()
+        val c = srcChannel ?: return
+        sideBox.addView(act.label("SOURCES · ${c.name.uppercase()}", 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), 0, 0, act.dp(12)) })
+        val vis = 7
+        val start = (srcIdx - 3).coerceIn(0, (c.copies.size - vis).coerceAtLeast(0))
+        for (i in start until minOf(c.copies.size, start + vis)) {
+            val f = i == srcIdx
+            val on = c.id == playing?.id && i == copy
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
+            val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(act.label(listOf("Source ${i + 1}", c.copies[i].res).filter { it.isNotEmpty() }.joinToString(" · "), 17f, if (f) Ui.BG else Ui.TEXT, bold = true))
+            words.addView(act.label(if (on) "Playing now" else if (i == 0) "Best picture" else "Backup", 12f, if (f) 0xFF41475E.toInt() else Ui.MUTED))
+            row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (on) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true))
+            focusBg(row, f)
+            sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
+        }
+        if (c.copies.size > start + vis) sideBox.addView(act.label("… ${c.copies.size - start - vis} more", 13f, Ui.MUTED).apply { setPadding(act.dp(12), act.dp(4), 0, 0) })
+        sideBox.addView(act.label("OK switches. A failed source moves to the next one by itself.", 12f, Ui.MUTED, lines = 3).apply { setPadding(act.dp(12), act.dp(14), act.dp(8), 0) })
+    }
+
+    /** The TV guide: the group's channels and the next 2 hours, see-through over the channel */
+    private fun drawGuide() {
+        guideBox.removeAllViews()
+        val list = groupChannels()
+        val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, act.dp(12)) }
+        head.addView(act.label("TV guide · ${groupName(group)}", 20f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(act.label(Epg.clock(System.currentTimeMillis()), 16f, Ui.MUTED))
+        guideBox.addView(head)
+        val nameW = act.dp(200)
+        val t0 = System.currentTimeMillis() / (30 * 60_000L) * (30 * 60_000L)
+        val span = 2 * 60 * 60_000L
+        val times = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(nameW, 0, 0, act.dp(6)) }
+        for (k in 0 until 4) times.addView(act.label(Epg.clock(t0 + k * 30 * 60_000L), 12f, Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        guideBox.addView(times)
+        if (!Epg.ready) { guideBox.addView(act.label("Loading the guide…", 15f, Ui.MUTED)); return }
+        val vis = 9
+        val start = (guideIdx - 4).coerceIn(0, (list.size - vis).coerceAtLeast(0))
+        val nowT = System.currentTimeMillis()
+        for (i in start until minOf(list.size, start + vis)) {
+            val c = list[i]
+            val f = i == guideIdx
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(act.label((if (c.id == playing?.id) "▶ " else "") + c.name, 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply {
+                setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
+                background = round(if (f) Color.WHITE else 0x14FFFFFF, 6, act)
+            }, LinearLayout.LayoutParams(nameW - act.dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
+            val cells = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+            val progs = Epg.around(c.tvg, t0, t0 + span)
+            if (progs.isEmpty()) cells.addView(act.label("No guide for this channel", 13f, Ui.MUTED).apply { setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)); background = round(0x0AFFFFFF, 6, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            var at = t0
+            for (p in progs) {
+                val a = maxOf(p.start, t0); val b = minOf(p.stop, t0 + span)
+                if (a > at) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (a - at).toFloat()))
+                val on = p.start <= nowT && nowT < p.stop
+                cells.addView(act.label(p.title, 13f, if (f && on) Ui.BG else if (on) Ui.PEACH else Ui.TEXT, bold = on).apply {
+                    setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
+                    background = round(if (f && on) Color.WHITE else if (on) Ui.BUTTON_MAIN else 0x1AFFFFFF, 6, act)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, (b - a).toFloat()).apply { marginEnd = act.dp(3) })
+                at = b
+            }
+            if (progs.isNotEmpty() && at < t0 + span) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (t0 + span - at).toFloat()))
+            row.addView(cells, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            guideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
+        }
+        guideBox.addView(act.label("OK tunes · Back closes", 12f, Ui.MUTED).apply { setPadding(0, act.dp(10), 0, 0) })
     }
 
     private fun drawRecent() {
