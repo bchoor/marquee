@@ -1038,11 +1038,32 @@ class TitleActivity : AppCompatActivity() {
         val b = downloadButton ?: return
         if (!Radarr.enabled || sent) return
         val imdb = item.id.substringBefore(':')
-        if (counts.containsKey("Emby")) { Radarr.forget(imdb); note("✓ In your library"); b.visibility = View.GONE; return }
+        if (counts.containsKey("Emby")) {
+            // already in the library: ⬇ fetches another copy in its place (a wrong file, a better release)
+            Radarr.forget(imdb); note("✓ In your library")
+            redownload = true
+            b.contentDescription = "Download another copy"
+            b.setOnClickListener { askRedownload() }
+            b.visibility = View.VISIBLE
+            return
+        }
         // sent from this TV before: show how it's going instead of the button
         val id = Radarr.sentId(imdb)
         if (id > 0) { radarrId = id; sent = true; b.visibility = View.GONE; follow(); return }
         b.visibility = View.VISIBLE
+    }
+
+    /** The film is in the library already: the release picked in Download replaces the copy Radarr has */
+    private var redownload = false
+
+    private fun askRedownload() {
+        if (downloading) { enterDownload(); return }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Download another copy?")
+            .setMessage("Pick a release in the list. When you choose one, Marquee deletes the copy Radarr has now and downloads the new one in its place. Until you choose, nothing changes.")
+            .setPositiveButton("Pick a release") { _, _ -> enterDownload() }
+            .setNegativeButton("Keep my copy", null)
+            .show()
     }
 
     private var followJob: Job? = null
@@ -1200,6 +1221,8 @@ class TitleActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val client = try {
                 val id = radarrMovie()
+                // Radarr only takes an upgrade over a file it has: the old copy goes first
+                if (redownload) Radarr.dropFiles(id)
                 if (s.json.has("push")) Radarr.push(id, s)
                 else try { Radarr.grab(id, s) } catch (_: Radarr.NotInCache) {
                     // Radarr forgets a search after a while: search again and send the same release
@@ -1213,6 +1236,7 @@ class TitleActivity : AppCompatActivity() {
                 return@launch
             }
             sent = true
+            redownload = false
             addedHere = false
             Toast.makeText(this@TitleActivity, "Sent to $client via Radarr. Emby adds it when it lands.", Toast.LENGTH_LONG).show()
             val what = listOf(s.resLabel, s.pictureLabel).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" ")
