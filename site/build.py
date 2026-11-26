@@ -2,9 +2,17 @@
 import base64, json, pathlib
 here = pathlib.Path(__file__).parent
 pages = {"/": "index.html", "/privacy": "privacy.html"}
-files = {"/icon.png": ("icon.png", "image/png"), "/banner.png": ("banner.png", "image/png"), "/icon.svg": ("icon.svg", "image/svg+xml")}
-html = {k: (here / v).read_text() for k, v in pages.items()}
-bins = {k: [base64.b64encode((here / f).read_bytes()).decode(), t] for k, (f, t) in files.items()}
+files = {"/icon.svg": ("icon.svg", "image/svg+xml")}
+import re
+def mini(t):
+    t = re.sub(r"\n\s+", "\n", t)
+    t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)
+    return t
+STYLE = re.compile(r"<style>(.*?)</style>", re.S)
+css = mini(STYLE.search((here / "index.html").read_text()).group(1))
+html = {k: STYLE.sub('<link rel="stylesheet" href="/style.css">', mini((here / v).read_text())) for k, v in pages.items()}
+bins = {k: [(here / f).read_text(), t] for k, (f, t) in files.items()}
+bins["/style.css"] = [css, "text/css; charset=utf-8"]
 js = """const HTML = %s;
 const BIN = %s;
 const SEC = {"x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin"};
@@ -13,9 +21,8 @@ export default {
     const path = new URL(req.url).pathname.replace(/\\/+$/, "") || "/";
     if (HTML[path]) return new Response(HTML[path], {headers: {...SEC, "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300"}});
     if (BIN[path]) {
-      const [b64, type] = BIN[path];
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-      return new Response(bytes, {headers: {...SEC, "content-type": type, "cache-control": "public, max-age=86400"}});
+      const [body, type] = BIN[path];
+      return new Response(body, {headers: {...SEC, "content-type": type, "cache-control": "public, max-age=86400"}});
     }
     return new Response("Not found", {status: 404, headers: SEC});
   }
