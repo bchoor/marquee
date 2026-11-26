@@ -26,6 +26,8 @@ object Live {
 
     @Volatile var channels: List<Channel> = emptyList(); private set
     @Volatile var groups: List<Group> = emptyList(); private set
+    /** A side-menu page picked while watching: Home opens it once Live has closed */
+    @Volatile var goTo: String? = null
 
     private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 
