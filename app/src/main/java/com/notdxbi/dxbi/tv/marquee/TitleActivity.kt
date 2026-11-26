@@ -53,6 +53,10 @@ class TitleActivity : AppCompatActivity() {
     private lateinit var title: TextView
     private lateinit var metaLine: TextView
     private lateinit var desc: TextView
+    /** Series only: the description and cast under the title, folded away while the remote is in the episodes */
+    private var blurb: LinearLayout? = null
+    private var castLine: TextView? = null
+    private var folded = false
     private lateinit var logo: ImageView
     private lateinit var facts: TextView
     private lateinit var playButton: LinearLayout
@@ -320,10 +324,15 @@ class TitleActivity : AppCompatActivity() {
         if (Tmdb.enabled) buttons.addView(likeButton(), iconGap())
         header.addView(buttons)
         left.addView(header)
-        // kept for fill(), not shown on this layout
+        // the show's description and cast: shown when the page opens, folded away once you move through the episodes
         logo = ImageView(this)
-        desc = label("")
         facts = label("")
+        blurb = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        desc = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
+        blurb.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        castLine = label("", 12f, Ui.MUTED, lines = 1)
+        blurb.addView(castLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        left.addView(blurb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); marginStart = dp(54) })
 
         // episodes: season chips, then the season's episodes one under another
         episodesBox = LinearLayout(this).apply {
@@ -525,6 +534,9 @@ class TitleActivity : AppCompatActivity() {
             is Line.Strip -> (line.list.findContainingItemView(f)?.let { line.list.getChildAdapterPosition(it) } ?: 0) to (line.list.adapter?.itemCount ?: 0)
         }
         val alongIsVertical = line is Line.Strip && line.vertical
+        // a series folds its description away once ▲ ▼ move through the episodes, and brings it back on the title row
+        if (series && !onRight && !inSheet && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN))
+            leftPane.post { currentFocus?.let { now -> if (inside(leftPane, now)) fold(inside(episodesBox, now)) } }
         fun step(d: Int): Boolean {
             val to = pos + d
             if (to !in 0 until count) return false
@@ -541,6 +553,15 @@ class TitleActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (alongIsVertical || !step(+1)) { if (!onRight && !inSheet) goToSide(toRight = true) }
         }
         return true
+    }
+
+    /** The one 0.3 s slide between the show's description and the full season and episode list */
+    private fun fold(on: Boolean) {
+        val b = blurb ?: return
+        if (folded == on) return
+        folded = on
+        android.transition.TransitionManager.beginDelayedTransition(leftPane as ViewGroup, android.transition.AutoTransition().setDuration(300))
+        b.visibility = if (on) View.GONE else View.VISIBLE
     }
 
     private fun fill(meta: JSONObject) {
@@ -570,6 +591,18 @@ class TitleActivity : AppCompatActivity() {
             line("Writers", names("writer", 3))
             line("Country", meta.optString("country").takeIf { it != "null" }.orEmpty())
             line("Awards", meta.optString("awards").takeIf { it != "null" && it != "N/A" }.orEmpty())
+        }
+        castLine?.let { c ->
+            val cast = meta.optJSONArray("cast").strings().take(4).joinToString(", ")
+            c.text = android.text.SpannableStringBuilder().apply {
+                if (cast.isNotEmpty()) {
+                    append("Starring  ")
+                    setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), 0, length, 0)
+                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
+                    append(cast)
+                }
+            }
+            c.visibility = if (cast.isEmpty()) View.GONE else View.VISIBLE
         }
         val seasonCount = meta.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
         metaLine.text = listOf(
