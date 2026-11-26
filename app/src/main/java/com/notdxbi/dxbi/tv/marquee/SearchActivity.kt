@@ -136,10 +136,18 @@ class SearchActivity : AppCompatActivity() {
 
     private suspend fun search(text: String) {
         val q = text.trim()
-        rows.rows.clear()
-        rows.notifyDataSetChanged()
+        // the last answer stays on screen while the new one comes in, row by row, in place
+        val stale = rows.rows.toList()
+        val fresh = mutableListOf<Row>()
+        fun show(done: Boolean) {
+            val next = fresh + if (done) emptyList() else stale.filter { o -> fresh.none { it.title == o.title } }
+            val before = rows.rows.toList()
+            rows.rows.clear()
+            rows.rows.addAll(next)
+            rows.swapIn(before, next, { a, b -> a.title == b.title }, { a, b -> a.items.map { it.id } == b.items.map { it.id } })
+        }
         showRecent()
-        if (q.length < 2) { status.text = ""; return }
+        if (q.length < 2) { status.text = ""; show(true); return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
         status.text = "Searching…"
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
@@ -149,8 +157,8 @@ class SearchActivity : AppCompatActivity() {
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
-            rows.rows.add(Row("Collections", items, wide = true, kind = "collections"))
-            rows.notifyItemInserted(rows.rows.size - 1)
+            fresh.add(Row("Collections", items, wide = true, kind = "collections"))
+            show(false)
             found += items.size
         }
         if (collectionsFirst) addCollections(collections.await())
@@ -169,12 +177,13 @@ class SearchActivity : AppCompatActivity() {
             val items = answer.await()?.let { fillCaptions(it) } ?: continue
             if (items.isEmpty()) continue
             var title = typeName(c.type)
-            if (rows.rows.any { it.title == title }) title = "$title · ${c.addon.name}"
-            rows.rows.add(Row(title, items))
-            rows.notifyItemInserted(rows.rows.size - 1)
+            if (fresh.any { it.title == title }) title = "$title · ${c.addon.name}"
+            fresh.add(Row(title, items))
+            show(false)
             found += items.size
         }
         if (!collectionsFirst) addCollections(collections.await())
+        show(true)
         status.text = if (found == 0) "Nothing found for “$q”" else ""
     }
 

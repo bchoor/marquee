@@ -290,9 +290,10 @@ open class HomeActivity : AppCompatActivity() {
                 }
             }
         })
+        val before = rows.rows.toList()
         rows.rows.clear()
         rows.rows.addAll(shown)
-        rows.notifyDataSetChanged()
+        rows.swapIn(before, shown, { a, b -> a.title == b.title }, { a, b -> a.wide == b.wide && a.items.map { it.id } == b.items.map { it.id } })
         if (shown.isNotEmpty()) status.visibility = View.GONE
     }
 

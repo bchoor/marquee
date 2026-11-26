@@ -260,20 +260,19 @@ class DiscoverActivity : AppCompatActivity() {
 
     private fun reload() {
         job?.cancel()
-        items.clear()
-        adapter.notifyDataSetChanged()
+        // the posters on screen stay until the new ones arrive, then change in place (no blank page)
+        replacing = true
         focusLine.text = ""
         page = 1; more = false; loading = false
-        if (!Tmdb.enabled) { status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
+        if (!Tmdb.enabled) { replaceWith(emptyList()); status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
         if (like) {
-            if (seeds.isEmpty()) { status.text = "Add one or more titles, and Marquee finds what's like all of them"; return }
+            if (seeds.isEmpty()) { replaceWith(emptyList()); status.text = "Add one or more titles, and Marquee finds what's like all of them"; return }
             loading = true
             status.text = "Finding titles like ${seeds.joinToString(", ") { it.name }}…"
             job = lifecycleScope.launch {
                 val got = Tmdb.likeThese(seeds, likeKind).filter(::passes)
                 loading = false
-                items.addAll(got)
-                adapter.notifyDataSetChanged()
+                replaceWith(got)
                 status.text = if (got.isEmpty()) "Nothing like those passed the filters" else "${got.size} titles, most alike first"
                 if (focusGrid) { focusGrid = false; grid.post { grid.getChildAt(0)?.requestFocus() ?: modes.getChildAt(1)?.requestFocus() } }
             }
@@ -289,6 +288,17 @@ class DiscoverActivity : AppCompatActivity() {
         return true
     }
 
+    /** Set by reload: the next answer replaces what's shown instead of adding to it */
+    private var replacing = false
+
+    private fun replaceWith(got: List<Item>) {
+        replacing = false
+        val before = items.toList()
+        items.clear()
+        items.addAll(got)
+        adapter.swapIn(before, items, { a, b -> a.id == b.id }, { a, b -> a == b })
+    }
+
     private fun loadPage() {
         loading = true
         if (items.isEmpty()) status.text = "Loading…"
@@ -300,10 +310,12 @@ class DiscoverActivity : AppCompatActivity() {
             loading = false
             more = next
             page = n + 1
-            val start = items.size
-            val fresh = got.filter { g -> items.none { it.id == g.id } }
-            items.addAll(fresh)
-            adapter.notifyItemRangeInserted(start, fresh.size)
+            if (replacing) replaceWith(got.distinctBy { it.id }) else {
+                val start = items.size
+                val fresh = got.filter { g -> items.none { it.id == g.id } }
+                items.addAll(fresh)
+                adapter.notifyItemRangeInserted(start, fresh.size)
+            }
             status.text = when {
                 items.isEmpty() -> "Nothing matches: try fewer filters"
                 else -> "${if (filter.lang == "hi") "Bollywood" else if (filter.kind == "movie") "Movies" else "Shows"} · ${listOfNotNull(genres.firstOrNull { it.id == filter.genre }?.name, yearName().takeIf { filter.from != 0 || filter.to != 0 }, scoreName().takeIf { filter.score > 0 }?.let { "score $it" }).joinToString(" · ").ifEmpty { "everything" }}"
