@@ -46,7 +46,14 @@ object movielib {
                 val text = r.body?.string().orEmpty().trim()
                 if (r.code == 401) throw ApiError("movielib rejected the API key")
                 if (r.code == 404 && path.startsWith("/release")) throw NotInCache()
-                if (!r.isSuccessful) throw ApiError("movielib answered ${r.code}")
+                if (!r.isSuccessful) {
+                    // movielib says why in the body: a list of {propertyName, errorMessage} or {message}
+                    val why = try {
+                        if (text.startsWith("[")) JSONArray(text).optJSONObject(0)?.optString("errorMessage")
+                        else JSONObject(text).optString("message")
+                    } catch (_: Exception) { null }?.trim()?.takeIf { it.isNotEmpty() }
+                    throw ApiError(why?.let { "movielib: $it" } ?: "movielib answered ${r.code}")
+                }
                 if (text.startsWith("[")) JSONArray(text) else JSONObject(text.ifEmpty { "{}" })
             }
         }
