@@ -256,6 +256,12 @@ object movielib {
         return ids.isNotEmpty()
     }
 
+    /** Deletes the film's files from disk through movielib (for a redownload); the film stays in movielib */
+    suspend fun dropFiles(movieId: Int) {
+        val files = call("/moviefile?movieId=$movieId") as JSONArray
+        for (f in files.objects()) call("/moviefile/${f.optInt("id")}", "DELETE")
+    }
+
     /** 12.4 MB/s, 850 KB/s */
     private fun speedName(bytesPerSec: Double): String = when {
         bytesPerSec >= 1e6 -> String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSec / 1e6)
