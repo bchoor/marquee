@@ -194,7 +194,7 @@ class HomeActivity : AppCompatActivity() {
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
-    private fun catalogSettings() = "${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}"
+    private fun catalogSettings() = "${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.signedIn && Trakt.rowsOn}|${Prefs.on("tmdb_rows", true)}"
 
     private fun openRail(open: Boolean) {
         if (open == railOpen) return
@@ -394,10 +394,15 @@ class HomeActivity : AppCompatActivity() {
         if (Prefs.embyRows && Emby.signedIn) launch {
             val got = withTimeoutOrNull(15_000) { try { Emby.rows() } catch (_: Exception) { null } }.orEmpty()
             if (got.isEmpty()) return@launch
-            val at = allRows.indexOfLast { it.title == CONTINUE || it.title == MY_LIST_ROW } + 1
-            allRows.addAll(at, got)
-            render()
-            firstFocus()
+            addFront(got)
+        }
+        // Trakt (your watchlist, picks for you), then TMDB's browsing rows: after Continue watching and My List
+        if (Trakt.signedIn && Trakt.rowsOn || Tmdb.enabled && Prefs.on("tmdb_rows", true)) launch {
+            val trakt = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } }.orEmpty()
+            if (trakt.isNotEmpty()) addFront(trakt)
+            if (!Prefs.on("tmdb_rows", true)) return@launch
+            val tmdb = withTimeoutOrNull(25_000) { try { Tmdb.rows() } catch (_: Exception) { null } }.orEmpty()
+            if (tmdb.isNotEmpty()) addFront(tmdb)
         }
         val catalogs = addons.filter { Prefs.catalogsOn(it.id) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }.take(Prefs.homeRows)
@@ -430,6 +435,18 @@ class HomeActivity : AppCompatActivity() {
         }
         if (allRows.isEmpty()) status.text = "None of your add-ons had a catalog to show"
         splash?.done()
+    }
+
+    /** Rows that go above the add-ons' rows: Emby, Trakt and TMDB, each set after the ones already placed */
+    private val frontTitles = mutableSetOf<String>()
+    private fun addFront(got: List<Row>) {
+        val fresh = got.filter { g -> allRows.none { it.title == g.title } }
+        if (fresh.isEmpty()) return
+        val at = allRows.indexOfLast { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title in frontTitles } + 1
+        frontTitles += fresh.map { it.title }
+        allRows.addAll(at, fresh)
+        render()
+        firstFocus()
     }
 
     private suspend fun refreshLibrary() {

@@ -26,6 +26,7 @@ class MarqueeApp : Application() {
         Play.init(this)
         Prefs.init(this)
         Omdb.init(this)
+        Tmdb.init(this)
         PlaybackBus.listener = Play
     }
 }
@@ -218,6 +219,7 @@ object Play : PlaybackBus.Listener {
         try {
             Api.libraryPut(entry)
             library[item.id] = entry
+            Trakt.setWatchlist(item, on)
             done(true)
         } catch (_: Exception) { done(false) }
     }
@@ -248,5 +250,6 @@ object Play : PlaybackBus.Listener {
         if (done) state.put("timesWatched", state.optInt("timesWatched") + 1).put("flaggedWatched", if (item.type == "movie") 1 else state.optInt("flaggedWatched"))
         library[item.id] = entry
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
+        if (done) Trakt.watched(item, playingVideo)
     }
 }
