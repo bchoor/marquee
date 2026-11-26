@@ -182,7 +182,7 @@ class TitleActivity : AppCompatActivity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
-        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { limited(sources).firstOrNull()?.let { play(it) } } }
+        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
         trailerButton = pillButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
         watchButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleWatchlist() } }
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, gap()); buttons.addView(watchButton, gap())
@@ -287,7 +287,7 @@ class TitleActivity : AppCompatActivity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; gravity = Gravity.CENTER_VERTICAL }
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) } }
-        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { limited(sources).firstOrNull()?.let { play(it) } } }
+        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
         trailerButton = pillButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
         watchButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleWatchlist() } }
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, gap()); buttons.addView(watchButton, gap())
@@ -691,7 +691,7 @@ class TitleActivity : AppCompatActivity() {
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 autoplay = false
-                limited(sources).firstOrNull()?.let { play(it) }
+                pick()?.let { play(it) }
             }
             jobs.joinAll()
             if (sources.isEmpty()) setPill(playButton, null, playWord(), "No sources")
@@ -775,13 +775,21 @@ class TitleActivity : AppCompatActivity() {
         adapter.more = all.size - shown.size
         adapter.notifyDataSetChanged()
         filterLabel()
-        limited(sources).firstOrNull()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
+        pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
 
     private fun resumeMs(): Long {
         val state = Play.library[item.id]?.optJSONObject("state") ?: return 0
         if (item.type == "series" && state.optString("video_id") != videoId) return 0
         return state.optLong("timeOffset")
+    }
+
+    /** What Play plays: when resuming, the source you were watching last (if it's still offered), else the best one */
+    private fun pick(): Source? {
+        val best = limited(sources).firstOrNull()
+        if (resumeMs() <= 30_000) return best
+        val last = Prefs.text("last_source:$videoId").ifEmpty { return best }
+        return sources.firstOrNull { it.key == last } ?: best
     }
 
     private fun playWord() = (if (resumeMs() > 30_000) "Resume" else "Play") +
