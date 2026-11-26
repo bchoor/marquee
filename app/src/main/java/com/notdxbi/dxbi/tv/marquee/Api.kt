@@ -136,15 +136,51 @@ object Api {
     private const val LINK = "https://link.stremio.com/api/v2"
     private val JSON = "application/json".toMediaType()
 
-    val http: OkHttpClient = OkHttpClient.Builder()
+    /** Set up in [init] with a 64 MB disk cache, so Home, title pages and TMDB lists open from the TV first */
+    var http: OkHttpClient = base().build()
+        private set
+
+    private fun base() = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
-        .build()
+
+    /**
+     * How long a reply may be reused, in seconds, when the server says nothing useful: catalogs 1 h,
+     * a title's details 1 day, TMDB lists and lookups 6 h. Sources, subtitles, Trakt and the account are never kept (-1);
+     * anything else (0) follows what its server says.
+     */
+    private fun keepFor(url: okhttp3.HttpUrl): Int {
+        val path = url.encodedPath
+        return when {
+            url.host == "api.themoviedb.org" -> 6 * 3600
+            path.contains("/stream/") || path.contains("/subtitles/") -> -1
+            url.host.endsWith("trakt.tv") || url.host == "api.strem.io" || url.host.endsWith("stremio.com") -> -1
+            path.contains("/meta/") && path.endsWith(".json") -> 24 * 3600
+            path.contains("/catalog/") && path.endsWith(".json") -> 3600
+            else -> 0
+        }
+    }
+
+    private val keep = okhttp3.Interceptor { chain ->
+        val req = chain.request()
+        val res = chain.proceed(req)
+        val secs = keepFor(req.url)
+        when {
+            secs < 0 -> res.newBuilder().header("Cache-Control", "no-store").build()
+            secs > 0 && req.method == "GET" && res.isSuccessful -> res.newBuilder().removeHeader("Pragma").removeHeader("Vary")
+                .header("Cache-Control", "public, max-age=$secs").build()
+            else -> res
+        }
+    }
 
     private lateinit var prefs: android.content.SharedPreferences
-    fun init(context: Context) { prefs = context.getSharedPreferences("marquee", Context.MODE_PRIVATE) }
+    fun init(context: Context) {
+        prefs = context.getSharedPreferences("marquee", Context.MODE_PRIVATE)
+        http = base().cache(okhttp3.Cache(java.io.File(context.cacheDir, "http"), 64L * 1024 * 1024))
+            .addNetworkInterceptor(keep).build()
+    }
 
     var authKey: String?
         get() = prefs.getString("authKey", null)
