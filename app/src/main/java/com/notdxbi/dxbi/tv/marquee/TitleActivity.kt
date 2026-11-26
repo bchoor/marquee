@@ -529,7 +529,8 @@ class TitleActivity : AppCompatActivity() {
         fun lineDown() { if (li < lines.size - 1) enter(lines[li + 1]) }
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> if (alongIsVertical) { if (!step(-1)) lineUp() } else lineUp()
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (alongIsVertical) step(+1) else lineDown()
+            // Down from the last line on the left (a movie's buttons) goes to the sources: no need to walk past every icon
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (alongIsVertical) step(+1) else if (li < lines.size - 1) lineDown() else if (!onRight && !inSheet) goToSide(toRight = true)
             KeyEvent.KEYCODE_DPAD_LEFT -> if (alongIsVertical || !step(-1)) { if (onRight) goToSide(toRight = false) }
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (alongIsVertical || !step(+1)) { if (!onRight && !inSheet) goToSide(toRight = true) }
         }
@@ -692,10 +693,12 @@ class TitleActivity : AppCompatActivity() {
         loadJob = lifecycleScope.launch {
             // Bikram's own Emby copies, matched by IMDb id, listed with the add-ons' sources
             val embyJob = if (!emby) null else launch {
-                val got = withTimeoutOrNull(15_000) {
+                val embyKey = "emby|${item.type}|$id"
+                val got = SourceCache.get(embyKey) ?: withTimeoutOrNull(15_000) {
                     try { Emby.sources(item.type, id) } catch (e: Exception) { failed["Emby"] = e.message ?: "error"; null }
                 }
                 if (got == null && "Emby" !in failed) failed["Emby"] = "timed out"
+                if (got != null) SourceCache.put(embyKey, got)
                 android.util.Log.i("MarqueeStreams", "addon=Emby streams=${got?.size ?: 0}")
                 asking--
                 if (!got.isNullOrEmpty()) counts["Emby"] = got.size
@@ -707,6 +710,13 @@ class TitleActivity : AppCompatActivity() {
                 launch {
                     val started = System.currentTimeMillis()
                     var http = "ok"
+                    val cacheKey = "${a.id}|${item.type}|$id"
+                    SourceCache.get(cacheKey)?.let { hit ->
+                        asking--
+                        if (hit.isNotEmpty()) counts[a.name] = hit.size
+                        merge(hit); addonChips(); status()
+                        return@launch
+                    }
                     suspend fun ask() = withTimeoutOrNull(30_000) {
                         try { Api.get(a.streamUrl(item.type, id)).optJSONArray("streams").objects().map { Source(a, it) } }
                         catch (e: Exception) { http = e.message ?: "error"; null }
@@ -725,6 +735,7 @@ class TitleActivity : AppCompatActivity() {
                     val local = android.net.Uri.parse(a.base).host.let { it == "127.0.0.1" || it == "localhost" }
                     if (got == null && !local) failed[a.name] = http
                     if (playable.isNotEmpty()) counts[a.name] = playable.size
+                    if (got != null) SourceCache.put(cacheKey, playable)
                     merge(playable)
                     addonChips()
                     status()
@@ -1033,7 +1044,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         if (resumes) holder.badges.addView(ctx.label("▶ RESUME", 10f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(6) })
         holder.main.background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, ctx, 2, Color.WHITE))
-            addState(intArrayOf(), if (resumes && lit) round(Ui.SURFACE, 8, ctx, 2, Ui.ACCENT) else round(Color.TRANSPARENT, 8, ctx))
+            // the resume source is marked by its ▶ RESUME word and a soft fill, never a ring: rings mean focus
+            addState(intArrayOf(), if (resumes && lit) round(Ui.SURFACE, 8, ctx) else round(Color.TRANSPARENT, 8, ctx))
         }
         for ((text, kind) in s.badges()) holder.badges.addView(ctx.badge(text, kind), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(4) })
         holder.size.text = s.size
@@ -1150,4 +1162,14 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
         holder.row.setOnFocusChangeListener { _, has -> if (has) onFocus(ep) }
         holder.row.setOnClickListener { onPick(ep) }
     }
+}
+
+/** Each add-on's answer for a title, kept 10 minutes: coming back to a page lists its sources at once */
+object SourceCache {
+    private const val KEEP_MS = 10 * 60_000L
+    private val map = object : LinkedHashMap<String, Pair<Long, List<Source>>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<Source>>>) = size > 60
+    }
+    @Synchronized fun get(key: String): List<Source>? = map[key]?.takeIf { System.currentTimeMillis() - it.first < KEEP_MS }?.second
+    @Synchronized fun put(key: String, list: List<Source>) { map[key] = System.currentTimeMillis() to list }
 }

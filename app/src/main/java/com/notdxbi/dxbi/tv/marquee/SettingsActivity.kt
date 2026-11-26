@@ -137,7 +137,7 @@ class SettingsActivity : AppCompatActivity() {
             Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
         ) },
-        Section("Trakt & TMDB", R.drawable.ic_mq_tv, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
+        Section("Trakt & TMDB", R.drawable.ic_mq_discover, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
             Row.Action("Trakt Client ID", health("trakt_client_id") { Trakt.test(it) } ?: masked(Prefs.text("trakt_client_id"), "From your app at trakt.tv/oauth/applications · paste it from the Google TV app"), "Paste") {
                 pasteKey("Trakt Client ID", "trakt_client_id", "The Client ID of your Trakt app (about 43 characters). Paste it with the Google TV app's keyboard on your phone.") { k ->
