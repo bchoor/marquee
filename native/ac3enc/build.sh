@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds libac3enc.so (FFmpeg ac3 encoder + JNI glue) for 32-bit ARM TVs into app/src/main/jniLibs.
+# Builds libac3enc.so (FFmpeg ac3 encoder + JNI glue) for 32- and 64-bit ARM TVs into app/src/main/jniLibs.
 # Needs the Android NDK: ANDROID_NDK_LATEST_HOME (GitHub runners) or ANDROID_NDK_HOME.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -13,7 +13,7 @@ WORK="${AC3_WORK:-$HERE/.work}"
 mkdir -p "$WORK"
 cd "$WORK"
 [ -d "ffmpeg-$VER" ] || { curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$VER.tar.xz" -o ff.tar.xz; tar xf ff.tar.xz; }
-for ABI in armeabi-v7a; do
+for ABI in armeabi-v7a arm64-v8a; do
   case $ABI in
     armeabi-v7a) ARCH=arm; CPU=armv7-a; TRIPLE=armv7a-linux-androideabi ;;
     arm64-v8a) ARCH=aarch64; CPU=armv8-a; TRIPLE=aarch64-linux-android ;;

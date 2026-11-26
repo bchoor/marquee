@@ -46,11 +46,11 @@ android {
     buildTypes {
         debug {
             // the emulator is x86
-            ndk { abiFilters += listOf("armeabi-v7a", "x86", "x86_64") }
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
         }
         release {
-            // Android TVs like the Bravia run 32-bit ARM
-            ndk { abiFilters += listOf("armeabi-v7a") }
+            // 32-bit ARM (the Bravia) and 64-bit ARM (Fire TV Cube); Android installs only the one it needs
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
