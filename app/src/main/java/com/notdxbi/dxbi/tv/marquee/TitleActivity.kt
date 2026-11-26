@@ -61,6 +61,17 @@ class TitleActivity : AppCompatActivity() {
     private lateinit var episodesList: RecyclerView
     private lateinit var sourcesStatus: TextView
     private lateinit var filterRow: LinearLayout
+    /** All · 4K · 1080p, and the switches DV · Atmos · Instant */
+    private lateinit var qualityRow: LinearLayout
+    private lateinit var mustRow: LinearLayout
+    /** Series: the filters open in a sheet from the right, over the page */
+    private var sheet: LinearLayout? = null
+    private lateinit var sheetCount: TextView
+    private lateinit var sheetShow: LinearLayout
+    private lateinit var sheetClear: LinearLayout
+    private var sourcesFor: TextView? = null
+    private var episodeFocus: Job? = null
+    private val series get() = item.type == "series"
     private lateinit var addonRow: LinearLayout
     // the filters stay folded away behind one button until they're wanted
     private lateinit var filterButton: android.widget.TextView
@@ -101,6 +112,51 @@ class TitleActivity : AppCompatActivity() {
     }
 
     private fun build() {
+        makeFilters()
+        if (series) buildSeries() else buildMovie()
+        // Back folds the filters away before it leaves the page
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (filtersOpen) { showFilters(false); filterButton.requestFocus() } else finish() }
+        })
+        rightPane.rootView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            if (now == null) return@addOnGlobalFocusChangeListener
+            if (inside(rightPane, now)) lastRight = now else if (inside(leftPane, now)) lastLeft = now
+        }
+    }
+
+    /** The filter chips, shared by both layouts: add-ons, then All · 4K · 1080p, then the DV · Atmos · Instant switches */
+    private fun makeFilters() {
+        addonRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(10), dp(2), 0) }
+        qualityRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        mustRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        filterButton = chip("Filter").apply { setOnClickListener { showFilters(!filtersOpen) } }
+        // the resolution is one choice (All, 4K or 1080p); DV, Atmos and Instant are switches that
+        // all have to hold (DV and Atmos on: Dolby Vision sources with Atmos sound); All clears them
+        for (f in listOf("All", "4K", "1080p") + TOGGLES) {
+            (if (f in TOGGLES) mustRow else qualityRow).addView(chip(f).apply {
+                tag = f
+                setOnClickListener {
+                    when {
+                        f in TOGGLES -> if (!toggles.remove(f)) toggles.add(f)
+                        f == "All" -> { filter = "All"; toggles.clear() }
+                        else -> filter = if (filter == f) "All" else f
+                    }
+                    markFilters(); render()
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        markFilters()
+    }
+
+    private fun markFilters() {
+        for (row in listOf(qualityRow, mustRow)) for (i in 0 until row.childCount) {
+            val c = row.getChildAt(i)
+            val f = c.tag as String
+            c.isSelected = if (f in TOGGLES) f in toggles else f == filter && (f != "All" || toggles.isEmpty())
+        }
+    }
+
+    private fun buildMovie() {
         val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
         backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.6f }
         root.addView(backdrop, match())
@@ -165,49 +221,30 @@ class TitleActivity : AppCompatActivity() {
             clipChildren = false
             clipToPadding = false
         }
-        filterButton = chip("Filter").apply { setOnClickListener { showFilters(!filtersOpen) } }
         head.addView(filterButton)
         zone.addView(head)
         right.addView(zone)
         filtersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
         zone.addView(filtersBox)
-        addonRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(10), dp(2), 0) }
         filtersBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(addonRow) })
         filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(8), dp(2), dp(8)) }
-        // the resolution is one choice (All, 4K or 1080p); DV, Atmos and Instant are switches that
-        // all have to hold (DV and Atmos on: Dolby Vision sources with Atmos sound); All clears them
-        fun mark() {
-            for (i in 0 until filterRow.childCount) {
-                val c = filterRow.getChildAt(i)
-                val f = c.tag as String
-                c.isSelected = if (f in TOGGLES) f in toggles else f == filter && (f != "All" || toggles.isEmpty())
-            }
-        }
-        for (f in listOf("All", "4K", "1080p") + TOGGLES) {
-            filterRow.addView(chip(f).apply {
-                tag = f
-                setOnClickListener {
-                    when {
-                        f in TOGGLES -> if (!toggles.remove(f)) toggles.add(f)
-                        f == "All" -> { filter = "All"; toggles.clear() }
-                        else -> filter = if (filter == f) "All" else f
-                    }
-                    mark(); render()
-                }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
-        }
-        mark()
+        filterRow.addView(qualityRow); filterRow.addView(mustRow)
         filtersBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(filterRow) })
-        // Back folds the filters away before it leaves the page
-        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (filtersOpen) { showFilters(false); filterButton.requestFocus() } else finish() }
-        })
+        right.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
+        body.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(body, match())
+        setContentView(root)
+        rightPane = right
+        leftPane = left
+    }
+
+    /** The sources list in its own box: cards stay inside it and fade out at its edges */
+    private fun sourcesViewport(): View {
         val list = RecyclerView(this).apply {
             layoutManager = KeylineLayout(context)
             adapter = this@TitleActivity.adapter
             sourcesList = this
             itemAnimator = null
-            // cards stay inside the list's own box, fading out under the filters
             clipChildren = true
             clipToPadding = true
             setPadding(0, dp(8), 0, dp(12))
@@ -216,16 +253,144 @@ class TitleActivity : AppCompatActivity() {
         }
         val viewport = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
         viewport.addView(list, match())
-        right.addView(viewport, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
+        return viewport
+    }
+
+    /**
+     * Series, one screen: the show on one line at the top (Back, name, year · seasons · genres · IMDb, and
+     * Play / Trailer / My List), the episodes on the left and the focused episode's sources on the right.
+     * ▲ ▼ moves through episodes and the sources follow; ▶ goes into them and ◀ comes back to the same episode.
+     * Filters open in a sheet from the right.
+     */
+    private fun buildSeries() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.55f }
+        root.addView(backdrop, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(230), Gravity.TOP))
+        root.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xD90B1026.toInt(), 0x330B1026)) },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(230), Gravity.TOP))
+        root.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000B1026, Ui.BG)) },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(230), Gravity.TOP))
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(30), dp(20), dp(24), dp(18)) }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+
+        // the show on one line
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
+        backButton = iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } }
+        header.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        title = label("", 22f, bold = true).apply { letterSpacing = 0.06f }
+        names.addView(title)
+        metaLine = label("", 12f, Ui.MUTED)
+        names.addView(metaLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        header.addView(names, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14); marginEnd = dp(10) })
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; gravity = Gravity.CENTER_VERTICAL }
+        buttonsRow = buttons
+        val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) } }
+        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { limited(sources).firstOrNull()?.let { play(it) } } }
+        trailerButton = pillButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
+        watchButton = pillButton(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleWatchlist() } }
+        buttons.addView(playButton, gap()); buttons.addView(trailerButton, gap()); buttons.addView(watchButton, gap())
+        header.addView(buttons)
+        left.addView(header)
+        // kept for fill(), not shown on this layout
+        logo = ImageView(this)
+        desc = label("")
+        facts = label("")
+
+        // episodes: season chips, then the season's episodes one under another
+        episodesBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = round(0xF212172D.toInt(), 15, this@TitleActivity)
+            setPadding(dp(10), dp(10), dp(10), dp(6))
+        }
+        seasonsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(2), dp(2), dp(6)) }
+        episodesBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(seasonsRow) })
+        episodesList = RecyclerView(this).apply {
+            layoutManager = KeylineLayout(context)
+            itemAnimator = null
+            clipChildren = true
+            clipToPadding = true
+            setPadding(0, dp(4), 0, dp(8))
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(16))
+        }
+        episodesBox.addView(episodesList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        left.addView(episodesBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(14) })
+        body.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f).apply { marginEnd = dp(14) })
+
+        // the focused episode's sources
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(0xF212172D.toInt(), 15, this@TitleActivity)
+            setPadding(dp(10), dp(10), dp(10), dp(6))
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(0xFF1B2142.toInt(), 10, this@TitleActivity)
+            setPadding(dp(10), dp(8), dp(8), dp(8))
+        }
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        top.addView(label("Sources", 16f, bold = true))
+        sourcesStatus = label("", 11f, Ui.MUTED)
+        top.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        words.addView(top)
+        sourcesFor = label("", 11f, Ui.MUTED)
+        words.addView(sourcesFor, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+        head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        head.addView(filterButton)
+        right.addView(head)
+        right.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(4) })
         body.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         root.addView(body, match())
+
+        filtersBox = LinearLayout(this)
+        filterRow = LinearLayout(this)
+        root.addView(buildSheet(), FrameLayout.LayoutParams(dp(330), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         setContentView(root)
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
-            if (now == null) return@addOnGlobalFocusChangeListener
-            if (inside(right, now)) lastRight = now else if (inside(left, now)) lastLeft = now
-        }
         rightPane = right
         leftPane = left
+    }
+
+    /** The filter sheet: Add-on, Quality, Must have (all that are on), then Show N sources / Clear */
+    private fun buildSheet(): View {
+        val s = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(0xFF12172D.toInt())
+            elevation = dp(16).toFloat()
+            setPadding(dp(22), dp(24), dp(20), dp(20))
+            clipChildren = false
+            clipToPadding = false
+        }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        head.addView(label("Filter", 20f, bold = true))
+        sheetCount = label("", 12f, Ui.MUTED)
+        head.addView(sheetCount, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        s.addView(head)
+        fun section(name: String, row: LinearLayout) {
+            s.addView(label(name, 10f, 0xFF8F97B3.toInt(), bold = true).apply { letterSpacing = 0.08f },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
+            row.setPadding(dp(2), dp(8), dp(2), dp(2))
+            s.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) })
+        }
+        section("ADD-ON", addonRow)
+        section("QUALITY", qualityRow)
+        section("MUST HAVE · ALL THAT ARE ON", mustRow)
+        s.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
+        sheetShow = pillButton(null, "Show sources", primary = true).apply { setOnClickListener { showFilters(false); goToSide(toRight = true) } }
+        sheetClear = pillButton(null, "Clear").apply {
+            setOnClickListener { filter = "All"; toggles.clear(); addonFilter = null; addonChips(); markFilters(); render() }
+        }
+        buttons.addView(sheetShow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
+        buttons.addView(sheetClear)
+        s.addView(buttons)
+        sheet = s
+        return s
     }
 
     /** The focused source sits one card down from the top (the one above it in view), moved there at once, not glided */
@@ -263,13 +428,22 @@ class TitleActivity : AppCompatActivity() {
         Line.Views { listOf(backButton) },
         Line.Views { shownChildren(buttonsRow) },
         if (episodesBox.visibility == View.VISIBLE) Line.Views { shownChildren(seasonsRow) } else null,
-        if (episodesBox.visibility == View.VISIBLE) Line.Strip(episodesList, vertical = false) else null,
+        if (episodesBox.visibility == View.VISIBLE) Line.Strip(episodesList, vertical = series) else null,
     )
+
+    private fun sheetLines(): List<Line> = listOfNotNull(
+        if (addonRow.childCount > 0) Line.Views { shownChildren(addonRow) } else null,
+        Line.Views { shownChildren(qualityRow) },
+        Line.Views { shownChildren(mustRow) },
+        Line.Views { listOf(sheetShow, sheetClear) },
+    )
+
+    private fun sheetOpen() = sheet?.visibility == View.VISIBLE
 
     private fun rightLines(): List<Line> = listOfNotNull(
         Line.Views { listOf(filterButton) },
-        if (filtersOpen && addonRow.childCount > 0) Line.Views { shownChildren(addonRow) } else null,
-        if (filtersOpen) Line.Views { shownChildren(filterRow) } else null,
+        if (filtersOpen && sheet == null && addonRow.childCount > 0) Line.Views { shownChildren(addonRow) } else null,
+        if (filtersOpen && sheet == null) Line.Views { shownChildren(qualityRow) + shownChildren(mustRow) } else null,
         if ((sourcesList.adapter?.itemCount ?: 0) > 0) Line.Strip(sourcesList, vertical = true) else null,
     )
 
@@ -286,7 +460,7 @@ class TitleActivity : AppCompatActivity() {
         when (line) {
             is Line.Views -> line.views().let { v -> (v.firstOrNull { it.isSelected } ?: v.firstOrNull())?.requestFocus() }
             is Line.Strip -> {
-                val chosen = (line.list.adapter as? EpisodesAdapter)?.let { a -> a.items.indexOfFirst { it.optString("id") == a.chosen } } ?: -1
+                val chosen = (line.list.adapter as? EpisodeRows)?.let { a -> a.items.indexOfFirst { it.optString("id") == a.chosen } } ?: -1
                 itemAt(line.list, if (chosen >= 0) chosen else 0)
             }
         }
@@ -296,6 +470,7 @@ class TitleActivity : AppCompatActivity() {
         val last = if (toRight) lastRight else lastLeft
         if (last != null && last.isAttachedToWindow && last.isShown && last.requestFocus()) return
         if (toRight) rightLines().let { (it.lastOrNull { l -> l is Line.Strip } ?: it.firstOrNull())?.let(::enter) }
+        else if (series && episodesBox.visibility == View.VISIBLE) enter(Line.Strip(episodesList, vertical = true))
         else playButton.requestFocus()
     }
 
@@ -304,9 +479,12 @@ class TitleActivity : AppCompatActivity() {
         if (event.action != KeyEvent.ACTION_DOWN || code !in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT))
             return super.dispatchKeyEvent(event)
         val f = currentFocus ?: return super.dispatchKeyEvent(event)
-        val onRight = inside(rightPane, f)
-        if (!onRight && !inside(leftPane, f)) return super.dispatchKeyEvent(event)
-        val lines = if (onRight) rightLines() else leftLines()
+        // the filter sheet keeps the remote inside it until it closes
+        val inSheet = sheetOpen()
+        if (inSheet && !inside(sheet!!, f)) { sheetLines().firstOrNull()?.let(::enter); return true }
+        val onRight = !inSheet && inside(rightPane, f)
+        if (!inSheet && !onRight && !inside(leftPane, f)) return super.dispatchKeyEvent(event)
+        val lines = when { inSheet -> sheetLines(); onRight -> rightLines(); else -> leftLines() }
         val li = lines.indexOfFirst { l ->
             when (l) { is Line.Views -> l.views().any { inside(it, f) }; is Line.Strip -> inside(l.list, f) }
         }
@@ -330,7 +508,7 @@ class TitleActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_UP -> if (alongIsVertical) { if (!step(-1)) lineUp() } else lineUp()
             KeyEvent.KEYCODE_DPAD_DOWN -> if (alongIsVertical) step(+1) else lineDown()
             KeyEvent.KEYCODE_DPAD_LEFT -> if (alongIsVertical || !step(-1)) { if (onRight) goToSide(toRight = false) }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (alongIsVertical || !step(+1)) { if (!onRight) goToSide(toRight = true) }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (alongIsVertical || !step(+1)) { if (!onRight && !inSheet) goToSide(toRight = true) }
         }
         return true
     }
@@ -343,7 +521,7 @@ class TitleActivity : AppCompatActivity() {
         title.text = name
         desc.text = item.description
         val logoUrl = meta.optString("logo")
-        if (logoUrl.startsWith("http")) logo.load(logoUrl) {
+        if (logoUrl.startsWith("http") && !series) logo.load(logoUrl) {
             listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; title.visibility = View.GONE })
         }
         facts.text = android.text.SpannableStringBuilder().apply {
@@ -363,9 +541,10 @@ class TitleActivity : AppCompatActivity() {
             line("Country", meta.optString("country").takeIf { it != "null" }.orEmpty())
             line("Awards", meta.optString("awards").takeIf { it != "null" && it != "N/A" }.orEmpty())
         }
+        val seasonCount = meta.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
         metaLine.text = listOf(
             meta.optString("releaseInfo", meta.optString("year")),
-            meta.optString("runtime"),
+            if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
             meta.optJSONArray("genres").strings().take(3).joinToString(", "),
             meta.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" }?.let { "IMDb $it" }.orEmpty(),
         ).filter { it.isNotEmpty() }.joinToString("  ·  ")
@@ -386,11 +565,18 @@ class TitleActivity : AppCompatActivity() {
             episodesBox.visibility = View.VISIBLE
             val seasons = episodes.map { it.optInt("season") }.distinct()
             seasonsRow.removeAllViews()
-            for (s in seasons) seasonsRow.addView(chip("Season $s").apply { tag = s; setOnClickListener { showSeason(s) } },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+            for (s in seasons) seasonsRow.addView(chip("Season $s").apply {
+                tag = s
+                setOnClickListener { showSeason(s) }
+                // moving along the seasons shows each one's episodes
+                val grow = onFocusChangeListener
+                setOnFocusChangeListener { v, has -> grow?.onFocusChange(v, has); if (has && season != s) showSeason(s) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
             showSeason(start.optInt("season"))
             if (videoId != start.optString("id")) selectEpisode(start)
-            else { episodeLabel = labelFor(videoId, start); (episodesList.adapter as? EpisodesAdapter)?.chosen = videoId; episodesList.adapter?.notifyDataSetChanged() }
+            else { episodeLabel = labelFor(videoId, start); (episodesList.adapter as? EpisodeRows)?.choose(videoId); forLine() }
+            // the remote starts on the episode you're on, unless it has already moved
+            if (currentFocus === playButton) episodesList.post { if (currentFocus === playButton) enter(Line.Strip(episodesList, vertical = true)) }
         }
     }
 
@@ -398,16 +584,44 @@ class TitleActivity : AppCompatActivity() {
         season = s
         for (i in 0 until seasonsRow.childCount) seasonsRow.getChildAt(i).let { it.isSelected = it.tag == s }
         val list = episodes.filter { it.optInt("season") == s }
-        episodesList.adapter = EpisodesAdapter(list, videoId) { selectEpisode(it) }
+        episodesList.adapter = EpisodeRows(list, videoId, ::episodeState,
+            onFocus = { ep -> focusEpisode(ep) },
+            onPick = { ep -> episodeFocus?.cancel(); if (ep.optString("id") != videoId) selectEpisode(ep); goToSide(toRight = true) })
         val at = list.indexOfFirst { it.optString("id") == videoId }
         if (at > 0) episodesList.scrollToPosition(at)
+    }
+
+    /** ▲ ▼ through the episodes: the sources follow the one the remote rests on */
+    private fun focusEpisode(ep: JSONObject) {
+        episodeFocus?.cancel()
+        if (ep.optString("id") == videoId) return
+        episodeFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); selectEpisode(ep) }
     }
 
     private fun selectEpisode(ep: JSONObject) {
         videoId = ep.optString("id")
         episodeLabel = labelFor(videoId, ep)
-        (episodesList.adapter as? EpisodesAdapter)?.let { it.chosen = videoId; it.notifyDataSetChanged() }
+        (episodesList.adapter as? EpisodeRows)?.choose(videoId)
+        // ▶ lands at the top of the new episode's sources
+        lastRight = null
+        forLine()
         loadSources()
+    }
+
+    /** "for S1 · E3 The Quiet Island · best first" over the sources */
+    private fun forLine() { sourcesFor?.text = if (episodeLabel.isEmpty()) "" else "for $episodeLabel · best first" }
+
+    /** An episode's line under its name: "50 min left" with how far in, or when it aired (or will) */
+    private fun episodeState(ep: JSONObject): Pair<String, Float> {
+        val state = Play.library[item.id]?.optJSONObject("state")
+        if (state != null && state.optString("video_id") == ep.optString("id")) {
+            val at = state.optLong("timeOffset"); val len = state.optLong("duration")
+            if (at > 0 && len > 0) return "${((len - at) / 60_000).coerceAtLeast(1)} min left" to (at.toFloat() / len).coerceIn(0f, 1f)
+        }
+        val day = ep.optString("released").take(10)
+        val date = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null } ?: return "" to 0f
+        val shown = date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+        return (if (date.isAfter(java.time.LocalDate.now())) "Coming $shown" else "Aired $shown") to 0f
     }
 
     private fun labelFor(id: String, ep: JSONObject?): String {
@@ -521,16 +735,23 @@ class TitleActivity : AppCompatActivity() {
 
     private fun showFilters(open: Boolean) {
         filtersOpen = open
-        filtersBox.visibility = if (open) View.VISIBLE else View.GONE
-        if (open) (shownChildren(addonRow).firstOrNull { it.isSelected } ?: shownChildren(filterRow).firstOrNull())?.requestFocus()
+        val box = sheet ?: filtersBox
+        box.visibility = if (open) View.VISIBLE else View.GONE
+        if (open) (shownChildren(addonRow).firstOrNull { it.isSelected } ?: shownChildren(qualityRow).firstOrNull())?.requestFocus()
         filterLabel()
     }
 
     /** "Filter", or what's on and how many sources it leaves: "Filter: 4K + DV · 23" */
     private fun filterLabel() {
         val on = listOfNotNull(addonFilter, filter.takeIf { it != "All" }) + TOGGLES.filter { it in toggles }
-        filterButton.text = (if (filtersOpen) "▴ " else "▾ ") + if (on.isEmpty()) "Filter" else "Filter: ${on.joinToString(" + ")} · ${adapter.items.size}"
+        filterButton.text = if (sheet != null) { if (on.isEmpty()) "Filter" else "${on.joinToString(" + ")} · ${adapter.items.size}" }
+            else (if (filtersOpen) "▴ " else "▾ ") + if (on.isEmpty()) "Filter" else "Filter: ${on.joinToString(" + ")} · ${adapter.items.size}"
         filterButton.isSelected = on.isNotEmpty()
+        if (sheet != null) {
+            val all = limited(sources).size
+            sheetCount.text = if (on.isEmpty()) "$all sources" else "$all → ${adapter.items.size} sources"
+            setPill(sheetShow, null, "Show ${adapter.items.size} sources")
+        }
     }
 
     private fun limited(list: List<Source>) = Source.limited(list)
@@ -563,7 +784,8 @@ class TitleActivity : AppCompatActivity() {
         return state.optLong("timeOffset")
     }
 
-    private fun playWord() = if (resumeMs() > 30_000) "Resume" else "Play"
+    private fun playWord() = (if (resumeMs() > 30_000) "Resume" else "Play") +
+        if (series) videoId.split(':').takeIf { it.size >= 3 }?.let { " S${it[it.size - 2]} · E${it.last()}" }.orEmpty() else ""
 
 
     private fun play(source: Source) {
@@ -732,38 +954,83 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     }
 }
 
-/** A season's episodes as small pictures; the chosen one has a gold ring */
-class EpisodesAdapter(val items: List<JSONObject>, var chosen: String, private val onPick: (JSONObject) -> Unit) : RecyclerView.Adapter<EpisodesAdapter.Holder>() {
-    class Holder(val card: FrameLayout, val image: ImageView, val words: TextView) : RecyclerView.ViewHolder(card)
+/**
+ * A season's episodes, one under another:
+ *   [ still ]  3 · The Quiet Island
+ *   [▬▬▬    ]  22 min left
+ *              The crew lands somewhere that is not on any chart.
+ * The one whose sources are showing has a tangerine ring; the remote's has a white one.
+ */
+class EpisodeRows(val items: List<JSONObject>, var chosen: String, private val state: (JSONObject) -> Pair<String, Float>,
+                  private val onFocus: (JSONObject) -> Unit, private val onPick: (JSONObject) -> Unit) : RecyclerView.Adapter<EpisodeRows.Holder>() {
+    class Holder(val row: LinearLayout, val image: ImageView, val number: TextView, val bar: View, val name: TextView, val meta: TextView, val blurb: TextView) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
 
+    /** Moves the ring to this episode without rebuilding the rows (the remote keeps its place) */
+    fun choose(id: String) {
+        val old = items.indexOfFirst { it.optString("id") == chosen }
+        chosen = id
+        if (old >= 0) notifyItemChanged(old)
+        items.indexOfFirst { it.optString("id") == id }.takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
-        val card = FrameLayout(ctx).apply {
-            layoutParams = RecyclerView.LayoutParams(ctx.dp(176), ctx.dp(99)).apply { marginEnd = ctx.dp(10) }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(6), ctx.dp(5), ctx.dp(8), ctx.dp(5))
+            isFocusable = true
+            isClickable = true
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), round(0xFF232A4F.toInt(), 10, ctx, 2, Color.WHITE))
+                addState(intArrayOf(android.R.attr.state_selected), round(Color.TRANSPARENT, 10, ctx, 2, Ui.ACCENT))
+                addState(intArrayOf(), round(Color.TRANSPARENT, 10, ctx))
+            }
+            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(3) }
+        }
+        val thumb = FrameLayout(ctx).apply {
+            background = round(Ui.SURFACE_2, 6, ctx)
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            focusGrow(1.06f)
         }
+        val number = ctx.label("", 16f, 0x59FFFFFF, bold = true).apply { gravity = Gravity.CENTER }
+        thumb.addView(number, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val image = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        card.addView(image, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        card.addView(View(ctx).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE6000000.toInt(), 0x00000000)) },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(50), Gravity.BOTTOM))
-        val words = ctx.label("", 11f, bold = true, lines = 2).apply { setPadding(ctx.dp(8), 0, ctx.dp(8), ctx.dp(6)) }
-        card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        return Holder(card, image, words)
+        thumb.addView(image, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
+        thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START))
+        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(84), ctx.dp(47)).apply { marginEnd = ctx.dp(10) })
+        val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val name = ctx.label("", 13f, bold = true)
+        val meta = ctx.label("", 11f, Ui.MUTED)
+        val blurb = ctx.label("", 10f, 0xFF9AA1B8.toInt())
+        words.addView(name)
+        words.addView(meta, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(3) })
+        words.addView(blurb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(3) })
+        row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return Holder(row, image, number, bar, name, meta, blurb)
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val ep = items[position]
-        val ctx = holder.card.context
-        val on = ep.optString("id") == chosen
-        holder.card.background = round(Ui.SURFACE_2, 6, ctx)
-        holder.card.foreground = if (on) round(Color.TRANSPARENT, 6, ctx, 3, Ui.ACCENT) else icon(ctx, R.drawable.mq_focus)
-        holder.words.text = "E${ep.optInt("episode")}  ${ep.optString("name", ep.optString("title"))}"
-        holder.card.contentDescription = holder.words.text
-        holder.image.load(ep.optString("thumbnail").ifEmpty { null })
-        holder.card.setOnClickListener { onPick(ep) }
+        val ctx = holder.row.context
+        val n = ep.optInt("episode")
+        holder.row.isSelected = ep.optString("id") == chosen
+        holder.number.text = n.toString()
+        holder.name.text = "$n · ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode $n" }}"
+        val (line, done) = state(ep)
+        holder.meta.text = line
+        holder.meta.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
+        val about = ep.optString("overview").ifEmpty { ep.optString("description") }
+        holder.blurb.text = about
+        holder.blurb.visibility = if (about.isEmpty()) View.GONE else View.VISIBLE
+        holder.bar.layoutParams = (holder.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (ctx.dp(84) * done).toInt() }
+        holder.image.setImageDrawable(null)
+        ep.optString("thumbnail").takeIf { it.startsWith("http") }?.let { holder.image.load(it) }
+        holder.row.contentDescription = holder.name.text
+        holder.row.setOnFocusChangeListener { _, has -> if (has) onFocus(ep) }
+        holder.row.setOnClickListener { onPick(ep) }
     }
 }
