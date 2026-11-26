@@ -886,7 +886,8 @@ class TitleActivity : AppCompatActivity() {
         val shownCounts = if (downloading) releaseCounts else counts
         val names = listOf<String?>(null) + shownCounts.keys
         for (n in names) {
-            addonRow.addView(chip(if (n == null) "All" else "$n ${shownCounts[n]}").apply {
+            // the add-on's own name only ("AIOStreams", not "AIOStreams | ElfHosted"), so the chips fit the panel
+            addonRow.addView(chip(if (n == null) "All" else "${n.substringBefore(" | ").trim()} ${shownCounts[n]}").apply {
                 isSelected = n == addonFilter
                 setOnClickListener {
                     addonFilter = n
