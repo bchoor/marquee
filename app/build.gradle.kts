@@ -18,6 +18,9 @@ fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(
 val marqueeVersion = rootProject.file("version.txt").readText().trim()
 val (vMajor, vMinor, vPatch) = marqueeVersion.split(".").map { it.toInt() }
 
+// Release tasks build one APK per processor (see splits below)
+val releaseSplits = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+
 android {
     // (the Kotlin package keeps the name of the code Marquee was built from)
     namespace = "com.notdxbi.dxbi.tv"
@@ -50,16 +53,28 @@ android {
 
     buildTypes {
         debug {
-            // the emulator is x86
-            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
+            // the emulator is x86 (left off while the release splits are on: the two can't be set together)
+            if (!releaseSplits) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
         }
         release {
-            // 32-bit ARM (the Bravia) and 64-bit ARM (Fire TV Cube); Android installs only the one it needs
-            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+            // one APK per processor (splits below), so each carries only its own native code
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (signingValue("storeFile", "DXBI_TV_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // Release builds come out as two APKs, one per processor: marquee-arm32 (armeabi-v7a, the Bravia and the
+    // Fire TV Cube) and marquee-arm64 (arm64-v8a). Each holds only its own native code, so each is smaller than
+    // one APK carrying both. Google Play gets an app bundle instead and sends each TV only its own code.
+    // Splits can't sit beside the debug build's abiFilters, so they're on only when a release task runs.
+    splits {
+        abi {
+            isEnable = releaseSplits
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = false
         }
     }
 
