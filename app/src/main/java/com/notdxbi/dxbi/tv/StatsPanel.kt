@@ -44,7 +44,9 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     private val weights = listOf(1f, 1.3f, 0.9f, 0.95f)
     private val cells = mutableListOf<LinearLayout>()
     private val shown = mutableListOf<Column?>()
-    private val hint = TextView(ctx)
+    /** The keys, drawn as small buttons: [OK] show details   [Back] close */
+    private val hint = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+    private val okWhat = TextView(ctx)
     var details = false
         private set
 
@@ -59,12 +61,25 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
 
     init {
         view.addView(columns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        hint.apply {
+        hint.setPadding(dp(16), dp(8), dp(16), 0)
+        fun key(name: String) = TextView(ctx).apply {
+            text = name
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(Color.WHITE)
+            typeface = medium
+            background = round(Ui.BUTTON, 6, ctx)
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+        }
+        fun what(v: TextView, text: String) = v.apply {
+            this.text = text
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(Ui.MUTED)
-            gravity = Gravity.END
-            setPadding(dp(16), dp(8), dp(16), 0)
+            setPadding(dp(6), 0, dp(18), 0)
         }
+        hint.addView(key("OK"))
+        hint.addView(what(okWhat, ""))
+        hint.addView(key("Back"))
+        hint.addView(what(TextView(ctx), "close").apply { setPadding(dp(6), 0, 0, 0) })
         paintHint()
         view.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val inset = (ctx.resources.displayMetrics.widthPixels * 0.03f).toInt()
@@ -83,7 +98,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     }
 
     private fun paintHint() {
-        hint.text = (if (details) "OK  hide details" else "OK  show details") + "     Back  close"
+        okWhat.text = if (details) "hide details" else "show details"
     }
 
     fun show(cols: List<Column>) {
