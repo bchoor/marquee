@@ -18,6 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import okio.Path.Companion.toPath
 
 class MarqueeApp : Application() {
     override fun onCreate() {
@@ -28,6 +29,14 @@ class MarqueeApp : Application() {
         Omdb.init(this)
         Tmdb.init(this)
         PlaybackBus.listener = Play
+        // posters: a quarter of memory, and 256 MB on the TV, fetched through the same client
+        coil3.SingletonImageLoader.setSafe { ctx ->
+            coil3.ImageLoader.Builder(ctx)
+                .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.25).build() }
+                .diskCache { coil3.disk.DiskCache.Builder().directory(java.io.File(ctx.cacheDir, "images").absolutePath.toPath()).maxSizeBytes(256L * 1024 * 1024).build() }
+                .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { Api.http })) }
+                .build()
+        }
     }
 }
 

@@ -58,11 +58,16 @@ object Session {
 
     /** A title's details, from the first add-on that has them (Cinemeta) */
     suspend fun meta(type: String, id: String): JSONObject? {
+        val key = "$type/$id"
+        metas.get(key)?.let { return it }
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
-            try { Api.get(a.url("meta", type, id), 10_000).optJSONObject("meta")?.let { return it } } catch (_: Exception) { }
+            try { Api.get(a.url("meta", type, id), 10_000).optJSONObject("meta")?.let { metas.put(key, it); return it } } catch (_: Exception) { }
         }
         return null
     }
+
+    /** The last 150 titles' details, kept while the app runs (the disk cache keeps them a day) */
+    private val metas = android.util.LruCache<String, JSONObject>(150)
 
     /** Under a poster: the IMDb rating and/or the Rotten Tomatoes score, as chosen in Settings */
     fun scoresLine(item: Item): String {
