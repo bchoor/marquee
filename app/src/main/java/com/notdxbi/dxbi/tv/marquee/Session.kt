@@ -221,6 +221,8 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             if (has) onFocus(item)
         }
+        // a card that keeps the focus while it is given another title (a new page's rows) shows the new one up top
+        if (holder.card.hasFocus()) onFocus(item)
     }
 }
 
