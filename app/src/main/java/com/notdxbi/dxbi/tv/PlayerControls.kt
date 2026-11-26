@@ -299,7 +299,12 @@ class PlayerControls(
     }
 
     override fun closePanel(): Boolean {
-        statsPanel?.let { it.remove(); statsPanel = null; opener?.requestFocus(); poke(); return true }
+        statsPanel?.let {
+            it.remove(); statsPanel = null
+            handler.removeCallbacks(tick) // (show() starts it again)
+            show(); opener?.requestFocus(); poke()
+            return true
+        }
         if (!panelOpen) return false
         panel.visibility = View.GONE
         panelRows.removeAllViews()
@@ -558,6 +563,11 @@ class PlayerControls(
         closePanel()
         opener = from
         statsPanel = StatsPanel(activity, panel.parent as android.widget.FrameLayout)
+        // the stats have the screen to themselves: the controls go away (the stats keep updating), Back brings them back
+        root.visibility = View.GONE
+        clock?.visibility = View.GONE
+        playerView.subtitleView?.translationY = 0f
+        handler.removeCallbacks(hide)
         paint()
     }
 
