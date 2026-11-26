@@ -23,6 +23,7 @@ import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -96,6 +97,13 @@ class TitleActivity : AppCompatActivity() {
     private val releaseCounts = LinkedHashMap<String, Int>()
     private var releaseStatus = ""
     private var releaseJob: Job? = null
+    /** The indexers are being asked; [indexersDone] once they answered (so coming back doesn't ask again) */
+    private var searching = false
+    private var indexersDone = false
+    private val movieLock = kotlinx.coroutines.sync.Mutex()
+    /** The wait shown in the middle of the list while it's empty, and the thin bar over it once swarms are listed */
+    private var waitBox: View? = null
+    private var waitBar: View? = null
     /** The film's id in movielib; [addedHere] when this page added it only to list its releases */
     private var movielibId = 0
     private var addedHere = false
@@ -309,6 +317,26 @@ class TitleActivity : AppCompatActivity() {
         }
         val viewport = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
         viewport.addView(list, match())
+        // Download: the indexers can take a minute; say so in the middle of the empty list
+        waitBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            addView(android.widget.ProgressBar(context).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(label("Searching your indexers…", 15f, Ui.TEXT).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
+            addView(label("Each one is asked live, so this can take a minute", 12f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+        }
+        viewport.addView(waitBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // ...and once swarms are listed, a thin moving bar along the top while the indexers are still out
+        waitBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            visibility = View.GONE
+        }
+        viewport.addView(waitBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(4), Gravity.TOP))
         // what the bolt on a card means
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(viewport, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -359,10 +387,12 @@ class TitleActivity : AppCompatActivity() {
         header.addView(buttons)
         left.addView(header)
         // the show's description and cast: shown when the page opens, folded away once you move through the episodes
-        logo = ImageView(this)
         facts = label("")
         val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         blurb = b
+        // the show's logo art over its description (Bikram): it folds away with it
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; visibility = View.GONE }
+        b.addView(logo, LinearLayout.LayoutParams(dp(320), dp(80)).apply { bottomMargin = dp(10) })
         desc = label("", 14f, lines = 3).apply { setLineSpacing(0f, 1.15f) }
         b.addView(desc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val c = label("", 12f, Ui.MUTED, lines = 1)
@@ -612,8 +642,9 @@ class TitleActivity : AppCompatActivity() {
         title.text = name
         desc.text = item.description
         val logoUrl = meta.optString("logo")
-        if (logoUrl.startsWith("http") && !series) logo.load(logoUrl) {
-            listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; title.visibility = View.GONE })
+        if (logoUrl.startsWith("http")) logo.load(logoUrl) {
+            // a film's logo stands in for its name; a show keeps its name on the top line
+            listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; if (!series) title.visibility = View.GONE })
         }
         facts.text = android.text.SpannableStringBuilder().apply {
             fun line(name: String, value: String) {
@@ -839,6 +870,7 @@ class TitleActivity : AppCompatActivity() {
 
     /** "8 sources", plus any add-on that failed (the ones with nothing for this title stay quiet) */
     private fun status() {
+        waiting()
         if (downloading) { sourcesStatus.text = releaseStatus; return }
         val parts = mutableListOf<String>()
         parts += if (sources.isEmpty() && asking == 0) "No sources found" else "${sources.size} sources"
@@ -930,6 +962,7 @@ class TitleActivity : AppCompatActivity() {
         adapter.resumeKey = if (!downloading && resumeMs() > 30_000) pick()?.key.orEmpty() else ""
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         filterLabel()
+        waiting()
         if (!downloading) pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
 
@@ -994,46 +1027,122 @@ class TitleActivity : AppCompatActivity() {
     private fun decideDownload() {
         val b = downloadButton ?: return
         if (!movielib.enabled || sent) return
-        if (counts.containsKey("Emby")) { note("✓ In your library"); b.visibility = View.GONE; return }
+        val imdb = item.id.substringBefore(':')
+        if (counts.containsKey("Emby")) { movielib.forget(imdb); note("✓ In your library"); b.visibility = View.GONE; return }
+        // sent from this TV before: show how it's going instead of the button
+        val id = movielib.sentId(imdb)
+        if (id > 0) { movielibId = id; sent = true; b.visibility = View.GONE; follow(); return }
         b.visibility = View.VISIBLE
+    }
+
+    private var followJob: Job? = null
+
+    /** While the page is open, the line under the buttons follows the sent film through movielib's queue (every 5 s) */
+    private fun follow() {
+        followJob?.cancel()
+        val id = movielibId.takeIf { it > 0 } ?: return
+        val imdb = item.id.substringBefore(':')
+        followJob = lifecycleScope.launch {
+            var gone = 0
+            while (true) {
+                // nothing is asked while another page covers this one
+                if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
+                val p = try { movielib.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                when {
+                    p == null -> {}
+                    p.done -> { note(p.line.orEmpty()); movielib.forget(imdb); return@launch }
+                    p.line != null -> { gone = 0; note(p.line) }
+                    // not in the queue yet (just sent), or taken out of it: give up after a minute
+                    ++gone > 12 -> { note("Not in movielib's queue any more · see movielib"); return@launch }
+                }
+                kotlinx.coroutines.delay(5_000)
+            }
+        }
     }
 
     private fun note(text: String) { downloadNote?.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE } }
 
-    /** ⬇: the right panel lists the film's releases from movielib's indexers, best first, with the same cards and Filter */
+    /**
+     * ⬇: the right panel lists what can be downloaded, best first, with the same cards and Filter. The
+     * add-on's swarms (swarmio) are there at once, since they go straight to movielib's swarm client;
+     * the releases from movielib's own indexers join them when the slower live search answers.
+     */
     private fun enterDownload() {
         if (downloading) { goToSide(toRight = true); return }
         downloading = true
         panelHeading.text = "Download"
-        addonHead.text = "INDEXER"
+        addonHead.text = "FROM"
         instantCaption?.visibility = View.GONE
         (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.GONE
         addonFilter = null
         showAll = false
         lastRight = null
-        if (releases.isEmpty()) releaseStatus = "Searching your indexers…"
+        // the swarms the add-ons already gave this page, ready to send
+        val swarms = sources.mapNotNull { movielib.fromStream(it) }
+        val have = releases.map { it.key }.toSet()
+        releases.addAll(swarms.filter { it.key !in have })
+        countReleases()
+        if (!indexersDone) { searching = true; releaseStatus = releaseLine() }
         addonChips(); status(); render()
-        if (releases.isNotEmpty()) { goToSide(toRight = true); return }
+        if (releases.isNotEmpty()) goToSide(toRight = true)
+        if (indexersDone) return
         releaseJob?.cancel()
         releaseJob = lifecycleScope.launch {
+            var why: String? = null
             try {
-                val imdb = item.id.substringBefore(':')
-                if (movielibId == 0) {
-                    val m = movielib.lookup(imdb) ?: throw ApiError("movielib doesn't know this film")
-                    if (m.id > 0) movielibId = m.id else { movielibId = movielib.add(m); addedHere = true }
-                }
-                val got = movielib.releases(movielibId)
-                releases.clear()
-                releases.addAll(got.sortedByDescending { it.score })
-                releaseCounts.clear()
-                for (s in releases) releaseCounts.merge(s.addon.name, 1, Int::plus)
-                releaseStatus = if (releases.isEmpty()) "Nothing found on your indexers" else "${releases.size} from your indexers · best first"
+                val got = movielib.releases(movielibMovie())
+                val keys = releases.map { it.key }.toSet()
+                releases.addAll(got.filter { it.key !in keys })
+                indexersDone = true
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { releaseStatus = "Couldn't search (${e.message})" }
+            catch (e: Exception) { why = e.message ?: "no answer" }
+            searching = false
+            countReleases()
+            releaseStatus = releaseLine(why)
             if (!downloading) return@launch
             addonChips(); status(); render()
             if (releases.isNotEmpty() && currentFocus.let { it == null || it === downloadButton }) goToSide(toRight = true)
         }
+    }
+
+    private fun countReleases() {
+        val sorted = releases.sortedByDescending { it.score }
+        releases.clear(); releases.addAll(sorted)
+        releaseCounts.clear()
+        for (s in releases) releaseCounts.merge(s.addon.name, 1, Int::plus)
+    }
+
+    /** "6 swarms · searching your indexers…", "6 swarms · 14 from your indexers · best first" */
+    private fun releaseLine(failed: String? = null): String {
+        val swarms = releases.count { it.json.has("push") }
+        val indexed = releases.size - swarms
+        val parts = mutableListOf<String>()
+        if (swarms > 0) parts += "$swarms swarms"
+        when {
+            searching -> parts += "searching your indexers…"
+            failed != null -> parts += "indexers failed ($failed)"
+            indexed > 0 -> parts += "$indexed from your indexers"
+            else -> parts += "nothing on your indexers"
+        }
+        if (!searching && releases.isNotEmpty()) parts += "best first"
+        return parts.joinToString(" · ")
+    }
+
+    /** The film's id in movielib, adding it (unmonitored, no search) when movielib doesn't have it yet */
+    private suspend fun movielibMovie(): Int = movieLock.withLock {
+        if (movielibId == 0) {
+            val m = movielib.lookup(item.id.substringBefore(':')) ?: throw ApiError("movielib doesn't know this film")
+            if (m.id > 0) movielibId = m.id else { movielibId = movielib.add(m); addedHere = true }
+        }
+        movielibId
+    }
+
+    /** The spinner in the middle while the list is empty and the indexers are out; a thin bar over the list after */
+    private fun waiting() {
+        val wait = downloading && searching
+        val empty = adapter.items.isEmpty()
+        waitBox?.visibility = if (wait && empty) View.VISIBLE else View.GONE
+        waitBar?.visibility = if (wait && !empty) View.VISIBLE else View.GONE
     }
 
     /** Back (or ◀): the play sources come back; a film added here only to look is taken out of movielib again */
@@ -1041,6 +1150,8 @@ class TitleActivity : AppCompatActivity() {
         if (!downloading) return
         downloading = false
         releaseJob?.cancel()
+        searching = false
+        waiting()
         panelHeading.text = "Sources"
         addonHead.text = "ADD-ON"
         instantCaption?.visibility = View.VISIBLE
@@ -1054,11 +1165,12 @@ class TitleActivity : AppCompatActivity() {
 
     /** OK on a release: movielib sends it to its download client and imports it when it lands; Emby adds it from there */
     private fun send(s: Source) {
-        val id = movielibId.takeIf { it > 0 } ?: return
         Toast.makeText(this, "Sending to movielib…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val client = try {
-                try { movielib.grab(id, s) } catch (_: movielib.NotInCache) {
+                val id = movielibMovie()
+                if (s.json.has("push")) movielib.push(id, s)
+                else try { movielib.grab(id, s) } catch (_: movielib.NotInCache) {
                     // movielib forgets a search after a while: search again and send the same release
                     val guid = s.json.optJSONObject("movielib")?.optString("guid")
                     val again = movielib.releases(id).firstOrNull { it.json.optJSONObject("movielib")?.optString("guid") == guid }
@@ -1073,7 +1185,9 @@ class TitleActivity : AppCompatActivity() {
             addedHere = false
             Toast.makeText(this@TitleActivity, "Sent to $client via movielib. Emby adds it when it lands.", Toast.LENGTH_LONG).show()
             val what = listOf(s.resLabel, s.pictureLabel).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" ")
-            note("Sent to movielib · ${listOf(what, client).filter { it.isNotEmpty() }.joinToString(" · ")} · progress is in movielib")
+            note("Sent to ${client} via movielib${if (what.isNotEmpty()) " · $what" else ""} · waiting for it to start")
+            movielib.markSent(item.id.substringBefore(':'), movielibMovie())
+            follow()
             leaveDownload()
             downloadButton?.visibility = View.GONE
             playButton.requestFocus()
