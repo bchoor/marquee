@@ -152,6 +152,17 @@ object Tmdb {
     /** A title picked to find more like it */
     class Seed(val kind: String, val id: Int, val name: String, val year: String, val poster: String)
 
+    /** A title already open in Marquee (by its IMDb id) as a seed for Like these */
+    suspend fun seedFor(imdb: String, type: String): Seed? {
+        if (!enabled || !imdb.startsWith("tt")) return null
+        val kind = if (type == "movie") "movie" else "tv"
+        val r = call("/find/$imdb?external_source=imdb_id")?.optJSONArray(if (kind == "movie") "movie_results" else "tv_results").objects().firstOrNull() ?: return null
+        imdbMemory["$kind/${r.optInt("id")}"] = imdb
+        return Seed(kind, r.optInt("id"), r.optString(if (kind == "movie") "title" else "name"),
+            r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4),
+            r.optString("poster_path").let { if (it.isEmpty() || it == "null") "" else IMG + "w185" + it })
+    }
+
     /** Movies and shows whose name matches, most popular first */
     suspend fun findSeeds(text: String): kotlin.collections.List<Seed> {
         if (!enabled || text.isBlank()) return emptyList()

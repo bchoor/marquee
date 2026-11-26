@@ -83,9 +83,13 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
         return list.objects().mapNotNull { c ->
             val extras = c.optJSONArray("extra").objects()
             val required = extras.any { it.optBoolean("isRequired") } || (c.optJSONArray("extraRequired")?.length() ?: 0) > 0
-            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), c.optString("name", c.optString("id")))
+            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c))
         }
     }
+
+    /** A catalog's own name; an add-on that gives none (or a JSON null, read as "null") gets its own name instead */
+    private fun catalogName(c: JSONObject): String =
+        c.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: name.takeIf { it.isNotBlank() && it != "null" } ?: c.optString("id")
 
     fun searchCatalogs(): List<Catalog> {
         val list = manifest.optJSONArray("catalogs") ?: return emptyList()
@@ -93,7 +97,7 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
             val extras = c.optJSONArray("extra").objects()
             val search = extras.any { it.optString("name") == "search" } || c.optJSONArray("extraSupported")?.strings()?.contains("search") == true
             val otherRequired = extras.any { it.optBoolean("isRequired") && it.optString("name") != "search" }
-            if (search && !otherRequired) Catalog(this, c.optString("type"), c.optString("id"), c.optString("name", c.optString("id"))) else null
+            if (search && !otherRequired) Catalog(this, c.optString("type"), c.optString("id"), catalogName(c)) else null
         }
     }
 }
