@@ -13,6 +13,11 @@ val keystoreProps = Properties().apply {
 }
 fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
 
+// The version is version.txt (MAJOR.MINOR.PATCH), the same as the release tag (v0.1.0). The version code
+// starts above every build made in the dx.bi fork (2.38.5 = 23805), so a release installs over those
+val marqueeVersion = rootProject.file("version.txt").readText().trim()
+val (vMajor, vMinor, vPatch) = marqueeVersion.split(".").map { it.toInt() }
+
 android {
     // (the Kotlin package keeps the name of the code Marquee was built from)
     namespace = "com.notdxbi.dxbi.tv"
@@ -22,9 +27,8 @@ android {
         applicationId = "com.bchoor.marquee"
         minSdk = 24
         targetSdk = 35
-        // above every build made in the dx.bi fork (2.38.5 = 23805), so this one installs over them
-        versionCode = 30001
-        versionName = "1.0"
+        versionCode = 30000 + vMajor * 10000 + vMinor * 100 + vPatch
+        versionName = marqueeVersion
     }
 
     signingConfigs {

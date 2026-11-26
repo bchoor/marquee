@@ -1,14 +1,16 @@
 name: Build
 
-# Builds Marquee's signed APK (kept as the run's artifact "marquee"; attached to a release when one is published).
+# Builds Marquee's signed APK, kept as the run's artifact "marquee".
+# Pushing a tag vX.Y.Z (matching version.txt) also publishes the GitHub release, with
+# docs/releases/vX.Y.Z.md as its notes and marquee.apk attached. See RELEASING.md.
 #
 # Signed with Marquee's key, kept in the repository's secrets:
 #   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
 #   DXBI_TV_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
 # Without them the job stops before building: a differently signed APK can't install over Marquee.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,13 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v4
+
+      - name: Release tag matches version.txt and has notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          [ "v$(cat version.txt)" = "$tag" ] || { echo "::error::$tag but version.txt says $(cat version.txt)"; exit 1; }
+          [ -s "docs/releases/$tag.md" ] || { echo "::error::docs/releases/$tag.md is missing"; exit 1; }
 
       - uses: actions/setup-java@v4
         with:
@@ -63,8 +72,10 @@ jobs:
           path: marquee.apk
           if-no-files-found: error
 
-      - name: Attach to the release
-        if: github.event_name == 'release'
-        run: gh release upload "${{ github.event.release.tag_name }}" marquee.apk --clobber
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cp marquee.apk "marquee-${GITHUB_REF_NAME}.apk"
+          gh release create "$GITHUB_REF_NAME" "marquee-${GITHUB_REF_NAME}.apk" --title "Marquee $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
         env:
           GH_TOKEN: ${{ github.token }}
