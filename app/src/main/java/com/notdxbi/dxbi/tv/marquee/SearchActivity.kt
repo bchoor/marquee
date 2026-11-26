@@ -26,8 +26,10 @@ import java.net.URLEncoder
 
 /** Search every add-on that can search, as you type */
 class SearchActivity : AppCompatActivity() {
-    private val rows = RowsAdapter({}, { remember(box.text.toString()); Session.open(this, it) })
+    private val rows = RowsAdapter({ band.view.visibility = android.view.View.VISIBLE; band.show(it) }, { remember(box.text.toString()); Session.open(this, it) })
     private lateinit var recent: LinearLayout
+    /** The result the remote rests on: plot, genres and cast (shown once the remote reaches the results) */
+    private lateinit var band: DetailsBand
     private lateinit var recentBox: LinearLayout
     private var job: Job? = null
     private lateinit var box: EditText
@@ -70,6 +72,9 @@ class SearchActivity : AppCompatActivity() {
         recentBox.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(recent) })
         recentBox.addView(label("Long-press a search to remove it", 11f, Ui.MUTED).apply { setPadding(dp(4), dp(2), 0, 0) })
         root.addView(recentBox)
+        band = DetailsBand(this, "")
+        band.view.visibility = android.view.View.GONE
+        root.addView(band.view)
         list = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(context)
             adapter = rows
@@ -121,6 +126,7 @@ class SearchActivity : AppCompatActivity() {
         val past = history()
         recent.removeAllViews()
         recentBox.visibility = if (past.isEmpty() || box.text.trim().length >= 2) android.view.View.GONE else android.view.View.VISIBLE
+        if (recentBox.visibility == android.view.View.VISIBLE) band.view.visibility = android.view.View.GONE
         for (q in past) {
             recent.addView(pillButton(R.drawable.ic_mq_search, q).apply {
                 isFocusable = true

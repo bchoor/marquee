@@ -38,7 +38,7 @@ class DiscoverActivity : AppCompatActivity() {
     private lateinit var adapter: CardsAdapter
     private lateinit var grid: RecyclerView
     private lateinit var status: TextView
-    private lateinit var focusLine: TextView
+    private lateinit var band: DetailsBand
     private lateinit var modes: LinearLayout
     private lateinit var chips: LinearLayout
     private lateinit var seedRow: LinearLayout
@@ -76,11 +76,12 @@ class DiscoverActivity : AppCompatActivity() {
         val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(8), 0, dp(4)) }
         status = label("", 14f, Ui.MUTED)
         line.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(18) })
-        focusLine = label("", 14f, Ui.PEACH, bold = true)
-        line.addView(focusLine)
         root.addView(line)
+        // the poster the remote rests on: plot, genres and cast, as on Home
+        band = DetailsBand(this, "Rest on a poster to see its details here")
+        root.addView(band.view)
 
-        adapter = CardsAdapter(items, false, { focusLine.text = listOf(it.name, it.year, it.rating.takeIf { r -> r.isNotEmpty() }?.let { r -> "★ $r" }).filter { s -> !s.isNullOrEmpty() }.joinToString(" · ") }, { Session.open(this, it) })
+        adapter = CardsAdapter(items, false, { band.show(it) }, { Session.open(this, it) })
         val cardW = dp(112) + dp(22)
         val span = (resources.displayMetrics.widthPixels - dp(64)) / cardW
         grid = RecyclerView(this).apply {
@@ -262,7 +263,6 @@ class DiscoverActivity : AppCompatActivity() {
         job?.cancel()
         // the posters on screen stay until the new ones arrive, then change in place (no blank page)
         replacing = true
-        focusLine.text = ""
         page = 1; more = false; loading = false
         if (!Tmdb.enabled) { replaceWith(emptyList()); status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
         if (like) {
