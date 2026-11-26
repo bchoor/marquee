@@ -591,10 +591,12 @@ class PlayerControls(
 
         lines += ""
         lines += "— NETWORK —"
-        // seconds of video downloaded ahead of what's playing, against the 50 s the player fills up to (Media3's default)
+        // seconds of video downloaded ahead of what's playing, against the 60 s the player fills up to (StreamBuffer)
         val ahead = exo.totalBufferedDuration / 1000f
-        val full = (ahead / 50f * 16).toInt().coerceIn(0, 16)
-        lines += "Buffer [" + "■".repeat(full) + "·".repeat(16 - full) + "] %.1f of 50 s".format(ahead)
+        val target = StreamBuffer.MAX_MS / 1000f
+        val full = (ahead / target * 16).toInt().coerceIn(0, 16)
+        lines += "Buffer [" + "■".repeat(full) + "·".repeat(16 - full) + "] %.1f of %.0f s".format(ahead, target)
+        lines += "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576)
         if (bandwidth > 0) lines += "Download %.0f Mbps".format(bandwidth / 1_000_000f)
         lines += "Stalls $stalls" + (if (firstFrameMs >= 0) " · started in %.1f s".format(firstFrameMs / 1000f) else "")
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
