@@ -226,15 +226,13 @@ class TitleActivity : AppCompatActivity() {
         head.addView(filterButton)
         zone.addView(head)
         right.addView(zone)
-        filtersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
-        zone.addView(filtersBox)
-        filtersBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(addonRow) })
-        filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(8), dp(2), dp(8)) }
-        filterRow.addView(qualityRow); filterRow.addView(mustRow)
-        filtersBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(filterRow) })
         right.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
         body.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         root.addView(body, match())
+        // the same filter sheet as a series page (Bikram: filters must look and work the same everywhere)
+        filtersBox = LinearLayout(this)
+        filterRow = LinearLayout(this)
+        root.addView(buildSheet(), FrameLayout.LayoutParams(dp(330), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         setContentView(root)
         rightPane = right
         leftPane = left
