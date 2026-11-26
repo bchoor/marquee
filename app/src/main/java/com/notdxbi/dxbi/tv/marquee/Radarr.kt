@@ -115,19 +115,114 @@ object Radarr {
         return Source(addon, json)
     }
 
-    fun isRelease(s: Source) = s.addon.id.startsWith(ADDON_PREFIX)
+    fun isRelease(s: Source) = s.addon.id.startsWith(ADDON_PREFIX) || s.json.has("push")
     fun protocol(s: Source) = s.json.optJSONObject("radarr")?.optString("protocol").orEmpty()
+
+    private val HASH = Regex("""(?<![0-9a-fA-F])([0-9a-fA-F]{40})(?![0-9a-fA-F])""")
+
+    /** A torrent's info hash: the add-on's own field, else the one in a debrid link (Torrentio's /resolve/…/<hash>/…) */
+    fun hash(s: Source): String? =
+        s.json.optString("infoHash").takeIf { it.length == 40 }?.lowercase()
+            ?: s.url.takeIf { "/resolve/" in it }?.let { HASH.find(it.substringAfter("/resolve/")) }?.groupValues?.get(1)?.lowercase()
+
+    /**
+     * An add-on's torrent stream (Torrentio) as a release Radarr can take at once: no indexer search, the
+     * magnet goes to the torrent download client (rdt-client fetches it through Real-Debrid). The card
+     * stays the add-on's, so it ranks, filters and reads as on the play list.
+     */
+    fun fromStream(s: Source): Source? {
+        val h = hash(s) ?: return null
+        val text = s.json.optString("title").ifEmpty { s.json.optString("description") }
+        // the torrent's name is the first line; a pack's file name follows on the next
+        val name = text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("👤") && !it.startsWith("💾") }
+            ?.ifEmpty { null } ?: s.fileName.ifEmpty { return null }
+        val magnet = "magnet:?xt=urn:btih:$h&dn=" + java.net.URLEncoder.encode(name, "UTF-8")
+        val json = JSONObject(s.json.toString()).put("push", JSONObject().put("title", name).put("magnet", magnet))
+        return Source(s.addon, json)
+    }
+
+    /** Hands an add-on's torrent straight to Radarr, which sends it to its torrent client; returns the client's name */
+    suspend fun push(movieId: Int, s: Source): String {
+        val p = s.json.optJSONObject("push") ?: throw ApiError("not a torrent")
+        // the film must be wanted, or Radarr turns a pushed release down
+        monitor(movieId)
+        val body = JSONObject()
+            .put("title", p.optString("title"))
+            .put("downloadUrl", p.optString("magnet"))
+            .put("magnetUrl", p.optString("magnet"))
+            .put("infoHash", p.optString("magnet").substringAfter("btih:").substringBefore('&'))
+            .put("protocol", "torrent")
+            .put("movieId", movieId)
+            .put("indexer", s.addon.name)
+            .put("publishDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date()))
+        val r = call("/release/push", "POST", body)
+        val got = (r as? JSONArray)?.optJSONObject(0) ?: (r as? JSONObject)
+        if (got?.optBoolean("rejected") == true) {
+            val why = got.optJSONArray("rejections")?.let { a -> (0 until a.length()).mapNotNull { i -> (a.opt(i) as? String) ?: (a.opt(i) as? JSONObject)?.optString("reason") } }.orEmpty()
+            throw ApiError(why.firstOrNull { it.isNotEmpty() } ?: "Radarr turned it down")
+        }
+        return clientFor("torrent")
+    }
+
+    private suspend fun monitor(movieId: Int) {
+        try {
+            val m = call("/movie/$movieId") as JSONObject
+            if (!m.optBoolean("monitored")) call("/movie/$movieId", "PUT", m.put("monitored", true))
+        } catch (_: Exception) {}
+    }
 
     /** Sends that exact release to Radarr's download client for its protocol; returns the client's name */
     suspend fun grab(movieId: Int, s: Source): String {
         val r = s.json.optJSONObject("radarr") ?: throw ApiError("not a Radarr release")
         call("/release", "POST", JSONObject().put("guid", r.optString("guid")).put("indexerId", r.optInt("indexerId")).put("movieId", movieId))
         // the film is wanted now: Radarr keeps it, upgrades aside, and imports what lands
-        try {
-            val m = call("/movie/$movieId") as JSONObject
-            if (!m.optBoolean("monitored")) call("/movie/$movieId", "PUT", m.put("monitored", true))
-        } catch (_: Exception) {}
+        monitor(movieId)
         return clientFor(r.optString("protocol"))
+    }
+
+    // ---- films sent from this TV: only these are ever asked about (Bikram: no calls for every film) ----
+    private fun sentList() = try { JSONObject(Prefs.text("radarr_sent").ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
+    /** The Radarr id of a film sent from this TV, or 0 */
+    fun sentId(imdb: String) = sentList().optInt(imdb)
+    fun markSent(imdb: String, movieId: Int) = Prefs.setText("radarr_sent", sentList().put(imdb, movieId).toString())
+    fun forget(imdb: String) = Prefs.setText("radarr_sent", sentList().apply { remove(imdb) }.toString())
+
+    /**
+     * Where a sent film is: "Downloading 42% · 12 min left · rdt-client", "Queued in NZBGet", "Importing…",
+     * or null once it has left the queue. [done] is true when Radarr has the file.
+     */
+    class Progress(val line: String?, val done: Boolean)
+    suspend fun progress(movieId: Int): Progress {
+        val q = call("/queue?movieIds=$movieId&pageSize=5") as JSONObject
+        val r = q.optJSONArray("records").objects().firstOrNull { it.optInt("movieId") == movieId }
+        if (r == null) {
+            val has = try { (call("/movie/$movieId") as JSONObject).optBoolean("hasFile") } catch (_: Exception) { false }
+            return Progress(if (has) "✓ Downloaded · Emby adds it shortly" else null, has)
+        }
+        val size = r.optDouble("size", 0.0)
+        val left = r.optDouble("sizeleft", 0.0)
+        val pct = if (size > 0) (((size - left) / size) * 100).toInt().coerceIn(0, 100) else 0
+        val client = r.optString("downloadClient")
+        val state = r.optString("trackedDownloadState")
+        val status = r.optString("status")
+        val eta = r.optString("timeleft").takeIf { it.isNotEmpty() && it != "null" }?.let { t ->
+            // "00:12:34" or "1.02:03:04"
+            val p = t.split(':', '.').mapNotNull { it.toIntOrNull() }
+            when {
+                p.size >= 4 -> "${p[0]} d ${p[1]} h left"
+                p.size == 3 && p[0] > 0 -> "${p[0]} h ${p[1]} min left"
+                p.size == 3 -> "${maxOf(1, p[1])} min left"
+                else -> null
+            }
+        }
+        val line = when {
+            state.equals("importPending", true) || state.equals("importing", true) -> "Importing into your library…"
+            status.equals("warning", true) || state.equals("failedPending", true) -> "Download stalled in ${client.ifEmpty { "the client" }} · see Radarr"
+            status.equals("queued", true) || (pct == 0 && left >= size) -> "Queued in ${client.ifEmpty { "the download client" }}"
+            status.equals("completed", true) -> "Downloaded · importing…"
+            else -> listOfNotNull("Downloading $pct%", eta, client.ifEmpty { null }).joinToString(" · ")
+        }
+        return Progress(line, false)
     }
 
     private suspend fun clientFor(protocol: String): String = try {
