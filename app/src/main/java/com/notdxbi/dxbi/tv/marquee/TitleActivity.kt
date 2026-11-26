@@ -1079,8 +1079,16 @@ class TitleActivity : AppCompatActivity() {
                 // a download that was cancelled or finished elsewhere: offer the button again
                 if (Radarr.sentId(imdb) > 0) Radarr.forget(imdb)
                 if (id != null) radarrId = id
-                note(if (p?.done == true) p.line.orEmpty() else "Not in your library · ⬇ to download")
-                b.visibility = View.VISIBLE
+                if (p?.done == true) {
+                    // Radarr has a file Emby hasn't picked up yet: it's a copy you have, so ⟳ replaces it
+                    note(p.line.orEmpty())
+                    redownload = true
+                    b.visibility = View.GONE
+                    replaceButton?.visibility = View.VISIBLE
+                } else {
+                    note("Not in your library · ⬇ to download")
+                    b.visibility = View.VISIBLE
+                }
             }
         }
     }
@@ -1270,8 +1278,10 @@ class TitleActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val client = try {
                 val id = radarrMovie()
-                // Radarr only takes an upgrade over a file it has: the old copy goes first
-                if (redownload) Radarr.dropFiles(id)
+                // Radarr only imports an upgrade over a file it has, and its profiles allow none: any copy
+                // Radarr still has goes first, so the release picked here always imports (even when Emby
+                // hadn't shown the copy yet and the page offered ⬇ rather than ⟳)
+                Radarr.dropFiles(id)
                 if (s.json.has("push")) Radarr.push(id, s)
                 else try { Radarr.grab(id, s) } catch (_: Radarr.NotInCache) {
                     // Radarr forgets a search after a while: search again and send the same release
