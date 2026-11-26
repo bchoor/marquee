@@ -23,6 +23,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -54,6 +58,55 @@ import java.util.concurrent.TimeUnit
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity() {
+    private var playUrl = ""
+    private val subConfigs = mutableListOf<MediaItem.SubtitleConfiguration>()
+    private val subSeen = mutableSetOf<String>()
+    private var subSearch: org.json.JSONArray? = null
+    private var separateAudio = false
+
+    /** Whether the subtitles menu can offer "Find more subtitles" (the page sent where to ask) */
+    fun canFindSubtitles() = !separateAudio && (subSearch?.length() ?: 0) > 0
+
+    /**
+     * Asks the subtitle add-ons again (with a longer wait than at the start, and by file name), adds what's new
+     * to the video's subtitles and reloads it at the same spot. [done] gets how many were added.
+     */
+    fun findSubtitles(done: (Int) -> Unit) {
+        val search = subSearch ?: return done(0)
+        val exo = player ?: return done(0)
+        lifecycleScope.launch {
+            val found = mutableListOf<Pair<String, org.json.JSONObject>>()
+            kotlinx.coroutines.coroutineScope {
+                (0 until search.length()).mapNotNull { search.optJSONObject(it) }.map { q ->
+                    async {
+                        try { com.notdxbi.dxbi.tv.marquee.Api.get(q.optString("url"), 20_000).optJSONArray("subtitles")
+                            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { q.optString("name") to it } } ?: emptyList() }
+                        catch (_: Exception) { emptyList() }
+                    }
+                }.awaitAll().flatten().let { found += it }
+            }
+            val first = listOf("eng", "en", "hin", "hi")
+            val fresh = found.filter { (_, s) -> s.optString("url").isNotEmpty() && subSeen.add(s.optString("url")) }
+                .sortedBy { (_, s) -> first.indexOf(s.optString("lang").lowercase()).let { if (it < 0) 99 else it } }
+                .take(40)
+            fresh.forEachIndexed { i, (name, s) ->
+                val u = s.optString("url")
+                val lang = s.optString("lang")
+                subConfigs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(u))
+                    .setId("found-${subConfigs.size}-$i")
+                    .setMimeType(subtitleMime(u))
+                    .setLanguage(lang.ifEmpty { null })
+                    .setLabel("${com.notdxbi.dxbi.tv.marquee.Play.language(lang)} · $name")
+                    .build()
+            }
+            if (fresh.isNotEmpty()) {
+                val at = exo.currentPosition
+                exo.setMediaItem(MediaItem.Builder().setUri(Uri.parse(playUrl)).setSubtitleConfigurations(subConfigs.toList()).build(), at)
+                exo.prepare()
+            }
+            done(fresh.size)
+        }
+    }
 
     private lateinit var playerView: PlayerView
     private lateinit var controls: Controls
@@ -470,6 +523,12 @@ class PlayerActivity : AppCompatActivity() {
             .setUri(Uri.parse(url))
             .setSubtitleConfigurations(subtitles)
             .build()
+        // kept for "Find more subtitles", which adds to the list and reloads the video where it is
+        playUrl = url
+        subConfigs.clear(); subConfigs.addAll(subtitles)
+        subSeen.clear(); stream.optJSONArray("subtitles")?.let { l -> for (i in 0 until l.length()) subSeen += l.optJSONObject(i)?.optString("url").orEmpty() }
+        subSearch = stream.optJSONArray("subtitleSearch")
+        separateAudio = stream.optString("audioUrl").isNotEmpty()
         val startMs = stream.optLong("startMs", 0L).coerceAtLeast(0L)
         val audioUrl = stream.optString("audioUrl")
         if (audioUrl.isNotEmpty()) {
