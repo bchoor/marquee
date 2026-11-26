@@ -428,12 +428,26 @@ class TitleActivity : AppCompatActivity() {
         val id = videoId
         showAll = false
         val askers = Session.addons.filter { it.supports("stream", item.type, id) && Prefs.streamsOn(it.id) }
-        if (askers.isEmpty()) { sourcesStatus.text = "None of your add-ons has sources for this"; return }
-        asking = askers.size
+        val emby = Emby.signedIn
+        if (askers.isEmpty() && !emby) { sourcesStatus.text = "None of your add-ons has sources for this"; return }
+        asking = askers.size + if (emby) 1 else 0
         status()
         setPill(playButton, null, playWord(), "Finding sources…")
         loadJob = lifecycleScope.launch {
-            val jobs = askers.map { a ->
+            // Bikram's own Emby copies, matched by IMDb id, listed with the add-ons' sources
+            val embyJob = if (!emby) null else launch {
+                val got = withTimeoutOrNull(15_000) {
+                    try { Emby.sources(item.type, id) } catch (e: Exception) { failed["Emby"] = e.message ?: "error"; null }
+                }
+                if (got == null && "Emby" !in failed) failed["Emby"] = "timed out"
+                android.util.Log.i("MarqueeStreams", "addon=Emby streams=${got?.size ?: 0}")
+                asking--
+                if (!got.isNullOrEmpty()) counts["Emby"] = got.size
+                merge(got.orEmpty())
+                addonChips()
+                status()
+            }
+            val jobs = listOfNotNull(embyJob) + askers.map { a ->
                 launch {
                     val started = System.currentTimeMillis()
                     var http = "ok"
