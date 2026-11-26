@@ -47,6 +47,8 @@
 
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.HomeActivity"
+            android:banner="@drawable/marquee_banner"
+            android:icon="@mipmap/marquee_launcher"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
