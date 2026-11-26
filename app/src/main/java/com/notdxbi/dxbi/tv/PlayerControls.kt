@@ -443,6 +443,24 @@ class PlayerControls(
             }
         }
         if (number == 0 && type == C.TRACK_TYPE_AUDIO) row("No other audio", false) {}
+        // ask the subtitle add-ons again, by the file's name, and add what they find
+        if (type == C.TRACK_TYPE_TEXT && activity.canFindSubtitles()) {
+            heading("More")
+            var searching = false
+            lateinit var find: TextView
+            find = row("Find more subtitles", false, keepOpen = true) {
+                if (searching) return@row
+                searching = true
+                find.text = "Searching your subtitle add-ons…"
+                activity.findSubtitles { n ->
+                    searching = false
+                    if (n == 0) { find.text = "No more found · try again"; return@findSubtitles }
+                    find.text = "Added $n"
+                    // the new ones show once the video has reloaded them
+                    handler.postDelayed({ if (panel.visibility == View.VISIBLE) showTracks(from, type, title) }, 1500)
+                }
+            }
+        }
         focusFirst()
     }
 

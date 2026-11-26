@@ -66,6 +66,7 @@ object Play : PlaybackBus.Listener {
             .put("plain", true)
             .put("videoId", videoId)
             .put("subtitles", subtitles)
+            .put("subtitleSearch", subtitleSearch(addons, item.type, videoId, source.fileName))
         source.headers?.let { stream.put("headers", it) }
         if (resumeMs > 30_000) stream.put("startMs", resumeMs)
         // Settings → Audio & subtitles
@@ -144,6 +145,20 @@ object Play : PlaybackBus.Listener {
                 val lang = s.optString("lang")
                 out.put(JSONObject().put("url", s.optString("url")).put("lang", lang).put("label", "${language(lang)} · ${a.name}").put("source", "addon"))
             }
+        return out
+    }
+
+    /**
+     * Where the player's "Find more subtitles" asks: every subtitle add-on, also with the file's name
+     * (OpenSubtitles matches releases by it), each with its add-on's name for the label.
+     */
+    private fun subtitleSearch(addons: List<Addon>, type: String, videoId: String, fileName: String): JSONArray {
+        val out = JSONArray()
+        val named = if (fileName.isEmpty()) "" else "filename=" + java.net.URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
+        for (a in addons.filter { it.supports("subtitles", type, videoId) }) {
+            if (named.isNotEmpty()) out.put(JSONObject().put("url", a.url("subtitles", type, videoId, named)).put("name", a.name))
+            out.put(JSONObject().put("url", a.url("subtitles", type, videoId)).put("name", a.name))
+        }
         return out
     }
 
