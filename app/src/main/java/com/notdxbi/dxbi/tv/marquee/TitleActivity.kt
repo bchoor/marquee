@@ -89,7 +89,25 @@ class TitleActivity : AppCompatActivity() {
     /** Where the remote was on each side, to land there again when it comes back */
     private var lastLeft: View? = null
     private var lastRight: View? = null
-    private val adapter: SourcesAdapter = SourcesAdapter({ play(it) }) {
+    // ---- Download (a film not in Emby): the same panel lists Radarr's releases, and OK sends one ----
+    /** True while the right panel lists releases to download instead of sources to play */
+    private var downloading = false
+    private val releases = mutableListOf<Source>()
+    private val releaseCounts = LinkedHashMap<String, Int>()
+    private var releaseStatus = ""
+    private var releaseJob: Job? = null
+    /** The film's id in Radarr; [addedHere] when this page added it only to list its releases */
+    private var radarrId = 0
+    private var addedHere = false
+    private var sent = false
+    private var downloadButton: View? = null
+    /** Under the buttons: "⬇ Sent to Radarr · …" or "✓ In your library" */
+    private var downloadNote: TextView? = null
+    private lateinit var panelHeading: TextView
+    private lateinit var addonHead: TextView
+    private var instantCaption: View? = null
+
+    private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
         val at = adapter.items.size
         showAll = true
@@ -128,7 +146,13 @@ class TitleActivity : AppCompatActivity() {
         if (series) buildSeries() else buildMovie()
         // Back folds the filters away before it leaves the page
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (filtersOpen) { showFilters(false); filterButton.requestFocus() } else finish() }
+            override fun handleOnBackPressed() {
+                when {
+                    filtersOpen -> { showFilters(false); filterButton.requestFocus() }
+                    downloading -> leaveDownload()
+                    else -> finish()
+                }
+            }
         })
         rightPane.rootView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             if (now == null) return@addOnGlobalFocusChangeListener
@@ -202,7 +226,12 @@ class TitleActivity : AppCompatActivity() {
         val iconGap = { LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) } }
         buttons.addView(playButton, gap()); buttons.addView(trailerButton, iconGap()); buttons.addView(watchButton, iconGap())
         if (Tmdb.enabled) buttons.addView(likeButton(), iconGap())
+        // Download: only for a film Emby doesn't have, when Radarr is set up (shown once Emby has answered)
+        downloadButton = iconButton(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() } }
+        buttons.addView(downloadButton, iconGap())
         left.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
+        downloadNote = label("", 12f, Ui.MUTED).apply { visibility = View.GONE }
+        left.addView(downloadNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
         // episodes (series only): season chips, then the episodes of that season
         episodesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
@@ -226,7 +255,8 @@ class TitleActivity : AppCompatActivity() {
             setPadding(dp(12), dp(14), dp(12), dp(8))
         }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(4), 0, dp(4), 0) }
-        head.addView(label("Sources", 18f, bold = true))
+        panelHeading = label("Sources", 18f, bold = true)
+        head.addView(panelHeading)
         sourcesStatus = label("", 11f, Ui.MUTED)
         head.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
         // three zones: the heading and filters stay put, and only the list under them moves
@@ -278,7 +308,7 @@ class TitleActivity : AppCompatActivity() {
         // what the bolt on a card means
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(viewport, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        box.addView(label("⚡ = instant: ready to play now", 10f, Ui.MUTED).apply { setPadding(dp(6), dp(4), dp(6), dp(2)) })
+        box.addView(label("⚡ = instant: ready to play now", 10f, Ui.MUTED).apply { setPadding(dp(6), dp(4), dp(6), dp(2)); instantCaption = this })
         return box
     }
 
@@ -373,7 +403,8 @@ class TitleActivity : AppCompatActivity() {
         }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        top.addView(label("Sources", 16f, bold = true))
+        panelHeading = label("Sources", 16f, bold = true)
+        top.addView(panelHeading)
         sourcesStatus = label("", 11f, Ui.MUTED)
         top.addView(sourcesStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         words.addView(top)
@@ -411,7 +442,7 @@ class TitleActivity : AppCompatActivity() {
         head.addView(sheetCount, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
         s.addView(head)
         fun section(name: String, row: LinearLayout) {
-            s.addView(label(name, 10f, 0xFF8F97B3.toInt(), bold = true).apply { letterSpacing = 0.08f },
+            s.addView(label(name, 10f, 0xFF8F97B3.toInt(), bold = true).apply { letterSpacing = 0.08f; if (row === addonRow) addonHead = this },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
             row.setPadding(dp(2), dp(8), dp(2), dp(2))
             // chips scrolled past the sheet's edge are cut off there, not drawn over the page
@@ -508,6 +539,8 @@ class TitleActivity : AppCompatActivity() {
     }
 
     private fun goToSide(toRight: Boolean) {
+        // ◀ out of the download list puts the play sources back
+        if (!toRight && downloading) { leaveDownload(); return }
         val last = if (toRight) lastRight else lastLeft
         if (last != null && last.isAttachedToWindow && last.isShown && last.requestFocus()) return
         if (toRight) rightLines().let { (it.lastOrNull { l -> l is Line.Strip } ?: it.firstOrNull())?.let(::enter) }
@@ -783,6 +816,8 @@ class TitleActivity : AppCompatActivity() {
                     status()
                 }
             }
+            // a film Emby doesn't have can be downloaded through Radarr: the ⬇ button shows once Emby has answered
+            if (!series) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 autoplay = false
@@ -795,6 +830,7 @@ class TitleActivity : AppCompatActivity() {
 
     /** "8 sources", plus any add-on that failed (the ones with nothing for this title stay quiet) */
     private fun status() {
+        if (downloading) { sourcesStatus.text = releaseStatus; return }
         val parts = mutableListOf<String>()
         parts += if (sources.isEmpty() && asking == 0) "No sources found" else "${sources.size} sources"
         if (asking > 0) parts += "still asking $asking"
@@ -806,9 +842,10 @@ class TitleActivity : AppCompatActivity() {
     private fun addonChips() {
         val had = addonRow.findFocus() != null
         addonRow.removeAllViews()
-        val names = listOf<String?>(null) + counts.keys
+        val shownCounts = if (downloading) releaseCounts else counts
+        val names = listOf<String?>(null) + shownCounts.keys
         for (n in names) {
-            addonRow.addView(chip(if (n == null) "All" else "$n ${counts[n]}").apply {
+            addonRow.addView(chip(if (n == null) "All" else "$n ${shownCounts[n]}").apply {
                 isSelected = n == addonFilter
                 setOnClickListener {
                     addonFilter = n
@@ -843,7 +880,7 @@ class TitleActivity : AppCompatActivity() {
             else (if (filtersOpen) "▴ " else "▾ ") + if (on.isEmpty()) "Filter" else "Filter: ${on.joinToString(" + ")} · ${adapter.items.size}"
         filterButton.isSelected = on.isNotEmpty()
         if (sheet != null) {
-            val all = limited(sources).size
+            val all = limited(listed()).size
             sheetCount.text = if (on.isEmpty()) "$all sources" else "$all → ${adapter.items.size} sources"
             setPill(sheetShow, null, "Show ${adapter.items.size} sources")
         }
@@ -851,16 +888,22 @@ class TitleActivity : AppCompatActivity() {
 
     private fun limited(list: List<Source>) = Source.limited(list)
 
+    /** What the panel lists: sources to play, or releases to download */
+    private fun listed(): List<Source> = if (downloading) releases else sources
+
+    private fun ranked(): List<Source> = limited(listed()).let { l -> if (downloading) l.sortedBy { it.audio.startsWith("DTS") } else l }
+
     private fun render() {
-        val all = limited(sources).filter {
+        val must = if (downloading) toggles - "Instant" else toggles
+        val all = ranked().filter {
             (addonFilter == null || it.addon.name == addonFilter) && when (filter) {
                 "4K" -> it.res >= 2160
                 "1080p" -> it.res in 1080..2159
                 else -> true
-            } && ("DV" !in toggles || it.dv) && ("Atmos" !in toggles || it.atmos) && ("Instant" !in toggles || it.instant)
+            } && ("DV" !in must || it.dv) && ("Atmos" !in must || it.atmos) && ("Instant" !in must || it.instant)
         }
         // a default filter (Settings > Sources) never hides every source: drop the resolution, then the switches
-        if (all.isEmpty() && !filtersTouched && addonFilter == null && limited(sources).isNotEmpty() && (filter != "All" || toggles.isNotEmpty())) {
+        if (all.isEmpty() && !filtersTouched && addonFilter == null && listed().isNotEmpty() && (filter != "All" || must.isNotEmpty())) {
             if (filter != "All") filter = "All" else toggles.clear()
             markFilters()
             return render()
@@ -875,10 +918,10 @@ class TitleActivity : AppCompatActivity() {
         val before = adapter.items.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList()
         adapter.items = shown
         adapter.more = all.size - shown.size
-        adapter.resumeKey = if (resumeMs() > 30_000) pick()?.key.orEmpty() else ""
+        adapter.resumeKey = if (!downloading && resumeMs() > 30_000) pick()?.key.orEmpty() else ""
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         filterLabel()
-        pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
+        if (!downloading) pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
 
     /** While Play / Resume has the focus, the source it will play is lit in the list (and scrolled to) */
@@ -934,6 +977,107 @@ class TitleActivity : AppCompatActivity() {
         val i = sorted.indexOfFirst { it.optString("id") == videoId }
         val n = sorted.getOrNull(i + 1)?.takeIf { i >= 0 } ?: return null
         return Play.Next(n.optString("id"), labelFor(n.optString("id"), n), n.optString("thumbnail"))
+    }
+
+    // ---- Download ----
+
+    /** After Emby answers: a film it has is "In your library"; one it doesn't, with Radarr set up, gets the ⬇ button */
+    private fun decideDownload() {
+        val b = downloadButton ?: return
+        if (!Radarr.enabled || sent) return
+        if (counts.containsKey("Emby")) { note("✓ In your library"); b.visibility = View.GONE; return }
+        b.visibility = View.VISIBLE
+    }
+
+    private fun note(text: String) { downloadNote?.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE } }
+
+    /** ⬇: the right panel lists the film's releases from Radarr's indexers, best first, with the same cards and Filter */
+    private fun enterDownload() {
+        if (downloading) { goToSide(toRight = true); return }
+        downloading = true
+        panelHeading.text = "Download"
+        addonHead.text = "INDEXER"
+        instantCaption?.visibility = View.GONE
+        (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.GONE
+        addonFilter = null
+        showAll = false
+        lastRight = null
+        if (releases.isEmpty()) releaseStatus = "Searching your indexers…"
+        addonChips(); status(); render()
+        if (releases.isNotEmpty()) { goToSide(toRight = true); return }
+        releaseJob?.cancel()
+        releaseJob = lifecycleScope.launch {
+            try {
+                val imdb = item.id.substringBefore(':')
+                if (radarrId == 0) {
+                    val m = Radarr.lookup(imdb) ?: throw ApiError("Radarr doesn't know this film")
+                    if (m.id > 0) radarrId = m.id else { radarrId = Radarr.add(m); addedHere = true }
+                }
+                val got = Radarr.releases(radarrId)
+                releases.clear()
+                releases.addAll(got.sortedByDescending { it.score })
+                releaseCounts.clear()
+                for (s in releases) releaseCounts.merge(s.addon.name, 1, Int::plus)
+                releaseStatus = if (releases.isEmpty()) "Nothing found on your indexers" else "${releases.size} from your indexers · best first"
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { releaseStatus = "Couldn't search (${e.message})" }
+            if (!downloading) return@launch
+            addonChips(); status(); render()
+            if (releases.isNotEmpty() && currentFocus.let { it == null || it === downloadButton }) goToSide(toRight = true)
+        }
+    }
+
+    /** Back (or ◀): the play sources come back; a film added here only to look is taken out of Radarr again */
+    private fun leaveDownload() {
+        if (!downloading) return
+        downloading = false
+        releaseJob?.cancel()
+        panelHeading.text = "Sources"
+        addonHead.text = "ADD-ON"
+        instantCaption?.visibility = View.VISIBLE
+        (0 until mustRow.childCount).map { mustRow.getChildAt(it) }.firstOrNull { it.tag == "Instant" }?.visibility = View.VISIBLE
+        addonFilter = null
+        showAll = false
+        lastRight = null
+        addonChips(); status(); render()
+        (downloadButton?.takeIf { it.isShown } ?: playButton).requestFocus()
+    }
+
+    /** OK on a release: Radarr sends it to its download client and imports it when it lands; Emby adds it from there */
+    private fun send(s: Source) {
+        val id = radarrId.takeIf { it > 0 } ?: return
+        Toast.makeText(this, "Sending to Radarr…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val client = try {
+                try { Radarr.grab(id, s) } catch (_: Radarr.NotInCache) {
+                    // Radarr forgets a search after a while: search again and send the same release
+                    val guid = s.json.optJSONObject("radarr")?.optString("guid")
+                    val again = Radarr.releases(id).firstOrNull { it.json.optJSONObject("radarr")?.optString("guid") == guid }
+                        ?: throw ApiError("that release is gone now")
+                    Radarr.grab(id, again)
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            sent = true
+            addedHere = false
+            Toast.makeText(this@TitleActivity, "Sent to $client via Radarr. Emby adds it when it lands.", Toast.LENGTH_LONG).show()
+            val what = listOf(s.resLabel, s.pictureLabel).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" ")
+            note("⬇ Sent to Radarr · ${listOf(what, client).filter { it.isNotEmpty() }.joinToString(" · ")} · progress is in Radarr")
+            leaveDownload()
+            downloadButton?.visibility = View.GONE
+            playButton.requestFocus()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // nothing was picked: the film this page added to Radarr goes again (unmonitored, so it downloaded nothing)
+        if (addedHere && radarrId > 0) {
+            val id = radarrId
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { Radarr.remove(id) } catch (_: Exception) {} }
+        }
     }
 
     override fun onResume() {
