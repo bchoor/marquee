@@ -349,6 +349,12 @@ class PlayerActivity : AppCompatActivity() {
             visibility = if (plain || text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
         if (plain) findViewById<View>(R.id.ctl_hint)?.tag = "plain"
+        // the name at the top, between Back and the clock (and the episode under it)
+        findViewById<TextView>(R.id.top_title_name)?.text = stream.optString("title")
+        findViewById<TextView>(R.id.top_title_episode)?.apply {
+            text = stream.optString("episode")
+            visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
 
         stream.optJSONObject("subtitleStyle")?.let { styleSubtitles(it) }
 
