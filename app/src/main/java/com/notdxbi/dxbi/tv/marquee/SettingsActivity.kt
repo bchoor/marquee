@@ -32,7 +32,10 @@ import kotlinx.coroutines.launch
  * opens; Back (or Left on a row with nothing to change) returns to the sections.
  * Everything is kept on the TV in the "marquee" preferences ([Prefs]).
  */
-class SettingsActivity : AppCompatActivity() {
+open class SettingsActivity : AppCompatActivity() {
+    /** Opened from Live TV's side menu (LiveSettingsActivity): see-through, the channel keeps playing behind */
+    protected open val overLive = false
+
     /** One row of a section */
     private sealed class Row(val title: String, val desc: String = "") {
         class Head(t: String) : Row(t)
@@ -178,11 +181,11 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Ui.BG) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(if (overLive) 0xD90B1026.toInt() else Ui.BG) }
         rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(28), dp(14), dp(20))
-            setBackgroundColor(0xFF0E1430.toInt())
+            setBackgroundColor(if (overLive) 0xE60E1430.toInt() else 0xFF0E1430.toInt())
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), 0, 0, dp(18)) }
         brand.addView(label("Settings", 22f, bold = true))
