@@ -61,6 +61,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // NewPipe (trailers) calls Java APIs Android 12 lacks, such as URLDecoder.decode(String, Charset):
+        // desugaring supplies them, or every trailer lookup fails and falls back to YouTube's web player
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "17"
@@ -94,4 +97,5 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // trailers in Marquee's own player: the YouTube trailer's video and sound addresses
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 }
