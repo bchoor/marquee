@@ -203,7 +203,7 @@ object movielib {
      * Where a sent film is: "Downloading 42% · 12 min left · rdt-client", "Queued in dlfileGet", "Importing…",
      * or null once it has left the queue. [done] is true when movielib has the file.
      */
-    class Progress(val line: String?, val done: Boolean)
+    class Progress(val line: String?, val done: Boolean, val pct: Int = -1)
     suspend fun progress(movieId: Int): Progress {
         val q = call("/queue?movieIds=$movieId&pageSize=5") as JSONObject
         val r = q.optJSONArray("records").objects().firstOrNull { it.optInt("movieId") == movieId }
@@ -233,16 +233,17 @@ object movielib {
             val hms = t.substringAfter('.', t).takeIf { '.' in t.substringBefore(':') } ?: t
             val p = hms.split(':').mapNotNull { it.substringBefore('.').toIntOrNull() }
             val secs = days * 86400L + if (p.size == 3) p[0] * 3600L + p[1] * 60L + p[2] else 0L
-            if (secs > 0 && left > 0) speedName(left / secs) else null
+            if (secs > 0 && left > 0) { lastSpeed = left / secs; speedName(left / secs) } else null
         }
+        var bar = -1
         val line = when {
-            state.equals("importPending", true) || state.equals("importing", true) -> "Importing into your library…"
-            status.equals("warning", true) || state.equals("failedPending", true) -> "Download stalled in ${client.ifEmpty { "the client" }} · see movielib"
-            status.equals("queued", true) || (pct == 0 && left >= size) -> "Queued in ${client.ifEmpty { "the download client" }}"
-            status.equals("completed", true) -> "Downloaded · importing…"
-            else -> listOfNotNull("Downloading $pct%", speed, eta, client.ifEmpty { null }).joinToString(" · ")
+            state.equals("importPending", true) || state.equals("importing", true) -> "📥 Importing into your library…"
+            status.equals("warning", true) || state.equals("failedPending", true) -> "⚠ Download stalled in ${client.ifEmpty { "the client" }} · ✕ to stop it"
+            status.equals("queued", true) || (pct == 0 && left >= size) -> "⏳ Queued in ${client.ifEmpty { "the download client" }}"
+            status.equals("completed", true) -> "📥 Downloaded · importing…"
+            else -> { bar = pct; "⬇ " + listOfNotNull("Downloading $pct%", speed, eta, client.ifEmpty { null }).joinToString(" · ") }
         }
-        return Progress(line, false)
+        return Progress(line, false, bar)
     }
 
     /**
@@ -261,6 +262,31 @@ object movielib {
         val files = call("/moviefile?movieId=$movieId") as JSONArray
         for (f in files.objects()) call("/moviefile/${f.optInt("id")}", "DELETE")
     }
+
+    /** The last speed a download ran at on this TV (bytes a second), for the picker's time estimates */
+    var lastSpeed: Double
+        get() = Prefs.text("dl_speed").toDoubleOrNull() ?: 0.0
+        set(v) { if (v > 0) Prefs.setText("dl_speed", v.toLong().toString()) }
+
+    /** "~25 min", "~2 h 10 min": how long [bytes] takes at the last speed seen; "" before any download */
+    fun estimate(bytes: Double): String {
+        val bps = lastSpeed.takeIf { it > 0 } ?: return ""
+        if (bytes <= 0) return ""
+        val min = maxOf(1, (bytes / bps / 60).toInt())
+        return if (min >= 60) "~${min / 60} h ${min % 60} min" else "~$min min"
+    }
+
+    /** Where a release downloads from, as the picker's badge: feednet, a swarm Real-cachesvc has cached, or a slow swarm */
+    enum class Kind(val label: String) { feednet("feednet"), CACHED("⚡ RD CACHED"), swarm("swarm · slow") }
+    fun kind(s: Source): Kind = when {
+        protocol(s).equals("feednet", true) -> Kind.feednet
+        s.json.has("push") && s.instant -> Kind.CACHED
+        else -> Kind.swarm
+    }
+
+    private val DISC = Regex("""\.(m2ts|iso)\b|\bBDMV\b|\bCOMPLETE[ ._-]?(UHD[ ._-]?)?BLU-?RAY\b|\bBD(25|50|66|100)\b|\bDISC\b|\bFULL[ ._-]?DISC\b""", RegexOption.IGNORE_CASE)
+    /** A disc image (BDMV folders, m2ts, ISO): Emby and the TV can't play it as one film file */
+    fun disc(s: Source) = DISC.containsMatchIn(s.fileName + "\n" + s.json.optString("title"))
 
     /** 12.4 MB/s, 850 KB/s */
     private fun speedName(bytesPerSec: Double): String = when {
