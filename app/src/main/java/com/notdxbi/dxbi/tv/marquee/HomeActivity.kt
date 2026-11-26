@@ -311,7 +311,7 @@ class HomeActivity : AppCompatActivity() {
     private fun showCollection(item: Item) {
         heroText.text = item.description
         heroMeta.text = "Collection"
-        setPill(heroPlay, R.drawable.ic_mq_play, "Play next")
+        setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, "Play next")
         listButton.visibility = View.GONE
         backdrop.load(backdropFor(item))
         pictureJob?.cancel()
@@ -549,7 +549,7 @@ class HomeActivity : AppCompatActivity() {
         hero = item
         heroTitle.text = item.name
         if (item.type == Collections.TYPE) { showCollection(item); return }
-        setPill(heroPlay, R.drawable.ic_mq_play, "Play")
+        setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, "Play")
         listButton.visibility = View.VISIBLE
         fun meta() {
             val r = Session.ratingOf(item)
