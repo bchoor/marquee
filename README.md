@@ -42,7 +42,8 @@ To build it locally you need JDK 17 or 21, the Android SDK (platform 35) and the
 
 ```bash
 native/ac3enc/build.sh      # builds libac3enc.so (FFmpeg's ac3 encoder) into app/src/main/jniLibs
-./gradlew assembleRelease   # signed if keystore.properties or the DXBI_TV_KEYSTORE* variables are set
+./gradlew assembleFullRelease   # signed if keystore.properties or the DXBI_TV_KEYSTORE* variables are set
+./gradlew bundlePlayRelease     # the Google Play build: no NewPipe, no Radarr, no home-network defaults, TVs only
 ```
 
 Release builds carry 32- and 64-bit ARM code. Releases are signed with the key Marquee has always used, so a new build installs over the copy on the TV.

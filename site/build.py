@@ -2,7 +2,7 @@
 import base64, json, pathlib
 here = pathlib.Path(__file__).parent
 pages = {"/": "index.html", "/privacy": "privacy.html"}
-files = {"/icon.svg": ("icon.svg", "image/svg+xml")}
+files = {"/icon.svg": ("icon.svg", "image/svg+xml"), "/demo.m3u": ("demo.m3u", "audio/x-mpegurl")}
 import re
 def mini(t):
     t = re.sub(r"\n\s+", "\n", t)
