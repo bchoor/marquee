@@ -185,7 +185,8 @@ open class SettingsActivity : AppCompatActivity() {
             if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated, the best of each genre, and season trailers", "tmdb_rows", true) else null,
         ) },
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
-            Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
+            if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: sign in to use your add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
+            else Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Soon("Send log", "For a bug report: coming in a later release"),
@@ -718,7 +719,7 @@ open class SettingsActivity : AppCompatActivity() {
                 Api.authKey = null
                 Play.library.clear()
                 Session.addons = emptyList()
-                startActivity(Intent(this, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)

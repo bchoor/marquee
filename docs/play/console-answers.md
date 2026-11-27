@@ -5,12 +5,11 @@ These were checked against Google's help pages on 2026-11-26: Data safety (answe
 
 ## App access
 
-Marquee opens with a sign-in to a free Stremio account, which is where its add-ons come from. So choose **All or some functionality is restricted**, and give reviewers:
+The Play build opens without any sign-in. A Stremio account is optional (Settings > Account & app), so choose **All functionality in my app is available without any access restrictions**. No reviewer account is needed.
 
-- **Sign-in:** a Stremio account made for reviewers (email and password), with no add-ons installed.
-- **Instructions:**
+If Console offers a field for instructions, paste this:
 
-> Sign in with the account above. To try playback, open Settings > Local library > Channel playlist and paste https://marquee.icaruslab.dev/demo.m3u. It lists open films from the Blender Foundation and Apple's test stream. Then open Live TV from the side menu and pick a channel.
+> Marquee comes empty and plays what the user connects. To try playback, open Settings > Local library > Channel playlist and paste https://marquee.icaruslab.dev/demo.m3u. It lists open films from the Blender Foundation and Apple's test stream. Then open Live TV from the side menu and pick a channel.
 
 ## Ads
 
