@@ -130,6 +130,8 @@ open class SettingsActivity : AppCompatActivity() {
             Row.Head("Subtitles"),
             Row.Opt("Subtitles", "", "subs", listOf("Off", "Forced only", "Always"), 1),
             Row.Opt("Subtitle language", "", "sub_lang", listOf("English", "Hindi", "Spanish"), 0),
+            Row.Sw("In the file first", "A subtitle track inside the video starts before an add-on's: it's timed to this exact release", "sub_file_first", true),
+            Row.Sw("SDH first", "Subtitles that also describe sounds and music (for the hard of hearing) start before plain ones", "sub_sdh_first", true),
             Row.Opt("Size", "", "sub_size", listOf("Small", "Medium", "Large"), 0),
             Row.Opt("Background", "", "sub_bg", listOf("Shadow", "Box"), 0),
             Row.Head("Picture"),
