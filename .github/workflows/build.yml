@@ -3,6 +3,9 @@ name: Build
 # Builds Marquee's signed APKs, one per processor, kept as the run's artifact "marquee":
 #   marquee-arm32.apk  32-bit ARM (armeabi-v7a): the Bravia, the Fire TV Cube and most TVs
 #   marquee-arm64.apk  64-bit ARM (arm64-v8a)
+# and the Google Play build (the "play" flavour, see app/build.gradle.kts) as the artifact "marquee-play":
+#   marquee-play.aab        the app bundle to upload to Play Console
+#   marquee-play-arm32.apk  the same build as an APK, to try on a TV before uploading
 # Pushing a tag vX.Y.Z (matching version.txt) also publishes the GitHub release, with
 # docs/releases/vX.Y.Z.md as its notes and both APKs attached. So does running the workflow by
 # hand on main with "release" ticked: it tags that commit v<version.txt> itself. See RELEASING.md.
@@ -69,11 +72,14 @@ jobs:
       # GitHub's Ubuntu runners come with the Android SDK (ANDROID_HOME); Gradle fetches what's missing
       - name: Build
         run: |
-          ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk marquee-arm32.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk marquee-arm64.apk
-          { echo "| APK | bytes |"; echo "|---|---|"
-            for f in marquee-arm32.apk marquee-arm64.apk; do echo "| $f | $(stat -c %s "$f") |"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+          # full: the GitHub release APKs; play: the Google Play app bundle, plus its 32-bit APK to try on a TV
+          ./gradlew assembleFullRelease assemblePlayRelease bundlePlayRelease --no-daemon
+          cp app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk marquee-arm32.apk
+          cp app/build/outputs/apk/full/release/app-full-arm64-v8a-release.apk marquee-arm64.apk
+          cp app/build/outputs/apk/play/release/app-play-armeabi-v7a-release.apk marquee-play-arm32.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab marquee-play.aab
+          { echo "| File | bytes |"; echo "|---|---|"
+            for f in marquee-arm32.apk marquee-arm64.apk marquee-play-arm32.apk marquee-play.aab; do echo "| $f | $(stat -c %s "$f") |"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           DXBI_TV_KEYSTORE: ${{ runner.temp }}/marquee.jks
           DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
@@ -89,6 +95,27 @@ jobs:
           path: |
             marquee-arm32.apk
             marquee-arm64.apk
+          if-no-files-found: error
+
+      # Google Play wants every 64-bit native library aligned to 16 KB pages (Android 15 devices)
+      - name: Play bundle's native libraries are 16 KB aligned
+        run: |
+          mkdir -p aab && unzip -q -o marquee-play.aab 'base/lib/arm64-v8a/*' -d aab
+          bad=0
+          for so in aab/base/lib/arm64-v8a/*.so; do
+            align=$("$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -lW "$so" 2>/dev/null | awk '$1=="LOAD"{print $NF; exit}')
+            [ -z "$align" ] && align=$(readelf -lW "$so" | awk '$1=="LOAD"{print $NF; exit}')
+            echo "$(basename "$so") $align"
+            [ $((align)) -ge 16384 ] || { echo "::warning::$(basename "$so") is aligned to $align, not 16 KB"; bad=1; }
+          done
+          echo "16 KB aligned: $([ $bad = 0 ] && echo yes || echo no)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marquee-play
+          path: |
+            marquee-play.aab
+            marquee-play-arm32.apk
           if-no-files-found: error
 
       - name: Publish the release
