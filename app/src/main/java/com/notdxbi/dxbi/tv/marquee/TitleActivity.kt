@@ -406,9 +406,11 @@ class TitleActivity : PageActivity() {
         sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; render() }
     }
 
-    /** All, Your copy (when Emby has it), then each add-on that answered (in Download: where the releases come from) */
+    /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
     private fun fromOptions(): List<String?> {
-        val names = if (downloading) releaseCounts.keys.toList() else counts.keys.filter { it != EMBY }.map { short(it) }.distinct()
+        // add-ons in the user's own order, never in the order they happened to answer
+        val names = if (downloading) releaseCounts.keys.toList()
+            else Session.addons.map { it.name }.filter { counts.containsKey(it) }.map { short(it) }.distinct()
         return listOf<String?>(null) + (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
     }
 
