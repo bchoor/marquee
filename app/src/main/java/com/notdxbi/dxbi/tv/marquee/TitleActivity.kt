@@ -160,7 +160,7 @@ class TitleActivity : PageActivity() {
         }
         target = item
         build()
-        name.text = item.name
+        name.text = shownName()
         backdrop.load(backdropFor(item))
         item.poster.takeIf { it.startsWith("http") }?.let { poster.load(it) }
         loadLogo(item.id)
@@ -451,6 +451,9 @@ class TitleActivity : PageActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** The name in the header: a collection drops its " Collection" (mock: MISSION: IMPOSSIBLE) */
+    private fun shownName() = if (mode == Mode.COLLECTION) item.name.replace(Regex("""\s+collection$""", RegexOption.IGNORE_CASE), "") else item.name
+
     private fun toRight() {
         val last = lastRight
         if (last != null && last.isAttachedToWindow && last.isShown && last.requestFocus()) return
@@ -499,7 +502,7 @@ class TitleActivity : PageActivity() {
         item = item.copy(name = m.optString("name").ifEmpty { item.name }, poster = posterUrl,
             background = m.optString("background").ifEmpty { item.background }, description = m.optString("description").ifEmpty { item.description })
         if (mode != Mode.COLLECTION) target = item
-        name.text = item.name
+        name.text = shownName()
         posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
         m.optString("logo").takeIf { it.startsWith("http") }?.let { url ->
