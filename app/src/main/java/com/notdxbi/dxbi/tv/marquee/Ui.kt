@@ -36,7 +36,7 @@ object Ui {
     /** A panel over the page, the picture showing through (lists, the quick menu) */
     const val PANEL = 0xB30B1026.toInt()
     /** A side sheet over a list (filters): darker, the picture still showing through */
-    const val SHEET = 0xCC0B1026.toInt()
+    const val SHEET = 0xEB0B1026.toInt()
     /** A panel beside an open sheet: almost solid, so the list under it never shows through */
     const val SHEET_PANEL = 0xF50B1026.toInt()
     // the add-on a source came from, one colour each (Bikram, 2026-11-27)
