@@ -85,6 +85,8 @@ object Play : PlaybackBus.Listener {
         if (resumeMs > 30_000) stream.put("startMs", resumeMs)
         // Settings → Audio & subtitles
         Prefs.audioLanguage?.let { stream.put("audioLanguage", it) }
+        // "Find subtitles…" lists only this language
+        stream.put("subtitleWant", Prefs.subtitleLanguage)
         when (Prefs.subtitles) {
             0 -> stream.put("subsOff", true)
             2 -> {
@@ -118,7 +120,7 @@ object Play : PlaybackBus.Listener {
         context.startActivity(intent)
     }
 
-    private fun sameLanguage(code: String, want: String): Boolean {
+    fun sameLanguage(code: String, want: String): Boolean {
         val c = code.lowercase()
         if (c == want) return true
         return try { Locale.forLanguageTag(c).isO3Language == Locale.forLanguageTag(want).isO3Language } catch (_: Exception) { false }
