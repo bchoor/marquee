@@ -1,16 +1,23 @@
 # Every screen of the UI system, in the order of the mock-up's journey. capture.sh reads this.
+# Each group starts from a fresh START so one missed key never shifts the rest.
 home: START WAIT25
 menu: LEFT
 search: DOWN OK WAIT6
 search-results: TYPE:dune WAIT8
 search-menu: BACK LEFT
-discover: DOWN OK WAIT8
+discover: START WAIT20 LEFT UP OK WAIT8
 discover-menu: LEFT
 discover-sheet: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT
-home-again: BACK BACK LEFT UP UP OK WAIT4
-quick-menu: DOWN HOLD
-movie: BACK OK WAIT10
+quick-menu: START WAIT20 HOLD
+movie: BACK OK WAIT12
 movie-menu: LEFT
-movie-sources: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT
-sources-sheet: RIGHT RIGHT
-settings: BACK BACK BACK LEFT DOWN DOWN DOWN DOWN DOWN OK WAIT3
+movie-sources: RIGHT RIGHT WAIT2
+sources-sheet: RIGHT WAIT2
+show: START WAIT20 DOWN OK WAIT14
+show-rows: DOWN DOWN WAIT3
+episode-quick: HOLD
+episode: OK WAIT12
+collections: START WAIT20 LEFT DOWN DOWN DOWN DOWN OK WAIT10
+collection: OK WAIT14
+collection-rows: DOWN WAIT2
+settings: START WAIT20 LEFT DOWN DOWN DOWN DOWN DOWN DOWN OK WAIT3

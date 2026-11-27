@@ -10,7 +10,8 @@ A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 mkdir -p "$OUT"
 key() { $A shell input keyevent "$1"; sleep 0.6; }
 n=0
-while IFS= read -r line; do
+# the steps come in on fd 3: adb reads stdin, and would swallow the rest of the file
+while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
   for k in $keys; do
@@ -29,4 +30,4 @@ while IFS= read -r line; do
   $A exec-out screencap -p > "$OUT/$f.png"
   $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1
   echo "$f"
-done < "$STEPS"
+done 3< "$STEPS"
