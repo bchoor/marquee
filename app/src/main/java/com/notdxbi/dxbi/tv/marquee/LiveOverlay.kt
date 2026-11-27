@@ -378,12 +378,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         head.addView(act.label("${list.size} channels", 13f, Ui.MUTED))
         listBox.addView(head)
         if (list.isEmpty()) { listBox.addView(act.label("Nothing here yet", 15f, Ui.MUTED).apply { setPadding(act.dp(10), 0, 0, 0) }); return }
-        // as many rows as fit the screen's height (each row has the channel and the programme on now),
-        // so the last one is never cut off at the bottom
-        val rowDp = 64
-        val vis = ((act.resources.configuration.screenHeightDp - 24 - 20 - 44) / rowDp).coerceIn(3, 12)
-        val start = (listIdx - vis / 2).coerceIn(0, (list.size - vis).coerceAtLeast(0))
-        for (i in start until minOf(list.size, start + vis)) {
+        // as many rows as really fit the screen's height: each row is measured, so the list reaches the
+        // bottom edge and the last row is never cut off (a fixed row height left ~15% empty)
+        val boxW = (act.resources.displayMetrics.widthPixels * 0.36).toInt()
+        val wSpec = View.MeasureSpec.makeMeasureSpec(boxW - listBox.paddingLeft - listBox.paddingRight, View.MeasureSpec.EXACTLY)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        head.measure(wSpec, hSpec)
+        val room = (listBox.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels) - listBox.paddingTop - listBox.paddingBottom - head.measuredHeight
+        fun row(i: Int): View {
             val c = list[i]
             val f = s == S.LIST && i == listIdx
             val fg = if (f) Ui.BG else Ui.TEXT
@@ -399,8 +401,16 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             if (c.id == playing?.id) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
             row.addView(count(c, f))
             focusBg(row, f)
-            listBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(2) })
+            return row
         }
+        val gap = act.dp(2)
+        // the focused row is the tallest (it carries a progress bar): reserve it, then fill with plain rows
+        val focusH = row(listIdx.coerceIn(0, list.size - 1)).also { it.measure(wSpec, hSpec) }.measuredHeight + gap
+        val plainH = row(if (listIdx == 0 && list.size > 1) 1 else 0).also { it.measure(wSpec, hSpec) }.measuredHeight + gap
+        val vis = (1 + (room - focusH) / plainH.coerceAtLeast(1)).coerceIn(3, 20)
+        val start = (listIdx - vis / 2).coerceIn(0, (list.size - vis).coerceAtLeast(0))
+        for (i in start until minOf(list.size, start + vis))
+            listBox.addView(row(i), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
     }
 
     /** The round badge with how many sources a channel has (red when none works) */

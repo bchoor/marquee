@@ -725,6 +725,13 @@ class TitleActivity : AppCompatActivity() {
         }
         paintMeta()
         Omdb.fetch(item.id) { if (!isDestroyed) paintMeta() }
+        // Cinemeta's running time ("136 min", "2h 16min"), for the sources' bitrate
+        meta.optString("runtime").let { r ->
+            val h = Regex("""(\d+)\s*h""").find(r)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val m = Regex("""(\d+)\s*m""").find(r)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val mins = h * 60 + m
+            if (mins in 1..600 && mins != adapter.runtimeMin) { adapter.runtimeMin = mins; adapter.notifyDataSetChanged() }
+        }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
         trailerYt = Session.trailerId(meta)
         trailerButton.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
@@ -1410,6 +1417,8 @@ private val TOGGLES = listOf("DV", "Atmos", "Instant")
  *   [Atmos ]
  */
 class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    /** The title's running time in minutes (Cinemeta's), for the bitrate of sources whose add-on gives none */
+    var runtimeMin = 0
     var items: List<Source> = emptyList()
     /** The source Resume plays (the one you were watching): marked "Resume" */
     var resumeKey = ""
@@ -1505,6 +1514,13 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             background = round(Ui.SURFACE_2, 10, ctx, 1, 0xFF6E7480.toInt())
             setPadding(ctx.dp(7), ctx.dp(2), ctx.dp(7), ctx.dp(2))
         }
+        // its bitrate (size over running time) beside it: about what the connection must keep up to play it live
+        val rate = ctx.label("", 11f, Ui.TEXT, bold = true).apply {
+            tag = "rate"
+            background = round(Ui.SURFACE_2, 10, ctx, 1, 0xFF6E7480.toInt())
+            setPadding(ctx.dp(7), ctx.dp(2), ctx.dp(7), ctx.dp(2))
+        }
+        bottom.addView(rate, LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = ctx.dp(6) })
         bottom.addView(runs)
         words.addView(bottom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap).apply { topMargin = ctx.dp(2) })
         main.addView(words, LinearLayout.LayoutParams(0, wrap, 1f))
@@ -1561,6 +1577,13 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         holder.from.text = listOf(service, s.group).filter { it.isNotEmpty() }.joinToString("  ·  ")
         holder.from.setTextColor(Ui.MUTED)
         (holder.from.parent as View).findViewWithTag<TextView>("runs").apply { text = if (s.duration.isEmpty()) "" else "⏱ ${s.duration}"; visibility = if (s.duration.isEmpty()) View.GONE else View.VISIBLE }
+        // Mbps from the file's size and its running time (the title's when the add-on gives none)
+        val mins = s.minutes.takeIf { it > 0 } ?: runtimeMin
+        val mbps = if (mins > 0 && s.sizeBytes > 0) s.sizeBytes * 8 / (mins * 60.0) / 1e6 else 0.0
+        (holder.from.parent as View).findViewWithTag<TextView>("rate").apply {
+            text = if (mbps >= 1) "%.0f Mbps".format(mbps) else ""
+            visibility = if (mbps >= 1) View.VISIBLE else View.GONE
+        }
         holder.main.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} ${s.from}"
         holder.main.setOnClickListener { onPlay(s) }
     }

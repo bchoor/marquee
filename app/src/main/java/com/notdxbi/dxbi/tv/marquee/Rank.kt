@@ -20,27 +20,28 @@ class Source(val addon: Addon, val json: JSONObject) {
     private fun has(re: String) = Regex(re, RegexOption.IGNORE_CASE).containsMatchIn(all)
 
     /**
-     * How long the file runs, when the add-on says so ("⏱ 2h 15m", "Duration: 1:52:30", "136 min");
-     * Torrentio's lines carry no running time, so its sources show none. Empty when unknown.
+     * How long the file runs, in minutes, when the add-on says so ("⏱ 2h 15m", "Duration: 1:52:30",
+     * "136 min"); Torrentio's lines carry no running time, so its sources have 0. [duration] says it in words.
      */
-    val duration: String = run {
+    val minutes: Int = run {
         val t = text
         // Easynews++ writes "🕛 55m:12s" or "🕛 1h:52m:30s"
         Regex("""(?:🕛|⏱️?|⌚|🕒)\s*(?:(\d{1,2})\s?h\s?:?\s?)?(\d{1,2})\s?m\b""").find(t)?.let { m ->
-            return@run fmt((m.groupValues[1].toIntOrNull() ?: 0) * 60 + m.groupValues[2].toInt())
+            return@run ((m.groupValues[1].toIntOrNull() ?: 0) * 60 + m.groupValues[2].toInt())
         }
         Regex("""(?:🕛|⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,2}):(\d{2}):\d{2}""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
-            return@run fmt(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
+            return@run (m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
         }
         Regex("""\b(\d{1,2})\s?h(?:rs?|ours?)?\s?(\d{1,2})\s?m(?:in|ins)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
-            return@run fmt(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
+            return@run (m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt())
         }
         Regex("""(?:🕛|⏱️?|⌚|🕒|duration[:\s]*)\s*(\d{1,3})\s?m(?:in|ins)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m ->
-            return@run fmt(m.groupValues[1].toInt())
+            return@run (m.groupValues[1].toInt())
         }
-        Regex("""\b(\d{2,3})\s?min(?:s|utes)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m -> return@run fmt(m.groupValues[1].toInt()) }
-        ""
-    }
+        Regex("""\b(\d{2,3})\s?min(?:s|utes)?\b""", RegexOption.IGNORE_CASE).find(t)?.let { m -> return@run (m.groupValues[1].toInt()) }
+        0
+    }.takeIf { it in 1..600 } ?: 0
+    val duration: String = fmt(minutes)
 
     private fun fmt(min: Int) = when {
         min <= 0 || min > 600 -> ""
