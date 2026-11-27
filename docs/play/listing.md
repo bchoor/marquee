@@ -51,6 +51,7 @@ Marquee isn't made or endorsed by Emby, Trakt, TMDB, IMDb or Rotten Tomatoes. Th
 
 | Field | Value |
 |---|---|
+| Developer name | Icarus Lab (personal account) |
 | App or game | App |
 | Category | Video Players & Editors |
 | Tags | Video player, Media player |
