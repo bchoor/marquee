@@ -65,7 +65,9 @@ object Play : PlaybackBus.Listener {
         if (!auto) autoInARow = 0
         // Resume picks this source again next time (a newer pick replaces it)
         Prefs.setText("last_source:$videoId", source.key)
-        val subtitles = subtitles(addons, item.type, videoId)
+        // no add-on subtitles up front (Bikram, 2026-11-27): the file's own tracks play, and the subtitle
+        // menu's "Find subtitles…" asks the add-ons (OpenSubtitles) only when he wants one
+        val subtitles = JSONArray()
         val stream = JSONObject()
             .put("url", source.url)
             .put("title", item.name)
@@ -165,28 +167,8 @@ object Play : PlaybackBus.Listener {
         start(app, item, n.videoId, n.label, best, Session.addons, 0, after, auto = true)
     }
 
-    /** Subtitles from the subtitle add-ons (OpenSubtitles), English and Hindi listed first */
-    private suspend fun subtitles(addons: List<Addon>, type: String, videoId: String): JSONArray {
-        val out = JSONArray()
-        val found = withTimeoutOrNull(5000) {
-            addons.filter { it.supports("subtitles", type, videoId) }.map { a ->
-                scope.async(Dispatchers.IO) {
-                    try { Api.get(a.url("subtitles", type, videoId), 5000).optJSONArray("subtitles").objects().map { a to it } } catch (_: Exception) { emptyList() }
-                }
-            }.awaitAll().flatten()
-        } ?: emptyList()
-        val first = listOf("eng", "en", "hin", "hi")
-        found.sortedBy { (_, s) -> first.indexOf(s.optString("lang").lowercase()).let { if (it < 0) 99 else it } }
-            .take(40)
-            .forEach { (a, s) ->
-                val lang = s.optString("lang")
-                out.put(JSONObject().put("url", s.optString("url")).put("lang", lang).put("label", "${language(lang)} · ${a.name}").put("source", "addon"))
-            }
-        return out
-    }
-
     /**
-     * Where the player's "Find more subtitles" asks: every subtitle add-on, also with the file's name
+     * Where the player's "Find subtitles…" asks: every subtitle add-on, also with the file's name
      * (OpenSubtitles matches releases by it), each with its add-on's name for the label.
      */
     private fun subtitleSearch(addons: List<Addon>, type: String, videoId: String, fileName: String): JSONArray {

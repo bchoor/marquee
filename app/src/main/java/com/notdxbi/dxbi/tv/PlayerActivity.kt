@@ -753,6 +753,9 @@ class PlayerActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (controls.closePanel()) return
                 if (controls.visible) { controls.hide(); return }
+                // a Back meant for the controls that lands just after they hid on their own does nothing
+                // (Bikram, 2026-11-27: like a TOTP code's grace window); a second Back leaves as usual
+                if (controls.hiddenAt != graceUsed && android.os.SystemClock.uptimeMillis() - controls.hiddenAt < BACK_GRACE_MS) { graceUsed = controls.hiddenAt; return }
                 if (live?.back() == true) return
                 finishWith()
             }
@@ -974,6 +977,8 @@ class PlayerActivity : AppCompatActivity() {
      * codecs are freed. Coming back, the page is rebuilt and tunes the channel again, at live.
      */
     private var liveReleased = false
+    /** The auto-hide whose grace a Back already used: one Back is forgiven, the next one leaves */
+    private var graceUsed = 0L
     private fun yieldDecoder() {
         if (live == null || liveReleased) return
         liveReleased = true
@@ -1196,6 +1201,8 @@ class PlayerActivity : AppCompatActivity() {
         val liveOpen get() = liveOne?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
+        /** How long after the controls hide a Back still only counts as "hide the controls" */
+        private const val BACK_GRACE_MS = 3_000L
     }
 }
 
