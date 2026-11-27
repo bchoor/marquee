@@ -956,6 +956,7 @@ class PlayerActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
+        if (liveReleased) { recreate(); return }
         val exo = player ?: return
         if (live == null) return
         if (liveLeft) {
@@ -966,11 +967,19 @@ class PlayerActivity : AppCompatActivity() {
         } else if (!exo.playWhenReady) { exo.seekToDefaultPosition(); exo.play() }
     }
 
-    /** Live TV behind a film that is starting: stop, which frees the decoders (onResume prepares again) */
+    /**
+     * Live TV behind a film that is starting: release the player outright. stop() let the codec go on the
+     * player's own thread, after the film had already asked for the TV's one 4K decoder, so the film
+     * sometimes got a software decoder and closed (Bikram, 2026-11-27). release() returns only once the
+     * codecs are freed. Coming back, the page is rebuilt and tunes the channel again, at live.
+     */
+    private var liveReleased = false
     private fun yieldDecoder() {
-        if (live == null) return
-        liveLeft = true
-        player?.stop()
+        if (live == null || liveReleased) return
+        liveReleased = true
+        playerView.player = null
+        player?.release()
+        player = null
     }
 
     override fun onUserLeaveHint() {
