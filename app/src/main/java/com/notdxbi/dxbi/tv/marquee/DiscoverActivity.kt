@@ -42,6 +42,10 @@ class DiscoverActivity : AppCompatActivity() {
     private lateinit var modes: LinearLayout
     private lateinit var chips: LinearLayout
     private lateinit var seedRow: LinearLayout
+    /** One pill on the page line says what the filters are; OK or ▶ at the grid's right edge opens them in a sheet */
+    private lateinit var summary: TextView
+    private lateinit var sheet: LinearLayout
+    private var span = 4
     private var job: Job? = null
     private var page = 1
     private var more = false
@@ -65,11 +69,24 @@ class DiscoverActivity : AppCompatActivity() {
         top.addView(label("Discover", 26f, bold = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(24) })
         modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
         top.addView(modes)
+        summary = chip("").apply { isFocusable = true; setOnClickListener { openSheet(true) } }
+        top.addView(summary, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         root.addView(top)
 
-        chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(10), dp(40), dp(6)) }
-        root.addView(hScroll(this, chips),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        // the filters live in a sheet from the right, as on the title pages (Bikram, 2026-11-27: they took too much room)
+        chips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(10), dp(4), dp(6)) }
+        sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Ui.SHEET)
+            elevation = dp(16).toFloat()
+            setPadding(dp(22), dp(24), dp(20), dp(20))
+            clipChildren = false
+            clipToPadding = false
+            addView(label("Filter", 20f, bold = true))
+            addView(vScroll(context, chips), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(keyHint("BACK", "close"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        }
         seedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(6), dp(40), dp(6)) }
         root.addView(hScroll(this, seedRow))
 
@@ -83,9 +100,9 @@ class DiscoverActivity : AppCompatActivity() {
 
         adapter = CardsAdapter(items, false, { band.show(it) }, { Session.open(this, it) })
         val cardW = dp(112) + dp(22)
-        val span = (resources.displayMetrics.widthPixels - dp(64)) / cardW
+        span = ((resources.displayMetrics.widthPixels - dp(64)) / cardW).coerceAtLeast(4)
         grid = scrollList(this).apply {
-            layoutManager = GridLayoutManager(context, span.coerceAtLeast(4))
+            layoutManager = GridLayoutManager(context, span)
             adapter = this@DiscoverActivity.adapter
             itemAnimator = null
             // cards scrolled up stop at the grid's top edge instead of drawing over the filters
@@ -104,7 +121,13 @@ class DiscoverActivity : AppCompatActivity() {
             })
         }
         root.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
+        val frame = FrameLayout(this)
+        frame.addView(root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        frame.addView(sheet, FrameLayout.LayoutParams(dp(330), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
+        setContentView(frame)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (sheet.visibility == View.VISIBLE) openSheet(false) else finish() }
+        })
 
         val from = intent.getStringExtra("like_imdb")
         if (from != null) {
@@ -123,6 +146,29 @@ class DiscoverActivity : AppCompatActivity() {
         paint()
         reload()
         modes.getChildAt(if (like) 1 else 0)?.requestFocus()
+    }
+
+    private fun openSheet(open: Boolean) {
+        sheet.visibility = if (open) View.VISIBLE else View.GONE
+        if (open) chips.post { (0 until chips.childCount).map { chips.getChildAt(it) }.firstOrNull { it.isSelected && it.isFocusable }?.requestFocus() ?: chips.getChildAt(0)?.requestFocus() }
+        else summary.requestFocus()
+    }
+
+    /** ▶ at the grid's right edge opens the filters; the sheet keeps the remote until Back */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && sheet.visibility == View.VISIBLE) {
+            val f = currentFocus
+            var p: View? = f
+            while (p != null && p !== sheet) p = p.parent as? View
+            if (p == null) { openSheet(true); return true }
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return true
+        }
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && sheet.visibility != View.VISIBLE) {
+            val card = currentFocus?.let { grid.findContainingItemView(it) }
+            val at = card?.let { grid.getChildAdapterPosition(it) } ?: -1
+            if (at >= 0 && (at % span == span - 1 || at == items.size - 1)) { openSheet(true); return true }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     // ---- The choices ----
@@ -181,6 +227,12 @@ class DiscoverActivity : AppCompatActivity() {
                 setOnClickListener { filter = Tmdb.Filter(kind = filter.kind, lang = filter.lang); save(); paint(); reload(); chips.getChildAt(0)?.requestFocus() }
             }, gap())
 
+        // the pill: what's chosen, and its chevron that ▶ opens it
+        val kindName = kinds.firstOrNull { it.second == kindNow }?.first ?: kinds.first().first
+        summary.text = (listOf(kindName) + if (like) listOfNotNull(yearName().takeIf { it != "Any year" }, scoreName().takeIf { it != "Any score" })
+            else listOfNotNull(genres.firstOrNull { it.id == filter.genre }?.name, yearName().takeIf { it != "Any year" }, scoreName().takeIf { it != "Any score" },
+                sorts.firstOrNull { it.second == filter.sort && it.second != "popularity.desc" }?.first)).joinToString(" · ") + "  ›"
+        summary.isSelected = filter.genre != 0 || filter.from != 0 || filter.to != 0 || filter.score != 0.0
         seedRow.removeAllViews()
         (seedRow.parent as View).visibility = if (like) View.VISIBLE else View.GONE
         if (like) {
@@ -194,7 +246,7 @@ class DiscoverActivity : AppCompatActivity() {
         }
     }
 
-    private fun gap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) }
+    private fun gap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10); bottomMargin = dp(8) }
 
     private fun pick(what: String, now: String, open: () -> Unit) = chip("$now ▾").apply {
         isFocusable = true

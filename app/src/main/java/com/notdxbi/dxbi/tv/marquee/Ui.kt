@@ -33,6 +33,68 @@ object Ui {
     const val BUTTON = 0x7376808A
     /** The main action (Play) and a chosen chip: lighter, with the same see-through */
     const val BUTTON_MAIN = 0x73B4BCC8
+    /** A panel over the page, the picture showing through (lists, the quick menu) */
+    const val PANEL = 0xB30B1026.toInt()
+    /** A side sheet over a list (filters): darker, the picture still showing through */
+    const val SHEET = 0xEB0B1026.toInt()
+    /** A panel beside an open sheet: almost solid, so the list under it never shows through */
+    const val SHEET_PANEL = 0xF50B1026.toInt()
+    // the add-on a source came from, one colour each (Bikram, 2026-11-27)
+    const val EMBY = 0xFF2E7D5B.toInt()
+    const val TORRENTIO = 0xFF5B4BB5.toInt()
+    const val AIOSTREAMS = 0xFF1E6E8C.toInt()
+    const val DOWNLOADS = 0xFF9A5B12.toInt()
+    /** How much a focused poster or card grows: little, so it never crowds the row's title */
+    const val GROW = 1.04f
+
+    fun addonColor(name: String): Int = when {
+        name.contains("emby", true) -> EMBY
+        name.contains("torrentio", true) -> TORRENTIO
+        name.contains("aio", true) -> AIOSTREAMS
+        name.contains("hydra", true) || name.contains("radarr", true) || name.contains("download", true) -> DOWNLOADS
+        else -> 0xFF4A5068.toInt()
+    }
+}
+
+/**
+ * One key hint, the app's only way to name a key (Bikram, 2026-11-27: like the Stats for nerds chips):
+ * the key as a small grey chip, then what it does. [key] "PLAY" draws the remote's ▶ key, "BACK" a chevron.
+ */
+fun Context.keyHint(key: String, verb: String): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    val chip: View = when (key) {
+        "PLAY" -> ImageView(context).apply {
+            setImageResource(R.drawable.ic_mq_play)
+            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = round(Ui.BUTTON, 6, context)
+        }
+        else -> context.label(if (key == "BACK") "‹  Back" else key, 10f, Color.WHITE, bold = true).apply {
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = round(Ui.BUTTON, 6, context)
+        }
+    }
+    addView(chip, if (key == "PLAY") LinearLayout.LayoutParams(dp(24), dp(18)) else LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    addView(context.label(verb, 11f, Ui.MUTED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+}
+
+/** A line of key hints, as under every hero: OK Details · ▶ Play now · Hold OK Trailer & more */
+fun Context.keyHints(vararg hints: Pair<String, String>): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    hints.forEachIndexed { i, (k, v) ->
+        addView(context.keyHint(k, v), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(14) })
+    }
+}
+
+/** What isn't ready yet: the same gold chip everywhere (Settings rows, Download on an episode) */
+fun Context.soonChip() = badge("SOON", Badge.WARN)
+
+/** The add-on a source came from, as a coloured chip (EMBY green, TORRENTIO purple, …) */
+fun Context.addonChip(name: String) = label(name.uppercase(), 10f, Color.WHITE, bold = true).apply {
+    background = round(Ui.addonColor(name), 4, this@addonChip)
+    setPadding(dp(5), dp(3), dp(5), dp(3))
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -216,7 +278,7 @@ fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.B
     }
     imageTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Color.WHITE))
     layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-    focusGrow(1.08f)
+    focusGrow(1.06f)
 }
 
 /** A button with an icon and a word under or beside it */

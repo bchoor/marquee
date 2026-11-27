@@ -62,6 +62,9 @@ class SearchActivity : AppCompatActivity() {
             compoundDrawableTintList = ColorStateList.valueOf(Ui.MUTED)
         }
         top.addView(box, LinearLayout.LayoutParams(dp(520), LinearLayout.LayoutParams.WRAP_CONTENT))
+        // say it instead of typing it: the TV's own voice search (Bikram, 2026-11-27)
+        top.addView(iconButton(R.drawable.ic_mq_mic, "Voice search").apply { setOnClickListener { listen() } },
+            LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(12) })
         root.addView(top)
         status = label("", 14f, Ui.MUTED).apply { setPadding(dp(4), dp(14), 0, dp(6)) }
         root.addView(status)
@@ -105,6 +108,25 @@ class SearchActivity : AppCompatActivity() {
         box.requestFocus()
     }
 
+    // ---- Voice ----
+    private val voice = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+        if (said.isEmpty()) return@registerForActivityResult
+        box.setText(said)
+        box.setSelection(said.length)
+        remember(said)
+        job?.cancel()
+        job = lifecycleScope.launch { search(said); goToResults() }
+    }
+
+    private fun listen() {
+        val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a movie, show or actor")
+        try { voice.launch(ask) }
+        catch (_: android.content.ActivityNotFoundException) { android.widget.Toast.makeText(this, "This TV has no voice search", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
     // ---- Search history ----
     private val prefs get() = getSharedPreferences("marquee", MODE_PRIVATE)
 
@@ -126,14 +148,12 @@ class SearchActivity : AppCompatActivity() {
         recentBox.visibility = if (past.isEmpty() || box.text.trim().length >= 2) android.view.View.GONE else android.view.View.VISIBLE
         if (recentBox.visibility == android.view.View.VISIBLE) band.view.visibility = android.view.View.GONE
         for (q in past) {
-            recent.addView(pillButton(R.drawable.ic_mq_search, q).apply {
-                isFocusable = true
+            recent.addView(chip(q).apply {
                 setOnClickListener { box.setText(q); box.setSelection(q.length); remember(q); job?.cancel(); job = lifecycleScope.launch { search(q); goToResults() } }
                 setOnLongClickListener { saveHistory(history().filterNot { it == q }); showRecent(); recent.getChildAt(0)?.requestFocus() ?: box.requestFocus(); true }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
         }
-        if (past.isNotEmpty()) recent.addView(pillButton(null, "Clear history").apply {
-            isFocusable = true
+        if (past.isNotEmpty()) recent.addView(chip("Clear history").apply {
             setOnClickListener { saveHistory(emptyList()); showRecent(); box.requestFocus() }
         })
     }

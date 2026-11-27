@@ -30,6 +30,9 @@ class DetailsBand(private val act: AppCompatActivity, hint: String) {
         addView(facts, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(4) })
         addView(plot, LinearLayout.LayoutParams((act.resources.displayMetrics.widthPixels * 0.62f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(6) })
         addView(cast, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(4) })
+        // the same three keys as on Home, said the same way
+        addView(act.keyHints("OK" to "Details", "PLAY" to "Play now", "Hold OK" to "Trailer & more"),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(8); bottomMargin = act.dp(6) })
     }
 
     fun show(item: Item) {
