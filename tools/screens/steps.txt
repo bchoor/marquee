@@ -1,0 +1,16 @@
+# Every screen of the UI system, in the order of the mock-up's journey. capture.sh reads this.
+home: START WAIT25
+menu: LEFT
+search: DOWN OK WAIT6
+search-results: TYPE:dune WAIT8
+search-menu: BACK LEFT
+discover: DOWN OK WAIT8
+discover-menu: LEFT
+discover-sheet: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT
+home-again: BACK BACK LEFT UP UP OK WAIT4
+quick-menu: DOWN HOLD
+movie: BACK OK WAIT10
+movie-menu: LEFT
+movie-sources: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT
+sources-sheet: RIGHT RIGHT
+settings: BACK BACK BACK LEFT DOWN DOWN DOWN DOWN DOWN OK WAIT3

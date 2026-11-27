@@ -450,7 +450,7 @@ open class HomeActivity : AppCompatActivity(), QuickMenu.Listener {
         super.onResume()
         paintNowPlaying()
         // the Play build opens signed out: Stremio add-ons are optional there
-        if (Api.authKey == null && !BuildConfig.PLAY) { signIn(); return }
+        if (Api.authKey == null && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
         if (!loaded) { loaded = true; loadAll() } else {
             pagesShown()

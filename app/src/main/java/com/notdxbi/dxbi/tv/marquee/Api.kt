@@ -224,7 +224,12 @@ object Api {
     } catch (_: Exception) { null }
 
     // ---- The account ----
+    /** The emulator screen test (debug builds only) runs signed out on Stremio's public add-ons */
+    private val PREVIEW_ADDONS = listOf("https://v3-cinemeta.strem.io/manifest.json", "https://torrentio.strem.fun/manifest.json")
+    val preview get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && authKey == null
+
     suspend fun addons(): List<Addon> {
+        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
         val key = authKey ?: throw ApiError("signed out")
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
@@ -235,6 +240,7 @@ object Api {
     }
 
     suspend fun library(): List<JSONObject> {
+        if (preview) return emptyList()
         val key = authKey ?: throw ApiError("signed out")
         val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true))
         return (result as? JSONArray).objects()
