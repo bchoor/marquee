@@ -130,14 +130,25 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /** Back: closes what's open (true), or nothing was open (false) */
     fun back(): Boolean = when (s) {
-        S.NONE -> false
+        // Back while watching opens Marquee's side menu over the channel (Bikram, 2026-11-27); a page picked there leaves Live
+        S.NONE, S.BANNER -> { openRail(fromPlayback = true); true }
         S.GROUPS -> { s = S.LIST; render(); true }
-        S.RAIL -> { s = S.GROUPS; render(); true }
+        S.RAIL -> { if (railFromPlayback) close() else { s = S.GROUPS; render() }; true }
         S.SOURCES -> { if (srcFrom == S.LIST) { s = S.LIST; render() } else close(); true }
         else -> { close(); true }
     }
 
     fun close() { s = S.NONE; render() }
+
+    /** True when Back opened the side menu over the playing channel: Back or Right shuts it again */
+    private var railFromPlayback = false
+
+    private fun openRail(fromPlayback: Boolean) {
+        railFromPlayback = fromPlayback
+        railIdx = railItems().indexOfFirst { it.first == "home" }.coerceAtLeast(0)
+        s = S.RAIL
+        render()
+    }
 
     /** The remote while the player menu is down. True when the key was Live's */
     fun key(e: KeyEvent): Boolean {
@@ -214,7 +225,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     code == KeyEvent.KEYCODE_DPAD_DOWN -> { groupIdx = (groupIdx + 1) % groupCount; group = groupIdx; listIdx = 0 }
                     code == KeyEvent.KEYCODE_DPAD_RIGHT || ok -> { group = groupIdx; listIdx = groupChannels().indexOfFirst { it.id == playing?.id }.coerceAtLeast(0); s = S.LIST }
                     // Left from the groups: Marquee's side menu, over the channel that keeps playing
-                    code == KeyEvent.KEYCODE_DPAD_LEFT -> { railIdx = railItems().indexOfFirst { it.first == "home" }.coerceAtLeast(0); s = S.RAIL }
+                    code == KeyEvent.KEYCODE_DPAD_LEFT -> { railFromPlayback = false; railIdx = railItems().indexOfFirst { it.first == "home" }.coerceAtLeast(0); s = S.RAIL }
                     else -> return ok || code in DPAD
                 }
                 render()
@@ -239,7 +250,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     code == KeyEvent.KEYCODE_DPAD_DOWN -> railIdx = (railIdx + 1).coerceAtMost(items.size - 1)
                     // only picking a page closes Live
                     ok -> { if (repeat == 0) { close(); host.browse(items[railIdx].first) }; return true }
-                    code == KeyEvent.KEYCODE_DPAD_RIGHT -> { s = S.GROUPS }
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (railFromPlayback) { close(); return true }; s = S.GROUPS }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> Unit
                     else -> return false
                 }
