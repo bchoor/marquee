@@ -9,7 +9,7 @@ The Play build opens without any sign-in. A Stremio account is optional (Setting
 
 If Console offers a field for instructions, paste this:
 
-> Marquee comes empty and plays what the user connects. To try playback, open Settings > Local library > Channel playlist and paste https://marquee.icaruslab.dev/demo.m3u. It lists open films from the Blender Foundation and Apple's test stream. Then open Live TV from the side menu and pick a channel.
+> Marquee comes empty and plays what the user connects. To try playback, open Settings > Local library > Channel playlist and paste https://marquee.icaruslab.dev/demo.m3u. It lists two open films from the Blender Foundation (Big Buck Bunny, Tears of Steel) and Apple's test stream. Then open Live TV from the side menu and pick a channel.
 
 ## Ads
 
