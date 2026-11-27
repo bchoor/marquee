@@ -66,6 +66,16 @@ object Radarr {
         if (s.optString("appName").isEmpty() && s.optString("version").isEmpty()) "That doesn't look like Radarr" else null
     } catch (e: Exception) { e.message ?: "Couldn't reach Radarr" }
 
+    /** What Radarr is downloading now: movie id → film title (for the "ready to watch" note) */
+    suspend fun queuedTitles(): Map<Int, String> {
+        val q = call("/queue?pageSize=100&includeMovie=true") as JSONObject
+        return q.optJSONArray("records").objects().filter { it.optInt("movieId") > 0 }.associate { r ->
+            r.optInt("movieId") to (r.optJSONObject("movie")?.optString("title")?.ifEmpty { null } ?: r.optString("title"))
+        }
+    }
+
+    suspend fun hasFile(movieId: Int): Boolean = (call("/movie/$movieId") as JSONObject).optBoolean("hasFile")
+
     /** A film as Radarr knows it: its id there (0 when it isn't added) and whether it has a file */
     class Movie(val json: JSONObject) {
         val id get() = json.optInt("id")
