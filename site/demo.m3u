@@ -1,0 +1,11 @@
+#EXTM3U
+# Marquee demo channels: open films from the Blender Foundation (CC BY) and Apple's HLS test stream,
+# hosted by their publishers' test CDNs. For trying Live TV, and for app reviewers.
+#EXTINF:-1 tvg-id="demo.bbb" group-title="Demo",Big Buck Bunny
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-id="demo.sintel" group-title="Demo",Sintel
+https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8
+#EXTINF:-1 tvg-id="demo.tos" group-title="Demo",Tears of Steel
+https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8
+#EXTINF:-1 tvg-id="demo.bipbop" group-title="Demo",Apple test stream
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
