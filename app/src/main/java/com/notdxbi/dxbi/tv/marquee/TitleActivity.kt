@@ -864,6 +864,8 @@ class TitleActivity : AppCompatActivity() {
                     }
                     if (got == null && http == "ok") http = "timed out"
                     val playable = got.orEmpty().filter { it.url.isNotEmpty() }
+                        // Easynews searches by words: drop another film that merely ends in this title
+                        .filterNot { it.provider.startsWith("Easynews") && it.otherFilm(item.name) }
                     android.util.Log.i("MarqueeStreams", "addon=${a.name} host=${android.net.Uri.parse(a.base).host} http=$http streams=${got?.size ?: 0} withUrl=${playable.size} ms=${System.currentTimeMillis() - started}")
                     asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
@@ -953,7 +955,14 @@ class TitleActivity : AppCompatActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    private fun ranked(): List<Source> = limited(listed()).let { l -> if (downloading) l.sortedBy { it.audio.startsWith("DTS") } else l }
+    private fun ranked(): List<Source> = limited(listed()).let { l ->
+        if (!downloading) l
+        // Download (Bikram, 2026-11-27: "for download Usenet"): within a resolution, Usenet comes before any
+        // torrent, cached or not; otherwise the usual order, DTS last
+        else l.sortedWith(compareByDescending<Source> { when { it.res >= 2160 -> 4; it.res >= 1080 -> 2; it.res >= 720 -> 1; else -> 0 } }
+            .thenBy { if (Radarr.kind(it) == Radarr.Kind.USENET) 0 else 1 }
+            .thenBy { it.audio.startsWith("DTS") })
+    }
 
     private fun render() {
         val must = if (downloading) toggles - "Instant" else toggles
@@ -1077,8 +1086,16 @@ class TitleActivity : AppCompatActivity() {
                 // a download that was cancelled or finished elsewhere: offer the button again
                 if (Radarr.sentId(imdb) > 0) Radarr.forget(imdb)
                 if (id != null) radarrId = id
-                note(if (p?.done == true) p.line.orEmpty() else "Not in your library · ⬇ to download")
-                b.visibility = View.VISIBLE
+                if (p?.done == true) {
+                    // Radarr has a file Emby hasn't picked up yet: it's a copy you have, so ⟳ replaces it
+                    note(p.line.orEmpty())
+                    redownload = true
+                    b.visibility = View.GONE
+                    replaceButton?.visibility = View.VISIBLE
+                } else {
+                    note("Not in your library · ⬇ to download")
+                    b.visibility = View.VISIBLE
+                }
             }
         }
     }
@@ -1268,8 +1285,10 @@ class TitleActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val client = try {
                 val id = radarrMovie()
-                // Radarr only takes an upgrade over a file it has: the old copy goes first
-                if (redownload) Radarr.dropFiles(id)
+                // Radarr only imports an upgrade over a file it has, and its profiles allow none: any copy
+                // Radarr still has goes first, so the release picked here always imports (even when Emby
+                // hadn't shown the copy yet and the page offered ⬇ rather than ⟳)
+                Radarr.dropFiles(id)
                 if (s.json.has("push")) Radarr.push(id, s)
                 else try { Radarr.grab(id, s) } catch (_: Radarr.NotInCache) {
                     // Radarr forgets a search after a while: search again and send the same release
