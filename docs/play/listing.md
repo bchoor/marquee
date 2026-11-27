@@ -66,4 +66,6 @@ Marquee isn't made or endorsed by Emby, Trakt, TMDB, IMDb or Rotten Tomatoes. Th
 | App icon | 512 x 512, 32-bit PNG | [graphics/icon-512.png](graphics/icon-512.png) |
 | Feature graphic | 1024 x 500 | [graphics/feature-1024x500.png](graphics/feature-1024x500.png) |
 | TV banner | 1280 x 720 | [graphics/tv-banner-1280x720.png](graphics/tv-banner-1280x720.png) |
-| TV screenshots | 1920 x 1080 | to come, from the Play build (`screens/`) |
+| TV screenshots | 1920 x 1080 JPEG | [1 stream stats](screens/1-stream-stats.jpg), [2 surround sound](screens/2-surround-sound.jpg), [3 settings](screens/3-settings.jpg) |
+
+The two playback screenshots show Big Buck Bunny (Blender Foundation, CC BY 3.0) and were taken on a Sony Bravia. Fire TV's screen capture blanks video, so playback can't be captured there.
