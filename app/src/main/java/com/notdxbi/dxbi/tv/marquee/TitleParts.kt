@@ -80,11 +80,12 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = round(Ui.BG, 5, ctx)
-            setPadding(ctx.dp(5), ctx.dp(5), ctx.dp(5), ctx.dp(5))
+            // 2 dp at the sides so "TrueHD · Atmos" stays on one line (mock)
+            setPadding(ctx.dp(2), ctx.dp(5), ctx.dp(2), ctx.dp(5))
         }
         val res = ctx.label("", 14f, bold = true).apply { gravity = Gravity.CENTER }
         val pic = ctx.label("", 7f, bold = true).apply { gravity = Gravity.CENTER; setPadding(ctx.dp(5), ctx.dp(2), ctx.dp(5), ctx.dp(2)) }
-        val snd = ctx.label("", 9f, Ui.MUTED, lines = 2).apply { gravity = Gravity.CENTER }
+        val snd = ctx.label("", 9f, Ui.MUTED).apply { gravity = Gravity.CENTER; isSingleLine = true; ellipsize = null }
         tile.addView(res)
         tile.addView(pic, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = ctx.dp(2) })
         tile.addView(snd, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = ctx.dp(2) })
@@ -102,7 +103,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         // the file name scrolls when the card is focused
         val name = ctx.label("", 12f, Ui.DESC).apply {
             isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+            ellipsize = android.text.TextUtils.TruncateAt.END
             marqueeRepeatLimit = -1
         }
         words.addView(name, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
@@ -121,7 +122,11 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         words.addView(foot, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(5) })
         main.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
 
-        main.onFocusChangeListener = View.OnFocusChangeListener { _, has -> name.isSelected = has }
+        // "…" at rest (mock); with the remote on the card the whole name scrolls
+        main.onFocusChangeListener = View.OnFocusChangeListener { _, has ->
+            name.ellipsize = if (has) android.text.TextUtils.TruncateAt.MARQUEE else android.text.TextUtils.TruncateAt.END
+            name.isSelected = has
+        }
         return Holder(row, main, res, pic, snd, bolt, tags, size, name, runs, runsIcon, group, rate, addon)
     }
 
@@ -143,7 +148,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             addState(intArrayOf(), emby(Ui.EMBY_CARD_LINE))
         } else card(ctx, round(Ui.SURFACE, 7, ctx), Ui.SURFACE_2, 7, 1)
         h.res.text = s.resLabel
-        h.pic.text = s.pictureLabel.uppercase()
+        // the pill says DV, HDR or SDR (mock); a Blu-ray DV (profile 7) plays as HDR on this TV, so it says HDR
+        h.pic.text = when { s.dv && !s.dv7 -> "DV"; s.hdr -> "HDR"; else -> "SDR" }
         val (pfg, pbg) = when {
             s.dv && !s.dv7 -> Ui.BG to Ui.WARN
             s.hdr -> Ui.BG to Ui.HDR
