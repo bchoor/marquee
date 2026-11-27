@@ -940,26 +940,30 @@ class PlayerActivity : AppCompatActivity() {
         // the progress so far is kept
         // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
         if (live == null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
-        if (live != null) liveLeft = true
         report()
     }
 
     /**
-     * Live TV: covered completely (a film, the Home button) it pauses. Coming back from any page
-     * (Home, Settings, a film), even one opened while paused, it jumps to live and plays
-     * (Bikram, 2026-11-26: not back to the paused spot)
+     * Live TV: covered completely (an opaque page, a film, the Home button) it pauses, and only then,
+     * coming back, does it start again at live (Bikram, 2026-11-26: not back to the paused spot).
+     * Behind a see-through page it keeps playing, and coming back touches nothing: no seek, no
+     * prepare, so the buffer it built stays (Bikram, 2026-11-27: never rebuffer a stream that works)
      */
     private var liveLeft = false
     override fun onStop() {
         super.onStop()
-        if (live != null) player?.pause()
+        if (live != null) { player?.pause(); liveLeft = true }
     }
     override fun onResume() {
         super.onResume()
-        if (live != null && liveLeft) {
+        val exo = player ?: return
+        if (live == null) return
+        if (liveLeft) {
             liveLeft = false
-            player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.seekToDefaultPosition(); it.play() }
-        }
+            if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+            exo.seekToDefaultPosition()
+            exo.play()
+        } else if (!exo.playWhenReady) { exo.seekToDefaultPosition(); exo.play() }
     }
 
     /** Live TV behind a film that is starting: stop, which frees the decoders (onResume prepares again) */
@@ -1179,6 +1183,8 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_STREAM = "stream"
         /** The Live TV player, if one is open: a film starting asks it to give up the decoders */
         private var liveOne: java.lang.ref.WeakReference<PlayerActivity>? = null
+        /** True while a Live TV player is open: going to Live TV brings that one back instead of tuning again */
+        val liveOpen get() = liveOne?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
     }
