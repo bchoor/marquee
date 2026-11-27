@@ -177,6 +177,9 @@ object Tmdb {
     data class Filter(val kind: String = "movie", val genre: Int = 0, val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc", val lang: String = "")
 
     /** One page of titles that pass the filter, with whether more pages follow */
+    /** How many titles the last Discover answer matched in all ("1,240 titles") */
+    var lastTotal = 0
+
     suspend fun discover(f: Filter, page: Int): Pair<kotlin.collections.List<Item>, Boolean> {
         if (!enabled) return emptyList<Item>() to false
         val date = if (f.kind == "movie") "primary_release_date" else "first_air_date"
@@ -195,6 +198,7 @@ object Tmdb {
         }
         val j = call(q) ?: return emptyList<Item>() to false
         val items = toItems(j.optJSONArray("results").objects().map { f.kind to it })
+        lastTotal = j.optInt("total_results")
         return items to (page < j.optInt("total_pages", 1).coerceAtMost(500))
     }
 

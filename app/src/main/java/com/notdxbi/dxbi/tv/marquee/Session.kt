@@ -237,7 +237,9 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
 }
 
 /** The rows on Home, one under the other */
-class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit) : RecyclerView.Adapter<RowsAdapter.Holder>() {
+class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
+                  /** Home's smaller posters (100 dp); Search has the full 112 dp */
+                  private val compact: Boolean = true) : RecyclerView.Adapter<RowsAdapter.Holder>() {
     val rows = mutableListOf<Row>()
     private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16) }
 
@@ -275,14 +277,22 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val row = rows[position]
-        holder.title.text = row.title
-        holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = true)
+        // "Movies  4": the row's name, and how many it holds in small muted figures
+        holder.title.text = android.text.SpannableStringBuilder(row.title).apply {
+            if (row.items.isNotEmpty()) {
+                val a = length
+                append("   ${row.items.size}")
+                setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.AbsoluteSizeSpan(12, true), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact)
     }
 }
 
 fun typeName(type: String): String = when (type) {
     "movie" -> "Movies"
-    "series" -> "Series"
+    "series" -> "Shows"
     else -> type.replaceFirstChar { it.uppercase() }
 }
 

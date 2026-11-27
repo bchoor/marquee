@@ -36,7 +36,7 @@ object Ui {
     /** A panel over the page, the picture showing through (lists, the quick menu) */
     const val PANEL = 0xB30B1026.toInt()
     /** A side sheet over a list (filters): darker, the picture still showing through */
-    const val SHEET = 0xEB0B1026.toInt()
+    const val SHEET = 0xCC0B1026.toInt()
     /** A panel beside an open sheet: almost solid, so the list under it never shows through */
     const val SHEET_PANEL = 0xF50B1026.toInt()
     // the add-on a source came from, one colour each (Bikram, 2026-11-27)
@@ -46,6 +46,57 @@ object Ui {
     const val DOWNLOADS = 0xFF9A5B12.toInt()
     /** How much a focused poster or card grows: little, so it never crowds the row's title */
     const val GROW = 1.04f
+    /** How much a focused pill, tab or chip grows */
+    const val PILL_GROW = 1.06f
+
+    // ---- Surfaces: nothing outside Ui.kt and Frame.kt picks a colour ----
+    /** A pill or tab track at rest (Discover's summary, the tabs) */
+    const val FILL = 0x12FFFFFF
+    /** A chip at rest (sheets, season pills, recent searches) */
+    const val CHIP = 0x14FFFFFF
+    /** A pill or chip with the remote on it (under the white ring) */
+    const val FILL_FOCUSED = 0x22FFFFFF
+    /** The page behind an open menu */
+    const val SCRIM = 0x99000000.toInt()
+    /** The menu item with the remote on it */
+    const val MENU_FOCUS = 0x33FFFFFF
+    /** The shut menu's fade, and the open menu's */
+    const val MENU_SHUT = 0xE60B1026.toInt()
+    const val MENU_OPEN = 0xFA0B1026.toInt()
+    const val MENU_OPEN_MID = 0xEE0B1026.toInt()
+    /** The hero art's fade at 22% of its width */
+    const val ART_FADE = 0xCC0B1026.toInt()
+    /** A list row at rest (episodes, films): the panel's navy */
+    const val ROW = 0xB30B1026.toInt()
+    /** Rotten Tomatoes red */
+    const val RT = 0xFFFF6B5B.toInt()
+
+    // ---- The frame, in dp (the TVs draw apps at 960 x 540 dp) ----
+    /** The side menu, shut and open */
+    const val RAIL = 76
+    const val RAIL_OPEN = 230
+    /** Where every page's content starts, left */
+    const val EDGE = 92
+    /** The page line: its top, height and right margin */
+    const val LINE_TOP = 14
+    const val LINE_H = 32
+    const val LINE_END = 29
+    /** The hero's top, without and with a page line, and its width */
+    const val HERO_TOP = 18
+    const val HERO_TOP_LINE = 58
+    /** Like these: the picked titles' line, and the hero under it */
+    const val SECOND_TOP = 52
+    const val SECOND_H = 28
+    const val HERO_TOP_SECOND = 92
+    const val HERO_W = 480
+    /** The hero art: 68% of the width, half the height (56% under a page line) */
+    const val ART_W = 653
+    const val ART_H = 270
+    const val ART_H_LINE = 302
+    /** Rows and grids start this far under the hero's key hints */
+    const val ROWS_GAP = 12
+    /** The filter sheet's width */
+    const val SHEET_W = 330
 
     fun addonColor(name: String): Int = when {
         name.contains("emby", true) -> EMBY

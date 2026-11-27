@@ -1,18 +1,22 @@
 package com.notdxbi.dxbi.tv.marquee
 
+import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -24,69 +28,86 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
 
-/** Search every add-on that can search, as you type */
-class SearchActivity : AppCompatActivity() {
-    private val rows = RowsAdapter({ band.view.visibility = android.view.View.VISIBLE; band.show(it) }, { remember(box.text.toString()); Session.open(this, it) })
-    private lateinit var recent: LinearLayout
-    /** The result the remote rests on: plot, genres and cast (shown once the remote reaches the results) */
-    private lateinit var band: DetailsBand
-    private lateinit var recentBox: LinearLayout
-    private var job: Job? = null
+/**
+ * Search, as in the UI system (Bikram, 2026-11-27): the browse frame. The page line holds the search
+ * field (the mic inside it), "6 results", and the recent searches; under it the hero and the result
+ * rows with full-size posters. Every add-on that can search is asked as you type.
+ * Opened with [PICK] (Discover's + Add a title), OK on a poster brings that title back instead.
+ */
+class SearchActivity : PageActivity() {
+    override val area = "search"
+    private val pick by lazy { intent.getBooleanExtra(PICK, false) }
+    override val topLevel get() = !pick
+
+    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) }, compact = false)
+    private lateinit var hero: Hero
     private lateinit var box: EditText
-    private lateinit var status: TextView
+    private lateinit var mic: ImageView
+    private lateinit var count: TextView
+    private lateinit var recentWord: TextView
+    private val recents = mutableListOf<TextView>()
+    private lateinit var line: PageLine
     private lateinit var list: RecyclerView
+    private var job: Job? = null
     private val collectionsFirst by lazy { intent.getBooleanExtra("collections", false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ui.BG)
-            setPadding(dp(40), dp(28), 0, 0)
-            // results scroll under the search box, never over it
-            clipChildren = true
-        }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(iconButton(R.drawable.ic_mq_back, "Back").apply { setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
         box = EditText(this).apply {
-            hint = if (collectionsFirst) "Search collections, movies and shows" else "Search movies, shows, actors and collections"
+            hint = when {
+                pick -> "A movie or show you liked"
+                collectionsFirst -> "Search collections, movies and shows"
+                else -> "Search movies, shows, actors and collections"
+            }
             setHintTextColor(Ui.MUTED)
             setTextColor(Ui.TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = round(Ui.SURFACE_2, 8, this@SearchActivity)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_mq_search, 0, 0, 0)
-            compoundDrawablePadding = dp(10)
-            compoundDrawableTintList = ColorStateList.valueOf(Ui.MUTED)
+            background = null
+            setPadding(0, 0, 0, 0)
+            includeFontPadding = false
         }
-        top.addView(box, LinearLayout.LayoutParams(dp(520), LinearLayout.LayoutParams.WRAP_CONTENT))
-        // say it instead of typing it: the TV's own voice search (Bikram, 2026-11-27)
-        top.addView(iconButton(R.drawable.ic_mq_mic, "Voice search").apply { setOnClickListener { listen() } },
-            LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(12) })
-        root.addView(top)
-        status = label("", 14f, Ui.MUTED).apply { setPadding(dp(4), dp(14), 0, dp(6)) }
-        root.addView(status)
-        // recent searches, kept on this TV only: shown while the box is empty
-        recentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(10), 0, 0) }
-        recentBox.addView(label("Recent searches", 14f, Ui.MUTED, bold = true))
-        recent = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; setPadding(dp(4), dp(10), dp(40), dp(10)) }
-        recentBox.addView(hScroll(this, recent))
-        recentBox.addView(label("Long-press a search to remove it", 11f, Ui.MUTED).apply { setPadding(dp(4), dp(2), 0, 0) })
-        root.addView(recentBox)
-        band = DetailsBand(this, "")
-        band.view.visibility = android.view.View.GONE
-        root.addView(band.view)
+        // say it instead of typing it: the TV's own voice search, inside the field (▶ from the text)
+        mic = ImageView(this).apply {
+            setImageResource(R.drawable.ic_mq_mic)
+            imageTintList = ColorStateList.valueOf(Ui.TEXT)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL_FOCUSED, 12, this@SearchActivity, 2, Color.WHITE))
+                addState(intArrayOf(), round(Color.TRANSPARENT, 12, this@SearchActivity))
+            }
+            contentDescription = "Voice search"
+            isFocusable = true
+            isClickable = true
+            setOnClickListener { listen() }
+        }
+        val field = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(7), dp(8), dp(7))
+            // the field shows the white ring while its text is on the remote
+            addStatesFromChildren = true
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 6, this@SearchActivity, 2, Color.WHITE))
+                addState(intArrayOf(), round(Ui.SURFACE_2, 6, this@SearchActivity))
+            }
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_mq_search); imageTintList = ColorStateList.valueOf(Ui.MUTED) }, LinearLayout.LayoutParams(dp(16), dp(16)))
+            addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(9); marginEnd = dp(8) })
+            addView(mic, LinearLayout.LayoutParams(dp(22), dp(22)))
+        }
+        count = label("", 11f, Ui.MUTED)
+        recentWord = label("Recent", 11f, Ui.MUTED)
+        line = PageLine(this).add(field, width = dp(380)).add(count, push = true).add(recentWord)
+        hero = Hero(this)
         list = scrollList(this).apply {
             layoutManager = LinearLayoutManager(context)
             adapter = rows
             itemAnimator = null
-            setPadding(0, dp(10), 0, dp(200))
+            setPadding(0, 0, 0, dp(200))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
-        root.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
+        setFrame(browseLayout(line, hero, list))
 
         box.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -104,8 +125,19 @@ class SearchActivity : AppCompatActivity() {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
             true
         }
+        hero.clear()
         showRecent()
         box.requestFocus()
+    }
+
+    override fun firstFocus(): View? = box
+
+    /** OK on a result: open it, or (picking for Discover) bring it back */
+    private fun opened(item: Item) {
+        remember(box.text.toString())
+        if (!pick) { Session.open(this, item); return }
+        setResult(RESULT_OK, Intent().putExtra(PICKED_ID, item.id).putExtra(PICKED_TYPE, item.type).putExtra(PICKED_NAME, item.name))
+        finish()
     }
 
     // ---- Voice ----
@@ -120,14 +152,14 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun listen() {
-        val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        val ask = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a movie, show or actor")
         try { voice.launch(ask) }
-        catch (_: android.content.ActivityNotFoundException) { android.widget.Toast.makeText(this, "This TV has no voice search", android.widget.Toast.LENGTH_SHORT).show() }
+        catch (_: android.content.ActivityNotFoundException) { count.text = "This TV has no voice search" }
     }
 
-    // ---- Search history ----
+    // ---- Recent searches, kept on this TV only: the last three on the page line ----
     private val prefs get() = getSharedPreferences("marquee", MODE_PRIVATE)
 
     private fun history(): List<String> =
@@ -143,19 +175,20 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun showRecent() {
-        val past = history()
-        recent.removeAllViews()
-        recentBox.visibility = if (past.isEmpty() || box.text.trim().length >= 2) android.view.View.GONE else android.view.View.VISIBLE
-        if (recentBox.visibility == android.view.View.VISIBLE) band.view.visibility = android.view.View.GONE
+        for (r in recents) line.view.removeView(r)
+        recents.clear()
+        val past = history().take(RECENT_SHOWN)
+        recentWord.visibility = if (past.isEmpty()) View.GONE else View.VISIBLE
         for (q in past) {
-            recent.addView(chip(q).apply {
+            val chip = pill(listOf(q), sizeSp = 11f).apply {
+                setPadding(dp(9), dp(3), dp(9), dp(3))
                 setOnClickListener { box.setText(q); box.setSelection(q.length); remember(q); job?.cancel(); job = lifecycleScope.launch { search(q); goToResults() } }
-                setOnLongClickListener { saveHistory(history().filterNot { it == q }); showRecent(); recent.getChildAt(0)?.requestFocus() ?: box.requestFocus(); true }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
+                // Hold OK forgets it
+                setOnLongClickListener { saveHistory(history().filterNot { it == q }); showRecent(); recents.firstOrNull()?.requestFocus() ?: box.requestFocus(); true }
+            }
+            recents += chip
+            line.add(chip)
         }
-        if (past.isNotEmpty()) recent.addView(chip("Clear history").apply {
-            setOnClickListener { saveHistory(emptyList()); showRecent(); box.requestFocus() }
-        })
     }
 
     private suspend fun search(text: String) {
@@ -169,17 +202,18 @@ class SearchActivity : AppCompatActivity() {
             rows.rows.clear()
             rows.rows.addAll(next)
             rows.swapIn(before, next, { a, b -> a.title == b.title }, { a, b -> a.items.map { it.id } == b.items.map { it.id } })
+            // until the remote reaches a result, the hero shows the first one
+            if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
-        showRecent()
-        if (q.length < 2) { status.text = ""; show(true); return }
+        if (q.length < 2) { count.text = ""; show(true); return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
-        status.text = "Searching…"
+        count.text = "Searching…"
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
         val coroutineScope = lifecycleScope
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
-        val collections = coroutineScope.async { withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
+        val collections = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
         // actors too ("varun" finds Varun Dhawan and Varun Sharma): a row of each one's films and shows
-        val people = coroutineScope.async { withTimeoutOrNull(30_000) { Tmdb.people(q) }.orEmpty() }
+        val people = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(30_000) { Tmdb.people(q) }.orEmpty() }
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
@@ -202,16 +236,23 @@ class SearchActivity : AppCompatActivity() {
         for ((c, answer) in asked) {
             val items = answer.await()?.let { fillCaptions(it) }?.let { exactFirst(it, q) } ?: continue
             if (items.isEmpty()) continue
-            var title = typeName(c.type)
-            if (fresh.any { it.title == title }) title = "$title · ${c.addon.name}"
-            fresh.add(Row(title, items))
+            // one row per kind: a second add-on's answers join the first one's row
+            val title = typeName(c.type)
+            val at = fresh.indexOfFirst { it.title == title }
+            if (at >= 0) {
+                val merged = (fresh[at].items + items).distinctBy { it.id }
+                found += merged.size - fresh[at].items.size
+                fresh[at] = Row(title, merged)
+            } else {
+                fresh.add(Row(title, items))
+                found += items.size
+            }
             show(false)
-            found += items.size
         }
         if (!collectionsFirst) addCollections(collections.await())
         for (r in people.await()) { fresh.add(r); show(false); found += r.items.size }
         show(true)
-        status.text = if (found == 0) "Nothing found for “$q”" else ""
+        count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
@@ -245,5 +286,14 @@ class SearchActivity : AppCompatActivity() {
     override fun onDestroy() {
         job?.cancel()
         super.onDestroy()
+    }
+
+    companion object {
+        /** Discover's + Add a title: OK on a poster returns it */
+        const val PICK = "pick"
+        const val PICKED_ID = "picked_id"
+        const val PICKED_TYPE = "picked_type"
+        const val PICKED_NAME = "picked_name"
+        private const val RECENT_SHOWN = 3
     }
 }
