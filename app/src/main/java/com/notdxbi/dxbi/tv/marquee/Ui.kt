@@ -70,6 +70,14 @@ object Ui {
     const val ROW = 0xB30B1026.toInt()
     /** Rotten Tomatoes red */
     const val RT = 0xFFFF6B5B.toInt()
+    /** Small words on a white (focused) pill: "· Your copy · 4K DV" */
+    const val SUB_ON_WHITE = 0xFF5A6080.toInt()
+    /** Title pages: the header icons, the sources panel and the left column */
+    const val TITLE_ICON = 34
+    const val PANEL_W = 420
+    const val PANEL_W_BESIDE = 400
+    const val PANEL_MARGIN = 16
+    const val TITLE_LEFT_W = 408
 
     // ---- The frame, in dp (the TVs draw apps at 960 x 540 dp) ----
     /** The side menu, shut and open */
@@ -269,15 +277,30 @@ fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).cl
  * "Add to My List"), and closes back to a circle when the remote moves on (Bikram, 2026-11-26).
  * The name is its contentDescription, so a button that changes ("On My List") says so.
  */
-class IconPill(ctx: Context, private val sizePx: Int) : androidx.appcompat.widget.AppCompatImageView(ctx) {
+class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : androidx.appcompat.widget.AppCompatImageView(ctx) {
     private var open = 0f
     private var anim: android.animation.ValueAnimator? = null
     private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, ctx.resources.displayMetrics)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, nameSp, ctx.resources.displayMetrics)
         typeface = Typeface.DEFAULT_BOLD
     }
+    /** Smaller muted words after the name ("· Your copy · 4K DV") */
+    var sub: String = ""
+        set(v) { field = v; if (open > 0f) { requestLayout(); invalidate() } }
+    /** The gold SOON chip after the name (Download on an episode) */
+    var soon = false
+    private val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, nameSp * 0.82f, ctx.resources.displayMetrics)
+    }
+    private val chipPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 8f, ctx.resources.displayMetrics)
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val gap get() = sizePx * 0.18f
+    private val chipW get() = if (soon) chipPaint.measureText("SOON") + gap * 2 else 0f
+    private val subText get() = if (sub.isEmpty()) "" else " · $sub"
     private val name get() = contentDescription?.toString().orEmpty()
-    private val extra get() = if (name.isEmpty()) 0 else (text.measureText(name) + sizePx * 0.45f).toInt()
+    private val extra get() = if (name.isEmpty()) 0 else (text.measureText(name) + subPaint.measureText(subText) + (if (soon) chipW + gap else 0f) + sizePx * 0.45f).toInt()
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
@@ -311,13 +334,30 @@ class IconPill(ctx: Context, private val sizePx: Int) : androidx.appcompat.widge
         val y = height / 2f - (text.descent() + text.ascent()) / 2f
         canvas.save()
         canvas.clipRect(0, 0, width, height)
-        canvas.drawText(name, sizePx * 0.92f, y, text)
+        var x = sizePx * 0.92f
+        canvas.drawText(name, x, y, text)
+        x += text.measureText(name)
+        if (subText.isNotEmpty()) {
+            subPaint.color = if (isFocused) Ui.SUB_ON_WHITE else Ui.MUTED
+            subPaint.alpha = (255 * open).toInt()
+            canvas.drawText(subText, x, y, subPaint)
+            x += subPaint.measureText(subText)
+        }
+        if (soon) {
+            x += gap
+            val h = chipPaint.textSize + gap
+            val top = height / 2f - h / 2f
+            chipPaint.color = Ui.WARN_BG; chipPaint.alpha = (255 * open).toInt()
+            canvas.drawRoundRect(x, top, x + chipW, top + h, gap, gap, chipPaint)
+            chipPaint.color = Ui.WARN; chipPaint.alpha = (255 * open).toInt()
+            canvas.drawText("SOON", x + gap, height / 2f - (chipPaint.descent() + chipPaint.ascent()) / 2f, chipPaint)
+        }
         canvas.restore()
     }
 }
 
 /** A round icon button (Back, Trailer…) that shows its name as a pill when focused */
-fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.BUTTON): ImageView = IconPill(this, dp(sizeDp)).apply {
+fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.BUTTON, nameSp: Float = 13f): IconPill = IconPill(this, dp(sizeDp), nameSp).apply {
     setImageResource(icon)
     contentDescription = name
     scaleType = ImageView.ScaleType.CENTER_INSIDE

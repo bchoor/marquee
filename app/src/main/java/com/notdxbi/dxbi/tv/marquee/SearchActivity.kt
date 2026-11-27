@@ -87,7 +87,7 @@ class SearchActivity : PageActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(7), dp(8), dp(7))
             // the field shows the white ring while its text is on the remote
-            addStatesFromChildren = true
+            setAddStatesFromChildren(true)
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 6, this@SearchActivity, 2, Color.WHITE))
                 addState(intArrayOf(), round(Ui.SURFACE_2, 6, this@SearchActivity))
