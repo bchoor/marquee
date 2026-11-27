@@ -33,7 +33,10 @@ import kotlinx.coroutines.launch
  * opens; Back (or Left on a row with nothing to change) returns to the sections.
  * Everything is kept on the TV in the "marquee" preferences ([Prefs]).
  */
-open class SettingsActivity : AppCompatActivity() {
+open class SettingsActivity : PageActivity() {
+    override val area = "settings"
+    override val pageBackground: Int get() = if (overLive) 0xD90B1026.toInt() else Ui.BG
+
     /** Opened from Live TV's side menu (LiveSettingsActivity): see-through, the channel keeps playing behind */
     protected open val overLive = false
 
@@ -199,10 +202,11 @@ open class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(if (overLive) 0xD90B1026.toInt() else Ui.BG) }
+        // a browse page: the side menu's icons on the left, Settings' own sections beside them (mock: Settings is reached from the menu, Back opens it)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(Ui.RAIL), 0, 0, 0) }
         rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(28), dp(14), dp(20))
+            setPadding(dp(Ui.EDGE - Ui.RAIL - 12), dp(28), dp(14), dp(20))
             setBackgroundColor(if (overLive) 0xE60E1430.toInt() else 0xFF0E1430.toInt())
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), 0, 0, dp(18)) }
@@ -221,16 +225,17 @@ open class SettingsActivity : AppCompatActivity() {
         scroll = vScroll(this, list).apply { isFocusable = false; clipToPadding = false }
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        setContentView(root)
-
-        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (inRows) toRail() else finish() }
-        })
+        setFrame(root)
         show(0)
         railItems[0].requestFocus()
         // the add-ons are read again when Settings opened before Home loaded them
         if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (current == 2) render() }
     }
+
+    /** Back: from a section's rows to its name; from the names, the side menu (then "Press Back again to exit") */
+    override fun back() { if (inRows && !menu.isOpen) toRail() else super.back() }
+
+    override fun firstFocus(): View? = railItems.getOrNull(current)
 
     private fun railItem(i: Int, s: Section): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
