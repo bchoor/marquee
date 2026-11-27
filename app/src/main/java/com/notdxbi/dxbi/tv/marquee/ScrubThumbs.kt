@@ -69,7 +69,7 @@ class ScrubThumbs private constructor(
 
         /**
          * BIF (Roku's format, which Emby serves): 8-byte magic, version, picture count, ms per time unit,
-         * then from byte 64 a (time, offset) pair per picture and a closing pair whose time is 0xFFFFFFFF.
+         * then from byte 64 a (time, offset) pair per picture and a closing pair whose time is all ones (end marker).
          */
         fun parse(b: ByteArray): ScrubThumbs? {
             val magic = byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A)
