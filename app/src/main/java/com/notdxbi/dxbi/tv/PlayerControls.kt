@@ -28,6 +28,8 @@ interface Controls {
     /** Shows the timeline with the remote on it, to move along it */
     fun scrub() = show()
     fun hide()
+    /** When they last hid on their own (uptime ms), for Back's grace window */
+    val hiddenAt: Long get() = 0L
     /** Pressing anything keeps them up a while longer */
     fun poke()
     fun release()
@@ -119,7 +121,7 @@ class PlayerControls(
         }
     }
 
-    private val hide = Runnable { if (!panelOpen) hide() }
+    private val hide = Runnable { if (!panelOpen) { hiddenAt = android.os.SystemClock.uptimeMillis(); hide() } }
     private val tick = object : Runnable {
         override fun run() {
             paint()
@@ -289,6 +291,9 @@ class PlayerControls(
         handler.removeCallbacks(hide)
         handler.postDelayed(hide, HIDE_AFTER_MS)
     }
+
+    override var hiddenAt = 0L
+        private set
 
     override fun hide() {
         closePanel()
