@@ -35,7 +35,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Home, laid out like Netflix on a TV: a menu on the left that opens with its names when the remote
  * goes into it, a big picture of the focused title, and rows of posters
  */
-open class HomeActivity : AppCompatActivity() {
+open class HomeActivity : AppCompatActivity(), QuickMenu.Listener {
     /** Shown over a playing Live TV channel (LiveHomeActivity): see-through, and Live TV or Back returns to the channel */
     protected open val overLive = false
     private val pageBg get() = if (overLive) 0xD90B1026.toInt() else Ui.BG
@@ -43,6 +43,8 @@ open class HomeActivity : AppCompatActivity() {
     private lateinit var exitNote: android.widget.TextView
     private val hideExit = Runnable { exitNote.animate().alpha(0f).setDuration(200).withEndAction { exitNote.visibility = View.GONE }.start() }
     private lateinit var heroTitle: TextView
+    /** The title's logo in place of its name, when Stremio's art service has one */
+    private lateinit var heroLogo: ImageView
     private lateinit var heroMeta: TextView
     /** When Left last landed on a row's first poster (or the first hero button) */
     private var reachedStartAt = 0L
@@ -109,7 +111,8 @@ open class HomeActivity : AppCompatActivity() {
         root.addView(picture, FrameLayout.LayoutParams(dp(660), dp(372), Gravity.TOP or Gravity.END))
 
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-        content.addView(heroPanel(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(262)))
+        // a short hero, so the first two rows show whole, year and rating included (Bikram, 2026-11-27)
+        content.addView(heroPanel(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (overLive) 232 else 190)))
         status = label("Loading your catalogs…", 14f, Ui.MUTED).apply { setPadding(dp(16), 0, 0, dp(8)) }
         content.addView(status)
         rowsView = scrollList(this).apply {
@@ -399,30 +402,48 @@ open class HomeActivity : AppCompatActivity() {
     private fun heroPanel(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.BOTTOM
-        setPadding(dp(16), dp(24), 0, dp(14))
-        heroTitle = label("", 30f, bold = true, lines = 2, reserve = true)
-        addView(heroTitle, LinearLayout.LayoutParams(dp(480), LinearLayout.LayoutParams.WRAP_CONTENT))
+        setPadding(dp(16), dp(16), 0, dp(10))
+        // the logo when there is one, else the name in big letters, in the same space
+        val head = FrameLayout(context)
+        heroTitle = label("", 28f, bold = true, lines = 1)
+        head.addView(heroTitle, FrameLayout.LayoutParams(dp(480), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+        heroLogo = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = false; visibility = View.INVISIBLE }
+        head.addView(heroLogo, FrameLayout.LayoutParams(dp(300), dp(52), Gravity.BOTTOM or Gravity.START))
+        addView(head, LinearLayout.LayoutParams(dp(480), dp(52)))
         heroMeta = label("", 13f, Ui.MUTED, reserve = true)
         addView(heroMeta, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        heroText = label("", 14f, lines = 3, reserve = true).apply { setLineSpacing(0f, 1.15f) }
-        addView(heroText, LinearLayout.LayoutParams(dp(440), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        heroText = label("", 14f, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.15f) }
+        addView(heroText, LinearLayout.LayoutParams(dp(440), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        // no buttons up here (Bikram, 2026-11-27: out of reach once the rows scroll): the keys say what they do
+        addView(keyHints("OK" to "Details", "PLAY" to "Play now", "Hold OK" to "Trailer & more"),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
         val buttons = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         heroButtons = buttons
-        val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
-        heroPlay = pillButton(R.drawable.ic_mq_play, "Play", primary = true).apply { setOnClickListener { hero?.let { if (it.type == Collections.TYPE) playNext(it) else Session.open(this@HomeActivity, it, autoplay = true) } } }
-        buttons.addView(heroPlay, gap())
-        buttons.addView(pillButton(R.drawable.ic_mq_info, "More info").apply { setOnClickListener { hero?.let { Session.open(this@HomeActivity, it) } } }, gap())
-        // My List is a round icon, as on the title pages: + to add, ✓ once it's on the list
-        listButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleList() } }
-        buttons.addView(listButton, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) })
+        // kept off the page: the quick menu and ▶ do their jobs now; the collection hero still names Play next
+        heroPlay = pillButton(R.drawable.ic_mq_play, "Play", primary = true)
+        listButton = iconButton(R.drawable.ic_mq_add, "Add to My List")
         // over Live TV: the channel playing behind, one press away (Bikram, 2026-11-26)
         if (overLive) {
             nowPlaying = pillButton(R.drawable.ic_mq_live, "Now playing", sub = "").apply { setOnClickListener { backToLive() } }
-            buttons.addView(nowPlaying, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+            buttons.addView(nowPlaying, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             paintNowPlaying()
+            addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         }
-        addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+    }
+
+    override fun listChanged() { placeLibraryRows(); render() }
+
+    /** The hero's head: the title's logo from Stremio's art service, or its name while there is none */
+    private fun showHead(item: Item) {
+        heroTitle.text = item.name
+        heroTitle.visibility = View.VISIBLE
+        heroLogo.visibility = View.INVISIBLE
+        val id = item.id.substringBefore(':')
+        if (!id.startsWith("tt")) return
+        heroLogo.load("https://images.metahub.space/logo/medium/$id/img") {
+            listener(onSuccess = { _, _ -> if (hero?.id == item.id) { heroLogo.visibility = View.VISIBLE; heroTitle.visibility = View.INVISIBLE } })
+        }
     }
 
     override fun onResume() {
@@ -599,7 +620,7 @@ open class HomeActivity : AppCompatActivity() {
     private fun backToContent() {
         val last = lastContent
         if (last != null && last.isAttachedToWindow && last.isShown && last.requestFocus()) return
-        if (rows.rows.isNotEmpty()) focusRow(0) else heroPlay.requestFocus()
+        if (rows.rows.isNotEmpty()) focusRow(0) else nowPlaying?.takeIf { it.isShown }?.requestFocus()
     }
 
     /**
@@ -644,7 +665,7 @@ open class HomeActivity : AppCompatActivity() {
             if (r == RecyclerView.NO_POSITION || c == RecyclerView.NO_POSITION) return true
             val count = list.adapter?.itemCount ?: 0
             when (code) {
-                KeyEvent.KEYCODE_DPAD_UP -> if (r == 0) heroPlay.requestFocus() else focusCard(r - 1, c)
+                KeyEvent.KEYCODE_DPAD_UP -> if (r == 0) nowPlaying?.takeIf { it.isShown }?.requestFocus() else focusCard(r - 1, c)
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (r < rows.rows.size - 1) focusCard(r + 1, c)
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (c == 0) {
                     // the menu opens on a fresh press only: holding or racing Left stops at the first poster
@@ -670,7 +691,7 @@ open class HomeActivity : AppCompatActivity() {
     /** The hero follows the remote: title, words and picture of whatever is focused */
     private fun show(item: Item) {
         hero = item
-        heroTitle.text = item.name
+        showHead(item)
         if (item.type == Collections.TYPE) { showCollection(item); return }
         setPill(heroPlay as LinearLayout, R.drawable.ic_mq_play, Session.playWord(item))
         listButton.visibility = View.VISIBLE

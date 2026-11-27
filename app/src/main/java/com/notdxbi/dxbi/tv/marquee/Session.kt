@@ -127,7 +127,9 @@ object Session {
 }
 
 /** One row of posters (or wide pictures with progress, for Continue watching) */
-class CardsAdapter(private val items: List<Item>, private val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit) :
+class CardsAdapter(private val items: List<Item>, private val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
+                   /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
+                   private val compact: Boolean = false) :
     RecyclerView.Adapter<CardsAdapter.Holder>() {
 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
@@ -138,15 +140,15 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
-        val w = ctx.dp(if (wide) 200 else 112)
-        val h = ctx.dp(if (wide) 112 else 168)
+        val w = ctx.dp(if (wide) (if (compact) 176 else 200) else (if (compact) 100 else 112))
+        val h = ctx.dp(if (wide) (if (compact) 99 else 112) else (if (compact) 150 else 168))
         val card = FrameLayout(ctx).apply {
             layoutParams = if (wide) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
             background = round(Ui.SURFACE_2, 8, ctx)
             foreground = icon(ctx, com.notdxbi.dxbi.tv.R.drawable.mq_focus)
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            focusGrow(1.08f)
+            focusGrow(Ui.GROW)
         }
         // the title shows while the picture loads (or when there is none)
         val title = ctx.label("", 13f, bold = true, lines = 3).apply { setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(14)) }
@@ -215,10 +217,17 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             if (Prefs.underPosters != 0) Omdb.fetch(item.id) { if (holder.bindingAdapterPosition == position) fill() }
         }
         holder.card.setOnClickListener { onOpen(item) }
+        // the same three keys on every poster in the app: OK opens, ▶ plays, Hold OK the quick menu
+        holder.card.setOnLongClickListener { v -> v.context.activity()?.let { QuickMenu.show(it, v, item) }; true }
+        holder.card.setOnKeyListener { v, code, e ->
+            if (code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY && code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return@setOnKeyListener false
+            if (e.action == android.view.KeyEvent.ACTION_UP) v.context.activity()?.let { QuickMenu.play(it, item) }
+            true
+        }
         holder.card.setOnFocusChangeListener { v, has ->
             if (has) v.unclipParents()
             v.brighten(has)
-            v.animate().scaleX(if (has) 1.08f else 1f).scaleY(if (has) 1.08f else 1f).setDuration(120).start()
+            v.animate().scaleX(if (has) Ui.GROW else 1f).scaleY(if (has) Ui.GROW else 1f).setDuration(120).start()
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             if (has) onFocus(item)
         }
@@ -244,16 +253,17 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setPadding(0, ctx.dp(6), 0, ctx.dp(10))
+            setPadding(0, 0, 0, ctx.dp(6))
             clipChildren = false
             clipToPadding = false
         }
-        val title = ctx.label("", 16f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(8)) }
+        // the row's name sits 12 dp above its cards (6 here and 6 of the list's room for the focus)
+        val title = ctx.label("", 16f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(6)) }
         val list = scrollList(ctx).apply {
             layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false).apply { initialPrefetchItemCount = 6 }
             setRecycledViewPool(pool)
             // room for the focused card to grow and show its whole ring
-            setPadding(ctx.dp(16), ctx.dp(10), ctx.dp(48), ctx.dp(10))
+            setPadding(ctx.dp(16), ctx.dp(6), ctx.dp(48), ctx.dp(6))
             itemAnimator = null
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -266,7 +276,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val row = rows[position]
         holder.title.text = row.title
-        holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen)
+        holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = true)
     }
 }
 
@@ -297,4 +307,11 @@ fun setPill(button: LinearLayout, iconRes: Int?, text: String, sub: String? = nu
     // a longer word ("Play" to "Play next") must widen the button, not be cut to "Pl…"
     var v: android.view.View? = words
     while (v != null) { v.requestLayout(); v = v.parent as? android.view.View }
+}
+
+/** The activity behind a view's context (a view's context can be a wrapper around it) */
+fun android.content.Context.activity(): Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) { if (c is Activity) return c; c = c.baseContext }
+    return null
 }
