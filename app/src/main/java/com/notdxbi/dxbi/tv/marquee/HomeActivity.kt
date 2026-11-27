@@ -22,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
+import com.notdxbi.dxbi.tv.BuildConfig
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -427,7 +428,8 @@ open class HomeActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         paintNowPlaying()
-        if (Api.authKey == null) { signIn(); return }
+        // the Play build opens signed out: Stremio add-ons are optional there
+        if (Api.authKey == null && !BuildConfig.PLAY) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
         if (!loaded) { loaded = true; loadAll() } else {
             pagesShown()
@@ -451,12 +453,15 @@ open class HomeActivity : AppCompatActivity() {
     private fun loadAll() = lifecycleScope.launch {
         status.visibility = View.VISIBLE
         status.text = "Loading your catalogs…"
-        val addons = try { Api.addons() } catch (e: Exception) {
-            if (Api.authKey == null) { signIn(); return@launch }
-            status.text = "Couldn't reach Stremio (${e.message}). Open Home again to retry."
-            splash?.done()
-            loaded = false
-            return@launch
+        val addons = if (BuildConfig.PLAY && Api.authKey == null) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
+            if (Api.authKey == null && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
+            else {
+                if (Api.authKey == null) { signIn(); return@launch }
+                status.text = "Couldn't reach Stremio (${e.message}). Open Home again to retry."
+                splash?.done()
+                loaded = false
+                return@launch
+            }
         }
         Session.addons = addons
         refreshLibrary()
@@ -504,7 +509,8 @@ open class HomeActivity : AppCompatActivity() {
             } else if (row.kind == ANIME && page == ANIME || page == MOVIES || page == SHOWS) render()
             firstFocus()
         }
-        if (allRows.isEmpty()) status.text = "None of your add-ons had a catalog to show"
+        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Emby server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
+            else "None of your add-ons had a catalog to show"
         splash?.done()
     }
 
