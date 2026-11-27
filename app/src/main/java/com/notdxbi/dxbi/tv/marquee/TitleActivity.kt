@@ -699,9 +699,9 @@ class TitleActivity : PageActivity() {
         if (r.trailer.isNotEmpty()) return
         val started = progressMs(r.id)
         val entries = mutableListOf(
-            QuickMenu.Entry(R.drawable.ic_mq_info, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
+            QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
         if (started > 30_000) entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
-        entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from the start") { playRow(r, fromStart = true) }
+        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playRow(r, fromStart = true) }
         if (!r.done) entries += QuickMenu.Entry(R.drawable.ic_mq_check, "Mark as watched") { markWatched(r) }
         QuickMenu.menu(this, v, entries)
     }
