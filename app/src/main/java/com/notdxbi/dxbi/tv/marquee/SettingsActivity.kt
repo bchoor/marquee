@@ -370,7 +370,7 @@ open class SettingsActivity : AppCompatActivity() {
         }
         is Row.Soon -> rowBox().apply {
             words(this, r.title, r.desc, dim = true)
-            addView(label("SOON", 10f, Ui.WARN, bold = true).apply { setPadding(dp(8), dp(3), dp(8), dp(3)); background = round(Ui.WARN_BG, 4, this@SettingsActivity) })
+            addView(soonChip())
         }
         is Row.AddonLine -> rowBox().apply {
             val a = r.addon
