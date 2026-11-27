@@ -1,5 +1,6 @@
 package com.notdxbi.dxbi.tv.marquee
 
+import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * as a header, never in a URL.
  */
 object movielib {
-    const val DEFAULT_SERVER = "https://movielib.home.example.example.com"
+    const val DEFAULT_SERVER = BuildConfig.movielib_DEFAULT
     private const val ADDON_PREFIX = "movielib."
 
     private val JSON = "application/json".toMediaType()
@@ -27,7 +28,8 @@ object movielib {
     val server: String get() = normal(Prefs.text("movielib_url").ifEmpty { DEFAULT_SERVER })
     fun normal(u: String) = u.trim().trimEnd('/').let { if (it.startsWith("http")) it else "https://$it" }
     private val key get() = Prefs.text("movielib_key")
-    val enabled get() = Prefs.ready && key.isNotEmpty()
+    /** The Play build has no Download button */
+    val enabled get() = !BuildConfig.PLAY && Prefs.ready && key.isNotEmpty()
 
     class NotInCache : Exception("the search expired")
 

@@ -1,5 +1,6 @@
 package com.notdxbi.dxbi.tv.marquee
 
+import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,14 +14,15 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Bikram's own Emby server (home-server), as a source beside the add-ons and as rows on Home.
+ * Your own Emby server, as a source beside the add-ons and as rows on Home.
  * Titles are matched by IMDb id: Emby's movies and shows are read once (id and IMDb id only) and kept
  * for a while; a title page then asks Emby for that one item's files.
  * The sign-in token is kept on the TV only (the "marquee" preferences), never anywhere else.
  */
 object Emby {
     const val ADDON_ID = "marquee.emby"
-    const val DEFAULT_SERVER = "http://192.0.2.10:8096"
+    /** Our own server in the full build; the Play build starts with none */
+    const val DEFAULT_SERVER = BuildConfig.EMBY_DEFAULT
 
     /** Emby's sources carry this add-on, so the ranking, cards and filters treat them like any other */
     val addon = Addon("emby://local", JSONObject().put("id", ADDON_ID).put("name", "Emby"))

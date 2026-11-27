@@ -1,5 +1,6 @@
 package com.notdxbi.dxbi.tv.marquee
 
+import com.notdxbi.dxbi.tv.BuildConfig
 import android.content.Context
 import android.content.Intent
 import com.notdxbi.dxbi.tv.PlayerActivity
@@ -15,7 +16,8 @@ import java.util.concurrent.TimeUnit
  * copy takes over when one fails. Copies the playlist marks [DOWN] are hidden.
  */
 object Live {
-    const val PLAYLIST = "https://n8n.home.example.example.com/webhook/iptv/playlist.m3u"
+    /** The channel playlist: one pasted in Settings, else the build's own (none in the Play build) */
+    val playlist: String get() = Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }
     const val RECENT = "Recent"
 
     class Copy(val url: String, val res: String, val height: Int)
@@ -41,7 +43,7 @@ object Live {
         if (channels.isEmpty() && file.exists()) parse(file.readText())
         Thread {
             val ok = try {
-                http.newCall(Request.Builder().url(PLAYLIST).build()).execute().use { r ->
+                http.newCall(Request.Builder().url(playlist).build()).execute().use { r ->
                     val body = r.body?.string()
                     if (r.isSuccessful && body != null && body.contains("#EXTINF")) { file.writeText(body); parse(body); true } else false
                 }

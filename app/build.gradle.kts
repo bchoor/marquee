@@ -39,6 +39,30 @@ android {
     }
     buildFeatures { buildConfig = true }
 
+    // Two builds of the same app (same id and key, so either installs over the other):
+    //   full  everything, for our own TVs and the GitHub releases
+    //   play  the Google Play build: no NewPipe trailers, no movielib, no home-network defaults, TVs only
+    flavorDimensions += "store"
+    productFlavors {
+        create("full") {
+            dimension = "store"
+            isDefault = true
+            buildConfigField("boolean", "PLAY", "false")
+            buildConfigField("String", "EMBY_DEFAULT", "\"http://192.0.2.10:8096\"")
+            buildConfigField("String", "movielib_DEFAULT", "\"https://movielib.home.example.example.com\"")
+            buildConfigField("String", "LIVE_PLAYLIST", "\"https://n8n.home.example.example.com/webhook/iptv/playlist.m3u\"")
+            buildConfigField("String", "LIVE_EPG", "\"https://n8n.home.example.example.com/webhook/iptv/epg.xml.gz\"")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY", "true")
+            buildConfigField("String", "EMBY_DEFAULT", "\"\"")
+            buildConfigField("String", "movielib_DEFAULT", "\"\"")
+            buildConfigField("String", "LIVE_PLAYLIST", "\"\"")
+            buildConfigField("String", "LIVE_EPG", "\"\"")
+        }
+    }
+
     signingConfigs {
         create("release") {
             val store = signingValue("storeFile", "DXBI_TV_KEYSTORE")
@@ -116,6 +140,7 @@ dependencies {
     // the sign-in QR code, drawn on the TV
     implementation("com.google.zxing:core:3.5.3")
     // trailers in Marquee's own player: the YouTube trailer's video and sound addresses
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    // (the full build only: the Play build opens trailers in YouTube's own player)
+    "fullImplementation"("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 }

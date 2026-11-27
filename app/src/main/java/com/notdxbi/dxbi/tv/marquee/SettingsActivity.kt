@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.notdxbi.dxbi.tv.BuildConfig
 import com.notdxbi.dxbi.tv.BuildConfigVersion
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
@@ -91,7 +92,7 @@ open class SettingsActivity : AppCompatActivity() {
             Row.Opt("Sources per resolution", "The best ones by the ranking; the rest stay behind \"More\"", "src_per_res", listOf("3", "5", "10", "All"), 1),
             Row.Opt("Largest 4K file", "Bigger files go to the end of the list (under More), never hidden", "src_max4k_v2", Prefs.MAX_4K.map { if (it == 0) "No limit" else "$it GB" }, 6),
             Row.Opt("Largest 1080p file", "Bigger files go to the end of the list (under More), never hidden", "src_max1080", Prefs.MAX_1080.map { if (it == 0) "No limit" else "$it GB" }, 2),
-            Row.Sw("Hide CAM, TS and screeners", "", "src_hide_cam", true),
+            *(if (BuildConfig.PLAY) emptyArray() else arrayOf<Row>(Row.Sw("Hide CAM, TS and screeners", "", "src_hide_cam", true))),
             Row.Sw("Hide 720p when 1080p exists", "", "src_hide_720", true),
             Row.Sw("Instant sources first", "Within the same picture and sound", "src_instant_first", true),
         ) },
@@ -135,19 +136,33 @@ open class SettingsActivity : AppCompatActivity() {
             Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
         ) },
         Section("Local library", R.drawable.ic_mq_movie, "Your own server, shown beside the add-ons.") { listOf(
-            Row.Info("Emby server", "home-server") { Emby.server.removePrefix("http://") },
+            Row.Info("Emby server", "") { Emby.server.removePrefix("http://").ifEmpty { "Not set: sign in to add it" } },
             if (Emby.signedIn) Row.Action("Emby account", "Signed in as ${Emby.userName} · stored on this TV only", "Sign out") { embySignOut() }
             else Row.Action("Emby account", "Sign in to list your copies as sources and show Emby rows", "Sign in") { embySignIn() },
             Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
-            Row.Head("movielib"),
-            Row.Action("movielib server", movielib.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a Download button", "Change") {
-                pasteKey("movielib server", "movielib_url", "Your movielib's address, such as https://movielib.home.example.example.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
-                    if (Prefs.text("movielib_key").isEmpty()) null else movielib.test(Prefs.text("movielib_key"), movielib.normal(u))
+            // (the Play build has no Download button, so no movielib)
+            *(if (BuildConfig.PLAY) emptyArray() else arrayOf<Row>(
+                Row.Head("movielib"),
+                Row.Action("movielib server", movielib.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a Download button", "Change") {
+                    pasteKey("movielib server", "movielib_url", "Your movielib's address, such as https://movielib.home.example.example.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
+                        if (Prefs.text("movielib_key").isEmpty()) null else movielib.test(Prefs.text("movielib_key"), movielib.normal(u))
+                    }
+                },
+                Row.Action("movielib API key", health("movielib_key") { movielib.test(it) } ?: masked(Prefs.text("movielib_key"), "movielib > Settings > General > API Key · paste it from the Google TV app"), "Paste") {
+                    pasteKey("movielib API key", "movielib_key", "movielib's API key (Settings > General > Security). Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it. OK on a release then sends it to movielib's download client.") { k -> movielib.test(k) }
+                },
+            )),
+            Row.Head("Live TV"),
+            Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }.ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
+                pasteKey("Channel playlist", "live_playlist", "The address of an M3U channel playlist (http or https). Live TV lists its channels.") { u ->
+                    if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null
                 }
             },
-            Row.Action("movielib API key", health("movielib_key") { movielib.test(it) } ?: masked(Prefs.text("movielib_key"), "movielib > Settings > General > API Key · paste it from the Google TV app"), "Paste") {
-                pasteKey("movielib API key", "movielib_key", "movielib's API key (Settings > General > Security). Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it. OK on a release then sends it to movielib's download client.") { k -> movielib.test(k) }
+            Row.Action("Channel guide", Prefs.text("live_epg").ifEmpty { BuildConfig.LIVE_EPG }.ifEmpty { "None · paste an XMLTV address for what's on" }, "Paste") {
+                pasteKey("Channel guide", "live_epg", "The address of an XMLTV guide (.xml or .xml.gz) for the playlist's channels.") { u ->
+                    if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null
+                }
             },
         ) },
         Section("Trakt & TMDB", R.drawable.ic_mq_discover, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
@@ -170,7 +185,8 @@ open class SettingsActivity : AppCompatActivity() {
             if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated, the best of each genre, and season trailers", "tmdb_rows", true) else null,
         ) },
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
-            Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
+            if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: sign in to use your add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
+            else Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Soon("Send log", "For a bug report: coming in a later release"),
@@ -554,7 +570,7 @@ open class SettingsActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
         }
-        val server = field(Emby.server.removePrefix("http://"), "Server (192.0.2.10:8096)")
+        val server = field(Emby.server.removePrefix("http://"), "Server, such as 192.168.1.10:8096")
         val user = field(Emby.userName, "Emby user name")
         val password = field("", "Password", password = true).apply { imeOptions = EditorInfo.IME_ACTION_DONE }
         val box = LinearLayout(this).apply {
@@ -564,7 +580,7 @@ open class SettingsActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Sign in to Emby")
-            .setMessage("Your Emby user on home-server. The password is sent to Emby only; Marquee keeps the session Emby gives back, on this TV.")
+            .setMessage("Your Emby server and user. The password is sent to Emby only; Marquee keeps the session Emby gives back, on this TV.")
             .setView(box)
             .setPositiveButton("Sign in") { _, _ ->
                 Toast.makeText(this, "Signing in to Emby…", Toast.LENGTH_SHORT).show()
@@ -703,7 +719,7 @@ open class SettingsActivity : AppCompatActivity() {
                 Api.authKey = null
                 Play.library.clear()
                 Session.addons = emptyList()
-                startActivity(Intent(this, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)

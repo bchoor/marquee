@@ -1,5 +1,6 @@
 package com.notdxbi.dxbi.tv.marquee
 
+import com.notdxbi.dxbi.tv.BuildConfig
 import android.content.Context
 import android.util.Xml
 import okhttp3.OkHttpClient
@@ -16,7 +17,8 @@ import java.util.zip.GZIPInputStream
  * Only the programmes around now are kept (a few per channel), never the whole guide.
  */
 object Epg {
-    const val URL = "https://n8n.home.example.example.com/webhook/iptv/epg.xml.gz"
+    /** The channel guide (XMLTV): one pasted in Settings, else the build's own (none in the Play build) */
+    val URL: String get() = Prefs.text("live_epg").ifEmpty { BuildConfig.LIVE_EPG }
     private const val MAX_AGE_MS = 8 * 60 * 60 * 1000L
 
     class Prog(val title: String, val sub: String, val start: Long, val stop: Long)
