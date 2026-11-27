@@ -87,10 +87,9 @@ object Session {
     }
 
     fun open(activity: Activity, item: Item, autoplay: Boolean = false) {
-        if (item.type == Collections.TYPE) { CollectionActivity.open(activity, item); return }
         activity.startActivity(Intent(activity, TitleActivity::class.java)
             .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
-            .putExtra("poster", item.poster).putExtra("background", item.background)
+            .putExtra("poster", item.poster).putExtra("background", item.background.ifEmpty { item.poster })
             .putExtra("description", item.description).putExtra("year", item.year)
             .putExtra("videoId", item.videoId).putExtra("autoplay", autoplay))
     }

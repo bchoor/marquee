@@ -173,23 +173,24 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     /** The flags on the card's top line, in reading order (resolution, picture and sound are on the tile) */
     fun badges(): List<Pair<String, Badge>> = buildList {
-        if (local) add("MY COPY" to Badge.GOLD)
-        if (instant && !local) add("⚡" to Badge.GO)
+        if (local) add("IN YOUR LIBRARY" to Badge.LIB)
         if (pending) add("DOWNLOAD FIRST" to Badge.WARN)
         if (edition.isNotEmpty()) add(edition to when (edition) {
             "EXTENDED" -> Badge.EXTENDED
             "THEATRICAL" -> Badge.THEATRICAL
             "DIRECTOR'S CUT", "FINAL CUT" -> Badge.CUT
-            else -> Badge.LINE
+            else -> Badge.TAG
         })
-        if (remastered) add("REMASTERED" to Badge.LINE)
-        if (imax) add("IMAX" to Badge.GOLD)
-        if (kind == "Remux") add("REMUX" to Badge.LINE) else if (kind == "BluRay") add("BLU-RAY" to Badge.LINE) else if (kind == "WEB") add("WEB" to Badge.LINE)
+        if (remastered) add("REMASTERED" to Badge.TAG)
+        if (imax) add("IMAX" to Badge.IMAX)
+        if (kind == "Remux") add("REMUX" to Badge.STRONG) else if (kind == "BluRay") add("BLU-RAY" to Badge.TAG) else if (kind == "WEB") add("WEB" to Badge.TAG)
     }
 
-    /** The sound, for the tile under the picture: the codec, and Atmos on its own line */
-    val soundLabel: String = audio.removeSuffix(" Atmos").ifEmpty { "" }
+    /** The sound, for the tile under the picture: "TrueHD · Atmos" */
+    val soundLabel: String = audio.replace(" Atmos", " · Atmos")
     val atmos: Boolean = audio.endsWith("Atmos")
+    /** Five channels or more: Atmos, TrueHD, DTS-HD, or 5.1 / 7.1 in its name */
+    val surround: Boolean = atmos || audio.startsWith("TrueHD") || audio.startsWith("DTS-HD") || has("""\b[5-7][ .]1\b""")
 
     val resLabel: String = when { res >= 2160 -> "4K"; res > 0 -> "${res}p"; else -> "?" }
 
@@ -269,4 +270,4 @@ class Source(val addon: Addon, val json: JSONObject) {
     }
 }
 
-enum class Badge { SOLID, LINE, WARN, GOLD, GO, EXTENDED, THEATRICAL, CUT }
+enum class Badge { TAG, STRONG, LIB, IMAX, SOLID, WARN, GOLD, GO, EXTENDED, THEATRICAL, CUT }

@@ -393,9 +393,14 @@ class Tabs(ctx: android.content.Context, names: List<String>, chosen: Int, priva
  * ("All · Any quality ▶"), a recent search. Parts are joined by muted dots; [arrow] adds the ▶ that
  * says it opens a sheet. [on] paints it peach (a filter is set).
  */
-fun android.content.Context.pill(parts: List<String>, arrow: Boolean = false, sizeSp: Float = 12f, on: Boolean = false, icon: Int? = null): TextView =
+fun android.content.Context.pill(parts: List<String>, arrow: Boolean = false, sizeSp: Float = 12f, on: Boolean = false, icon: Int? = null, quiet: Boolean = false): TextView =
     label("", sizeSp, bold = true).apply {
-        setPadding(dp(10), dp(4), dp(10), dp(4))
+        // the room around the words grows with them: 12 sp -> 10 / 4 dp, 10 sp -> 9 / 3 dp
+        val h = kotlin.math.round(sizeSp * 0.85f).toInt()
+        val v = kotlin.math.round(sizeSp / 3f).toInt()
+        setPadding(dp(h), dp(v), dp(h), dp(v))
+        // quiet: muted words at rest (the sources' filter summary), the text colour once a filter is on
+        if (quiet) tag = QUIET
         isFocusable = true
         isClickable = true
         if (icon != null) {
@@ -409,8 +414,10 @@ fun android.content.Context.pill(parts: List<String>, arrow: Boolean = false, si
         focusGrow(Ui.PILL_GROW)
     }
 
+private const val QUIET = "marquee-quiet-pill"
+
 fun TextView.setPillText(parts: List<String>, arrow: Boolean = false, on: Boolean = false) {
-    val fg = if (on) Ui.BG else Ui.TEXT
+    val fg = if (on) Ui.BG else if (tag == QUIET) Ui.MUTED else Ui.TEXT
     val soft = if (on) Ui.BG else Ui.MUTED
     val s = SpannableStringBuilder()
     parts.filter { it.isNotEmpty() }.forEachIndexed { i, p ->
@@ -574,11 +581,12 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
         minimumHeight = (sizeSp * ctx.resources.displayMetrics.scaledDensity * 1.2f).toInt()
     }
 
-    fun set(parts: List<String>) {
+    /** [lead]: the first part (a year, "8 films") in white; an episode's running time stays muted */
+    fun set(parts: List<String>, lead: Boolean = true) {
         view.removeAllViews()
         parts.filter { it.isNotBlank() }.forEachIndexed { i, p ->
             val t = when {
-                i == 0 && p.first().isDigit() -> ctx.label(p, sizeSp, Ui.TEXT, bold = true)
+                i == 0 && lead && p.first().isDigit() -> ctx.label(p, sizeSp, Ui.TEXT, bold = true)
                 p.startsWith("🍅") -> ctx.label(p, sizeSp, Ui.RT, bold = true)
                 p.startsWith("IMDb ") || p.startsWith("TMDB ") -> ctx.label(SpannableStringBuilder(p).apply {
                     setSpan(ForegroundColorSpan(Ui.TEXT), p.indexOf(' ') + 1, p.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -729,3 +737,78 @@ fun fade(o: GradientDrawable.Orientation, colors: IntArray, at: FloatArray) = Gr
 
 /** A text that says what a page is doing ("Searching…", "Nothing found"): in the hero's place */
 fun android.content.Context.statusLabel() = label("", 14f, Ui.MUTED)
+
+
+/**
+ * A row of pills to pick one from (a show's seasons): up to 6 they read "Season 2"; from 7 on they
+ * read "S12" and the one under the remote is spelled out, with "16 of 36" after the row. The row
+ * scrolls inside its own width and keeps room on every side for the focused pill's ring and grow.
+ */
+class PillRow(private val ctx: android.content.Context, private val pick: (Int) -> Unit) {
+    private val row = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        // room for the focused pill: (grow - 1) x height / 2 + the 2 dp ring, on every side
+        setPadding(0, ctx.dp(4), 0, ctx.dp(4))
+    }
+    private val scroller = hScroll(ctx, row, edge = EDGE)
+    private val count = ctx.label("", 11f, Ui.MUTED)
+    private var names: List<String> = emptyList()
+    private var short: List<String> = emptyList()
+    private var chosen = 0
+    private val shortened get() = names.size >= SHORT_FROM
+
+    val view: LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        // the first pill starts at the column's edge: the scroller's fade sits outside it
+        addView(scroller, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = -ctx.dp(EDGE) })
+        addView(count, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dp(4) })
+    }
+
+    /** [names] spelled out ("Season 16", "Specials"), [short] the same in brief ("S16", "Specials") */
+    fun set(names: List<String>, short: List<String>, chosen: Int) {
+        this.names = names; this.short = short; this.chosen = chosen
+        row.removeAllViews()
+        names.forEachIndexed { i, n ->
+            row.addView(ctx.chipOf(if (shortened) short[i] else n, 12f).apply {
+                setPadding(ctx.dp(11), ctx.dp(4), ctx.dp(11), ctx.dp(4))
+                isSelected = i == chosen
+                setOnClickListener { pick(i) }
+                val grow = onFocusChangeListener
+                setOnFocusChangeListener { v, has ->
+                    grow?.onFocusChange(v, has)
+                    if (shortened) (v as TextView).text = if (has) n else short[i]
+                    if (has) { paintCount(i); pick(i) }
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = ctx.dp(6) })
+        }
+        paintCount(chosen)
+        row.post { row.getChildAt(chosen)?.let { scroller.scrollTo((it.left - it.width - ctx.dp(6)).coerceAtLeast(0), 0) } }
+    }
+
+    fun choose(i: Int) {
+        chosen = i
+        for (j in 0 until row.childCount) row.getChildAt(j).isSelected = j == i
+        paintCount(i)
+    }
+
+    /** The chosen pill, for the remote to land on */
+    fun chosenView(): View? = row.getChildAt(chosen)
+
+    fun contains(v: View): Boolean {
+        var p: View? = v
+        while (p != null) { if (p === view) return true; p = p.parent as? View }
+        return false
+    }
+
+    private fun paintCount(i: Int) {
+        count.text = if (shortened) "${i + 1} of ${names.size}" else ""
+        count.visibility = if (shortened) View.VISIBLE else View.GONE
+    }
+
+    companion object {
+        private const val EDGE = 12
+        const val SHORT_FROM = 7
+    }
+}

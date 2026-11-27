@@ -78,6 +78,31 @@ object Ui {
     const val PANEL_W_BESIDE = 400
     const val PANEL_MARGIN = 16
     const val TITLE_LEFT_W = 408
+    /** Title pages: the poster in the header, and the left column's top and bottom */
+    const val TITLE_POSTER_W = 92
+    const val TITLE_POSTER_H = 138
+    const val TITLE_TOP = 18
+    const val TITLE_BOTTOM = 16
+    /** The picture under a title page: navy on the left, clearing to the right, and navy at the bottom */
+    val TITLE_FADE = intArrayOf(BG, 0xF00B1026.toInt(), 0x990B1026.toInt(), 0x330B1026, 0x550B1026)
+    val TITLE_FADE_AT = floatArrayOf(0f, 0.30f, 0.52f, 0.75f, 1f)
+    const val TITLE_FADE_BOTTOM = 0xCC0B1026.toInt()
+    /** Long words on a title page (a plot), and a show's short description */
+    const val DESC = 0xFFDFE2EA.toInt()
+    const val SDESC = 0xFFD5D8E0.toInt()
+    /** A progress bar's track: under a collection's header, and on an episode's picture */
+    const val TRACK = 0x22FFFFFF
+    const val TRACK_ON_PICTURE = 0x33FFFFFF
+    /** Source cards: the picture pills, the tags, and your own copy's green card */
+    const val HDR = 0xFF7FB2FF.toInt()
+    const val SDR_PILL = 0x22FFFFFF
+    const val TAG = 0x1AFFFFFF
+    const val TAG_STRONG = 0x2AFFFFFF
+    const val IMAX = 0xFF7B5CFF.toInt()
+    const val EMBY_CARD_END = 0xFF14302A.toInt()
+    const val EMBY_CARD_LINE = 0x556FE3BC
+    /** The quick menu's line */
+    const val QUICK_LINE = 0x22FFFFFF
 
     // ---- The frame, in dp (the TVs draw apps at 960 x 540 dp) ----
     /** The side menu, shut and open */
@@ -123,13 +148,23 @@ fun Context.keyHint(key: String, verb: String): LinearLayout = LinearLayout(this
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     val chip: View = when (key) {
+        // the remote's Back key: a chevron and its name
+        "BACK" -> LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = round(Ui.BUTTON, 6, context)
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_mq_back); imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE) },
+                LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(3) })
+            addView(context.label("Back", 10f, Color.WHITE, bold = true))
+        }
         "PLAY" -> ImageView(context).apply {
             setImageResource(R.drawable.ic_mq_play)
             imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setPadding(dp(6), dp(3), dp(6), dp(3))
             background = round(Ui.BUTTON, 6, context)
         }
-        else -> context.label(if (key == "BACK") "‹  Back" else key, 10f, Color.WHITE, bold = true).apply {
+        else -> context.label(key, 10f, Color.WHITE, bold = true).apply {
             setPadding(dp(6), dp(3), dp(6), dp(3))
             background = round(Ui.BUTTON, 6, context)
         }
@@ -152,8 +187,9 @@ fun Context.soonChip() = badge("SOON", Badge.WARN)
 
 /** The add-on a source came from, as a coloured chip (EMBY green, TORRENTIO purple, …) */
 fun Context.addonChip(name: String) = label(name.uppercase(), 10f, Color.WHITE, bold = true).apply {
+    letterSpacing = 0.08f
     background = round(Ui.addonColor(name), 4, this@addonChip)
-    setPadding(dp(5), dp(3), dp(5), dp(3))
+    setPadding(dp(6), dp(2), dp(6), dp(2))
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -180,20 +216,25 @@ fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.
     includeFontPadding = false
 }
 
-fun Context.badge(text: String, kind: Badge) = label(text, 10f, bold = true).apply {
-    val (fg, bg, line) = when (kind) {
-        Badge.SOLID -> Triple(Ui.BG, Ui.PEACH, 0)
-        Badge.LINE -> Triple(Ui.TEXT, Color.TRANSPARENT, 0xFF6E7480.toInt())
-        Badge.WARN -> Triple(Ui.WARN, Ui.WARN_BG, 0)
-        Badge.GOLD -> Triple(Ui.ACCENT, Color.TRANSPARENT, Ui.ACCENT)
-        Badge.GO -> Triple(Ui.GO, Ui.GO_BG, 0)
-        Badge.EXTENDED -> Triple(0xFF1A1030.toInt(), 0xFFC79BFF.toInt(), 0)
-        Badge.THEATRICAL -> Triple(0xFF0B2622.toInt(), 0xFF5FD6C8.toInt(), 0)
-        Badge.CUT -> Triple(Ui.BG, 0xFFF5C46A.toInt(), 0)
+/** A tag: on a source card (WEB, REMUX, IN YOUR LIBRARY), and the SOON chip. One shape, the colour says what it is */
+fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).apply {
+    letterSpacing = 0.04f
+    val (fg, bg) = when (kind) {
+        Badge.TAG -> Ui.TEXT to Ui.TAG
+        Badge.STRONG -> Ui.TEXT to Ui.TAG_STRONG
+        Badge.LIB -> Ui.BG to Ui.GO
+        Badge.IMAX -> Color.WHITE to Ui.IMAX
+        Badge.SOLID -> Ui.BG to Ui.PEACH
+        Badge.WARN -> Ui.WARN to Ui.WARN_BG
+        Badge.GOLD -> Ui.BG to Ui.WARN
+        Badge.GO -> Ui.GO to Ui.GO_BG
+        Badge.EXTENDED -> 0xFF1A1030.toInt() to 0xFFC79BFF.toInt()
+        Badge.THEATRICAL -> 0xFF0B2622.toInt() to 0xFF5FD6C8.toInt()
+        Badge.CUT -> Ui.BG to Ui.WARN
     }
     setTextColor(fg)
-    background = round(bg, 4, this@badge, if (line != 0) 1 else 0, line)
-    setPadding(dp(5), dp(3), dp(5), dp(3))
+    background = round(bg, 3, this@badge)
+    setPadding(dp(4), dp(1), dp(4), dp(1))
 }
 
 /** Grows a little and gets a white ring when the remote is on it (Netflix-style focus) */
