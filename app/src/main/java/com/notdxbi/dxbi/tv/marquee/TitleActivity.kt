@@ -955,7 +955,14 @@ class TitleActivity : AppCompatActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    private fun ranked(): List<Source> = limited(listed()).let { l -> if (downloading) l.sortedBy { it.audio.startsWith("DTS") } else l }
+    private fun ranked(): List<Source> = limited(listed()).let { l ->
+        if (!downloading) l
+        // Download (Bikram, 2026-11-27: "for download Usenet"): within a resolution, Usenet comes before any
+        // torrent, cached or not; otherwise the usual order, DTS last
+        else l.sortedWith(compareByDescending<Source> { when { it.res >= 2160 -> 4; it.res >= 1080 -> 2; it.res >= 720 -> 1; else -> 0 } }
+            .thenBy { if (Radarr.kind(it) == Radarr.Kind.USENET) 0 else 1 }
+            .thenBy { it.audio.startsWith("DTS") })
+    }
 
     private fun render() {
         val must = if (downloading) toggles - "Instant" else toggles
