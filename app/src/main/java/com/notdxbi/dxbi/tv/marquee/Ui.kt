@@ -278,7 +278,7 @@ fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.B
     }
     imageTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Color.WHITE))
     layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-    focusGrow(1.08f)
+    focusGrow(1.06f)
 }
 
 /** A button with an icon and a word under or beside it */

@@ -26,7 +26,27 @@ object QuickMenu {
     /** ▶ on a poster: plays straight away (a collection opens its page) */
     fun play(activity: Activity, item: Item) = Session.open(activity, item, autoplay = item.type != Collections.TYPE)
 
+    /** One menu item: its icon, its name, what OK on it does */
+    class Entry(val icon: Int, val name: String, val action: () -> Unit)
+
     fun show(activity: Activity, anchor: View, item: Item) {
+        val list = mutableListOf<Entry>()
+        val collection = item.type == Collections.TYPE
+        if (collection) list += Entry(R.drawable.ic_mq_play, "Open collection") { Session.open(activity, item) }
+        else list += Entry(R.drawable.ic_mq_play, Session.playWord(item)) { play(activity, item) }
+        if (!collection) list += Entry(R.drawable.ic_mq_trailer, "Trailer") { trailer(activity, item) }
+        val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
+        list += Entry(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add, if (on) "Remove from My List" else "Add to My List") { toggleList(activity, item, on) }
+        if (!collection && Tmdb.enabled && item.id.startsWith("tt")) list += Entry(R.drawable.ic_mq_discover, "More like this") {
+            activity.startActivity(Intent(activity, DiscoverActivity::class.java)
+                .putExtra("like_imdb", item.id.substringBefore(':')).putExtra("like_type", item.type).putExtra("like_name", item.name))
+        }
+        list += Entry(R.drawable.ic_mq_info, if (item.type == "series") "Show page" else if (collection) "Collection page" else "Movie page") { Session.open(activity, item) }
+        menu(activity, anchor, list)
+    }
+
+    /** The menu itself, beside [anchor]: any screen can fill it with its own entries (an episode's) */
+    fun menu(activity: Activity, anchor: View, entries: List<Entry>) {
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = round(Ui.SHEET_PANEL, 10, activity, 1, 0x33FFFFFF)
@@ -38,17 +58,7 @@ object QuickMenu {
             panel.addView(row(activity, icon, name).apply { setOnClickListener { popup.dismiss(); action() } },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = activity.dp(2) })
         }
-        val collection = item.type == Collections.TYPE
-        if (collection) add(R.drawable.ic_mq_play, "Open collection") { Session.open(activity, item) }
-        else add(R.drawable.ic_mq_play, Session.playWord(item)) { play(activity, item) }
-        if (!collection) add(R.drawable.ic_mq_trailer, "Trailer") { trailer(activity, item) }
-        val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
-        add(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add, if (on) "Remove from My List" else "Add to My List") { toggleList(activity, item, on) }
-        if (!collection && Tmdb.enabled && item.id.startsWith("tt")) add(R.drawable.ic_mq_discover, "More like this") {
-            activity.startActivity(Intent(activity, DiscoverActivity::class.java)
-                .putExtra("like_imdb", item.id.substringBefore(':')).putExtra("like_type", item.type).putExtra("like_name", item.name))
-        }
-        add(R.drawable.ic_mq_info, if (item.type == "series") "Show page" else if (collection) "Collection page" else "Movie page") { Session.open(activity, item) }
+        for (e in entries) add(e.icon, e.name, e.action)
 
         // beside the poster: to its right when there's room, else to its left
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)

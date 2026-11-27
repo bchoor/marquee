@@ -61,7 +61,8 @@ class TitleActivity : AppCompatActivity() {
     private var folded = false
     private lateinit var logo: ImageView
     private lateinit var facts: TextView
-    private lateinit var playButton: LinearLayout
+    /** A movie's (or an episode page's) round ▶ that opens to "Play · 4K DV"; a series keeps it hidden */
+    private lateinit var playButton: View
     private lateinit var trailerButton: View
     private lateinit var watchButton: View
     private lateinit var episodesBox: LinearLayout
@@ -79,7 +80,9 @@ class TitleActivity : AppCompatActivity() {
     private lateinit var sheetClear: LinearLayout
     private var sourcesFor: TextView? = null
     private var episodeFocus: Job? = null
-    private val series get() = item.type == "series"
+    /** An episode on its own page (Hold OK on an episode › Episode page): the movie layout, for one episode */
+    private var episodePage = false
+    private val series get() = item.type == "series" && !episodePage
     private lateinit var addonRow: LinearLayout
     // the filters stay folded away behind one button until they're wanted
     private lateinit var filterButton: android.widget.TextView
@@ -134,6 +137,7 @@ class TitleActivity : AppCompatActivity() {
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
         autoplay = x.getBooleanExtra("autoplay", false)
+        episodePage = x.getBooleanExtra("episodePage", false) && item.videoId.isNotEmpty()
         build()
 
         title.text = item.name
@@ -230,17 +234,26 @@ class TitleActivity : AppCompatActivity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
         buttonsRow = buttons
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) } }
-        playButton = pillButton(R.drawable.ic_mq_play, "Play", primary = true, sub = "Finding sources…").apply { setOnClickListener { pick()?.let { play(it) } } }
+        // Play is the first round button, focused when the page opens, and opens to "Play · 4K DV" (Bikram, 2026-11-27)
+        playButton = iconButton(R.drawable.ic_mq_play, "Play  ·  Finding sources…", bg = Ui.BUTTON_MAIN).apply { setOnClickListener { pick()?.let { play(it) } } }
         litWithPlay()
         // Trailer and My List are round icons on every page (Bikram: the same thing looks the same everywhere)
         trailerButton = iconButton(R.drawable.ic_mq_trailer, "Trailer").apply { visibility = View.GONE; setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } } }
         watchButton = iconButton(R.drawable.ic_mq_add, "Add to My List").apply { setOnClickListener { toggleWatchlist() } }
         val iconGap = { LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) } }
-        buttons.addView(playButton, gap()); buttons.addView(trailerButton, iconGap()); buttons.addView(watchButton, iconGap())
-        if (Tmdb.enabled) buttons.addView(likeButton(), iconGap())
+        buttons.addView(playButton, iconGap()); buttons.addView(trailerButton, iconGap())
+        // an episode never goes on a list, nor has its own More like this
+        if (!episodePage) { buttons.addView(watchButton, iconGap()); if (Tmdb.enabled) buttons.addView(likeButton(), iconGap()) }
         // Download: only for a film Emby doesn't have, when Radarr is set up (shown once Emby has answered)
         downloadButton = iconButton(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() } }
         buttons.addView(downloadButton, iconGap())
+        // an episode: no Sonarr yet, so Download is there, dimmed, and says it's coming (Bikram, 2026-11-27)
+        if (episodePage) downloadButton?.apply {
+            visibility = View.VISIBLE
+            alpha = 0.55f
+            contentDescription = "Download  ·  SOON"
+            setOnClickListener { Toast.makeText(this@TitleActivity, "Episode downloads are coming soon", Toast.LENGTH_SHORT).show() }
+        }
         // while a download sent from here is queued or running: stop it (and pick another release)
         cancelButton = iconButton(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() } }
         buttons.addView(cancelButton, iconGap())
@@ -273,7 +286,7 @@ class TitleActivity : AppCompatActivity() {
         // sources, on the right
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = round(0xE616181D.toInt(), 12, this@TitleActivity)
+            background = round(Ui.PANEL, 12, this@TitleActivity)
             setPadding(dp(12), dp(14), dp(12), dp(8))
         }
         // the words sit on one baseline; the Filter chip is centred on the row's height
@@ -433,7 +446,7 @@ class TitleActivity : AppCompatActivity() {
         episodesBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            background = round(0xF212172D.toInt(), 15, this@TitleActivity)
+            background = round(Ui.PANEL, 12, this@TitleActivity)
             setPadding(dp(10), dp(10), dp(10), dp(6))
         }
         seasonsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(2), dp(2), dp(2), dp(6)) }
@@ -453,7 +466,7 @@ class TitleActivity : AppCompatActivity() {
         // the focused episode's sources
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = round(0xF212172D.toInt(), 15, this@TitleActivity)
+            background = round(Ui.PANEL, 12, this@TitleActivity)
             setPadding(dp(10), dp(10), dp(10), dp(6))
         }
         val head = LinearLayout(this).apply {
@@ -491,7 +504,8 @@ class TitleActivity : AppCompatActivity() {
         val s = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setBackgroundColor(0xFF12172D.toInt())
+            // the page's picture shows through the sheet (Bikram, 2026-11-27)
+            setBackgroundColor(Ui.SHEET)
             elevation = dp(16).toFloat()
             setPadding(dp(22), dp(24), dp(20), dp(20))
             clipChildren = false
@@ -521,6 +535,7 @@ class TitleActivity : AppCompatActivity() {
         buttons.addView(sheetShow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
         buttons.addView(sheetClear)
         s.addView(buttons)
+        s.addView(keyHint("BACK", "close"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         sheet = s
         return s
     }
@@ -647,7 +662,11 @@ class TitleActivity : AppCompatActivity() {
             // Down from the last line on the left (a movie's buttons) goes to the sources: no need to walk past every icon
             KeyEvent.KEYCODE_DPAD_DOWN -> if (alongIsVertical) step(+1) else if (li < lines.size - 1) lineDown() else if (!onRight && !inSheet) goToSide(toRight = true)
             KeyEvent.KEYCODE_DPAD_LEFT -> if (alongIsVertical || !step(-1)) { if (onRight) goToSide(toRight = false) }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (alongIsVertical || !step(+1)) { if (!onRight && !inSheet) goToSide(toRight = true) }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (alongIsVertical || !step(+1)) {
+                if (!onRight && !inSheet) goToSide(toRight = true)
+                // ▶ at the right edge of the sources opens the filter sheet, on every page (Bikram, 2026-11-27)
+                else if (onRight && line is Line.Strip && sheet != null && !downloading) showFilters(true)
+            }
         }
         return true
     }
@@ -697,6 +716,7 @@ class TitleActivity : AppCompatActivity() {
         // IMDb from the add-on, then Rotten Tomatoes / Metacritic from OMDb once looked up
         fun paintMeta() {
             metaLine.text = (listOf(
+                if (episodePage) episodeLabel else "",
                 meta.optString("releaseInfo", meta.optString("year")),
                 if (series && seasonCount > 0) "$seasonCount season${if (seasonCount == 1) "" else "s"}" else meta.optString("runtime"),
                 meta.optJSONArray("genres").strings().take(3).joinToString(", "),
@@ -709,6 +729,16 @@ class TitleActivity : AppCompatActivity() {
         trailerYt = Session.trailerId(meta)
         trailerButton.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
 
+        if (episodePage) {
+            // the episode's own name, words and picture; the show's name stays on top
+            val ep = meta.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId }
+            episodeLabel = labelFor(videoId, ep)
+            val about = ep?.optString("overview").orEmpty().ifEmpty { ep?.optString("description").orEmpty() }
+            if (about.isNotEmpty()) desc.text = about
+            paintMeta()
+            ep?.optString("thumbnail")?.takeIf { it.startsWith("http") }?.let { backdrop.load(it) }
+            return
+        }
         if (item.type == "series") {
             episodes = meta.optJSONArray("videos").objects()
                 .filter { it.optInt("season") > 0 }
@@ -745,7 +775,10 @@ class TitleActivity : AppCompatActivity() {
         val rowsOf = EpisodeRows(list, videoId, ::episodeState,
             onFocus = { ep -> focusEpisode(ep) },
             onPick = { ep -> pickEpisode(ep) },
-            onTrailer = { yt, label -> Play.trailer(this, yt, "${item.name} · Season $s · $label") })
+            onTrailer = { yt, label -> Play.trailer(this, yt, "${item.name} · Season $s · $label") },
+            onHold = { ep, v -> QuickMenu.menu(this, v, listOf(
+                QuickMenu.Entry(R.drawable.ic_mq_info, "Episode page") { openEpisode(ep) },
+                QuickMenu.Entry(R.drawable.ic_mq_play, "Play") { pickEpisode(ep) })) })
         episodesList.adapter = rowsOf
         val at = list.indexOfFirst { it.optString("id") == videoId }
         if (at > 0) episodesList.scrollToPosition(at)
@@ -759,6 +792,14 @@ class TitleActivity : AppCompatActivity() {
             // the episode you're on stays in view under the trailers
             if (at > 0 && !episodesList.hasFocus()) episodesList.scrollToPosition(at + yts.size)
         }
+    }
+
+    /** One episode on its own page, laid out like a film's */
+    private fun openEpisode(ep: JSONObject) {
+        startActivity(android.content.Intent(this, TitleActivity::class.java)
+            .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
+            .putExtra("poster", item.poster).putExtra("background", item.background)
+            .putExtra("description", item.description).putExtra("videoId", ep.optString("id")).putExtra("episodePage", true))
     }
 
     /** OK on an episode plays it (resuming where you left off, on the source you used last); its sources load first if needed */
@@ -824,7 +865,7 @@ class TitleActivity : AppCompatActivity() {
         if (askers.isEmpty() && !emby) { sourcesStatus.text = "None of your add-ons has sources for this"; return }
         asking = askers.size + if (emby) 1 else 0
         status()
-        setPill(playButton, null, playWord(), "Finding sources…")
+        setPlay(playWord(), "Finding sources…")
         loadJob = lifecycleScope.launch {
             // Bikram's own Emby copies, matched by IMDb id, listed with the add-ons' sources
             val embyJob = if (!emby) null else launch {
@@ -879,14 +920,14 @@ class TitleActivity : AppCompatActivity() {
                 }
             }
             // a film Emby doesn't have can be downloaded through Radarr: the ⬇ button shows once Emby has answered
-            if (!series) launch { embyJob?.join(); decideDownload() }
+            if (item.type != "series") launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 autoplay = false
                 pick()?.let { play(it) }
             }
             jobs.joinAll()
-            if (sources.isEmpty()) setPill(playButton, null, playWord(), "No sources")
+            if (sources.isEmpty()) setPlay(playWord(), "No sources")
         }
     }
 
@@ -933,6 +974,8 @@ class TitleActivity : AppCompatActivity() {
         filtersOpen = open
         val box = sheet ?: filtersBox
         box.visibility = if (open) View.VISIBLE else View.GONE
+        // the sources panel beside an open sheet turns almost solid, so the list never shows through twice
+        if (sheet != null && ::rightPane.isInitialized) rightPane.background = round(if (open) Ui.SHEET_PANEL else Ui.PANEL, 12, this)
         if (open) (shownChildren(addonRow).firstOrNull { it.isSelected } ?: shownChildren(qualityRow).firstOrNull())?.requestFocus()
         filterLabel()
     }
@@ -940,7 +983,8 @@ class TitleActivity : AppCompatActivity() {
     /** "Filter", or what's on and how many sources it leaves: "Filter: 4K + DV · 23" */
     private fun filterLabel() {
         val on = listOfNotNull(addonFilter, filter.takeIf { it != "All" }) + TOGGLES.filter { it in toggles }
-        filterButton.text = if (sheet != null) { if (on.isEmpty()) "Filter" else "${on.joinToString(" + ")} · ${adapter.items.size}" }
+        // the filter pill says what's on, and its chevron that ▶ opens the sheet: "All · Any quality ›"
+        filterButton.text = if (sheet != null) { if (on.isEmpty()) "All · Any quality  ›" else "${on.joinToString(" + ")} · ${adapter.items.size}  ›" }
             else (if (filtersOpen) "▴ " else "▾ ") + if (on.isEmpty()) "Filter" else "Filter: ${on.joinToString(" + ")} · ${adapter.items.size}"
         filterButton.isSelected = on.isNotEmpty()
         if (sheet != null) {
@@ -998,7 +1042,7 @@ class TitleActivity : AppCompatActivity() {
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         filterLabel()
         waiting()
-        if (!downloading) pick()?.let { best -> setPill(playButton, null, playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
+        if (!downloading) pick()?.let { best -> setPlay(playWord(), (listOf(best.resLabel, best.pictureLabel, best.audio).filter { it.isNotEmpty() && it != "SDR" }).joinToString(" · ")) }
     }
 
     /** While Play / Resume has the focus, the source it will play is lit in the list (and scrolled to) */
@@ -1012,6 +1056,15 @@ class TitleActivity : AppCompatActivity() {
             if (at >= 0) { adapter.notifyItemChanged(at); if (has && ::sourcesList.isInitialized) sourcesList.scrollToPosition(at) }
         }
     }
+
+    /** Play's words: the pill's on a series, the round button's name on a movie ("Resume · 4K DV") */
+    private fun setPlay(word: String, sub: String?) {
+        val b = playButton
+        if (b is LinearLayout) { setPill(b, null, word, sub); return }
+        if (sub != null) playSub = sub
+        b.contentDescription = listOf(word, playSub).filter { it.isNotEmpty() }.joinToString("  ·  ")
+    }
+    private var playSub = ""
 
     private fun resumeMs(): Long {
         val state = Play.library[item.id]?.optJSONObject("state") ?: return 0
@@ -1327,7 +1380,7 @@ class TitleActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::playButton.isInitialized) { updateWatchButton(); sources.firstOrNull()?.let { render() } ?: setPill(playButton, null, playWord()) }
+        if (::playButton.isInitialized) { updateWatchButton(); sources.firstOrNull()?.let { render() } ?: setPlay(playWord(), null) }
     }
 
     private fun updateWatchButton() {
@@ -1442,6 +1495,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         words.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, wrap).apply { topMargin = ctx.dp(3) })
         // last line: where it's from and the release group, the running time on the right
         val bottom = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        // the add-on as its coloured chip (EMBY green, TORRENTIO purple, AIOSTREAMS teal), then the release group
+        bottom.addView(ctx.addonChip("").apply { tag = "addon" }, LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = ctx.dp(8) })
         val from = ctx.label("", 11f, Ui.MUTED, bold = true)
         bottom.addView(from, LinearLayout.LayoutParams(0, wrap, 1f))
         // the running time as a chip, so it stands out
@@ -1492,8 +1547,19 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         for ((text, kind) in s.badges()) holder.badges.addView(ctx.badge(text, kind), gap())
         holder.size.text = if (download) listOf(s.size, Radarr.estimate(s.sizeBytes)).filter { it.isNotEmpty() }.joinToString(" · ") else s.size
         holder.name.text = s.fileName.ifEmpty { s.name }
-        holder.from.text = s.provider.uppercase() + if (s.group.isEmpty()) "" else "  |  ${s.group}"
-        holder.from.setTextColor(s.providerColor)
+        val addon = when {
+            s.local -> "Emby"
+            s.addon.name.contains("torrentio", true) -> "Torrentio"
+            else -> s.addon.name.substringBefore(" | ").trim()
+        }
+        (holder.from.parent as View).findViewWithTag<TextView>("addon").apply {
+            text = addon.uppercase()
+            background = round(Ui.addonColor(if (download) "download" else addon), 4, context)
+        }
+        // what the add-on got it from (Easynews, TorBox…) when that's not the add-on itself, then the group
+        val service = s.provider.takeIf { !it.startsWith("Torrentio") && !it.equals(addon, true) }.orEmpty()
+        holder.from.text = listOf(service, s.group).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        holder.from.setTextColor(Ui.MUTED)
         (holder.from.parent as View).findViewWithTag<TextView>("runs").apply { text = if (s.duration.isEmpty()) "" else "⏱ ${s.duration}"; visibility = if (s.duration.isEmpty()) View.GONE else View.VISIBLE }
         holder.main.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} ${s.from}"
         holder.main.setOnClickListener { onPlay(s) }
@@ -1512,7 +1578,9 @@ private const val TRAILER = 1
 
 class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state: (JSONObject) -> Pair<String, Float>,
                   private val onFocus: (JSONObject) -> Unit, private val onPick: (JSONObject) -> Unit,
-                  private val onTrailer: (String, String) -> Unit) : RecyclerView.Adapter<EpisodeRows.Holder>() {
+                  private val onTrailer: (String, String) -> Unit,
+                  /** Hold OK on an episode: its quick menu (Episode page first) */
+                  private val onHold: (JSONObject, View) -> Unit = { _, _ -> }) : RecyclerView.Adapter<EpisodeRows.Holder>() {
     val items: MutableList<JSONObject> = list.toMutableList()
 
     /** The season's trailers, at the top of its episodes (Bikram, 2026-11-26) */
@@ -1607,6 +1675,7 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
             holder.image.load(ep.optString("thumbnail"))
             holder.row.contentDescription = holder.name.text
             holder.row.setOnFocusChangeListener(null)
+            holder.row.setOnLongClickListener(null)
             holder.row.setOnClickListener { onTrailer(yt, ep.optString("name")) }
             return
         }
@@ -1626,6 +1695,7 @@ class EpisodeRows(list: List<JSONObject>, var chosen: String, private val state:
         holder.row.contentDescription = holder.name.text
         holder.row.setOnFocusChangeListener { _, has -> if (has) onFocus(ep) }
         holder.row.setOnClickListener { onPick(ep) }
+        holder.row.setOnLongClickListener { v -> onHold(ep, v); true }
     }
 }
 
