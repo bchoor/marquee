@@ -87,7 +87,9 @@ object Play : PlaybackBus.Listener {
             0 -> stream.put("subsOff", true)
             2 -> {
                 stream.put("subtitleLanguage", Prefs.subtitleLanguage)
-                // the first add-on subtitle in that language starts on
+                stream.put("subsFileFirst", Prefs.subsFileFirst).put("subsSdhFirst", Prefs.subsSdhFirst)
+                // the first add-on subtitle in that language starts on (the player picks again once it sees
+                // the file's own tracks, by Settings: in the file first, SDH first)
                 val want = Prefs.subtitleLanguage
                 for (i in 0 until subtitles.length()) {
                     val sub = subtitles.optJSONObject(i) ?: continue

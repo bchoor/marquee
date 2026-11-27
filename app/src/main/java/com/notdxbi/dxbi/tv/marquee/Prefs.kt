@@ -90,6 +90,9 @@ object Prefs {
     /** 0 off, 1 forced only, 2 always */
     val subtitles get() = choice("subs", 1)
     val subtitleLanguage get() = listOf("en", "hi", "es")[choice("sub_lang", 0).coerceIn(0, 2)]
+    /** Which subtitle starts when several are in the language: one inside the video beats an add-on's; SDH beats plain */
+    val subsFileFirst get() = on("sub_file_first", true)
+    val subsSdhFirst get() = on("sub_sdh_first", true)
     /** Share of the picture's height */
     val subtitleSize get() = listOf(0.045f, 0.055f, 0.067f)[choice("sub_size", 0).coerceIn(0, 2)]
     val subtitleBox get() = choice("sub_bg", 0) == 1

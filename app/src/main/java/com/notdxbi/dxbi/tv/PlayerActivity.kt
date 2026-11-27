@@ -126,6 +126,35 @@ class PlayerActivity : AppCompatActivity() {
         pendingSub = subIds[sub.url]
     }
 
+    /**
+     * Settings → Subtitles "Always": of the tracks in the chosen language, the one to start with. A track
+     * inside the video beats an add-on's (Settings: In the file first), SDH beats plain (SDH first), and a
+     * forced-only track comes last. Changed only when it differs from what the player chose by itself.
+     */
+    private fun pickStartSubtitle(tracks: Tracks) {
+        val exo = player ?: return
+        val want = currentStream?.optString("subtitleLanguage").orEmpty().ifEmpty { return }
+        val fileFirst = currentStream?.optBoolean("subsFileFirst", true) ?: true
+        val sdhFirst = currentStream?.optBoolean("subsSdhFirst", true) ?: true
+        val added = subIds.values.toSet()
+        fun lang3(l: String?) = try { java.util.Locale.forLanguageTag(l ?: "").isO3Language } catch (_: Exception) { l.orEmpty() }
+        data class T(val g: Tracks.Group, val i: Int, val score: Int)
+        val all = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { i ->
+            val f = g.getTrackFormat(i)
+            val inFile = added.none { id -> f.id == id || f.id?.endsWith(":$id") == true }
+            val words = "${f.label.orEmpty()} ${f.id.orEmpty()}".lowercase()
+            val sdh = f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0 || Regex("\\b(sdh|cc|hearing|hi)\\b").containsMatchIn(words)
+            val forced = f.selectionFlags and C.SELECTION_FLAG_FORCED != 0 || "forced" in words
+            T(g, i, (if (inFile == fileFirst) 4 else 0) + (if (sdh == sdhFirst) 2 else 0) + (if (forced) 0 else 8))
+        } }.filter { lang3(it.g.getTrackFormat(it.i).language) == lang3(want) }
+        val best = all.maxByOrNull { it.score } ?: return
+        if (best.g.isTrackSelected(best.i)) return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(best.g.mediaTrackGroup, best.i))
+            .build()
+    }
+
     /** Turns on the subtitle track with this id; false when the video doesn't have it (yet) */
     private fun selectSubtitle(id: String, tracks: Tracks): Boolean {
         val exo = player ?: return false
@@ -287,7 +316,8 @@ class PlayerActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
     private var lastError: String? = null
-    private var lastText: List<String?> = emptyList()
+    private var subsPicked = false
+    private var currentStream: JSONObject? = null
     /** Which source is playing (the page's sourceKey), for the audio track picked last time */
     var sourceKey = ""
         private set
@@ -428,6 +458,7 @@ class PlayerActivity : AppCompatActivity() {
         skipButton.setOnClickListener { doSkip() }
 
         val stream = JSONObject(intent.getStringExtra(EXTRA_STREAM) ?: "{}")
+        currentStream = stream
         // dx.bi for phones: its controls, gestures, small window and downloads (none in dx.bi TV)
         extras = Phone.player(host, stream)
         segments = stream.optJSONArray("skips")?.let { list ->
@@ -650,9 +681,9 @@ class PlayerActivity : AppCompatActivity() {
                     else AudioMemory.preferDolby(exo, tracks)
                 }
                 pendingSub?.let { id -> if (selectSubtitle(id, tracks)) pendingSub = null }
-                val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.map { i -> g.getTrackFormat(i).id } }
-                if (text.isNotEmpty() && text != lastText) exo.seekTo(exo.currentPosition)
-                lastText = text
+                if (!subsPicked && tracks.groups.any { it.type == C.TRACK_TYPE_TEXT }) { subsPicked = true; pickStartSubtitle(tracks) }
+                // (no seek to bring up the line on screen: a seek throws the buffer away and the stream
+                // starts loading again, so a new subtitle just shows from its next line)
             }
 
             override fun onPlayerError(error: PlaybackException) {
