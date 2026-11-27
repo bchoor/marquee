@@ -101,6 +101,36 @@ object Ui {
     const val IMAX = 0xFF7B5CFF.toInt()
     const val EMBY_CARD_END = 0xFF14302A.toInt()
     const val EMBY_CARD_LINE = 0x556FE3BC
+    // ---- Live TV, Settings and the splash (moved here from their screens) ----
+    const val OVER_LIVE = 0xD90B1026.toInt()
+    const val LIVE_SEE_2 = 0x990B1026.toInt()
+    const val ON_WHITE_ACCENT = 0xFF7A3D12.toInt()
+    const val LIVE_RED = 0xFFE5484D.toInt()
+    const val LIVE_CHIP = 0x24FFFFFF
+    const val LIVE_BAR_ON = 0xFFD9DCE6.toInt()
+    const val LIVE_BAR = 0x2EFFFFFF
+    const val NOTE_ON_WHITE = 0xFF41475E.toInt()
+    const val FROM_TORRENTIO = 0xFF5AA9FF.toInt()
+    const val FROM_TORBOX = 0xFFC79BFF.toInt()
+    const val HERO_TRACK = 0x40FFFFFF
+    const val SETTINGS_RAIL_LIVE = 0xE60E1430.toInt()
+    const val SETTINGS_RAIL = 0xFF0E1430.toInt()
+    const val SWITCH_OFF = 0xFF3A4166.toInt()
+    const val KNOB_OFF = 0xFFCFD3DE.toInt()
+    const val DASH = 0x30FFFFFF
+    const val NAVY_CLEAR = 0x000B1026
+    const val GUIDE_EMPTY = 0x0AFFFFFF
+    const val CARD_SHADE = 0xE6000000.toInt()
+    const val CLEAR = 0x00000000
+    const val SPLASH_TOP = 0xFF3A4A8C.toInt()
+    const val SPLASH_LEFT = 0xFF1F2A5C.toInt()
+    const val SPLASH_EDGE = 0xFF6F7FC4.toInt()
+    const val SPLASH_GOLD = 0xFFFFB35C.toInt()
+    const val SPLASH_GLOW_CORE = 0xFFFFF7D6.toInt()
+    const val SPLASH_GLOW_MID = 0xE6FFD27A.toInt()
+    const val SPLASH_GLOW_EDGE = 0x00FF6A00
+    const val SPLASH_SPARK = 0xFFFFF3C4.toInt()
+    const val SPLASH_EMBER = 0xFFFF6A00.toInt()
     /** The quick menu's line */
     const val QUICK_LINE = 0x22FFFFFF
 

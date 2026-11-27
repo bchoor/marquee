@@ -27,7 +27,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override val area = HOME
     /** Shown over a playing Live TV channel (LiveHomeActivity): see-through, and Live TV or Back returns to the channel */
     protected open val overLive = false
-    override val pageBackground get() = if (overLive) 0xD90B1026.toInt() else Ui.BG
+    override val pageBackground get() = if (overLive) Ui.OVER_LIVE else Ui.BG
     private lateinit var hero: Hero
     private lateinit var rowsView: RecyclerView
     private lateinit var status: TextView

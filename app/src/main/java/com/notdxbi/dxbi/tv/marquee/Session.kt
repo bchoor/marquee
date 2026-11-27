@@ -157,7 +157,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
         var sub: android.widget.TextView? = null
         var bar: View? = null
         if (wide) {
-            val shade = View(ctx).apply { background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE6000000.toInt(), 0x00000000)) }
+            val shade = View(ctx).apply { background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.CARD_SHADE, Ui.CLEAR)) }
             card.addView(shade, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(56), Gravity.BOTTOM))
             val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
             val t2 = ctx.label("", 13f, bold = true)
@@ -165,7 +165,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             words.addView(t2); words.addView(sub)
             card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             card.tag = t2
-            val track = View(ctx).apply { setBackgroundColor(0x40FFFFFF) }
+            val track = View(ctx).apply { setBackgroundColor(Ui.HERO_TRACK) }
             card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
             bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
             card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))

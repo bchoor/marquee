@@ -228,11 +228,11 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     /** One colour per provider, so they can be told apart at a glance */
     val providerColor: Int = when {
-        local -> 0xFFFF8A3D.toInt()
-        provider.startsWith("Torrentio") -> 0xFF5AA9FF.toInt()
-        provider.startsWith("Easynews") -> 0xFF6FE3BC.toInt()
-        provider.startsWith("TorBox") -> 0xFFC79BFF.toInt()
-        else -> 0xFFFFD9C2.toInt()
+        local -> Ui.ACCENT
+        provider.startsWith("Torrentio") -> Ui.FROM_TORRENTIO
+        provider.startsWith("Easynews") -> Ui.GO
+        provider.startsWith("TorBox") -> Ui.FROM_TORBOX
+        else -> Ui.PEACH
     }
 
     /** What the player keeps this source's audio choice under */

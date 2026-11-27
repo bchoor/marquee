@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
  */
 open class SettingsActivity : PageActivity() {
     override val area = "settings"
-    override val pageBackground: Int get() = if (overLive) 0xD90B1026.toInt() else Ui.BG
+    override val pageBackground: Int get() = if (overLive) Ui.OVER_LIVE else Ui.BG
 
     /** Opened from Live TV's side menu (LiveSettingsActivity): see-through, the channel keeps playing behind */
     protected open val overLive = false
@@ -207,7 +207,7 @@ open class SettingsActivity : PageActivity() {
         rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(Ui.EDGE - Ui.RAIL - 12), dp(28), dp(14), dp(20))
-            setBackgroundColor(if (overLive) 0xE60E1430.toInt() else 0xFF0E1430.toInt())
+            setBackgroundColor(if (overLive) Ui.SETTINGS_RAIL_LIVE else Ui.SETTINGS_RAIL)
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), 0, 0, dp(18)) }
         brand.addView(label("Settings", 22f, bold = true))
@@ -360,7 +360,7 @@ open class SettingsActivity : PageActivity() {
                 val on = r.get(i)
                 chips.addView(label(o, 12f, if (on) Ui.BG else Ui.MUTED, bold = true).apply {
                     setPadding(dp(10), dp(4), dp(10), dp(4))
-                    background = round(if (on) Ui.PEACH else Ui.BG, 5, this@SettingsActivity, 1, if (on) Ui.PEACH else 0x1AFFFFFF)
+                    background = round(if (on) Ui.PEACH else Ui.BG, 5, this@SettingsActivity, 1, if (on) Ui.PEACH else Ui.TAG)
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
             }
             addView(chips)
@@ -409,14 +409,14 @@ open class SettingsActivity : PageActivity() {
         (0 until arr.length()).any { val x = arr.opt(it); (x as? String ?: (x as? org.json.JSONObject)?.optString("name")) == res } } == true
 
     private fun switchView(on: Boolean): View = FrameLayout(this).apply {
-        background = round(if (on) Ui.ACCENT else 0xFF3A4166.toInt(), 12, this@SettingsActivity)
-        addView(View(context).apply { background = round(if (on) Color.WHITE else 0xFFCFD3DE.toInt(), 9, this@SettingsActivity) },
+        background = round(if (on) Ui.ACCENT else Ui.SWITCH_OFF, 12, this@SettingsActivity)
+        addView(View(context).apply { background = round(if (on) Color.WHITE else Ui.KNOB_OFF, 9, this@SettingsActivity) },
             FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER_VERTICAL or if (on) Gravity.END else Gravity.START).apply { marginStart = dp(3); marginEnd = dp(3) })
         layoutParams = LinearLayout.LayoutParams(dp(42), dp(24))
     }
 
     private fun cellView(on: Boolean?): View = FrameLayout(this).apply {
-        if (on == null) addView(label("—", 14f, 0x30FFFFFF).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        if (on == null) addView(label("—", 14f, Ui.DASH).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         else addView(switchView(on).apply { layoutParams = FrameLayout.LayoutParams(dp(42), dp(24), Gravity.CENTER) })
         setPadding(0, dp(3), 0, dp(3))
     }

@@ -52,16 +52,16 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private var srcFrom = S.NONE
     private var guideIdx = 0
 
-    private val SEE = 0xB30B1026.toInt()
-    private val SEE_2 = 0x990B1026.toInt()
+    private val SEE = Ui.PANEL
+    private val SEE_2 = Ui.LIVE_SEE_2
 
     private val root = FrameLayout(act).apply { isClickable = false; isFocusable = false }
     private val groupsBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(14), act.dp(28), act.dp(14), act.dp(20)); visibility = View.GONE }
     private val listBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE_2); setPadding(act.dp(12), act.dp(24), act.dp(12), act.dp(20)); visibility = View.GONE }
-    private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(0xCC0B1026.toInt(), 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
+    private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ui.SHEET, 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
     private val sideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(18), act.dp(28), act.dp(18), act.dp(20)); visibility = View.GONE }
-    private val railBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(0xE60B1026.toInt()); setPadding(act.dp(14), act.dp(24), act.dp(14), act.dp(24)); visibility = View.GONE }
-    private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xCC0B1026.toInt()); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
+    private val railBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Ui.MENU_SHUT); setPadding(act.dp(14), act.dp(24), act.dp(14), act.dp(24)); visibility = View.GONE }
+    private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.SHEET); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
 
     init {
@@ -72,7 +72,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         root.addView(sideBox, FrameLayout.LayoutParams((w * 0.26).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         root.addView(guideBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(banner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(act.dp(40), 0, act.dp(40), act.dp(32)) })
-        recentBox.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000B1026, 0xE60B1026.toInt()))
+        recentBox.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Ui.NAVY_CLEAR, Ui.MENU_SHUT))
         root.addView(recentBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         parent.addView(root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
@@ -406,7 +406,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             mid.addView(act.label(c.name, 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
             // the programme on now, from the guide
             val (now, _) = Epg.nowNext(c.tvg)
-            mid.addView(act.label(now?.title ?: if (Epg.ready) "No guide for this channel" else "", 13f, if (f) 0xFF7A3D12.toInt() else if (now != null) Ui.PEACH else Ui.MUTED).apply { setPadding(0, act.dp(3), 0, 0) })
+            mid.addView(act.label(now?.title ?: if (Epg.ready) "No guide for this channel" else "", 13f, if (f) Ui.ON_WHITE_ACCENT else if (now != null) Ui.PEACH else Ui.MUTED).apply { setPadding(0, act.dp(3), 0, 0) })
             if (f && now != null) mid.addView(progress(now, true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
             row.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (c.id == playing?.id) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
@@ -429,14 +429,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         gravity = Gravity.CENTER
         minWidth = act.dp(26); minHeight = act.dp(26)
         setPadding(act.dp(7), 0, act.dp(7), 0)
-        background = round(if (c.copies.isEmpty()) 0xFFE5484D.toInt() else if (focused) Ui.BG else 0x24FFFFFF, 13, act)
+        background = round(if (c.copies.isEmpty()) Ui.LIVE_RED else if (focused) Ui.BG else Ui.LIVE_CHIP, 13, act)
     }
 
     /** How far into its programme the channel is */
     private fun progress(p: Epg.Prog, focused: Boolean): View {
         val frac = ((System.currentTimeMillis() - p.start).toFloat() / (p.stop - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)
         return LinearLayout(act).apply {
-            background = round(if (focused) 0xFFD9DCE6.toInt() else 0x2EFFFFFF, 2, act)
+            background = round(if (focused) Ui.LIVE_BAR_ON else Ui.LIVE_BAR, 2, act)
             addView(View(act).apply { background = round(Ui.ACCENT, 2, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, frac))
             addView(View(act), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - frac))
         }
@@ -447,7 +447,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val live = behind < 15_000
         val t = if (live) "LIVE" else "−" + (behind / 60_000).toString() + ":" + ((behind / 1000) % 60).toString().padStart(2, '0')
         return act.label(t, 12f, Color.WHITE, bold = true).apply {
-            background = round(if (live) 0xFFE5484D.toInt() else 0x33FFFFFF, 4, act)
+            background = round(if (live) Ui.LIVE_RED else Ui.MENU_FOCUS, 4, act)
             setPadding(act.dp(8), act.dp(2), act.dp(8), act.dp(2))
         }
     }
@@ -493,7 +493,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val f = i == sideIdx
             val row = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
             row.addView(act.label(it.name, 17f, if (f) Ui.BG else if (it.enabled) Ui.TEXT else Ui.MUTED, bold = true))
-            row.addView(act.label(it.note, 12f, if (f) 0xFF41475E.toInt() else Ui.MUTED))
+            row.addView(act.label(it.note, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
             focusBg(row, f)
             sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
         }
@@ -511,7 +511,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
             val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
             words.addView(act.label(listOf("Source ${i + 1}", c.copies[i].res).filter { it.isNotEmpty() }.joinToString(" · "), 17f, if (f) Ui.BG else Ui.TEXT, bold = true))
-            words.addView(act.label(if (on) "Playing now" else if (i == 0) "Best picture" else "Backup", 12f, if (f) 0xFF41475E.toInt() else Ui.MUTED))
+            words.addView(act.label(if (on) "Playing now" else if (i == 0) "Best picture" else "Backup", 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
             row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (on) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true))
             focusBg(row, f)
@@ -545,11 +545,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(act.label((if (c.id == playing?.id) "▶ " else "") + c.name, 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply {
                 setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
-                background = round(if (f) Color.WHITE else 0x14FFFFFF, 6, act)
+                background = round(if (f) Color.WHITE else Ui.CHIP, 6, act)
             }, LinearLayout.LayoutParams(nameW - act.dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
             val cells = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             val progs = Epg.around(c.tvg, t0, t0 + span)
-            if (progs.isEmpty()) cells.addView(act.label("No guide for this channel", 13f, Ui.MUTED).apply { setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)); background = round(0x0AFFFFFF, 6, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (progs.isEmpty()) cells.addView(act.label("No guide for this channel", 13f, Ui.MUTED).apply { setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)); background = round(Ui.GUIDE_EMPTY, 6, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             var at = t0
             for (p in progs) {
                 val a = maxOf(p.start, t0); val b = minOf(p.stop, t0 + span)
@@ -557,7 +557,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 val on = p.start <= nowT && nowT < p.stop
                 cells.addView(act.label(p.title, 13f, if (f && on) Ui.BG else if (on) Ui.PEACH else Ui.TEXT, bold = on).apply {
                     setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
-                    background = round(if (f && on) Color.WHITE else if (on) Ui.BUTTON_MAIN else 0x1AFFFFFF, 6, act)
+                    background = round(if (f && on) Color.WHITE else if (on) Ui.BUTTON_MAIN else Ui.TAG, 6, act)
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, (b - a).toFloat()).apply { marginEnd = act.dp(3) })
                 at = b
             }
@@ -578,7 +578,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val f = i == recentIdx
             val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(16), act.dp(12), act.dp(16), act.dp(12)) }
             tile.addView(act.label(c.name, 15f, if (f) Ui.BG else Ui.TEXT, bold = true))
-            tile.addView(act.label(c.group, 12f, if (f) 0xFF41475E.toInt() else Ui.MUTED))
+            tile.addView(act.label(c.group, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
             tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
             strip.addView(tile, LinearLayout.LayoutParams(act.dp(190), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(10) })
         }
