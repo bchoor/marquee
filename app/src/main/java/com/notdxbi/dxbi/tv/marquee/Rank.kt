@@ -192,6 +192,20 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     val resLabel: String = when { res >= 2160 -> "4K"; res > 0 -> "${res}p"; else -> "?" }
 
+    /**
+     * True when the file is plainly another film whose name ends in this one's title: Easynews searches by
+     * words, so "The Last Dance" also brings "Venom.The.Last.Dance". The title must start the file name
+     * (after any [tags] or "www.site.org -"); a file that doesn't carry the title at all is kept (alt titles).
+     */
+    fun otherFilm(title: String): Boolean {
+        fun norm(s: String) = " " + s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() + " "
+        val t = norm(title)
+        if (t.isBlank()) return false
+        val f = norm(fileName.replace(Regex("""^\s*(\[[^\]]*\]\s*|www\.\S+\s*-?\s*)+""", RegexOption.IGNORE_CASE), ""))
+        val at = f.indexOf(t)
+        return at > 0
+    }
+
     /** Which add-on it came from, and the service inside it where it says (Easynews, RD) */
     val from: String = run {
         val first = name.lines().firstOrNull().orEmpty().replace(Regex("""\s+"""), " ").trim()
