@@ -69,6 +69,13 @@ class PlayerControls(
     private val handler = Handler(Looper.getMainLooper())
     /** Live TV: how far behind live (the time on the right reads LIVE or -m:ss) */
     var liveBehind: (() -> Long)? = null
+    /** Pictures for the timeline while scrubbing (Emby's preview file), when the film has them */
+    var thumbs: com.notdxbi.dxbi.tv.marquee.ScrubThumbs? = null
+    // the card above the timeline while scrubbing: the picture at the head's time, the time under it
+    private val scrubLane: View = activity.findViewById(R.id.scrub_lane)
+    private val scrubCard: View = activity.findViewById(R.id.scrub_card)
+    private val scrubPic: android.widget.ImageView = activity.findViewById(R.id.scrub_pic)
+    private val scrubTime: TextView = activity.findViewById(R.id.scrub_time)
     private var opener: View? = null
     private var lastFocus: View = play
     private var statsPanel: StatsPanel? = null
@@ -155,6 +162,17 @@ class PlayerControls(
             }
         })
         line.accent = accent
+        // scrub card: 6 dp corners with a 2 dp edge around the picture; the time on a surface chip
+        scrubPic.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(6).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+        }
+        scrubPic.clipToOutline = true
+        scrubPic.elevation = dp(8).toFloat()
+        scrubTime.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.SURFACE)
+        }
+        scrubTime.setTextColor(com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+        scrubTime.typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
         handler.post(rxTick)
         click(R.id.ctl_back) { leave(false) }
         click(R.id.ctl_play) { exo.playWhenReady = !exo.playWhenReady; paint() }
@@ -180,7 +198,7 @@ class PlayerControls(
             poke()
             true
         }
-        // Left/Right on the timeline: a press moves 10 s; held, it speeds up (5 s, 15 s, 30 s, then a minute
+        // Left/Right on the timeline: a press moves 5 s; held, it speeds up (5 s, then 30 s, then 2 minutes
         // a step), and the video jumps there when the key is let go
         line.setOnKeyListener { _, code, event ->
             val direction = when (code) {
@@ -192,11 +210,9 @@ class PlayerControls(
                 KeyEvent.ACTION_DOWN -> {
                     val held = event.eventTime - event.downTime
                     val step = when {
-                        event.repeatCount == 0 -> 10_000L
                         held < 1_500 -> 5_000L
-                        held < 3_000 -> 15_000L
-                        held < 5_000 -> 30_000L
-                        else -> 60_000L
+                        held < 3_000 -> 30_000L
+                        else -> 120_000L
                     }
                     val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                     var target = ((scrubTo ?: exo.currentPosition) + direction * step).coerceAtLeast(0L)
@@ -295,7 +311,30 @@ class PlayerControls(
         timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) "-" + time(duration - at) else "--:--"
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
+        paintScrubCard(at, duration)
         statsPanel?.show(statsColumns())
+    }
+
+    /**
+     * While the timeline is being moved: a card over the head with the picture at that time (when the film has
+     * pictures) and the time under it. It follows the head and stays inside the screen edges.
+     */
+    private fun paintScrubCard(at: Long, duration: Long) {
+        val target = scrubTo
+        if (target == null || duration <= 0 || liveBehind != null) {
+            if (scrubLane.visibility != View.GONE) { scrubLane.visibility = View.GONE; scrubPic.setImageDrawable(null) }
+            return
+        }
+        val picture = thumbs?.at(at)
+        scrubPic.setImageBitmap(picture)
+        scrubPic.visibility = if (picture != null) View.VISIBLE else View.GONE
+        scrubTime.text = time(at)
+        scrubLane.visibility = View.VISIBLE
+        // (the timeline's row is laid out even before the lane, so its sizes are always there)
+        val row = line.parent as View
+        val cardW = dp(176)
+        val headX = line.left + line.width * (at.toFloat() / duration)
+        scrubCard.translationX = (headX - cardW / 2f).coerceIn(0f, (row.width - cardW).coerceAtLeast(0).toFloat())
     }
 
     private fun time(ms: Long): String {

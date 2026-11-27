@@ -594,6 +594,10 @@ class PlayerActivity : AppCompatActivity() {
             findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
         }
+        // Emby films: the preview pictures for scrubbing, read once in the background (memory only)
+        if (!isLive) (controls as? PlayerControls)?.let { c ->
+            lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+        }
         PlaybackBus.player = this
         extras?.started(exo, controls)
         fitControls()
