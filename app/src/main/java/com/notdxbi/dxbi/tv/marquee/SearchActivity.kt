@@ -180,7 +180,7 @@ class SearchActivity : AppCompatActivity() {
             }
         }
         for ((c, answer) in asked) {
-            val items = answer.await()?.let { fillCaptions(it) } ?: continue
+            val items = answer.await()?.let { fillCaptions(it) }?.let { exactFirst(it, q) } ?: continue
             if (items.isEmpty()) continue
             var title = typeName(c.type)
             if (fresh.any { it.title == title }) title = "$title · ${c.addon.name}"
@@ -192,6 +192,13 @@ class SearchActivity : AppCompatActivity() {
         for (r in people.await()) { fresh.add(r); show(false); found += r.items.size }
         show(true)
         status.text = if (found == 0) "Nothing found for “$q”" else ""
+    }
+
+    /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
+    private fun exactFirst(items: List<Item>, q: String): List<Item> {
+        fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        val n = norm(q)
+        return items.sortedBy { when (norm(it.name)) { n -> 0; else -> if (norm("${it.name} ${it.year}") == n) 0 else 1 } }
     }
 
     /** Search answers often leave out the year and IMDb rating shown under each poster: read them from the title's details */

@@ -864,6 +864,8 @@ class TitleActivity : AppCompatActivity() {
                     }
                     if (got == null && http == "ok") http = "timed out"
                     val playable = got.orEmpty().filter { it.url.isNotEmpty() }
+                        // searchsrc searches by words: drop another film that merely ends in this title
+                        .filterNot { it.provider.startsWith("searchsrc") && it.otherFilm(item.name) }
                     android.util.Log.i("MarqueeStreams", "addon=${a.name} host=${android.net.Uri.parse(a.base).host} http=$http streams=${got?.size ?: 0} withUrl=${playable.size} ms=${System.currentTimeMillis() - started}")
                     asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
@@ -953,7 +955,14 @@ class TitleActivity : AppCompatActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    private fun ranked(): List<Source> = limited(listed()).let { l -> if (downloading) l.sortedBy { it.audio.startsWith("DTS") } else l }
+    private fun ranked(): List<Source> = limited(listed()).let { l ->
+        if (!downloading) l
+        // Download (Bikram, 2026-11-27: "for download feednet"): within a resolution, feednet comes before any
+        // swarm, cached or not; otherwise the usual order, DTS last
+        else l.sortedWith(compareByDescending<Source> { when { it.res >= 2160 -> 4; it.res >= 1080 -> 2; it.res >= 720 -> 1; else -> 0 } }
+            .thenBy { if (movielib.kind(it) == movielib.Kind.feednet) 0 else 1 }
+            .thenBy { it.audio.startsWith("DTS") })
+    }
 
     private fun render() {
         val must = if (downloading) toggles - "Instant" else toggles
@@ -1077,8 +1086,16 @@ class TitleActivity : AppCompatActivity() {
                 // a download that was cancelled or finished elsewhere: offer the button again
                 if (movielib.sentId(imdb) > 0) movielib.forget(imdb)
                 if (id != null) movielibId = id
-                note(if (p?.done == true) p.line.orEmpty() else "Not in your library · ⬇ to download")
-                b.visibility = View.VISIBLE
+                if (p?.done == true) {
+                    // movielib has a file Emby hasn't picked up yet: it's a copy you have, so ⟳ replaces it
+                    note(p.line.orEmpty())
+                    redownload = true
+                    b.visibility = View.GONE
+                    replaceButton?.visibility = View.VISIBLE
+                } else {
+                    note("Not in your library · ⬇ to download")
+                    b.visibility = View.VISIBLE
+                }
             }
         }
     }
@@ -1268,8 +1285,10 @@ class TitleActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val client = try {
                 val id = movielibMovie()
-                // movielib only takes an upgrade over a file it has: the old copy goes first
-                if (redownload) movielib.dropFiles(id)
+                // movielib only imports an upgrade over a file it has, and its profiles allow none: any copy
+                // movielib still has goes first, so the release picked here always imports (even when Emby
+                // hadn't shown the copy yet and the page offered ⬇ rather than ⟳)
+                movielib.dropFiles(id)
                 if (s.json.has("push")) movielib.push(id, s)
                 else try { movielib.grab(id, s) } catch (_: movielib.NotInCache) {
                     // movielib forgets a search after a while: search again and send the same release
