@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -36,7 +37,7 @@ object Trakt {
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         if (!available) return@withContext false
         try {
-            MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/status").build()).execute().use { r ->
+            MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/status").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
                 val name = if (!r.isSuccessful) "" else JSONObject(r.body?.string().orEmpty()).let {
                     if (it.optBoolean("signedIn")) it.optString("user").ifEmpty { "Trakt" } else ""
                 }
@@ -48,7 +49,8 @@ object Trakt {
     /** The server's curated rows, in its order; empty without a server */
     suspend fun rows(): List<Row> = if (!available || !rowsOn) emptyList() else withContext(Dispatchers.IO) {
         scope.launch { refresh() }
-        MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/rows").build()).execute().use { r ->
+        // always the server's latest: an event says they changed, so no cached copy
+        MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/rows").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
             if (!r.isSuccessful) return@use emptyList()
             val rows = JSONObject(r.body?.string().orEmpty()).optJSONArray("rows") ?: JSONArray()
             (0 until rows.length()).mapNotNull { i ->
