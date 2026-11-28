@@ -125,6 +125,9 @@ object Session {
         .map { e -> Item(e.optString("_id"), e.optString("type"), e.optString("name"), e.optString("poster"), "", "", "") }
 }
 
+/** An episode label on a card ("S2 E7") */
+private val EPISODE = Regex("""S\d+ E\d+""")
+
 /** One row of posters (or wide pictures with progress, for Continue watching) */
 class CardsAdapter(private val items: List<Item>, private val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
                    /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
@@ -207,8 +210,10 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             holder.image.load(backdropFor(item))
         } else {
             holder.image.load(item.poster.ifEmpty { null })
+            // a talk-show appearance says which episode under its poster ("S2 E7"), so two of one show differ
+            val episode = item.subtitle.takeIf { item.videoId.isNotEmpty() && EPISODE.matches(it) }
             fun fill() {
-                holder.year?.text = Session.yearOf(item)
+                holder.year?.text = episode ?: Session.yearOf(item)
                 holder.rating?.text = Session.scoresLine(item)
             }
             fill()
