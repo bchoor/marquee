@@ -11,7 +11,16 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
+import android.view.Choreographer
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.res.ResourcesCompat
@@ -25,6 +34,10 @@ import kotlin.math.sin
  * play triangle out of the ticket in sparks, the piece hangs by a thread, sways and falls, then the 3D
  * play button flies in and slams into the hole (jolt, shock ring, spark burst) and MARQUEE rises in.
  * Drawn on a canvas in the lockup's 108 x 72 units; the lockup is a quarter of the screen's width.
+ *
+ * It draws on its own surface from its own thread, timed by that thread's vsync: Home builds its rows on
+ * the main thread underneath (a 190 ms stall on the Fire TV Cube at 0.6 s), and a splash drawn there froze
+ * with it, so the first seconds stuttered.
  */
 class Splash(private val activity: Activity) {
     private val canvasView = Stage(activity)
@@ -38,7 +51,7 @@ class Splash(private val activity: Activity) {
      * timed off the same clock as the drawing, a little early to cover the soundbar's delay.
      */
     private var sounds: android.media.SoundPool? = null
-    private fun thump(t0: Long) {
+    private fun thump(t0: Long, on: android.os.Handler) {
         val pool = android.media.SoundPool.Builder().setMaxStreams(1)
             .setAudioAttributes(android.media.AudioAttributes.Builder()
                 .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
@@ -50,25 +63,28 @@ class Splash(private val activity: Activity) {
             val at = t0 + HIT_MS - SOUND_LEAD_MS
             // loaded too late to land on the slam: stay quiet rather than thump off the beat
             if (SystemClock.uptimeMillis() > at + 40) return@setOnLoadCompleteListener
-            android.os.Handler(android.os.Looper.getMainLooper()).postAtTime({ p.play(id, 1f, 1f, 1, 0, 1f) }, at)
+            on.postAtTime({ p.play(id, 1f, 1f, 1, 0, 1f) }, at)
         }
         pool.load(activity, R.raw.marquee_thump, 1)
-        canvasView.postDelayed({ sounds?.release(); sounds = null }, HIT_MS + 2_000)
+        on.postAtTime({ sounds?.release(); sounds = null }, t0 + HIT_MS + 2_000)
     }
 
     /** Home is ready: fade out, but not before the play button has landed */
     fun done() {
         if (finished) return
         finished = true
-        val wait = (READY_MS - canvasView.elapsed()).coerceAtLeast(0)
-        canvasView.postDelayed({
-            canvasView.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(280)
-                .withEndAction { (canvasView.parent as? ViewGroup)?.removeView(canvasView) }.start()
-        }, wait)
+        canvasView.fadeAfter((READY_MS - canvasView.elapsed()).coerceAtLeast(0))
     }
 
-    private inner class Stage(context: Context) : View(context) {
-        private var t0 = 0L
+    private inner class Stage(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
+        /** Set from the first frame drawn, so a slow start never eats the opening */
+        @Volatile private var t0 = 0L
+        @Volatile private var fadeAt = -1L
+        @Volatile private var running = false
+        private var sw = 0f
+        private var sh = 0f
+        private val lock = Any()
+        private var thread: HandlerThread? = null
         private val still = !ValueAnimator.areAnimatorsEnabled()
         private val ticket = PathParser.createPathFromPathData(T).apply {
             addPath(PathParser.createPathFromPathData(TRI))
@@ -97,24 +113,80 @@ class Splash(private val activity: Activity) {
         private inner class Spark(var x: Float, var y: Float, var vx: Float, var vy: Float, val max: Float) { var life = 0 }
         private val sparks = ArrayList<Spark>()
 
-        init { setBackgroundColor(Ui.BG); isClickable = true }
-
-        fun begin() {
-            t0 = SystemClock.uptimeMillis(); invalidate(); postDelayed({ this@Splash.done() }, 10_000) // never stuck on the splash
-            if (!still) thump(t0)
+        init {
+            setZOrderOnTop(true)
+            holder.setFormat(PixelFormat.TRANSLUCENT)
+            holder.addCallback(this)
+            isClickable = true
         }
-        fun elapsed() = if (still) END_MS.toLong() else SystemClock.uptimeMillis() - t0
 
-        override fun onDraw(c: Canvas) {
-            super.onDraw(c)
+        fun begin() { postDelayed({ this@Splash.done() }, 10_000) } // never stuck on the splash
+
+        fun elapsed() = if (still) END_MS.toLong() else if (t0 == 0L) 0L else SystemClock.uptimeMillis() - t0
+
+        fun fadeAfter(ms: Long) { fadeAt = SystemClock.uptimeMillis() + ms }
+
+        override fun surfaceCreated(h: SurfaceHolder) {
+            running = true
+            val ht = HandlerThread("splash", Process.THREAD_PRIORITY_DISPLAY).also { it.start() }
+            thread = ht
+            val handler = Handler(ht.looper)
+            handler.post {
+                val choreographer = Choreographer.getInstance()
+                choreographer.postFrameCallback(object : Choreographer.FrameCallback {
+                    override fun doFrame(frameNanos: Long) {
+                        if (!running) return
+                        if (t0 == 0L) { t0 = frameNanos / 1_000_000; if (!still) thump(t0, handler) }
+                        if (frame()) choreographer.postFrameCallback(this)
+                    }
+                })
+            }
+        }
+
+        override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hh: Int) { synchronized(lock) { sw = w.toFloat(); sh = hh.toFloat() } }
+
+        override fun surfaceDestroyed(h: SurfaceHolder) {
+            synchronized(lock) { running = false }
+            thread?.quitSafely()
+            thread = null
+        }
+
+        /** One frame; false once the fade has finished (the view then leaves) */
+        private fun frame(): Boolean = synchronized(lock) {
+            if (!running || sw == 0f) return@synchronized running
+            val now = SystemClock.uptimeMillis()
             val t = elapsed().toFloat()
-            val w = width / 4f // the lockup: a quarter of the screen
+            val fading = fadeAt in 1..now
+            // the lockup holds still after the landing: nothing to draw until the fade
+            if (!fading && t >= END_MS && drawnStill) return@synchronized true
+            val c = (if (Build.VERSION.SDK_INT >= 26) holder.lockHardwareCanvas() else holder.lockCanvas()) ?: return@synchronized true
+            val k = if (fading) ((now - fadeAt) / FADE_MS).coerceIn(0f, 1f) else 0f
+            try {
+                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                c.save()
+                c.scale(1f + 0.04f * k, 1f + 0.04f * k, sw / 2f, sh / 2f)
+                if (k > 0f) c.saveLayerAlpha(0f, 0f, sw, sh, (255 * (1f - k)).toInt())
+                c.drawColor(Ui.BG)
+                paint(c, t)
+                c.restore()
+                if (t >= END_MS) drawnStill = true
+            } finally { holder.unlockCanvasAndPost(c) }
+            if (k >= 1f) {
+                post { (parent as? ViewGroup)?.removeView(this) }
+                return@synchronized false
+            }
+            true
+        }
+        private var drawnStill = false
+
+        private fun paint(c: Canvas, t: Float) {
+            val w = sw / 4f // the lockup: a quarter of the screen
             val s = w / 108f
-            val gap = width * 0.022f
-            val textSize = width * 0.026f
+            val gap = sw * 0.022f
+            val textSize = sw * 0.026f
             val total = 72f * s + gap + textSize
-            val ox = (width - w) / 2f
-            val oy = (height - total) / 2f
+            val ox = (sw - w) / 2f
+            val oy = (sh - total) / 2f
 
             c.save()
             c.translate(ox, oy)
@@ -122,7 +194,6 @@ class Splash(private val activity: Activity) {
             drawTicket(c, t)
             c.restore()
             drawWord(c, t, oy + 72f * s + gap, textSize)
-            if (!still && t < END_MS) postInvalidateOnAnimation()
         }
 
         private fun drawTicket(c: Canvas, t: Float) {
@@ -263,7 +334,7 @@ class Splash(private val activity: Activity) {
             val word = "MARQUEE"
             val widths = word.map { letters.measureText(it.toString()) }
             val total = widths.sum() + spacing * word.length + spacing
-            var x = (width - total) / 2f + spacing
+            var x = (sw - total) / 2f + spacing
             val base = y + size * 0.8f
             word.forEachIndexed { i, ch ->
                 val k = if (still) 1f else ease(RISE, (t - WORD_MS - i * 35f) / 400f)
@@ -289,6 +360,7 @@ class Splash(private val activity: Activity) {
         /** Home can take over once the button has landed and the name is up */
         const val READY_MS = 4300L
         const val END_MS = 4700f
+        const val FADE_MS = 280f
 
         val IN = floatArrayOf(0.2f, 1.4f, 0.4f, 1f)
         val FALL = floatArrayOf(0.5f, 0f, 0.9f, 0.5f)
