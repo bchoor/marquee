@@ -30,6 +30,9 @@ type Scrubber interface {
 	ServeBIF(w http.ResponseWriter, r *http.Request, fileKey string)
 	// ServeStatus handles GET /scrub/{fileKey}.json: job status, never starts a job.
 	ServeStatus(w http.ResponseWriter, r *http.Request, fileKey string)
+	// ServeCancel handles DELETE /scrub/{fileKey}: pauses the job and keeps its
+	// pictures; the next GET .bif resumes it.
+	ServeCancel(w http.ResponseWriter, r *http.Request, fileKey string)
 	// Settings reports what /server.json shows under "scrub".
 	Settings() ScrubSettings
 }
@@ -72,6 +75,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /server.json", s.serverDoc)
 	mux.HandleFunc("GET /scrub/{name}", s.scrub)
+	mux.HandleFunc("DELETE /scrub/{name}", s.scrubCancel)
 	mux.HandleFunc("GET /library/movie/{imdb}", s.libMovie)
 	mux.HandleFunc("GET /library/series/{imdb}/{season}/{episode}", s.libEpisode)
 	mux.HandleFunc("GET /tmdb/3/{path...}", s.tmdb)
@@ -159,6 +163,19 @@ func (s *server) omdb(w http.ResponseWriter, r *http.Request) {
 	s.OMDB.Serve(w, r, id)
 }
 
+func (s *server) scrubCancel(w http.ResponseWriter, r *http.Request) {
+	if s.Scrub == nil || !s.Config.ScrubEnabled {
+		http.NotFound(w, r)
+		return
+	}
+	key := r.PathValue("name")
+	if !fileKeyRE.MatchString(key) {
+		writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "bad fileKey"})
+		return
+	}
+	s.Scrub.ServeCancel(w, r, key)
+}
+
 func (s *server) scrub(w http.ResponseWriter, r *http.Request) {
 	if s.Scrub == nil || !s.Config.ScrubEnabled {
 		http.NotFound(w, r)
@@ -202,7 +219,7 @@ func cors(next http.Handler) http.Handler {
 		h.Set("Access-Control-Allow-Origin", "*")
 		h.Set("Access-Control-Expose-Headers", "Retry-After, X-Scrub-Final, X-Server-Error, X-Server-Cache, ETag")
 		if r.Method == http.MethodOptions {
-			h.Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			h.Set("Access-Control-Allow-Methods", "GET, DELETE, OPTIONS")
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 			h.Set("Access-Control-Max-Age", "86400")
 			w.WriteHeader(http.StatusNoContent)
