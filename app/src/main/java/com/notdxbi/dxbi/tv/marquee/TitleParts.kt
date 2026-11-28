@@ -186,8 +186,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         }
         h.group.visibility = if (s.group.isEmpty()) View.GONE else View.VISIBLE
         // Mbps from the size over the running time: about what the connection must keep up
-        val mins = s.minutes.takeIf { it > 0 } ?: runtimeMin
-        val mbps = if (mins > 0 && s.sizeBytes > 0) s.sizeBytes * 8 / (mins * 60.0) / 1e6 else 0.0
+        val mbps = Source.mbps(s, runtimeMin)
         h.rate.text = if (mbps >= 1) "%.0f Mbps".format(mbps) else ""
 
         val addon = if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)
