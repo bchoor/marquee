@@ -56,7 +56,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 
     private class Holder(view: View, val card: LinearLayout, val res: TextView, val pic: TextView, val snd: TextView, val bolt: ImageView,
                          val tags: LinearLayout, val size: TextView, val name: TextView, val runs: TextView, val runsIcon: ImageView,
-                         val group: TextView, val rate: TextView, val addon: TextView) : RecyclerView.ViewHolder(view)
+                         val rate: TextView, val addon: TextView) : RecyclerView.ViewHolder(view)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
@@ -109,14 +109,12 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             marqueeRepeatLimit = -1
         }
         words.addView(name, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
-        // the foot: running time, release group, bitrate, then the add-on on the right
+        // the foot: running time, bitrate, then the add-on on the right (no release group: Bikram, 2026-11-28)
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val runsIcon = ImageView(ctx).apply { setImageResource(R.drawable.ic_mq_timer); setColorFilter(Ui.PEACH) }
         foot.addView(runsIcon, LinearLayout.LayoutParams(ctx.dp(11), ctx.dp(11)).apply { marginEnd = ctx.dp(3) })
         val runs = ctx.label("", 11f, Ui.PEACH).apply { typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) }
         foot.addView(runs, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(12) })
-        val group = ctx.label("", 11f, Ui.MUTED)
-        foot.addView(group, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(12) })
         val rate = ctx.label("", 11f, Ui.MUTED)
         foot.addView(rate, LinearLayout.LayoutParams(0, WRAP, 1f))
         val addon = ctx.addonChip("")
@@ -129,7 +127,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             name.ellipsize = if (has) android.text.TextUtils.TruncateAt.MARQUEE else android.text.TextUtils.TruncateAt.END
             name.isSelected = has
         }
-        return Holder(row, main, res, pic, snd, bolt, tags, size, name, runs, runsIcon, group, rate, addon)
+        return Holder(row, main, res, pic, snd, bolt, tags, size, name, runs, runsIcon, rate, addon)
     }
 
     override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int) {
@@ -182,12 +180,6 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         h.runs.text = runs
         h.runs.visibility = if (runs.isEmpty()) View.GONE else View.VISIBLE
         h.runsIcon.visibility = h.runs.visibility
-        h.group.text = if (s.group.isEmpty()) "" else SpannableStringBuilder("Group ").apply {
-            val at = length
-            append(s.group)
-            setSpan(StyleSpan(android.graphics.Typeface.BOLD), at, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        h.group.visibility = if (s.group.isEmpty()) View.GONE else View.VISIBLE
         // Mbps from the size over the running time: about what the connection must keep up
         val mbps = Source.mbps(s, runtimeMin)
         h.rate.text = if (mbps >= 1) "%.0f Mbps".format(mbps) else ""
