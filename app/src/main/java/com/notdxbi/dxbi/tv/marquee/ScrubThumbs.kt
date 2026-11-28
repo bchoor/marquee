@@ -43,7 +43,41 @@ class ScrubThumbs private constructor(
             if (times[mid] <= ms) lo = mid else hi = mid - 1
         }
         decoded.get(lo)?.let { return it }
-        return try { picture(lo) } catch (_: Exception) { null }?.also { decoded.put(lo, it) }
+        val raw = try { picture(lo) } catch (_: Exception) { null } ?: return null
+        val cut = bars
+        val shown = if (cut > 0 && raw.height > 2 * cut) Bitmap.createBitmap(raw, 0, cut, raw.width, raw.height - 2 * cut) else raw
+        return shown.also { decoded.put(lo, it) }
+    }
+
+    /**
+     * Black bars baked into the pictures (a wide film letterboxed in 16:9), in rows cut from the top and the bottom.
+     * Found once from a few pictures across the film: the thinnest dark edge any of them has, so a dark scene can't
+     * make it bigger. The scrub card then sizes itself to what's left, so it shows the film's own shape, no bars.
+     */
+    private val bars: Int by lazy {
+        val n = times.size
+        var best = Int.MAX_VALUE
+        var height = 0
+        for (i in (1..9).map { (n * it / 10).coerceIn(0, n - 1) }.distinct()) {
+            val b = try { picture(i) } catch (_: Exception) { null } ?: continue
+            height = b.height
+            val top = darkRows(b, top = true)
+            // an all-dark picture (a fade) says nothing about the bars
+            if (top >= b.height / 2) continue
+            best = minOf(best, top, darkRows(b, top = false))
+        }
+        // under 3% of the height is JPEG edge noise, not bars
+        if (best == Int.MAX_VALUE || best * 100 < height * 3) 0 else best
+    }
+
+    /** How many rows from the top (or bottom) of [b] are near black */
+    private fun darkRows(b: Bitmap, top: Boolean): Int {
+        val row = IntArray(b.width)
+        for (k in 0 until b.height / 2) {
+            b.getPixels(row, 0, b.width, 0, if (top) k else b.height - 1 - k, b.width, 1)
+            if (row.any { p -> maxOf((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF) > 32 }) return k
+        }
+        return b.height / 2
     }
 
     companion object {
