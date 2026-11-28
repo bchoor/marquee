@@ -318,6 +318,10 @@ class PlayerActivity : AppCompatActivity() {
     private var player: ExoPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
+    /** marquee-server's scrub pictures for this stream (null for Emby films and without a server) */
+    private var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
+    /** The film's length once the player knows it, for [serverScrub] (read off the main thread) */
+    @Volatile private var lengthNow = 0L
     private var lastError: String? = null
     private var subsPicked = false
     private var currentStream: JSONObject? = null
@@ -597,9 +601,15 @@ class PlayerActivity : AppCompatActivity() {
             findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
         }
-        // Emby films: the preview pictures for scrubbing, read once in the background (memory only)
+        // Emby films: the preview pictures for scrubbing, read once in the background (memory only).
+        // Streams, when marquee-server is connected: its pictures, one a minute first, then every 10 s
         if (!isLive) (controls as? PlayerControls)?.let { c ->
-            lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            val scrubKey = stream.optString("scrubKey")
+            if (com.notdxbi.dxbi.tv.marquee.ScrubThumbs.embyBifUrl(url) == null && scrubKey.isNotEmpty()) {
+                serverScrub = com.notdxbi.dxbi.tv.marquee.ServerScrub(scrubKey, url, stream.optString("scrubTitle"),
+                    { lengthNow }) { t -> runOnUiThread { c.thumbs = t } }
+                    .also { c.serverScrub = it; it.start(lifecycleScope) }
+            } else lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
         }
         PlaybackBus.player = this
         extras?.started(exo, controls)
@@ -664,6 +674,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
                     everReady = true
+                    exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { lengthNow = it }
                     // Settings → Stream stats overlay
                     if (!statsOpened && com.notdxbi.dxbi.tv.marquee.Prefs.statsOverlay) {
                         statsOpened = true
@@ -935,6 +946,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false) {
         if (closed) return
         closed = true
+        // playback stopped: the server pauses the scrub job, keeping its pictures; the next play resumes it
+        serverScrub?.pause()
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
         val exo = player
