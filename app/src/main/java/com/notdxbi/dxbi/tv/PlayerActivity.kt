@@ -107,11 +107,55 @@ class PlayerActivity : AppCompatActivity() {
 
     fun subtitleIdOf(url: String): String? = subIds[url]
 
-    /** Switches to [sub], first adding it to the video (which reloads where it is) when it isn't loaded yet */
+    /** Subtitles found after the start, shown by us over the picture (no reload), newest last */
+    val addedSubs = mutableListOf<FoundSub>()
+    private val parsedSubs = mutableMapOf<String, SubOverlay.Parsed>()
+    private var overlay: SubOverlay? = null
+    private var subSource: androidx.media3.datasource.DataSource.Factory? = null
+
+    /** The address of the found subtitle on screen, or null */
+    fun ownSubtitle(): String? = overlay?.url
+
+    /** The player's own subtitles were picked (a track or Off): ours go away */
+    fun ownSubtitleOff() = overlay?.hide()
+
+    /**
+     * Switches to [sub] without stopping the picture: a track the video has is just turned on; one
+     * found later is downloaded and shown over the picture by us ([SubOverlay]). Only when it can't be
+     * read that way is it added to the video, which reloads where it is.
+     */
     fun useSubtitle(sub: FoundSub) {
         val exo = player ?: return
         val known = subIds[sub.url]
-        if (known != null && selectSubtitle(known, exo.currentTracks)) return
+        if (known != null && selectSubtitle(known, exo.currentTracks)) { overlay?.hide(); return }
+        parsedSubs[sub.url]?.let { showOwn(sub, it); return }
+        val source = subSource
+        if (known == null && source != null && overlay != null) {
+            lifecycleScope.launch {
+                val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubOverlay.load(source, sub.url, subtitleMime(sub.url)) }
+                if (player !== exo) return@launch
+                if (parsed != null) { parsedSubs[sub.url] = parsed; showOwn(sub, parsed) } else reloadWith(sub)
+            }
+            return
+        }
+        reloadWith(sub)
+    }
+
+    private fun showOwn(sub: FoundSub, parsed: SubOverlay.Parsed) {
+        val exo = player ?: return
+        subSeen += sub.url
+        if (addedSubs.none { it.url == sub.url }) addedSubs += sub
+        // the player's own subtitles off: with every track kept loaded (KeepText) this changes nothing else
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        overlay?.show(sub.url, parsed)
+    }
+
+    /** The old way: adds [sub] to the video, which loads again where it is */
+    private fun reloadWith(sub: FoundSub) {
+        val exo = player ?: return
+        overlay?.hide()
+        val known = subIds[sub.url]
         if (known == null) {
             val id = "found-${subConfigs.size}"
             subIds[sub.url] = id
@@ -221,7 +265,6 @@ class PlayerActivity : AppCompatActivity() {
     }
     private val sound = SoundMode()
     @Volatile private var subtitleDelayMs = 0L
-    private val refreshSubtitles = Runnable { player?.let { it.seekTo(it.currentPosition) } }
     // Up next: what's after this episode, how long the card counts down (0: never), the card's state
     private var nextTitle = ""
     private var nextArt = ""
@@ -571,7 +614,8 @@ class PlayerActivity : AppCompatActivity() {
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(StreamBuffer.make(this))
             // the stats panel's measured bitrates count samples as they're read (Bitrates)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory())).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() })
+            // (every subtitle track kept loaded, so picking one doesn't stop the picture: KeepText)
+            .setMediaSourceFactory(KeepTextFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory())).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() }))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(SEEK_STEP_MS)
@@ -579,6 +623,9 @@ class PlayerActivity : AppCompatActivity() {
             .build()
         player = exo
         playerView.player = exo
+        subSource = dataSource
+        overlay?.release()
+        overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs } }
         val accent = try { Color.parseColor(stream.optString("accent")) } catch (_: Exception) { Color.parseColor("#E50914") }
         zoom = PictureZoom(playerView)
         subtitlesOnScreen()
@@ -655,6 +702,7 @@ class PlayerActivity : AppCompatActivity() {
         // kept for "Find more subtitles", which adds to the list and reloads the video where it is
         playUrl = url
         subConfigs.clear(); subConfigs.addAll(subtitles)
+        addedSubs.clear(); parsedSubs.clear(); overlay?.hide()
         subSeen.clear(); stream.optJSONArray("subtitles")?.let { l -> for (i in 0 until l.length()) subSeen += l.optJSONObject(i)?.optString("url").orEmpty() }
         subSearch = stream.optJSONArray("subtitleSearch")
         separateAudio = stream.optString("audioUrl").isNotEmpty()
@@ -890,10 +938,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Moves the subtitles by [byMs] and returns where they are now */
     private fun shiftSubtitles(byMs: Long): Long {
         if (byMs != 0L) {
+            // no seek to bring back the line on screen: a seek restarts the picture, and the new
+            // timing shows from the next line (our own subtitles follow it straight away)
             subtitleDelayMs += byMs
-            // lines already passed only come back from a seek; once, after the last press
-            handler.removeCallbacks(refreshSubtitles)
-            handler.postDelayed(refreshSubtitles, 600)
         }
         return subtitleDelayMs
     }
@@ -1117,6 +1164,8 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.release()
         if (::zoom.isInitialized) zoom.release()
         extras?.release()
+        overlay?.release()
+        overlay = null
         player?.release()
         player = null
         super.onDestroy()
