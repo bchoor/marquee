@@ -100,4 +100,16 @@ object Trakt {
         }
         post("/trakt/watched", body)
     }
+
+    /** Where a film or episode was stopped, in percent, so the other TV picks up there; 0 forgets it */
+    fun paused(item: Item, videoId: String, percent: Double) {
+        if (!item.id.startsWith("tt")) return
+        val body = mark(item).put("progress", percent.coerceIn(0.0, 99.0))
+        if (item.type != "movie") {
+            val parts = videoId.split(':')
+            body.put("season", parts.getOrNull(1)?.toIntOrNull() ?: return)
+            body.put("episode", parts.getOrNull(2)?.toIntOrNull() ?: return)
+        }
+        post("/trakt/progress", body)
+    }
 }

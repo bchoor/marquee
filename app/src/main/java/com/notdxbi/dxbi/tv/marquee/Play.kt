@@ -290,5 +290,7 @@ object Play : PlaybackBus.Listener {
         library[item.id] = entry
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
         if (done) Trakt.watched(item, playingVideo)
+        // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
+        WatchState.stopped(item, playingVideo, time, duration, done)
     }
 }
