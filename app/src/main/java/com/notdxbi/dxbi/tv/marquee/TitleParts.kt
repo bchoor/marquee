@@ -189,7 +189,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         val mbps = if (mins > 0 && s.sizeBytes > 0) s.sizeBytes * 8 / (mins * 60.0) / 1e6 else 0.0
         h.rate.text = if (mbps >= 1) "%.0f Mbps".format(mbps) else ""
 
-        val addon = if (s.local) "Emby" else TitleActivity.short(s.addon.name)
+        val addon = if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)
         h.addon.text = addon.uppercase()
         h.addon.background = round(Ui.addonColor(if (download) "download" else addon), 4, ctx)
         h.card.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} $addon"
