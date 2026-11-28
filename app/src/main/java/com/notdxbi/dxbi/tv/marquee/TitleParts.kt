@@ -241,6 +241,16 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         notifyItemRangeInserted(0, list.size)
     }
 
+    /** Plots that arrived later (from TMDB), by row id */
+    fun describe(texts: Map<String, String>) {
+        items.forEachIndexed { i, r ->
+            val d = texts[r.id] ?: return@forEachIndexed
+            if (r.desc.isNotEmpty()) return@forEachIndexed
+            items[i] = TitleRow(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.json, d)
+            notifyItemChanged(i)
+        }
+    }
+
     /** The row whose sources are showing (no ring: rings mean the remote) */
     fun choose(id: String) { chosen = id }
 
