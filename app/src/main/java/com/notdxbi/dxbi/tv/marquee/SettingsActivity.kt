@@ -146,6 +146,14 @@ open class SettingsActivity : PageActivity() {
             else Row.Action("Emby account", "Sign in to list your copies as sources and show Emby rows", "Sign in") { embySignIn() },
             Row.Sw("Show Emby rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put an Emby file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
+            Row.Head("Marquee server"),
+            Row.Action("Server address", MarqueeServer.address.removePrefix("https://").removePrefix("http://").let { a ->
+                if (a.isEmpty()) "Not set · your own marquee-server adds scrub pictures to streams" else "$a · scrub pictures for streams"
+            }, if (MarqueeServer.connected) "Change" else "Add") {
+                pasteKey("Marquee server", "server_url", "Your marquee-server's address, such as https://marquee-server.lan.homeyfy.com. Marquee checks that it answers before saving it.") { u ->
+                    MarqueeServer.test(u)
+                }
+            },
             // (the Play build has no Download button, so no Radarr)
             *(if (BuildConfig.PLAY) emptyArray() else arrayOf<Row>(
                 Row.Head("Radarr"),
