@@ -164,3 +164,8 @@ nav-coll: START WAIT20 LEFT DOWN DOWN DOWN DOWN OK WAIT10 OK WAIT14
 # expect: sources and back to the same film; menu and back to the same film
 nav-coll-sides: RIGHT WAIT2 LEFT WAIT1 LEFT WAIT1 RIGHT WAIT1
 
+
+# ---- Search: recent searches (kept on the TV after a search is sent with the keyboard's search key) ----
+# expect: results for dune with the keyboard closed, then a fresh Search page with "Recent dune" on the page line and no key hints
+search-sent: START WAIT20 LEFT UP UP OK WAIT6 TYPE:dune ENTER WAIT8
+search-recent: START WAIT20 LEFT UP UP OK WAIT6
