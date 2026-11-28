@@ -125,11 +125,27 @@ func (f *Fetcher) Resolve(ctx context.Context, raw string) (*url.URL, int64, err
 	if err := f.checkHost(u); err != nil {
 		return nil, 0, err
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
-	req.Header.Set("Range", "bytes=0-1023")
-	resp, err := f.client.Do(req)
-	if err != nil {
-		return nil, 0, noURL(err)
+	// Network errors (Real-Debrid resets) are retried like Get; a wrong status is not.
+	var resp *http.Response
+	s := f.sem(u.Hostname())
+	for try := 0; ; try++ {
+		req, _ := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
+		req.Header.Set("Range", "bytes=0-1023")
+		s <- struct{}{}
+		resp, err = f.client.Do(req)
+		<-s
+		if err == nil {
+			break
+		}
+		if try == 5 || ctx.Err() != nil {
+			return nil, 0, noURL(err)
+		}
+		f.log.Info("scrub resolve retry", "host", u.Hostname(), "try", try+1, "err", noURL(err))
+		select {
+		case <-time.After(time.Duration(1<<try) * time.Second):
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		}
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
