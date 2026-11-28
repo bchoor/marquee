@@ -163,8 +163,10 @@ abstract class PageActivity : AppCompatActivity() {
                 inMenu -> if (!menuOpen) root.post { if (!menuOpen && currentFocus.let { it == null || menu.contains(it) }) back2page() }
                 // an open sheet keeps the remote: focus that slipped out (a rebuilt chip) goes back to its last chip
                 s != null -> if (s.contains(now)) sheetLast = now else s.view.post { if (sheet === s && currentFocus.let { it == null || !s.contains(it) }) refocusSheet(s) }
-                // Android moving the remote off a card that was removed or hidden is not a move of the user's: not remembered
-                old != null && (!old.isAttachedToWindow || !old.isShown) -> {}
+                // the card under the remote was removed or hidden (rows replaced as new ones load): Android drops the
+                // remote on whatever it finds first in the window (Discover's Browse tab). That is not a move of the
+                // user's: it is not remembered, and the remote goes back into the zone the card was in.
+                old != null && (!old.isAttachedToWindow || !old.isShown) -> keepZone(old, now)
                 // only moves on the page itself are remembered, never the menu's or a sheet's
                 else -> zoneOf(now)?.let { remember(it, now) }
             }
@@ -173,6 +175,21 @@ abstract class PageActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
+    }
+
+    /**
+     * The remote's card [old] went away under it and Android put the remote on [dropped]. If [old] was in a
+     * zone, the remote goes back there (its spot, else its entry), once the layout that removed [old] is
+     * done. A screen that moves the remote itself after removing a card wins: nothing happens unless the
+     * remote is still where Android dropped it. Content changing never moves the remote to another zone.
+     */
+    private fun keepZone(old: View, dropped: View) {
+        val z = zoneList.firstOrNull { it.last === old } ?: return
+        if (z.contains(dropped)) return
+        root.post {
+            if (sheet != null || menuOpen || (currentFocus != null && currentFocus !== dropped)) return@post
+            if (!focus(z)) dropped.takeIf { it.isAttachedToWindow }?.requestFocus()
+        }
     }
 
     /** A zone over [root]; [set] gives its exits, entry and stepping */
