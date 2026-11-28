@@ -23,6 +23,7 @@ const (
 	stDone     = "done"
 	stFailed   = "failed"
 	stConflict = "conflict"
+	stPaused   = "paused" // stopped by DELETE; resumes on the next GET, not on a restart
 )
 
 // Meta is meta.json in a file's folder.
@@ -35,7 +36,9 @@ type Meta struct {
 	Count      int       `json:"count"`
 	Engine     int       `json:"engine"`
 	SourceHost string    `json:"sourceHost"`
-	URLHash    string    `json:"urlHash,omitempty"` // sha256 of the last url, to tell a fresh link from the old one
+	Title      string    `json:"title,omitempty"`      // the movie or episode the client says this file is
+	ReusedFrom string    `json:"reusedFrom,omitempty"` // pictures taken from this key (same title and length)
+	URLHash    string    `json:"urlHash,omitempty"`    // sha256 of the last url, to tell a fresh link from the old one
 	State      string    `json:"state"`
 	Tries      int       `json:"tries"`
 	Error      string    `json:"error,omitempty"`
@@ -119,7 +122,7 @@ func exists(path string) bool {
 	return err == nil || !errors.Is(err, os.ErrNotExist)
 }
 
-// unfinished lists keys whose folder has a meta.json in a state other than done, failed or conflict.
+// unfinished lists keys whose folder has a meta.json in a state other than done, failed, conflict or paused.
 func (s store) unfinished() []string {
 	var out []string
 	metas, _ := filepath.Glob(filepath.Join(s.root, "*", "*", "meta.json"))
@@ -130,7 +133,7 @@ func (s store) unfinished() []string {
 			continue
 		}
 		switch m.State {
-		case stDone, stFailed, stConflict:
+		case stDone, stFailed, stConflict, stPaused:
 		default:
 			out = append(out, key)
 		}
