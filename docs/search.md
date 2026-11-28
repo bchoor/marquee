@@ -13,7 +13,7 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 | Closed, on field | ▼ | First result (results zone) | Frame zones (`stack(line, results)`) |
 | Closed, on field | ▶ | Clear (X, when there is text), then recent searches | Frame zones |
 | Closed, on X | OK | Box empties, old results go, keyboard opens | Android `SearchView` |
-| Closed, on field | OK | Keyboard opens | Android `EditText` |
+| Closed, on field | OK | Keyboard opens | `showSoftInput(SHOW_FORCED)`, as Leanback's `SearchBar` does (TV keyboards ignore the implicit show) |
 | Closed, on field | Back | Side menu (Discover pick: back to Discover) | Frame `back()` |
 | Closed, on a result | ▲ from top row | The field (keyboard stays closed) | Frame zones |
 
