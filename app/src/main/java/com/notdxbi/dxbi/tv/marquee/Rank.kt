@@ -300,4 +300,4 @@ class Source(val addon: Addon, val json: JSONObject) {
     }
 }
 
-enum class Badge { TAG, STRONG, LIB, IMAX, SOLID, WARN, GOLD, GO, EXTENDED, THEATRICAL, CUT }
+enum class Badge { TAG, STRONG, LIB, IMAX, SOLID, WARN, GOLD, GO, EXTENDED, THEATRICAL, CUT, IMDB }
