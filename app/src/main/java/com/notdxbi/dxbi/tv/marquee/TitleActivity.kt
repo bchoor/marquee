@@ -635,9 +635,13 @@ class TitleActivity : PageActivity() {
         if (untouched()) rowsList.post { if (untouched()) itemAt(rowsList, rows.items.indexOfFirst { it.id == videoId }.coerceAtLeast(0)) }
     }
 
-    /** The episode you're on (the library's), else the first one */
+    /** The episode you're on (the newest of the library's and the per-episode spots), else the first one */
     private fun upNextEpisode(): JSONObject? {
-        val last = Play.library[item.id]?.optJSONObject("state")?.optString("video_id")?.takeIf { it.isNotEmpty() && it != "null" }
+        val state = Play.library[item.id]?.optJSONObject("state")
+        val lib = state?.optString("video_id")?.takeIf { it.isNotEmpty() && it != "null" }
+        val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (_: Exception) { 0L }
+        val spot = WatchState.latestEpisode(item.id)
+        val last = if (spot != null && spot.second > libAt) spot.first else lib
         return episodes.firstOrNull { it.optString("id") == last } ?: episodes.firstOrNull { it.optInt("season") > 0 }
     }
 
@@ -647,12 +651,11 @@ class TitleActivity : PageActivity() {
         val next = upNextEpisode()?.optString("id")
         val order = episodes.map { it.optString("id") }
         val nextAt = order.indexOf(next)
-        val marked = Prefs.set("watched_eps")
         val list = episodes.filter { it.optInt("season") == s }.map { ep ->
             val id = ep.optString("id")
             val n = ep.optInt("episode")
             // watched: everything before the episode you're on, and what you marked
-            val done = id in marked || (nextAt >= 0 && order.indexOf(id) in 0 until nextAt)
+            val done = WatchState.watched(id) || (nextAt >= 0 && order.indexOf(id) in 0 until nextAt)
             val mins = episodeMinutes(ep)
             val left = minutesLeft(id)
             val day = ep.optString("released").take(10)
@@ -782,7 +785,7 @@ class TitleActivity : PageActivity() {
             Trakt.watched(film, film.id)
             paintFilms()
         } else {
-            Prefs.setSet("watched_eps", Prefs.set("watched_eps") + r.id)
+            WatchState.markedWatched(r.id)
             Trakt.watched(item, r.id)
             showSeason(season)
         }
@@ -980,25 +983,33 @@ class TitleActivity : PageActivity() {
     }
 
     /** How far into [id] you are (a film, or one episode of the show) */
-    private fun progressMs(id: String): Long {
-        val key = if (mode == Mode.COLLECTION) id else target.id
-        val state = Play.library[key]?.optJSONObject("state") ?: return 0
-        if (mode == Mode.SHOW || mode == Mode.EPISODE) { if (state.optString("video_id") != id) return 0 }
-        return state.optLong("timeOffset")
-    }
+    private fun progressMs(id: String): Long = progressOn(id).first
 
     private fun progressOf(id: String): Float {
-        val key = if (mode == Mode.COLLECTION) id else target.id
-        val state = Play.library[key]?.optJSONObject("state") ?: return 0f
-        val at = progressMs(id); val len = state.optLong("duration")
+        val (at, len) = progressOn(id)
         return if (at > 0 && len > 0) (at.toFloat() / len).coerceIn(0f, 1f) else 0f
     }
 
     private fun minutesLeft(id: String): Int {
-        val key = if (mode == Mode.COLLECTION) id else target.id
-        val len = Play.library[key]?.optJSONObject("state")?.optLong("duration") ?: 0
-        val at = progressMs(id)
+        val (at, len) = progressOn(id)
         return if (at > 0 && len > at) ((len - at) / 60_000).toInt().coerceAtLeast(1) else 0
+    }
+
+    /** How far into [id] you are and its length, in ms: the per-film/episode spot (this TV or Trakt), else
+     *  the library's one spot when it is that film or episode */
+    private fun progressOn(id: String): Pair<Long, Long> {
+        val key = if (mode == Mode.COLLECTION) id else target.id
+        val state = Play.library[key]?.optJSONObject("state")
+        val libLen = state?.optLong("duration") ?: 0
+        val libAt = if (state == null || (mode != Mode.COLLECTION && state.optString("video_id") != id)) 0 else state.optLong("timeOffset")
+        val runtime = if (mode == Mode.COLLECTION) (filmMinutes[id] ?: 0) * 60_000L
+            else episodeMinutes(episodes.firstOrNull { it.optString("id") == id }) * 60_000L
+        WatchState.spot(id)?.let { s ->
+            val len = s.durationMs.takeIf { it > 0 } ?: libLen.takeIf { libAt > 0 && it > 0 } ?: runtime
+            val at = if (s.ms > 0) s.ms else (s.pct * len).toLong()
+            if (at > 0) return at to len
+        }
+        return libAt to libLen
     }
 
     /** What Play plays: when resuming, the source you were watching last (if it's still offered), else the best one */
@@ -1373,6 +1384,8 @@ class TitleActivity : PageActivity() {
         if (!::playButton.isInitialized) return
         updateListButton()
         paintPlay()
+        // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
+        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season) }
         // back from the player: the rows' progress and ticks
         when (mode) {
             Mode.SHOW -> if (episodes.isNotEmpty()) showSeason(season)

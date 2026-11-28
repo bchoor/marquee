@@ -120,7 +120,7 @@ object Collections {
     }
 
     // ---- What you've watched, from the Stremio library ----
-    fun watched(tt: String) = Play.library[tt]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
+    fun watched(tt: String) = WatchState.watched(tt) || Play.library[tt]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
 
     fun progress(tt: String): Float = Play.library[tt]?.optJSONObject("state")?.let { s ->
         if (watched(tt)) 0f else (s.optLong("timeOffset").toFloat() / s.optLong("duration").coerceAtLeast(1)).coerceIn(0f, 1f)
