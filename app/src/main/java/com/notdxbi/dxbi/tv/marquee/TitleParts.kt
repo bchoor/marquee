@@ -44,6 +44,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     var more = 0
     /** Listing releases to download: each card says where it comes from, the first is the best pick */
     var download = false
+    /** A collection (mock A2): the source Resume plays carries WILL PLAY, a tag and never a ring (a ring means the remote) */
+    var willPlay: String? = null
 
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = if (position >= items.size) -1L else items[position].key.hashCode().toLong()
@@ -170,6 +172,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             if (k != movielib.Kind.CACHED) h.tags.addView(ctx.badge(k.label, if (k == movielib.Kind.feednet) Badge.SOLID else Badge.WARN), gap())
             if (movielib.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
+        if (!download && s.key == willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
         for ((text, kind) in s.badges()) h.tags.addView(ctx.badge(text, kind), gap())
         h.size.text = if (download) listOf(s.size, movielib.estimate(s.sizeBytes)).filter { it.isNotEmpty() }.joinToString("  ·  ") else s.size
         h.name.text = s.fileName.ifEmpty { s.name }
@@ -341,4 +344,184 @@ object SourceCache {
     @Synchronized fun get(key: String): List<Source>? = map[key]?.takeIf { System.currentTimeMillis() - it.first < KEEP_MS }?.second
     @Synchronized fun put(key: String, list: List<Source>) { map[key] = System.currentTimeMillis() to list }
     @Synchronized fun drop(key: String) { map.remove(key) }
+}
+
+/** One film of a collection (mock A2): what the row shows; ratings, cast and plot come from the film's details */
+class FilmRow(
+    val id: String,
+    val title: String,
+    val year: String,
+    val poster: String,
+    val imdb: String,
+    val runtime: String,
+    /** null: no source is tagged Extended; "": tagged, its length not measured; else the measured length */
+    val ext: String?,
+    val starring: String,
+    val desc: String,
+    val progress: Float,
+    val done: Boolean,
+    /** "lib" in the library, "dl" downloading, "" neither (only what a source or the server said) */
+    val lib: String,
+)
+
+/**
+ * A collection's films (mock A2):
+ *   [poster]  The Two Towers  2002                      IN LIBRARY
+ *             IMDb 8.8  ·  🍅 95%  ·  2h 59m  ·  EXT 3h 55m
+ *             Starring Elijah Wood, Ian McKellen…           (the chosen film only)
+ *             The plot, two lines (three on the chosen film)…
+ *             [extras: the Plays line, the buttons, the library line] (the chosen film only)
+ * The chosen film is bigger (a 104 x 156 poster) and hosts [extras], the page's own views, so the
+ * buttons are the same ones whichever film is chosen. Rows are not focusable: the remote is on the buttons.
+ */
+class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>() {
+    val items = mutableListOf<FilmRow>()
+    var chosen = ""
+        private set
+    /** The remote is on the chosen film's buttons: its card gets the white ring */
+    private var ring = false
+
+    init { setHasStableIds(true) }
+    override fun getItemId(position: Int) = items[position].id.hashCode().toLong()
+    override fun getItemCount() = items.size
+
+    fun set(list: List<FilmRow>) {
+        val before = items.map { it.id }
+        items.clear()
+        items.addAll(list)
+        swapIn(before, list.map { it.id }, { a, b -> a == b })
+    }
+
+    /** Another film is chosen: both rows repaint at once (not on the next layout), so the buttons move with it */
+    fun choose(id: String, list: RecyclerView) {
+        val old = chosen
+        chosen = id
+        for (k in listOf(old, id).distinct()) {
+            val p = items.indexOfFirst { it.id == k }
+            if (p < 0) continue
+            val h = list.findViewHolderForAdapterPosition(p) as? Holder
+            if (h != null) paint(h, items[p]) else notifyItemChanged(p)
+        }
+    }
+
+    fun ring(on: Boolean, list: RecyclerView) {
+        if (on == ring) return
+        ring = on
+        val p = items.indexOfFirst { it.id == chosen }
+        (list.findViewHolderForAdapterPosition(p) as? Holder)?.let { paint(it, items[p]) }
+    }
+
+    class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
+                 val title: TextView, val meta: MetaLine, val star: TextView, val desc: TextView, val slot: FrameLayout) : RecyclerView.ViewHolder(row)
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        val ctx = parent.context
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(ctx.dp(6), ctx.dp(6), ctx.dp(6), ctx.dp(6))
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = ctx.dp(10) }
+        }
+        val thumb = FrameLayout(ctx).apply {
+            background = round(Ui.SURFACE_2, 5, ctx)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        val image = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
+        val track = View(ctx).apply { background = round(Ui.TRACK_ON_PICTURE, 2, ctx) }
+        thumb.addView(track, FrameLayout.LayoutParams(MATCH, ctx.dp(3), Gravity.BOTTOM).apply { setMargins(ctx.dp(4), 0, ctx.dp(4), ctx.dp(3)) })
+        val bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
+        thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(4), 0, 0, ctx.dp(3)) })
+        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(SMALL_W), ctx.dp(SMALL_H)).apply { marginEnd = ctx.dp(12) })
+        val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val title = ctx.label("", 14f, bold = true)
+        words.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+        val meta = MetaLine(ctx, 11f)
+        words.addView(meta.view, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = ctx.dp(3) })
+        val star = ctx.label("", 11f, Ui.MUTED)
+        words.addView(star, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
+        val desc = ctx.label("", 12f, Ui.DESC, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.25f) }
+        words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
+        val slot = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
+        words.addView(slot, LinearLayout.LayoutParams(MATCH, WRAP))
+        row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+        return Holder(row, thumb, image, track, bar, title, meta, star, desc, slot)
+    }
+
+    override fun onBindViewHolder(h: Holder, position: Int) = paint(h, items[position])
+
+    override fun onViewRecycled(h: Holder) {
+        if (extras.parent === h.slot) h.slot.removeView(extras)
+    }
+
+    private fun paint(h: Holder, r: FilmRow) {
+        val ctx = h.row.context
+        val big = r.id == chosen
+        h.row.background = round(if (big) Ui.SURFACE_2 else Ui.ROW, 8, ctx, 2, if (big && ring) Color.WHITE else Color.TRANSPARENT)
+        h.row.alpha = if (r.done && !big) 0.55f else 1f
+        val w = if (big) BIG_W else SMALL_W
+        h.thumb.layoutParams = (h.thumb.layoutParams as LinearLayout.LayoutParams).apply { width = ctx.dp(w); height = ctx.dp(if (big) BIG_H else SMALL_H) }
+        // the title, its year (small, muted), a ✓ when watched, and the library tag
+        h.title.text = SpannableStringBuilder(r.title).apply {
+            if (r.year.isNotEmpty()) {
+                append("  ")
+                val a = length
+                append(r.year)
+                setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.AbsoluteSizeSpan(12, true), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(StyleSpan(android.graphics.Typeface.NORMAL), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (r.done) {
+                append("  ")
+                val a = length
+                append("✓")
+                setSpan(android.text.style.ForegroundColorSpan(Ui.GO), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        h.title.textSize = if (big) 17f else 14f
+        // the ratings line: IMDb, RT (from the server's OMDb), the running time, then EXT only when a source says Extended
+        h.meta.set(listOf(
+            r.imdb.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty(),
+            Omdb.known(r.id)?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
+            r.runtime), lead = false)
+        val tags = listOfNotNull(
+            r.ext?.let { (if (it.isEmpty()) "EXT" else "EXT $it") to Badge.EXTENDED },
+            when (r.lib) { "lib" -> "IN LIBRARY" to Badge.LIB; "dl" -> "DOWNLOADING" to Badge.GOLD; else -> null })
+        for ((text, kind) in tags) h.meta.view.addView(ctx.badge(text, kind), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(8) })
+        h.star.text = if (r.starring.isEmpty()) "" else SpannableStringBuilder("Starring ").apply {
+            val a = length
+            append(r.starring)
+            setSpan(android.text.style.ForegroundColorSpan(Ui.DESC), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        h.star.visibility = if (big && r.starring.isNotEmpty()) View.VISIBLE else View.GONE
+        h.desc.text = r.desc
+        h.desc.setLines(if (big) 3 else 2)
+        h.desc.maxLines = if (big) 3 else 2
+        // how far you are, inside the poster
+        val p = r.progress.coerceIn(0f, 1f)
+        val shows = p > 0f && !r.done
+        h.track.visibility = if (shows) View.VISIBLE else View.GONE
+        h.bar.visibility = h.track.visibility
+        h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = ((ctx.dp(w) - ctx.dp(8)) * p).toInt() }
+        if (h.image.tag != r.poster) {
+            h.image.tag = r.poster
+            h.image.setImageDrawable(null)
+            r.poster.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
+        }
+        h.row.contentDescription = r.title
+        // the chosen film carries the page's buttons
+        if (big) {
+            (extras.parent as? ViewGroup)?.takeIf { it !== h.slot }?.removeView(extras)
+            if (extras.parent == null) h.slot.addView(extras, FrameLayout.LayoutParams(MATCH, WRAP))
+        } else if (extras.parent === h.slot) h.slot.removeView(extras)
+    }
+
+    companion object {
+        const val SMALL_W = 64
+        const val SMALL_H = 96
+        const val BIG_W = 104
+        const val BIG_H = 156
+    }
 }
