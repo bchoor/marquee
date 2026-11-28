@@ -74,8 +74,16 @@ class PlayerControls(
     var liveBehind: (() -> Long)? = null
     /** Pictures for the timeline while scrubbing (Emby's preview file), when the film has them */
     var thumbs: com.notdxbi.dxbi.tv.marquee.ScrubThumbs? = null
-    /** marquee-server making this stream's pictures: the stats line follows it */
+    /** marquee-server making this stream's pictures: the "Previews 42%" chip and the stats line follow it */
     var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
+    // over the timeline's right end while the server is still making pictures (laid over the row, so nothing moves)
+    private val previewsChip = activity.label("", 12f, com.notdxbi.dxbi.tv.marquee.Ui.TEXT, bold = true).apply {
+        background = com.notdxbi.dxbi.tv.marquee.round(com.notdxbi.dxbi.tv.marquee.Ui.SURFACE, 999, activity)
+        setPadding(dp(10), dp(3), dp(10), dp(3))
+        typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
+        fontFeatureSettings = "tnum"
+        visibility = View.GONE
+    }
     // the card above the timeline while scrubbing: the picture at the head's time (just the time when there's no picture)
     private val scrubLane: View = activity.findViewById(R.id.scrub_lane)
     private val scrubCard: View = activity.findViewById(R.id.scrub_card)
@@ -167,7 +175,7 @@ class PlayerControls(
             }
         })
         line.accent = accent
-        // scrub card: 6 dp corners with a 2 dp edge around the picture; the time (no picture) on a surface chip
+        // scrub card: 6 dp corners with a 2 dp edge around the picture; the time on a surface chip
         scrubPic.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(6).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
         }
@@ -183,6 +191,7 @@ class PlayerControls(
         }
         scrubTime.setTextColor(com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
         scrubTime.typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
+        (root as ViewGroup).addView(previewsChip, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP or android.view.Gravity.END).apply { marginEnd = dp(56) })
         handler.post(rxTick)
         click(R.id.ctl_back) { leave(false) }
         click(R.id.ctl_play) { exo.playWhenReady = !exo.playWhenReady; paint() }
@@ -329,6 +338,7 @@ class PlayerControls(
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
         paintScrubCard(at, duration)
+        paintPreviewsChip()
         statsPanel?.show(statsColumns())
     }
 
@@ -354,6 +364,21 @@ class PlayerControls(
         val cardW = dp(320)
         val headX = line.left + line.width * (at.toFloat() / duration)
         scrubCard.translationX = (headX - cardW / 2f).coerceIn(0f, (row.width - cardW).coerceAtLeast(0).toFloat())
+    }
+
+    /** "Previews 42%" just above the timeline's right end while the server makes this stream's pictures */
+    private fun paintPreviewsChip() {
+        val p = serverScrub?.progress
+        if (p == null || p.final || p.problem != null || liveBehind != null || panelOpen || scrubLane.visibility == View.VISIBLE) {
+            previewsChip.visibility = View.GONE
+            return
+        }
+        previewsChip.text = if (p.total > 0) "Previews ${p.percent}%" else "Previews…"
+        val row = line.parent as View
+        val at = IntArray(2).also { row.getLocationInWindow(it) }[1] - IntArray(2).also { root.getLocationInWindow(it) }[1]
+        previewsChip.translationY = (at - previewsChip.height - dp(8)).toFloat()
+        // (the first frame lays it out before it has a height: show it from the next paint)
+        previewsChip.visibility = if (previewsChip.height > 0 || previewsChip.visibility == View.INVISIBLE) View.VISIBLE else View.INVISIBLE
     }
 
     /** The stats line for scrub pictures: where they come from and how far the server is */
