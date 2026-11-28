@@ -1,0 +1,86 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/bchoor/marquee-server/internal/trakt"
+)
+
+// The /trakt routes serve the server's one Trakt account. The app never
+// talks to Trakt itself: it shows the sign-in code, pulls the curated rows and
+// reports watchlist and watched changes here.
+
+func (s *server) traktStatus(w http.ResponseWriter, _ *http.Request) {
+	if s.Trakt == nil {
+		s.notConfigured(w, "trakt")
+		return
+	}
+	writeJSON(w, http.StatusOK, "no-store", s.Trakt.Status())
+}
+
+// traktSignIn starts a device-code sign-in. The TV shows userCode and
+// verificationUrl, then polls GET /trakt/status until signedIn is true.
+func (s *server) traktSignIn(w http.ResponseWriter, r *http.Request) {
+	if s.Trakt == nil {
+		s.notConfigured(w, "trakt")
+		return
+	}
+	p, err := s.Trakt.StartSignIn(r.Context())
+	if err != nil {
+		s.Log.Warn("trakt sign-in start failed", "err", err)
+		writeJSON(w, http.StatusBadGateway, "no-store", map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, "no-store", p)
+}
+
+func (s *server) traktSignOut(w http.ResponseWriter, r *http.Request) {
+	if s.Trakt == nil {
+		s.notConfigured(w, "trakt")
+		return
+	}
+	s.Trakt.SignOut(r.Context())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) traktRows(w http.ResponseWriter, r *http.Request) {
+	if s.Trakt == nil || !s.Trakt.SignedIn() {
+		writeJSON(w, http.StatusOK, "no-store", map[string]any{"rows": []trakt.Row{}})
+		return
+	}
+	writeJSON(w, http.StatusOK, "private, max-age=60", map[string]any{"rows": s.Trakt.Rows(r.Context())})
+}
+
+func (s *server) traktWatchlist(w http.ResponseWriter, r *http.Request) {
+	s.traktMark(w, r, s.Trakt.SetWatchlist)
+}
+
+func (s *server) traktWatched(w http.ResponseWriter, r *http.Request) {
+	s.traktMark(w, r, s.Trakt.Watched)
+}
+
+func (s *server) traktMark(w http.ResponseWriter, r *http.Request, do func(context.Context, trakt.Mark) (int, error)) {
+	if s.Trakt == nil || !s.Trakt.SignedIn() {
+		s.notConfigured(w, "trakt sign-in")
+		return
+	}
+	var m trakt.Mark
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&m); err != nil {
+		writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "bad body"})
+		return
+	}
+	code, err := do(r.Context(), m)
+	switch {
+	case errors.Is(err, trakt.ErrBad):
+		writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "bad body"})
+	case err != nil || code >= 300:
+		s.Log.Warn("trakt sync failed", "status", code, "err", err)
+		writeJSON(w, http.StatusBadGateway, "no-store", map[string]any{"error": "trakt", "status": code})
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
