@@ -136,6 +136,9 @@ class TitleActivity : PageActivity() {
     private var indexersDone = false
     private val movieLock = kotlinx.coroutines.sync.Mutex()
     private var radarrId = 0
+    private var radarrTmdb = 0
+    /** The server looked and Radarr didn't have the film: listing its releases adds it, so leaving takes it back */
+    private var radarrAbsent = false
     private var addedHere = false
     private var sent = false
     /** The film is in the library already: the release picked in Download replaces that copy */
@@ -1077,8 +1080,9 @@ class TitleActivity : PageActivity() {
         // already downloading (from this TV or anywhere else): show how it's going instead of the button,
         // so a second copy is never started by mistake. Only this film is asked about.
         lifecycleScope.launch {
-            val id = Radarr.sentId(imdb).takeIf { it > 0 }
-                ?: try { Radarr.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            // the lookup also tells the server's later answers (has it a file yet?) which film this is
+            val id = try { Radarr.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                ?: Radarr.sentId(imdb).takeIf { it > 0 }
             val p = id?.let { try { Radarr.progress(it) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } }
             if (id != null && p != null && p.line != null && !p.done) {
                 radarrId = id; sent = true; b.visibility = View.GONE; note(p.line); bar(p.pct); follow()
@@ -1112,19 +1116,24 @@ class TitleActivity : PageActivity() {
         val id = radarrId.takeIf { it > 0 } ?: return
         val imdb = item.id.substringBefore(':')
         followJob = lifecycleScope.launch {
-            var gone = 0
-            while (true) {
-                if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
-                val p = try { Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-                when {
-                    p == null -> {}
-                    p.done -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); awaitEmby(); return@launch }
-                    p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
-                    // left the queue without a file (cancelled in Radarr or failed): Download comes back
-                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
+            // the server says when the queue changes (Bikram: events, not polling); a slow look covers a lost event
+            val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            val events = MarqueeServer.events(this) { if (it == "radarr.queue" || it == "connected") poke.trySend(Unit) }
+            try {
+                var gone = 0
+                while (true) {
+                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
+                    val p = try { Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                    when {
+                        p == null -> {}
+                        p.done -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); awaitEmby(); return@launch }
+                        p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
+                        // left the queue without a file (cancelled in Radarr or failed): Download comes back
+                        ++gone > 2 -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
+                    }
+                    kotlinx.coroutines.withTimeoutOrNull(if (gone > 0) 10_000 else 60_000) { poke.receive() }
                 }
-                kotlinx.coroutines.delay(5_000)
-            }
+            } finally { events.cancel() }
         }
     }
 
@@ -1163,7 +1172,7 @@ class TitleActivity : PageActivity() {
         val id = radarrId.takeIf { it > 0 } ?: return
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Stop this download?")
-            .setMessage("Marquee takes it out of Radarr and the download client, and Radarr won't pick that release again. You can then download another one.")
+            .setMessage("Your Marquee server takes it out of Radarr and the download client, and Radarr won't pick that release again. You can then download another one.")
             .setPositiveButton("Cancel download") { _, _ ->
                 lifecycleScope.launch {
                     try { Radarr.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -1210,7 +1219,7 @@ class TitleActivity : PageActivity() {
         releaseJob = lifecycleScope.launch {
             var why: String? = null
             try {
-                val got = Radarr.releases(radarrMovie())
+                val got = indexerReleases()
                 val keys = releases.map { it.key }.toSet()
                 releases.addAll(got.filter { it.key !in keys })
                 indexersDone = true
@@ -1248,12 +1257,24 @@ class TitleActivity : PageActivity() {
         return parts.joinToString("  ·  ")
     }
 
+    /** The film's TMDB id, and its Radarr id when Radarr has it already (0 until the releases are listed) */
     private suspend fun radarrMovie(): Int = movieLock.withLock {
-        if (radarrId == 0) {
-            val m = Radarr.lookup(item.id.substringBefore(':')) ?: throw ApiError("Radarr doesn't know this film")
-            if (m.id > 0) radarrId = m.id else { radarrId = Radarr.add(m); addedHere = true }
+        if (radarrTmdb == 0) {
+            val m = Radarr.lookup(item.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
+            radarrTmdb = m.tmdb
+            if (m.id > 0) radarrId = m.id else radarrAbsent = m.checked
         }
         radarrId
+    }
+
+    /** The indexers' releases, through the server; the server adds the film to Radarr (unmonitored) when it isn't there */
+    private suspend fun indexerReleases(): List<Source> {
+        radarrMovie()
+        val (id, got) = Radarr.releases(radarrTmdb)
+        movieLock.withLock {
+            if (radarrId == 0 && id > 0) { radarrId = id; addedHere = radarrAbsent }
+        }
+        return got
     }
 
     private fun waiting() {
@@ -1292,18 +1313,20 @@ class TitleActivity : PageActivity() {
     }
 
     private fun sendNow(s: Source) {
-        Toast.makeText(this, "Sending to Radarr…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Sending to your Marquee server…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val client = try {
-                val id = radarrMovie()
+                // a torrent picked before the indexers answered: the film is in Radarr once they have
+                if (radarrMovie() == 0) releaseJob?.join()
+                val id = radarrMovie().takeIf { it > 0 } ?: throw ApiError("Radarr couldn't add this film")
                 // Radarr only imports an upgrade over a file it has, and its profiles allow none: any copy it
                 // still has goes first, so the release picked here always imports
-                Radarr.dropFiles(id)
+                if (redownload) Radarr.dropFiles(id)
                 if (s.json.has("push")) Radarr.push(id, s)
                 else try { Radarr.grab(id, s) } catch (_: Radarr.NotInCache) {
                     // Radarr forgets a search after a while: search again and send the same release
                     val guid = s.json.optJSONObject("radarr")?.optString("guid")
-                    val again = Radarr.releases(id).firstOrNull { it.json.optJSONObject("radarr")?.optString("guid") == guid }
+                    val again = indexerReleases().firstOrNull { it.json.optJSONObject("radarr")?.optString("guid") == guid }
                         ?: throw ApiError("that release is gone now")
                     Radarr.grab(id, again)
                 }
