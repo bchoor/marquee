@@ -13,7 +13,6 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
@@ -37,7 +36,9 @@ import kotlin.math.sin
  *
  * It draws on its own surface from its own thread, timed by that thread's vsync: Home builds its rows on
  * the main thread underneath (a 190 ms stall on the Fire TV Cube at 0.6 s), and a splash drawn there froze
- * with it, so the first seconds stuttered.
+ * with it, so the first seconds stuttered. It rasterizes in software (lockCanvas, never lockHardwareCanvas): a
+ * hardware canvas is drawn by the app's one render thread, the same one that draws Home, so Home's busy
+ * first frames held the splash back by 33 to 67 ms at a time (measured on the Bravia and the Cube).
  */
 class Splash(private val activity: Activity) {
     private val canvasView = Stage(activity)
@@ -159,16 +160,17 @@ class Splash(private val activity: Activity) {
             val fading = fadeAt in 1..now
             // the lockup holds still after the landing: nothing to draw until the fade
             if (!fading && t >= END_MS && drawnStill) return@synchronized true
-            val c = (if (Build.VERSION.SDK_INT >= 26) holder.lockHardwareCanvas() else holder.lockCanvas()) ?: return@synchronized true
+            val c = holder.lockCanvas() ?: return@synchronized true
             val k = if (fading) ((now - fadeAt) / FADE_MS).coerceIn(0f, 1f) else 0f
             try {
-                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                // the ground replaces the last frame in one pass (drawColor fills the whole surface)
                 c.save()
                 c.scale(1f + 0.04f * k, 1f + 0.04f * k, sw / 2f, sh / 2f)
-                if (k > 0f) c.saveLayerAlpha(0f, 0f, sw, sh, (255 * (1f - k)).toInt())
-                c.drawColor(Ui.BG)
+                c.drawColor(Ui.BG, PorterDuff.Mode.SRC)
                 paint(c, t)
                 c.restore()
+                // the fade: every pixel's alpha scaled in one pass (no offscreen layer to allocate)
+                if (k > 0f) c.drawColor(Color.argb((255 * (1f - k)).toInt(), 0, 0, 0), PorterDuff.Mode.DST_IN)
                 if (t >= END_MS) drawnStill = true
             } finally { holder.unlockCanvasAndPost(c) }
             if (k >= 1f) {
