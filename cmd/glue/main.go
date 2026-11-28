@@ -13,6 +13,7 @@ import (
 
 	"github.com/bchoor/marquee-glue/internal/config"
 	"github.com/bchoor/marquee-glue/internal/httpapi"
+	"github.com/bchoor/marquee-glue/internal/scrub"
 )
 
 func main() {
@@ -32,13 +33,23 @@ func main() {
 
 	probe := config.RunProbes(ctx, cfg, log)
 
+	var scrubber httpapi.Scrubber
+	if cfg.ScrubEnabled && probe.FFmpeg != "" {
+		s, err := scrub.New(ctx, cfg, probe, log)
+		if err != nil {
+			log.Error("scrub disabled", "err", err)
+		} else {
+			scrubber = s
+		}
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.New(httpapi.Options{
 			Config: cfg,
 			Probe:  probe,
 			Log:    log,
-			// Scrub is nil until step 3 wires internal/scrub in here.
+			Scrub:  scrubber,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
