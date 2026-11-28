@@ -101,7 +101,15 @@ class SearchActivity : PageActivity() {
         line = PageLine(this).add(field, width = dp(380)).add(count, push = true).add(recentWord)
         hero = Hero(this)
         list = scrollList(this).apply {
-            layoutManager = LinearLayoutManager(context)
+            // the focused row docks at the top with its title, as on Home
+            layoutManager = object : LinearLayoutManager(context) {
+                override fun requestChildRectangleOnScreen(parent: RecyclerView, child: android.view.View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+                    val dy = child.top - parent.paddingTop
+                    if (dy == 0) return false
+                    if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
+                    return true
+                }
+            }
             adapter = rows
             itemAnimator = null
             setPadding(0, 0, 0, dp(200))
@@ -261,9 +269,12 @@ class SearchActivity : PageActivity() {
         val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
         if (who != null && who.strong && !exact && rows.isNotEmpty()) {
             val matches = titled.flatMap { it.items }.distinctBy { it.id }
-            fresh.removeAll(titled)
-            fresh.addAll(0, rows)
+            // the person's rows, then the word matches, then any collections
+            val others = fresh.filter { it.kind == "collections" }
+            fresh.clear()
+            fresh.addAll(rows)
             if (matches.isNotEmpty()) fresh.add(Row("Titles matching “$q”", matches))
+            fresh.addAll(others)
             found = fresh.sumOf { it.items.size }
         } else {
             for (r in rows) { fresh.add(r); found += r.items.size }
