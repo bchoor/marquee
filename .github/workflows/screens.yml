@@ -1,0 +1,63 @@
+name: Screens
+
+# The UI gate: builds the debug APK, runs it on an Android TV emulator with the TVs' screen
+# (1920x1080 px at 320 dpi, so 960x540 dp, like the Bravia and the Fire TV Cube), walks every screen
+# in tools/screens/steps.txt, and keeps a screenshot and the view tree of each as the artifact
+# "screens". tools/screens/align.py then fails the run if anything on a line is off centre or a column
+# is off its left edge by more than 1 px. Nothing goes to a TV before this run is green and the
+# screenshots match the approved mock-up.
+#
+# Debug builds run signed out on Stremio's public add-ons (Cinemeta, Torrentio), see Api.preview.
+on:
+  workflow_dispatch:
+  pull_request:
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Tokens only (no colour typed outside Ui.kt)
+        run: |
+          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/com/notdxbi/dxbi/tv/marquee --include=*.kt | grep -v "/Ui.kt:"; then
+            echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
+          fi
+
+      - name: Debug APK
+        run: ./gradlew assembleFullDebug --no-daemon
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Walk every screen on an Android TV emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash tools/screens/ci.sh
+
+      - name: Alignment gate
+        if: always()
+        run: python3 tools/screens/align.py screens/*.xml | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens/

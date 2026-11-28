@@ -1,0 +1,16 @@
+{
+ "id": "preview.aiostreams",
+ "name": "AIOStreams",
+ "version": "1.0.0",
+ "resources": [
+  "stream"
+ ],
+ "types": [
+  "movie",
+  "series"
+ ],
+ "idPrefixes": [
+  "tt"
+ ],
+ "catalogs": []
+}

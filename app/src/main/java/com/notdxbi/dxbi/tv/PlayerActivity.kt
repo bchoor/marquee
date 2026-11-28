@@ -92,8 +92,11 @@ class PlayerActivity : AppCompatActivity() {
                 }.awaitAll().flatten()
             }
             val byUrl = LinkedHashMap<String, FoundSub>()
+            // only the preferred language (Settings → Subtitle language)
+            val want = currentStream?.optString("subtitleWant").orEmpty()
             for ((name, byName, sub) in found) {
                 val u = sub.optString("url").takeIf { it.isNotEmpty() } ?: continue
+                if (want.isNotEmpty() && !com.notdxbi.dxbi.tv.marquee.Play.sameLanguage(sub.optString("lang"), want)) continue
                 val had = byUrl[u]
                 if (had == null || byName && !had.matched) byUrl[u] = FoundSub(u, sub.optString("lang"), name, byName, u in subSeen)
             }
@@ -753,6 +756,9 @@ class PlayerActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (controls.closePanel()) return
                 if (controls.visible) { controls.hide(); return }
+                // a Back meant for the controls that lands just after they hid on their own does nothing
+                // (Bikram, 2026-11-27: like a TOTP code's grace window); a second Back leaves as usual
+                if (controls.hiddenAt != graceUsed && android.os.SystemClock.uptimeMillis() - controls.hiddenAt < BACK_GRACE_MS) { graceUsed = controls.hiddenAt; return }
                 if (live?.back() == true) return
                 finishWith()
             }
@@ -940,33 +946,48 @@ class PlayerActivity : AppCompatActivity() {
         // the progress so far is kept
         // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
         if (live == null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
-        if (live != null) liveLeft = true
         report()
     }
 
     /**
-     * Live TV: covered completely (a film, the Home button) it pauses. Coming back from any page
-     * (Home, Settings, a film), even one opened while paused, it jumps to live and plays
-     * (Bikram, 2026-11-26: not back to the paused spot)
+     * Live TV: covered completely (an opaque page, a film, the Home button) it pauses, and only then,
+     * coming back, does it start again at live (Bikram, 2026-11-26: not back to the paused spot).
+     * Behind a see-through page it keeps playing, and coming back touches nothing: no seek, no
+     * prepare, so the buffer it built stays (Bikram, 2026-11-27: never rebuffer a stream that works)
      */
     private var liveLeft = false
     override fun onStop() {
         super.onStop()
-        if (live != null) player?.pause()
+        if (live != null) { player?.pause(); liveLeft = true }
     }
     override fun onResume() {
         super.onResume()
-        if (live != null && liveLeft) {
+        if (liveReleased) { recreate(); return }
+        val exo = player ?: return
+        if (live == null) return
+        if (liveLeft) {
             liveLeft = false
-            player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.seekToDefaultPosition(); it.play() }
-        }
+            if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+            exo.seekToDefaultPosition()
+            exo.play()
+        } else if (!exo.playWhenReady) { exo.seekToDefaultPosition(); exo.play() }
     }
 
-    /** Live TV behind a film that is starting: stop, which frees the decoders (onResume prepares again) */
+    /**
+     * Live TV behind a film that is starting: release the player outright. stop() let the codec go on the
+     * player's own thread, after the film had already asked for the TV's one 4K decoder, so the film
+     * sometimes got a software decoder and closed (Bikram, 2026-11-27). release() returns only once the
+     * codecs are freed. Coming back, the page is rebuilt and tunes the channel again, at live.
+     */
+    private var liveReleased = false
+    /** The auto-hide whose grace a Back already used: one Back is forgiven, the next one leaves */
+    private var graceUsed = 0L
     private fun yieldDecoder() {
-        if (live == null) return
-        liveLeft = true
-        player?.stop()
+        if (live == null || liveReleased) return
+        liveReleased = true
+        playerView.player = null
+        player?.release()
+        player = null
     }
 
     override fun onUserLeaveHint() {
@@ -1179,8 +1200,12 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_STREAM = "stream"
         /** The Live TV player, if one is open: a film starting asks it to give up the decoders */
         private var liveOne: java.lang.ref.WeakReference<PlayerActivity>? = null
+        /** True while a Live TV player is open: going to Live TV brings that one back instead of tuning again */
+        val liveOpen get() = liveOne?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
+        /** How long after the controls hide a Back still only counts as "hide the controls" */
+        private const val BACK_GRACE_MS = 3_000L
     }
 }
 

@@ -36,7 +36,7 @@ object Ui {
     /** A panel over the page, the picture showing through (lists, the quick menu) */
     const val PANEL = 0xB30B1026.toInt()
     /** A side sheet over a list (filters): darker, the picture still showing through */
-    const val SHEET = 0xEB0B1026.toInt()
+    const val SHEET = 0xCC0B1026.toInt()
     /** A panel beside an open sheet: almost solid, so the list under it never shows through */
     const val SHEET_PANEL = 0xF50B1026.toInt()
     // the add-on a source came from, one colour each (Bikram, 2026-11-27)
@@ -46,6 +46,120 @@ object Ui {
     const val DOWNLOADS = 0xFF9A5B12.toInt()
     /** How much a focused poster or card grows: little, so it never crowds the row's title */
     const val GROW = 1.04f
+    /** How much a focused pill, tab or chip grows */
+    const val PILL_GROW = 1.06f
+
+    // ---- Surfaces: nothing outside Ui.kt and Frame.kt picks a colour ----
+    /** A pill or tab track at rest (Discover's summary, the tabs) */
+    const val FILL = 0x12FFFFFF
+    /** A chip at rest (sheets, season pills, recent searches) */
+    const val CHIP = 0x14FFFFFF
+    /** A pill or chip with the remote on it (under the white ring) */
+    const val FILL_FOCUSED = 0x22FFFFFF
+    /** The page behind an open menu */
+    const val SCRIM = 0x99000000.toInt()
+    /** The menu item with the remote on it */
+    const val MENU_FOCUS = 0x33FFFFFF
+    /** The shut menu's fade, and the open menu's */
+    const val MENU_SHUT = 0xE60B1026.toInt()
+    const val MENU_OPEN = 0xFA0B1026.toInt()
+    const val MENU_OPEN_MID = 0xEE0B1026.toInt()
+    /** The hero art's fade at 22% of its width */
+    const val ART_FADE = 0xCC0B1026.toInt()
+    /** A list row at rest (episodes, films): the panel's navy */
+    const val ROW = 0xB30B1026.toInt()
+    /** Rotten Tomatoes red */
+    const val RT = 0xFFFF6B5B.toInt()
+    /** Small words on a white (focused) pill: "· Your copy · 4K DV" */
+    const val SUB_ON_WHITE = 0xFF5A6080.toInt()
+    /** Title pages: the header icons, the sources panel and the left column */
+    const val TITLE_ICON = 34
+    const val PANEL_W = 420
+    const val PANEL_W_BESIDE = 400
+    const val PANEL_MARGIN = 16
+    const val TITLE_LEFT_W = 408
+    /** Title pages: the poster in the header, and the left column's top and bottom */
+    const val TITLE_POSTER_W = 92
+    const val TITLE_POSTER_H = 138
+    const val TITLE_TOP = 18
+    const val TITLE_BOTTOM = 16
+    /** The picture under a title page: navy on the left, clearing to the right, and navy at the bottom */
+    val TITLE_FADE = intArrayOf(BG, 0xF00B1026.toInt(), 0x990B1026.toInt(), 0x330B1026, 0x550B1026)
+    val TITLE_FADE_AT = floatArrayOf(0f, 0.30f, 0.52f, 0.75f, 1f)
+    const val TITLE_FADE_BOTTOM = 0xCC0B1026.toInt()
+    /** Long words on a title page (a plot), and a show's short description */
+    const val DESC = 0xFFDFE2EA.toInt()
+    const val SDESC = 0xFFD5D8E0.toInt()
+    /** A progress bar's track: under a collection's header, and on an episode's picture */
+    const val TRACK = 0x22FFFFFF
+    const val TRACK_ON_PICTURE = 0x33FFFFFF
+    /** Source cards: the picture pills, the tags, and your own copy's green card */
+    const val HDR = 0xFF7FB2FF.toInt()
+    const val SDR_PILL = 0x22FFFFFF
+    const val TAG = 0x1AFFFFFF
+    const val TAG_STRONG = 0x2AFFFFFF
+    const val IMAX = 0xFF7B5CFF.toInt()
+    const val EMBY_CARD_END = 0xFF14302A.toInt()
+    const val EMBY_CARD_LINE = 0x556FE3BC
+    // ---- Live TV, Settings and the splash (moved here from their screens) ----
+    const val OVER_LIVE = 0xD90B1026.toInt()
+    const val LIVE_SEE_2 = 0x990B1026.toInt()
+    const val ON_WHITE_ACCENT = 0xFF7A3D12.toInt()
+    const val LIVE_RED = 0xFFE5484D.toInt()
+    const val LIVE_CHIP = 0x24FFFFFF
+    const val LIVE_BAR_ON = 0xFFD9DCE6.toInt()
+    const val LIVE_BAR = 0x2EFFFFFF
+    const val NOTE_ON_WHITE = 0xFF41475E.toInt()
+    const val FROM_TORRENTIO = 0xFF5AA9FF.toInt()
+    const val FROM_TORBOX = 0xFFC79BFF.toInt()
+    const val HERO_TRACK = 0x40FFFFFF
+    const val SETTINGS_RAIL_LIVE = 0xE60E1430.toInt()
+    const val SETTINGS_RAIL = 0xFF0E1430.toInt()
+    const val SWITCH_OFF = 0xFF3A4166.toInt()
+    const val KNOB_OFF = 0xFFCFD3DE.toInt()
+    const val DASH = 0x30FFFFFF
+    const val NAVY_CLEAR = 0x000B1026
+    const val GUIDE_EMPTY = 0x0AFFFFFF
+    const val CARD_SHADE = 0xE6000000.toInt()
+    const val CLEAR = 0x00000000
+    const val SPLASH_TOP = 0xFF3A4A8C.toInt()
+    const val SPLASH_LEFT = 0xFF1F2A5C.toInt()
+    const val SPLASH_EDGE = 0xFF6F7FC4.toInt()
+    const val SPLASH_GOLD = 0xFFFFB35C.toInt()
+    const val SPLASH_GLOW_CORE = 0xFFFFF7D6.toInt()
+    const val SPLASH_GLOW_MID = 0xE6FFD27A.toInt()
+    const val SPLASH_GLOW_EDGE = 0x00FF6A00
+    const val SPLASH_SPARK = 0xFFFFF3C4.toInt()
+    const val SPLASH_EMBER = 0xFFFF6A00.toInt()
+    /** The quick menu's line */
+    const val QUICK_LINE = 0x22FFFFFF
+
+    // ---- The frame, in dp (the TVs draw apps at 960 x 540 dp) ----
+    /** The side menu, shut and open */
+    const val RAIL = 76
+    const val RAIL_OPEN = 230
+    /** Where every page's content starts, left */
+    const val EDGE = 92
+    /** The page line: its top, height and right margin */
+    const val LINE_TOP = 14
+    const val LINE_H = 32
+    const val LINE_END = 29
+    /** The hero's top, without and with a page line, and its width */
+    const val HERO_TOP = 18
+    const val HERO_TOP_LINE = 58
+    /** Like these: the picked titles' line, and the hero under it */
+    const val SECOND_TOP = 52
+    const val SECOND_H = 28
+    const val HERO_TOP_SECOND = 92
+    const val HERO_W = 480
+    /** The hero art: 68% of the width, half the height (56% under a page line) */
+    const val ART_W = 653
+    const val ART_H = 270
+    const val ART_H_LINE = 302
+    /** Rows and grids start this far under the hero's key hints */
+    const val ROWS_GAP = 12
+    /** The filter sheet's width */
+    const val SHEET_W = 330
 
     fun addonColor(name: String): Int = when {
         name.contains("emby", true) -> EMBY
@@ -64,13 +178,23 @@ fun Context.keyHint(key: String, verb: String): LinearLayout = LinearLayout(this
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     val chip: View = when (key) {
+        // the remote's Back key: a chevron and its name
+        "BACK" -> LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = round(Ui.BUTTON, 6, context)
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_mq_back); imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE) },
+                LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(3) })
+            addView(context.label("Back", 10f, Color.WHITE, bold = true))
+        }
         "PLAY" -> ImageView(context).apply {
             setImageResource(R.drawable.ic_mq_play)
             imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setPadding(dp(6), dp(3), dp(6), dp(3))
             background = round(Ui.BUTTON, 6, context)
         }
-        else -> context.label(if (key == "BACK") "‹  Back" else key, 10f, Color.WHITE, bold = true).apply {
+        else -> context.label(key, 10f, Color.WHITE, bold = true).apply {
             setPadding(dp(6), dp(3), dp(6), dp(3))
             background = round(Ui.BUTTON, 6, context)
         }
@@ -93,8 +217,9 @@ fun Context.soonChip() = badge("SOON", Badge.WARN)
 
 /** The add-on a source came from, as a coloured chip (EMBY green, TORRENTIO purple, …) */
 fun Context.addonChip(name: String) = label(name.uppercase(), 10f, Color.WHITE, bold = true).apply {
+    letterSpacing = 0.08f
     background = round(Ui.addonColor(name), 4, this@addonChip)
-    setPadding(dp(5), dp(3), dp(5), dp(3))
+    setPadding(dp(6), dp(2), dp(6), dp(2))
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -121,20 +246,25 @@ fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.
     includeFontPadding = false
 }
 
-fun Context.badge(text: String, kind: Badge) = label(text, 10f, bold = true).apply {
-    val (fg, bg, line) = when (kind) {
-        Badge.SOLID -> Triple(Ui.BG, Ui.PEACH, 0)
-        Badge.LINE -> Triple(Ui.TEXT, Color.TRANSPARENT, 0xFF6E7480.toInt())
-        Badge.WARN -> Triple(Ui.WARN, Ui.WARN_BG, 0)
-        Badge.GOLD -> Triple(Ui.ACCENT, Color.TRANSPARENT, Ui.ACCENT)
-        Badge.GO -> Triple(Ui.GO, Ui.GO_BG, 0)
-        Badge.EXTENDED -> Triple(0xFF1A1030.toInt(), 0xFFC79BFF.toInt(), 0)
-        Badge.THEATRICAL -> Triple(0xFF0B2622.toInt(), 0xFF5FD6C8.toInt(), 0)
-        Badge.CUT -> Triple(Ui.BG, 0xFFF5C46A.toInt(), 0)
+/** A tag: on a source card (WEB, REMUX, IN YOUR LIBRARY), and the SOON chip. One shape, the colour says what it is */
+fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).apply {
+    letterSpacing = 0.04f
+    val (fg, bg) = when (kind) {
+        Badge.TAG -> Ui.TEXT to Ui.TAG
+        Badge.STRONG -> Ui.TEXT to Ui.TAG_STRONG
+        Badge.LIB -> Ui.BG to Ui.GO
+        Badge.IMAX -> Color.WHITE to Ui.IMAX
+        Badge.SOLID -> Ui.BG to Ui.PEACH
+        Badge.WARN -> Ui.WARN to Ui.WARN_BG
+        Badge.GOLD -> Ui.BG to Ui.WARN
+        Badge.GO -> Ui.GO to Ui.GO_BG
+        Badge.EXTENDED -> 0xFF1A1030.toInt() to 0xFFC79BFF.toInt()
+        Badge.THEATRICAL -> 0xFF0B2622.toInt() to 0xFF5FD6C8.toInt()
+        Badge.CUT -> Ui.BG to Ui.WARN
     }
     setTextColor(fg)
-    background = round(bg, 4, this@badge, if (line != 0) 1 else 0, line)
-    setPadding(dp(5), dp(3), dp(5), dp(3))
+    background = round(bg, 3, this@badge)
+    setPadding(dp(4), dp(1), dp(4), dp(1))
 }
 
 /** Grows a little and gets a white ring when the remote is on it (Netflix-style focus) */
@@ -218,15 +348,30 @@ fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).cl
  * "Add to My List"), and closes back to a circle when the remote moves on (Bikram, 2026-11-26).
  * The name is its contentDescription, so a button that changes ("On My List") says so.
  */
-class IconPill(ctx: Context, private val sizePx: Int) : androidx.appcompat.widget.AppCompatImageView(ctx) {
+class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : androidx.appcompat.widget.AppCompatImageView(ctx) {
     private var open = 0f
     private var anim: android.animation.ValueAnimator? = null
     private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, ctx.resources.displayMetrics)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, nameSp, ctx.resources.displayMetrics)
         typeface = Typeface.DEFAULT_BOLD
     }
+    /** Smaller muted words after the name ("· Your copy · 4K DV") */
+    var sub: String = ""
+        set(v) { field = v; if (open > 0f) { requestLayout(); invalidate() } }
+    /** The gold SOON chip after the name (Download on an episode) */
+    var soon = false
+    private val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, nameSp * 0.82f, ctx.resources.displayMetrics)
+    }
+    private val chipPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 8f, ctx.resources.displayMetrics)
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val gap get() = sizePx * 0.18f
+    private val chipW get() = if (soon) chipPaint.measureText("SOON") + gap * 2 else 0f
+    private val subText get() = if (sub.isEmpty()) "" else " · $sub"
     private val name get() = contentDescription?.toString().orEmpty()
-    private val extra get() = if (name.isEmpty()) 0 else (text.measureText(name) + sizePx * 0.45f).toInt()
+    private val extra get() = if (name.isEmpty()) 0 else (text.measureText(name) + subPaint.measureText(subText) + (if (soon) chipW + gap else 0f) + sizePx * 0.45f).toInt()
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
@@ -260,13 +405,30 @@ class IconPill(ctx: Context, private val sizePx: Int) : androidx.appcompat.widge
         val y = height / 2f - (text.descent() + text.ascent()) / 2f
         canvas.save()
         canvas.clipRect(0, 0, width, height)
-        canvas.drawText(name, sizePx * 0.92f, y, text)
+        var x = sizePx * 0.92f
+        canvas.drawText(name, x, y, text)
+        x += text.measureText(name)
+        if (subText.isNotEmpty()) {
+            subPaint.color = if (isFocused) Ui.SUB_ON_WHITE else Ui.MUTED
+            subPaint.alpha = (255 * open).toInt()
+            canvas.drawText(subText, x, y, subPaint)
+            x += subPaint.measureText(subText)
+        }
+        if (soon) {
+            x += gap
+            val h = chipPaint.textSize + gap
+            val top = height / 2f - h / 2f
+            chipPaint.color = Ui.WARN_BG; chipPaint.alpha = (255 * open).toInt()
+            canvas.drawRoundRect(x, top, x + chipW, top + h, gap, gap, chipPaint)
+            chipPaint.color = Ui.WARN; chipPaint.alpha = (255 * open).toInt()
+            canvas.drawText("SOON", x + gap, height / 2f - (chipPaint.descent() + chipPaint.ascent()) / 2f, chipPaint)
+        }
         canvas.restore()
     }
 }
 
 /** A round icon button (Back, Trailer…) that shows its name as a pill when focused */
-fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.BUTTON): ImageView = IconPill(this, dp(sizeDp)).apply {
+fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.BUTTON, nameSp: Float = 13f): IconPill = IconPill(this, dp(sizeDp), nameSp).apply {
     setImageResource(icon)
     contentDescription = name
     scaleType = ImageView.ScaleType.CENTER_INSIDE

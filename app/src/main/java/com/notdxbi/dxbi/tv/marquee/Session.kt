@@ -87,10 +87,9 @@ object Session {
     }
 
     fun open(activity: Activity, item: Item, autoplay: Boolean = false) {
-        if (item.type == Collections.TYPE) { CollectionActivity.open(activity, item); return }
         activity.startActivity(Intent(activity, TitleActivity::class.java)
             .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
-            .putExtra("poster", item.poster).putExtra("background", item.background)
+            .putExtra("poster", item.poster).putExtra("background", item.background.ifEmpty { item.poster })
             .putExtra("description", item.description).putExtra("year", item.year)
             .putExtra("videoId", item.videoId).putExtra("autoplay", autoplay))
     }
@@ -158,7 +157,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
         var sub: android.widget.TextView? = null
         var bar: View? = null
         if (wide) {
-            val shade = View(ctx).apply { background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE6000000.toInt(), 0x00000000)) }
+            val shade = View(ctx).apply { background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.CARD_SHADE, Ui.CLEAR)) }
             card.addView(shade, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(56), Gravity.BOTTOM))
             val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
             val t2 = ctx.label("", 13f, bold = true)
@@ -166,7 +165,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             words.addView(t2); words.addView(sub)
             card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             card.tag = t2
-            val track = View(ctx).apply { setBackgroundColor(0x40FFFFFF) }
+            val track = View(ctx).apply { setBackgroundColor(Ui.HERO_TRACK) }
             card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
             bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
             card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
@@ -237,7 +236,9 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
 }
 
 /** The rows on Home, one under the other */
-class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit) : RecyclerView.Adapter<RowsAdapter.Holder>() {
+class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
+                  /** Home's smaller posters (100 dp); Search has the full 112 dp */
+                  private val compact: Boolean = true) : RecyclerView.Adapter<RowsAdapter.Holder>() {
     val rows = mutableListOf<Row>()
     private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16) }
 
@@ -275,14 +276,22 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val row = rows[position]
-        holder.title.text = row.title
-        holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = true)
+        // "Movies  4": the row's name, and how many it holds in small muted figures
+        holder.title.text = android.text.SpannableStringBuilder(row.title).apply {
+            if (row.items.isNotEmpty()) {
+                val a = length
+                append("   ${row.items.size}")
+                setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.AbsoluteSizeSpan(12, true), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact)
     }
 }
 
 fun typeName(type: String): String = when (type) {
     "movie" -> "Movies"
-    "series" -> "Series"
+    "series" -> "Shows"
     else -> type.replaceFirstChar { it.uppercase() }
 }
 

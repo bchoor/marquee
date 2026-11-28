@@ -29,62 +29,75 @@ object QuickMenu {
     /** One menu item: its icon, its name, what OK on it does */
     class Entry(val icon: Int, val name: String, val action: () -> Unit)
 
+    /** A poster's menu (mock s-quick): Play, Trailer, My List, More like this. A collection's: Play next film, My List, More like this */
     fun show(activity: Activity, anchor: View, item: Item) {
         val list = mutableListOf<Entry>()
         val collection = item.type == Collections.TYPE
-        if (collection) list += Entry(R.drawable.ic_mq_play, "Open collection") { Session.open(activity, item) }
-        else list += Entry(R.drawable.ic_mq_play, Session.playWord(item)) { play(activity, item) }
+        list += if (collection) Entry(R.drawable.ic_mq_play, "Play next film") { Session.open(activity, item, autoplay = true) }
+            else Entry(R.drawable.ic_mq_play, Session.playWord(item)) { play(activity, item) }
         if (!collection) list += Entry(R.drawable.ic_mq_trailer, "Trailer") { trailer(activity, item) }
         val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
-        list += Entry(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add, if (on) "Remove from My List" else "Add to My List") { toggleList(activity, item, on) }
-        if (!collection && Tmdb.enabled && item.id.startsWith("tt")) list += Entry(R.drawable.ic_mq_discover, "More like this") {
-            activity.startActivity(Intent(activity, DiscoverActivity::class.java)
-                .putExtra("like_imdb", item.id.substringBefore(':')).putExtra("like_type", item.type).putExtra("like_name", item.name))
-        }
-        list += Entry(R.drawable.ic_mq_info, if (item.type == "series") "Show page" else if (collection) "Collection page" else "Movie page") { Session.open(activity, item) }
+        list += Entry(if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark, "My List") { toggleList(activity, item, on) }
+        if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_like, "More like this") { moreLike(activity, item) }
         menu(activity, anchor, list)
     }
 
     /** The menu itself, beside [anchor]: any screen can fill it with its own entries (an episode's) */
     fun menu(activity: Activity, anchor: View, entries: List<Entry>) {
+        val w = activity.dp(WIDTH)
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = round(Ui.SHEET_PANEL, 10, activity, 1, 0x33FFFFFF)
+            background = round(Ui.SURFACE, 8, activity, 1, Ui.QUICK_LINE)
             setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6))
-            elevation = activity.dp(16).toFloat()
+            elevation = activity.dp(14).toFloat()
         }
-        val popup = PopupWindow(panel, activity.dp(230), LinearLayout.LayoutParams.WRAP_CONTENT, true)
-        fun add(icon: Int, name: String, action: () -> Unit) {
-            panel.addView(row(activity, icon, name).apply { setOnClickListener { popup.dismiss(); action() } },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = activity.dp(2) })
-        }
-        for (e in entries) add(e.icon, e.name, e.action)
+        val popup = PopupWindow(panel, w, LinearLayout.LayoutParams.WRAP_CONTENT, true)
+        for (e in entries) panel.addView(row(activity, e.icon, e.name).apply { setOnClickListener { popup.dismiss(); e.action() } },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // beside the poster: to its right when there's room, else to its left
-        panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        // beside what has focus: to its right when there's room, else to its left
+        panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val at = IntArray(2).also { anchor.getLocationOnScreen(it) }
         val screen = activity.resources.displayMetrics
-        val w = activity.dp(230)
-        val x = if (at[0] + anchor.width + activity.dp(10) + w < screen.widthPixels) at[0] + anchor.width + activity.dp(10) else (at[0] - w - activity.dp(10)).coerceAtLeast(activity.dp(8))
+        val gap = activity.dp(10)
+        val x = if (at[0] + anchor.width + gap + w < screen.widthPixels) at[0] + anchor.width + gap else (at[0] - w - gap).coerceAtLeast(activity.dp(8))
         val y = at[1].coerceIn(activity.dp(8), (screen.heightPixels - panel.measuredHeight - activity.dp(8)).coerceAtLeast(activity.dp(8)))
         popup.showAtLocation(anchor.rootView, Gravity.TOP or Gravity.START, x, y)
         panel.getChildAt(0)?.requestFocus()
     }
+
+    /** The menu's width, in dp (mock: 190) */
+    const val WIDTH = 190
 
     private fun row(activity: Activity, icon: Int, name: String) = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         isFocusable = true
         isClickable = true
-        setPadding(activity.dp(12), activity.dp(9), activity.dp(12), activity.dp(9))
+        setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8))
         background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, 7, activity))
-            addState(intArrayOf(), round(0x00000000, 7, activity))
+            addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, 5, activity))
+            addState(intArrayOf(), round(Color.TRANSPARENT, 5, activity))
         }
-        val fg = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Color.WHITE))
+        val fg = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Ui.TEXT))
         addView(ImageView(activity).apply { setImageResource(icon); imageTintList = fg; isDuplicateParentStateEnabled = true },
-            LinearLayout.LayoutParams(activity.dp(18), activity.dp(18)).apply { marginEnd = activity.dp(12) })
-        addView(activity.label(name, 14f, bold = true).apply { setTextColor(fg); isDuplicateParentStateEnabled = true })
+            LinearLayout.LayoutParams(activity.dp(16), activity.dp(16)).apply { marginEnd = activity.dp(9) })
+        addView(activity.label(name, 14f).apply {
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(fg); isDuplicateParentStateEnabled = true
+        })
+    }
+
+    /** Discover's "Like these", seeded with the title (a collection: its first film) */
+    fun moreLike(activity: Activity, item: Item) {
+        fun open(imdb: String, type: String) = activity.startActivity(Intent(activity, DiscoverActivity::class.java)
+            .putExtra("like_imdb", imdb.substringBefore(':')).putExtra("like_type", type).putExtra("like_name", item.name))
+        if (item.type != Collections.TYPE) { open(item.id, item.type); return }
+        val owner = activity as? LifecycleOwner ?: return
+        owner.lifecycleScope.launch {
+            val first = try { Collections.films(item.id).firstOrNull() } catch (_: Exception) { null }
+            if (first == null) Toast.makeText(activity, "Couldn't load ${item.name}", Toast.LENGTH_SHORT).show() else open(first.id, "movie")
+        }
     }
 
     private fun trailer(activity: Activity, item: Item) {
