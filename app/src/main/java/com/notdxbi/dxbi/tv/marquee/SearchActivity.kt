@@ -384,11 +384,23 @@ class SearchActivity : PageActivity() {
     }
 
     private fun goToResults() {
-        list.postDelayed({
-            val boxRow = list.layoutManager?.findViewByPosition(0) as? ViewGroup ?: return@postDelayed
-            val inner = (0 until boxRow.childCount).map { boxRow.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView
-            inner?.getChildAt(0)?.requestFocus()
-        }, 150)
+        if (rows.rows.isEmpty()) return
+        // the list may sit scrolled away from its first row (kept results): bring it back, then focus its first card
+        list.scrollToPosition(0)
+        list.post {
+            val boxRow = list.layoutManager?.findViewByPosition(0) as? ViewGroup
+            val inner = boxRow?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.firstOrNull { it is RecyclerView } } as? RecyclerView
+            if (inner?.getChildAt(0)?.requestFocus() != true) list.requestFocus()
+        }
+    }
+
+    // ▼ from the search line (the box or the mic) always goes into the results, whatever the keyboard did
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && rows.rows.isNotEmpty() && (box.hasFocus() || mic.hasFocus())) {
+            if (event.action == KeyEvent.ACTION_DOWN) { hideKeyboard(); goToResults() }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {
