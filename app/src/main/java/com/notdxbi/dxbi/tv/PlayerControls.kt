@@ -217,8 +217,8 @@ class PlayerControls(
             poke()
             true
         }
-        // Left/Right on the timeline: a press moves 5 s; held, it speeds up (5 s, then 30 s, then 2 minutes
-        // a step), and the video jumps there when the key is let go
+        // Left/Right on the timeline: a press moves 5 s; held, it speeds up to 30 s a step after 1.5 s (no faster:
+        // Bikram found a 2-minute step ran away), and the video jumps there when the key is let go
         line.setOnKeyListener { _, code, event ->
             val direction = when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
@@ -228,11 +228,7 @@ class PlayerControls(
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
                     val held = event.eventTime - event.downTime
-                    val step = when {
-                        held < 1_500 -> 5_000L
-                        held < 3_000 -> 30_000L
-                        else -> 120_000L
-                    }
+                    val step = if (held < 1_500) 5_000L else 30_000L
                     val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                     var target = ((scrubTo ?: exo.currentPosition) + direction * step).coerceAtLeast(0L)
                     if (duration != null) target = target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
