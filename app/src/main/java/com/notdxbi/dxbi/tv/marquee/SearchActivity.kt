@@ -387,11 +387,13 @@ class SearchActivity : PageActivity() {
         if (rows.rows.isEmpty()) return
         // the list may sit scrolled away from its first row (kept results): bring it back, then focus its first card
         list.scrollToPosition(0)
-        list.post {
-            val boxRow = list.layoutManager?.findViewByPosition(0) as? ViewGroup
-            val inner = boxRow?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.firstOrNull { it is RecyclerView } } as? RecyclerView
-            if (inner?.getChildAt(0)?.requestFocus() != true) list.requestFocus()
+        fun land(): Boolean {
+            val boxRow = list.layoutManager?.findViewByPosition(0) as? ViewGroup ?: return false
+            val inner = (0 until boxRow.childCount).map { boxRow.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView
+            return inner?.getChildAt(0)?.requestFocus() == true
         }
+        // the rows lay out a frame or two later; try again until the first card takes focus
+        for (wait in longArrayOf(60, 200, 450, 800)) list.postDelayed({ if (box.hasFocus() || mic.hasFocus()) land() }, wait)
     }
 
     // ▼ from the search line (the box or the mic) always goes into the results, whatever the keyboard did
