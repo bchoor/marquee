@@ -143,36 +143,38 @@ func (t *Trakt) loadProgress(ctx context.Context) *Progress {
 			out.Watched = append(out.Watched, m.Movie.IDs.IMDb)
 		}
 	}
-	a, err = t.user(ctx, http.MethodGet, "/sync/watched/shows", nil)
-	if err != nil || a.code != http.StatusOK {
-		return nil
-	}
-	var shows []struct {
-		Show    media `json:"show"`
-		Seasons []struct {
-			Number   int `json:"number"`
-			Episodes []struct {
-				Number int `json:"number"`
-			} `json:"episodes"`
-		} `json:"seasons"`
-	}
-	if err := json.Unmarshal(a.body, &shows); err != nil {
-		t.log.Warn("trakt: watched shows unreadable", "err", err)
-		return nil
-	}
-	head := a.body
-	if len(head) > 300 {
-		head = head[:300]
-	}
-	t.log.Info("trakt: watched shows", "shows", len(shows), "head", string(head))
-	for _, s := range shows {
-		if !strings.HasPrefix(s.Show.IDs.IMDb, "tt") {
-			continue
+	// episodes from the history, page by page: /sync/watched/shows answered shows without
+	// their seasons (2026-11-28), so it can't say which episodes were seen
+	seen := map[string]bool{}
+	for page := 1; page <= 40; page++ {
+		a, err = t.user(ctx, http.MethodGet, fmt.Sprintf("/sync/history/episodes?limit=500&page=%d", page), nil)
+		if err != nil || a.code != http.StatusOK {
+			t.log.Warn("trakt: history read failed", "page", page, "status", a.code, "err", err)
+			return nil
 		}
-		for _, se := range s.Seasons {
-			for _, e := range se.Episodes {
-				out.Watched = append(out.Watched, fmt.Sprintf("%s:%d:%d", s.Show.IDs.IMDb, se.Number, e.Number))
+		var rows []struct {
+			Show    media `json:"show"`
+			Episode struct {
+				Season int `json:"season"`
+				Number int `json:"number"`
+			} `json:"episode"`
+		}
+		if err := json.Unmarshal(a.body, &rows); err != nil {
+			t.log.Warn("trakt: history unreadable", "err", err)
+			return nil
+		}
+		for _, r := range rows {
+			if !strings.HasPrefix(r.Show.IDs.IMDb, "tt") {
+				continue
 			}
+			id := fmt.Sprintf("%s:%d:%d", r.Show.IDs.IMDb, r.Episode.Season, r.Episode.Number)
+			if !seen[id] {
+				seen[id] = true
+				out.Watched = append(out.Watched, id)
+			}
+		}
+		if len(rows) < 500 {
+			break
 		}
 	}
 	sort.Slice(out.Playback, func(i, j int) bool { return out.Playback[i].PausedAt.After(out.Playback[j].PausedAt) })
