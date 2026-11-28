@@ -361,6 +361,8 @@ class FilmRow(
     val starring: String,
     val desc: String,
     val progress: Float,
+    /** "1h 25m watched · 1h 12m left", or "" */
+    val watched: String,
     val done: Boolean,
     /** "lib" in the library, "dl" downloading, "" neither (only what a source or the server said) */
     val lib: String,
@@ -414,8 +416,8 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
     }
 
     class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val title: TextView, val tag: FrameLayout,
-                 val meta: MetaLine, val star: TextView, val desc: TextView, val track: FrameLayout, val bar: View,
-                 val slot: FrameLayout) : RecyclerView.ViewHolder(row)
+                 val meta: MetaLine, val star: TextView, val desc: TextView, val prog: LinearLayout, val bar: View,
+                 val watched: TextView, val slot: FrameLayout) : RecyclerView.ViewHolder(row)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
@@ -452,11 +454,15 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         val track = FrameLayout(ctx).apply { background = round(Ui.TRACK, 2, ctx); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
         val bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
         track.addView(bar, FrameLayout.LayoutParams(0, MATCH))
-        words.addView(track, LinearLayout.LayoutParams(ctx.dp(BAR_W), ctx.dp(3)).apply { topMargin = ctx.dp(4) })
+        val prog = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        prog.addView(track, LinearLayout.LayoutParams(ctx.dp(BAR_W), ctx.dp(3)))
+        val watched = ctx.label("", 11f, Ui.MUTED)
+        prog.addView(watched, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(8) })
+        words.addView(prog, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
         val slot = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
         words.addView(slot, LinearLayout.LayoutParams(MATCH, WRAP))
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-        return Holder(row, thumb, image, title, tag, meta, star, desc, track, bar, slot)
+        return Holder(row, thumb, image, title, tag, meta, star, desc, prog, bar, watched, slot)
     }
 
     override fun onBindViewHolder(h: Holder, position: Int) = paint(h, items[position])
@@ -521,7 +527,20 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         h.desc.maxLines = if (big) 3 else 2
         // how far you are, under the plot of the chosen film
         val p = r.progress.coerceIn(0f, 1f)
-        h.track.visibility = if (big && p > 0f && !r.done) View.VISIBLE else View.GONE
+        h.prog.visibility = if (big && p > 0f && !r.done) View.VISIBLE else View.GONE
+        // the time beside the bar: what you've watched (bold) and what is left
+        h.watched.text = SpannableStringBuilder(r.watched).apply {
+            val cut = r.watched.indexOf(" · ")
+            if (cut > 0) {
+                setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), 0, cut, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, cut, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        // the chosen card breathes a little more (mock A3): more padding, more room between its lines
+        val pad = ctx.dp(if (big) 10 else 6)
+        h.row.setPadding(pad, pad, pad, pad)
+        val gap = ctx.dp(if (big) 6 else 3)
+        for (v in listOf(h.meta.view, h.star, h.desc, h.prog)) v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply { topMargin = gap }
         h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (ctx.dp(BAR_W) * p).toInt() }
         if (h.image.tag != r.poster) {
             h.image.tag = r.poster

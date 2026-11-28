@@ -95,6 +95,14 @@ class TitleActivity : PageActivity() {
     private lateinit var libPct: TextView
     private var restartButton: IconPill? = null
     private lateinit var collIcons: LinearLayout
+    // a collection's head (mock A3): the banner box, its picture, its line of words and buttons, the description
+    private lateinit var headBox: FrameLayout
+    private lateinit var headPic: FrameLayout
+    private lateinit var banner: ImageView
+    private lateinit var headLine: LinearLayout
+    private lateinit var headText: LinearLayout
+    private lateinit var headDesc: TextView
+    private var headOpen = true
     private var pinButton: IconPill? = null
     private var collZone: Zone? = null
     /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
@@ -206,6 +214,11 @@ class TitleActivity : PageActivity() {
         build()
         name.text = shownName()
         backdrop.load(backdropFor(item))
+        if (mode == Mode.COLLECTION) {
+            banner.load(backdropFor(item))
+            headDesc.text = item.description
+            headDesc.visibility = if (headOpen && item.description.isNotBlank()) View.VISIBLE else View.GONE
+        }
         if (mode != Mode.COLLECTION) {
             if (mode == Mode.MOVIE) poster.load(backdropFor(item)) else item.poster.takeIf { it.startsWith("http") }?.let { poster.load(it) }
             loadLogo(item.id)
@@ -237,10 +250,8 @@ class TitleActivity : PageActivity() {
         page.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.4f)) }, match())
 
         left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-        // a collection (mock A2): one page line over the films instead of the header
-        if (mode == Mode.COLLECTION) page.addView(pageLine(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(Ui.EDGE); topMargin = dp(Ui.LINE_TOP)
-        }) else left.addView(if (mode == Mode.MOVIE) movieTop() else header())
+        // a collection (mock A3): its banner and description over the films, folding to one page line
+        left.addView(when (mode) { Mode.COLLECTION -> collHead(); Mode.MOVIE -> movieTop(); else -> header() })
         when (mode) {
             Mode.MOVIE -> {
                 // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
@@ -300,14 +311,14 @@ class TitleActivity : PageActivity() {
                     }
                 }
                 left.addView(rowsList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                    topMargin = dp(when (mode) { Mode.SHOW -> GAP - 4; Mode.COLLECTION -> 0; else -> GAP })
+                    topMargin = dp(when (mode) { Mode.SHOW -> GAP - 4; Mode.COLLECTION -> HEAD_GAP_OPEN; else -> GAP })
                 })
             }
         }
         val coll = mode == Mode.COLLECTION
         page.addView(left, FrameLayout.LayoutParams(dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE)
-            topMargin = dp(if (coll) Ui.COLL_LIST_TOP else Ui.TITLE_TOP)
+            topMargin = dp(if (coll) Ui.LINE_TOP else Ui.TITLE_TOP)
             bottomMargin = dp(if (coll) Ui.COLL_LIST_BOTTOM else Ui.TITLE_BOTTOM)
         })
 
@@ -327,23 +338,87 @@ class TitleActivity : PageActivity() {
         }
     }
 
-    /** A collection's page line (mock A2): COLLECTION, its name, how many films and how many watched */
-    private fun pageLine(): View {
-        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        line.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
-        name = label("", 18f, bold = true)
-        line.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+    /**
+     * A collection's head (mock A3). While the first film is chosen: the collection's artwork as a banner, with
+     * COLLECTION, its name, films, years and how many watched, and its own buttons (My List, More like this),
+     * then its description. Further in, it folds to one page line so the films get the room.
+     */
+    private fun collHead(): View {
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        headBox = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        headPic = FrameLayout(this).apply {
+            background = round(Ui.SURFACE_2, 10, this@TitleActivity)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        banner = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        headPic.addView(banner, match())
+        headPic.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BANNER_FADE, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.75f)) }, match())
+        headBox.addView(headPic, match())
+        headLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
+        headText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        headText.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
+        name = label("", 26f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        headText.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         meta = MetaLine(this, 12f)
-        line.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        headText.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        headLine.addView(headText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         // the collection's own buttons, as before: My List (pins the collection) and More like this
         collIcons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         val pin = icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
         collIcons.addView(pin, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)))
         if (Tmdb.enabled) collIcons.addView(icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { marginStart = dp(8) })
-        line.addView(collIcons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        headLine.addView(collIcons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        headBox.addView(headLine, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        head.addView(headBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.COLL_BANNER_H)))
+        headDesc = label("", 12f, Ui.DESC, lines = 2).apply { setLineSpacing(0f, 1.4f) }
+        head.addView(headDesc, column(top = 10))
         updatePinButton()
-        return line
+        foldHead(open = true, force = true)
+        return head
+    }
+
+    /** The head open (banner, description) while the first film is chosen, else folded to one line */
+    private fun foldHead(open: Boolean, force: Boolean = false) {
+        if (mode != Mode.COLLECTION || (open == headOpen && !force)) return
+        headOpen = open
+        headPic.visibility = if (open) View.VISIBLE else View.GONE
+        backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        headBox.layoutParams = (headBox.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0)).apply {
+            height = if (open) dp(Ui.COLL_BANNER_H) else LinearLayout.LayoutParams.WRAP_CONTENT
+        }
+        headLine.gravity = if (open) Gravity.BOTTOM else Gravity.CENTER_VERTICAL
+        headLine.setPadding(if (open) dp(14) else 0, 0, if (open) dp(14) else 0, if (open) dp(10) else 0)
+        headText.orientation = if (open) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        headText.gravity = if (open) Gravity.START else Gravity.CENTER_VERTICAL
+        headText.layoutParams = (headText.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (open) 0 else LinearLayout.LayoutParams.WRAP_CONTENT; weight = if (open) 1f else 0f
+        }
+        name.textSize = if (open) 26f else 18f
+        for (v in listOf(name, meta.view)) v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = if (open) 0 else dp(10); topMargin = if (open) dp(2) else 0
+        }
+        headDesc.visibility = if (open && item.description.isNotBlank()) View.VISIBLE else View.GONE
+        if (::rowsList.isInitialized) {
+            rowsList.layoutParams = (rowsList.layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(if (open) HEAD_GAP_OPEN else HEAD_GAP_SHUT) }
+            // the list's height changes: centre the chosen film again once it is laid out
+            rowsList.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, orr: Int, ob: Int) {
+                    v.removeOnLayoutChangeListener(this)
+                    v.post { centre() }
+                }
+            })
+        }
+        if (films.isNotEmpty()) paintHeadMeta()
+    }
+
+    /** "8 films · 2001 – 2011 · 0 of 8 watched"; the years only on the open head (the folded line has less room) */
+    private fun paintHeadMeta() {
+        val s = Collections.standing(films)
+        val years = films.mapNotNull { it.year.take(4).toIntOrNull() }
+        val span = if (headOpen && years.isNotEmpty()) (if (years.min() == years.max()) "${years.min()}" else "${years.min()} – ${years.max()}") else ""
+        meta.set(listOf("${films.size} films", span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
     }
 
     private fun updatePinButton() {
@@ -364,10 +439,10 @@ class TitleActivity : PageActivity() {
         plays.addView(playsBolt, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(5) })
         playsLine = label("", 10f, Ui.MUTED)
         plays.addView(playsLine, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        extras.addView(plays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        extras.addView(plays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         fillIcons()
-        extras.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        extras.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         libBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         libBox.addView(View(this).apply { setBackgroundColor(Ui.TAG) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
         val lib = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1097,15 +1172,14 @@ class TitleActivity : PageActivity() {
     }
 
     private fun paintFilms() {
-        val s = Collections.standing(films)
-        meta.set(listOf("${films.size} films", if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
+        paintHeadMeta()
         filmRows.set(films.map { f ->
             val m = filmMeta[f.id]
             fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
             FilmRow(f.id, f.title, f.year, "https://images.metahub.space/poster/medium/${f.id}/img",
                 imdb = text("imdbRating").ifEmpty { f.rating }, runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
                 starring = m?.let { names(it, "cast", 3) }.orEmpty(), desc = text("description"),
-                progress = progressOf(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty())
+                progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty())
         })
     }
 
@@ -1274,6 +1348,7 @@ class TitleActivity : PageActivity() {
         resetDownload()
         target = f.item()
         videoId = f.id
+        foldHead(open = films.indexOf(f) <= 0)
         episodeLabel = f.title
         startOver = false
         filmRows.choose(f.id, rowsList)
@@ -1504,6 +1579,13 @@ class TitleActivity : PageActivity() {
 
     /** How far into [id] you are (a film, or one episode of the show) */
     private fun progressMs(id: String): Long = progressOn(id).first
+
+    /** "1h 25m watched · 1h 12m left" for a part-watched film, else "" */
+    private fun watchedText(id: String): String {
+        val (at, len) = progressOn(id)
+        if (at <= 0 || len <= at) return ""
+        return "${runtimeText((at / 60_000).toInt().coerceAtLeast(1))} watched · ${runtimeText(((len - at) / 60_000).toInt().coerceAtLeast(1))} left"
+    }
 
     private fun progressOf(id: String): Float {
         val (at, len) = progressOn(id)
@@ -1960,6 +2042,9 @@ class TitleActivity : PageActivity() {
         /** A collection: the chosen film's buttons, and about half its card's height (for centring) */
         private const val FILM_ICON = 28
         private const val CHOSEN_HALF = 100
+        /** Room between a collection's head and its films: open (under the description), folded (under the line) */
+        private const val HEAD_GAP_OPEN = 12
+        private const val HEAD_GAP_SHUT = 4
         private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
         // the filter's chips; every source lands on one chip per group, or none (then that group never hides it)
