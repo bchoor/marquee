@@ -156,9 +156,11 @@ func (t *Trakt) loadProgress(ctx context.Context) *Progress {
 			} `json:"episodes"`
 		} `json:"seasons"`
 	}
-	if json.Unmarshal(a.body, &shows) != nil {
+	if err := json.Unmarshal(a.body, &shows); err != nil {
+		t.log.Warn("trakt: watched shows unreadable", "err", err)
 		return nil
 	}
+	t.log.Info("trakt: watched shows", "shows", len(shows))
 	for _, s := range shows {
 		if !strings.HasPrefix(s.Show.IDs.IMDb, "tt") {
 			continue
