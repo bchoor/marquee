@@ -125,7 +125,10 @@ class SearchActivity : PageActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 job?.cancel()
-                job = lifecycleScope.launch { delay(600); search(s?.toString().orEmpty()) }
+                val q = s?.toString().orEmpty()
+                // a new query: the old results go at once, so nothing stale is ever on screen (Bikram, 2026-11-28)
+                if (q.trim() != shownQuery) clearResults(if (q.trim().length >= 2) "Searching…" else "")
+                job = lifecycleScope.launch { delay(600); search(q); hideKeyboardSoon() }
             }
         })
         box.setOnEditorActionListener { _, actionId, _ ->
@@ -145,6 +148,28 @@ class SearchActivity : PageActivity() {
             job?.cancel()
             job = lifecycleScope.launch { search(again) }
         }
+    }
+
+    /** The query whose results are on screen */
+    private var shownQuery = ""
+
+    private fun clearResults(status: String) {
+        shownQuery = ""
+        val before = rows.rows.toList()
+        rows.rows.clear()
+        rows.swapIn(before, emptyList<Row>(), { a, b -> a.title == b.title }, { a, b -> a.items.map { it.id } == b.items.map { it.id } })
+        hero.clear()
+        count.text = status
+    }
+
+    /**
+     * Results are in and typing has stopped: the keyboard (on screen, or the "use your phone" bar)
+     * goes away, so ▼ on the remote moves from the field straight into the results.
+     */
+    private suspend fun hideKeyboardSoon() {
+        delay(1_500)
+        if (rows.rows.isEmpty() || !box.hasFocus()) return
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
     }
 
     /** OK on a result: open it, or (picking for Discover) bring it back */
@@ -208,11 +233,10 @@ class SearchActivity : PageActivity() {
 
     private suspend fun search(text: String) {
         val q = text.trim()
-        // the last answer stays on screen while the new one comes in, row by row, in place
-        val stale = rows.rows.toList()
+        // the old answer is gone already (afterTextChanged); the new one comes in row by row, best first
         val fresh = mutableListOf<Row>()
-        fun show(done: Boolean) {
-            val next = fresh + if (done) emptyList() else stale.filter { o -> fresh.none { it.title == o.title } }
+        fun show(@Suppress("UNUSED_PARAMETER") done: Boolean) {
+            val next = ranked(fresh, q)
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
@@ -220,6 +244,7 @@ class SearchActivity : PageActivity() {
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
+        shownQuery = q
         if (q.length < 2) { count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
         count.text = "Searching…"
@@ -236,7 +261,6 @@ class SearchActivity : PageActivity() {
             show(false)
             found += items.size
         }
-        if (collectionsFirst) addCollections(collections.await())
         val asked = catalogs.map { c ->
             c to coroutineScope.async {
                 withTimeoutOrNull(15_000) {
@@ -264,7 +288,7 @@ class SearchActivity : PageActivity() {
             }
             show(false)
         }
-        if (!collectionsFirst) addCollections(collections.await())
+        addCollections(collections.await())
         val who = people.await()
         val rows = who?.rows.orEmpty()
         // a person's name with no title of that exact name: their work comes first and the add-ons'
@@ -280,12 +304,33 @@ class SearchActivity : PageActivity() {
             if (matches.isNotEmpty()) fresh.add(Row("Titles matching “$q”", matches))
             fresh.addAll(others)
             found = fresh.sumOf { it.items.size }
-        } else {
+        } else if (!exact) {
+            // a loose name match ("300" finds André 3000) only when no title is called what you typed
             for (r in rows) { fresh.add(r); found += r.items.size }
         }
         show(true)
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
         if (!pick) { last = Kept(q, fresh.toList(), count.text.toString()); prefs.edit().putString("last_search", q).apply() }
+    }
+
+    /**
+     * Row order: the row holding the title you typed exactly first (the film "300"), then Movies,
+     * Shows and other titles, then Collections, then a person's rows. Collections never lead.
+     */
+    private fun ranked(rows: List<Row>, q: String): List<Row> {
+        val n = norm(q)
+        fun exact(r: Row) = r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n }
+        val person = rows.filter { it.title.contains(" · ") }
+        if (person.isNotEmpty() && rows.indexOf(person.first()) == 0) return rows // strong person search: their work leads, as built
+        return rows.sortedBy { r ->
+            when {
+                exact(r) -> 0
+                r.kind == "collections" -> 3
+                r in person -> 4
+                r.title == "Movies" -> 1
+                else -> 2
+            }
+        }
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
