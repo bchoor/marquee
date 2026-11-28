@@ -94,6 +94,9 @@ class TitleActivity : PageActivity() {
     private lateinit var libBar: android.widget.ProgressBar
     private lateinit var libPct: TextView
     private var restartButton: IconPill? = null
+    private lateinit var collIcons: LinearLayout
+    private var pinButton: IconPill? = null
+    private var collZone: Zone? = null
     /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
     private val filmMeta = HashMap<String, JSONObject>()
     /** A film a source tagged Extended: "" when its length isn't measured, else that length */
@@ -306,7 +309,22 @@ class TitleActivity : PageActivity() {
         line.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
         meta = MetaLine(this, 12f)
         line.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        // the collection's own buttons, as before: My List (pins the collection) and More like this
+        collIcons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        val pin = icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
+        collIcons.addView(pin, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)))
+        if (Tmdb.enabled) collIcons.addView(icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { marginStart = dp(8) })
+        line.addView(collIcons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        updatePinButton()
         return line
+    }
+
+    private fun updatePinButton() {
+        val b = pinButton ?: return
+        val on = Collections.isPinned(item.id)
+        b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
+        b.contentDescription = if (on) "On My List" else "My List"
     }
 
     /**
@@ -460,14 +478,14 @@ class TitleActivity : PageActivity() {
         updateListButton()
     }
 
-    /** Hold OK on a film's buttons: its page, Mark as watched, and the collection's own Pin and More like this */
+    /** Hold OK on a film, as before: its page, play from where you are or from the start, Mark as watched */
     private fun holdMenu(v: View) {
         val film = films.firstOrNull { it.id == target.id } ?: return
-        val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_info, "Movie page") { Session.open(this, film.item()) })
+        val started = progressMs(film.id)
+        val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_trailer, "Movie page") { Session.open(this, film.item()) })
+        if (started > 30_000) entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from ${clock(started)}") { playFilm(fromStart = false) }
+        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playFilm(fromStart = true) }
         if (!Collections.watched(film.id)) entries += QuickMenu.Entry(R.drawable.ic_mq_check, "Mark as watched") { markFilmWatched(film) }
-        val pinned = Collections.isPinned(item.id)
-        entries += QuickMenu.Entry(if (pinned) R.drawable.ic_mq_check else R.drawable.ic_mq_add, if (pinned) "Unpin collection" else "Pin collection") { Collections.togglePin(item) }
-        if (Tmdb.enabled) entries += QuickMenu.Entry(R.drawable.ic_mq_like, "More like this") { moreLikeThis() }
         QuickMenu.menu(this, v, entries)
     }
 
@@ -680,7 +698,15 @@ class TitleActivity : PageActivity() {
             right = toRight
             entry = { rowView(rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: rowsList.getChildAt(0) }
         }.also { leftZones += it }
-        if (leftZones.size > 1) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
+        if (mode == Mode.COLLECTION) {
+            // the collection's buttons on the page line sit above the films: ▲ from the first film, ▼ back
+            val z = zone("collection", collIcons) { right = toRight }
+            collZone = z
+            z.down = Exit.To { iconsZone }
+            iconsZone.up = Exit.To { z }
+            leftZones += z
+        }
+        if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
         val start = listZone ?: iconsZone
         zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
     }
@@ -700,7 +726,7 @@ class TitleActivity : PageActivity() {
     private fun toRight() { focus(rightZone()) }
 
     private fun toLeft() {
-        val z = lastOf(iconsZone, *listOfNotNull(pillsZone, listZone).toTypedArray()) ?: listZone ?: iconsZone
+        val z = lastOf(iconsZone, *listOfNotNull(pillsZone, listZone, collZone).toTypedArray()) ?: listZone ?: iconsZone
         if (!focus(z)) focus(iconsZone)
     }
 
@@ -1732,6 +1758,7 @@ class TitleActivity : PageActivity() {
         super.onResume()
         if (!::playButton.isInitialized) return
         updateListButton()
+        if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
         // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
         lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season) }
