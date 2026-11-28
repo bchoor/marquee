@@ -513,7 +513,9 @@ class PlayerControls(
         openPanel(from, title)
         pickRows.clear()
         val groups = exo.currentTracks.groups.filter { it.type == type }
-        val anySelected = groups.any { it.isSelected }
+        // a subtitle found later shows over the picture, not as one of the player's tracks
+        val own = if (type == C.TRACK_TYPE_TEXT) activity.ownSubtitle() else null
+        val anySelected = groups.any { it.isSelected } || own != null
         if (type == C.TRACK_TYPE_TEXT && anySelected) {
             heading("Timing")
             val shown = { ms: Long -> panelTitle.text = if (ms == 0L) "Subtitles" else "Subtitles · %+.2f s".format(ms / 1000f) }
@@ -524,6 +526,7 @@ class PlayerControls(
         if (type == C.TRACK_TYPE_TEXT) {
             if (anySelected) heading("Track")
             row("Off", !anySelected, pick = true) {
+                activity.ownSubtitleOff()
                 exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(type).setTrackTypeDisabled(type, true).build()
             }
@@ -542,13 +545,17 @@ class PlayerControls(
                 row("$name$channels$kind · can't play here", false) {}
                 continue
             }
-            row(name + channels + kind, group.isTrackSelected(i), pick = true) {
+            row(name + channels + kind, own == null && group.isTrackSelected(i), pick = true) {
+                if (type == C.TRACK_TYPE_TEXT) activity.ownSubtitleOff()
                 exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(type, false)
                     .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
                     .build()
                 if (type == C.TRACK_TYPE_AUDIO) AudioMemory.save(activity, activity.sourceKey, format)
             }
+        }
+        if (type == C.TRACK_TYPE_TEXT) for (sub in activity.addedSubs) {
+            row("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang).ifEmpty { "Subtitle" }} · ${sub.addon}", sub.url == own, pick = true) { activity.useSubtitle(sub) }
         }
         if (number == 0 && type == C.TRACK_TYPE_AUDIO) row("No other audio", false) {}
         // every subtitle the add-ons offer, in a list to filter by language and pick from
@@ -598,7 +605,8 @@ class PlayerControls(
         heading("${com.notdxbi.dxbi.tv.marquee.Play.language(chosen).ifEmpty { "Unknown" }} · ${subs.size} found")
         subs.forEachIndexed { i, sub ->
             val tags = listOfNotNull(sub.addon, "matches this file".takeIf { sub.matched }, "loaded".takeIf { sub.loaded }).joinToString(" · ")
-            val on = activity.subtitleIdOf(sub.url)?.let { id -> selected.any { it == id || it.endsWith(":$id") } } == true
+            val on = activity.ownSubtitle() == sub.url ||
+                activity.ownSubtitle() == null && activity.subtitleIdOf(sub.url)?.let { id -> selected.any { it == id || it.endsWith(":$id") } } == true
             row("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang).ifEmpty { "Subtitle" }} ${i + 1} · $tags", on) {
                 activity.useSubtitle(sub)
             }
