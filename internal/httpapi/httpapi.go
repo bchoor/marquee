@@ -14,6 +14,7 @@ import (
 	"github.com/bchoor/marquee-server/internal/library"
 	"github.com/bchoor/marquee-server/internal/mediaserver"
 	"github.com/bchoor/marquee-server/internal/meta"
+	"github.com/bchoor/marquee-server/internal/trakt"
 )
 
 // Scrubber is the seam between this package and internal/scrub.
@@ -56,6 +57,7 @@ type Options struct {
 	Library *mediaserver.Library // Jellyfin and/or Emby
 	TMDB    *meta.TMDB
 	OMDB    *meta.OMDB
+	Trakt   *trakt.Trakt
 }
 
 var fileKeyRE = regexp.MustCompile(`^(bt|fn|jf|em)-[A-Za-z0-9_-]{1,96}$`)
@@ -80,6 +82,12 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /library/series/{imdb}/{season}/{episode}", s.libEpisode)
 	mux.HandleFunc("GET /tmdb/3/{path...}", s.tmdb)
 	mux.HandleFunc("GET /omdb/{name}", s.omdb)
+	mux.HandleFunc("GET /trakt/status", s.traktStatus)
+	mux.HandleFunc("POST /trakt/signin", s.traktSignIn)
+	mux.HandleFunc("DELETE /trakt/signin", s.traktSignOut)
+	mux.HandleFunc("GET /trakt/rows", s.traktRows)
+	mux.HandleFunc("POST /trakt/watchlist", s.traktWatchlist)
+	mux.HandleFunc("POST /trakt/watched", s.traktWatched)
 
 	return cors(s.auth(mux))
 }
@@ -111,6 +119,7 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"emby":     s.Library.Up(mediaserver.Emby),
 			"tmdb":     s.TMDB.Up(),
 			"omdb":     s.OMDB.Up(),
+			"trakt":    s.Trakt.SignedIn(),
 			"movielib":   false, // v0.2
 		},
 		"configured": map[string]bool{
@@ -118,6 +127,7 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"emby":     c.Emby.Configured(),
 			"tmdb":     c.TMDBToken != "",
 			"omdb":     c.OMDBKey != "",
+			"trakt":    c.TraktClientID != "",
 		},
 	}
 	if scrubOn {
@@ -219,7 +229,7 @@ func cors(next http.Handler) http.Handler {
 		h.Set("Access-Control-Allow-Origin", "*")
 		h.Set("Access-Control-Expose-Headers", "Retry-After, X-Scrub-Final, X-Server-Error, X-Server-Cache, ETag")
 		if r.Method == http.MethodOptions {
-			h.Set("Access-Control-Allow-Methods", "GET, DELETE, OPTIONS")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 			h.Set("Access-Control-Max-Age", "86400")
 			w.WriteHeader(http.StatusNoContent)
