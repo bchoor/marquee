@@ -141,6 +141,7 @@ object Tmdb {
     // a role that isn't a part in the story: goes to Appearances
     private val CAMEO = Regex("""\b(cameo|special appearance|uncredited|himself|herself|themselves|self|guest|host|archive)\b""", RegexOption.IGNORE_CASE)
     private val TALK = setOf(10767, 10763, 10764) // TMDB genres: talk, news, reality
+    private const val DOCUMENTARY = 99
 
     /**
      * People whose name matches the search (actors and directors), each as rows of their work:
@@ -190,13 +191,17 @@ object Tmdb {
         val cast = credits.optJSONArray("cast").objects()
             .filter { it.optString("media_type") in setOf("movie", "tv") }
             .distinctBy { it.optString("media_type") + it.optInt("id") }
+        val directing = p.optString("known_for_department") == "Directing"
         val starring = mutableListOf<JSONObject>(); val supporting = mutableListOf<JSONObject>(); val appearances = mutableListOf<JSONObject>()
         for (c in cast) {
             val movie = c.optString("media_type") == "movie"
             val order = c.optInt("order", -1)
             val episodes = c.optInt("episode_count", 0)
             when {
+                // a director's acting credits are mostly playing themselves (Nolan: festival films, making-ofs)
+                directing -> appearances
                 CAMEO.containsMatchIn(c.optString("character")) -> appearances
+                DOCUMENTARY in genres(c) -> appearances
                 !movie && (genres(c).any { it in TALK } || episodes <= 2) -> appearances
                 movie && order >= 8 -> appearances
                 movie && order in 0..2 -> starring
@@ -213,9 +218,8 @@ object Tmdb {
         val sup = async { toItems(newest(supporting).take(30).map { it.optString("media_type") to it }, ::coming) }
         val dir = async { toItems(newest(directed).take(30).map { it.optString("media_type") to it }, ::coming) }
         val app = async { appearanceItems(newest(appearances).take(20)) }
-        val directingFirst = p.optString("known_for_department") == "Directing"
         val parts = listOf("Starring" to star.await(), "Supporting" to sup.await(), "Directed by" to dir.await(), "Appearances" to app.await())
-            .let { if (directingFirst) it.sortedBy { (t, _) -> if (t == "Directed by") 0 else 1 } else it }
+            .let { if (directing) it.sortedBy { (t, _) -> if (t == "Directed by") 0 else 1 } else it }
         for ((t, items) in parts) if (items.isNotEmpty()) rows.add(Row("$name · $t", items, kind = "person"))
         rows
     }
