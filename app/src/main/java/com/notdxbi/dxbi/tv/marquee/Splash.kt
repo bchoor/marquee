@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import android.view.Choreographer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -52,22 +53,27 @@ class Splash(private val activity: Activity) {
      * timed off the same clock as the drawing, a little early to cover the soundbar's delay.
      */
     private var sounds: android.media.SoundPool? = null
-    private fun thump(t0: Long, on: android.os.Handler) {
-        val pool = android.media.SoundPool.Builder().setMaxStreams(1)
-            .setAudioAttributes(android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .build()
-        sounds = pool
-        pool.setOnLoadCompleteListener { p, id, status ->
-            if (status != 0) return@setOnLoadCompleteListener
-            val at = t0 + HIT_MS - SOUND_LEAD_MS
-            // loaded too late to land on the slam: stay quiet rather than thump off the beat
-            if (SystemClock.uptimeMillis() > at + 40) return@setOnLoadCompleteListener
-            on.postAtTime({ p.play(id, 1f, 1f, 1, 0, 1f) }, at)
+    private fun thump(t0: Long) {
+        // its own thread: building the pool and reading the sound would otherwise hold up the first frames
+        val ht = HandlerThread("splash-sound").also { it.start() }
+        val on = Handler(ht.looper)
+        on.post {
+            val pool = android.media.SoundPool.Builder().setMaxStreams(1)
+                .setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .build()
+            sounds = pool
+            pool.setOnLoadCompleteListener { p, id, status ->
+                if (status != 0) return@setOnLoadCompleteListener
+                val at = t0 + HIT_MS - SOUND_LEAD_MS
+                // loaded too late to land on the slam: stay quiet rather than thump off the beat
+                if (SystemClock.uptimeMillis() > at + 40) return@setOnLoadCompleteListener
+                on.postAtTime({ p.play(id, 1f, 1f, 1, 0, 1f) }, at)
+            }
+            pool.load(activity, R.raw.marquee_thump, 1)
         }
-        pool.load(activity, R.raw.marquee_thump, 1)
-        on.postAtTime({ sounds?.release(); sounds = null }, t0 + HIT_MS + 2_000)
+        on.postAtTime({ sounds?.release(); sounds = null; ht.quitSafely() }, t0 + HIT_MS + 2_000)
     }
 
     /** Home is ready: fade out, but not before the play button has landed */
@@ -137,8 +143,11 @@ class Splash(private val activity: Activity) {
                 choreographer.postFrameCallback(object : Choreographer.FrameCallback {
                     override fun doFrame(frameNanos: Long) {
                         if (!running) return
-                        if (t0 == 0L) { t0 = frameNanos / 1_000_000; if (!still) thump(t0, handler) }
+                        if (t0 == 0L) { t0 = frameNanos / 1_000_000; if (!still) thump(t0) }
+                        val late = (System.nanoTime() - frameNanos) / 1_000_000
+                        if (late > 8) slow += "t${elapsed()}:late$late"
                         if (frame()) choreographer.postFrameCallback(this)
+                        else Log.i("MarqueeSplash", "frames=$frames slow=${slow.joinToString(" ")}")
                     }
                 })
             }
@@ -160,7 +169,9 @@ class Splash(private val activity: Activity) {
             val fading = fadeAt in 1..now
             // the lockup holds still after the landing: nothing to draw until the fade
             if (!fading && t >= END_MS && drawnStill) return@synchronized true
+            val a0 = System.nanoTime()
             val c = holder.lockCanvas() ?: return@synchronized true
+            val a1 = System.nanoTime()
             val k = if (fading) ((now - fadeAt) / FADE_MS).coerceIn(0f, 1f) else 0f
             try {
                 // the ground replaces the last frame in one pass (drawColor fills the whole surface)
@@ -172,7 +183,13 @@ class Splash(private val activity: Activity) {
                 // the fade: every pixel's alpha scaled in one pass (no offscreen layer to allocate)
                 if (k > 0f) c.drawColor(Color.argb((255 * (1f - k)).toInt(), 0, 0, 0), PorterDuff.Mode.DST_IN)
                 if (t >= END_MS) drawnStill = true
+                drawNs = System.nanoTime() - a1
             } finally { holder.unlockCanvasAndPost(c) }
+            frames++
+            val lockMs = (a1 - a0) / 1_000_000
+            val drawMs = drawNs / 1_000_000
+            val postMs = (System.nanoTime() - a1 - drawNs) / 1_000_000
+            if (lockMs + drawMs + postMs > 12) slow += "t${t.toInt()}:lock$lockMs/draw$drawMs/post$postMs"
             if (k >= 1f) {
                 post { (parent as? ViewGroup)?.removeView(this) }
                 return@synchronized false
@@ -180,6 +197,10 @@ class Splash(private val activity: Activity) {
             true
         }
         private var drawnStill = false
+        // timing, read from logcat (MarqueeSplash) when checking the splash on a device
+        private var frames = 0
+        private var drawNs = 0L
+        private val slow = ArrayList<String>()
 
         private fun paint(c: Canvas, t: Float) {
             val w = sw / 4f // the lockup: a quarter of the screen
