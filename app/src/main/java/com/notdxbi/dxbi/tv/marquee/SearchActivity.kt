@@ -18,7 +18,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
@@ -39,7 +38,7 @@ class SearchActivity : PageActivity() {
     private val pick by lazy { intent.getBooleanExtra(PICK, false) }
     override val topLevel get() = !pick
 
-    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) }, compact = false)
+    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) })
     private lateinit var hero: Hero
     private lateinit var box: EditText
     private lateinit var mic: ImageView
@@ -100,19 +99,26 @@ class SearchActivity : PageActivity() {
         recentWord = label("Recent", 11f, Ui.MUTED)
         line = PageLine(this).add(field, width = dp(380)).add(count, push = true).add(recentWord)
         hero = Hero(this)
-        list = scrollList(this).apply {
-            layoutManager = LinearLayoutManager(context)
-            adapter = rows
-            itemAnimator = null
-            setPadding(0, 0, 0, dp(200))
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
+        // the same rows as Home: same posters, same docking, same room under the last row
+        list = rowsList(this, rows)
         setFrame(browseLayout(line, hero, list))
         // the zones (nav-spec.md): the search line over the result rows
         val lineZone = zone("line", line.view) { entry = { box } }
         val results = rowsZone("results", list)
         stack(lineZone, results)
         zones(lineZone, lineZone, results)
+
+        // the last search is still there when you come back to Search (Bikram, 2026-11-28)
+        val kept = if (pick) null else last
+        // after the app was closed, the last search is asked again at once
+        val again = if (pick || kept != null) null else prefs.getString("last_search", null)?.takeIf { it.length >= 2 }
+        if (kept != null) {
+            box.setText(kept.query)
+            box.setSelection(kept.query.length)
+            rows.rows.addAll(kept.rows)
+            rows.notifyDataSetChanged()
+            count.text = kept.count
+        }
 
         box.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -130,9 +136,15 @@ class SearchActivity : PageActivity() {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
             true
         }
-        hero.clear()
+        kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         showRecent()
         box.requestFocus()
+        if (again != null) {
+            box.setText(again)
+            box.setSelection(again.length)
+            job?.cancel()
+            job = lifecycleScope.launch { search(again) }
+        }
     }
 
     /** OK on a result: open it, or (picking for Discover) bring it back */
@@ -208,15 +220,15 @@ class SearchActivity : PageActivity() {
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
-        if (q.length < 2) { count.text = ""; show(true); return }
+        if (q.length < 2) { count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
         count.text = "Searching…"
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
         val coroutineScope = lifecycleScope
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
         val collections = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
-        // actors too ("varun" finds Varun Dhawan and Varun Sharma): a row of each one's films and shows
-        val people = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(30_000) { Tmdb.people(q) }.orEmpty() }
+        // people too ("vidya balan" finds her work): Starring, Supporting, Directed by, Appearances
+        val people = coroutineScope.async { if (pick) null else withTimeoutOrNull(20_000) { Tmdb.people(q) } }
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
@@ -253,14 +265,33 @@ class SearchActivity : PageActivity() {
             show(false)
         }
         if (!collectionsFirst) addCollections(collections.await())
-        for (r in people.await()) { fresh.add(r); show(false); found += r.items.size }
+        val who = people.await()
+        val rows = who?.rows.orEmpty()
+        // a person's name with no title of that exact name: their work comes first and the add-ons'
+        // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
+        val titled = fresh.filter { it.kind != "collections" }
+        val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
+        if (who != null && who.strong && !exact && rows.isNotEmpty()) {
+            val matches = titled.flatMap { it.items }.distinctBy { it.id }
+            // the person's rows, then the word matches, then any collections
+            val others = fresh.filter { it.kind == "collections" }
+            fresh.clear()
+            fresh.addAll(rows)
+            if (matches.isNotEmpty()) fresh.add(Row("Titles matching “$q”", matches))
+            fresh.addAll(others)
+            found = fresh.sumOf { it.items.size }
+        } else {
+            for (r in rows) { fresh.add(r); found += r.items.size }
+        }
         show(true)
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
+        if (!pick) { last = Kept(q, fresh.toList(), count.text.toString()); prefs.edit().putString("last_search", q).apply() }
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
+    private fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
     private fun exactFirst(items: List<Item>, q: String): List<Item> {
-        fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
         val n = norm(q)
         return items.sortedBy { when (norm(it.name)) { n -> 0; else -> if (norm("${it.name} ${it.year}") == n) 0 else 1 } }
     }
@@ -298,5 +329,9 @@ class SearchActivity : PageActivity() {
         const val PICKED_TYPE = "picked_type"
         const val PICKED_NAME = "picked_name"
         private const val RECENT_SHOWN = 3
+
+        /** The last search and its rows, while the app runs: Search opens showing them */
+        private class Kept(val query: String, val rows: List<Row>, val count: String)
+        private var last: Kept? = null
     }
 }
