@@ -167,6 +167,9 @@ class DiscoverActivity : PageActivity() {
             (seedLine.getChildAt(1) ?: seedLine.getChildAt(0))?.requestFocus()
         }, seedParams())
         if (seeds.size < MAX_SEEDS) seedLine.addView(addChip(), seedParams())
+        // nothing picked yet: what this is for, next to the chip that starts it
+        if (seeds.isEmpty()) seedLine.addView(label("Add up to 5 titles you liked, and Marquee finds what's like all of them", 12f, Ui.MUTED),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
     }
 
     private fun seedParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.SECOND_H)).apply { marginStart = if (seedLine.childCount == 0) 0 else dp(8) }
@@ -261,7 +264,7 @@ class DiscoverActivity : PageActivity() {
         if (::rowsArea.isInitialized) forget(rowsArea)
         hero.because = if (like && seeds.isNotEmpty()) "Because you liked ${names(seeds.map { it.name })}." else null
         if (!Tmdb.enabled) { replaceWith(emptyList()); count.text = ""; status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
-        if (like && seeds.isEmpty()) { replaceWith(emptyList()); count.text = ""; status.text = "Add up to 5 titles you liked, and Marquee finds what's like all of them"; hero.clear(); return }
+        if (like && seeds.isEmpty()) { replaceWith(emptyList()); count.text = ""; status.text = ""; hero.clear(); return }
         // the rows on screen stay until the new ones arrive, then change in place, row by row (no blank page)
         if (rows.rows.isEmpty()) status.text = if (like) "Finding titles like ${names(seeds.map { it.name })}…" else "Loading…"
         job = lifecycleScope.launch { if (like) loadLike() else loadBrowse() }

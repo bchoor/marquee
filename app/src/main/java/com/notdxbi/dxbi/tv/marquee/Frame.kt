@@ -619,6 +619,8 @@ class PageLine(private val ctx: android.content.Context) {
     }
 
     fun add(v: View, push: Boolean = false, width: Int = ViewGroup.LayoutParams.WRAP_CONTENT): PageLine {
+        // bare words on the line ("43 results", "Recent") sit on the hero's art: a soft shadow keeps them readable on bright art
+        if (v is TextView && v.background == null) v.setShadowLayer(ctx.dp(4).toFloat(), 0f, 0f, android.graphics.Color.argb(230, 0, 0, 0))
         if (push) view.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
         view.addView(v, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_VERTICAL

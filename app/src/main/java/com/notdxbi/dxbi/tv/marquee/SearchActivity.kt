@@ -110,6 +110,8 @@ class SearchActivity : PageActivity() {
 
         // the last search is still there when you come back to Search (Bikram, 2026-11-28)
         val kept = if (pick) null else last
+        // after the app was closed, the last search is asked again at once
+        val again = if (pick || kept != null) null else prefs.getString("last_search", null)?.takeIf { it.length >= 2 }
         if (kept != null) {
             box.setText(kept.query)
             box.setSelection(kept.query.length)
@@ -137,6 +139,12 @@ class SearchActivity : PageActivity() {
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         showRecent()
         box.requestFocus()
+        if (again != null) {
+            box.setText(again)
+            box.setSelection(again.length)
+            job?.cancel()
+            job = lifecycleScope.launch { search(again) }
+        }
     }
 
     /** OK on a result: open it, or (picking for Discover) bring it back */
@@ -212,7 +220,7 @@ class SearchActivity : PageActivity() {
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
-        if (q.length < 2) { count.text = ""; show(true); if (!pick) last = null; return }
+        if (q.length < 2) { count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
         count.text = "Searching…"
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
@@ -277,7 +285,7 @@ class SearchActivity : PageActivity() {
         }
         show(true)
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
-        if (!pick) last = Kept(q, fresh.toList(), count.text.toString())
+        if (!pick) { last = Kept(q, fresh.toList(), count.text.toString()); prefs.edit().putString("last_search", q).apply() }
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
