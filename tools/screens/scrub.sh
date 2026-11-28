@@ -24,7 +24,10 @@ index += struct.pack('<II', 0xFFFFFFFF, at)
 open(sys.argv[2], 'wb').write(head + index + b''.join(pics))
 PY
 # the server ignores the query; the address keeps the Emby shape so ScrubThumbs finds the BIF
-(cd "$WORK" && python3 -m http.server 8096 >/dev/null 2>&1 &)
+python3 -m http.server 8096 --directory "$WORK" </dev/null >/dev/null 2>&1 &
+SERVER=$!
+# (no open pipe may outlive this script, or the emulator step waits for it forever)
+trap 'kill $SERVER 2>/dev/null' EXIT
 sleep 2
 URL="http://10.0.2.2:8096/emby/Videos/scrubtest/stream.mp4?Static=true&api_key=test"
 $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
