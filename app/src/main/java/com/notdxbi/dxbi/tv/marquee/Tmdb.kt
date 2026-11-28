@@ -27,7 +27,7 @@ object Tmdb {
     private const val IMG = "https://image.tmdb.org/t/p/"
     /** The key pasted in Settings (the short API Key or the long Read Access Token), else the one built in */
     private val token get() = Prefs.text("tmdb_key").ifEmpty { BuildConfig.TMDB_TOKEN }
-    val enabled get() = token.isNotEmpty()
+    val enabled get() = token.isNotEmpty() || Api.preview
 
     /** One lookup with a pasted key (Fight Club), before it's saved: null when it works, else why not */
     suspend fun test(key: String): String? = withContext(Dispatchers.IO) {
@@ -74,6 +74,8 @@ object Tmdb {
         "/discover/$kind?with_genres=$genre&sort_by=vote_average.desc&vote_count.gte=${if (kind == "movie") 2000 else 500}"
 
     private suspend fun call(path: String): JSONObject? = withContext(Dispatchers.IO) {
+        // the emulator walk (debug build, signed out): sample answers from the debug assets, so Discover has posters
+        if (Api.preview && token.isEmpty()) return@withContext previewCall(path)
         try {
             val url = API + path + (if ('?' in path) "&" else "?") + "language=en-US"
             val req = request(url, token)
@@ -83,8 +85,18 @@ object Tmdb {
         } catch (_: Exception) { null }
     }
 
+    private fun previewCall(path: String): JSONObject? {
+        val sample = Api.previewAsset("tmdb-discover.json") ?: return null
+        return when {
+            path.startsWith("/genre/") -> Api.previewAsset("tmdb-genres.json")
+            path.contains("/external_ids") -> JSONObject().put("imdb_id", sample.optJSONObject("imdb")?.optString(path.split('/')[2]).orEmpty())
+            path.startsWith("/discover/movie") || path.contains("/recommendations") || path.contains("/similar") -> sample
+            else -> null
+        }
+    }
+
     /** Every Home row, in order; rows that fail to load are left out */
-    suspend fun rows(): kotlin.collections.List<Row> = if (!enabled) emptyList() else coroutineScope {
+    suspend fun rows(): kotlin.collections.List<Row> = if (!enabled || (Api.preview && token.isEmpty())) emptyList() else coroutineScope {
         LISTS.map { l -> async { items(l.path, l.type).takeIf { it.isNotEmpty() }?.let { Row(l.title, it, kind = l.type) } } }
             .awaitAll().filterNotNull()
     }

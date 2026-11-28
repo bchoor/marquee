@@ -1,0 +1,249 @@
+{
+ "page": 1,
+ "total_pages": 1,
+ "total_results": 15,
+ "results": [
+  {
+   "id": 550,
+   "title": "Fight Club",
+   "name": "Fight Club",
+   "release_date": "1999-10-15",
+   "first_air_date": "1999-10-15",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-550.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 603,
+   "title": "The Matrix",
+   "name": "The Matrix",
+   "release_date": "1999-03-31",
+   "first_air_date": "1999-03-31",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-603.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 27205,
+   "title": "Inception",
+   "name": "Inception",
+   "release_date": "2010-07-16",
+   "first_air_date": "2010-07-16",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-27205.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 157336,
+   "title": "Interstellar",
+   "name": "Interstellar",
+   "release_date": "2014-11-07",
+   "first_air_date": "2014-11-07",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-157336.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 155,
+   "title": "The Dark Knight",
+   "name": "The Dark Knight",
+   "release_date": "2008-07-18",
+   "first_air_date": "2008-07-18",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-155.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 680,
+   "title": "Pulp Fiction",
+   "name": "Pulp Fiction",
+   "release_date": "1994-10-14",
+   "first_air_date": "1994-10-14",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-680.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 13,
+   "title": "Forrest Gump",
+   "name": "Forrest Gump",
+   "release_date": "1994-07-06",
+   "first_air_date": "1994-07-06",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-13.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 238,
+   "title": "The Godfather",
+   "name": "The Godfather",
+   "release_date": "1972-03-24",
+   "first_air_date": "1972-03-24",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-238.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 438631,
+   "title": "Dune",
+   "name": "Dune",
+   "release_date": "2021-10-22",
+   "first_air_date": "2021-10-22",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-438631.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 693134,
+   "title": "Dune: Part Two",
+   "name": "Dune: Part Two",
+   "release_date": "2024-03-01",
+   "first_air_date": "2024-03-01",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-693134.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 496243,
+   "title": "Parasite",
+   "name": "Parasite",
+   "release_date": "2019-05-30",
+   "first_air_date": "2019-05-30",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-496243.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 329865,
+   "title": "Arrival",
+   "name": "Arrival",
+   "release_date": "2016-11-11",
+   "first_air_date": "2016-11-11",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-329865.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 335984,
+   "title": "Blade Runner 2049",
+   "name": "Blade Runner 2049",
+   "release_date": "2017-10-06",
+   "first_air_date": "2017-10-06",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-335984.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 76341,
+   "title": "Mad Max: Fury Road",
+   "name": "Mad Max: Fury Road",
+   "release_date": "2015-05-15",
+   "first_air_date": "2015-05-15",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-76341.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  },
+  {
+   "id": 872585,
+   "title": "Oppenheimer",
+   "name": "Oppenheimer",
+   "release_date": "2023-07-21",
+   "first_air_date": "2023-07-21",
+   "vote_average": 8.0,
+   "overview": "Sample title for the emulator walk.",
+   "poster_path": "/preview-872585.jpg",
+   "backdrop_path": null,
+   "original_language": "en",
+   "genre_ids": [
+    18
+   ]
+  }
+ ],
+ "imdb": {
+  "550": "tt0137523",
+  "603": "tt0133093",
+  "27205": "tt1375666",
+  "157336": "tt0816692",
+  "155": "tt0468569",
+  "680": "tt0110912",
+  "13": "tt0109830",
+  "238": "tt0068646",
+  "438631": "tt1160419",
+  "693134": "tt15239678",
+  "496243": "tt6751668",
+  "329865": "tt2543164",
+  "335984": "tt1856101",
+  "76341": "tt1392190",
+  "872585": "tt15398776"
+ }
+}

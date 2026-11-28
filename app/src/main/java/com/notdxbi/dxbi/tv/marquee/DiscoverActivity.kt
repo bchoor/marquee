@@ -123,6 +123,31 @@ class DiscoverActivity : PageActivity() {
 
         sheet = Sheet(this, "Filter titles")
         addSheet(sheet)
+        // the zones (nav-spec.md): page line over the picked titles over the grid; ▶ at the line's end or a grid row's end opens the filters
+        lineZone = zone("line", line.view) { right = Exit.ToSheet; sheet = { this@DiscoverActivity.sheet }; entry = { tabs.view.let { t -> (0 until t.childCount).map { t.getChildAt(it) }.firstOrNull { it.isSelected } ?: t } } }
+        val seedsZone = zone("seeds", seedLine)
+        gridZone = zone("grid", grid) {
+            right = Exit.ToSheet
+            sheet = { this@DiscoverActivity.sheet }
+            entry = { grid.findViewHolderForAdapterPosition(0)?.itemView ?: grid.getChildAt(0) }
+            // a row's first and last posters are its edges: ◀ the menu, ▶ the filters
+            step = { f, dir, _ ->
+                val pos = grid.findContainingItemView(f)?.let { grid.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
+                when {
+                    pos == RecyclerView.NO_POSITION -> null
+                    dir == View.FOCUS_LEFT -> if (pos % span == 0) false else { focusAt(grid, pos - 1); true }
+                    dir == View.FOCUS_RIGHT -> if (pos % span == span - 1 || pos >= items.size - 1) false else { focusAt(grid, pos + 1); true }
+                    dir == View.FOCUS_UP -> if (pos < span) false else { focusAt(grid, pos - span); true }
+                    else -> if (pos + span > items.size - 1) {
+                        // the last full row: ▼ goes to the last poster when the row below is short, else nothing
+                        val lastRowStart = (items.size - 1) / span * span
+                        if (pos < lastRowStart) { focusAt(grid, items.size - 1); true } else true
+                    } else { focusAt(grid, pos + span); true }
+                }
+            }
+        }
+        stack(lineZone, seedsZone, gridZone)
+        zones(lineZone, lineZone, seedsZone, gridZone)
 
         val from = intent.getStringExtra("like_imdb")
         if (from != null) {
@@ -144,10 +169,8 @@ class DiscoverActivity : PageActivity() {
         tabs.focus()
     }
 
-    override fun firstFocus(): View? = grid.getChildAt(0) ?: tabs.view
-
-    /** ▶ at the grid's right edge, or on the summary, opens the filters */
-    override fun sheetFor(focused: View): Sheet? = if (focused === summary || grid.findContainingItemView(focused) != null) sheet else null
+    private lateinit var lineZone: Zone
+    private lateinit var gridZone: Zone
 
     // ---- The choices ----
 
@@ -242,7 +265,7 @@ class DiscoverActivity : PageActivity() {
         if (genres.isEmpty()) lifecycleScope.launch {
             val kind = filter.kind
             val got = Tmdb.genres(kind)
-            if (got.isNotEmpty() && kind == filter.kind && !like) { genres = got; paint(); keepSheetFocus() }
+            if (got.isNotEmpty() && kind == filter.kind && !like) { genres = got; paint() }
         } else sheet.group("Genre", listOf("Any genre") + genres.map { it.name }, { if (it == 0) filter.genre == 0 else genres[it - 1].id == filter.genre }) { i ->
             filter = filter.copy(genre = if (i == 0) 0 else genres[i - 1].id); changed()
         }
@@ -256,7 +279,7 @@ class DiscoverActivity : PageActivity() {
     /** A chip was picked: the grid behind updates at once; a new kind redraws the sheet (its genres differ) */
     private fun changed(rebuild: Boolean = false) {
         save()
-        if (rebuild) { paint(); keepSheetFocus() } else {
+        if (rebuild) { paint() } else {
             summary.setPillText(summaryParts())
         }
         reload()
@@ -268,13 +291,13 @@ class DiscoverActivity : PageActivity() {
             years.firstOrNull { it.second == (filter.from to filter.to) }?.first?.takeIf { filter.from != 0 || filter.to != 0 },
             scores.firstOrNull { it.second == filter.score }?.first?.takeIf { filter.score > 0 })
 
-    /** After the sheet is redrawn, the remote stays in it */
-    private fun keepSheetFocus() { if (sheetOpen) sheet.view.post { sheet.focusFirst() } }
 
     // ---- Loading ----
 
     private fun reload() {
         job?.cancel()
+        // a new list: coming back to the grid starts at its first poster
+        if (::gridZone.isInitialized) forget(gridZone)
         // the posters on screen stay until the new ones arrive, then change in place (no blank page)
         replacing = true
         page = 1; more = false; loading = false
@@ -290,7 +313,7 @@ class DiscoverActivity : PageActivity() {
                 replaceWith(got)
                 count.text = titles(got.size)
                 status.text = if (got.isEmpty()) "Nothing like those: try Movies & shows" else ""
-                if (focusGrid) { focusGrid = false; grid.post { firstFocus()?.requestFocus() } }
+                if (focusGrid) { focusGrid = false; grid.post { focus(gridZone) } }
             }
         } else loadPage()
     }
