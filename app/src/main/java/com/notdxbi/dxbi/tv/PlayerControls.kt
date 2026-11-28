@@ -343,6 +343,7 @@ class PlayerControls(
         val picture = thumbs?.at(at)
         scrubPic.setImageBitmap(picture)
         scrubPic.visibility = if (picture != null) View.VISIBLE else View.GONE
+        if (picture != null) fitScrubPic(picture.width, picture.height)
         // the picture says where you are (the clock sits under the timeline); the time only stands in for a missing picture
         scrubTime.visibility = if (picture != null) View.GONE else View.VISIBLE
         scrubTime.text = time(at)
@@ -354,16 +355,29 @@ class PlayerControls(
         scrubCard.translationX = (headX - cardW / 2f).coerceIn(0f, (row.width - cardW).coerceAtLeast(0).toFloat())
     }
 
+    /**
+     * The scrub picture keeps the film's own shape: at most 316 x 176 dp inside its 2 dp edge, a wide film gets a
+     * shorter box (a narrow one a slimmer box), never a stretch or a crop. Every picture of a film is the same size,
+     * so the box is set once and stays put while scrubbing.
+     */
+    private fun fitScrubPic(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        val fit = minOf(dp(316).toFloat() / w, dp(176).toFloat() / h)
+        val lp = scrubPic.layoutParams
+        val bw = Math.round(w * fit) + dp(4)
+        val bh = Math.round(h * fit) + dp(4)
+        if (lp.width != bw || lp.height != bh) { lp.width = bw; lp.height = bh; scrubPic.layoutParams = lp }
+    }
+
     /** The stats line for scrub pictures: where they come from and how far the server is */
-    private fun previewsText(): String? {
-        val s = serverScrub
-        val p = s?.progress
+    /** Previews row: "818 frames", "340 frames (40%)" while the server is still making them, or "Not available" */
+    private fun previewsText(): String {
+        val p = serverScrub?.progress
+        val shown = thumbs?.count?.takeIf { it > 0 }
         return when {
-            s == null || p == null -> thumbs?.let { "${it.count} from ${it.from}" }
-            p.problem != null -> "none · ${p.problem}" + (thumbs?.let { " · ${it.count} so far" } ?: "")
-            p.final -> "${thumbs?.count ?: 0} from your Marquee server · ready"
-            p.total > 0 -> "${p.percent}% · ${p.done} of ${p.total} made" + (thumbs?.let { " · ${it.count} showing" } ?: "")
-            else -> "waiting for your Marquee server"
+            p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"
+            shown != null -> "$shown frames"
+            else -> "Not available"
         }
     }
 
