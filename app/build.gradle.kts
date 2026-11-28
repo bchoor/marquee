@@ -50,8 +50,8 @@ android {
             buildConfigField("boolean", "PLAY", "false")
             buildConfigField("String", "EMBY_DEFAULT", "\"http://192.168.4.7:8096\"")
             buildConfigField("String", "RADARR_DEFAULT", "\"https://radarr.lan.homeyfy.com\"")
-            buildConfigField("String", "LIVE_PLAYLIST", "\"https://n8n.lan.homeyfy.com/webhook/iptv/playlist.m3u\"")
-            buildConfigField("String", "LIVE_EPG", "\"https://n8n.lan.homeyfy.com/webhook/iptv/epg.xml.gz\"")
+            buildConfigField("String", "LIVE_PLAYLIST", "\"https://iptv.lan.homeyfy.com/playlist.m3u\"")
+            buildConfigField("String", "LIVE_EPG", "\"https://iptv.lan.homeyfy.com/epg.xml.gz\"")
         }
         create("play") {
             dimension = "store"
