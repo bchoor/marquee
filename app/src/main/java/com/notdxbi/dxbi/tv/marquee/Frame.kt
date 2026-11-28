@@ -968,6 +968,8 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         meta.set(emptyList())
         plot.text = ""
         backdrop.setImageDrawable(null)
+        // no title, no keys to name: hidden, not gone, so the rows under the hero never move
+        keys.visibility = View.INVISIBLE
     }
 
     /** What the card knows shows at once; runtime, rating and plot come from its details after a short rest */
@@ -975,6 +977,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         if (shown == item.id) return
         shown = item.id
         job?.cancel()
+        keys.visibility = View.VISIBLE
         name.text = item.name
         name.visibility = View.VISIBLE
         logo.visibility = View.INVISIBLE
