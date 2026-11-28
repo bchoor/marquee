@@ -265,7 +265,6 @@ class PlayerActivity : AppCompatActivity() {
     }
     private val sound = SoundMode()
     @Volatile private var subtitleDelayMs = 0L
-    private val refreshSubtitles = Runnable { player?.let { it.seekTo(it.currentPosition) } }
     // Up next: what's after this episode, how long the card counts down (0: never), the card's state
     private var nextTitle = ""
     private var nextArt = ""
@@ -943,11 +942,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Moves the subtitles by [byMs] and returns where they are now */
     private fun shiftSubtitles(byMs: Long): Long {
         if (byMs != 0L) {
+            // no seek to bring back the line on screen: a seek restarts the picture, and the new
+            // timing shows from the next line (our own subtitles follow it straight away)
             subtitleDelayMs += byMs
-            // lines already passed only come back from a seek; once, after the last press
-            // (our own subtitles follow the timing straight away)
-            handler.removeCallbacks(refreshSubtitles)
-            if (overlay?.url == null) handler.postDelayed(refreshSubtitles, 600)
         }
         return subtitleDelayMs
     }
