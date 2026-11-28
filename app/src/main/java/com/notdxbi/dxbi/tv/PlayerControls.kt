@@ -824,8 +824,17 @@ class PlayerControls(
     private fun connectionColumn(): StatsPanel.Column {
         val ahead = exo.totalBufferedDuration / 1000f
         val target = StreamBuffer.maxMs / 1000f
-        val trouble = exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING || ahead < 8f || stalls > 2
-        val color = if (trouble) com.notdxbi.dxbi.tv.marquee.Ui.WARN else com.notdxbi.dxbi.tv.marquee.Ui.GO
+        val now = rateOver(5_000)
+        val needs = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
+            ?: Bitrates.of(v.id).takeIf { it > 0 } }
+        // Buffering: stalled waiting for data. Slow connection: playing, but data arrives slower than the
+        // video needs and under 15 s is buffered. Smooth: everything else (past stalls stay in the Stalls row).
+        val status = when {
+            exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady -> "Buffering"
+            now != null && needs != null && now < needs && ahead < 15f -> "Slow connection"
+            else -> "Smooth"
+        }
+        val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val service = when {
@@ -840,15 +849,14 @@ class PlayerControls(
         val from = listOfNotNull(stream.optString("provider").takeIf { it.isNotEmpty() }, service).distinct().joinToString(" · ").ifEmpty { host }
         return StatsPanel.Column(
             "Connection", R.drawable.ic_stats,
-            if (trouble) "Buffering" else "Smooth", color,
+            status, color,
             bar = StatsPanel.Bar(listOf((ahead / target) to color)),
             rows = listOf(
                 "Buffered" to "%.0f of %.0f s".format(ahead, target),
                 // what really arrives (Android's byte count for this app), against what the video needs
-                "Now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Now" to now?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Fastest seen" to rxPeak.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
-                "Stream needs" to exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
-                    ?: Bitrates.of(v.id).takeIf { it > 0 } }?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Stream needs" to needs?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
