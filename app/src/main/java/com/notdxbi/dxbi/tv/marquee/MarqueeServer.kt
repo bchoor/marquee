@@ -24,6 +24,33 @@ object MarqueeServer {
 
     internal val http by lazy { Api.http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
 
+    /** The server's features (its /server.json), as last read: "movielib", "tmdb", "omdb", "jellyfin", … */
+    @Volatile private var features: JSONObject? = null
+    @Volatile private var featuresAt = 0L
+    @Volatile private var featuresFor = ""
+
+    /** Whether the server said it has [name]; reads /server.json again in the background every few minutes */
+    fun has(name: String): Boolean {
+        if (!connected) return false
+        val stale = featuresFor != address || System.currentTimeMillis() - featuresAt > 5 * 60_000L
+        if (stale) Thread { refreshFeatures() }.start()
+        return featuresFor == address && features?.optBoolean(name) == true
+    }
+
+    /** Reads the server's features now (blocking); Settings calls it after the address changes */
+    fun refreshFeatures() {
+        val a = address
+        if (a.isEmpty()) return
+        try {
+            http.newCall(Request.Builder().url(normal(a) + "/server.json").build()).execute().use { r ->
+                if (!r.isSuccessful) return
+                features = JSONObject(r.body?.string().orEmpty()).optJSONObject("features") ?: JSONObject()
+                featuresAt = System.currentTimeMillis()
+                featuresFor = a
+            }
+        } catch (_: Exception) {}
+    }
+
     /** Why [base] is not a working marquee-server with scrub pictures, or null when it is */
     suspend fun test(base: String): String? = withContext(Dispatchers.IO) {
         try {

@@ -8,118 +8,92 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Bikram's movielib, for films that aren't in Emby yet: its indexers' releases are listed as sources on the
- * title page, and OK on one sends that exact release to movielib's download client. movielib tracks the
- * download and imports it; Emby picks it up from there. The API key is kept on this TV only and is sent
- * as a header, never in a URL.
+ * Downloads, through your Marquee server. The server holds movielib's address and key; Marquee never talks
+ * to movielib itself. For a film that isn't in your library, the server lists its indexers' releases as
+ * sources on the title page, and OK on one sends that exact release to movielib's download client. movielib
+ * tracks the download and imports it; the library picks it up from there.
  */
 object movielib {
-    const val DEFAULT_SERVER = BuildConfig.movielib_DEFAULT
     private const val ADDON_PREFIX = "movielib."
 
     private val JSON = "application/json".toMediaType()
-    private val http by lazy { Api.http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
+    private val http by lazy { MarqueeServer.http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build() }
     /** A release search asks every indexer live: it can take a minute or more */
     private val slow by lazy { http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
+    private val base get() = MarqueeServer.normal(MarqueeServer.address)
 
-    val server: String get() = normal(Prefs.text("movielib_url").ifEmpty { DEFAULT_SERVER })
-    fun normal(u: String) = u.trim().trimEnd('/').let { if (it.startsWith("http")) it else "https://$it" }
-    private val key get() = Prefs.text("movielib_key")
-    /** The Play build has no Download button */
-    val enabled get() = !BuildConfig.PLAY && Prefs.ready && key.isNotEmpty()
+    /** Downloads need a Marquee server with movielib set up; the Play build has no Download button */
+    val enabled get() = !BuildConfig.PLAY && Prefs.ready && MarqueeServer.connected && MarqueeServer.has("movielib")
 
     class NotInCache : Exception("the search expired")
+    /** The server doesn't have this call (an older server): the feature stays hidden */
+    class Unsupported : Exception("your Marquee server can't do this yet")
 
-    private suspend fun call(path: String, method: String = "GET", body: Any? = null, long: Boolean = false, apiKey: String = key, base: String = server): Any =
+    private suspend fun call(path: String, method: String = "GET", body: JSONObject? = null, long: Boolean = false): Any =
         withContext(Dispatchers.IO) {
-            val b = Request.Builder().url(base.trimEnd('/') + "/api/v3" + path)
-                .header("X-Api-Key", apiKey)
-                .header("Accept", "application/json")
+            val b = Request.Builder().url(base + path).header("Accept", "application/json")
             val payload = body?.toString()?.toRequestBody(JSON)
             when (method) {
                 "POST" -> b.post(payload ?: "{}".toRequestBody(JSON))
-                "PUT" -> b.put(payload ?: "{}".toRequestBody(JSON))
                 "DELETE" -> b.delete()
             }
             (if (long) slow else http).newCall(b.build()).execute().use { r ->
                 val text = r.body?.string().orEmpty().trim()
-                if (r.code == 401) throw ApiError("movielib rejected the API key")
-                if (r.code == 404 && path.startsWith("/release")) throw NotInCache()
-                if (!r.isSuccessful) {
-                    // movielib says why in the body: a list of {propertyName, errorMessage} or {message}
-                    val why = try {
-                        if (text.startsWith("[")) JSONArray(text).optJSONObject(0)?.optString("errorMessage")
-                        else JSONObject(text).optString("message")
-                    } catch (_: Exception) { null }?.trim()?.takeIf { it.isNotEmpty() }
-                    throw ApiError(why?.let { "movielib: $it" } ?: "movielib answered ${r.code}")
-                }
+                val why = try { JSONObject(text).optString("error") } catch (_: Exception) { "" }.trim()
+                if (r.code == 404 && path.startsWith("/movielib/grab")) throw NotInCache()
+                // a route this server doesn't have answers a bare 404 (no "... not configured" error)
+                if ((r.code == 404 || r.code == 405) && why.isEmpty()) throw Unsupported()
+                if (!r.isSuccessful) throw ApiError(why.ifEmpty { "your Marquee server answered ${r.code}" })
                 if (text.startsWith("[")) JSONArray(text) else JSONObject(text.ifEmpty { "{}" })
             }
         }
 
-    /** Settings: null when the server and key work, else why not */
-    suspend fun test(apiKey: String, base: String = server): String? = try {
-        val s = call("/system/status", apiKey = apiKey, base = base) as JSONObject
-        if (s.optString("appName").isEmpty() && s.optString("version").isEmpty()) "That doesn't look like movielib" else null
-    } catch (e: Exception) { e.message ?: "Couldn't reach movielib" }
-
-    /** What movielib is downloading now: movie id → film title (for the "ready to watch" note) */
-    suspend fun queuedTitles(): Map<Int, String> {
-        val q = call("/queue?pageSize=100&includeMovie=true") as JSONObject
-        return q.optJSONArray("records").objects().filter { it.optInt("movieId") > 0 }.associate { r ->
-            r.optInt("movieId") to (r.optJSONObject("movie")?.optString("title")?.ifEmpty { null } ?: r.optString("title"))
-        }
-    }
-
-    suspend fun hasFile(movieId: Int): Boolean = (call("/movie/$movieId") as JSONObject).optBoolean("hasFile")
+    /** movielib movie id → TMDB id, as learned from the server, so a film's state can be asked for by its id */
+    private val tmdbOf = ConcurrentHashMap<Int, Int>()
 
     /** A film as movielib knows it: its id there (0 when it isn't added) and whether it has a file */
-    class Movie(val json: JSONObject) {
-        val id get() = json.optInt("id")
-        val hasFile get() = json.optBoolean("hasFile")
+    class Movie(val id: Int, val tmdb: Int, val hasFile: Boolean, val checked: Boolean = true)
+
+    /** Looks the film up by IMDb id (TMDB finds its TMDB id); null when it can't be found */
+    suspend fun lookup(imdb: String): Movie? {
+        val tmdb = Tmdb.seedFor(imdb, "movie")?.id?.takeIf { it > 0 } ?: return null
+        return movie(tmdb)
     }
 
-    /** Looks the film up by IMDb id; null when movielib doesn't know it */
-    suspend fun lookup(imdb: String): Movie? {
-        val r = call("/movie/lookup/imdb?imdbId=$imdb")
-        val o = (r as? JSONObject) ?: (r as? JSONArray)?.optJSONObject(0) ?: return null
-        val tmdb = o.optInt("tmdbId")
-        if (tmdb <= 0) return null
-        // the lookup never says whether the film is already added (its id is always empty, movielib 7),
-        // so ask the library: adding a film that is already there is refused with a 400
-        if (o.optInt("id") <= 0) (call("/movie?tmdbId=$tmdb") as? JSONArray)?.optJSONObject(0)?.let { return Movie(it) }
-        return Movie(o)
+    private suspend fun movie(tmdb: Int): Movie {
+        val o = try { call("/movielib/movie?tmdb=$tmdb") as JSONObject } catch (_: Unsupported) { return Movie(0, tmdb, false, checked = false) }
+        val id = o.optInt("movieId")
+        if (id > 0) tmdbOf[id] = tmdb
+        return Movie(id, tmdb, o.optBoolean("hasFile"))
     }
+
+    suspend fun hasFile(movieId: Int): Boolean = tmdbOf[movieId]?.let { movie(it).hasFile } ?: false
+
+    /** What's downloading now: movie id → film title (for the "ready to watch" note) */
+    suspend fun queuedTitles(): Map<Int, String> = queue().associate { it.optInt("movieId") to it.optString("title") }
+
+    private suspend fun queue(): List<JSONObject> =
+        (call("/movielib/queue") as JSONObject).optJSONArray("queue").objects().filter { it.optInt("movieId") > 0 }
+            .onEach { q -> q.optInt("tmdb").takeIf { it > 0 }?.let { tmdbOf[q.optInt("movieId")] = it } }
 
     /**
-     * Adds the film unmonitored and without a search, so nothing downloads until a release is picked;
-     * returns its id in movielib. Quality profile and root folder are movielib's first ones.
+     * The film's releases from every indexer, as sources; the server adds the film to movielib unmonitored
+     * first when it isn't there (nothing downloads). Returns movielib's id for the film with them.
      */
-    suspend fun add(movie: Movie): Int {
-        val profile = (call("/qualityprofile") as JSONArray).objects().firstOrNull()?.optInt("id") ?: throw ApiError("movielib has no quality profile")
-        val root = (call("/rootfolder") as JSONArray).objects().firstOrNull()?.optString("path") ?: throw ApiError("movielib has no root folder")
-        val body = JSONObject(movie.json.toString())
-            .put("qualityProfileId", profile)
-            .put("rootFolderPath", root)
-            .put("monitored", false)
-            .put("minimumAvailability", "released")
-            .put("addOptions", JSONObject().put("searchForMovie", false).put("monitor", "none"))
-        body.remove("id")
-        return (call("/movie", "POST", body) as JSONObject).optInt("id").takeIf { it > 0 } ?: throw ApiError("movielib didn't add it")
-    }
-
-    /** Takes back a film added only to look at its releases (no files on disk yet, so none are touched) */
-    suspend fun remove(id: Int) { call("/movie/$id?deleteFiles=false&addImportExclusion=false", "DELETE") }
-
-    /** The film's releases from every indexer, as sources; ones movielib can't send, or matched to another film, are left out */
-    suspend fun releases(movieId: Int): List<Source> =
-        (call("/release?movieId=$movieId", long = true) as JSONArray).objects()
+    suspend fun releases(tmdb: Int): Pair<Int, List<Source>> {
+        val o = call("/movielib/releases?tmdb=$tmdb", long = true) as JSONObject
+        val id = o.optInt("movieId")
+        if (id > 0) tmdbOf[id] = tmdb
+        val list = o.optJSONArray("releases").objects()
             .filter { it.optBoolean("downloadAllowed", true) }
             .filter { r -> r.optJSONArray("rejections").strings().none { it.contains("wrong movie", true) || it.contains("unknown movie", true) } }
             .map { source(it) }
+        return id to list
+    }
 
     /** One release written out the way add-ons describe their streams, so the same ranking, cards and filters read it */
     private fun source(r: JSONObject): Source {
@@ -151,8 +125,8 @@ object movielib {
 
     /**
      * An add-on's swarm stream (swarmio) as a release movielib can take at once: no indexer search, the
-     * magnet goes to the swarm download client (rdt-client fetches it through Real-cachesvc). The card
-     * stays the add-on's, so it ranks, filters and reads as on the play list.
+     * magnet goes to the swarm download client. The card stays the add-on's, so it ranks, filters and
+     * reads as on the play list.
      */
     fun fromStream(s: Source): Source? {
         val h = hash(s) ?: return null
@@ -165,44 +139,22 @@ object movielib {
         return Source(s.addon, json)
     }
 
-    /** Hands an add-on's swarm straight to movielib, which sends it to its swarm client; returns the client's name */
+    /** Hands an add-on's swarm straight to movielib's swarm client, through the server; returns the client's name */
     suspend fun push(movieId: Int, s: Source): String {
         val p = s.json.optJSONObject("push") ?: throw ApiError("not a swarm")
-        // the film must be wanted, or movielib turns a pushed release down
-        monitor(movieId)
-        val body = JSONObject()
-            .put("title", p.optString("title"))
-            .put("downloadUrl", p.optString("magnet"))
-            .put("magnetUrl", p.optString("magnet"))
-            .put("infoHash", p.optString("magnet").substringAfter("btih:").substringBefore('&'))
-            .put("protocol", "swarm")
-            .put("movieId", movieId)
-            .put("indexer", s.addon.name)
-            .put("publishDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date()))
-        val r = call("/release/push", "POST", body)
-        val got = (r as? JSONArray)?.optJSONObject(0) ?: (r as? JSONObject)
-        if (got?.optBoolean("rejected") == true) {
-            val why = got.optJSONArray("rejections")?.let { a -> (0 until a.length()).mapNotNull { i -> (a.opt(i) as? String) ?: (a.opt(i) as? JSONObject)?.optString("reason") } }.orEmpty()
-            throw ApiError(why.firstOrNull { it.isNotEmpty() } ?: "movielib turned it down")
-        }
-        return clientFor("swarm")
+        val r = call("/movielib/push", "POST", JSONObject().put("movieId", movieId).put("title", p.optString("title")).put("magnet", p.optString("magnet")).put("indexer", s.addon.name)) as JSONObject
+        return r.optString("client").ifEmpty { "your download client" }
     }
 
-    private suspend fun monitor(movieId: Int) {
-        try {
-            val m = call("/movie/$movieId") as JSONObject
-            if (!m.optBoolean("monitored")) call("/movie/$movieId", "PUT", m.put("monitored", true))
-        } catch (_: Exception) {}
-    }
-
-    /** Sends that exact release to movielib's download client for its protocol; returns the client's name */
+    /** Sends that exact release to movielib's download client; returns the client's name */
     suspend fun grab(movieId: Int, s: Source): String {
         val r = s.json.optJSONObject("movielib") ?: throw ApiError("not a movielib release")
-        call("/release", "POST", JSONObject().put("guid", r.optString("guid")).put("indexerId", r.optInt("indexerId")).put("movieId", movieId))
-        // the film is wanted now: movielib keeps it, upgrades aside, and imports what lands
-        monitor(movieId)
-        return clientFor(r.optString("protocol"))
+        val o = call("/movielib/grab", "POST", JSONObject().put("movieId", movieId).put("guid", r.optString("guid")).put("indexerId", r.optInt("indexerId")).put("protocol", r.optString("protocol"))) as JSONObject
+        return o.optString("client").ifEmpty { "your download client" }
     }
+
+    /** Takes back a film the server added only to list its releases (no files yet, so none are touched) */
+    suspend fun remove(id: Int) { try { call("/movielib/movie/$id", "DELETE") } catch (_: Unsupported) {} }
 
     // ---- films sent from this TV: only these are ever asked about (Bikram: no calls for every film) ----
     private fun sentList() = try { JSONObject(Prefs.text("movielib_sent").ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
@@ -217,63 +169,48 @@ object movielib {
      */
     class Progress(val line: String?, val done: Boolean, val pct: Int = -1)
     suspend fun progress(movieId: Int): Progress {
-        val q = call("/queue?movieIds=$movieId&pageSize=5") as JSONObject
-        val r = q.optJSONArray("records").objects().firstOrNull { it.optInt("movieId") == movieId }
+        val r = queue().firstOrNull { it.optInt("movieId") == movieId }
         if (r == null) {
-            val has = try { (call("/movie/$movieId") as JSONObject).optBoolean("hasFile") } catch (_: Exception) { false }
+            val has = try { hasFile(movieId) } catch (_: Exception) { false }
             return Progress(if (has) "✓ Downloaded · ${Emby.serverName} adds it shortly" else null, has)
         }
-        val size = r.optDouble("size", 0.0)
-        val left = r.optDouble("sizeleft", 0.0)
-        val pct = if (size > 0) (((size - left) / size) * 100).toInt().coerceIn(0, 100) else 0
-        val client = r.optString("downloadClient")
-        val state = r.optString("trackedDownloadState")
-        val status = r.optString("status")
-        val eta = r.optString("timeleft").takeIf { it.isNotEmpty() && it != "null" }?.let { t ->
-            // "00:12:34" or "1.02:03:04"
-            val p = t.split(':', '.').mapNotNull { it.toIntOrNull() }
-            when {
-                p.size >= 4 -> "${p[0]} d ${p[1]} h left"
-                p.size == 3 && p[0] > 0 -> "${p[0]} h ${p[1]} min left"
-                p.size == 3 -> "${maxOf(1, p[1])} min left"
-                else -> null
-            }
+        val pct = r.optInt("pct").coerceIn(0, 100)
+        val left = r.optDouble("left", 0.0)
+        val client = r.optString("client")
+        val secs = seconds(r.optString("timeLeft"))
+        val eta = secs.takeIf { it > 0 }?.let { s ->
+            val d = s / 86400; val h = (s % 86400) / 3600; val m = (s % 3600) / 60
+            when { d > 0 -> "$d d $h h left"; h > 0 -> "$h h $m min left"; else -> "${maxOf(1, m)} min left" }
         }
         // the client's own speed: its time left is what's left at the speed it's getting now
-        val speed = r.optString("timeleft").takeIf { it.isNotEmpty() && it != "null" }?.let { t ->
-            val days = if ('.' in t.substringBefore(':')) t.substringBefore('.').toIntOrNull() ?: 0 else 0
-            val hms = t.substringAfter('.', t).takeIf { '.' in t.substringBefore(':') } ?: t
-            val p = hms.split(':').mapNotNull { it.substringBefore('.').toIntOrNull() }
-            val secs = days * 86400L + if (p.size == 3) p[0] * 3600L + p[1] * 60L + p[2] else 0L
-            if (secs > 0 && left > 0) { lastSpeed = left / secs; speedName(left / secs) } else null
-        }
+        val speed = if (secs > 0 && left > 0) { lastSpeed = left / secs; speedName(left / secs) } else null
         var bar = -1
-        val line = when {
-            state.equals("importPending", true) || state.equals("importing", true) -> "📥 Importing into your library…"
-            status.equals("warning", true) || state.equals("failedPending", true) -> "⚠ Download stalled in ${client.ifEmpty { "the client" }} · ✕ to stop it"
-            status.equals("queued", true) || (pct == 0 && left >= size) -> "⏳ Queued in ${client.ifEmpty { "the download client" }}"
-            status.equals("completed", true) -> "📥 Downloaded · importing…"
+        val line = when (r.optString("state")) {
+            "importing" -> "📥 Importing into your library…"
+            "warning" -> "⚠ Download stalled in ${client.ifEmpty { "the client" }} · ✕ to stop it"
+            "queued" -> "⏳ Queued in ${client.ifEmpty { "the download client" }}"
             else -> { bar = pct; "⬇ " + listOfNotNull("Downloading $pct%", speed, eta, client.ifEmpty { null }).joinToString(" · ") }
         }
         return Progress(line, false, bar)
     }
 
-    /**
-     * Stops a film's download: takes it out of movielib's queue and out of the download client, and puts that
-     * release on movielib's blocklist so it isn't picked again. Returns false when nothing was queued.
-     */
-    suspend fun cancel(movieId: Int): Boolean {
-        val q = call("/queue?movieIds=$movieId&pageSize=20") as JSONObject
-        val ids = q.optJSONArray("records").objects().filter { it.optInt("movieId") == movieId }.map { it.optInt("id") }
-        for (id in ids) call("/queue/$id?removeFromClient=true&blocklist=true", "DELETE")
-        return ids.isNotEmpty()
+    /** movielib's "00:12:34" or "1.02:03:04" as seconds; 0 when there's none */
+    private fun seconds(t: String): Long {
+        if (t.isEmpty() || t == "null") return 0
+        val days = if ('.' in t.substringBefore(':')) t.substringBefore('.').toLongOrNull() ?: 0 else 0
+        val hms = if ('.' in t.substringBefore(':')) t.substringAfter('.') else t
+        val p = hms.split(':').mapNotNull { it.substringBefore('.').toLongOrNull() }
+        return days * 86400L + if (p.size == 3) p[0] * 3600L + p[1] * 60L + p[2] else 0L
     }
 
+    /**
+     * Stops a film's download: the server takes it out of movielib's queue and the download client, and
+     * blocklists that release so it isn't picked again. Returns false when nothing was queued.
+     */
+    suspend fun cancel(movieId: Int): Boolean = (call("/movielib/queue/$movieId", "DELETE") as JSONObject).optBoolean("removed", true)
+
     /** Deletes the film's files from disk through movielib (for a redownload); the film stays in movielib */
-    suspend fun dropFiles(movieId: Int) {
-        val files = call("/moviefile?movieId=$movieId") as JSONArray
-        for (f in files.objects()) call("/moviefile/${f.optInt("id")}", "DELETE")
-    }
+    suspend fun dropFiles(movieId: Int) { call("/movielib/files/$movieId", "DELETE") }
 
     /** The last speed a download ran at on this TV (bytes a second), for the picker's time estimates */
     var lastSpeed: Double
@@ -297,7 +234,7 @@ object movielib {
     }
 
     private val DISC = Regex("""\.(m2ts|iso)\b|\bBDMV\b|\bCOMPLETE[ ._-]?(UHD[ ._-]?)?BLU-?RAY\b|\bBD(25|50|66|100)\b|\bDISC\b|\bFULL[ ._-]?DISC\b""", RegexOption.IGNORE_CASE)
-    /** A disc image (BDMV folders, m2ts, ISO): Emby and the TV can't play it as one film file */
+    /** A disc image (BDMV folders, m2ts, ISO): the library and the TV can't play it as one film file */
     fun disc(s: Source) = DISC.containsMatchIn(s.fileName + "\n" + s.json.optString("title"))
 
     /** 12.4 MB/s, 850 KB/s */
@@ -305,10 +242,4 @@ object movielib {
         bytesPerSec >= 1e6 -> String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSec / 1e6)
         else -> "${maxOf(1, (bytesPerSec / 1e3).toInt())} KB/s"
     }
-
-    private suspend fun clientFor(protocol: String): String = try {
-        (call("/downloadclient") as JSONArray).objects()
-            .filter { it.optBoolean("enable") && it.optString("protocol").equals(protocol, true) }
-            .minByOrNull { it.optInt("priority", 1) }?.optString("name").orEmpty().ifEmpty { "your download client" }
-    } catch (_: Exception) { "your download client" }
 }

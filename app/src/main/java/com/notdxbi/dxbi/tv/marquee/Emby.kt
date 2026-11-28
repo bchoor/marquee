@@ -14,10 +14,9 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Your own media server (Emby or Jellyfin: Jellyfin grew out of Emby and answers the same calls),
- * as a source beside the add-ons and as rows on Home.
- * The two differ in sign-in: Jellyfin 12 takes only the "Authorization: MediaBrowser …" header and an ApiKey
- * parameter, Emby its own X-Emby headers and api_key; which one it is gets read at sign-in from /System/Info/Public.
+ * Your own Jellyfin, as a source beside the add-ons and as rows on Home. (The object keeps its old name and
+ * its "emby_*" settings, so a TV signed in before stays signed in; Emby itself is retired and no longer signs in.)
+ * Jellyfin 12 takes only the "Authorization: MediaBrowser …" header and an ApiKey parameter.
  * Titles are matched by IMDb id: Emby's movies and shows are read once (id and IMDb id only) and kept
  * for a while; a title page then asks Emby for that one item's files.
  * The sign-in token is kept on the TV only (the "marquee" preferences), never anywhere else.
@@ -50,31 +49,22 @@ object Emby {
     private val deviceId: String
         get() = Prefs.text("emby_device").ifEmpty { UUID.randomUUID().toString().also { Prefs.setText("emby_device", it) } }
 
-    /** "jellyfin" or "emby" (also when unset: TVs signed in before Jellyfin support were on Emby) */
+    /** "jellyfin" once signed in to one; a TV still signed in to Emby (retired) counts as signed out */
     private var kind: String
-        get() = Prefs.text("emby_kind").ifEmpty { "emby" }
+        get() = Prefs.text("emby_kind")
         set(v) = Prefs.setText("emby_kind", v)
-    val jellyfin get() = kind == "jellyfin"
     /** What the server is called on screen */
-    val serverName get() = if (jellyfin) "Jellyfin" else "Emby"
+    const val serverName = "Jellyfin"
 
-    val signedIn get() = Prefs.ready && token.isNotEmpty() && userId.isNotEmpty()
+    val signedIn get() = Prefs.ready && token.isNotEmpty() && userId.isNotEmpty() && kind == "jellyfin"
 
     private fun authParams(): String =
         "Client=\"Marquee\", Device=\"Android TV\", DeviceId=\"$deviceId\", Version=\"1\"" +
             (if (token.isNotEmpty()) ", Token=\"$token\"" else "")
 
-    private fun authHeader(): String =
-        "Emby UserId=\"${userId}\", Client=\"Marquee\", Device=\"Android TV\", DeviceId=\"$deviceId\", Version=\"1\"" +
-            (if (token.isNotEmpty()) ", Token=\"$token\"" else "")
-
     private suspend fun call(path: String, body: JSONObject? = null): Any = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(server.trimEnd('/') + path).header("Accept", "application/json")
-        if (jellyfin) b.header("Authorization", "MediaBrowser " + authParams())
-        else {
-            b.header("X-Emby-Authorization", authHeader())
-            if (token.isNotEmpty()) b.header("X-Emby-Token", token)
-        }
+        b.header("Authorization", "MediaBrowser " + authParams())
         if (body != null) b.post(body.toString().toRequestBody(JSON))
         http.newCall(b.build()).execute().use { r ->
             if (r.code == 401) throw ApiError(if (path.startsWith("/Users/AuthenticateByName")) "wrong user name or password" else "sign in again in Settings")
@@ -93,9 +83,9 @@ object Emby {
         token = ""
         userId = ""
         kind = ""
-        // Emby or Jellyfin: both answer this without a sign-in, and only Jellyfin names itself in ProductName
+        // answered without a sign-in; only Jellyfin names itself in ProductName (Emby is retired)
         val info = try { obj("/System/Info/Public") } catch (_: Exception) { JSONObject() }
-        kind = if (info.optString("ProductName").contains("jellyfin", true)) "jellyfin" else "emby"
+        if (info.length() > 0 && !info.optString("ProductName").contains("jellyfin", true)) throw ApiError("that isn't a Jellyfin server")
         val r = call("/Users/AuthenticateByName", JSONObject().put("Username", user).put("Pw", password)) as JSONObject
         val t = r.optString("AccessToken")
         val u = r.optJSONObject("User")
@@ -103,6 +93,7 @@ object Emby {
         token = t
         userId = u.optString("Id")
         userName = u.optString("Name", user)
+        kind = "jellyfin"
         index = null
     }
 
@@ -113,27 +104,24 @@ object Emby {
         index = null
     }
 
-    /** Forget the library read, so the next look asks Emby again (a download just landed) */
+    /** Forget the library read, so the next look asks Jellyfin again (a download just landed) */
     fun reload() { index = null }
 
     /**
-     * Emby's own push: calls [changed] whenever the library changes (its "LibraryChanged" message), until
-     * the returned handle is closed. Emby serves it at /embywebsocket, Jellyfin (same messages) at /socket:
-     * the second is tried only when the first refuses outright.
+     * Jellyfin's own push: calls [changed] whenever the library changes (its "LibraryChanged" message, at
+     * /socket), until the returned handle is closed.
      */
     fun watchLibrary(changed: () -> Unit): java.io.Closeable? {
         if (!signedIn) return null
         val base = server.trimEnd('/').replaceFirst(Regex("^http"), "ws")
         // Jellyfin 12 takes the token only as ApiKey (api_key is refused with legacy sign-in off)
-        val query = (if (jellyfin) "?ApiKey=" else "?api_key=") + URLEncoder.encode(token, "UTF-8") + "&deviceId=" + URLEncoder.encode(deviceId, "UTF-8")
+        val query = "?ApiKey=" + URLEncoder.encode(token, "UTF-8") + "&deviceId=" + URLEncoder.encode(deviceId, "UTF-8")
         val socketClient = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(30, TimeUnit.SECONDS).build()
         var current: okhttp3.WebSocket? = null
         var closed = false
-        fun open(path: String, fallback: String?) {
+        fun open(path: String) {
             if (closed) return
             current = socketClient.newWebSocket(Request.Builder().url(base + path + query).build(), object : okhttp3.WebSocketListener() {
-                var opened = false
-                override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) { opened = true }
                 override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                     val type = try { JSONObject(text).optString("MessageType") } catch (_: Exception) { "" }
                     when (type) {
@@ -142,12 +130,10 @@ object Emby {
                         "ForceKeepAlive", "KeepAlive" -> webSocket.send("{\"MessageType\":\"KeepAlive\"}")
                     }
                 }
-                override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
-                    if (!opened && fallback != null) open(fallback, null)
-                }
+                override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {}
             })
         }
-        if (jellyfin) open("/socket", null) else open("/embywebsocket", "/socket")
+        open("/socket")
         return java.io.Closeable { closed = true; current?.close(1000, null) }
     }
 
@@ -225,7 +211,7 @@ object Emby {
         val size = ms.optLong("Size").takeIf { it > 0 }?.let { "%.2f GB".format(it / 1e9) }.orEmpty()
         val container = ms.optString("Container").substringBefore(',').ifEmpty { fileName.substringAfterLast('.', "mkv") }
         val url = server.trimEnd('/') + "/Videos/$itemId/stream.$container?Static=true&MediaSourceId=" +
-            URLEncoder.encode(ms.optString("Id"), "UTF-8") + (if (jellyfin) "&ApiKey=" else "&api_key=") + URLEncoder.encode(token, "UTF-8")
+            URLEncoder.encode(ms.optString("Id"), "UTF-8") + "&ApiKey=" + URLEncoder.encode(token, "UTF-8")
         val label = ms.optString("Name").takeIf { it.isNotEmpty() && ms.optString("Name") != item.optString("Name") }
         val json = JSONObject()
             .put("url", url)
