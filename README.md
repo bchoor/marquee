@@ -54,4 +54,4 @@ Only the video player is borrowed. Marquee's player (`PlayerActivity`, `PlayerCo
 
 ## Licence
 
-Marquee's own code is Apache-2.0. The player code that came from dx.bi stays GPL-3.0-or-later, so the app as a whole is distributed under GPL-3.0-or-later. [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
+Marquee's own code is under the [PolyForm Noncommercial License 1.0.0](LICENSES/PolyForm-Noncommercial-1.0.0.txt): anyone may use, copy, change and share it for noncommercial purposes, with no commercial use. The player code that came from dx.bi stays GPL-3.0-or-later, and GPL requires the app as a whole to be distributed under GPL-3.0-or-later. Versions published before 2026-11-28 stay available under Apache-2.0. [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.

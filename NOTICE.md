@@ -6,14 +6,20 @@ Marquee has two kinds of code, under two licences:
 
 | Code | Licence | Text |
 |---|---|---|
-| Marquee's own code: Home, Search, Discover, title pages, Settings, Emby, Trakt, TMDB and OMDb, source ranking, the sound converter (`TvAudioSink`, `native/ffmpeg`), the stats panel, and the build | Apache-2.0 | [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) |
+| Marquee's own code: Home, Search, Discover, title pages, Settings, Emby, Trakt, TMDB and OMDb, source ranking, the sound converter (`TvAudioSink`, `native/ffmpeg`), the stats panel, and the build | PolyForm Noncommercial 1.0.0 | [LICENSES/PolyForm-Noncommercial-1.0.0.txt](LICENSES/PolyForm-Noncommercial-1.0.0.txt) |
 | The player that came from dx.bi: `PlayerActivity`, `PlayerControls`, `SoundMode`, `PictureZoom`, `PlaybackBus`, `PhoneHooks`, `Phone`, `SeekLine`, `DelayedText`, the player layout and its drawables | GPL-3.0-or-later | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 
 [REUSE.toml](REUSE.toml) lists exactly which file is under which licence.
 
 **The app as a whole** (the APK and every release) contains GPL-3.0 code, so it is distributed under
-GPL-3.0-or-later ([LICENSE](LICENSE)). Apache-2.0 is compatible with GPL-3.0, so the Apache-2.0 files can be
-used on their own under Apache-2.0, or as part of the app under GPL-3.0.
+GPL-3.0-or-later ([LICENSE](LICENSE)). GPL-3.0 requires that, so the APK and the repository as a whole
+can be used, changed and shared under GPL-3.0-or-later terms.
+
+Marquee's own files, taken on their own (outside Marquee), are under the PolyForm Noncommercial License 1.0.0:
+free to use, copy, change and share for any noncommercial purpose, no commercial use. Versions of those files
+published before 2026-11-28 stay available under Apache-2.0.
+
+Required Notice: Copyright (C) 2026 bchoor (https://github.com/bchoor/marquee)
 
 Marquee is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
 even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
