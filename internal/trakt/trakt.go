@@ -445,13 +445,15 @@ type spec struct {
 // lists (the curation lever: any list made on trakt.tv shows up on every TV),
 // recommendations, then trending.
 func (t *Trakt) build(ctx context.Context) []Row {
-	specs := []spec{
-		{"Trakt Watchlist", "trakt", []string{"/sync/watchlist/movies?sort=added", "/sync/watchlist/shows?sort=added"}, []string{"movie", "series"}},
+	var specs []spec
+	if t.SignedIn() { // the account's own rows; trending needs only the client id
+		specs = append(specs, spec{"Trakt Watchlist", "trakt", []string{"/sync/watchlist/movies?sort=added", "/sync/watchlist/shows?sort=added"}, []string{"movie", "series"}})
+		specs = append(specs, t.ownLists(ctx)...)
+		specs = append(specs,
+			spec{"Recommended Movies", "movie", []string{"/recommendations/movies?limit=30&ignore_collected=true&ignore_watchlisted=true"}, []string{"movie"}},
+			spec{"Recommended Shows", "series", []string{"/recommendations/shows?limit=30&ignore_collected=true&ignore_watchlisted=true"}, []string{"series"}})
 	}
-	specs = append(specs, t.ownLists(ctx)...)
 	specs = append(specs,
-		spec{"Recommended Movies", "movie", []string{"/recommendations/movies?limit=30&ignore_collected=true&ignore_watchlisted=true"}, []string{"movie"}},
-		spec{"Recommended Shows", "series", []string{"/recommendations/shows?limit=30&ignore_collected=true&ignore_watchlisted=true"}, []string{"series"}},
 		spec{"Trending Movies", "movie", []string{"/movies/trending?limit=30&extended=full"}, []string{"movie"}},
 		spec{"Trending Shows", "series", []string{"/shows/trending?limit=30&extended=full"}, []string{"series"}},
 	)
@@ -629,11 +631,11 @@ func (t *Trakt) Watched(ctx context.Context, m Mark) (int, error) {
 
 // Probe logs whether the stored sign-in still works and warms the rows.
 func (t *Trakt) Probe(ctx context.Context) {
-	if !t.SignedIn() {
-		t.log.Info("trakt: configured, not signed in")
-		return
+	if t.SignedIn() {
+		t.loadUser()
+	} else {
+		t.log.Info("trakt: configured, not signed in; serving trending only")
 	}
-	t.loadUser()
 	rows := t.build(ctx)
 	t.log.Info("trakt: rows built", "rows", len(rows))
 }
