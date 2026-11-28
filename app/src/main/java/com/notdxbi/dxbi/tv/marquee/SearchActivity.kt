@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.KeyEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -52,7 +53,22 @@ class SearchActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        box = EditText(this).apply {
+        // ▼ in the field goes to the results even while the on-screen keyboard is up: the field sees the key
+        // before the keyboard does. Back right after the keyboard closed itself only closes the keyboard,
+        // never opens the side menu (Bikram, 2026-11-28: ▼ from the search box went down the menu).
+        box = object : EditText(this) {
+            override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) autoHidAt = 0L
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN && rows.rows.isNotEmpty()) {
+                    hideKeyboard(); goToResults(); return true
+                }
+                if (keyCode == KeyEvent.KEYCODE_BACK && android.os.SystemClock.uptimeMillis() - autoHidAt < 8_000) {
+                    if (event.action == KeyEvent.ACTION_UP) autoHidAt = 0L
+                    return true
+                }
+                return super.onKeyPreIme(keyCode, event)
+            }
+        }.apply {
             hint = when {
                 pick -> "A movie or show you liked"
                 collectionsFirst -> "Search collections, movies and shows"
@@ -126,6 +142,7 @@ class SearchActivity : PageActivity() {
             override fun afterTextChanged(s: Editable?) {
                 job?.cancel()
                 val q = s?.toString().orEmpty()
+                autoHidAt = 0L
                 // a new query: the old results go at once, so nothing stale is ever on screen (Bikram, 2026-11-28)
                 if (q.trim() != shownQuery) clearResults(if (q.trim().length >= 2) "Searching…" else "")
                 job = lifecycleScope.launch { delay(600); search(q); hideKeyboardSoon() }
@@ -169,6 +186,14 @@ class SearchActivity : PageActivity() {
     private suspend fun hideKeyboardSoon() {
         delay(1_500)
         if (rows.rows.isEmpty() || !box.hasFocus()) return
+        if ((getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0))
+            autoHidAt = android.os.SystemClock.uptimeMillis()
+    }
+
+    /** When the keyboard last closed by itself: a Back soon after was meant for the keyboard */
+    private var autoHidAt = 0L
+
+    private fun hideKeyboard() {
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
     }
 
