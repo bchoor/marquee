@@ -670,6 +670,14 @@ class TitleActivity : PageActivity() {
         rows.set(list)
         val at = list.indexOfFirst { it.id == videoId }
         if (at > 0) rowsList.scrollToPosition(at)
+        // no plot from the add-on (Cinemeta has none for Seinfeld): TMDB's, through the server
+        val bare = episodes.filter { it.optInt("season") == s && listOf("overview", "description").none { k -> ep(it, k) } }
+        if (bare.isNotEmpty()) lifecycleScope.launch {
+            val plots = try { Tmdb.seasonOverviews(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
+            if (season != s || plots.isEmpty()) return@launch
+            val texts = bare.mapNotNull { e -> plots[e.optInt("episode")]?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
+            rows.describe(texts)
+        }
         // the season's own trailers go at the top, before episode 1 (Bikram, 2026-11-26)
         lifecycleScope.launch {
             val yts = try { Tmdb.seasonTrailers(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyList() }
@@ -680,6 +688,8 @@ class TitleActivity : PageActivity() {
             if (at > 0 && !rowsList.hasFocus()) rowsList.scrollToPosition(at + yts.size)
         }
     }
+
+    private fun ep(e: JSONObject, k: String) = e.optString(k).trim().let { it.isNotEmpty() && it != "null" }
 
     // ================================================================ the list: a collection's films
 

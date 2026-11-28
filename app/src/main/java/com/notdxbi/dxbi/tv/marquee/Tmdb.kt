@@ -129,6 +129,15 @@ object Tmdb {
             .map { it.optString("key") }.distinct()
     }
 
+    /** One season's episode plots (episode number to overview), for shows whose add-on has none (Seinfeld on Cinemeta) */
+    suspend fun seasonOverviews(imdb: String, season: Int): Map<Int, String> {
+        if (!enabled || !imdb.startsWith("tt")) return emptyMap()
+        val id = tvIds[imdb] ?: call("/find/$imdb?external_source=imdb_id")?.optJSONArray("tv_results").objects().firstOrNull()?.optInt("id")
+            ?.also { tvIds[imdb] = it } ?: return emptyMap()
+        return call("/tv/$id/season/$season")?.optJSONArray("episodes").objects()
+            .mapNotNull { e -> e.optString("overview").trim().takeIf { it.isNotEmpty() }?.let { e.optInt("episode_number") to it } }.toMap()
+    }
+
     private suspend fun items(path: String, type: String): kotlin.collections.List<Item> =
         toItems(call(path)?.optJSONArray("results").objects().map { (if (type == "movie") "movie" else "tv") to it })
 
