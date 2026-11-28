@@ -18,7 +18,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
@@ -39,7 +38,7 @@ class SearchActivity : PageActivity() {
     private val pick by lazy { intent.getBooleanExtra(PICK, false) }
     override val topLevel get() = !pick
 
-    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) }, compact = false)
+    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) })
     private lateinit var hero: Hero
     private lateinit var box: EditText
     private lateinit var mic: ImageView
@@ -100,27 +99,24 @@ class SearchActivity : PageActivity() {
         recentWord = label("Recent", 11f, Ui.MUTED)
         line = PageLine(this).add(field, width = dp(380)).add(count, push = true).add(recentWord)
         hero = Hero(this)
-        list = scrollList(this).apply {
-            // the focused row docks at the top with its title, as on Home
-            layoutManager = object : LinearLayoutManager(context) {
-                override fun requestChildRectangleOnScreen(parent: RecyclerView, child: android.view.View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
-                    val dy = child.top - parent.paddingTop
-                    if (dy == 0) return false
-                    if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
-                    return true
-                }
-            }
-            adapter = rows
-            itemAnimator = null
-            setPadding(0, 0, 0, dp(200))
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
+        // the same rows as Home: same posters, same docking, same room under the last row
+        list = rowsList(this, rows)
         setFrame(browseLayout(line, hero, list))
         // the zones (nav-spec.md): the search line over the result rows
         val lineZone = zone("line", line.view) { entry = { box } }
         val results = rowsZone("results", list)
         stack(lineZone, results)
         zones(lineZone, lineZone, results)
+
+        // the last search is still there when you come back to Search (Bikram, 2026-11-28)
+        val kept = if (pick) null else last
+        if (kept != null) {
+            box.setText(kept.query)
+            box.setSelection(kept.query.length)
+            rows.rows.addAll(kept.rows)
+            rows.notifyDataSetChanged()
+            count.text = kept.count
+        }
 
         box.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -138,7 +134,7 @@ class SearchActivity : PageActivity() {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
             true
         }
-        hero.clear()
+        kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         showRecent()
         box.requestFocus()
     }
@@ -216,7 +212,7 @@ class SearchActivity : PageActivity() {
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
-        if (q.length < 2) { count.text = ""; show(true); return }
+        if (q.length < 2) { count.text = ""; show(true); if (!pick) last = null; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
         count.text = "Searching…"
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
@@ -281,6 +277,7 @@ class SearchActivity : PageActivity() {
         }
         show(true)
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
+        if (!pick) last = Kept(q, fresh.toList(), count.text.toString())
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
@@ -324,5 +321,9 @@ class SearchActivity : PageActivity() {
         const val PICKED_TYPE = "picked_type"
         const val PICKED_NAME = "picked_name"
         private const val RECENT_SHOWN = 3
+
+        /** The last search and its rows, while the app runs: Search opens showing them */
+        private class Kept(val query: String, val rows: List<Row>, val count: String)
+        private var last: Kept? = null
     }
 }
