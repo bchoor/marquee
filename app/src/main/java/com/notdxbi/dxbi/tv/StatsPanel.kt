@@ -53,7 +53,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
 
     val view = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = round(0xEB0B1026.toInt(), 16, ctx, 1, line)
+        background = round(0xB30B1026.toInt(), 16, ctx, 1, line)  // 70% opaque, so the picture shows through
         setPadding(dp(8), dp(14), dp(8), dp(10))
         isFocusable = true
     }
