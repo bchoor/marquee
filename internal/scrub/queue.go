@@ -445,7 +445,10 @@ func (s *Service) decodeSet(ctx context.Context, j *job, ix *Index, cues []int, 
 		}
 		return len(cues), nil
 	}
-	if len(cues) == 1 && derr == nil {
+	if len(cues) <= 1 {
+		if derr != nil {
+			return 0, derr
+		}
 		return 0, nil // this keyframe does not decode; the BIF repeats the picture before it
 	}
 	if derr != nil && len(outs) == 0 {
