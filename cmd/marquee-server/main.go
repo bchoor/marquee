@@ -16,6 +16,7 @@ import (
 	"github.com/bchoor/marquee-server/internal/mediaserver"
 	"github.com/bchoor/marquee-server/internal/meta"
 	"github.com/bchoor/marquee-server/internal/scrub"
+	"github.com/bchoor/marquee-server/internal/trakt"
 )
 
 func main() {
@@ -37,6 +38,7 @@ func main() {
 
 	lib := mediaserver.New(cfg, log)
 	tmdb := meta.NewTMDB(cfg.TMDBToken, cfg.Data, log)
+	tr := trakt.New(cfg.TraktClientID, cfg.TraktClientSecret, cfg.Data, config.Version, log)
 	omdb := meta.NewOMDB(cfg.OMDBKey, cfg.OMDBDailyStop, cfg.Data, log)
 	// Start-up probes run beside the server so a slow or dead upstream never
 	// delays listening; /server.json reports each feature as it answers.
@@ -45,6 +47,9 @@ func main() {
 	}
 	if tmdb != nil {
 		go tmdb.Probe(ctx)
+	}
+	if tr != nil {
+		go tr.Probe(ctx)
 	}
 
 	var scrubber httpapi.Scrubber
@@ -67,6 +72,7 @@ func main() {
 			Library: lib,
 			TMDB:    tmdb,
 			OMDB:    omdb,
+			Trakt:   tr,
 			Scrub:   scrubber,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

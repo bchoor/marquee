@@ -34,6 +34,8 @@ type Config struct {
 	OMDBKey       string
 	OMDBDailyStop int
 
+	TraktClientID, TraktClientSecret string
+
 	ScrubEnabled   bool
 	ScrubIntervalS int
 	ScrubWidth     int
@@ -101,24 +103,26 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	c := Config{
-		Listen:         str("SERVER_LISTEN", ":8098"),
-		Token:          str("SERVER_TOKEN", ""),
-		Data:           str("SERVER_DATA", "/data"),
-		Jellyfin:       server("JELLYFIN"),
-		Emby:           server("EMBY"),
-		TMDBToken:      str("TMDB_TOKEN", ""),
-		OMDBKey:        str("OMDB_KEY", ""),
-		OMDBDailyStop:  num("OMDB_DAILY_STOP", 900),
-		ScrubEnabled:   flag("SCRUB_ENABLED", true),
-		ScrubIntervalS: num("SCRUB_INTERVAL_S", 10),
-		ScrubWidth:     num("SCRUB_WIDTH", 320),
-		ScrubHWAccel:   strings.ToLower(str("SCRUB_HWACCEL", "auto")),
-		ScrubDevice:    str("SCRUB_DEVICE", "/dev/dri/renderD128"),
-		ScrubJobs:      pos("SCRUB_JOBS", 1),
-		ScrubHostConns: pos("SCRUB_HOST_CONNS", 4),
-		ScrubQueue:     pos("SCRUB_QUEUE", 20),
-		ScrubMaxGB:     num("SCRUB_MAX_GB", 0),
-		FFmpegPath:     str("FFMPEG_PATH", ""),
+		Listen:            str("SERVER_LISTEN", ":8098"),
+		Token:             str("SERVER_TOKEN", ""),
+		Data:              str("SERVER_DATA", "/data"),
+		Jellyfin:          server("JELLYFIN"),
+		Emby:              server("EMBY"),
+		TMDBToken:         str("TMDB_TOKEN", ""),
+		OMDBKey:           str("OMDB_KEY", ""),
+		OMDBDailyStop:     num("OMDB_DAILY_STOP", 900),
+		TraktClientID:     str("TRAKT_CLIENT_ID", ""),
+		TraktClientSecret: str("TRAKT_CLIENT_SECRET", ""),
+		ScrubEnabled:      flag("SCRUB_ENABLED", true),
+		ScrubIntervalS:    num("SCRUB_INTERVAL_S", 10),
+		ScrubWidth:        num("SCRUB_WIDTH", 320),
+		ScrubHWAccel:      strings.ToLower(str("SCRUB_HWACCEL", "auto")),
+		ScrubDevice:       str("SCRUB_DEVICE", "/dev/dri/renderD128"),
+		ScrubJobs:         pos("SCRUB_JOBS", 1),
+		ScrubHostConns:    pos("SCRUB_HOST_CONNS", 4),
+		ScrubQueue:        pos("SCRUB_QUEUE", 20),
+		ScrubMaxGB:        num("SCRUB_MAX_GB", 0),
+		FFmpegPath:        str("FFMPEG_PATH", ""),
 	}
 
 	switch c.ScrubHWAccel {
