@@ -19,7 +19,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
-import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -29,7 +28,7 @@ import java.net.URLEncoder
 
 /**
  * Search, as in the UI system (Bikram, 2026-11-27): the browse frame. The page line holds the search
- * field (the mic inside it), "6 results", and the recent searches; under it the hero and the result
+ * field (Android's SearchView; the keyboard has its own mic key), "6 results", and the recent searches; under it the hero and the result
  * rows with full-size posters. Every add-on that can search is asked as you type.
  * Opened with [PICK] (Discover's + Add a title), OK on a poster brings that title back instead.
  */
@@ -41,7 +40,6 @@ class SearchActivity : PageActivity() {
     private val rows = RowsAdapter({ hero.show(it) }, { opened(it) })
     private lateinit var hero: Hero
     private lateinit var box: EditText
-    private lateinit var mic: ImageView
     private lateinit var count: TextView
     private lateinit var recentWord: TextView
     private val recents = mutableListOf<TextView>()
@@ -87,20 +85,6 @@ class SearchActivity : PageActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             includeFontPadding = false
         }
-        // say it instead of typing it: the TV's own voice search, inside the field (▶ from the text)
-        mic = ImageView(this).apply {
-            setImageResource(R.drawable.ic_mq_mic)
-            imageTintList = ColorStateList.valueOf(Ui.TEXT)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL_FOCUSED, 12, this@SearchActivity, 2, Color.WHITE))
-                addState(intArrayOf(), round(Color.TRANSPARENT, 12, this@SearchActivity))
-            }
-            contentDescription = "Voice search"
-            isFocusable = true
-            isClickable = true
-            setOnClickListener { listen() }
-        }
         val field = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -112,7 +96,6 @@ class SearchActivity : PageActivity() {
                 addState(intArrayOf(), round(Ui.SURFACE_2, 6, this@SearchActivity))
             }
             addView(sv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-            addView(mic, LinearLayout.LayoutParams(dp(22), dp(22)))
         }
         count = label("", 11f, Ui.MUTED)
         recentWord = label("Recent", 11f, Ui.MUTED)
@@ -179,26 +162,6 @@ class SearchActivity : PageActivity() {
         if (!pick) { Session.open(this, item); return }
         setResult(RESULT_OK, Intent().putExtra(PICKED_ID, item.id).putExtra(PICKED_TYPE, item.type).putExtra(PICKED_NAME, item.name))
         finish()
-    }
-
-    // ---- Voice ----
-    private val voice = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        val said = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
-        if (said.isEmpty()) return@registerForActivityResult
-        box.setText(said)
-        box.setSelection(said.length)
-        remember(said)
-        job?.cancel()
-        job = lifecycleScope.launch { search(said); goToResults() }
-    }
-
-    private fun listen() {
-        val ask = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a movie, show or actor")
-        // the plain system intent: with more than one voice app, Android asks which one (Bikram, 2026-11-28)
-        try { voice.launch(ask) }
-        catch (_: android.content.ActivityNotFoundException) { count.text = "This TV has no voice search" }
     }
 
     // ---- Recent searches, kept on this TV only: the last three on the page line ----
@@ -357,7 +320,7 @@ class SearchActivity : PageActivity() {
     }
 
     /**
-     * The keyboard's Search key, a recent search or voice: the keyboard closes (the standard IME call)
+     * The keyboard's Search key, or a recent search: the keyboard closes (the standard IME call)
      * and the remote goes to the first result through the frame's results zone.
      */
     private fun goToResults() {

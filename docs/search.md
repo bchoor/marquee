@@ -11,7 +11,7 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 | Open | Search key | Keyboard closes, remote goes to the first result | `goToResults()`: `hideSoftInputFromWindow` + frame `focus(results)` |
 | Open | Back | Keyboard closes, remote stays on the field | Gboard |
 | Closed, on field | ▼ | First result (results zone) | Frame zones (`stack(line, results)`) |
-| Closed, on field | ▶ | Clear (X, when there is text), mic, then recent searches | Frame zones |
+| Closed, on field | ▶ | Clear (X, when there is text), then recent searches | Frame zones |
 | Closed, on X | OK | Box empties, old results go, keyboard opens | Android `SearchView` |
 | Closed, on field | OK | Keyboard opens | Android `EditText` |
 | Closed, on field | Back | Side menu (Discover pick: back to Discover) | Frame `back()` |
@@ -19,6 +19,6 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 
 - Opening Search shows the keyboard (`stateVisible`). Coming back to Search with Back does not.
 - Typing searches after 600 ms; the keyboard stays up until you close it. Nothing hides it by itself.
-- The mic sends the plain voice intent: with two voice apps, Android asks which one.
+- Voice: the keyboard's own press-and-hold mic key. No separate mic button (Bikram approved dropping it, 2026-11-28). No IME flags that hide the mic key.
 - Removed: `onKeyPreIme` override, the keyboard auto-hide, the "Back right after auto-hide" timer, and the hand-picked first-result focus.
 - Kept: Home's rows, new query clears old results at once, best match first, Collections never lead, person rows (Starring / Supporting / Directed by / Appearances), recent searches.
