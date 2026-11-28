@@ -31,10 +31,18 @@ class MarqueeApp : Application() {
         Tmdb.init(this)
         DoneWatch.init(this)
         PlaybackBus.listener = Play
-        // posters: a quarter of memory, and 256 MB on the TV, fetched through the same client
+        // posters: a quarter of memory (32 MB on Android 9 and older), 256 MB on disk, fetched
+        // through the same client. Images are hardware bitmaps, so every cached one keeps its own graphics
+        // buffer. On the Fire TV Cube (Android 9, 2 GB) a quarter of the large heap of them could run the
+        // GPU out of memory, and hwui ends the app (glGenTextures GL_OUT_OF_MEMORY, 2026-11-28). Turning
+        // hardware bitmaps off instead was measured there to triple the app's memory (98 to 327 MB PSS).
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx)
-                .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.25).build() }
+                .memoryCache {
+                    coil3.memory.MemoryCache.Builder().run {
+                        if (android.os.Build.VERSION.SDK_INT < 29) maxSizeBytes(32L * 1024 * 1024) else maxSizePercent(ctx, 0.25)
+                    }.build()
+                }
                 .diskCache { coil3.disk.DiskCache.Builder().directory(java.io.File(ctx.cacheDir, "images").absolutePath.toPath()).maxSizeBytes(256L * 1024 * 1024).build() }
                 .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { Api.http })) }
                 .build()
