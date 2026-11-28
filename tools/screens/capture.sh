@@ -3,6 +3,8 @@
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
 # A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard) ENTER (the keyboard search key)
 # WAIT<s> (sleep s seconds) and TYPE:<text>. Lines starting with # are notes.
+# FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
+# FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
 set -uo pipefail
 OUT=${OUT:-screens}
 STEPS=${1:-$(dirname "$0")/steps.txt}
@@ -10,16 +12,19 @@ A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 mkdir -p "$OUT"
 key() { $A shell input keyevent "$1"; sleep 0.6; }
 n=0
+failed=""
 # the steps come in on fd 3: adb reads stdin, and would swallow the rest of the file
 while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
+  want=""
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
       PLAY) key 126 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;;
       HOLD) $A shell input keyevent --longpress 23; sleep 1 ;;
       WAIT*) sleep "${k#WAIT}" ;;
+      FOCUS:*) want=${k#FOCUS:} ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
       START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
@@ -29,5 +34,11 @@ while IFS= read -r line <&3; do
   n=$((n + 1)); f=$(printf '%02d-%s' "$n" "$name")
   $A exec-out screencap -p > "$OUT/$f.png"
   $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1
+  if [ -n "$want" ]; then
+    got=$(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1)
+    if [ "$want" = poster ]; then pat='class="android.widget.FrameLayout" package="com.bchoor.marquee" content-desc="[^"]'; else pat="text=\"$want\""; fi
+    if ! printf '%s' "$got" | grep -q "$pat"; then failed="$failed $f"; echo "$f: FOCUS:$want failed, focused: ${got:-nothing}"; fi
+  fi
   echo "$f"
 done 3< "$STEPS"
+if [ -n "$failed" ]; then echo "focus checks failed:$failed"; exit 1; fi
