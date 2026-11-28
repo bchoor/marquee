@@ -36,14 +36,16 @@ func NewFetcher(log *slog.Logger, conns int, limits map[string]int, allow, allow
 	}
 	f := &Fetcher{log: log, conns: conns, limits: limits, allow: allow, allowPriv: allowPrivate, sems: map[string]chan struct{}{}}
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
-		MaxIdleConnsPerHost:   16,
-		IdleConnTimeout:       30 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second,
+		Proxy:           http.ProxyFromEnvironment,
+		DialContext:     (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+		// One request per connection, as in the prototype: Real-Debrid resets above about 8
+		// open connections per file, and pooled idle ones count against that.
+		DisableKeepAlives:     true,
+		ResponseHeaderTimeout: 15 * time.Second,
 	}
-	f.client = &http.Client{Transport: tr, Timeout: 120 * time.Second,
+	// A hung request is retried after 45 s instead of holding a fetch slot for minutes.
+	f.client = &http.Client{Transport: tr, Timeout: 45 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 6 {
 				return errors.New("too many redirects")
