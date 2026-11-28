@@ -119,6 +119,10 @@ abstract class PageActivity : AppCompatActivity() {
     private var sheet: Sheet? = null
     /** When the remote last moved: the menu opens on a fresh ◀ only, never while racing along a row */
     private var movedAt = 0L
+    /** The chip the remote was last on in the open sheet */
+    private var sheetLast: View? = null
+    /** The menu has the remote because [openMenu] gave it */
+    private var menuOpen = false
 
     // ---- the page's zones (nav-spec.md): declared once by each screen ----
     private val zoneList = mutableListOf<Zone>()
@@ -147,15 +151,20 @@ abstract class PageActivity : AppCompatActivity() {
         }
         root.addView(exitNote, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(56) })
         setContentView(root)
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
             movedAt = android.os.SystemClock.uptimeMillis()
             val inMenu = now != null && menu.contains(now)
+            if (now != null && !inMenu) menuOpen = false
             menu.open(inMenu)
             val s = sheet
             when {
-                now == null || inMenu -> {}
-                // an open sheet keeps the remote: focus that slipped out (a rebuilt chip) goes back in
-                s != null -> if (!s.contains(now)) s.view.post { if (sheet === s && currentFocus.let { it == null || !s.contains(it) }) s.focusFirst() }
+                now == null -> {}
+                // the menu is entered only through openMenu: focus Android dropped there goes back to the page
+                inMenu -> if (!menuOpen) root.post { if (!menuOpen && currentFocus.let { it == null || menu.contains(it) }) back2page() }
+                // an open sheet keeps the remote: focus that slipped out (a rebuilt chip) goes back to its last chip
+                s != null -> if (s.contains(now)) sheetLast = now else s.view.post { if (sheet === s && currentFocus.let { it == null || !s.contains(it) }) refocusSheet(s) }
+                // Android moving the remote off a card that was removed or hidden is not a move of the user's: not remembered
+                old != null && (!old.isAttachedToWindow || !old.isShown) -> {}
                 // only moves on the page itself are remembered, never the menu's or a sheet's
                 else -> zoneOf(now)?.let { remember(it, now) }
             }
@@ -255,7 +264,16 @@ abstract class PageActivity : AppCompatActivity() {
     protected fun lastOf(vararg z: Zone): Zone? = z.filter { it.at > 0 && it.root.isShown }.maxByOrNull { it.at }
 
     /** The zone's content was replaced: the next visit uses its entry */
-    protected fun forget(z: Zone) { z.last = null; z.lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION }
+    protected fun forget(z: Zone) {
+        z.last = null
+        z.lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION
+        // a sheet or the menu closing over replaced content lands on the zone's entry, not the old card
+        if (returnZone === z) returnTo = null
+    }
+
+    private fun back2page() { (lastZone ?: startZone)?.let { if (focus(it)) return }; firstFocus()?.requestFocus() }
+
+    private fun refocusSheet(s: Sheet) { val l = sheetLast; if (l != null && l.isAttachedToWindow && l.isShown && s.contains(l) && l.requestFocus()) return; s.focusFirst() }
 
     private fun zoneOf(v: View): Zone? = zoneList.filter { it.contains(v) }.maxByOrNull { depth(it.root) }
 
@@ -315,6 +333,7 @@ abstract class PageActivity : AppCompatActivity() {
     fun openSheet(s: Sheet) {
         capture()
         sheet = s
+        sheetLast = null
         s.show(true)
         paintShade()
         onSheet(true)
@@ -325,6 +344,7 @@ abstract class PageActivity : AppCompatActivity() {
     fun closeSheet() {
         val s = sheet ?: return
         sheet = null
+        sheetLast = null
         onSheet(false)
         restore()
         s.show(false)
@@ -335,10 +355,11 @@ abstract class PageActivity : AppCompatActivity() {
 
     fun openMenu() {
         capture()
+        menuOpen = true
         menu.focus()
     }
 
-    fun closeMenu() = restore()
+    fun closeMenu() { menuOpen = false; restore() }
 
     private fun capture() {
         val f = currentFocus ?: return
@@ -358,6 +379,9 @@ abstract class PageActivity : AppCompatActivity() {
         (lastZone ?: startZone)?.let { if (focus(it)) return }
         firstFocus()?.requestFocus()
     }
+
+    /** A cover over the whole page (the splash): every key is swallowed while it shows */
+    protected open fun covered(): Boolean = false
 
     /** Where the remote lands when the page has nothing to go back to */
     protected open fun firstFocus(): View? = startZone?.let { it.last?.takeIf { v -> v.isShown } ?: it.entry() }
@@ -424,6 +448,8 @@ abstract class PageActivity : AppCompatActivity() {
      * steps; at its edge the zone's exit decides. Android's search across the whole window never does.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // a cover (the splash) takes every key while it shows
+        if (covered()) return true
         if (event.action != KeyEvent.ACTION_DOWN || !::menu.isInitialized) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         val dir = when (code) {
@@ -433,7 +459,8 @@ abstract class PageActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
             else -> return super.dispatchKeyEvent(event)
         }
-        val f = currentFocus ?: return super.dispatchKeyEvent(event)
+        // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
+        val f = currentFocus ?: run { if (zoneList.isEmpty()) return super.dispatchKeyEvent(event); back2page(); return true }
         if (menu.contains(f)) return menu.key(code) { closeMenu() } || super.dispatchKeyEvent(event)
         val s = sheet
         if (s != null) {
@@ -456,7 +483,7 @@ abstract class PageActivity : AppCompatActivity() {
             null -> {}
         }
         val next = f.focusSearch(dir)
-        if (next != null && z.contains(next)) { if (!super.dispatchKeyEvent(event)) next.requestFocus(dir); return true }
+        if (next != null && z.contains(next)) { next.requestFocus(dir); return true }
         val inner = (z.root as? ViewGroup)?.let { android.view.FocusFinder.getInstance().findNextFocus(it, f, dir) }
         if (inner != null) { inner.requestFocus(dir); return true }
         take(z.exit(dir), dir, z, fresh = event.repeatCount == 0 && (dir != View.FOCUS_LEFT || event.eventTime - movedAt > 250))
@@ -730,14 +757,13 @@ class Flow(ctx: android.content.Context, private val gapDp: Int = 5) : ViewGroup
 }
 
 /**
- * The filter sheet: 330 dp from the right, the page darkened and showing through. A title, groups of
- * chips (each group's label in small capitals), and "Back close" at the foot. The list behind updates
- * as chips are picked. The same sheet for sources and for Discover.
+ * The filter sheet: 330 dp from the right, flat (no shadow), the page darkened and showing through. A title,
+ * then groups of chips (each group's label in small capitals). The list behind updates as chips are picked.
+ * The same sheet for sources and for Discover.
  */
 class Sheet(private val ctx: android.content.Context, title: String) {
     private val holder = View(ctx).apply { isFocusable = false }
     private val heading = ctx.label(title, 18f, bold = true)
-    private val note = ctx.label("", 11f, Ui.MUTED)
     private val body = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         clipChildren = false
@@ -748,23 +774,16 @@ class Sheet(private val ctx: android.content.Context, title: String) {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         setBackgroundColor(Ui.SHEET)
-        elevation = ctx.dp(16).toFloat()
         setPadding(ctx.dp(18), ctx.dp(22), ctx.dp(18), ctx.dp(22))
         tag = TAG
-        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(heading)
-        head.addView(note, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dp(10) })
-        addView(head)
-        addView(vScroll(ctx, body), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = ctx.dp(9) })
+        addView(heading)
+        addView(vScroll(ctx, body), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = ctx.dp(12) })
         // holds the remote while the chips are rebuilt, so it never slips out to the page
         addView(holder, LinearLayout.LayoutParams(1, 1))
     }
     /** The chip the remote was on when the sheet was rebuilt: (group, option) */
     private var keep: Pair<String, Int>? = null
     private val groupsBuilt = mutableListOf<Pair<String, List<View>>>()
-
-    /** "3 of 9": what the picks leave */
-    fun note(text: String) { note.text = text }
 
     /** Empties the sheet to rebuild it; the chip the remote is on gets it back once its group is added again */
     fun clear() {
@@ -802,9 +821,10 @@ class Sheet(private val ctx: android.content.Context, title: String) {
      * nearest chip on the line above or below. Null at an edge.
      */
     fun next(from: View, dir: Int): View? {
-        val all = ArrayList<View>().also { body.addFocusables(it, View.FOCUS_DOWN) }.filter { it.isShown && it !== from }
-        val r = android.graphics.Rect().also { from.getGlobalVisibleRect(it) }
-        fun box(v: View) = android.graphics.Rect().also { v.getGlobalVisibleRect(it) }
+        val all = ArrayList<View>().also { body.addFocusables(it, View.FOCUS_DOWN) }.filter { it.visibility == View.VISIBLE && it !== from }
+        // positions in the body's own layout, so chips scrolled out of view are measured whole
+        fun box(v: View) = android.graphics.Rect(0, 0, v.width, v.height).also { body.offsetDescendantRectToMyCoords(v, it) }
+        val r = box(from)
         val n = when (dir) {
             // along the chip line only: a chip whose middle sits within this one's height
             View.FOCUS_LEFT, View.FOCUS_RIGHT -> all.map { it to box(it) }

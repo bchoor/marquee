@@ -129,7 +129,7 @@ class DiscoverActivity : PageActivity() {
         gridZone = zone("grid", grid) {
             right = Exit.ToSheet
             sheet = { this@DiscoverActivity.sheet }
-            entry = { grid.getChildAt(0) }
+            entry = { grid.findViewHolderForAdapterPosition(0)?.itemView ?: grid.getChildAt(0) }
             // a row's first and last posters are its edges: ◀ the menu, ▶ the filters
             step = { f, dir, _ ->
                 val pos = grid.findContainingItemView(f)?.let { grid.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION

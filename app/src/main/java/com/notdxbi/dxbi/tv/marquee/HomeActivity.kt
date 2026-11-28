@@ -59,6 +59,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var loaded = false
     private var focusedOnce = false
     private var splash: Splash? = null
+    private val bornAt = android.os.SystemClock.uptimeMillis()
+
+    /** The splash is the page's cover: it takes every key while it shows (never longer than 8 s) */
+    override fun covered() = splash?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
     private val prefs by lazy { getSharedPreferences("marquee", MODE_PRIVATE) }
     /** Anime rows and the Anime page; off unless turned on in Settings */
     private val showAnime: Boolean get() = prefs.getBoolean("anime", false)

@@ -227,8 +227,16 @@ open class SettingsActivity : PageActivity() {
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setFrame(root)
         // the zones (nav-spec.md): the section names beside their rows; both step on their own
-        val sections = zone("sections", rail) { step = { f, dir, _ -> stepKeys(f, dir) } }
-        val options = zone("options", list) { step = { f, dir, _ -> stepKeys(f, dir) }; left = Exit.To { sections } }
+        val sections = zone("sections", rail) {
+            step = { f, dir, _ -> stepKeys(f, dir) }
+            right = Exit.Do { enterRows() }
+            entry = { railItems.getOrNull(current) }
+        }
+        val options = zone("options", list) {
+            step = { f, dir, _ -> stepKeys(f, dir) }
+            left = Exit.Do { toRail() }
+            back = Exit.Do { toRail() }
+        }
         zones(sections, sections, options)
         show(0)
         railItems[0].requestFocus()
@@ -237,9 +245,7 @@ open class SettingsActivity : PageActivity() {
     }
 
     /** Back: from a section's rows to its name; from the names, the side menu (then "Press Back again to exit") */
-    override fun back() { if (inRows && !menu.isOpen) toRail() else super.back() }
 
-    override fun firstFocus(): View? = railItems.getOrNull(current)
 
     private fun railItem(i: Int, s: Section): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -505,7 +511,6 @@ open class SettingsActivity : PageActivity() {
             when (code) {
                 KeyEvent.KEYCODE_DPAD_UP -> railItems.getOrNull(railIndex - 1)?.requestFocus()
                 KeyEvent.KEYCODE_DPAD_DOWN -> railItems.getOrNull(railIndex + 1)?.requestFocus()
-                KeyEvent.KEYCODE_DPAD_RIGHT -> enterRows()
                 else -> return false
             }
             return true
@@ -519,14 +524,15 @@ open class SettingsActivity : PageActivity() {
             KeyEvent.KEYCODE_DPAD_DOWN -> (i + 1 until rowViews.size).firstOrNull { rowViews[it] != null }?.let { cell = 0; rowViews[it]?.requestFocus() }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val by = if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
-                when (r) {
-                    // Left past the first value goes to the menu, like every other row
-                    is Row.Opt -> if (by < 0 && Prefs.choice(r.key, r.default) <= 0) toRail() else change(r, by)
-                    is Row.Sw -> { val want = by > 0; if (Prefs.on(r.key, r.default) != want) { Prefs.setOn(r.key, want); r.after(); render() } else if (by < 0) toRail() }
-                    is Row.Chips -> { val n = cell + by; if (n in r.options.indices) { cell = n; paintCells(f) } else if (n < 0) toRail() }
-                    is Row.AddonLine -> { val n = cell + by; if (n in 0..1) { cell = n; paintCells(f) } else if (n < 0) toRail() }
-                    else -> if (by < 0) toRail()
+                // ◀ past a row's first value is the zone's edge: back to the section names
+                val edge = when (r) {
+                    is Row.Opt -> if (by < 0 && Prefs.choice(r.key, r.default) <= 0) true else { change(r, by); false }
+                    is Row.Sw -> { val want = by > 0; if (Prefs.on(r.key, r.default) != want) { Prefs.setOn(r.key, want); r.after(); render(); false } else by < 0 }
+                    is Row.Chips -> { val n = cell + by; if (n in r.options.indices) { cell = n; paintCells(f); false } else n < 0 }
+                    is Row.AddonLine -> { val n = cell + by; if (n in 0..1) { cell = n; paintCells(f); false } else n < 0 }
+                    else -> by < 0
                 }
+                if (edge) return false
             }
             else -> return false
         }

@@ -329,7 +329,7 @@ class TitleActivity : PageActivity() {
         headNote = label("", 11f, Ui.MUTED)
         words.addView(headNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
+        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { if (!downloading) openSheet(sheet) } }
         head.addView(summary)
         p.addView(head)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
@@ -400,11 +400,11 @@ class TitleActivity : PageActivity() {
 
     private fun buildSheet() {
         sheet.clear()
-        sheet.group("Resolution", RES, { it == res }) { res = it; filtersTouched = true; render() }
-        sheet.group("Picture", PIC, { it == pic }) { pic = it; filtersTouched = true; render() }
-        sheet.group("Sound", SND, { it == snd }) { snd = it; filtersTouched = true; render() }
+        sheet.group("Resolution", RES, { it == res }) { res = it; filtersTouched = true; forgetSources(); render() }
+        sheet.group("Picture", PIC, { it == pic }) { pic = it; filtersTouched = true; forgetSources(); render() }
+        sheet.group("Sound", SND, { it == snd }) { snd = it; filtersTouched = true; forgetSources(); render() }
         val froms = fromOptions()
-        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; render() }
+        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; forgetSources(); render() }
     }
 
     /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
@@ -450,10 +450,10 @@ class TitleActivity : PageActivity() {
             right = toRight
             entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
         }
-        filterZone = zone("filter", summary) { left = toLeftSide; right = Exit.ToSheet; sheet = filters }
+        filterZone = zone("filter", summary) { left = Exit.Do { toLeft() }; right = Exit.ToSheet; sheet = filters }
         sourcesZone = zone("sources", sourcesList) {
             left = toLeftSide; right = Exit.ToSheet; sheet = filters
-            entry = { sourcesList.getChildAt(0) }
+            entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: sourcesList.getChildAt(0) }
         }
         stack(filterZone, sourcesZone)
         val leftZones = mutableListOf(iconsZone)
@@ -468,7 +468,10 @@ class TitleActivity : PageActivity() {
     }
 
     /** Where ▶ lands on the panel: where the remote last was there, else the first source, else the filter pill */
-    private fun rightZone(): Zone = lastOf(filterZone, sourcesZone) ?: if (adapter.itemCount > 0) sourcesZone else filterZone
+    private fun rightZone(): Zone {
+        val hasSources = adapter.itemCount > 0
+        return lastOf(filterZone, sourcesZone)?.takeIf { it !== sourcesZone || hasSources } ?: if (hasSources) sourcesZone else filterZone
+    }
 
     /** The sources were replaced (another episode, Download): coming back starts at the first */
     private fun forgetSources() { if (::sourcesZone.isInitialized) forget(sourcesZone) }
