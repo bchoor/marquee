@@ -13,6 +13,8 @@ import (
 
 	"github.com/bchoor/marquee-glue/internal/config"
 	"github.com/bchoor/marquee-glue/internal/httpapi"
+	"github.com/bchoor/marquee-glue/internal/mediaserver"
+	"github.com/bchoor/marquee-glue/internal/meta"
 	"github.com/bchoor/marquee-glue/internal/scrub"
 )
 
@@ -33,9 +35,21 @@ func main() {
 
 	probe := config.RunProbes(ctx, cfg, log)
 
+	lib := mediaserver.New(cfg, log)
+	tmdb := meta.NewTMDB(cfg.TMDBToken, cfg.Data, log)
+	omdb := meta.NewOMDB(cfg.OMDBKey, cfg.OMDBDailyStop, cfg.Data, log)
+	// Start-up probes run beside the server so a slow or dead upstream never
+	// delays listening; /glue.json reports each feature as it answers.
+	if lib != nil {
+		go lib.Probe(ctx)
+	}
+	if tmdb != nil {
+		go tmdb.Probe(ctx)
+	}
+
 	var scrubber httpapi.Scrubber
 	if cfg.ScrubEnabled && probe.FFmpeg != "" {
-		s, err := scrub.New(ctx, cfg, probe, log)
+		s, err := scrub.New(ctx, cfg, probe, lib, log)
 		if err != nil {
 			log.Error("scrub disabled", "err", err)
 		} else {
@@ -49,7 +63,11 @@ func main() {
 			Config: cfg,
 			Probe:  probe,
 			Log:    log,
-			Scrub:  scrubber,
+
+			Library: lib,
+			TMDB:    tmdb,
+			OMDB:    omdb,
+			Scrub:   scrubber,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
