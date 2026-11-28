@@ -1,8 +1,10 @@
 package com.notdxbi.dxbi.tv.marquee
 
 import android.content.Context
+import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -179,12 +181,29 @@ object Api {
         }
     }
 
+    /** This TV's name as set in its system settings ("Living room TV"), else its model */
+    private var tvName = android.os.Build.MODEL.orEmpty()
+
+    /**
+     * Calls to marquee-server say which TV and which build they come from (X-Marquee-Client,
+     * X-Marquee-Version), so the server's TV list and usage meter name each TV. No other host gets them.
+     */
+    private val ours = okhttp3.Interceptor { chain ->
+        val req = chain.request()
+        val server = MarqueeServer.address.takeIf { it.isNotEmpty() }?.let { MarqueeServer.normal(it).toHttpUrlOrNull()?.host }
+        if (server == null || req.url.host != server) chain.proceed(req)
+        else chain.proceed(req.newBuilder().header("X-Marquee-Client", tvName).header("X-Marquee-Version", BuildConfig.VERSION_NAME).build())
+    }
+
     private lateinit var prefs: android.content.SharedPreferences
     fun init(context: Context) {
         prefs = context.getSharedPreferences("marquee", Context.MODE_PRIVATE)
         assets = context.applicationContext.assets
+        val named = try { android.provider.Settings.Global.getString(context.contentResolver, "device_name") } catch (_: Exception) { null }
+        // headers carry printable ASCII only
+        tvName = (named ?: tvName).filter { it in ' '..'~' }.trim().take(40).ifEmpty { "Marquee TV" }
         http = base().cache(okhttp3.Cache(java.io.File(context.cacheDir, "http"), 64L * 1024 * 1024))
-            .addNetworkInterceptor(keep).build()
+            .addInterceptor(ours).addNetworkInterceptor(keep).build()
     }
 
     var authKey: String?
