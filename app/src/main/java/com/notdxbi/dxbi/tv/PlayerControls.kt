@@ -835,6 +835,7 @@ class PlayerControls(
             else -> "Smooth"
         }
         val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
+        android.util.Log.i("MarqueeConn", "status=$status ahead=${"%.0f".format(ahead)}/${"%.0f".format(target)} now=$now needs=$needs")
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val service = when {
