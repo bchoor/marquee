@@ -62,15 +62,15 @@ class TitleActivity : PageActivity() {
     private var loadJob: Job? = null
     /** "More" pressed: every source, not only the best few of each resolution */
     private var showAll = false
-    /** The filter: one choice per group; Settings > Sources sets where it starts */
-    private var res = when (Prefs.defaultRes) { "4K" -> 1; "1080p" -> 2; else -> 0 }
-    private var pic = if ("DV" in Prefs.defaultMust) 1 else 0
-    private var snd = if ("Atmos" in Prefs.defaultMust) 1 else 0
-    /** null: every add-on; YOUR_COPY: Emby; else an add-on's short name */
-    private var from: String? = null
-    /** Download only: 0 any, 1 feednet, 2 swarm (cached or not: the bolt already says instant) */
-    private var kind = 0
-    /** true once you change the filter here; until then the default filter gives way when it would hide every source */
+    /**
+     * The filter (Bikram, 2026-11-28): every chip starts on and you turn off what you don't want; chips in a
+     * group are OR. What's off sticks across titles (Prefs); Settings > Sources says where a group starts
+     * until it is first changed. A source a group can't place (no resolution in its name, say) is never hidden.
+     */
+    private val off = HashMap<String, MutableSet<String>>()
+    /** This page only: a stuck filter that would hide every source gives way until you change it here */
+    private var givenWay = false
+    /** true once you change the filter here; until then a filter that would hide every source gives way */
     private var filtersTouched = false
 
     // ---- the list (a show's episodes, a collection's films) ----
@@ -81,6 +81,32 @@ class TitleActivity : PageActivity() {
     private val filmMinutes = HashMap<String, Int>()
     private var rowFocus: Job? = null
     private var showMeta: JSONObject? = null
+    // ---- a collection (mock A2): rich film rows, the chosen one carrying the buttons ----
+    private lateinit var filmRows: FilmRows
+    /** The chosen film's own lines, moved with it: the Plays line, the buttons, the library line */
+    private lateinit var extras: LinearLayout
+    private lateinit var playsBolt: ImageView
+    private lateinit var playsLine: TextView
+    private lateinit var libBox: LinearLayout
+    private lateinit var libIcon: ImageView
+    private lateinit var libText: TextView
+    private lateinit var libSub: TextView
+    private lateinit var libBar: android.widget.ProgressBar
+    private lateinit var libPct: TextView
+    private var restartButton: IconPill? = null
+    private lateinit var collIcons: LinearLayout
+    private var pinButton: IconPill? = null
+    private var collZone: Zone? = null
+    /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
+    private val filmMeta = HashMap<String, JSONObject>()
+    /** A film a source tagged Extended: "" when its length isn't measured, else that length */
+    private val filmExt = HashMap<String, String>()
+    /** "lib" or "dl" for films a source or the server said so of */
+    private val filmLib = HashMap<String, String>()
+    /** Another film was just chosen and its sources are asked for after a short pause (racing ▲ ▼ asks nothing) */
+    private var pendingLoad = false
+    private var dlLine = ""
+    private var dlPct = -1
 
     // ---- the views ----
     private lateinit var backdrop: ImageView
@@ -116,6 +142,12 @@ class TitleActivity : PageActivity() {
     private var downloadButton: IconPill? = null
     private var cancelButton: IconPill? = null
     private var replaceButton: IconPill? = null
+    private var upButton: IconPill? = null
+    private var downButton: IconPill? = null
+    /** The movie page's bottom line: In Jellyfin (or the download's state) and which source Play uses */
+    private var libLine: LinearLayout? = null
+    private var movieLibText: TextView? = null
+    private var libPlays: TextView? = null
     private lateinit var downloadNote: TextView
     private lateinit var downloadBar: android.widget.ProgressBar
     private var trailerYt: String? = null
@@ -174,8 +206,10 @@ class TitleActivity : PageActivity() {
         build()
         name.text = shownName()
         backdrop.load(backdropFor(item))
-        item.poster.takeIf { it.startsWith("http") }?.let { poster.load(it) }
-        loadLogo(item.id)
+        if (mode != Mode.COLLECTION) {
+            if (mode == Mode.MOVIE) poster.load(backdropFor(item)) else item.poster.takeIf { it.startsWith("http") }?.let { poster.load(it) }
+            loadLogo(item.id)
+        }
         if (mode == Mode.SHOW) sdesc.text = item.description else if (mode != Mode.COLLECTION) plot.text = item.description
         paintList()
 
@@ -187,6 +221,7 @@ class TitleActivity : PageActivity() {
                 Mode.COLLECTION -> {}
             }
             if (mode == Mode.COLLECTION) { loadFilms(); return@launch }
+            if (Trakt.loadThumbs()) paintThumbs()
             val m = Session.meta(item.type, item.id)
             if (m != null) fill(m) else if (mode == Mode.SHOW && videoId.isEmpty()) headNote.text = "Couldn't load the episodes"
         }
@@ -202,9 +237,23 @@ class TitleActivity : PageActivity() {
         page.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.4f)) }, match())
 
         left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-        left.addView(header())
+        // a collection (mock A2): one page line over the films instead of the header
+        if (mode == Mode.COLLECTION) page.addView(pageLine(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(Ui.EDGE); topMargin = dp(Ui.LINE_TOP)
+        }) else left.addView(if (mode == Mode.MOVIE) movieTop() else header())
         when (mode) {
-            Mode.MOVIE, Mode.EPISODE -> {
+            Mode.MOVIE -> {
+                // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
+                plot = label("", 13f, Ui.DESC, lines = 4).apply { setLineSpacing(0f, 1.42f) }
+                left.addView(plot, column(top = 8))
+                facts = label("", 12f, Ui.MUTED, lines = 2).apply { setLineSpacing(0f, 1.45f) }
+                left.addView(facts, column(top = 8))
+                icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+                fillIcons()
+                left.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+                left.addView(libraryLine(), column(top = 12))
+            }
+            Mode.EPISODE -> {
                 plot = label("", 13f, Ui.DESC, lines = 4).apply { setLineSpacing(0f, 1.45f) }
                 left.addView(plot, column(top = GAP))
                 facts = label("", 12f, Ui.MUTED, lines = 2).apply { setLineSpacing(0f, 1.45f) }
@@ -224,15 +273,34 @@ class TitleActivity : PageActivity() {
                     left.addView(pills.view, column(top = GAP - 4))
                 }
                 rowsList = scrollList(this).apply {
-                    layoutManager = KeylineLayout(context)
-                    adapter = rows
                     itemAnimator = null
+                    if (mode == Mode.COLLECTION) {
+                        filmRows = FilmRows(buildExtras())
+                        layoutManager = CentreLayout(context)
+                        adapter = filmRows
+                        // the films above and below fade out at the list's edges (mock A2)
+                        isVerticalFadingEdgeEnabled = true
+                        setFadingEdgeLength(dp(56))
+                        // room above the first film and below the last, so either can sit in the middle
+                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                            val pad = (v.height / 2 - dp(CHOSEN_HALF)).coerceAtLeast(0)
+                            if (v.paddingTop != pad) v.post { v.setPadding(0, pad, 0, pad) }
+                        }
+                    } else {
+                        layoutManager = KeylineLayout(context)
+                        adapter = rows
+                    }
                 }
-                left.addView(rowsList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(if (mode == Mode.SHOW) GAP - 4 else GAP) })
+                left.addView(rowsList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    topMargin = dp(when (mode) { Mode.SHOW -> GAP - 4; Mode.COLLECTION -> 0; else -> GAP })
+                })
             }
         }
-        page.addView(left, FrameLayout.LayoutParams(dp(Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
-            marginStart = dp(Ui.EDGE); topMargin = dp(Ui.TITLE_TOP); bottomMargin = dp(Ui.TITLE_BOTTOM)
+        val coll = mode == Mode.COLLECTION
+        page.addView(left, FrameLayout.LayoutParams(dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
+            marginStart = dp(Ui.EDGE)
+            topMargin = dp(if (coll) Ui.COLL_LIST_TOP else Ui.TITLE_TOP)
+            bottomMargin = dp(if (coll) Ui.COLL_LIST_BOTTOM else Ui.TITLE_BOTTOM)
         })
 
         panel = sourcesPanel()
@@ -243,9 +311,152 @@ class TitleActivity : PageActivity() {
         buildSheet()
         declareZones()
         playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
+        // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
+        if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            val inList = now != null && inside(rowsList, now)
+            filmRows.ring(inList, rowsList)
+            if (inList) rowsList.post { centre() }
+        }
+    }
+
+    /** A collection's page line (mock A2): COLLECTION, its name, how many films and how many watched */
+    private fun pageLine(): View {
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        line.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
+        name = label("", 18f, bold = true)
+        line.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        meta = MetaLine(this, 12f)
+        line.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        // the collection's own buttons, as before: My List (pins the collection) and More like this
+        collIcons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        val pin = icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
+        collIcons.addView(pin, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)))
+        if (Tmdb.enabled) collIcons.addView(icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { marginStart = dp(8) })
+        line.addView(collIcons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        updatePinButton()
+        return line
+    }
+
+    private fun updatePinButton() {
+        val b = pinButton ?: return
+        val on = Collections.isPinned(item.id)
+        b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
+        b.contentDescription = if (on) "On My List" else "My List"
+    }
+
+    /**
+     * The chosen film's own lines (mock A2), one set moved from film to film: which source Resume plays,
+     * the buttons, and the library line (only when the film is in the library or on its way).
+     */
+    private fun buildExtras(): View {
+        extras = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val plays = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        playsBolt = ImageView(this).apply { setImageResource(R.drawable.ic_mq_bolt); visibility = View.GONE }
+        plays.addView(playsBolt, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(5) })
+        playsLine = label("", 10f, Ui.MUTED)
+        plays.addView(playsLine, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        extras.addView(plays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        fillIcons()
+        extras.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
+        libBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        libBox.addView(View(this).apply { setBackgroundColor(Ui.TAG) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+        val lib = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        libIcon = ImageView(this)
+        lib.addView(libIcon, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(7) })
+        libText = label("", 11f, Ui.WARN, bold = true)
+        lib.addView(libText)
+        libSub = label("", 11f, Ui.MUTED)
+        lib.addView(libSub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7) })
+        libBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.WARN)
+            visibility = View.GONE
+        }
+        lib.addView(libBar, LinearLayout.LayoutParams(0, dp(3), 1f).apply { marginStart = dp(7) })
+        libPct = label("", 11f, Ui.WARN, bold = true).apply { visibility = View.GONE }
+        lib.addView(libPct, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7) })
+        libBox.addView(lib, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        extras.addView(libBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        return extras
+    }
+
+    /** The chosen film's card in the middle of the list (mock A2: the films above and below fade at the edges) */
+    private fun centre() {
+        if (mode != Mode.COLLECTION) return
+        val pos = filmRows.items.indexOfFirst { it.id == filmRows.chosen }
+        if (pos < 0) return
+        val lm = rowsList.layoutManager as LinearLayoutManager
+        val v = lm.findViewByPosition(pos)
+        if (v == null) { lm.scrollToPositionWithOffset(pos, rowsList.height / 2 - dp(CHOSEN_HALF)); return }
+        val dy = (v.top + v.bottom) / 2 - rowsList.height / 2
+        if (dy != 0) rowsList.smoothScrollBy(0, dy)
     }
 
     private fun column(top: Int) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
+
+    /** The movie page's top (mock 2026-11-28): the 16:9 backdrop with the logo (or name) on it, the meta line under it */
+    private fun movieTop(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val banner = FrameLayout(this).apply {
+            background = round(Ui.SURFACE_2, 8, this@TitleActivity)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        banner.addView(poster, match())
+        banner.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.45f)) }, match())
+        name = label("", 26f, bold = true, lines = 1).apply { setShadowLayer(dp(6).toFloat(), 0f, dp(2).toFloat(), Ui.BG) }
+        banner.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = dp(14); marginEnd = dp(14); bottomMargin = dp(10)
+        })
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
+        banner.addView(logo, FrameLayout.LayoutParams(dp(LOGO_W - 60), dp(LOGO_H), Gravity.BOTTOM or Gravity.START).apply { marginStart = dp(14); bottomMargin = dp(10) })
+        col.addView(banner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.MOVIE_BANNER_H)))
+        meta = MetaLine(this, 12f)
+        col.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        // the other pages' parts, never shown here
+        kicker = label(""); epTitle = label(""); sdesc = label("")
+        progress = LinearLayout(this); progressText = label(""); progressBar = View(this)
+        return col
+    }
+
+    /** The movie page's last line: "In Jellyfin · 4K DV · Atmos · 61.2 GB" or the download's state, and "Plays: …" at the right */
+    private fun libraryLine(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.FILL, 6, this@TitleActivity); setPadding(dp(10), dp(6), dp(10), dp(6)); visibility = View.GONE }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        movieLibText = label("", 11f, Ui.MUTED)
+        row.addView(movieLibText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        libPlays = label("", 11f, Ui.MUTED)
+        row.addView(libPlays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        box.addView(row)
+        downloadNote = label("", 11f, Ui.MUTED).apply { visibility = View.GONE }
+        box.addView(downloadNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        downloadBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            visibility = View.GONE
+        }
+        box.addView(downloadBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(4) })
+        libLine = box
+        return box
+    }
+
+    /** Fills the library line from the sources: your copy, the download's state, and what Play will use */
+    private fun paintLibrary() {
+        val box = libLine ?: return
+        val mine = sources.firstOrNull { it.local }
+        movieLibText?.text = if (mine == null) "" else SpannableStringBuilder().apply {
+            append("In $EMBY"); setSpan(ForegroundColorSpan(Ui.GO), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append("   " + listOf(listOf(mine.resLabel, mine.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "), mine.soundLabel, mine.size)
+                .filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+        val best = pick()
+        libPlays?.text = if (best == null || best.local) "" else "Plays: ${best.addon.name.uppercase()} ${best.resLabel}"
+        box.visibility = if (movieLibText?.text.isNullOrEmpty() && libPlays?.text.isNullOrEmpty() && downloadNote.visibility != View.VISIBLE) View.GONE else View.VISIBLE
+    }
 
     /** The header: the poster, and beside it (to its foot) the logo or name, the lines under it and the round icons */
     private fun header(): View {
@@ -299,15 +510,26 @@ class TitleActivity : PageActivity() {
     /** The round icons, 8 dp apart: what each page has (the mock-up's lists) */
     private fun fillIcons() {
         val list = mutableListOf<IconPill>()
+        if (mode == Mode.COLLECTION) { filmIcons(list); return }
         playButton = icon(R.drawable.ic_mq_play, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
         if (mode == Mode.MOVIE || mode == Mode.EPISODE) list += playButton else playButton.visibility = View.GONE
+        // mock 2026-11-28: Resume, restart, +, thumbs up, thumbs down, Trailer, More like this, Download
+        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_replace, "Play from the start").apply {
+            visibility = View.GONE
+            setOnClickListener { pick()?.let { startOver = true; play(it) } }
+            restartButton = this
+        }
+        if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        if (mode == Mode.MOVIE || mode == Mode.SHOW) {
+            list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
+            list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
+        }
         if (mode == Mode.MOVIE || mode == Mode.SHOW) list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
             setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } }
             trailerButton = this
         }
-        if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
-        if (mode != Mode.EPISODE && Tmdb.enabled) list += icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } }
+        if (mode != Mode.EPISODE && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
         if (mode == Mode.MOVIE) {
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
@@ -319,6 +541,81 @@ class TitleActivity : PageActivity() {
             icons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { if (i > 0) marginStart = dp(8) })
         }
         updateListButton()
+        paintThumbs()
+    }
+
+    /**
+     * A collection's buttons, on the chosen film (mock A2): Resume or Play, ↺ from the start (icon only,
+     * only when part-watched), + My List, Download, Trailer, ⓘ the movie page. Hold OK opens the quick menu.
+     */
+    private fun filmIcons(list: MutableList<IconPill>) {
+        playButton = icon(R.drawable.ic_mq_play, "Play").apply { setOnClickListener { playFilm(fromStart = false) } }
+        list += playButton
+        list += icon(R.drawable.ic_mq_replace, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
+        list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
+        list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
+        list += icon(R.drawable.ic_mq_replace, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+        list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
+            visibility = View.GONE
+            setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, target.name) } }
+            trailerButton = this
+        }
+        list += icon(R.drawable.ic_mq_info, "Movie page").apply { setOnClickListener { Session.open(this@TitleActivity, target) } }
+        list.forEachIndexed { i, b ->
+            b.setOnLongClickListener { v -> holdMenu(v); true }
+            icons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(FILM_ICON)).apply { if (i > 0) marginStart = dp(6) })
+        }
+        updateListButton()
+    }
+
+    /** Hold OK on a film, as before: its page, play from where you are or from the start, Mark as watched */
+    private fun holdMenu(v: View) {
+        val film = films.firstOrNull { it.id == target.id } ?: return
+        val started = progressMs(film.id)
+        val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_trailer, "Movie page") { Session.open(this, film.item()) })
+        if (started > 30_000) entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from ${clock(started)}") { playFilm(fromStart = false) }
+        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playFilm(fromStart = true) }
+        if (!Collections.watched(film.id)) entries += QuickMenu.Entry(R.drawable.ic_mq_check, "Mark as watched") { markFilmWatched(film) }
+        QuickMenu.menu(this, v, entries)
+    }
+
+    /** Resume (or ↺ from the start) on the chosen film: its sources may still be coming, then it plays when they are in */
+    private fun playFilm(fromStart: Boolean) {
+        startOver = fromStart
+        val p = if (pendingLoad) null else pick()
+        if (p != null) { play(p); return }
+        autoplay = true
+        rowFocus?.cancel()
+        loadSources()
+    }
+
+    /** ◀ ▶ along the chosen film's buttons, ▲ ▼ to the film before or after (mock A2); past the ends, the zone's exits */
+    private fun cardStep(f: View, dir: Int): Boolean? {
+        if (!inside(icons, f)) return null
+        return when (dir) {
+            View.FOCUS_UP -> moveFilm(-1)
+            View.FOCUS_DOWN -> moveFilm(1)
+            else -> {
+                val shown = (0 until icons.childCount).map { icons.getChildAt(it) }.filter { it.isShown && it.isFocusable }
+                val i = shown.indexOf(f)
+                if (i < 0) return null
+                val next = shown.getOrNull(if (dir == View.FOCUS_LEFT) i - 1 else i + 1) ?: return false
+                next.requestFocus()
+                true
+            }
+        }
+    }
+
+    /** The film before or after becomes the chosen one: the remote lands on its Resume/Play, its sources follow after a pause */
+    private fun moveFilm(by: Int): Boolean {
+        val i = films.indexOfFirst { it.id == target.id }
+        val f = films.getOrNull(i + by) ?: return false
+        selectFilm(f, load = false)
+        playButton.requestFocus()
+        rowFocus?.cancel()
+        rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); if (target.id == f.id && pendingLoad) loadSources() }
+        return true
     }
 
     /** The sources panel: "Sources" and its note on one baseline, the filter summary at the right, then the cards */
@@ -337,15 +634,21 @@ class TitleActivity : PageActivity() {
         headNote = label("", 11f, Ui.MUTED)
         words.addView(headNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
+        summary = pill(listOf("All", "Any quality"), arrow = false, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
         head.addView(summary)
+        // the summary pill's middle lines up with the note's (the count, what the indexers are doing), not the big heading's
+        head.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val noteMid = words.top + headNote.top + headNote.height / 2f
+            val dy = noteMid - (summary.top + summary.height / 2f)
+            if (kotlin.math.abs(summary.translationY - dy) > 0.5f) summary.translationY = dy
+        }
         p.addView(head)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
         return p
     }
 
     /** 420 dp at the right; beside an open sheet, 400 dp with its right edge 10 dp off the sheet */
-    private fun panelPlace(beside: Boolean) = FrameLayout.LayoutParams(dp(if (beside) Ui.PANEL_W_BESIDE else Ui.PANEL_W), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
+    private fun panelPlace(beside: Boolean) = FrameLayout.LayoutParams(dp(when { mode == Mode.COLLECTION -> Ui.COLL_PANEL_W; beside -> Ui.PANEL_W_BESIDE; mode == Mode.MOVIE -> Ui.PANEL_W_MOVIE; else -> Ui.PANEL_W }), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
         topMargin = dp(Ui.PANEL_MARGIN); bottomMargin = dp(Ui.PANEL_MARGIN)
         marginEnd = dp(if (beside) Ui.SHEET_W + 10 else Ui.PANEL_MARGIN)
     }
@@ -398,6 +701,11 @@ class TitleActivity : PageActivity() {
         }
     }
 
+    /** A collection's films: the page centres the chosen card itself ([centre]), so the list never scrolls on its own to a focused button */
+    private class CentreLayout(ctx: android.content.Context) : LinearLayoutManager(ctx) {
+        override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean) = true
+    }
+
     private fun inside(parent: View, v: View): Boolean {
         var p: View? = v
         while (p != null) { if (p === parent) return true; p = p.parent as? View }
@@ -409,13 +717,40 @@ class TitleActivity : PageActivity() {
     private fun buildSheet() {
         sheet.clear()
         sheet.title(if (downloading) "Filter releases" else "Filter sources")
-        // Download: how the release arrives comes first, then the same groups as Sources
-        if (downloading) sheet.group("Type", KINDS, { it == kind }) { kind = it; refilter() }
-        sheet.group("Resolution", RES, { it == res }) { res = it; refilter() }
-        sheet.group("Picture", PIC, { it == pic }) { pic = it; refilter() }
-        sheet.group("Sound", SND, { it == snd }) { snd = it; refilter() }
+        // From first, then the cut and the source (they shape the rest), then resolution, picture, sound;
+        // Download adds how the release arrives after From
         val froms = fromOptions()
-        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; refilter() }
+        chips("From", froms)
+        if (downloading) chips("Type", KINDS)
+        chips("Edition", EDITIONS)
+        chips("Source", ORIGINS)
+        chips("Resolution", RES)
+        chips("Picture", PIC)
+        chips("Sound", SND)
+    }
+
+    /** One group of on/off chips; OK turns one off or back on */
+    private fun chips(group: String, options: List<String>) =
+        sheet.group(group, options, { options[it] !in offIn(group) }) { i ->
+            // the filter had given way (all on): the other groups stay as shown here, all on, for this page
+            if (givenWay) { groups().forEach { off[it] = mutableSetOf() }; givenWay = false }
+            val now = offIn(group).toMutableSet()
+            if (!now.remove(options[i])) now.add(options[i])
+            off[group] = now
+            Prefs.setFilterOff(group, now)
+            refilter()
+        }
+
+    /** What's off in a group: stuck from before, else where Settings > Sources starts it (all on while it gives way) */
+    private fun offIn(group: String): Set<String> = if (givenWay) emptySet() else off.getOrPut(group) {
+        Prefs.filterOff(group) {
+            when (group) {
+                "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("1080p", "720p"); "1080p" -> setOf("4K", "720p"); else -> emptySet() }
+                "Picture" -> if ("DV" in Prefs.defaultMust) setOf("HDR", "SDR") else emptySet()
+                "Sound" -> if ("Atmos" in Prefs.defaultMust) SND.toSet() - "Atmos" else emptySet()
+                else -> emptySet()
+            }
+        }.toMutableSet()
     }
 
     /** A filter chip picked: the list starts again at its best (its top), not where the last list was scrolled */
@@ -426,12 +761,12 @@ class TitleActivity : PageActivity() {
         sourcesList.scrollToPosition(0)
     }
 
-    /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
-    private fun fromOptions(): List<String?> {
+    /** Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
+    private fun fromOptions(): List<String> {
         // add-ons in the user's own order, never in the order they happened to answer
         val names = if (downloading) releaseCounts.keys.toList()
             else Session.addons.map { it.name }.filter { counts.containsKey(it) }.map { short(it) }.distinct()
-        return listOf<String?>(null) + (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
+        return (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
     }
 
 
@@ -444,15 +779,23 @@ class TitleActivity : PageActivity() {
         paintHeading()
     }
 
-    private fun on() = res != 0 || pic != 0 || snd != 0 || from != null || (downloading && kind != 0)
+    private fun optionsOf(group: String): List<String> = when (group) {
+        "From" -> fromOptions(); "Type" -> KINDS; "Edition" -> EDITIONS; "Source" -> ORIGINS
+        "Resolution" -> RES; "Picture" -> PIC; else -> SND
+    }
+
+    /** Groups shown in this screen's sheet */
+    private fun groups() = listOf("From") + (if (downloading) listOf("Type") else emptyList()) + listOf("Edition", "Source", "Resolution", "Picture", "Sound")
+
+    private fun on() = groups().any { offIn(it).isNotEmpty() }
 
     private fun matches(s: Source): Boolean {
-        val r = when (res) { 1 -> s.res >= 2160; 2 -> s.res in 1080..2159; 3 -> s.res in 720..1079; else -> true }
-        val p = when (pic) { 1 -> s.pictureLabel == "DV"; 2 -> s.pictureLabel.startsWith("HDR"); 3 -> s.pictureLabel == "SDR"; else -> true }
-        val a = when (snd) { 1 -> s.atmos; 2 -> s.surround; 3 -> !s.audio.startsWith("DTS"); else -> true }
-        val f = when (from) { null -> true; YOUR_COPY -> s.local; else -> short(s.addon.name) == from && !s.local }
-        val k = !downloading || kind == 0 || (kind == 1) == (movielib.kind(s) == movielib.Kind.feednet)
-        return r && p && a && f && k
+        fun ok(group: String, chip: String?) = chip == null || chip !in offIn(group)
+        val from = if (s.local) YOUR_COPY else short(s.addon.name)
+        return ok("From", from) &&
+            (!downloading || ok("Type", if (movielib.kind(s) == movielib.Kind.feednet) "feednet" else "swarm")) &&
+            ok("Edition", editionChip(s)) && ok("Source", originChip(s)) && ok("Resolution", resChip(s)) &&
+            ok("Picture", picChip(s)) && ok("Sound", soundChip(s))
     }
 
     // ================================================================ the keys
@@ -466,7 +809,12 @@ class TitleActivity : PageActivity() {
         val toRight = Exit.To { rightZone() }
         val toLeftSide = Exit.Do { if (downloading) leaveDownload() else toLeft() }
         val filters = { sheet }
-        iconsZone = zone("icons", icons) {
+        iconsZone = if (mode == Mode.COLLECTION) zone("film", rowsList) {
+            // the chosen film's buttons: ◀ past the first opens the menu, ▶ past the last goes to the sources
+            right = toRight
+            entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
+            step = { f, dir, _ -> cardStep(f, dir) }
+        } else zone("icons", icons) {
             right = toRight
             entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
         }
@@ -478,11 +826,19 @@ class TitleActivity : PageActivity() {
         stack(filterZone, sourcesZone)
         val leftZones = mutableListOf(iconsZone)
         if (mode == Mode.SHOW) pillsZone = zone("pills", pills.view) { right = toRight }.also { leftZones += it }
-        if (mode == Mode.SHOW || mode == Mode.COLLECTION) listZone = zone("list", rowsList) {
+        if (mode == Mode.SHOW) listZone = zone("list", rowsList) {
             right = toRight
             entry = { rowView(rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: rowsList.getChildAt(0) }
         }.also { leftZones += it }
-        if (leftZones.size > 1) stack(*leftZones.toTypedArray()) else iconsZone.down = toRight
+        if (mode == Mode.COLLECTION) {
+            // the collection's buttons on the page line sit above the films: ▲ from the first film, ▼ back
+            val z = zone("collection", collIcons) { right = toRight }
+            collZone = z
+            z.down = Exit.To { iconsZone }
+            iconsZone.up = Exit.To { z }
+            leftZones += z
+        }
+        if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
         val start = listZone ?: iconsZone
         zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
     }
@@ -502,7 +858,7 @@ class TitleActivity : PageActivity() {
     private fun toRight() { focus(rightZone()) }
 
     private fun toLeft() {
-        val z = lastOf(iconsZone, *listOfNotNull(pillsZone, listZone).toTypedArray()) ?: listZone ?: iconsZone
+        val z = lastOf(iconsZone, *listOfNotNull(pillsZone, listZone, collZone).toTypedArray()) ?: listZone ?: iconsZone
         if (!focus(z)) focus(iconsZone)
     }
 
@@ -538,7 +894,8 @@ class TitleActivity : PageActivity() {
             background = m.optString("background").ifEmpty { item.background }, description = m.optString("description").ifEmpty { item.description })
         if (mode != Mode.COLLECTION) target = item
         name.text = shownName()
-        posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
+        if (mode == Mode.MOVIE) { if (item.background.isNotEmpty()) poster.load(item.background) }
+        else posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
         m.optString("logo").takeIf { it.startsWith("http") }?.let { url ->
             logo.load(url) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE }) }
@@ -581,7 +938,12 @@ class TitleActivity : PageActivity() {
         val cert = m.optString("certification").takeIf { it != "null" }.orEmpty()
         val imdb = m.optString("imdbRating")
         when (mode) {
-            Mode.MOVIE -> meta.set(MetaLine.of(year, runtimeText(runtimeMinutes(m.optString("runtime"))), cert, imdb, item))
+            Mode.MOVIE -> {
+                // a longer cut only when a source is tagged Extended and says how long it runs; never guessed
+                val base = runtimeMinutes(m.optString("runtime"))
+                val ext = sources.filter { it.edition == "EXTENDED" && it.minutes > base + 2 }.maxOfOrNull { it.minutes } ?: 0
+                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""))
+            }
             Mode.SHOW -> {
                 val n = m.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
                 meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item))
@@ -700,30 +1062,118 @@ class TitleActivity : PageActivity() {
         try { Play.library = Api.library().associateBy { it.optString("_id") }.toMutableMap() } catch (_: Exception) {}
         films = Collections.films(item.id)
         if (films.isEmpty()) { headNote.text = "Couldn't load this collection's films"; return }
-        val s = Collections.standing(films)
-        progressText.text = if (s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"
-        progressBar.layoutParams = (progressBar.layoutParams as FrameLayout.LayoutParams).apply { width = dp(PROGRESS_W) * s.watched / s.total.coerceAtLeast(1) }
-        progressBar.requestLayout()
-        Collections.known(item.id)?.let { k -> if (item.poster.isEmpty() && k.poster.isNotEmpty()) poster.load(k.poster) }
-        paintFilms()
-        val next = s.next ?: films.last()
+        val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
-        rowsList.post { if (currentFocus == null || inside(icons, currentFocus!!)) itemAt(rowsList, films.indexOf(next).coerceAtLeast(0)) }
-        // each film's running time, for its row and the collection's total
-        films.map { f -> lifecycleScope.async { f.id to runtimeMinutes(Session.meta("movie", f.id)?.optString("runtime").orEmpty()) } }.awaitAll()
-            .forEach { (id, m) -> if (m > 0) filmMinutes[id] = m }
+        paintFilms()
+        // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
+        val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
+        (rowsList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(films.indexOf(next).coerceAtLeast(0), rowsList.height / 2 - dp(CHOSEN_HALF))
+        rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
+        // each film's details (plot, cast, IMDb, running time, trailer) and its RT score (the server's OMDb)
+        films.map { f -> lifecycleScope.async { f.id to Session.meta("movie", f.id) } }.awaitAll().forEach { (id, m) ->
+            if (m == null) return@forEach
+            filmMeta[id] = m
+            runtimeMinutes(m.optString("runtime")).let { if (it > 0) filmMinutes[id] = it }
+        }
+        for (f in films) Omdb.fetch(f.id) { if (!isDestroyed) paintFilms() }
+        adapter.runtimeMin = filmMinutes[target.id] ?: 0
+        paintTrailer()
         paintFilms()
     }
 
     private fun paintFilms() {
         val s = Collections.standing(films)
-        val total = films.sumOf { filmMinutes[it.id] ?: 0 }
-        meta.set(listOf("${films.size} films", Collections.years(films), if (total > 0) runtimeText(total) else ""))
-        rows.set(films.map { f ->
-            TitleRow(f.id, f.title, listOf(f.year, runtimeText(filmMinutes[f.id] ?: 0)).filter { it.isNotEmpty() }.joinToString("  ·  "),
-                "https://images.metahub.space/poster/medium/${f.id}/img", poster = true, progress = Collections.progress(f.id),
-                done = Collections.watched(f.id), next = f.id == s.next?.id)
+        meta.set(listOf("${films.size} films", if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
+        filmRows.set(films.map { f ->
+            val m = filmMeta[f.id]
+            fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
+            FilmRow(f.id, f.title, f.year, "https://images.metahub.space/poster/medium/${f.id}/img",
+                imdb = text("imdbRating").ifEmpty { f.rating }, runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
+                starring = m?.let { names(it, "cast", 3) }.orEmpty(), desc = text("description"),
+                progress = progressOf(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty())
         })
+    }
+
+    /** The chosen film's trailer, from its details */
+    private fun paintTrailer() {
+        trailerYt = Session.trailerId(filmMeta[target.id])
+        trailerButton?.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
+    }
+
+    /**
+     * The chosen film's library line (mock A2), and its tag on the other rows: downloading (the server's
+     * queue, as Download follows it) or in the library (a source from it). No line when there is no copy.
+     */
+    private fun paintLib() {
+        if (mode != Mode.COLLECTION || !::libBox.isInitialized) return
+        val local = sources.firstOrNull { it.local }
+        val state = when {
+            dlPct >= 0 || dlLine.isNotEmpty() -> {
+                libIcon.setImageResource(R.drawable.ic_mq_download); libIcon.setColorFilter(Ui.WARN)
+                libText.setTextColor(Ui.WARN)
+                if (dlPct >= 0) {
+                    libText.text = "Downloading to ${Emby.serverName}"
+                    // the speed, time left and client, as the server measures them
+                    libSub.text = dlLine.removePrefix("⬇ ").split(" · ").drop(1).joinToString(" · ")
+                    libBar.progress = dlPct
+                    libPct.text = "$dlPct%"
+                } else { libText.text = dlLine; libSub.text = "" }
+                libBar.visibility = if (dlPct >= 0) View.VISIBLE else View.GONE
+                libPct.visibility = libBar.visibility
+                libBox.visibility = View.VISIBLE
+                if (sent || dlPct >= 0) "dl" else filmLib[target.id].orEmpty()
+            }
+            local != null -> {
+                libIcon.setImageResource(R.drawable.ic_mq_check); libIcon.setColorFilter(Ui.GO)
+                libText.setTextColor(Ui.GO)
+                libText.text = "In ${Emby.serverName}"
+                libSub.text = listOf(listOf(local.resLabel, local.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "), local.duration)
+                    .filter { it.isNotEmpty() }.joinToString(" · ")
+                libBar.visibility = View.GONE; libPct.visibility = View.GONE
+                libBox.visibility = View.VISIBLE
+                "lib"
+            }
+            else -> { libBox.visibility = View.GONE; if (asking > 0 || pendingLoad) filmLib[target.id].orEmpty() else "" }
+        }
+        if (state != filmLib[target.id].orEmpty()) {
+            if (state.isEmpty()) filmLib.remove(target.id) else filmLib[target.id] = state
+            paintFilms()
+        }
+    }
+
+    /** "Plays 4K DV · TrueHD · Atmos · Extended · swarmio · last used · ▶ to change": the source Resume and ↺ use */
+    private fun paintPlays(best: Source?) {
+        if (!::playsLine.isInitialized) return
+        playsBolt.visibility = if (best != null && best.instant && !best.local) View.VISIBLE else View.GONE
+        if (best == null) {
+            playsLine.text = when { asking > 0 || pendingLoad -> "Finding sources…"; sources.isEmpty() -> "No sources"; else -> "" }
+            return
+        }
+        val what = listOf(listOf(best.resLabel, best.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "),
+            best.soundLabel, best.edition.lowercase().replaceFirstChar { it.uppercase() }).filter { it.isNotEmpty() }.joinToString(" · ")
+        val from = if (best.local) Emby.serverName else short(best.addon.name)
+        val why = if (best.key == Prefs.text("last_source:$videoId")) "last used" else "best"
+        playsLine.text = SpannableStringBuilder("Plays  ").apply {
+            val a = length
+            append(what)
+            setSpan(ForegroundColorSpan(Ui.TEXT), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(android.graphics.Typeface.BOLD), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append("  ·  $from  ·  $why")
+            val b = length
+            append("  ·  ▶ to change")
+            setSpan(ForegroundColorSpan(Ui.PEACH), b, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /** The chosen film's EXT tag: only when a source is tagged Extended, with its length only when that source measures it */
+    private fun noteExtended() {
+        if (mode != Mode.COLLECTION || downloading) return
+        val ext = sources.filter { it.edition == "EXTENDED" }.takeIf { it.isNotEmpty() } ?: return
+        val len = ext.firstOrNull { it.minutes > 0 }?.minutes?.let { runtimeText(it) }.orEmpty()
+        val was = filmExt[target.id]
+        if (was != null && (was.isNotEmpty() || len.isEmpty())) return
+        filmExt[target.id] = len
+        paintFilms()
     }
 
     private fun paintList() {
@@ -775,15 +1225,19 @@ class TitleActivity : PageActivity() {
             .putExtra("description", item.description).putExtra("videoId", r.id).putExtra("episodePage", true))
     }
 
+    private fun markFilmWatched(f: Collections.Film) {
+        val film = f.item()
+        val entry = Api.libraryItem(Play.library[film.id], film)
+        entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)
+        Play.library[film.id] = entry
+        lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
+        Trakt.watched(film, film.id)
+        paintFilms()
+    }
+
     private fun markWatched(r: TitleRow) {
         if (mode == Mode.COLLECTION) {
-            val film = films.firstOrNull { it.id == r.id }?.item() ?: return
-            val entry = Api.libraryItem(Play.library[film.id], film)
-            entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)
-            Play.library[film.id] = entry
-            lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
-            Trakt.watched(film, film.id)
-            paintFilms()
+            films.firstOrNull { it.id == r.id }?.let { markFilmWatched(it) }
         } else {
             WatchState.markedWatched(r.id)
             Trakt.watched(item, r.id)
@@ -800,14 +1254,39 @@ class TitleActivity : PageActivity() {
         loadSources()
     }
 
-    private fun selectFilm(f: Collections.Film) {
+    /** [f] becomes the chosen film: its card grows and takes the buttons; [load] false waits to ask for its sources */
+    private fun selectFilm(f: Collections.Film, load: Boolean = true) {
+        resetDownload()
         target = f.item()
         videoId = f.id
         episodeLabel = f.title
-        rows.choose(f.id)
+        startOver = false
+        filmRows.choose(f.id, rowsList)
         forgetSources()
         adapter.runtimeMin = filmMinutes[f.id] ?: 0
-        loadSources()
+        paintTrailer()
+        updateListButton()
+        if (load) loadSources() else {
+            loadJob?.cancel()
+            sources.clear(); counts.clear(); failed.clear()
+            asking = 0
+            pendingLoad = true
+            render()
+        }
+    }
+
+    /** Another film chosen: the last one's Download state goes (a film this page added to movielib, unpicked, goes again) */
+    private fun resetDownload() {
+        if (addedHere && movielibId > 0) {
+            val id = movielibId
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { movielib.remove(id) } catch (_: Exception) {} }
+        }
+        followJob?.cancel(); embyJob?.cancel(); releaseJob?.cancel()
+        downloading = false; searching = false; indexersDone = false
+        releases.clear(); releaseCounts.clear(); releaseStatus = ""
+        movielibId = 0; movielibTmdb = 0; movielibAbsent = false; addedHere = false; sent = false; redownload = false
+        downloadButton?.visibility = View.GONE; cancelButton?.visibility = View.GONE; replaceButton?.visibility = View.GONE
+        dlLine = ""; dlPct = -1
     }
 
     // ================================================================ sources
@@ -815,8 +1294,9 @@ class TitleActivity : PageActivity() {
     /** Every add-on with streams is asked at once; the list fills in as each one answers */
     private fun loadSources() {
         loadJob?.cancel()
+        pendingLoad = false
         sources.clear(); counts.clear(); failed.clear()
-        if (!filtersTouched) from = null
+        givenWay = false
         render()
         val id = videoId
         val t = target
@@ -874,7 +1354,7 @@ class TitleActivity : PageActivity() {
                 }
             }
             // a film Emby doesn't have can be downloaded through movielib: the ⬇ button shows once Emby has answered
-            if (mode == Mode.MOVIE) launch { embyJob?.join(); decideDownload() }
+            if (mode == Mode.MOVIE || mode == Mode.COLLECTION) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 // (Play pressed while the sources came in has already started it: never a second player on top)
@@ -910,7 +1390,7 @@ class TitleActivity : PageActivity() {
         val all = ranked().filter(::matches)
         // a default filter (Settings > Sources) never hides every source: it gives way
         if (all.isEmpty() && !filtersTouched && listed().isNotEmpty() && on()) {
-            res = 0; pic = 0; snd = 0; from = null; kind = 0
+            givenWay = true
             return render()
         }
         // the best few of each resolution; the rest wait behind "More"
@@ -918,7 +1398,8 @@ class TitleActivity : PageActivity() {
         val shown = if (downloading) {
             // Download: uncached swarms (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
             // (unless the Type filter asks for swarms: then only disc images wait)
-            val slow = { s: Source -> movielib.disc(s) || (kind != 2 && movielib.kind(s) == movielib.Kind.swarm) }
+            val swarmsOnly = "feednet" in offIn("Type") && "swarm" !in offIn("Type")
+            val slow = { s: Source -> movielib.disc(s) || (!swarmsOnly && movielib.kind(s) == movielib.Kind.swarm) }
             if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
@@ -929,19 +1410,27 @@ class TitleActivity : PageActivity() {
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
+        adapter.willPlay = if (mode == Mode.COLLECTION && !downloading) pick()?.key else null
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         paintHeading()
         waiting()
         paintPlay()
+        paintLib()
+        noteExtended()
     }
 
     /** "Sources  14 · best first", "for S2 E7 · best first", "3 of 9" while filtered; the summary pill says what's on */
     private fun paintHeading() {
         if (!::summary.isInitialized) return
         waiting()
-        val parts = listOfNotNull(KINDS[kind].takeIf { downloading && kind != 0 }) +
-            listOf(RES[res], PIC[pic], SND[snd]).filterIndexed { i, _ -> listOf(res, pic, snd)[i] != 0 } + listOfNotNull(from)
-        summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, arrow = true, on = parts.isNotEmpty())
+        // each group with chips off: what's left on when that's shorter, else "No" and what's off
+        val parts = groups().mapNotNull { g ->
+            val o = offIn(g)
+            if (o.isEmpty()) return@mapNotNull null
+            val onNow = optionsOf(g).filter { it !in o }
+            if (onNow.size <= o.size) onNow.ifEmpty { listOf("None") }.joinToString("/") else "No " + o.joinToString("/")
+        }
+        summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
         heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {
@@ -951,7 +1440,7 @@ class TitleActivity : PageActivity() {
         }
         val total = Source.limited(listed()).size
         val note = when {
-            sources.isEmpty() && asking > 0 -> "Finding sources…"
+            sources.isEmpty() && (asking > 0 || pendingLoad) -> "Finding sources…"
             sources.isEmpty() && failed.isNotEmpty() -> "None found  ·  " + failed.entries.joinToString("  ·  ") { "${short(it.key)} failed" }
             sources.isEmpty() -> "None found"
             on() -> "${adapter.items.size + adapter.more} of $total"
@@ -968,7 +1457,22 @@ class TitleActivity : PageActivity() {
     private fun paintPlay() {
         val best = pick()
         val left = minutesLeft(videoId)
+        if (mode == Mode.COLLECTION) {
+            val at = progressMs(videoId)
+            playButton.contentDescription = if (at > 30_000) "Resume" else "Play"
+            playButton.sub = when {
+                best == null && (asking > 0 || pendingLoad) -> "Finding sources…"
+                best == null -> if (sources.isEmpty()) "No sources" else ""
+                left > 0 && at > 30_000 -> "${runtimeText(left)} left"
+                else -> ""
+            }
+            restartButton?.visibility = if (at > 30_000) View.VISIBLE else View.GONE
+            paintPlays(best)
+            return
+        }
         playButton.contentDescription = if (resumeMs() > 30_000) "Resume" else "Play"
+        restartButton?.visibility = if (resumeMs() > 30_000) View.VISIBLE else View.GONE
+        if (mode == Mode.MOVIE) { paintLibrary(); paintMeta() }
         playButton.sub = when {
             best == null && asking > 0 -> "Finding sources…"
             best == null -> if (asking == 0 && sources.isEmpty()) "No sources" else ""
@@ -1016,6 +1520,8 @@ class TitleActivity : PageActivity() {
     private fun pick(): Source? {
         val order = Source.limited(sources, adapter.runtimeMin)
         val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
+        // a collection (mock A2): the source you used last, whenever it's still offered, else the best
+        if (mode == Mode.COLLECTION) return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k } } ?: best
         if (resumeMs() <= 30_000) return best
         val last = Prefs.text("last_source:$videoId").ifEmpty { return best }
         return sources.firstOrNull { it.key == last } ?: best
@@ -1066,14 +1572,35 @@ class TitleActivity : PageActivity() {
 
     private fun updateListButton() {
         val b = listButton ?: return
-        val on = if (mode == Mode.COLLECTION) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
+        // a collection: + is the chosen film's My List (the collection's pin is in the hold menu)
+        val on = Play.inWatchlist(target.id)
         b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
         b.contentDescription = if (on) "On My List" else "My List"
     }
 
+    /** Thumbs up green, thumbs down red, while set; OK on the lit one clears it */
+    private fun paintThumbs() {
+        val t = Trakt.thumb(item.id)
+        upButton?.apply {
+            lit(if (t == "up") Ui.THUMB_UP else null, Ui.BG)
+            setImageResource(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up)
+            contentDescription = if (t == "up") "Liked" else "Thumbs up"
+        }
+        downButton?.apply {
+            lit(if (t == "down") Ui.THUMB_DOWN else null, android.graphics.Color.WHITE)
+            setImageResource(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down)
+            contentDescription = if (t == "down") "Disliked" else "Thumbs down"
+        }
+    }
+
+    private fun toggleThumb(which: String) {
+        Trakt.setThumb(item, if (Trakt.thumb(item.id) == which) "" else which)
+        paintThumbs()
+    }
+
     private fun toggleList() {
-        if (mode == Mode.COLLECTION) { Collections.togglePin(item); updateListButton(); return }
-        Play.setWatchlist(item, !Play.inWatchlist(item.id)) { ok ->
+        val t = target
+        Play.setWatchlist(t, !Play.inWatchlist(t.id)) { ok ->
             if (ok) updateListButton() else Toast.makeText(this, "Couldn't update My List", Toast.LENGTH_SHORT).show()
         }
     }
@@ -1091,7 +1618,7 @@ class TitleActivity : PageActivity() {
     private fun decideDownload() {
         val b = downloadButton ?: return
         if (!movielib.enabled || sent) return
-        val imdb = item.id.substringBefore(':')
+        val imdb = target.id.substringBefore(':')
         if (counts.containsKey(EMBY)) {
             movielib.forget(imdb)
             redownload = true
@@ -1101,11 +1628,14 @@ class TitleActivity : PageActivity() {
         }
         // already downloading (from this TV or anywhere else): show how it's going instead of the button,
         // so a second copy is never started by mistake. Only this film is asked about.
+        val film = target.id
         lifecycleScope.launch {
             // the lookup also tells the server's later answers (has it a file yet?) which film this is
             val id = try { movielib.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                 ?: movielib.sentId(imdb).takeIf { it > 0 }
             val p = id?.let { try { movielib.progress(it) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } }
+            // a collection: another film was chosen meanwhile
+            if (target.id != film) return@launch
             if (id != null && p != null && p.line != null && !p.done) {
                 movielibId = id; sent = true; b.visibility = View.GONE; note(p.line); bar(p.pct); follow()
             } else {
@@ -1136,7 +1666,7 @@ class TitleActivity : PageActivity() {
     private fun follow() {
         followJob?.cancel()
         val id = movielibId.takeIf { it > 0 } ?: return
-        val imdb = item.id.substringBefore(':')
+        val imdb = target.id.substringBefore(':')
         followJob = lifecycleScope.launch {
             // the server says when the queue changes (Bikram: events, not polling); a slow look covers a lost event
             val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -1201,7 +1731,7 @@ class TitleActivity : PageActivity() {
                         Toast.makeText(this@TitleActivity, "Couldn't cancel it (${e.message})", Toast.LENGTH_LONG).show(); return@launch
                     }
                     followJob?.cancel()
-                    movielib.forget(item.id.substringBefore(':'))
+                    movielib.forget(target.id.substringBefore(':'))
                     sent = false
                     cancelButton?.visibility = View.GONE
                     note(""); bar(-1)
@@ -1212,10 +1742,14 @@ class TitleActivity : PageActivity() {
             .show()
     }
 
-    private fun bar(pct: Int) { downloadBar.apply { visibility = if (pct >= 0) View.VISIBLE else View.GONE; if (pct >= 0) progress = pct } }
+    private fun bar(pct: Int) {
+        if (mode == Mode.COLLECTION) { dlPct = pct; paintLib(); return }
+        downloadBar.apply { visibility = if (pct >= 0) View.VISIBLE else View.GONE; if (pct >= 0) progress = pct }; paintLibrary() }
 
     /** A line under the plot only while a download runs */
-    private fun note(text: String) { downloadNote.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE } }
+    private fun note(text: String) {
+        if (mode == Mode.COLLECTION) { dlLine = text; paintLib(); return }
+        downloadNote.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }; paintLibrary() }
 
     /**
      * ⬇: the panel lists what can be downloaded, best first, with the same cards and filter. The add-on's
@@ -1224,8 +1758,7 @@ class TitleActivity : PageActivity() {
     private fun enterDownload() {
         if (downloading) { toRight(); return }
         downloading = true
-        from = null
-        kind = 0
+        givenWay = false
         showAll = false
         forgetSources()
         val swarms = sources.mapNotNull { movielib.fromStream(it) }
@@ -1282,7 +1815,7 @@ class TitleActivity : PageActivity() {
     /** The film's TMDB id, and its movielib id when movielib has it already (0 until the releases are listed) */
     private suspend fun movielibMovie(): Int = movieLock.withLock {
         if (movielibTmdb == 0) {
-            val m = movielib.lookup(item.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
+            val m = movielib.lookup(target.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
             movielibTmdb = m.tmdb
             if (m.id > 0) movielibId = m.id else movielibAbsent = m.checked
         }
@@ -1312,8 +1845,7 @@ class TitleActivity : PageActivity() {
         downloading = false
         releaseJob?.cancel()
         searching = false
-        from = null
-        kind = 0
+        givenWay = false
         showAll = false
         forgetSources()
         render()
@@ -1336,6 +1868,7 @@ class TitleActivity : PageActivity() {
 
     private fun sendNow(s: Source) {
         Toast.makeText(this, "Sending to your Marquee server…", Toast.LENGTH_SHORT).show()
+        val film = target.id
         lifecycleScope.launch {
             val client = try {
                 // a swarm picked before the indexers answered: the film is in movielib once they have
@@ -1356,12 +1889,18 @@ class TitleActivity : PageActivity() {
                 Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()
                 return@launch
             }
+            if (target.id != film) {
+                // a collection: another film was chosen while it sent; it's sent all the same
+                movielib.markSent(film.substringBefore(':'), movielibMovie())
+                filmLib[film] = "dl"; paintFilms()
+                return@launch
+            }
             sent = true
             redownload = false
             addedHere = false
             Toast.makeText(this@TitleActivity, "Sent to $client via movielib. ${Emby.serverName} adds it when it lands.", Toast.LENGTH_LONG).show()
             note("Sent to $client via movielib · waiting for it to start")
-            movielib.markSent(item.id.substringBefore(':'), movielibMovie())
+            movielib.markSent(target.id.substringBefore(':'), movielibMovie())
             follow()
             leaveDownload()
             downloadButton?.visibility = View.GONE
@@ -1383,6 +1922,7 @@ class TitleActivity : PageActivity() {
         super.onResume()
         if (!::playButton.isInitialized) return
         updateListButton()
+        if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
         // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
         lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season) }
@@ -1401,13 +1941,43 @@ class TitleActivity : PageActivity() {
         private const val LOGO_H_SMALL = 34
         private const val SDESC_W = 250
         private const val PROGRESS_W = 120
+        /** A collection: the chosen film's buttons, and about half its card's height (for centring) */
+        private const val FILM_ICON = 28
+        private const val CHOSEN_HALF = 100
         private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
-        private val RES = listOf("Any", "4K", "1080p", "720p")
-        private val PIC = listOf("Any", "Dolby Vision", "HDR", "SDR")
-        private val SND = listOf("Any", "Atmos", "5.1+", "No DTS")
+        // the filter's chips; every source lands on one chip per group, or none (then that group never hides it)
+        private val EDITIONS = listOf("Theatrical", "Extended", "Director's Cut", "IMAX", "Other")
+        private val ORIGINS = listOf("Remux", "Blu-ray", "WEB-DL", "WEBRip", "HDTV")
+        private val RES = listOf("4K", "1080p", "720p")
+        private val PIC = listOf("Dolby Vision", "HDR", "SDR")
+        private val SND = listOf("Atmos", "TrueHD", "DD+", "DD", "DTS", "Other")
         /** Download's Type group */
-        private val KINDS = listOf("Any", "feednet", "swarm")
+        private val KINDS = listOf("feednet", "swarm")
+
+        /** A plain release (no cut in its name) is the theatrical cut */
+        fun editionChip(s: Source): String = when {
+            s.edition == "EXTENDED" -> "Extended"
+            s.edition == "DIRECTOR'S CUT" -> "Director's Cut"
+            s.imax -> "IMAX"
+            s.edition == "" || s.edition == "THEATRICAL" -> "Theatrical"
+            else -> "Other"
+        }
+        fun originChip(s: Source): String? = when (s.kind) {
+            "Remux" -> "Remux"; "BluRay" -> "Blu-ray"; "HDTV" -> "HDTV"
+            "WEB" -> if (s.webRip) "WEBRip" else "WEB-DL"
+            else -> null
+        }
+        fun resChip(s: Source): String? = when { s.res >= 2160 -> "4K"; s.res >= 1080 -> "1080p"; s.res >= 720 -> "720p"; else -> null }
+        fun picChip(s: Source): String = when { s.pictureLabel == "DV" -> "Dolby Vision"; s.pictureLabel == "SDR" -> "SDR"; else -> "HDR" }
+        fun soundChip(s: Source): String = when {
+            s.atmos -> "Atmos"
+            s.audio == "TrueHD" -> "TrueHD"
+            s.audio == "DD+" -> "DD+"
+            s.audio == "DD" -> "DD"
+            s.audio.startsWith("DTS") -> "DTS"
+            else -> "Other"
+        }
 
         /** An add-on's own name: "aggsrc", not "aggsrc | hosted" */
         fun short(name: String) = when {

@@ -78,6 +78,18 @@ object Ui {
     const val PANEL_W_BESIDE = 400
     const val PANEL_MARGIN = 16
     const val TITLE_LEFT_W = 408
+    /** A collection (mock A2): the films' list, from the page line down, and the narrower sources panel */
+    const val COLL_LIST_W = 510
+    const val COLL_LIST_TOP = 44
+    const val COLL_LIST_BOTTOM = 28
+    const val COLL_PANEL_W = 330
+    /** The movie page (mock 2026-11-28): a wider left column under a 16:9 banner, a narrower sources panel */
+    const val TITLE_LEFT_W_MOVIE = 456
+    const val PANEL_W_MOVIE = 380
+    const val MOVIE_BANNER_H = 256
+    /** Thumbs up (green) and thumbs down (red), filled while set */
+    const val THUMB_UP = GO
+    const val THUMB_DOWN = 0xFFFF5A5A.toInt()
     /** Title pages: the poster in the header, and the left column's top and bottom */
     const val TITLE_POSTER_W = 92
     const val TITLE_POSTER_H = 138
@@ -360,6 +372,8 @@ class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : and
         set(v) { field = v; if (open > 0f) { requestLayout(); invalidate() } }
     /** The gold SOON chip after the name (Download on an episode) */
     var soon = false
+    /** The name's colour on the focused pill: navy on white, or the lit colour's own (see [lit]) */
+    var focusedText = Ui.BG
     private val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, nameSp * 0.82f, ctx.resources.displayMetrics)
     }
@@ -400,7 +414,7 @@ class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : and
         super.onDraw(canvas)
         canvas.restore()
         if (open <= 0f || name.isEmpty()) return
-        text.color = if (isFocused) Ui.BG else Color.WHITE
+        text.color = if (isFocused) focusedText else Color.WHITE
         text.alpha = (255 * open).toInt()
         val y = height / 2f - (text.descent() + text.ascent()) / 2f
         canvas.save()
@@ -441,6 +455,30 @@ fun Context.iconButton(icon: Int, name: String, sizeDp: Int = 40, bg: Int = Ui.B
     imageTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Color.WHITE))
     layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
     focusGrow(1.06f)
+}
+
+/**
+ * A round icon button that stays coloured while it is on (thumbs up green, thumbs down red): [fill]
+ * paints it at rest and focused, with the white ring when the remote is on it, so the colour never
+ * hides under the focus. [fill] null puts it back to the plain white-when-focused button.
+ */
+fun IconPill.lit(fill: Int?, fg: Int = Ui.BG, sizeDp: Int = Ui.TITLE_ICON, bg: Int = Ui.BUTTON) {
+    if (fill == null) {
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, sizeDp, context))
+            addState(intArrayOf(), round(bg, sizeDp, context))
+        }
+        imageTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Color.WHITE))
+        focusedText = Ui.BG
+    } else {
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), round(fill, sizeDp, context, 2, Color.WHITE))
+            addState(intArrayOf(), round(fill, sizeDp, context))
+        }
+        imageTintList = android.content.res.ColorStateList.valueOf(fg)
+        focusedText = fg
+    }
+    invalidate()
 }
 
 /** A button with an icon and a word under or beside it */

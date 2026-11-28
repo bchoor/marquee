@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Hold OK on any poster, anywhere in the app: one small menu beside it, with what fits the title
- * (Play or Resume, Trailer, My List, More like this). Back closes it. ▶ on a poster plays at once.
+ * (Play or Resume, Trailer, My List, thumbs up and down, More like this). Back closes it. ▶ on a poster plays at once.
  */
 object QuickMenu {
     /** A screen that shows My List (Home) hears when the menu changed it */
@@ -38,7 +38,12 @@ object QuickMenu {
         if (!collection) list += Entry(R.drawable.ic_mq_trailer, "Trailer") { trailer(activity, item) }
         val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
         list += Entry(if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark, "My List") { toggleList(activity, item, on) }
-        if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_like, "More like this") { moreLike(activity, item) }
+        if (!collection && item.id.startsWith("tt")) {
+            val t = Trakt.thumb(item.id)
+            list += Entry(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up, if (t == "up") "Remove thumbs up" else "Thumbs up") { Trakt.setThumb(item, if (t == "up") "" else "up") }
+            list += Entry(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down, if (t == "down") "Remove thumbs down" else "Thumbs down") { Trakt.setThumb(item, if (t == "down") "" else "down") }
+        }
+        if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_discover, "More like this") { moreLike(activity, item) }
         if (!collection && Play.inProgress(item.id)) {
             list += Entry(R.drawable.ic_mq_check, "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
             list += Entry(R.drawable.ic_mq_close, "Remove from Continue") { Play.dropProgress(item) { ok -> progressChanged(activity, ok) } }

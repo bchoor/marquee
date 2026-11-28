@@ -8,7 +8,7 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 |---|---|---|---|
 | Open | ▲ ▼ ◀ ▶ | Moves over the keyboard's keys | Gboard |
 | Open | OK | Types the key | Gboard |
-| Open | Search key | Keyboard closes, remote goes to the first result | `goToResults()`: `hideSoftInputFromWindow` + frame `focus(results)` |
+| Open | Search key | Keyboard closes, remote stays on the box (▼ to the results) | `hideSoftInputFromWindow` (the Fire TV keyboard sends Search on Back too) |
 | Open | Back | Keyboard closes, remote stays on the field | `SearchView` takes Back first; its `clearFocus()` is overridden to only close the keyboard |
 | Closed, on field | ▼ | First result (results zone) | Frame zones (`stack(line, results)`) |
 | Closed, on field | ▶ | Clear (X, when there is text), then recent searches | Frame zones |
@@ -22,3 +22,4 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 - Voice: the keyboard's own press-and-hold mic key. No separate mic button (Bikram approved dropping it, 2026-11-28). No IME flags that hide the mic key.
 - Removed: `onKeyPreIme` override, the keyboard auto-hide, the "Back right after auto-hide" timer, and the hand-picked first-result focus.
 - Kept: Home's rows, new query clears old results at once, best match first, Collections never lead, person rows (Starring / Supporting / Directed by / Appearances), recent searches.
+- Stock look: SearchView exactly as Android draws it (no tint, no own box or focus ring). Bikram, 2026-11-28.
