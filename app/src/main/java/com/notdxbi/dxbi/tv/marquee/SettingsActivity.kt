@@ -124,7 +124,7 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Metacritic", "From OMDb, same key", "r_mc", false),
             Row.Opt("Under posters show", "", "r_under", listOf("IMDb", "Rotten Tomatoes", "Both"), 2),
             Row.Head("OMDb key"),
-            Row.Action("Key", "Free at omdbapi.com · stored on this TV only", "Enter key") { askKey(it) },
+            Row.Action("Key", if (MarqueeServer.has("omdb")) "Your Marquee server has one: this key is only used without it" else "Free at omdbapi.com · stored on this TV only", "Enter key") { askKey(it) },
             Row.Opt("Keep scores for", "Saves lookups: most rows reuse the cache", "r_cache", Prefs.CACHE_DAYS.map { if (it == 1) "1 day" else "$it days" }, 1),
         ) },
         Section("Audio & subtitles", R.drawable.ic_mq_tv, "Defaults for every title. The player's menu changes them for one film.") { listOf(
@@ -145,9 +145,9 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
         ) },
         Section("Local library", R.drawable.ic_mq_movie, "Your own server, shown beside the add-ons.") { listOf(
-            Row.Info("Media server", "Emby or Jellyfin") { Emby.server.removePrefix("http://").ifEmpty { "Not set: sign in to add it" } },
+            Row.Info("Media server", "Jellyfin") { Emby.server.removePrefix("http://").ifEmpty { "Not set: sign in to add it" } },
             if (Emby.signedIn) Row.Action("${Emby.serverName} account", "Signed in as ${Emby.userName} · stored on this TV only", "Sign out") { embySignOut() }
-            else Row.Action("Media server account", "Sign in to Emby or Jellyfin to list your copies as sources and show their rows", "Sign in") { embySignIn() },
+            else Row.Action("Media server account", "Sign in to Jellyfin to list your copies as sources and show their rows", "Sign in") { embySignIn() },
             Row.Sw("Show ${Emby.serverName} rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put your own file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
             Row.Head("Marquee server"),
@@ -158,16 +158,10 @@ open class SettingsActivity : PageActivity() {
                     MarqueeServer.test(u)
                 }
             },
-            // (the Play build has no Download button, so no Radarr)
-            *(if (BuildConfig.PLAY) emptyArray() else arrayOf<Row>(
-                Row.Head("Radarr"),
-                Row.Action("Radarr server", Radarr.server.removePrefix("https://").removePrefix("http://") + " · films ${Emby.serverName} doesn't have get a Download button", "Change") {
-                    pasteKey("Radarr server", "radarr_url", "Your Radarr's address, such as https://radarr.lan.homeyfy.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
-                        if (Prefs.text("radarr_key").isEmpty()) null else Radarr.test(Prefs.text("radarr_key"), Radarr.normal(u))
-                    }
-                },
-                Row.Action("Radarr API key", health("radarr_key") { Radarr.test(it) } ?: masked(Prefs.text("radarr_key"), "Radarr > Settings > General > API Key · paste it from the Google TV app"), "Paste") {
-                    pasteKey("Radarr API key", "radarr_key", "Radarr's API key (Settings > General > Security). Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it. OK on a release then sends it to Radarr's download client.") { k -> Radarr.test(k) }
+            // (the Play build has no Download button)
+            *(if (BuildConfig.PLAY || !MarqueeServer.connected) emptyArray() else arrayOf<Row>(
+                Row.Info("Downloads", "Through Radarr on your Marquee server: films your library doesn't have get a Download button") {
+                    if (MarqueeServer.has("radarr")) "On" else "Off · set up Radarr on the server's Settings page"
                 },
             )),
             Row.Head("Live TV"),
@@ -609,8 +603,8 @@ open class SettingsActivity : PageActivity() {
             addView(server); addView(user); addView(password)
         }
         AlertDialog.Builder(this)
-            .setTitle("Sign in to Emby or Jellyfin")
-            .setMessage("Your Emby or Jellyfin server and user (Marquee tells which it is). The password goes to that server only; Marquee keeps the session it gives back, on this TV.")
+            .setTitle("Sign in to Jellyfin")
+            .setMessage("Your Jellyfin server and user. The password goes to that server only; Marquee keeps the session it gives back, on this TV.")
             .setView(box)
             .setPositiveButton("Sign in") { _, _ ->
                 Toast.makeText(this, "Signing in…", Toast.LENGTH_SHORT).show()
