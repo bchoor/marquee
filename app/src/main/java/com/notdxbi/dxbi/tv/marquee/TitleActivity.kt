@@ -639,13 +639,16 @@ class TitleActivity : PageActivity() {
             val mins = episodeMinutes(ep)
             val left = minutesLeft(id)
             val day = ep.optString("released").take(10)
-            val coming = try { java.time.LocalDate.parse(day).takeIf { it.isAfter(java.time.LocalDate.now()) } } catch (_: Exception) { null }
+            // the air date, when the add-on has one (Bikram, 2026-11-28)
+            val aired = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null }
+            val shown = aired?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")).orEmpty()
             val sub = when {
-                coming != null -> "Coming ${coming.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))}"
-                else -> listOf(runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+                aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
+                else -> listOf(shown, runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
             }
             TitleRow(id, "E$n  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode $n" }}", sub,
-                ep.optString("thumbnail"), poster = false, progress = progressOf(id), done = done && id != next, next = id == next, json = ep)
+                ep.optString("thumbnail"), poster = false, progress = progressOf(id), done = done && id != next, next = id == next, json = ep,
+                desc = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty())
         }
         rows.set(list)
         val at = list.indexOfFirst { it.id == videoId }
