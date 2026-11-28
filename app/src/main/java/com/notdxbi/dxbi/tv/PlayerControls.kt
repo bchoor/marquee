@@ -863,8 +863,7 @@ class PlayerControls(
                 "Buffered" to "%.0f of %.0f s".format(ahead, target),
                 // what really arrives (Android's byte count for this app), against what the video needs
                 "Download now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
-                "Fastest seen" to rxPeak.takeIf { it > 0 }?.let { p ->
-                    "%.0f Mbps".format(p / 1_000_000f) + if (p in 85_000_000L..110_000_000L) "  ·  line may be capped at 100" else "" },
+                "Fastest seen" to rxPeak.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stream needs" to exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
                     ?: Bitrates.of(v.id).takeIf { it > 0 } }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps (player's estimate)".format(it / 1_000_000f) },
