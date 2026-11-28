@@ -129,8 +129,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
-    // DTS and TrueHD decoded in software, so all channels reach the live Dolby Digital encoder
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    // DTS and TrueHD are decoded in software, so all channels reach the live Dolby Digital encoder:
+    // Media3's FFmpeg extension (app/src/main/java/androidx/media3/decoder/ffmpeg) over our own small
+    // FFmpeg build (native/ffmpeg/build.sh)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // posters and backdrops
     implementation("io.coil-kt.coil3:coil:3.0.4")
