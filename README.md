@@ -41,7 +41,7 @@ The app builds in GitHub Actions: **Actions → Build → Run workflow**. The si
 To build it locally you need JDK 17 or 21, the Android SDK (platform 35) and the NDK for the Dolby Digital encoder:
 
 ```bash
-native/ac3enc/build.sh      # builds libac3enc.so (FFmpeg's ac3 encoder) into app/src/main/jniLibs
+native/ffmpeg/build.sh      # builds libffmpegJNI.so (FFmpeg with only the DTS/TrueHD decoders and ac3 encoder) into app/src/main/jniLibs
 ./gradlew assembleFullRelease   # signed if keystore.properties or the DXBI_TV_KEYSTORE* variables are set
 ./gradlew bundlePlayRelease     # the Google Play build: no NewPipe, no Radarr, no home-network defaults, TVs only
 ```
