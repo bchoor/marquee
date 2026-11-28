@@ -107,6 +107,9 @@ func (s *Service) enqueue(key, rawURL string, checkCap bool) (*job, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if j, ok := s.jobs[key]; ok {
+		if rawURL != "" {
+			j.url = rawURL // a fresh link wins; the next try uses it
+		}
 		if j.state == stQueued { // newest request first: move it to the end
 			s.dropWaiting(j)
 			s.waiting = append(s.waiting, j)
@@ -124,6 +127,20 @@ func (s *Service) enqueue(key, rawURL string, checkCap bool) (*job, bool) {
 	default:
 	}
 	return j, true
+}
+
+// full says whether a new job for key would be refused, before anything is written for it.
+func (s *Service) full(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.jobs[key]
+	return !ok && s.queueCap > 0 && len(s.waiting) >= s.queueCap
+}
+
+func (s *Service) urlOf(j *job) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return j.url
 }
 
 func (s *Service) dropWaiting(j *job) {
@@ -155,7 +172,7 @@ func (s *Service) worker(ctx context.Context) {
 				return
 			}
 		}
-		s.runJob(ctx, j)
+		s.runSafe(ctx, j)
 		s.mu.Lock()
 		delete(s.jobs, j.key)
 		s.mu.Unlock()
@@ -163,6 +180,21 @@ func (s *Service) worker(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// runSafe runs a job so that a panic on a malformed file fails that job, not the server.
+func (s *Service) runSafe(ctx context.Context, j *job) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.log.Error("scrub job panic", "key", j.key, "panic", fmt.Sprint(r))
+			if m, err := s.st.readMeta(j.key); err == nil {
+				m.State, m.Error, m.Finished = stFailed, "internal error", time.Now().UTC()
+				s.st.writeMeta(m)
+			}
+			os.Remove(filepath.Join(s.st.work(j.key), "job.json"))
+		}
+	}()
+	s.runJob(ctx, j)
 }
 
 // runJob makes the pictures for one file, retrying up to maxTries.
@@ -197,6 +229,7 @@ func (s *Service) runJob(ctx context.Context, j *job) {
 				m.State = stConflict
 			}
 			s.st.writeMeta(m)
+			os.Remove(filepath.Join(s.st.work(j.key), "job.json")) // may hold a media-server key
 			return
 		}
 		select {
@@ -216,7 +249,7 @@ func (e *sizeConflict) Error() string {
 // make runs the coarse pass, then the fine pass in batches. A cue whose JPEG is already in
 // work/ is skipped, so a restart carries on where it stopped.
 func (s *Service) make(ctx context.Context, j *job, m *Meta) error {
-	u, size, err := s.fetch.Resolve(ctx, j.url)
+	u, size, err := s.fetch.Resolve(ctx, s.urlOf(j))
 	if err != nil {
 		return err
 	}
@@ -331,18 +364,19 @@ func (s *Service) pass(ctx context.Context, j *job, u *url.URL, ix *Index, cues 
 	if err := s.dec.Decode(ctx, ix, thin, dec); err != nil {
 		return err
 	}
-	got := 0
+	// Pictures come out in input order, so they map to todo only when none was dropped.
+	outs, _ := filepath.Glob(filepath.Join(dec, "*.jpg"))
+	if len(outs) != len(todo) {
+		return fmt.Errorf("decoder gave %d of %d pictures", len(outs), len(todo))
+	}
 	for i, c := range todo {
-		if os.Rename(filepath.Join(dec, fmt.Sprintf("%05d.jpg", i+1)), jpg(c)) == nil {
-			got++
+		if err := os.Rename(filepath.Join(dec, fmt.Sprintf("%05d.jpg", i+1)), jpg(c)); err != nil {
+			return err
 		}
 	}
 	s.mu.Lock()
-	j.done += got
+	j.done += len(todo)
 	s.mu.Unlock()
-	if got < len(todo)*9/10 {
-		return fmt.Errorf("decoder gave %d of %d pictures", got, len(todo))
-	}
 	return nil
 }
 
@@ -452,7 +486,8 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 			}
 			m.Bytes = 0 // asked to start over with this file
 		case stFailed:
-			if left := failHold - time.Since(m.Finished); left > 0 && q.Get("retry") != "1" {
+			newLink := raw != "" && urlHash(raw) != m.URLHash
+			if left := failHold - time.Since(m.Finished); left > 0 && q.Get("retry") != "1" && !newLink {
 				writeJSON(w, http.StatusBadGateway, map[string]any{"error": m.Error, "retryAfterS": int(left.Seconds())}, int(left.Seconds()))
 				return
 			}
@@ -481,8 +516,16 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "url must be http or https"}, 0)
 		return
 	}
-	if m == nil {
-		m = &Meta{Key: key, State: stQueued, Created: time.Now().UTC(), Engine: Engine, SourceHost: pu.Hostname()}
+	created := m == nil
+	if s.full(key) { // refuse before writing anything, so a 429 leaves no folder behind
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"}, 60)
+		return
+	}
+	if m == nil || m.URLHash != urlHash(raw) {
+		if m == nil {
+			m = &Meta{Key: key, State: stQueued, Created: time.Now().UTC(), Engine: Engine}
+		}
+		m.SourceHost, m.URLHash = pu.Hostname(), urlHash(raw)
 		if err := s.st.writeMeta(m); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write data folder"}, 0)
 			return
@@ -494,6 +537,9 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 	}
 	j, ok := s.enqueue(key, raw, true)
 	if !ok {
+		if created { // filled up since the check: leave nothing behind
+			os.RemoveAll(s.st.dir(key))
+		}
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"}, 60)
 		return
 	}

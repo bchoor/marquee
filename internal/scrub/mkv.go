@@ -87,6 +87,9 @@ func readSize(b []byte, p int) (size int64, next int, err error) {
 
 var errShort = errors.New("truncated element")
 
+// maxSpanS caps how long a file may claim to be (48 h).
+const maxSpanS = 48 * 3600
+
 type element struct {
 	id        uint32
 	start     int // where the ID begins
@@ -104,6 +107,9 @@ func children(b []byte, a, z int) ([]element, error) {
 		s, q, err := readSize(b, q)
 		if err != nil {
 			return out, err
+		}
+		if q > z { // header runs past the parent
+			return out, errShort
 		}
 		end := z
 		if s >= 0 {
@@ -350,10 +356,20 @@ func parseCues(cues []byte, scale uint64, video uint64) ([]Cue, error) {
 }
 
 // Spots maps picture i (at i*every seconds) to the cue at or before it.
+// The end is the duration or the last cue, whichever is later, but never past the last
+// cue + 60 s or 48 h, so a bogus Duration or TimecodeScale cannot make a huge list.
 func (ix *Index) Spots(every float64) []int {
+	if !(every > 0) {
+		every = 10
+	}
+	last := ix.Cues[len(ix.Cues)-1].Sec
 	end := ix.DurationS
-	if last := ix.Cues[len(ix.Cues)-1].Sec; last > end {
+	if math.IsNaN(end) || math.IsInf(end, 0) || end < last {
 		end = last
+	}
+	end = math.Min(end, math.Min(last+60, maxSpanS))
+	if !(end >= 0) {
+		end = 0
 	}
 	n := int(end/every) + 1
 	out := make([]int, n)

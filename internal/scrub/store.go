@@ -2,6 +2,7 @@ package scrub
 
 import (
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,7 @@ type Meta struct {
 	Count      int       `json:"count"`
 	Engine     int       `json:"engine"`
 	SourceHost string    `json:"sourceHost"`
+	URLHash    string    `json:"urlHash,omitempty"` // sha256 of the last url, to tell a fresh link from the old one
 	State      string    `json:"state"`
 	Tries      int       `json:"tries"`
 	Error      string    `json:"error,omitempty"`
@@ -94,6 +96,11 @@ func (s store) loadURL(key string) string {
 		return ""
 	}
 	return j.URL
+}
+
+func urlHash(raw string) string {
+	h := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(h[:])
 }
 
 func writeAtomic(path string, b []byte, mode os.FileMode) error {

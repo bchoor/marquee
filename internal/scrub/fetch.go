@@ -69,13 +69,21 @@ func (f *Fetcher) limit(host string) int {
 	return n
 }
 
+// sem is the slot pool for host. Hosts under one SCRUB_HOST_LIMITS suffix share a pool,
+// so all of Real-cachesvc's download hosts together stay under its cap.
 func (f *Fetcher) sem(host string) chan struct{} {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s, ok := f.sems[host]
+	pool := host
+	for suf := range f.limits {
+		if (host == suf || strings.HasSuffix(host, "."+suf)) && len(suf) < len(pool) {
+			pool = suf
+		}
+	}
+	s, ok := f.sems[pool]
 	if !ok {
 		s = make(chan struct{}, f.limit(host))
-		f.sems[host] = s
+		f.sems[pool] = s
 	}
 	return s
 }
@@ -131,7 +139,11 @@ func (f *Fetcher) Resolve(ctx context.Context, raw string) (*url.URL, int64, err
 	for try := 0; ; try++ {
 		req, _ := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
 		req.Header.Set("Range", "bytes=0-1023")
-		s <- struct{}{}
+		select {
+		case s <- struct{}{}:
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		}
 		resp, err = f.client.Do(req)
 		<-s
 		if err == nil {

@@ -18,6 +18,9 @@ const (
 // and returns a thin cluster holding the cluster Timecode and that block.
 func (f *Fetcher) fetchKeyframe(ctx context.Context, u *url.URL, ix *Index, c Cue) ([]byte, error) {
 	at := ix.SegData + c.Cluster
+	if c.Cluster < 0 || at >= ix.Size || c.Rel > blockCap {
+		return nil, fmt.Errorf("%w: cue position outside the file", ErrNotMKV)
+	}
 	rel := c.Rel
 	if rel < 0 {
 		rel = 0
