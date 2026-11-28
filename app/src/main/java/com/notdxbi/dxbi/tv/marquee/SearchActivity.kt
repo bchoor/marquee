@@ -215,8 +215,8 @@ class SearchActivity : PageActivity() {
         val coroutineScope = lifecycleScope
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
         val collections = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
-        // actors too ("varun" finds Varun Dhawan and Varun Sharma): a row of each one's films and shows
-        val people = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(30_000) { Tmdb.people(q) }.orEmpty() }
+        // people too ("vidya balan" finds her work): Starring, Supporting, Directed by, Appearances
+        val people = coroutineScope.async { if (pick) null else withTimeoutOrNull(20_000) { Tmdb.people(q) } }
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
@@ -253,14 +253,29 @@ class SearchActivity : PageActivity() {
             show(false)
         }
         if (!collectionsFirst) addCollections(collections.await())
-        for (r in people.await()) { fresh.add(r); show(false); found += r.items.size }
+        val who = people.await()
+        val rows = who?.rows.orEmpty()
+        // a person's name with no title of that exact name: their work comes first and the add-ons'
+        // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
+        val titled = fresh.filter { it.kind != "collections" }
+        val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
+        if (who != null && who.strong && !exact && rows.isNotEmpty()) {
+            val matches = titled.flatMap { it.items }.distinctBy { it.id }
+            fresh.removeAll(titled)
+            fresh.addAll(0, rows)
+            if (matches.isNotEmpty()) fresh.add(Row("Titles matching “$q”", matches))
+            found = fresh.sumOf { it.items.size }
+        } else {
+            for (r in rows) { fresh.add(r); found += r.items.size }
+        }
         show(true)
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
+    private fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
     private fun exactFirst(items: List<Item>, q: String): List<Item> {
-        fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
         val n = norm(q)
         return items.sortedBy { when (norm(it.name)) { n -> 0; else -> if (norm("${it.name} ${it.year}") == n) 0 else 1 } }
     }
