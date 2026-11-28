@@ -2,7 +2,6 @@ package com.notdxbi.dxbi.tv.marquee
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -10,7 +9,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.async
@@ -74,15 +72,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         super.onCreate(savedInstanceState)
         hero = Hero(this)
         status = label("Loading your catalogs…", 14f, Ui.MUTED)
-        rowsView = scrollList(this).apply {
-            layoutManager = TopRowsLayout(context)
-            adapter = rows
-            itemAnimator = null
-            // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
-            setPadding(0, 0, 0, dp(320))
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            setItemViewCacheSize(4)
-        }
+        // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
+        rowsView = rowsList(this, rows)
         val body = FrameLayout(this).apply {
             addView(rowsView, match())
             addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(Ui.EDGE - Ui.RAIL) })
@@ -411,15 +402,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         ?.let { listOf(Row(PINNED, it.map(Collections::marked), wide = true, kind = COLLECTIONS)) }.orEmpty()
 
     /** Keeps the focused row at the top, as Netflix does */
-    private class TopRowsLayout(ctx: Context) : LinearLayoutManager(ctx) {
-        override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
-            val dy = child.top - parent.paddingTop
-            if (dy == 0) return false
-            if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
-            return true
-        }
-    }
-
     companion object {
         const val CONTINUE = "Continue watching"
         const val MY_LIST_ROW = "My List"

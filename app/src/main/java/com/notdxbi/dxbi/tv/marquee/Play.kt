@@ -15,6 +15,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import coil3.request.allowHardware
+import coil3.request.allowRgb565
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,10 +34,12 @@ class MarqueeApp : Application() {
         DoneWatch.init(this)
         PlaybackBus.listener = Play
         // posters: a quarter of memory (32 MB on Android 9 and older), 256 MB on disk, fetched
-        // through the same client. Images are hardware bitmaps, so every cached one keeps its own graphics
-        // buffer. On the Fire TV Cube (Android 9, 2 GB) a quarter of the large heap of them could run the
-        // GPU out of memory, and hwui ends the app (glGenTextures GL_OUT_OF_MEMORY, 2026-11-28). Turning
-        // hardware bitmaps off instead was measured there to triple the app's memory (98 to 327 MB PSS).
+        // through the same client. On Android 10 and newer images are hardware bitmaps.
+        // Android 9 and older get plain bitmaps, 16-bit where the picture has no transparency. Android 9 makes a
+        // hardware bitmap by uploading it through the render thread's OpenGL context. On the Fire TV Cube
+        // (Fire OS 7, Mali GPU) that upload failed with GL_OUT_OF_MEMORY on Search's first frame of results,
+        // with 120 MB of CMA still free, and hwui ends the app on that error (glGenTextures
+        // GL_OUT_OF_MEMORY, every search, 2026-11-28). Measured there with plain bitmaps: no crash, 95 to 198 MB PSS.
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx)
                 .memoryCache {
@@ -45,6 +49,7 @@ class MarqueeApp : Application() {
                 }
                 .diskCache { coil3.disk.DiskCache.Builder().directory(java.io.File(ctx.cacheDir, "images").absolutePath.toPath()).maxSizeBytes(256L * 1024 * 1024).build() }
                 .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { Api.http })) }
+                .run { if (android.os.Build.VERSION.SDK_INT < 29) allowHardware(false).allowRgb565(true) else this }
                 .build()
         }
     }
