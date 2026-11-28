@@ -180,17 +180,11 @@ open class SettingsActivity : PageActivity() {
         ) },
         Section("Trakt & TMDB", R.drawable.ic_mq_discover, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
-            Row.Action("Trakt Client ID", health("trakt_client_id") { Trakt.test(it) } ?: masked(Prefs.text("trakt_client_id"), "From your app at trakt.tv/oauth/applications · paste it from the Google TV app"), "Paste") {
-                pasteKey("Trakt Client ID", "trakt_client_id", "The Client ID of your Trakt app (about 43 characters). Paste it with the Google TV app's keyboard on your phone.") { k ->
-                    if (k.length < 20) "That's too short for a Trakt Client ID" else Trakt.test(k)
-                }
+            if (!Trakt.available) Row.Info("Trakt account", "Add your Marquee server first: it holds the Trakt account for every TV") { "Not set up" }
+            else Row.Info("Trakt account", "On your Marquee server · Watchlist, your Trakt lists, Recommended and Trending on Home") {
+                Trakt.userName.ifEmpty { "Not signed in on the server" }
             },
-            when {
-                !Trakt.available -> Row.Info("Trakt account", "Paste the Client ID first") { "Not set up" }
-                Trakt.signedIn -> Row.Action("Trakt account", "Signed in${if (Trakt.userName.isNotEmpty()) " as ${Trakt.userName}" else ""} · stored on this TV only", "Sign out") { traktSignOut() }
-                else -> Row.Action("Trakt account", "Your watchlist and picks for you on Home; My List and what you finish go to Trakt", "Sign in") { traktSignIn() }
-            },
-            if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Trakt Watchlist, Recommended Movies and Recommended Shows", "trakt_rows", true) else null,
+            if (Trakt.available) Row.Sw("Show Trakt rows on Home", "The rows your Marquee server builds from Trakt", "trakt_rows", true) else null,
             Row.Head("TMDB"),
             Row.Action("TMDB key", health("tmdb_key") { Tmdb.test(it) } ?: masked(Prefs.text("tmdb_key"), "Free at themoviedb.org > Settings > API · paste it from the Google TV app"), "Paste") {
                 pasteKey("TMDB key", "tmdb_key", "Your TMDB API Key (32 characters) or API Read Access Token. Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it.") { k -> Tmdb.test(k) }
@@ -210,6 +204,7 @@ open class SettingsActivity : PageActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        lifecycleScope.launch { if (Trakt.refresh()) render() }
         // a browse page: the side menu's icons on the left, Settings' own sections beside them (mock: Settings is reached from the menu, Back opens it)
         val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(Ui.RAIL), 0, 0, 0) }
         rail = LinearLayout(this).apply {
@@ -687,50 +682,6 @@ open class SettingsActivity : PageActivity() {
                     if (action == EditorInfo.IME_ACTION_DONE || (e?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && e.action == android.view.KeyEvent.ACTION_DOWN)) { d.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.performClick(); true } else false
                 }
             }
-    }
-
-    /** Trakt's code on screen; Marquee checks every few seconds until it's entered at trakt.tv/activate */
-    private fun traktSignIn() {
-        var job: Job? = null
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Sign in to Trakt")
-            .setMessage("Getting a code…")
-            .setNegativeButton("Cancel") { _, _ -> job?.cancel() }
-            .setOnDismissListener { job?.cancel() }
-            .show()
-        job = lifecycleScope.launch {
-            val code = try { Trakt.startSignIn() } catch (e: Exception) {
-                dialog.setMessage("Couldn't reach Trakt (${e.message}). Try again in a moment.")
-                return@launch
-            }
-            dialog.setMessage("On your phone or computer, open\n\n${code.url.removePrefix("https://")}\n\nand enter\n\n${code.user}\n\nThis closes by itself once you've approved it.")
-            var wait = code.interval * 1000L
-            val until = System.currentTimeMillis() + code.expiresIn * 1000L
-            while (System.currentTimeMillis() < until) {
-                delay(wait)
-                when (val r = Trakt.poll(code)) {
-                    Trakt.Poll.Waiting -> Unit
-                    Trakt.Poll.SlowDown -> wait += 1000
-                    Trakt.Poll.Done -> {
-                        dialog.dismiss()
-                        Toast.makeText(this@SettingsActivity, "Signed in to Trakt${if (Trakt.userName.isNotEmpty()) " as ${Trakt.userName}" else ""}", Toast.LENGTH_LONG).show()
-                        render()
-                        return@launch
-                    }
-                    is Trakt.Poll.Failed -> { dialog.setMessage("Trakt sign-in failed: ${r.why}."); return@launch }
-                }
-            }
-            dialog.setMessage("The code ran out. Close this and sign in again.")
-        }
-    }
-
-    private fun traktSignOut() {
-        AlertDialog.Builder(this)
-            .setTitle("Sign out of Trakt on this TV?")
-            .setMessage("Trakt rows go away, and My List stops updating your Trakt watchlist.")
-            .setPositiveButton("Sign out") { _, _ -> Trakt.signOut(); render() }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun embySignOut() {

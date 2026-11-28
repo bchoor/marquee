@@ -86,7 +86,6 @@ jobs:
           DXBI_TV_KEY_ALIAS: dxbi-tv
           DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
-          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
 
       - uses: actions/upload-artifact@v4
         with:
