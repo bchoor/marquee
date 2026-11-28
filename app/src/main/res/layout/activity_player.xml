@@ -81,7 +81,7 @@
             android:paddingEnd="56dp"
             android:paddingBottom="26dp">
 
-            <!-- Scrubbing: the picture at the head's time, with the time under it (styled in PlayerControls) -->
+            <!-- Scrubbing: the picture at the head's time, or the time when there's no picture (styled in PlayerControls) -->
             <FrameLayout
                 android:id="@+id/scrub_lane"
                 android:layout_width="match_parent"
@@ -91,15 +91,15 @@
 
                 <LinearLayout
                     android:id="@+id/scrub_card"
-                    android:layout_width="176dp"
+                    android:layout_width="320dp"
                     android:layout_height="wrap_content"
                     android:gravity="center_horizontal"
                     android:orientation="vertical">
 
                     <ImageView
                         android:id="@+id/scrub_pic"
-                        android:layout_width="176dp"
-                        android:layout_height="99dp"
+                        android:layout_width="320dp"
+                        android:layout_height="180dp"
                         android:importantForAccessibility="no"
                         android:padding="2dp"
                         android:scaleType="centerCrop" />
