@@ -857,10 +857,14 @@ class PlayerControls(
             host.contains("premsvc") -> "premsvc"
             host.contains("clouddl") -> "clouddl"
             host.contains("searchsrc") -> "searchsrc"
-            host.contains("hosted") -> "hosted"
             else -> null
         }
-        val from = listOfNotNull(stream.optString("provider").takeIf { it.isNotEmpty() }, service).distinct().joinToString(" · ").ifEmpty { host }
+        // Only the real provider, never the add-on that found it (Bikram, 2026-11-28):
+        // "swarmio · Real-cachesvc" -> "Real-cachesvc"; searchsrc, Jellyfin, ... stay as they are
+        val aggregators = setOf("swarmio", "aggsrc", "hosted", "srcaddon", "mediasrc")
+        val provider = stream.optString("provider").substringAfterLast(" · ").trim()
+            .takeUnless { it.isEmpty() || it.lowercase() in aggregators }
+        val from = provider ?: service ?: host
         return StatsPanel.Column(
             "Connection", R.drawable.ic_stats,
             status, color,
