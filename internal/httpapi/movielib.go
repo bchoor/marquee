@@ -127,7 +127,8 @@ func pathID(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 // movielibCancel: DELETE /movielib/queue/{movieId}. Takes the film's downloads
-// out of the queue and the client, blocklisting them. Answers {removed}.
+// out of the queue and the client, blocklisting them; a film Marquee added
+// leaves movielib, any other is unmonitored. Answers {removed}.
 func (s *server) movielibCancel(w http.ResponseWriter, r *http.Request) {
 	if !s.movielib.Up() {
 		s.notConfigured(w, "movielib")
