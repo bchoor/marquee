@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * rows on Home, My List kept in step with the Trakt watchlist, and what you finish marked watched.
  *
  * The app's Client ID is built in (GitHub secret TRAKT_CLIENT_ID). Trakt's newer apps issue no secret
- * (PKCE apps): the code sign-in then sends the Client ID alone. TRAKT_CLIENT_SECRET is sent only when set.
+ * (PKCE apps): the code sign-in sends the Client ID alone. No secret is built in, because anyone can read one out of the APK.
  *
  * the sign-in Trakt hands back is kept on this TV only (the "marquee" preferences).
  */
@@ -29,7 +29,6 @@ object Trakt {
     private const val API = "https://api.trakt.tv"
     /** The Client ID pasted in Settings, else the one built in */
     private val clientId get() = Prefs.text("trakt_client_id").ifEmpty { BuildConfig.TRAKT_CLIENT_ID }
-    private val clientSecret get() = BuildConfig.TRAKT_CLIENT_SECRET
     val available get() = clientId.isNotEmpty()
 
     private var access: String
@@ -63,8 +62,8 @@ object Trakt {
 
     private class Answer(val code: Int, val body: String)
 
-    /** The app's own fields for Trakt's sign-in calls: the secret only when this app has one */
-    private fun app(j: JSONObject = JSONObject()) = j.put("client_id", clientId).also { if (clientSecret.isNotEmpty()) it.put("client_secret", clientSecret) }
+    /** The app's own field for Trakt's sign-in calls: the Client ID (PKCE app, no secret) */
+    private fun app(j: JSONObject = JSONObject()) = j.put("client_id", clientId)
 
     private suspend fun send(method: String, path: String, body: Any? = null, auth: Boolean = true): Answer = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(API + path)
