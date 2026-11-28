@@ -169,7 +169,12 @@ class PlayerControls(
             cornerRadius = dp(6).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
         }
         scrubPic.clipToOutline = true
+        // (the picture stays inside the 2 dp edge; without this, centerCrop paints over the edge)
+        scrubPic.cropToPadding = true
         scrubPic.elevation = dp(8).toFloat()
+        // the picture's shadow may fall outside the card and the lane
+        (scrubCard as ViewGroup).clipChildren = false
+        (scrubLane as ViewGroup).clipChildren = false
         scrubTime.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(999).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.SURFACE)
         }

@@ -10,7 +10,7 @@ mkdir -p "$WORK/emby/Videos/scrubtest" "$WORK/frames" "$OUT"
 # testsrc counts the seconds on the picture, so each preview must show its own time
 ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=25:duration=180 -c:v libx264 -pix_fmt yuv420p -g 50 \
   "$WORK/emby/Videos/scrubtest/stream.mp4"
-ffmpeg -loglevel error -i "$WORK/emby/Videos/scrubtest/stream.mp4" -vf fps=1/10,scale=320:180 -q:v 5 "$WORK/frames/%05d.jpg"
+ffmpeg -loglevel error -i "$WORK/emby/Videos/scrubtest/stream.mp4" -vf "select=not(mod(n\,250)),scale=320:180" -vsync vfr -q:v 5 "$WORK/frames/%05d.jpg"
 python3 - "$WORK/frames" "$WORK/emby/Videos/scrubtest/index.bif" <<'PY'
 import os, struct, sys
 frames = sorted(os.listdir(sys.argv[1]))
@@ -31,11 +31,13 @@ trap 'kill $SERVER 2>/dev/null' EXIT
 sleep 2
 URL="http://10.0.2.2:8096/emby/Videos/scrubtest/stream.mp4?Static=true&api_key=test"
 $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
-  --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true}'"
+  --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'"
 sleep 12
 shot() { $A exec-out screencap -p > "$OUT/$1.png"; echo "$1"; }
 shot scrub-0-playing
-$A shell input keyevent 22; sleep 0.3   # controls up, focus on the timeline
+# wait for the controls to hide by themselves: Right then brings up the timeline, focused
+sleep 8
+$A shell input keyevent 22; sleep 0.3
 # eight quick presses: the card follows the head and stays up a moment after the last
 $A shell input keyevent 22 22 22 22 22 22 22 22; shot scrub-1-moved
 sleep 0.5; shot scrub-2-after
