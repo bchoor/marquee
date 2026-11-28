@@ -101,6 +101,45 @@ object Trakt {
         post("/trakt/watched", body)
     }
 
+    // ---- Thumbs up / down (Bikram, 2026-11-28) ----
+
+    /** Thumbs by IMDb id ("up" or "down"), kept on the TV so they show at once; the server's list wins when it answers */
+    private val thumbs: MutableMap<String, String> by lazy {
+        java.util.concurrent.ConcurrentHashMap<String, String>().apply {
+            try { val o = JSONObject(Prefs.text("thumbs").ifEmpty { "{}" }); o.keys().forEach { k -> put(k, o.optString(k)) } } catch (_: Exception) {}
+        }
+    }
+
+    private fun saveThumbs() = Prefs.setText("thumbs", JSONObject(thumbs.toMap()).toString())
+
+    /** "up", "down" or "" for a film or a whole show */
+    fun thumb(id: String): String = thumbs[id.substringBefore(':')].orEmpty()
+
+    /** Sets thumbs up or down, or clears it (""): here at once, and on Trakt as a rating through the server */
+    fun setThumb(item: Item, value: String) {
+        val tt = item.id.substringBefore(':')
+        if (!tt.startsWith("tt")) return
+        if (value.isEmpty()) thumbs.remove(tt) else thumbs[tt] = value
+        saveThumbs()
+        post("/trakt/ratings", mark(item).put("thumb", value))
+    }
+
+    /** Reads the account's thumbs from the server (Trakt ratings); false when it couldn't */
+    suspend fun loadThumbs(): Boolean = withContext(Dispatchers.IO) {
+        // a server not signed in to Trakt answers none: keep this TV's thumbs then
+        if (!available || userName.isEmpty()) return@withContext false
+        try {
+            MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/ratings").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
+                if (!r.isSuccessful) return@use false
+                val o = JSONObject(r.body?.string().orEmpty()).optJSONObject("ratings") ?: return@use false
+                val fresh = HashMap<String, String>()
+                o.keys().forEach { k -> o.optString(k).takeIf { it == "up" || it == "down" }?.let { fresh[k] = it } }
+                thumbs.clear(); thumbs.putAll(fresh); saveThumbs()
+                true
+            }
+        } catch (_: Exception) { false }
+    }
+
     /** Where a film or episode was stopped, in percent, so the other TV picks up there; 0 forgets it */
     fun paused(item: Item, videoId: String, percent: Double) {
         if (!item.id.startsWith("tt")) return
