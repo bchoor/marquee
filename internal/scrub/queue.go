@@ -40,6 +40,7 @@ type Service struct {
 	queueCap int
 	lib      *mediaserver.Library // nil when no Jellyfin/Emby is set
 
+	titleMu sync.Mutex // titles/*.json
 	mu      sync.Mutex
 	jobs    map[string]*job // queued or running
 	waiting []*job          // newest last; workers take from the end
@@ -48,6 +49,8 @@ type Service struct {
 
 type job struct {
 	key, url string
+	cancel   context.CancelFunc // set while running
+	paused   bool               // asked to stop by DELETE; the pictures so far are kept
 	state    string
 	done     int
 	total    int
@@ -172,14 +175,61 @@ func (s *Service) worker(ctx context.Context) {
 				return
 			}
 		}
-		s.runSafe(ctx, j)
+		jctx, cancel := context.WithCancel(ctx)
+		s.mu.Lock()
+		j.cancel = cancel
+		s.mu.Unlock()
+		s.runSafe(jctx, j)
+		cancel()
 		s.mu.Lock()
 		delete(s.jobs, j.key)
+		paused := j.paused
 		s.mu.Unlock()
+		if paused && ctx.Err() == nil {
+			s.markPaused(j.key)
+		}
 		if ctx.Err() != nil {
 			return
 		}
 	}
+}
+
+// markPaused records a stopped job as paused: a restart leaves it alone, the next GET resumes it.
+func (s *Service) markPaused(key string) {
+	if m, err := s.st.readMeta(key); err == nil && m.State != stDone && m.State != stFailed && m.State != stConflict {
+		m.State = stPaused
+		s.st.writeMeta(m)
+		s.log.Info("scrub paused", "key", key)
+	}
+}
+
+// ServeCancel answers DELETE /scrub/{fileKey}: it pauses the job and keeps its pictures.
+func (s *Service) ServeCancel(w http.ResponseWriter, r *http.Request, key string) {
+	s.mu.Lock()
+	j := s.jobs[key]
+	if j != nil {
+		j.paused = true
+		if j.cancel != nil {
+			j.cancel() // running: the worker marks it paused when it stops
+		} else {
+			s.dropWaiting(j) // queued: never started
+			delete(s.jobs, key)
+		}
+	}
+	s.mu.Unlock()
+	if j != nil && j.cancel == nil {
+		s.markPaused(key)
+	}
+	m, err := s.st.readMeta(key)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown file"}, 0)
+		return
+	}
+	state := m.State
+	if j != nil {
+		state = stPaused
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"state": state}, 0)
 }
 
 // runSafe runs a job so that a panic on a malformed file fails that job, not the server.
@@ -203,10 +253,14 @@ func (s *Service) runJob(ctx context.Context, j *job) {
 	if err != nil {
 		m = &Meta{Key: j.key, Created: time.Now().UTC()}
 	}
+	if m.State == stPaused {
+		m.Tries = 0 // a pause is not a failed try
+	}
 	t0 := time.Now()
 	for {
 		m.State, m.Tries, m.Error = stRunning, m.Tries+1, ""
 		m.Engine, m.Width, m.IntervalMs = Engine, s.width, int64(s.interval)*1000
+		m.URLHash = urlHash(s.urlOf(j))
 		s.st.writeMeta(m)
 		err = s.make(ctx, j, m)
 		if err == nil {
@@ -214,6 +268,7 @@ func (s *Service) runJob(ctx context.Context, j *job) {
 			s.st.writeMeta(m)
 			os.RemoveAll(s.st.work(j.key))
 			os.Remove(s.st.path(j.key, "partial.bif"))
+			s.addTitle(m)
 			s.log.Info("scrub done", "key", j.key, "host", m.SourceHost, "pictures", m.Count, "seconds", int(time.Since(t0).Seconds()))
 			return
 		}
@@ -262,7 +317,10 @@ func (s *Service) make(ctx context.Context, j *job, m *Meta) error {
 	if err != nil {
 		return err
 	}
-	m.DurationMs = int64(ix.DurationS * 1000)
+	m.DurationMs = durationMs(ix)
+	if s.reuse(m) { // same title, same length: another file's pictures fit this one
+		return nil
+	}
 	spots := ix.Spots(float64(s.interval))
 	m.Count = len(spots)
 	s.st.writeMeta(m)
@@ -352,32 +410,56 @@ func (s *Service) pass(ctx context.Context, j *job, u *url.URL, ix *Index, cues 
 			return err
 		}
 	}
+	got, err := s.decodeSet(ctx, j, ix, todo, clusters, jpg)
+	s.mu.Lock()
+	j.done += got
+	s.mu.Unlock()
+	if err == nil && got < len(todo) {
+		s.log.Info("scrub keyframes skipped", "key", j.key, "skipped", len(todo)-got)
+	}
+	return err
+}
+
+// decodeSet decodes the clusters of cues in one ffmpeg run and saves one JPEG per cue.
+// Pictures come out in input order, so they map to cues only when none was dropped; when
+// some were, it splits the set in halves and decodes each again (the clusters are already
+// in memory), until the keyframes that do not decode are found and skipped.
+func (s *Service) decodeSet(ctx context.Context, j *job, ix *Index, cues []int, clusters [][]byte, jpg func(int) string) (int, error) {
 	dec, err := os.MkdirTemp(s.st.work(j.key), "dec-")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer os.RemoveAll(dec)
 	thin := filepath.Join(dec, "thin.mkv")
 	if err := writeThin(thin, ix, clusters); err != nil {
-		return err
+		return 0, err
 	}
-	if err := s.dec.Decode(ctx, ix, thin, dec); err != nil {
-		return err
+	derr := s.dec.Decode(ctx, ix, thin, dec)
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
 	}
-	// Pictures come out in input order, so they map to todo only when none was dropped.
 	outs, _ := filepath.Glob(filepath.Join(dec, "*.jpg"))
-	if len(outs) != len(todo) {
-		return fmt.Errorf("decoder gave %d of %d pictures", len(outs), len(todo))
-	}
-	for i, c := range todo {
-		if err := os.Rename(filepath.Join(dec, fmt.Sprintf("%05d.jpg", i+1)), jpg(c)); err != nil {
-			return err
+	if derr == nil && len(outs) == len(cues) {
+		for i, c := range cues {
+			if err := os.Rename(filepath.Join(dec, fmt.Sprintf("%05d.jpg", i+1)), jpg(c)); err != nil {
+				return i, err
+			}
 		}
+		return len(cues), nil
 	}
-	s.mu.Lock()
-	j.done += len(todo)
-	s.mu.Unlock()
-	return nil
+	if len(cues) == 1 {
+		return 0, nil // this keyframe does not decode; the BIF repeats the picture before it
+	}
+	if derr != nil && len(outs) == 0 && len(cues) > 64 {
+		return 0, derr // the decoder itself is failing, not one keyframe
+	}
+	h := len(cues) / 2
+	a, err := s.decodeSet(ctx, j, ix, cues[:h], clusters[:h], jpg)
+	if err != nil {
+		return a, err
+	}
+	b, err := s.decodeSet(ctx, j, ix, cues[h:], clusters[h:], jpg)
+	return a + b, err
 }
 
 // uniqCues returns the distinct cues of every step-th spot, in file order.
@@ -442,6 +524,11 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 	final := s.st.path(key, "index.bif")
 	raw := strings.TrimSpace(q.Get("url"))
 	library := s.lib != nil && (strings.HasPrefix(key, "jf-") || strings.HasPrefix(key, "em-"))
+	title := q.Get("title")
+	if !titleRE.MatchString(title) {
+		title = ""
+	}
+	durMs, _ := strconv.ParseInt(q.Get("durationMs"), 10, 64)
 
 	// A library video: the media server's own pictures first (Jellyfin trickplay, Emby BIF).
 	if library && !exists(final) {
@@ -459,6 +546,11 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 		}
 	}
 
+	// Same title, same length as a file that is done: no job, its pictures are used.
+	if !exists(final) && title != "" && s.running(key) == nil && s.reuseNow(key, title, durMs) {
+		m, _ = s.st.readMeta(key)
+	}
+
 	if exists(final) && m != nil {
 		if m.Engine < Engine && raw != "" { // older recipe: serve it, rebuild in the background
 			os.Rename(final, s.st.path(key, "partial.bif"))
@@ -474,6 +566,14 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 	}
 
 	if j := s.running(key); j != nil {
+		if raw != "" && (m == nil || m.URLHash != urlHash(raw)) { // a fresh link for a job in flight
+			s.enqueue(key, raw, false)
+			s.st.saveURL(key, raw)
+			if m != nil {
+				m.URLHash = urlHash(raw)
+				s.st.writeMeta(m)
+			}
+		}
 		s.answerRunning(w, r, key, j)
 		return
 	}
@@ -521,11 +621,14 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"}, 60)
 		return
 	}
-	if m == nil || m.URLHash != urlHash(raw) {
+	if m == nil || m.URLHash != urlHash(raw) || (title != "" && m.Title != title) {
 		if m == nil {
 			m = &Meta{Key: key, State: stQueued, Created: time.Now().UTC(), Engine: Engine}
 		}
 		m.SourceHost, m.URLHash = pu.Hostname(), urlHash(raw)
+		if title != "" {
+			m.Title = title
+		}
 		if err := s.st.writeMeta(m); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write data folder"}, 0)
 			return

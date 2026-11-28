@@ -74,10 +74,10 @@ func (f *Fetcher) limit(host string) int {
 func (f *Fetcher) sem(host string) chan struct{} {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	pool := host
-	for suf := range f.limits {
-		if (host == suf || strings.HasSuffix(host, "."+suf)) && len(suf) < len(pool) {
-			pool = suf
+	pool, best := host, ""
+	for suf := range f.limits { // the longest matching suffix, as in limit
+		if (host == suf || strings.HasSuffix(host, "."+suf)) && len(suf) > len(best) {
+			pool, best = suf, suf
 		}
 	}
 	s, ok := f.sems[pool]
