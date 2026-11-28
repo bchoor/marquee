@@ -933,8 +933,6 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
  * keys. Every line keeps its height, so the rows under it never move.
  */
 class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = false) {
-    /** Like these: the plot line says why a title is here ("Because you liked Interstellar and Arrival.") */
-    var because: String? = null
     private val backdrop = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     /** The art, for the frame's top right corner */
     val art: FrameLayout = FrameLayout(act).apply {
@@ -992,7 +990,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
             listener(onSuccess = { _, _ -> if (shown == key) { logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE } })
         }
         backdrop.load(backdropFor(item))
-        plot.text = because ?: item.description
+        plot.text = item.description
         if (item.type == Collections.TYPE) { showCollection(item); return }
         val scoreName = if (tmdbScore) "TMDB" else "IMDb"
         meta.set(MetaLine.of(Session.yearOf(item), "", "", item.rating, item, scoreName) + item.subtitle)

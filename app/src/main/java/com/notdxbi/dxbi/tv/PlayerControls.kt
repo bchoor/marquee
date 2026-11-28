@@ -343,6 +343,7 @@ class PlayerControls(
         val picture = thumbs?.at(at)
         scrubPic.setImageBitmap(picture)
         scrubPic.visibility = if (picture != null) View.VISIBLE else View.GONE
+        if (picture != null) fitScrubPic(picture.width, picture.height)
         // the picture says where you are (the clock sits under the timeline); the time only stands in for a missing picture
         scrubTime.visibility = if (picture != null) View.GONE else View.VISIBLE
         scrubTime.text = time(at)
@@ -352,6 +353,20 @@ class PlayerControls(
         val cardW = dp(320)
         val headX = line.left + line.width * (at.toFloat() / duration)
         scrubCard.translationX = (headX - cardW / 2f).coerceIn(0f, (row.width - cardW).coerceAtLeast(0).toFloat())
+    }
+
+    /**
+     * The scrub picture keeps the film's own shape: at most 316 x 176 dp inside its 2 dp edge, a wide film gets a
+     * shorter box (a narrow one a slimmer box), never a stretch or a crop. Every picture of a film is the same size,
+     * so the box is set once and stays put while scrubbing.
+     */
+    private fun fitScrubPic(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        val fit = minOf(dp(316).toFloat() / w, dp(176).toFloat() / h)
+        val lp = scrubPic.layoutParams
+        val bw = Math.round(w * fit) + dp(4)
+        val bh = Math.round(h * fit) + dp(4)
+        if (lp.width != bw || lp.height != bh) { lp.width = bw; lp.height = bh; scrubPic.layoutParams = lp }
     }
 
     /** The stats line for scrub pictures: where they come from and how far the server is */
@@ -823,8 +838,17 @@ class PlayerControls(
     private fun connectionColumn(): StatsPanel.Column {
         val ahead = exo.totalBufferedDuration / 1000f
         val target = StreamBuffer.maxMs / 1000f
-        val trouble = exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING || ahead < 8f || stalls > 2
-        val color = if (trouble) com.notdxbi.dxbi.tv.marquee.Ui.WARN else com.notdxbi.dxbi.tv.marquee.Ui.GO
+        val now = rateOver(5_000)
+        val needs = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
+            ?: Bitrates.of(v.id).takeIf { it > 0 } }
+        // Buffering: stalled waiting for data. Slow connection: playing, but data arrives slower than the
+        // video needs and under 15 s is buffered. Smooth: everything else (past stalls stay in the Stalls row).
+        val status = when {
+            exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady -> "Buffering"
+            now != null && needs != null && now < needs && ahead < 15f -> "Slow connection"
+            else -> "Smooth"
+        }
+        val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val service = when {
@@ -839,15 +863,14 @@ class PlayerControls(
         val from = listOfNotNull(stream.optString("provider").takeIf { it.isNotEmpty() }, service).distinct().joinToString(" · ").ifEmpty { host }
         return StatsPanel.Column(
             "Connection", R.drawable.ic_stats,
-            if (trouble) "Buffering" else "Smooth", color,
+            status, color,
             bar = StatsPanel.Bar(listOf((ahead / target) to color)),
             rows = listOf(
                 "Buffered" to "%.0f of %.0f s".format(ahead, target),
                 // what really arrives (Android's byte count for this app), against what the video needs
-                "Now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Now" to now?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Fastest seen" to rxPeak.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
-                "Stream needs" to exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
-                    ?: Bitrates.of(v.id).takeIf { it > 0 } }?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Stream needs" to needs?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
