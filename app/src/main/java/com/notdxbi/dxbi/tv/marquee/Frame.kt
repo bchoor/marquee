@@ -905,6 +905,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             val t = when {
                 i == 0 && lead && p.first().isDigit() -> ctx.label(p, sizeSp, Ui.TEXT, bold = true)
                 p.startsWith("🍅") -> ctx.label(p, sizeSp, Ui.RT, bold = true)
+                p.startsWith("EXT ") -> ctx.badge(p, Badge.EXTENDED)
                 p.startsWith("IMDb ") || p.startsWith("TMDB ") -> ctx.label(SpannableStringBuilder(p).apply {
                     setSpan(ForegroundColorSpan(Ui.TEXT), p.indexOf(' ') + 1, p.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), p.indexOf(' ') + 1, p.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
