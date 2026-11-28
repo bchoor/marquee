@@ -289,7 +289,7 @@ object movielib {
     }
 
     /** Where a release downloads from, as the picker's badge: feednet, a swarm Real-cachesvc has cached, or a slow swarm */
-    enum class Kind(val label: String) { feednet("feednet"), CACHED("⚡ RD CACHED"), swarm("swarm · slow") }
+    enum class Kind(val label: String) { feednet("feednet"), CACHED("swarm · instant"), swarm("swarm · slow") }
     fun kind(s: Source): Kind = when {
         protocol(s).equals("feednet", true) -> Kind.feednet
         s.json.has("push") && s.instant -> Kind.CACHED

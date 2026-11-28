@@ -166,7 +166,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         if (download) {
             val k = movielib.kind(s)
             if (position == 0 && !movielib.disc(s) && k != movielib.Kind.swarm) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
-            h.tags.addView(ctx.badge(k.label, when (k) { movielib.Kind.feednet -> Badge.SOLID; movielib.Kind.CACHED -> Badge.GO; movielib.Kind.swarm -> Badge.WARN }), gap())
+            // a cached swarm shows only the bolt, as on Sources (Bikram, 2026-11-28: it already says instant)
+            if (k != movielib.Kind.CACHED) h.tags.addView(ctx.badge(k.label, if (k == movielib.Kind.feednet) Badge.SOLID else Badge.WARN), gap())
             if (movielib.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
         for ((text, kind) in s.badges()) h.tags.addView(ctx.badge(text, kind), gap())

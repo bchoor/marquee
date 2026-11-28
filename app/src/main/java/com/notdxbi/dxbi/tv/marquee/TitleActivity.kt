@@ -68,6 +68,8 @@ class TitleActivity : PageActivity() {
     private var snd = if ("Atmos" in Prefs.defaultMust) 1 else 0
     /** null: every add-on; YOUR_COPY: Emby; else an add-on's short name */
     private var from: String? = null
+    /** Download only: 0 any, 1 feednet, 2 swarm (cached or not: the bolt already says instant) */
+    private var kind = 0
     /** true once you change the filter here; until then the default filter gives way when it would hide every source */
     private var filtersTouched = false
 
@@ -155,7 +157,10 @@ class TitleActivity : PageActivity() {
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
-        autoplay = x.getBooleanExtra("autoplay", false)
+        // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
+        // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
+        // so Back from the player looked like a restart (Bikram, 2026-11-28)
+        autoplay = savedInstanceState == null && x.getBooleanExtra("autoplay", false)
         mode = when {
             item.type == Collections.TYPE -> Mode.COLLECTION
             item.type == "series" && x.getBooleanExtra("episodePage", false) && item.videoId.isNotEmpty() -> Mode.EPISODE
@@ -329,7 +334,7 @@ class TitleActivity : PageActivity() {
         headNote = label("", 11f, Ui.MUTED)
         words.addView(headNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { if (!downloading) openSheet(sheet) } }
+        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
         head.addView(summary)
         p.addView(head)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
@@ -400,11 +405,22 @@ class TitleActivity : PageActivity() {
 
     private fun buildSheet() {
         sheet.clear()
-        sheet.group("Resolution", RES, { it == res }) { res = it; filtersTouched = true; forgetSources(); render() }
-        sheet.group("Picture", PIC, { it == pic }) { pic = it; filtersTouched = true; forgetSources(); render() }
-        sheet.group("Sound", SND, { it == snd }) { snd = it; filtersTouched = true; forgetSources(); render() }
+        sheet.title(if (downloading) "Filter releases" else "Filter sources")
+        // Download: how the release arrives comes first, then the same groups as Sources
+        if (downloading) sheet.group("Type", KINDS, { it == kind }) { kind = it; refilter() }
+        sheet.group("Resolution", RES, { it == res }) { res = it; refilter() }
+        sheet.group("Picture", PIC, { it == pic }) { pic = it; refilter() }
+        sheet.group("Sound", SND, { it == snd }) { snd = it; refilter() }
         val froms = fromOptions()
-        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; forgetSources(); render() }
+        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; refilter() }
+    }
+
+    /** A filter chip picked: the list starts again at its best (its top), not where the last list was scrolled */
+    private fun refilter() {
+        filtersTouched = true
+        forgetSources()
+        render()
+        sourcesList.scrollToPosition(0)
     }
 
     /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
@@ -425,14 +441,15 @@ class TitleActivity : PageActivity() {
         paintHeading()
     }
 
-    private fun on() = res != 0 || pic != 0 || snd != 0 || from != null
+    private fun on() = res != 0 || pic != 0 || snd != 0 || from != null || (downloading && kind != 0)
 
     private fun matches(s: Source): Boolean {
         val r = when (res) { 1 -> s.res >= 2160; 2 -> s.res in 1080..2159; 3 -> s.res in 720..1079; else -> true }
         val p = when (pic) { 1 -> s.pictureLabel == "DV"; 2 -> s.pictureLabel.startsWith("HDR"); 3 -> s.pictureLabel == "SDR"; else -> true }
         val a = when (snd) { 1 -> s.atmos; 2 -> s.surround; 3 -> !s.audio.startsWith("DTS"); else -> true }
         val f = when (from) { null -> true; YOUR_COPY -> s.local; else -> short(s.addon.name) == from && !s.local }
-        return r && p && a && f
+        val k = !downloading || kind == 0 || (kind == 1) == (movielib.kind(s) == movielib.Kind.feednet)
+        return r && p && a && f && k
     }
 
     // ================================================================ the keys
@@ -445,7 +462,7 @@ class TitleActivity : PageActivity() {
     private fun declareZones() {
         val toRight = Exit.To { rightZone() }
         val toLeftSide = Exit.Do { if (downloading) leaveDownload() else toLeft() }
-        val filters = { sheet.takeUnless { downloading } }
+        val filters = { sheet }
         iconsZone = zone("icons", icons) {
             right = toRight
             entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
@@ -844,8 +861,8 @@ class TitleActivity : PageActivity() {
             if (mode == Mode.MOVIE) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
-                autoplay = false
-                pick()?.let { play(it) }
+                // (Play pressed while the sources came in has already started it: never a second player on top)
+                if (autoplay) { autoplay = false; pick()?.let { play(it) } }
             }
             jobs.joinAll()
             paintPlay()
@@ -877,15 +894,17 @@ class TitleActivity : PageActivity() {
         val all = ranked().filter(::matches)
         // a default filter (Settings > Sources) never hides every source: it gives way
         if (all.isEmpty() && !filtersTouched && listed().isNotEmpty() && on()) {
-            res = 0; pic = 0; snd = 0; from = null
+            res = 0; pic = 0; snd = 0; from = null; kind = 0
             return render()
         }
         // the best few of each resolution; the rest wait behind "More"
         val per = Prefs.perRes
         val shown = if (downloading) {
             // Download: uncached swarms (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
-            if (showAll) all.sortedBy { if (movielib.disc(it) || movielib.kind(it) == movielib.Kind.swarm) 1 else 0 }
-            else all.filter { !movielib.disc(it) && movielib.kind(it) != movielib.Kind.swarm }
+            // (unless the Type filter asks for swarms: then only disc images wait)
+            val slow = { s: Source -> movielib.disc(s) || (kind != 2 && movielib.kind(s) == movielib.Kind.swarm) }
+            if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
+            else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
             all.filter { s -> (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
@@ -904,10 +923,16 @@ class TitleActivity : PageActivity() {
     private fun paintHeading() {
         if (!::summary.isInitialized) return
         waiting()
-        val parts = listOf(RES[res], PIC[pic], SND[snd]).filterIndexed { i, _ -> listOf(res, pic, snd)[i] != 0 } + listOfNotNull(from)
+        val parts = listOfNotNull(KINDS[kind].takeIf { downloading && kind != 0 }) +
+            listOf(RES[res], PIC[pic], SND[snd]).filterIndexed { i, _ -> listOf(res, pic, snd)[i] != 0 } + listOfNotNull(from)
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, arrow = true, on = parts.isNotEmpty())
         heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
-        if (downloading) { headNote.text = releaseStatus; return }
+        // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
+        if (downloading) {
+            val total = Source.limited(listed()).size
+            headNote.text = if (on() && total > 0) "${adapter.items.size + adapter.more} of $total" + (if (searching) "  ·  searching your indexers…" else "") else releaseStatus
+            return
+        }
         val total = Source.limited(listed()).size
         val note = when {
             sources.isEmpty() && asking > 0 -> "Finding sources…"
@@ -972,6 +997,7 @@ class TitleActivity : PageActivity() {
     }
 
     private fun play(source: Source) {
+        autoplay = false
         val at = resumeMs()
         startOver = false
         val next = nextEpisode()
@@ -1168,6 +1194,7 @@ class TitleActivity : PageActivity() {
         if (downloading) { toRight(); return }
         downloading = true
         from = null
+        kind = 0
         showAll = false
         forgetSources()
         val swarms = sources.mapNotNull { movielib.fromStream(it) }
@@ -1176,6 +1203,7 @@ class TitleActivity : PageActivity() {
         countReleases()
         if (!indexersDone) { searching = true; releaseStatus = releaseLine() }
         render()
+        sourcesList.scrollToPosition(0)
         if (releases.isNotEmpty()) toRight()
         if (indexersDone) return
         releaseJob?.cancel()
@@ -1242,9 +1270,11 @@ class TitleActivity : PageActivity() {
         releaseJob?.cancel()
         searching = false
         from = null
+        kind = 0
         showAll = false
         forgetSources()
         render()
+        sourcesList.scrollToPosition(0)
         (downloadButton?.takeIf { it.isShown } ?: replaceButton?.takeIf { it.isShown } ?: playButton).requestFocus()
     }
 
@@ -1329,6 +1359,8 @@ class TitleActivity : PageActivity() {
         private val RES = listOf("Any", "4K", "1080p", "720p")
         private val PIC = listOf("Any", "Dolby Vision", "HDR", "SDR")
         private val SND = listOf("Any", "Atmos", "5.1+", "No DTS")
+        /** Download's Type group */
+        private val KINDS = listOf("Any", "feednet", "swarm")
 
         /** An add-on's own name: "aggsrc", not "aggsrc | hosted" */
         fun short(name: String) = when {
