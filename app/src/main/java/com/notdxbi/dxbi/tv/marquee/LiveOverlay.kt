@@ -57,7 +57,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private val root = FrameLayout(act).apply { isClickable = false; isFocusable = false }
     private val groupsBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(14), act.dp(28), act.dp(14), act.dp(20)); visibility = View.GONE }
-    private val listBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE_2); setPadding(act.dp(12), act.dp(24), act.dp(12), act.dp(20)); visibility = View.GONE }
+    private val listBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE_2); setPadding(act.dp(12), act.dp(24), act.dp(12), act.dp(20)); clipToPadding = false; visibility = View.GONE }
     private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ui.SHEET, 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
     private val sideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(18), act.dp(28), act.dp(18), act.dp(20)); visibility = View.GONE }
     private val railBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Ui.MENU_SHUT); setPadding(act.dp(14), act.dp(24), act.dp(14), act.dp(24)); visibility = View.GONE }
@@ -420,7 +420,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val plainH = row(if (listIdx == 0 && list.size > 1) 1 else 0).also { it.measure(wSpec, hSpec) }.measuredHeight + gap
         val vis = (1 + (room - focusH) / plainH.coerceAtLeast(1)).coerceIn(3, 20)
         val start = (listIdx - vis / 2).coerceIn(0, (list.size - vis).coerceAtLeast(0))
-        for (i in start until minOf(list.size, start + vis))
+        // one more row than fits: it runs off the bottom edge, so the list looks complete (Bikram 2026-11-28)
+        for (i in start until minOf(list.size, start + vis + 1))
             listBox.addView(row(i), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
     }
 
