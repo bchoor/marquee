@@ -13,21 +13,25 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Discover, as in the UI system (Bikram, 2026-11-27): the browse frame with a page line ("Discover",
- * the Browse | Like these tabs, the filter summary, the count), the hero, and a grid of posters.
- * Browse filters TMDB's Discover by kind, genre, years, score and order; Like these finds titles like
- * all the ones picked (up to 5), and its only filter is the kind. The filters are a sheet from the
- * right (▶ at the grid's right edge, or OK or ▶ on the summary). The choices are kept on this TV.
+ * the Browse | Like these tabs, the filter summary, the count), the hero, and rows of posters, the
+ * same rows as Home (Bikram, 2026-11-28: "same polish and similar rows").
+ * Browse filters TMDB's Discover by kind, genre, years and score, in three rows: Popular, Top rated
+ * and Newest. Like these finds titles like all the ones picked (up to 5), then one row like each of
+ * them; its only filter is the kind. The filters are a sheet from the
+ * right (▶ at a row's end, or OK or ▶ on the summary). The choices are kept on this TV.
  */
 class DiscoverActivity : PageActivity() {
     override val area = "discover"
@@ -38,9 +42,8 @@ class DiscoverActivity : PageActivity() {
     private var likeKind: String? = null
     private val seeds = mutableListOf<Tmdb.Seed>()
 
-    private val items = mutableListOf<Item>()
-    private lateinit var adapter: CardsAdapter
-    private lateinit var grid: RecyclerView
+    private val rows = RowsAdapter({ hero.show(it) }, { Session.open(this, it) })
+    private lateinit var list: RecyclerView
     private lateinit var hero: Hero
     private lateinit var tabs: Tabs
     private lateinit var summary: TextView
@@ -48,13 +51,9 @@ class DiscoverActivity : PageActivity() {
     private lateinit var seedLine: LinearLayout
     private lateinit var status: TextView
     private lateinit var sheet: Sheet
-    private var span = 6
     private var job: Job? = null
-    private var page = 1
-    private var more = false
-    private var loading = false
     /** Opened from More like this: the first result takes focus once it shows */
-    private var focusGrid = false
+    private var focusRows = false
 
     private val prefs get() = getSharedPreferences("marquee", MODE_PRIVATE)
 
@@ -89,65 +88,27 @@ class DiscoverActivity : PageActivity() {
         seedLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
 
         hero = Hero(this, tmdbScore = true)
-        adapter = CardsAdapter(items, false, { hero.show(it) }, { Session.open(this, it) })
-        // six columns of 112 dp posters, 12 dp apart, from the content edge (92 dp) to 19 dp from the right
-        val cell = dp(POSTER + GAP)
-        val bodyW = resources.displayMetrics.widthPixels - dp(Ui.RAIL)
-        span = ((resources.displayMetrics.widthPixels - dp(Ui.EDGE) - dp(GRID_END) + dp(GAP)) / cell).coerceAtLeast(4)
-        grid = scrollList(this).apply {
-            layoutManager = GridLayoutManager(context, span)
-            adapter = this@DiscoverActivity.adapter
-            itemAnimator = null
-            // the first column at the content edge; room above for the focused poster to grow
-            setPadding(dp(Ui.EDGE - Ui.RAIL), dp(FOCUS_ROOM), (bodyW - dp(Ui.EDGE - Ui.RAIL) - span * cell).coerceAtLeast(0), dp(120))
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            addItemDecoration(object : RecyclerView.ItemDecoration() {
-                override fun getItemOffsets(out: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-                    out.set(0, 0, 0, dp(ROW_GAP))
-                }
-            })
-            addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                    val last = (rv.layoutManager as GridLayoutManager).findLastVisibleItemPosition()
-                    if (!like && more && !loading && last >= items.size - span * 2) loadPage()
-                }
-            })
-        }
-        // what the page is doing ("Loading…", "Nothing matches") shows where the grid starts
+        // the same rows as Home: same posters, same docking, same room under the last row
+        list = rowsList(this, rows)
+        // what the page is doing ("Loading…", "Nothing matches") shows where the rows start
         status = statusLabel()
         val body = FrameLayout(this).apply {
-            addView(grid, match())
-            addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(Ui.EDGE - Ui.RAIL); topMargin = dp(FOCUS_ROOM) })
+            addView(list, match())
+            addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(Ui.EDGE - Ui.RAIL) })
         }
         setFrame(browseLayout(line, hero, body, seedLine))
 
         sheet = Sheet(this, "Filter titles")
         addSheet(sheet)
-        // the zones (nav-spec.md): page line over the picked titles over the grid; ▶ at the line's end or a grid row's end opens the filters
+        // the zones (nav-spec.md): page line over the picked titles over the rows; ▶ at the line's end or a row's end opens the filters
         lineZone = zone("line", line.view) { right = Exit.ToSheet; sheet = { this@DiscoverActivity.sheet }; entry = { tabs.view.let { t -> (0 until t.childCount).map { t.getChildAt(it) }.firstOrNull { it.isSelected } ?: t } } }
         val seedsZone = zone("seeds", seedLine)
-        gridZone = zone("grid", grid) {
+        rowsArea = rowsZone("rows", list) {
             right = Exit.ToSheet
             sheet = { this@DiscoverActivity.sheet }
-            entry = { grid.findViewHolderForAdapterPosition(0)?.itemView ?: grid.getChildAt(0) }
-            // a row's first and last posters are its edges: ◀ the menu, ▶ the filters
-            step = { f, dir, _ ->
-                val pos = grid.findContainingItemView(f)?.let { grid.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
-                when {
-                    pos == RecyclerView.NO_POSITION -> null
-                    dir == View.FOCUS_LEFT -> if (pos % span == 0) false else { focusAt(grid, pos - 1); true }
-                    dir == View.FOCUS_RIGHT -> if (pos % span == span - 1 || pos >= items.size - 1) false else { focusAt(grid, pos + 1); true }
-                    dir == View.FOCUS_UP -> if (pos < span) false else { focusAt(grid, pos - span); true }
-                    else -> if (pos + span > items.size - 1) {
-                        // the last full row: ▼ goes to the last poster when the row below is short, else nothing
-                        val lastRowStart = (items.size - 1) / span * span
-                        if (pos < lastRowStart) { focusAt(grid, items.size - 1); true } else true
-                    } else { focusAt(grid, pos + span); true }
-                }
-            }
         }
-        stack(lineZone, seedsZone, gridZone)
-        zones(lineZone, lineZone, seedsZone, gridZone)
+        stack(lineZone, seedsZone, rowsArea)
+        zones(lineZone, lineZone, seedsZone, rowsArea)
 
         val from = intent.getStringExtra("like_imdb")
         if (from != null) {
@@ -159,7 +120,7 @@ class DiscoverActivity : PageActivity() {
             lifecycleScope.launch {
                 val s = Tmdb.seedFor(from, intent.getStringExtra("like_type").orEmpty())
                 if (s != null) { seeds.clear(); seeds.add(s); save() }
-                focusGrid = true
+                focusRows = true
                 paint(); reload()
             }
             return
@@ -170,7 +131,7 @@ class DiscoverActivity : PageActivity() {
     }
 
     private lateinit var lineZone: Zone
-    private lateinit var gridZone: Zone
+    private lateinit var rowsArea: Zone
 
     // ---- The choices ----
 
@@ -178,6 +139,7 @@ class DiscoverActivity : PageActivity() {
         "2020s" to (2020 to 2029), "2010s" to (2010 to 2019), "2000s" to (2000 to 2009), "1990s" to (1990 to 1999),
         "1980s" to (1980 to 1989), "Before 1980" to (0 to 1979))
     private val scores = listOf("Any score" to 0.0, "6+" to 6.0, "7+" to 7.0, "7.5+" to 7.5, "8+" to 8.0)
+    /** Browse's rows: the same filter in three orders */
     private val sorts = listOf("Popular" to "popularity.desc", "Top rated" to "vote_average.desc", "Newest" to "date.desc")
     private var genres: List<Tmdb.Genre> = emptyList()
 
@@ -205,6 +167,9 @@ class DiscoverActivity : PageActivity() {
             (seedLine.getChildAt(1) ?: seedLine.getChildAt(0))?.requestFocus()
         }, seedParams())
         if (seeds.size < MAX_SEEDS) seedLine.addView(addChip(), seedParams())
+        // nothing picked yet: what this is for, next to the chip that starts it
+        if (seeds.isEmpty()) seedLine.addView(label("Add up to 5 titles you liked, and Marquee finds what's like all of them", 12f, Ui.MUTED),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
     }
 
     private fun seedParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.SECOND_H)).apply { marginStart = if (seedLine.childCount == 0) 0 else dp(8) }
@@ -273,10 +238,9 @@ class DiscoverActivity : PageActivity() {
             filter = filter.copy(from = years[i].second.first, to = years[i].second.second); changed()
         }
         sheet.group("Score", scores.map { it.first }, { scores[it].second == filter.score }) { i -> filter = filter.copy(score = scores[i].second); changed() }
-        sheet.group("Order", sorts.map { it.first }, { sorts[it].second == filter.sort }) { i -> filter = filter.copy(sort = sorts[i].second); changed() }
     }
 
-    /** A chip was picked: the grid behind updates at once; a new kind redraws the sheet (its genres differ) */
+    /** A chip was picked: the rows behind update at once; a new kind redraws the sheet (its genres differ) */
     private fun changed(rebuild: Boolean = false) {
         save()
         if (rebuild) { paint() } else {
@@ -296,26 +260,57 @@ class DiscoverActivity : PageActivity() {
 
     private fun reload() {
         job?.cancel()
-        // a new list: coming back to the grid starts at its first poster
-        if (::gridZone.isInitialized) forget(gridZone)
-        // the posters on screen stay until the new ones arrive, then change in place (no blank page)
-        replacing = true
-        page = 1; more = false; loading = false
+        // new rows: coming back to them starts at the first poster
+        if (::rowsArea.isInitialized) forget(rowsArea)
         hero.because = if (like && seeds.isNotEmpty()) "Because you liked ${names(seeds.map { it.name })}." else null
         if (!Tmdb.enabled) { replaceWith(emptyList()); count.text = ""; status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
-        if (like) {
-            if (seeds.isEmpty()) { replaceWith(emptyList()); count.text = ""; status.text = "Add up to 5 titles you liked, and Marquee finds what's like all of them"; hero.clear(); return }
-            loading = true
-            if (items.isEmpty()) status.text = "Finding titles like ${names(seeds.map { it.name })}…"
-            job = lifecycleScope.launch {
-                val got = if (likeKind == BOLLYWOOD) Tmdb.likeThese(seeds, "movie", "hi") else Tmdb.likeThese(seeds, likeKind)
-                loading = false
-                replaceWith(got)
-                count.text = titles(got.size)
-                status.text = if (got.isEmpty()) "Nothing like those: try Movies & shows" else ""
-                if (focusGrid) { focusGrid = false; grid.post { focus(gridZone) } }
-            }
-        } else loadPage()
+        if (like && seeds.isEmpty()) { replaceWith(emptyList()); count.text = ""; status.text = ""; hero.clear(); return }
+        // the rows on screen stay until the new ones arrive, then change in place, row by row (no blank page)
+        if (rows.rows.isEmpty()) status.text = if (like) "Finding titles like ${names(seeds.map { it.name })}…" else "Loading…"
+        job = lifecycleScope.launch { if (like) loadLike() else loadBrowse() }
+    }
+
+    /** Like these: what's like all of them first, then a row like each one */
+    private suspend fun loadLike() = coroutineScope {
+        val kind = if (likeKind == BOLLYWOOD) "movie" else likeKind
+        val lang = if (likeKind == BOLLYWOOD) "hi" else ""
+        val asked = buildList {
+            if (seeds.size > 1) add("Like all of these" to seeds.toList())
+            seeds.forEach { add("Like ${it.name}" to listOf(it)) }
+        }.map { (title, s) -> title to async { Tmdb.likeThese(s, kind, lang) } }
+        val fresh = mutableListOf<Row>()
+        for ((title, answer) in asked) {
+            val got = answer.await()
+            if (got.isNotEmpty()) { fresh.add(Row(title, got)); replaceWith(fresh.toList(), partial = true) }
+        }
+        replaceWith(fresh)
+        count.text = titles(fresh.flatMap { it.items }.distinctBy { it.id }.size)
+        status.text = if (fresh.isEmpty()) "Nothing like those: try Movies & shows" else ""
+        if (focusRows) { focusRows = false; list.post { focus(rowsArea) } }
+    }
+
+    /** Browse: the filter in three orders, two pages each; Popular first, since it gives the count */
+    private suspend fun loadBrowse() = coroutineScope {
+        val asked = filter
+        suspend fun two(f: Tmdb.Filter): List<Item> {
+            val (first, more) = Tmdb.discover(f, 1)
+            val total = if (f.sort == "popularity.desc") Tmdb.lastTotal else -1
+            val second = if (more) Tmdb.discover(f, 2).first else emptyList()
+            if (total >= 0) count.text = if (first.isEmpty()) "" else titles(total)
+            return (first + second).distinctBy { it.id }
+        }
+        val answers = sorts.mapIndexed { i, (title, sort) ->
+            title to async { if (i > 0) delay(150); two(asked.copy(sort = sort)) }
+        }
+        val fresh = mutableListOf<Row>()
+        for ((title, answer) in answers) {
+            val got = answer.await()
+            if (asked != filter || like) return@coroutineScope
+            if (got.isNotEmpty()) { fresh.add(Row(title, got)); replaceWith(fresh.toList(), partial = true) }
+        }
+        replaceWith(fresh)
+        if (fresh.isEmpty()) count.text = ""
+        status.text = if (fresh.isEmpty()) "Nothing matches: try fewer filters" else ""
     }
 
     /** "Interstellar and Arrival", "A, B and C" */
@@ -323,41 +318,15 @@ class DiscoverActivity : PageActivity() {
 
     private fun titles(n: Int) = "${java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(n)} ${if (n == 1) "title" else "titles"}"
 
-    /** Set by reload: the next answer replaces what's shown instead of adding to it */
-    private var replacing = false
-
-    private fun replaceWith(got: List<Item>) {
-        replacing = false
-        val before = items.toList()
-        items.clear()
-        items.addAll(got)
-        adapter.swapIn(before, items, { a, b -> a.id == b.id }, { a, b -> a == b })
+    /** New rows in place of the old ones; [partial]: more are coming, so the old ones still to be replaced stay */
+    private fun replaceWith(got: List<Row>, partial: Boolean = false) {
+        val before = rows.rows.toList()
+        val next = if (partial) got + before.filter { o -> got.none { it.title == o.title } } else got
+        rows.rows.clear()
+        rows.rows.addAll(next)
+        rows.swapIn(before, next, { a, b -> a.title == b.title }, { a, b -> a.items.map { it.id } == b.items.map { it.id } })
         // the hero shows the title under the remote, or the first one
-        if (grid.focusedChild == null) got.firstOrNull()?.let { hero.show(it) }
-    }
-
-    private fun loadPage() {
-        loading = true
-        if (items.isEmpty()) status.text = "Loading…"
-        val asked = filter
-        val n = page
-        job = lifecycleScope.launch {
-            val (got, next) = Tmdb.discover(asked, n)
-            if (asked != filter || like) return@launch
-            loading = false
-            more = next
-            page = n + 1
-            if (replacing) replaceWith(got.distinctBy { it.id }) else {
-                val start = items.size
-                val fresh = got.filter { g -> items.none { it.id == g.id } }
-                items.addAll(fresh)
-                adapter.notifyItemRangeInserted(start, fresh.size)
-            }
-            count.text = if (items.isEmpty()) "" else titles(Tmdb.lastTotal)
-            status.text = if (items.isEmpty()) "Nothing matches: try fewer filters" else ""
-            // a short page can't scroll, so ask for the next straight away
-            if (more && items.size < 40) loadPage()
-        }
+        if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) }
     }
 
     // ---- Kept on this TV ----
@@ -382,11 +351,5 @@ class DiscoverActivity : PageActivity() {
     private companion object {
         const val BOLLYWOOD = "bollywood"
         const val MAX_SEEDS = 5
-        const val POSTER = 112
-        const val GAP = 12
-        const val ROW_GAP = 16
-        const val GRID_END = 19
-        /** Room above the first row for a focused poster to grow into */
-        const val FOCUS_ROOM = 6
     }
 }
