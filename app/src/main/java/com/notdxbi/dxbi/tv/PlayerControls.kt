@@ -169,7 +169,12 @@ class PlayerControls(
             cornerRadius = dp(6).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
         }
         scrubPic.clipToOutline = true
+        // (the picture stays inside the 2 dp edge; without this, centerCrop paints over the edge)
+        scrubPic.cropToPadding = true
         scrubPic.elevation = dp(8).toFloat()
+        // the picture's shadow may fall outside the card and the lane
+        (scrubCard as ViewGroup).clipChildren = false
+        (scrubLane as ViewGroup).clipChildren = false
         scrubTime.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(999).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.SURFACE)
         }
@@ -224,6 +229,7 @@ class PlayerControls(
                 KeyEvent.ACTION_UP -> {
                     scrubTo?.let { exo.seekTo(it) }
                     scrubTo = null
+                    cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
                 }
             }
             paint()
@@ -267,6 +273,9 @@ class PlayerControls(
 
     /** Where the timeline is being moved to (the video jumps there when the key is let go) */
     private var scrubTo: Long? = null
+
+    /** The scrub card stays up a moment after the key is let go, so a single tap shows its picture too */
+    private var cardUntil = 0L
 
     override fun scrub() {
         show()
@@ -325,8 +334,8 @@ class PlayerControls(
      * pictures) and the time under it. It follows the head and stays inside the screen edges.
      */
     private fun paintScrubCard(at: Long, duration: Long) {
-        val target = scrubTo
-        if (target == null || duration <= 0 || liveBehind != null) {
+        val lingering = android.os.SystemClock.uptimeMillis() < cardUntil
+        if ((scrubTo == null && !lingering) || duration <= 0 || liveBehind != null) {
             if (scrubLane.visibility != View.GONE) { scrubLane.visibility = View.GONE; scrubPic.setImageDrawable(null) }
             return
         }
@@ -877,5 +886,7 @@ class PlayerControls(
 
     private companion object {
         const val HIDE_AFTER_MS = 6000L
+        /** How long the scrub card stays after the last Left or Right is let go */
+        const val CARD_LINGER_MS = 1500L
     }
 }
