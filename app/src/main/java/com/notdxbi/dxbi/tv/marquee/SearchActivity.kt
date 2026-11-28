@@ -1,21 +1,13 @@
 package com.notdxbi.dxbi.tv.marquee
 
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
@@ -70,11 +62,6 @@ class SearchActivity : PageActivity() {
             }
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             maxWidth = Int.MAX_VALUE
-            // the field's own look comes from the page line (below), not the platform underline
-            findViewById<View>(resources.getIdentifier("search_plate", "id", "android"))?.background = null
-            listOf("search_mag_icon", "search_close_btn").forEach { id ->
-                (findViewById<View>(resources.getIdentifier(id, "id", "android")) as? ImageView)?.imageTintList = ColorStateList.valueOf(Ui.MUTED)
-            }
             // the caret sits at the end whenever the box gets the remote, so ▶ goes on to the clear (X)
             setOnQueryTextFocusChangeListener { _, has -> if (has) post { box.setSelection(box.length()) } }
             setOnQueryTextListener(object : android.widget.SearchView.OnQueryTextListener {
@@ -91,30 +78,15 @@ class SearchActivity : PageActivity() {
             })
         }
         box = sv.findViewById<EditText>(resources.getIdentifier("search_src_text", "id", "android")).apply {
-            setHintTextColor(Ui.MUTED)
-            setTextColor(Ui.TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            includeFontPadding = false
             // OK on the box opens the keyboard, the way Leanback's SearchBar does it (an explicit show:
             // TV keyboards ignore the implicit one a plain EditText sends)
             @Suppress("DEPRECATION")
             setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
         }
-        val field = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(0), dp(8), dp(0))
-            // the field shows the white ring while its text is on the remote
-            setAddStatesFromChildren(true)
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 6, this@SearchActivity, 2, Color.WHITE))
-                addState(intArrayOf(), round(Ui.SURFACE_2, 6, this@SearchActivity))
-            }
-            addView(sv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        }
+        // stock look: no tint, no own box or ring around it (Bikram, 2026-11-28)
         count = label("", 11f, Ui.MUTED)
         recentWord = label("Recent", 11f, Ui.MUTED)
-        line = PageLine(this).add(field, width = dp(380)).add(count, push = true).add(recentWord)
+        line = PageLine(this).add(sv, width = dp(380)).add(count, push = true).add(recentWord)
         hero = Hero(this)
         // the same rows as Home: same posters, same docking, same room under the last row
         list = rowsList(this, rows)
