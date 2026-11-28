@@ -731,7 +731,7 @@ class PlayerControls(
         val fps = listOfNotNull(fileFps?.let { trim(it, "fps") }, fpsNow.takeIf { it > 0 }?.let { "playing %.1f".format(it) }).joinToString(" · ")
         // what the file says, else what's measured as it's read (most MKVs don't say)
         val bitrate = (video.averageBitrate.takeIf { it > 0 } ?: video.bitrate.takeIf { it > 0 })?.let { mbps(it) }
-            ?: Bitrates.of(video.id).takeIf { it > 0 }?.let { mbps(it.toInt()) + " (measured)" }
+            ?: Bitrates.of(video.id).takeIf { it > 0 }?.let { mbps(it.toInt()) }
         var tvMode: String? = null
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) activity.display?.let { d ->
             val m = d.mode
@@ -740,7 +740,7 @@ class PlayerControls(
             raw += "Display ${m.physicalWidth}×${m.physicalHeight} @ %.3f Hz".format(m.refreshRate) + (if (hdr.isNotEmpty()) " · " + hdr.joinToString(", ") else "")
         }
         raw.add(0, listOfNotNull(video.sampleMimeType, video.codecs).joinToString(" · "))
-        if (videoDecoder.isNotEmpty()) raw.add(1, videoDecoder + (if (videoDecoder.startsWith("c2.android") || videoDecoder.startsWith("OMX.google")) " (software)" else " (hardware)"))
+        if (videoDecoder.isNotEmpty()) raw.add(1, videoDecoder + (if (videoDecoder.startsWith("c2.android") || videoDecoder.startsWith("OMX.google")) " · software" else " · hardware"))
         video.peakBitrate.takeIf { it > 0 }?.let { raw += "Peak ${mbps(it)}" }
         counters?.let { raw += "Frames ${it.renderedOutputBufferCount} shown" + (if (it.skippedOutputBufferCount > 0) " · ${it.skippedOutputBufferCount} skipped" else "") }
         return StatsPanel.Column(
@@ -802,7 +802,7 @@ class PlayerControls(
         }
         val raw = listOfNotNull(
             audioDecoder.takeIf { it.isNotEmpty() }?.let { "Decoder $it" },
-            "${audio.sampleMimeType} → " + (if (live.isNotEmpty()) "audio/ac3 (live)" else audioOut.ifEmpty { "…" }),
+            "${audio.sampleMimeType} → " + (if (live.isNotEmpty()) "audio/ac3 · live" else audioOut.ifEmpty { "…" }),
             listOfNotNull(audio.sampleRate.takeIf { it > 0 }?.let { "${it / 1000} kHz" }, audio.bitrate.takeIf { it > 0 }?.let { "${it / 1000} kbps" }).joinToString(" · ").ifEmpty { null },
         )
         return StatsPanel.Column(
@@ -845,11 +845,11 @@ class PlayerControls(
             rows = listOf(
                 "Buffered" to "%.0f of %.0f s".format(ahead, target),
                 // what really arrives (Android's byte count for this app), against what the video needs
-                "Download now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Fastest seen" to rxPeak.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stream needs" to exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
                     ?: Bitrates.of(v.id).takeIf { it > 0 } }?.let { "%.0f Mbps".format(it / 1_000_000f) },
-                "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps (player's estimate)".format(it / 1_000_000f) },
+                "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
                 "From" to from,
