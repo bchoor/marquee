@@ -18,6 +18,7 @@ import (
 
 	"github.com/bchoor/marquee-glue/internal/config"
 	"github.com/bchoor/marquee-glue/internal/httpapi"
+	"github.com/bchoor/marquee-glue/internal/mediaserver"
 )
 
 const (
@@ -37,6 +38,7 @@ type Service struct {
 	width    int
 	hwaccel  string
 	queueCap int
+	lib      *mediaserver.Library // nil when no Jellyfin/Emby is set
 
 	mu      sync.Mutex
 	jobs    map[string]*job // queued or running
@@ -53,7 +55,8 @@ type job struct {
 }
 
 // New starts the engine: SCRUB_JOBS workers, and every unfinished job from before a restart queued again.
-func New(ctx context.Context, cfg config.Config, probe config.Probe, log *slog.Logger) (*Service, error) {
+// lib may be nil; when set, jf-/em- keys use the media server's own pictures first.
+func New(ctx context.Context, cfg config.Config, probe config.Probe, lib *mediaserver.Library, log *slog.Logger) (*Service, error) {
 	root := filepath.Join(cfg.Data, "scrub")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
@@ -75,6 +78,7 @@ func New(ctx context.Context, cfg config.Config, probe config.Probe, log *slog.L
 		width:    cfg.ScrubWidth,
 		hwaccel:  probe.HWAccel,
 		queueCap: cfg.ScrubQueue,
+		lib:      lib,
 		jobs:     map[string]*job{},
 		wake:     make(chan struct{}, 1),
 	}
@@ -403,6 +407,23 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 	m, _ := s.st.readMeta(key)
 	final := s.st.path(key, "index.bif")
 	raw := strings.TrimSpace(q.Get("url"))
+	library := s.lib != nil && (strings.HasPrefix(key, "jf-") || strings.HasPrefix(key, "em-"))
+
+	// A library video: the media server's own pictures first (Jellyfin trickplay, Emby BIF).
+	if library && !exists(final) {
+		b, err := s.lib.BIF(r.Context(), key, s.width)
+		if err == nil {
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Header().Set("X-Scrub-Final", "1")
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+			w.Write(b)
+			return
+		}
+		if !errors.Is(err, mediaserver.ErrNoPictures) {
+			s.log.Info("scrub library pictures unavailable", "key", key, "err", noURL(err))
+		}
+	}
 
 	if exists(final) && m != nil {
 		if m.Engine < Engine && raw != "" { // older recipe: serve it, rebuild in the background
@@ -443,6 +464,13 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 	}
 	if raw == "" {
 		raw = s.st.loadURL(key)
+	}
+	if raw == "" && library { // no pictures on the server: make them from its direct stream
+		if src, _, err := s.lib.Source(r.Context(), key); err == nil {
+			raw = src
+		} else {
+			s.log.Info("scrub library source unavailable", "key", key, "err", noURL(err))
+		}
 	}
 	if raw == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown file; send url"}, 0)
