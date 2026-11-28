@@ -6,6 +6,7 @@ The [Marquee](https://github.com/bchoor/marquee) TV app works on its own against
 - your Emby or Jellyfin library (Plex later)
 - Radarr (Sonarr later)
 - TMDB and OMDb lookups, with the keys held on the server
+- one Trakt account for the household: curated Home rows, watchlist and watched history
 
 The app talks to the server directly over plain HTTP routes; it is not a Stremio add-on. marquee-server never touches torrents, Usenet or indexers.
 
@@ -20,6 +21,11 @@ Status: skeleton plus library, TMDB and OMDb routes. The scrub engine is still t
 | `GET /library/movie/{imdb}` | `{"sources":[{server,fileKey,title,url,size,resolution,hdr,audio}]}` (404 until Jellyfin or Emby is configured) |
 | `GET /library/series/{imdb}/{season}/{episode}` | same shape for one episode |
 | `GET /tmdb/3/...`, `GET /omdb/{imdb}.json` | cached TMDB / OMDb lookups |
+| `GET /trakt/status` | `{signedIn,user,pending,error}` (404 until `TRAKT_CLIENT_ID` is set) |
+| `POST /trakt/signin` / `DELETE /trakt/signin` | start a device-code sign-in (`{userCode,verificationUrl,expires}`; the server polls Trakt itself) / sign out |
+| `GET /trakt/rows` | `{"rows":[{title,kind,items:[{id,type,name,year,description,poster,background}]}]}`: Watchlist, the account's own lists, Recommended, Trending; rebuilt every 15 min |
+| `POST /trakt/watchlist` | `{id,type,on}` adds to or takes off the watchlist |
+| `POST /trakt/watched` | `{id,type,season,episode}` marks a film or episode watched |
 | `GET /scrub/{fileKey}.bif` / `.json` | 404 until the scrub engine lands |
 
 Library routes answer an empty list with `X-Server-Error` when the media server is down, and send `Cache-Control: private` (URLs carry the server key). Other headers: `X-Server-Cache`.
@@ -40,6 +46,7 @@ All optional. One `.env` file works for Docker, Compose and Unraid.
 | `EMBY_URL`, `EMBY_API_KEY`, `EMBY_USER_ID`, `EMBY_PUBLIC_URL` | unset | |
 | `TMDB_TOKEN` | unset | read token or API key |
 | `OMDB_KEY`, `OMDB_DAILY_STOP` | unset, `900` | |
+| `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET` | unset | from trakt.tv/oauth/applications; the secret is optional (newer apps sign in without one). The sign-in is kept in `<data>/trakt/default.json` (mode 600) |
 | `SCRUB_ENABLED` | `true` | |
 | `SCRUB_INTERVAL_S`, `SCRUB_WIDTH` | `10`, `320` | |
 | `SCRUB_HWACCEL`, `SCRUB_DEVICE` | `auto`, `/dev/dri/renderD128` | `auto` = VAAPI if the probe passes, else software; also `vaapi`, `none` |
