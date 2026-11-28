@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/bchoor/marquee-server/internal/movielib"
+	"github.com/bchoor/marquee-server/internal/usage"
 )
 
 // movielibReleases: GET /movielib/releases?tmdb=<id>. Adds the film to movielib
@@ -54,6 +55,11 @@ func (s *server) movielibGrab(w http.ResponseWriter, r *http.Request) {
 		s.movielibErr(w, err)
 		return
 	}
+	s.Grabs.note(b.MovieID, usage.ClientOf(r.Context()))
+	select {
+	case downloads.kick <- struct{}{}:
+	default:
+	}
 	s.Log.Info("movielib grab", "movieId", b.MovieID, "indexerId", b.IndexerID)
 	writeJSON(w, http.StatusOK, "no-store", map[string]bool{"ok": true})
 }
@@ -68,6 +74,9 @@ func (s *server) movielibQueue(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.movielibErr(w, err)
 		return
+	}
+	for i := range q {
+		q[i].AskedBy = s.Grabs.who(q[i].MovieID)
 	}
 	writeJSON(w, http.StatusOK, "no-store", map[string]any{"queue": q})
 }
