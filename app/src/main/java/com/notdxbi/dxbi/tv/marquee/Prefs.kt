@@ -30,6 +30,14 @@ object Prefs {
     val memoryCapMb get() = MEMORY_CAP[choice("buf_mb", 1).coerceIn(0, 2)]
     val startAfterS get() = START_AFTER[choice("buf_start", 0).coerceIn(0, 2)]
     val autoplayNext get() = on("autoplay", true)
+    /** Timeline steps for Left/Right (seconds): a press moves the first one on; held, each 1.5 s moves to the next */
+    val SCRUB_STEPS = listOf(5, 10, 30, 60, 120)
+    val scrubSteps: List<Int> get() = (if (ready && p.contains("scrub_steps")) set("scrub_steps") else setOf("5", "30"))
+        .mapNotNull { it.toIntOrNull() }.filter { it in SCRUB_STEPS }.sorted().ifEmpty { listOf(5) }
+    fun setScrubStep(seconds: Int, on: Boolean) {
+        val now = scrubSteps.toSet().let { if (on) it + seconds else it - seconds }
+        if (now.isNotEmpty()) setSet("scrub_steps", now.map { it.toString() }.toSet())
+    }
     /** Episodes played on their own in a row before "Still watching?" (0: never asks) */
     val stopAfter get() = STOP_AFTER[choice("still", 2).coerceIn(0, 3)]
     /** 0 always, 1 ask, 2 never */
