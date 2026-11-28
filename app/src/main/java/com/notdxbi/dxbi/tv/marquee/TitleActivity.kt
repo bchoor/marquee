@@ -543,7 +543,7 @@ class TitleActivity : PageActivity() {
         m.optString("logo").takeIf { it.startsWith("http") }?.let { url ->
             logo.load(url) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE }) }
         }
-        runtimeMinutes(m.optString("runtime")).let { if (it in 1..600 && it != adapter.runtimeMin) { adapter.runtimeMin = it; adapter.notifyDataSetChanged() } }
+        runtimeMinutes(m.optString("runtime")).let { if (it in 1..600 && it != adapter.runtimeMin) { adapter.runtimeMin = it; adapter.notifyDataSetChanged(); if (sources.isNotEmpty()) render() } }
         trailerYt = Session.trailerId(m)
         trailerButton?.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
         when (mode) {
@@ -894,7 +894,7 @@ class TitleActivity : PageActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    private fun ranked(): List<Source> = Source.limited(listed()).let { l ->
+    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin).let { l ->
         if (!downloading) l
         // Download (Bikram, 2026-11-27: "for download Usenet"): within a resolution, Usenet comes before any
         // torrent, cached or not; otherwise the usual order, DTS last
@@ -1003,7 +1003,8 @@ class TitleActivity : PageActivity() {
 
     /** What Play plays: when resuming, the source you were watching last (if it's still offered), else the best one */
     private fun pick(): Source? {
-        val best = Source.limited(sources).firstOrNull { matches(it) } ?: Source.limited(sources).firstOrNull()
+        val order = Source.limited(sources, adapter.runtimeMin)
+        val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
         if (resumeMs() <= 30_000) return best
         val last = Prefs.text("last_source:$videoId").ifEmpty { return best }
         return sources.firstOrNull { it.key == last } ?: best
