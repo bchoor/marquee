@@ -211,12 +211,15 @@ class TitleRow(
     /** A YouTube id: the row is a trailer */
     val trailer: String = "",
     val json: JSONObject? = null,
+    /** An episode's plot, two lines at most (Bikram, 2026-11-28) */
+    val desc: String = "",
 )
 
 /**
  * The rows under a show's season pills, or a collection's header (mock: s-show, s-coll):
  *   [ still ▬▬ ]  E7 · The Quiet Island                       ✓
- *                 50m  ·  28m left                     UP NEXT
+ *                 12 Mar 2024  ·  50m  ·  28m left     UP NEXT
+ *                 The plot, two lines at most…
  * Watched rows are dimmed with a green tick; the one to play next says UP NEXT; the remote's has the white ring.
  */
 class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (TitleRow) -> Unit,
@@ -241,7 +244,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     fun choose(id: String) { chosen = id }
 
     class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
-                 val title: TextView, val sub: TextView, val tick: TextView, val next: TextView) : RecyclerView.ViewHolder(row)
+                 val title: TextView, val sub: TextView, val desc: TextView, val tick: TextView, val next: TextView) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
     override fun getItemViewType(position: Int) = if (items[position].poster) 1 else 0
@@ -277,6 +280,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         val sub = ctx.label("", 11f, Ui.MUTED)
         words.addView(title)
         words.addView(sub, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
+        val desc = ctx.label("", 10.5f, Ui.MUTED, lines = 2)
+        words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
         row.addView(tick)
@@ -286,7 +291,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             setPadding(ctx.dp(6), ctx.dp(2), ctx.dp(6), ctx.dp(2))
         }
         row.addView(next, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(4) })
-        return Holder(row, thumb, image, track, bar, title, sub, tick, next)
+        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next)
     }
 
     override fun onBindViewHolder(h: Holder, position: Int) {
@@ -297,6 +302,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.title.setTextColor(if (trailer) Ui.PEACH else Ui.TEXT)
         h.sub.text = r.sub
         h.sub.visibility = if (r.sub.isEmpty()) View.GONE else View.VISIBLE
+        h.desc.text = r.desc
+        h.desc.visibility = if (r.desc.isEmpty()) View.GONE else View.VISIBLE
         h.tick.visibility = if (r.done && !trailer) View.VISIBLE else View.GONE
         h.next.visibility = if (r.next && !trailer) View.VISIBLE else View.GONE
         h.row.alpha = if (r.done && !r.next) 0.55f else 1f
