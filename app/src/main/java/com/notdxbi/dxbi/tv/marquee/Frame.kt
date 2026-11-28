@@ -20,6 +20,8 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
@@ -37,14 +39,72 @@ import kotlinx.coroutines.launch
  *
  * Screens never build their own menu, sheet, page line, hero or keys: they give the frame their
  * content and answer two questions (what the menu marks as "here", and which sheet ▶ opens at the
- * right edge of a list). The keys are the same on every screen, handled here:
- *   ◀ where nothing is to the left  -> the side menu
- *   ▶ where nothing is to the right -> that list's filter sheet, if it has one
+ * right edge of a list). The keys are the same on every screen, handled here from the screen's
+ * declared zones (the full table: /mnt/project-files/marquee/nav/nav-spec.md):
+ *   inside a zone            -> the remote steps item to item; it never jumps to another zone by itself
+ *   at a zone's edge         -> that zone's exit: a neighbour zone, the side menu (◀), the filter sheet (▶), or nothing
+ *   menu / sheet             -> each owns the remote while open; closing puts it back exactly where it was
  *   Back -> closes the sheet or menu; leaves a title page; on a browse page opens the menu,
  *           and from the menu asks "Press Back again to exit"
  */
 
-/** Every screen: the side menu, the sheet, the keys and Back */
+/** What a direction (or Back) does where a zone runs out of room (nav-spec.md, section 3) */
+sealed interface Exit {
+    /** Nothing happens */
+    object Stay : Exit
+    /** The side menu (a fresh ◀ only, never while racing along a row) */
+    object ToMenu : Exit
+    /** The zone's filter sheet, if it has one (a fresh press only) */
+    object ToSheet : Exit
+    /** Another zone; when it is hidden or empty, that zone's own exit the same way is taken */
+    class To(val zone: () -> Zone?) : Exit
+    /** Something the screen does (leave Download) */
+    class Do(val run: () -> Unit) : Exit
+}
+
+/**
+ * A part of a page the remote moves inside: the page line, a grid, rows, a title page's icons or its
+ * sources. Inside a zone the remote steps from item to item; at an edge the zone's exit for that way
+ * decides, never Android's guess at whatever sits nearest on the screen. A zone remembers where the
+ * remote was, so coming back lands there.
+ */
+class Zone(val name: String, val root: View) {
+    var left: Exit = Exit.ToMenu
+    var right: Exit = Exit.Stay
+    var up: Exit = Exit.Stay
+    var down: Exit = Exit.Stay
+    /** null: the frame's Back (the menu on a browse page, leaving a title page) */
+    var back: Exit? = null
+    /** What [Exit.ToSheet] opens from here */
+    var sheet: () -> Sheet? = { null }
+    /** Where the remote lands when the zone has no memory (or what it remembers is gone) */
+    var entry: () -> View? = { firstFocusable(root) }
+    /** The zone's own stepping (rows by position, a value changer): true handled, false at its edge (the exit), null not its kind of view (the plain search inside the zone) */
+    var step: ((from: View, dir: Int, e: KeyEvent) -> Boolean?)? = null
+
+    internal var last: View? = null
+    internal var lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION
+    internal var at = 0L
+
+    fun exit(dir: Int): Exit = when (dir) { View.FOCUS_LEFT -> left; View.FOCUS_RIGHT -> right; View.FOCUS_UP -> up; else -> down }
+    fun contains(v: View): Boolean = isWithin(root, v)
+
+    companion object {
+        fun isWithin(parent: View, v: View): Boolean {
+            var p: View? = v
+            while (p != null) { if (p === parent) return true; p = p.parent as? View }
+            return false
+        }
+        fun firstFocusable(root: View): View? {
+            if (!root.isShown) return null
+            val all = ArrayList<View>()
+            root.addFocusables(all, View.FOCUS_DOWN)
+            return all.firstOrNull { it.isShown }
+        }
+    }
+}
+
+/** Every screen: the side menu, the sheet, the zones, the keys and Back */
 abstract class PageActivity : AppCompatActivity() {
     /** The menu item drawn in gold */
     protected abstract val area: String
@@ -57,9 +117,20 @@ abstract class PageActivity : AppCompatActivity() {
     private lateinit var shade: View
     private lateinit var exitNote: TextView
     private var sheet: Sheet? = null
-    private var lastContent: View? = null
     /** When the remote last moved: the menu opens on a fresh ◀ only, never while racing along a row */
     private var movedAt = 0L
+    /** The chip the remote was last on in the open sheet */
+    private var sheetLast: View? = null
+    /** The menu has the remote because [openMenu] gave it */
+    private var menuOpen = false
+
+    // ---- the page's zones (nav-spec.md): declared once by each screen ----
+    private val zoneList = mutableListOf<Zone>()
+    private var startZone: Zone? = null
+    private var lastZone: Zone? = null
+    /** Where the remote was when the menu or a sheet took it; closing puts it back there */
+    private var returnTo: View? = null
+    private var returnZone: Zone? = null
 
     /** The screen's content goes in the frame, under the menu and the sheets */
     /** The page's ground: navy, or see-through over a playing Live TV channel */
@@ -80,11 +151,23 @@ abstract class PageActivity : AppCompatActivity() {
         }
         root.addView(exitNote, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(56) })
         setContentView(root)
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
             movedAt = android.os.SystemClock.uptimeMillis()
             val inMenu = now != null && menu.contains(now)
-            if (now != null && !inMenu && sheet?.contains(now) != true) lastContent = now
+            if (now != null && !inMenu) menuOpen = false
             menu.open(inMenu)
+            val s = sheet
+            when {
+                now == null -> {}
+                // the menu is entered only through openMenu: focus Android dropped there goes back to the page
+                inMenu -> if (!menuOpen) root.post { if (!menuOpen && currentFocus.let { it == null || menu.contains(it) }) back2page() }
+                // an open sheet keeps the remote: focus that slipped out (a rebuilt chip) goes back to its last chip
+                s != null -> if (s.contains(now)) sheetLast = now else s.view.post { if (sheet === s && currentFocus.let { it == null || !s.contains(it) }) refocusSheet(s) }
+                // Android moving the remote off a card that was removed or hidden is not a move of the user's: not remembered
+                old != null && (!old.isAttachedToWindow || !old.isShown) -> {}
+                // only moves on the page itself are remembered, never the menu's or a sheet's
+                else -> zoneOf(now)?.let { remember(it, now) }
+            }
             paintShade()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -92,50 +175,216 @@ abstract class PageActivity : AppCompatActivity() {
         })
     }
 
+    /** A zone over [root]; [set] gives its exits, entry and stepping */
+    protected fun zone(name: String, root: View, set: Zone.() -> Unit = {}): Zone = Zone(name, root).apply(set)
+
+    /** The page's zones, the remote starting in [start] */
+    protected fun zones(start: Zone, vararg all: Zone) {
+        zoneList.clear()
+        zoneList += all
+        if (start !in zoneList) zoneList += start
+        startZone = start
+    }
+
+    /** a over b over c: ▲ ▼ link each to the next, both ways */
+    protected fun stack(vararg z: Zone) {
+        for (i in z.indices) {
+            if (i > 0) { val above = z[i - 1]; z[i].up = Exit.To { above } }
+            if (i < z.size - 1) { val below = z[i + 1]; z[i].down = Exit.To { below } }
+        }
+    }
+
+    /**
+     * Rows of posters (Home, Search): ▲ ▼ go to the same spot in the row above or below (that row
+     * moves to the top), ◀ ▶ one poster along; past the first or last, the zone's exits.
+     */
+    protected fun rowsZone(name: String, rows: RecyclerView, set: Zone.() -> Unit = {}): Zone = zone(name, rows) {
+        entry = { firstCard(rows) }
+        step = { f, dir, _ -> stepRows(rows, f, dir) }
+        set()
+    }
+
+    private fun innerList(box: View?): RecyclerView? =
+        (box as? ViewGroup)?.let { b -> (0 until b.childCount).map { b.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView }
+
+    private fun firstCard(rows: RecyclerView): View? {
+        val lm = rows.layoutManager as? LinearLayoutManager ?: return null
+        val p = lm.findFirstVisibleItemPosition().coerceAtLeast(0)
+        return innerList(lm.findViewByPosition(p))?.getChildAt(0)
+    }
+
+    private fun stepRows(rows: RecyclerView, f: View, dir: Int): Boolean? {
+        val box = rows.findContainingItemView(f) ?: return null
+        val r = rows.getChildAdapterPosition(box)
+        val list = innerList(box) ?: return null
+        val card = list.findContainingItemView(f) ?: return null
+        val c = list.getChildAdapterPosition(card)
+        if (r == RecyclerView.NO_POSITION || c == RecyclerView.NO_POSITION) return true
+        val rowCount = rows.adapter?.itemCount ?: 0
+        val count = list.adapter?.itemCount ?: 0
+        return when (dir) {
+            View.FOCUS_UP -> (r > 0).also { if (it) focusCard(rows, r - 1, c) }
+            View.FOCUS_DOWN -> (r < rowCount - 1).also { if (it) focusCard(rows, r + 1, c) }
+            View.FOCUS_LEFT -> (c > 0).also { if (it) focusAt(list, c - 1) }
+            else -> (c < count - 1).also { if (it) focusAt(list, c + 1) }
+        }
+    }
+
+    /** Puts the remote on item [pos] of [list], scrolling to it first when it isn't laid out */
+    protected fun focusAt(list: RecyclerView, pos: Int) {
+        val v = list.findViewHolderForAdapterPosition(pos)?.itemView
+        if (v != null && v.requestFocus()) return
+        list.scrollToPosition(pos)
+        list.post { list.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() }
+    }
+
+    /** Puts the remote on poster [col] of row [row] (or the row's last one), with that row at the top */
+    protected fun focusCard(rows: RecyclerView, row: Int, col: Int) {
+        val n = rows.adapter?.itemCount ?: 0
+        if (row !in 0 until n) return
+        fun inRow(list: RecyclerView): Boolean {
+            val target = col.coerceIn(0, ((list.adapter?.itemCount ?: 1) - 1).coerceAtLeast(0))
+            val v = list.findViewHolderForAdapterPosition(target)?.itemView ?: return false
+            return v.requestFocus()
+        }
+        val box = rows.layoutManager?.findViewByPosition(row)
+        val list = innerList(box)
+        if (list != null && box!!.top == rows.paddingTop && inRow(list)) return
+        (rows.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
+        rows.post {
+            val l = innerList(rows.layoutManager?.findViewByPosition(row)) ?: return@post
+            if (inRow(l)) return@post
+            val target = col.coerceIn(0, ((l.adapter?.itemCount ?: 1) - 1).coerceAtLeast(0))
+            l.scrollToPosition(target)
+            l.post { if (!inRow(l)) l.getChildAt(0)?.requestFocus() }
+        }
+    }
+
+    /** Of these zones, the one the remote was in most recently (null when it was in none) */
+    protected fun lastOf(vararg z: Zone): Zone? = z.filter { it.at > 0 && it.root.isShown }.maxByOrNull { it.at }
+
+    /** The zone's content was replaced: the next visit uses its entry */
+    protected fun forget(z: Zone) {
+        z.last = null
+        z.lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION
+        // a sheet or the menu closing over replaced content lands on the zone's entry, not the old card
+        if (returnZone === z) returnTo = null
+    }
+
+    private fun back2page() { (lastZone ?: startZone)?.let { if (focus(it)) return }; firstFocus()?.requestFocus() }
+
+    private fun refocusSheet(s: Sheet) { val l = sheetLast; if (l != null && l.isAttachedToWindow && l.isShown && s.contains(l) && l.requestFocus()) return; s.focusFirst() }
+
+    private fun zoneOf(v: View): Zone? = zoneList.filter { it.contains(v) }.maxByOrNull { depth(it.root) }
+
+    private fun depth(v: View): Int { var n = 0; var p: View? = v; while (p != null) { n++; p = p.parent as? View }; return n }
+
+    private fun remember(z: Zone, v: View) {
+        z.last = v
+        z.at = android.os.SystemClock.uptimeMillis()
+        (z.root as? androidx.recyclerview.widget.RecyclerView)?.let { rv ->
+            rv.findContainingItemView(v)?.let { z.lastPos = rv.getChildAdapterPosition(it) }
+        }
+        lastZone = z
+    }
+
+    /** Puts the remote in [z]: where it was, else the zone's entry. False when the zone has nothing to land on. */
+    fun focus(z: Zone): Boolean {
+        if (!z.root.isShown) return false
+        val l = z.last
+        if (l != null && l.isAttachedToWindow && l.isShown && z.contains(l) && l.requestFocus()) return true
+        val rv = z.root as? androidx.recyclerview.widget.RecyclerView
+        val n = rv?.adapter?.itemCount ?: 0
+        if (rv != null && z.lastPos in 0 until n) {
+            val pos = z.lastPos
+            rv.findViewHolderForAdapterPosition(pos)?.itemView?.let { if (it.requestFocus()) return true }
+            rv.scrollToPosition(pos)
+            rv.post { rv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: z.entry()?.requestFocus() }
+            return true
+        }
+        return z.entry()?.requestFocus() == true
+    }
+
+    /** Takes [exit] from zone [from] going [dir]; [fresh] is a first press (not a held key) */
+    private fun take(exit: Exit, dir: Int, from: Zone?, fresh: Boolean, depth: Int = 0) {
+        when (exit) {
+            Exit.Stay -> {}
+            Exit.ToMenu -> if (fresh) openMenu()
+            Exit.ToSheet -> if (fresh) from?.sheet?.invoke()?.let { openSheet(it) }
+            is Exit.To -> {
+                val z = exit.zone() ?: return
+                if (!focus(z) && depth < 6) take(z.exit(dir), dir, z, fresh, depth + 1)
+            }
+            is Exit.Do -> exit.run()
+        }
+    }
+
     /** Something over the whole frame (Home's splash) */
     protected fun overlay(v: View) = root.addView(v, match())
 
-    /** Adds a sheet (filters) to the frame; it shows when ▶ reaches a list's right edge */
+    /** Adds a sheet (filters) to the frame; it opens from a zone whose ▶ exit is [Exit.ToSheet] */
     protected fun addSheet(s: Sheet) {
         root.addView(s.view, FrameLayout.LayoutParams(dp(Ui.SHEET_W), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
     }
-
-    /** The sheet ▶ opens from [focused], at the right edge of its list; null: nothing to filter */
-    protected open fun sheetFor(focused: View): Sheet? = null
 
     /** A sheet opened or closed: a panel beside it may change its surface */
     protected open fun onSheet(open: Boolean) {}
 
     fun openSheet(s: Sheet) {
+        capture()
         sheet = s
+        sheetLast = null
         s.show(true)
         paintShade()
         onSheet(true)
         s.focusFirst()
     }
 
+    /** The remote goes back first, then the sheet hides: hidden while it held the remote, Android would drop it anywhere */
     fun closeSheet() {
         val s = sheet ?: return
         sheet = null
+        sheetLast = null
+        onSheet(false)
+        restore()
         s.show(false)
         paintShade()
-        onSheet(false)
-        backToContent()
     }
 
     val sheetOpen get() = sheet != null
 
-    fun openMenu() = menu.focus()
+    fun openMenu() {
+        capture()
+        menuOpen = true
+        menu.focus()
+    }
 
-    /** Where the remote was before the menu or a sheet took it */
-    protected fun backToContent() {
-        val v = lastContent
+    fun closeMenu() { menuOpen = false; restore() }
+
+    private fun capture() {
+        val f = currentFocus ?: return
+        if (menu.contains(f) || sheet?.contains(f) == true) return
+        returnTo = f
+        returnZone = zoneOf(f)
+    }
+
+    /** Back where the remote was before the menu or a sheet took it */
+    private fun restore() {
+        val v = returnTo
+        val z = returnZone
+        returnTo = null
+        returnZone = null
         if (v != null && v.isAttachedToWindow && v.isShown && v.requestFocus()) return
+        if (z != null && focus(z)) return
+        (lastZone ?: startZone)?.let { if (focus(it)) return }
         firstFocus()?.requestFocus()
     }
 
+    /** A cover over the whole page (the splash): every key is swallowed while it shows */
+    protected open fun covered(): Boolean = false
+
     /** Where the remote lands when the page has nothing to go back to */
-    protected open fun firstFocus(): View? = null
+    protected open fun firstFocus(): View? = startZone?.let { it.last?.takeIf { v -> v.isShown } ?: it.entry() }
 
     /** Whether an open sheet darkens the page (Discover); a title page moves its panel beside the sheet instead */
     protected open val sheetShade = true
@@ -161,12 +410,20 @@ abstract class PageActivity : AppCompatActivity() {
     }
 
     open fun back() {
+        val f = currentFocus
         when {
             sheet != null -> closeSheet()
-            menu.isOpen && !topLevel -> backToContent()
+            menu.isOpen && !topLevel -> closeMenu()
             menu.isOpen -> askExit()
-            topLevel -> openMenu()
-            else -> finish()
+            else -> {
+                val z = f?.let { zoneOf(it) }
+                val b = z?.back
+                when {
+                    b != null -> take(b, View.FOCUS_LEFT, z, fresh = true)
+                    topLevel -> openMenu()
+                    else -> finish()
+                }
+            }
         }
     }
 
@@ -186,31 +443,51 @@ abstract class PageActivity : AppCompatActivity() {
         exitNote.postDelayed(hideExit, 3_000)
     }
 
-    /** The edges, the same on every screen; a screen with its own moves calls [edge] when it runs out of room */
+    /**
+     * Every arrow press is decided here, from the declared zones (nav-spec.md): inside a zone the remote
+     * steps; at its edge the zone's exit decides. Android's search across the whole window never does.
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // a cover (the splash) takes every key while it shows
+        if (covered()) return true
         if (event.action != KeyEvent.ACTION_DOWN || !::menu.isInitialized) return super.dispatchKeyEvent(event)
-        val f = currentFocus ?: return super.dispatchKeyEvent(event)
         val code = event.keyCode
-        if (menu.contains(f)) return menu.key(code) { backToContent() } || super.dispatchKeyEvent(event)
+        val dir = when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+            else -> return super.dispatchKeyEvent(event)
+        }
+        // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
+        val f = currentFocus ?: run { if (zoneList.isEmpty()) return super.dispatchKeyEvent(event); back2page(); return true }
+        if (menu.contains(f)) return menu.key(code) { closeMenu() } || super.dispatchKeyEvent(event)
         val s = sheet
-        if (s != null && s.contains(f)) {
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT && f.focusSearch(View.FOCUS_LEFT).let { it == null || !s.contains(it) }) { closeSheet(); return true }
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && f.focusSearch(View.FOCUS_RIGHT).let { it == null || !s.contains(it) }) return true
+        if (s != null) {
+            if (!s.contains(f)) { s.focusFirst(); return true }
+            val next = s.next(f, dir)
+            when {
+                next != null -> next.requestFocus(dir)
+                dir == View.FOCUS_LEFT && event.repeatCount == 0 -> closeSheet()
+            }
+            return true
+        }
+        if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
+        val z = zoneOf(f) ?: run { (lastZone ?: startZone)?.let { focus(it) }; return true }
+        // a text field keeps ◀ ▶ while its caret can still move
+        if (f is android.widget.EditText && ((dir == View.FOCUS_LEFT && f.selectionStart > 0) || (dir == View.FOCUS_RIGHT && f.selectionEnd < f.length())))
             return super.dispatchKeyEvent(event)
+        when (z.step?.invoke(f, dir, event)) {
+            true -> return true
+            false -> { take(z.exit(dir), dir, z, fresh = event.repeatCount == 0 && (dir != View.FOCUS_LEFT || event.eventTime - movedAt > 250)); return true }
+            null -> {}
         }
-        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            val dir = if (code == KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
-            val next = f.focusSearch(dir)
-            if (next == null || menu.contains(next) || (sheet == null && Sheet.isSheet(next))) { edge(dir, f, event); return true }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    /** The remote ran out of room going [dir] from [f]: ◀ opens the menu, ▶ the list's filter sheet */
-    fun edge(dir: Int, f: View, event: KeyEvent) {
-        if (dir == View.FOCUS_LEFT) {
-            if (event.repeatCount == 0 && event.eventTime - movedAt > 250) openMenu()
-        } else if (event.repeatCount == 0) sheetFor(f)?.let { openSheet(it) }
+        val next = f.focusSearch(dir)
+        if (next != null && z.contains(next)) { next.requestFocus(dir); return true }
+        val inner = (z.root as? ViewGroup)?.let { android.view.FocusFinder.getInstance().findNextFocus(it, f, dir) }
+        if (inner != null) { inner.requestFocus(dir); return true }
+        take(z.exit(dir), dir, z, fresh = event.repeatCount == 0 && (dir != View.FOCUS_LEFT || event.eventTime - movedAt > 250))
+        return true
     }
 }
 
@@ -480,13 +757,13 @@ class Flow(ctx: android.content.Context, private val gapDp: Int = 5) : ViewGroup
 }
 
 /**
- * The filter sheet: 330 dp from the right, the page darkened and showing through. A title, groups of
- * chips (each group's label in small capitals), and "Back close" at the foot. The list behind updates
- * as chips are picked. The same sheet for sources and for Discover.
+ * The filter sheet: 330 dp from the right, flat (no shadow), the page darkened and showing through. A title,
+ * then groups of chips (each group's label in small capitals). The list behind updates as chips are picked.
+ * The same sheet for sources and for Discover.
  */
 class Sheet(private val ctx: android.content.Context, title: String) {
+    private val holder = View(ctx).apply { isFocusable = false }
     private val heading = ctx.label(title, 18f, bold = true)
-    private val note = ctx.label("", 11f, Ui.MUTED)
     private val body = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         clipChildren = false
@@ -497,21 +774,29 @@ class Sheet(private val ctx: android.content.Context, title: String) {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         setBackgroundColor(Ui.SHEET)
-        elevation = ctx.dp(16).toFloat()
         setPadding(ctx.dp(18), ctx.dp(22), ctx.dp(18), ctx.dp(22))
         tag = TAG
-        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(heading)
-        head.addView(note, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dp(10) })
-        addView(head)
-        addView(vScroll(ctx, body), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = ctx.dp(9) })
-        addView(ctx.keyHint("BACK", "close"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(12) })
+        addView(heading)
+        addView(vScroll(ctx, body), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = ctx.dp(12) })
+        // holds the remote while the chips are rebuilt, so it never slips out to the page
+        addView(holder, LinearLayout.LayoutParams(1, 1))
     }
+    /** The chip the remote was on when the sheet was rebuilt: (group, option) */
+    private var keep: Pair<String, Int>? = null
+    private val groupsBuilt = mutableListOf<Pair<String, List<View>>>()
 
-    /** "3 of 9": what the picks leave */
-    fun note(text: String) { note.text = text }
-
-    fun clear() = body.removeAllViews()
+    /** Empties the sheet to rebuild it; the chip the remote is on gets it back once its group is added again */
+    fun clear() {
+        val f = view.findFocus()
+        keep = f?.let { v -> groupsBuilt.firstNotNullOfOrNull { (g, chips) -> chips.indexOf(v).takeIf { it >= 0 }?.let { g to it } } }
+        if (f != null) { holder.isFocusable = true; holder.requestFocus() }
+        groupsBuilt.clear()
+        body.removeAllViews()
+        if (f != null) view.post {
+            if (holder.isFocused) focusFirst()
+            holder.isFocusable = false
+        }
+    }
 
     /**
      * One group: its label, then its chips. [isOn] says which are chosen; [pick] runs on OK and the
@@ -527,6 +812,34 @@ class Sheet(private val ctx: android.content.Context, title: String) {
             flow.addView(c)
         }
         body.addView(flow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(5) })
+        groupsBuilt += name to chips
+        keep?.let { (g, i) -> if (g == name) { keep = null; chips.getOrNull(i.coerceAtMost(chips.size - 1))?.requestFocus(); holder.isFocusable = false } }
+    }
+
+    /**
+     * The next chip going [dir] from [from], never outside the sheet: ◀ ▶ along a line, ▲ ▼ to the
+     * nearest chip on the line above or below. Null at an edge.
+     */
+    fun next(from: View, dir: Int): View? {
+        val all = ArrayList<View>().also { body.addFocusables(it, View.FOCUS_DOWN) }.filter { it.visibility == View.VISIBLE && it !== from }
+        // positions in the body's own layout, so chips scrolled out of view are measured whole
+        fun box(v: View) = android.graphics.Rect(0, 0, v.width, v.height).also { body.offsetDescendantRectToMyCoords(v, it) }
+        val r = box(from)
+        val n = when (dir) {
+            // along the chip line only: a chip whose middle sits within this one's height
+            View.FOCUS_LEFT, View.FOCUS_RIGHT -> all.map { it to box(it) }
+                .filter { (_, b) -> b.centerY() in r.top..r.bottom && (if (dir == View.FOCUS_LEFT) b.centerX() < r.centerX() else b.centerX() > r.centerX()) }
+                .minByOrNull { (_, b) -> kotlin.math.abs(b.centerX() - r.centerX()) }?.first
+            // the nearest line above or below, then the chip on it nearest in x
+            else -> {
+                val side = all.map { it to box(it) }.filter { (_, b) -> if (dir == View.FOCUS_UP) b.bottom <= r.top else b.top >= r.bottom }
+                val lineY = (if (dir == View.FOCUS_UP) side.maxOfOrNull { it.second.centerY() } else side.minOfOrNull { it.second.centerY() })
+                side.filter { lineY != null && kotlin.math.abs(it.second.centerY() - lineY) < r.height() / 2 }
+                    .minByOrNull { (_, b) -> kotlin.math.abs(b.centerX() - r.centerX()) }?.first
+            }
+        }
+        if (n == null && dir == View.FOCUS_UP) (body.parent as? android.widget.ScrollView)?.smoothScrollTo(0, 0)
+        return n
     }
 
     /** Any other line in the sheet (a picker that opens a list) */
