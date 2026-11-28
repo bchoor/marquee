@@ -45,7 +45,7 @@ func NewFetcher(log *slog.Logger, conns int, limits map[string]int, allow, allow
 		ResponseHeaderTimeout: 15 * time.Second,
 	}
 	// A hung request is retried after 45 s instead of holding a fetch slot for minutes.
-	f.client = &http.Client{Transport: tr, Timeout: 45 * time.Second,
+	f.client = &http.Client{Transport: uaTransport{tr}, Timeout: 45 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 6 {
 				return errors.New("too many redirects")
@@ -53,6 +53,20 @@ func NewFetcher(log *slog.Logger, conns int, limits map[string]int, allow, allow
 			return f.checkHost(req.URL)
 		}}
 	return f
+}
+
+// userAgent names the server on every upstream request. swarmio's resolve links answer Go's
+// default "Go-http-client" with 403 (measured 2026-11-28), and redirects keep the header.
+const userAgent = "marquee-server"
+
+type uaTransport struct{ rt http.RoundTripper }
+
+func (t uaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Header.Get("User-Agent") == "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("User-Agent", userAgent)
+	}
+	return t.rt.RoundTrip(r)
 }
 
 // limit is the cap for host: the longest matching suffix in limits, else conns.
