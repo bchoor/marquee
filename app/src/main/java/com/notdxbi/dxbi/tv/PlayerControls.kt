@@ -355,15 +355,14 @@ class PlayerControls(
     }
 
     /** The stats line for scrub pictures: where they come from and how far the server is */
-    private fun previewsText(): String? {
-        val s = serverScrub
-        val p = s?.progress
+    /** Previews row: "818 frames", "340 frames (40%)" while the server is still making them, or "Not available" */
+    private fun previewsText(): String {
+        val p = serverScrub?.progress
+        val shown = thumbs?.count?.takeIf { it > 0 }
         return when {
-            s == null || p == null -> thumbs?.let { "${it.count} from ${it.from}" }
-            p.problem != null -> "none · ${p.problem}" + (thumbs?.let { " · ${it.count} so far" } ?: "")
-            p.final -> "${thumbs?.count ?: 0} from your Marquee server · ready"
-            p.total > 0 -> "${p.percent}% · ${p.done} of ${p.total} made" + (thumbs?.let { " · ${it.count} showing" } ?: "")
-            else -> "waiting for your Marquee server"
+            p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"
+            shown != null -> "$shown frames"
+            else -> "Not available"
         }
     }
 

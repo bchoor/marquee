@@ -1,0 +1,109 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.Request
+import org.json.JSONObject
+
+/**
+ * Where you are in every film and episode, and what you've watched, shared by every TV.
+ *
+ * The Stremio library keeps one spot per title (the last episode stopped), so a show's other episodes
+ * lost their bars. This keeps one spot per film or episode ("tt…" or "tt…:season:episode"):
+ * - on this TV, in Prefs, written when the player stops (so the bar is right at once, server or not);
+ * - on Trakt, through the Marquee server (POST /trakt/progress), read back from GET /trakt/progress,
+ *   which the server re-sends as the event "trakt.progress" whenever Trakt changes (the other TV).
+ * The newer of the two wins. Watched marks come from Trakt plus the ones made on this TV.
+ */
+object WatchState {
+    /** [pct] 0..1; [ms] and [durationMs] are 0 when only Trakt knows it (Trakt keeps a percent) */
+    class Spot(val pct: Float, val ms: Long, val durationMs: Long, val at: Long)
+
+    private const val KEY = "watch_spots"
+    private const val MAX = 400
+    @Volatile private var remote: Map<String, Spot> = emptyMap()
+    /** Kept across restarts, so a mark that is new on Trakt (the other TV finished it) is told apart */
+    private var remoteWatched: Set<String>
+        get() = Prefs.set("trakt_watched")
+        set(v) = Prefs.setSet("trakt_watched", v)
+
+    private fun local(): JSONObject = try { JSONObject(Prefs.text(KEY).ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
+
+    /** The newest spot for [id], or null when it isn't part-way */
+    fun spot(id: String): Spot? {
+        val l = local().optJSONObject(id)?.let { Spot(it.optDouble("p").toFloat(), it.optLong("ms"), it.optLong("d"), it.optLong("at")) }
+        val r = remote[id]
+        val s = listOfNotNull(l, r).maxByOrNull { it.at } ?: return null
+        return s.takeIf { it.pct > 0f }
+    }
+
+    /** How far into [id], in ms; a Trakt-only spot uses [runtimeMs] (the episode's length) */
+    fun ms(id: String, runtimeMs: Long = 0): Long {
+        val s = spot(id) ?: return 0
+        return if (s.ms > 0) s.ms else (s.pct * runtimeMs).toLong()
+    }
+
+    fun watched(id: String) = id in remoteWatched || id in Prefs.set("watched_eps")
+
+    /** The episode of [showId] you stopped in most recently, if any */
+    fun latestEpisode(showId: String): Pair<String, Long>? {
+        val ids = local().keys().asSequence().toList() + remote.keys
+        return ids.filter { it.startsWith("$showId:") }.distinct()
+            .mapNotNull { id -> spot(id)?.let { id to it.at } }.maxByOrNull { it.second }
+    }
+
+    /** The player stopped: keep where (or that it finished), here and on Trakt */
+    fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean) {
+        if (videoId.isEmpty() || durationMs <= 0) return
+        val all = local()
+        if (done) all.remove(videoId) else all.put(videoId, JSONObject().put("p", ms.toDouble() / durationMs).put("ms", ms).put("d", durationMs).put("at", System.currentTimeMillis()))
+        // the oldest go first once there are many
+        if (all.length() > MAX) all.keys().asSequence().toList().sortedBy { all.optJSONObject(it)?.optLong("at") ?: 0 }
+            .take(all.length() - MAX).forEach { all.remove(it) }
+        Prefs.setText(KEY, all.toString())
+        if (done) {
+            Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
+            remote = remote - videoId
+        } else Trakt.paused(item, videoId, 100.0 * ms / durationMs)
+    }
+
+    /** Marked watched by hand: no bar left */
+    fun markedWatched(videoId: String) {
+        val all = local(); all.remove(videoId); Prefs.setText(KEY, all.toString())
+        remote = remote - videoId
+        Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
+    }
+
+    /** Reads Trakt's watch state from the Marquee server; true when it changed what a page shows */
+    suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
+        if (!MarqueeServer.connected) return@withContext false
+        try {
+            val base = MarqueeServer.normal(MarqueeServer.address)
+            MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/progress").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
+                if (!r.isSuccessful) return@use false
+                val j = JSONObject(r.body?.string().orEmpty())
+                val spots = mutableMapOf<String, Spot>()
+                j.optJSONArray("playback")?.let { a ->
+                    for (i in 0 until a.length()) {
+                        val o = a.optJSONObject(i) ?: continue
+                        val at = try { java.time.Instant.parse(o.optString("pausedAt")).toEpochMilli() } catch (_: Exception) { 0L }
+                        spots.putIfAbsent(o.optString("id"), Spot((o.optDouble("progress") / 100).toFloat(), 0, 0, at))
+                    }
+                }
+                val w = j.optJSONArray("watched")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
+                // finished elsewhere since we last looked: this TV's bar for it goes
+                val fresh = w - remoteWatched
+                if (fresh.isNotEmpty()) {
+                    val all = local()
+                    fresh.forEach { if (it !in spots) all.remove(it) }
+                    Prefs.setText(KEY, all.toString())
+                }
+                val changed = fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != remote.mapValues { it.value.pct }
+                remote = spots
+                remoteWatched = w
+                changed
+            }
+        } catch (_: Exception) { false }
+    }
+}
