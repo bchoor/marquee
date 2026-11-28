@@ -195,6 +195,10 @@ class SearchActivity : PageActivity() {
         val ask = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a movie, show or actor")
+        // Google TV voice search first, so the TV never asks "Just once / Always"
+        // between it and the text-to-speech app's recognizer.
+        try { voice.launch(Intent(ask).setPackage("com.google.android.katniss")); return }
+        catch (_: android.content.ActivityNotFoundException) {}
         try { voice.launch(ask) }
         catch (_: android.content.ActivityNotFoundException) { count.text = "This TV has no voice search" }
     }
