@@ -262,7 +262,6 @@ class DiscoverActivity : PageActivity() {
         job?.cancel()
         // new rows: coming back to them starts at the first poster
         if (::rowsArea.isInitialized) forget(rowsArea)
-        hero.because = if (like && seeds.isNotEmpty()) "Because you liked ${names(seeds.map { it.name })}." else null
         if (!Tmdb.enabled) { replaceWith(emptyList()); count.text = ""; status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
         if (like && seeds.isEmpty()) { replaceWith(emptyList()); count.text = ""; status.text = ""; hero.clear(); return }
         // the rows on screen stay until the new ones arrive, then change in place, row by row (no blank page)
