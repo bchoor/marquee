@@ -75,7 +75,7 @@ object WatchState {
         Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
     }
 
-    /** Reads Trakt's watch state from the Marquee server; true when it changed */
+    /** Reads Trakt's watch state from the Marquee server; true when it changed what a page shows */
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         if (!MarqueeServer.connected) return@withContext false
         try {
@@ -99,9 +99,10 @@ object WatchState {
                     fresh.forEach { if (it !in spots) all.remove(it) }
                     Prefs.setText(KEY, all.toString())
                 }
+                val changed = fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != remote.mapValues { it.value.pct }
                 remote = spots
                 remoteWatched = w
-                true
+                changed
             }
         } catch (_: Exception) { false }
     }

@@ -1373,6 +1373,8 @@ class TitleActivity : PageActivity() {
         if (!::playButton.isInitialized) return
         updateListButton()
         paintPlay()
+        // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
+        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season) }
         // back from the player: the rows' progress and ticks
         when (mode) {
             Mode.SHOW -> if (episodes.isNotEmpty()) showSeason(season)
