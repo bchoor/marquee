@@ -108,6 +108,11 @@ class SearchActivity : PageActivity() {
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         setFrame(browseLayout(line, hero, list))
+        // the zones (nav-spec.md): the search line over the result rows
+        val lineZone = zone("line", line.view) { entry = { box } }
+        val results = rowsZone("results", list)
+        stack(lineZone, results)
+        zones(lineZone, lineZone, results)
 
         box.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -129,8 +134,6 @@ class SearchActivity : PageActivity() {
         showRecent()
         box.requestFocus()
     }
-
-    override fun firstFocus(): View? = box
 
     /** OK on a result: open it, or (picking for Discover) bring it back */
     private fun opened(item: Item) {

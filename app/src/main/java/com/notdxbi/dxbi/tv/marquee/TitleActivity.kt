@@ -117,9 +117,12 @@ class TitleActivity : PageActivity() {
     private lateinit var downloadNote: TextView
     private lateinit var downloadBar: android.widget.ProgressBar
     private var trailerYt: String? = null
-    /** Where the remote was on each side, to land there again when it comes back */
-    private var lastLeft: View? = null
-    private var lastRight: View? = null
+    // the zones (nav-spec.md): the left column (icons, season pills, the list) beside the panel (filter pill over the sources)
+    private lateinit var iconsZone: Zone
+    private var pillsZone: Zone? = null
+    private var listZone: Zone? = null
+    private lateinit var filterZone: Zone
+    private lateinit var sourcesZone: Zone
 
     // ---- Download (a film not in Emby): the panel lists Radarr's releases, and OK sends one ----
     private var downloading = false
@@ -230,10 +233,7 @@ class TitleActivity : PageActivity() {
         sheet = Sheet(this, "Filter sources")
         addSheet(sheet)
         buildSheet()
-        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
-            if (now == null) return@addOnGlobalFocusChangeListener
-            if (inside(panel, now)) lastRight = now else if (inside(left, now)) lastLeft = now
-        }
+        declareZones()
         playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
     }
 
@@ -329,7 +329,7 @@ class TitleActivity : PageActivity() {
         headNote = label("", 11f, Ui.MUTED)
         words.addView(headNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
+        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { if (!downloading) openSheet(sheet) } }
         head.addView(summary)
         p.addView(head)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
@@ -400,11 +400,11 @@ class TitleActivity : PageActivity() {
 
     private fun buildSheet() {
         sheet.clear()
-        sheet.group("Resolution", RES, { it == res }) { res = it; filtersTouched = true; render() }
-        sheet.group("Picture", PIC, { it == pic }) { pic = it; filtersTouched = true; render() }
-        sheet.group("Sound", SND, { it == snd }) { snd = it; filtersTouched = true; render() }
+        sheet.group("Resolution", RES, { it == res }) { res = it; filtersTouched = true; forgetSources(); render() }
+        sheet.group("Picture", PIC, { it == pic }) { pic = it; filtersTouched = true; forgetSources(); render() }
+        sheet.group("Sound", SND, { it == snd }) { snd = it; filtersTouched = true; forgetSources(); render() }
         val froms = fromOptions()
-        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; render() }
+        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; forgetSources(); render() }
     }
 
     /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
@@ -415,7 +415,6 @@ class TitleActivity : PageActivity() {
         return listOf<String?>(null) + (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
     }
 
-    override fun sheetFor(focused: View): Sheet? = if (!downloading && inside(panel, focused)) sheet else null
 
     /** The sheet open: the panel moves beside it and turns almost solid; the left column dims */
     override fun onSheet(open: Boolean) {
@@ -438,40 +437,53 @@ class TitleActivity : PageActivity() {
 
     // ================================================================ the keys
 
-    /** ◀ ▶ between the two sides land where the remote was; ▼ from a movie's icons goes to the sources */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val f = currentFocus
-        if (event.action == KeyEvent.ACTION_DOWN && f != null && !sheetOpen && !menu.isOpen) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> if (inside(panel, f) && f.focusSearch(View.FOCUS_LEFT).let { it == null || !inside(panel, it) }) {
-                    if (downloading) leaveDownload() else toLeft()
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (inside(left, f) && f.focusSearch(View.FOCUS_RIGHT).let { it == null || !inside(left, it) }) { toRight(); return true }
-                KeyEvent.KEYCODE_DPAD_DOWN -> if (inside(icons, f) && (mode == Mode.MOVIE || mode == Mode.EPISODE)) { toRight(); return true }
-            }
+    /**
+     * The page's zones, declared once: ▶ from anywhere on the left lands where the remote last was on
+     * the right (the filter pill or a source), ◀ from the panel where it last was on the left; ◀ from the
+     * left column opens the menu; ▶ at the panel's edge opens the filters. In Download, ◀ leaves it.
+     */
+    private fun declareZones() {
+        val toRight = Exit.To { rightZone() }
+        val toLeftSide = Exit.Do { if (downloading) leaveDownload() else toLeft() }
+        val filters = { sheet.takeUnless { downloading } }
+        iconsZone = zone("icons", icons) {
+            right = toRight
+            entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
         }
-        return super.dispatchKeyEvent(event)
+        filterZone = zone("filter", summary) { left = Exit.Do { toLeft() }; right = Exit.ToSheet; sheet = filters }
+        sourcesZone = zone("sources", sourcesList) {
+            left = toLeftSide; right = Exit.ToSheet; sheet = filters
+            entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: sourcesList.getChildAt(0) }
+        }
+        stack(filterZone, sourcesZone)
+        val leftZones = mutableListOf(iconsZone)
+        if (mode == Mode.SHOW) pillsZone = zone("pills", pills.view) { right = toRight }.also { leftZones += it }
+        if (mode == Mode.SHOW || mode == Mode.COLLECTION) listZone = zone("list", rowsList) {
+            right = toRight
+            entry = { rowView(rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: rowsList.getChildAt(0) }
+        }.also { leftZones += it }
+        if (leftZones.size > 1) stack(*leftZones.toTypedArray()) else iconsZone.down = toRight
+        val start = listZone ?: iconsZone
+        zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
     }
+
+    /** Where ▶ lands on the panel: where the remote last was there, else the first source, else the filter pill */
+    private fun rightZone(): Zone {
+        val hasSources = adapter.itemCount > 0
+        return lastOf(filterZone, sourcesZone)?.takeIf { it !== sourcesZone || hasSources } ?: if (hasSources) sourcesZone else filterZone
+    }
+
+    /** The sources were replaced (another episode, Download): coming back starts at the first */
+    private fun forgetSources() { if (::sourcesZone.isInitialized) forget(sourcesZone) }
 
     /** The name in the header: a collection drops its " Collection" (mock: MISSION: IMPOSSIBLE) */
     private fun shownName() = if (mode == Mode.COLLECTION) item.name.replace(Regex("""\s+collection$""", RegexOption.IGNORE_CASE), "") else item.name
 
-    private fun toRight() {
-        val last = lastRight
-        if (last != null && last.isAttachedToWindow && last.isShown && last.requestFocus()) return
-        if (adapter.itemCount > 0) itemAt(sourcesList, 0) else summary.requestFocus()
-    }
+    private fun toRight() { focus(rightZone()) }
 
     private fun toLeft() {
-        val last = lastLeft
-        if (last != null && last.isAttachedToWindow && last.isShown && last.requestFocus()) return
-        firstFocus()?.requestFocus()
-    }
-
-    override fun firstFocus(): View? = when (mode) {
-        Mode.MOVIE, Mode.EPISODE -> playButton
-        Mode.SHOW, Mode.COLLECTION -> rowView(rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: icons.getChildAt(0)
+        val z = lastOf(iconsZone, *listOfNotNull(pillsZone, listZone).toTypedArray()) ?: listZone ?: iconsZone
+        if (!focus(z)) focus(iconsZone)
     }
 
     private fun rowView(pos: Int): View? = if (::rowsList.isInitialized) rowsList.findViewHolderForAdapterPosition(pos)?.itemView else null
@@ -748,7 +760,7 @@ class TitleActivity : PageActivity() {
         videoId = id
         episodeLabel = labelFor(id)
         rows.choose(id)
-        lastRight = null
+        forgetSources()
         loadSources()
     }
 
@@ -757,7 +769,7 @@ class TitleActivity : PageActivity() {
         videoId = f.id
         episodeLabel = f.title
         rows.choose(f.id)
-        lastRight = null
+        forgetSources()
         adapter.runtimeMin = filmMinutes[f.id] ?: 0
         loadSources()
     }
@@ -1154,7 +1166,7 @@ class TitleActivity : PageActivity() {
         downloading = true
         from = null
         showAll = false
-        lastRight = null
+        forgetSources()
         val torrents = sources.mapNotNull { Radarr.fromStream(it) }
         val have = releases.map { it.key }.toSet()
         releases.addAll(torrents.filter { it.key !in have })
@@ -1228,7 +1240,7 @@ class TitleActivity : PageActivity() {
         searching = false
         from = null
         showAll = false
-        lastRight = null
+        forgetSources()
         render()
         (downloadButton?.takeIf { it.isShown } ?: replaceButton?.takeIf { it.isShown } ?: playButton).requestFocus()
     }
