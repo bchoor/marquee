@@ -1,0 +1,505 @@
+package scrub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bchoor/marquee-glue/internal/config"
+	"github.com/bchoor/marquee-glue/internal/httpapi"
+)
+
+const (
+	coarseS    = 60  // first pass: one picture a minute
+	batchSpots = 120 // fine pass works in batches of this many spots (restart points)
+	maxTries   = 3
+	failHold   = 10 * time.Minute
+)
+
+// Service is the scrub engine. It implements httpapi.Scrubber.
+type Service struct {
+	log      *slog.Logger
+	st       store
+	fetch    *Fetcher
+	dec      *Decoder
+	interval int
+	width    int
+	hwaccel  string
+	queueCap int
+
+	mu      sync.Mutex
+	jobs    map[string]*job // queued or running
+	waiting []*job          // newest last; workers take from the end
+	wake    chan struct{}
+}
+
+type job struct {
+	key, url string
+	state    string
+	done     int
+	total    int
+	err      error
+}
+
+// New starts the engine: SCRUB_JOBS workers, and every unfinished job from before a restart queued again.
+func New(ctx context.Context, cfg config.Config, probe config.Probe, log *slog.Logger) (*Service, error) {
+	root := filepath.Join(cfg.Data, "scrub")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, err
+	}
+	var private []string
+	for _, srv := range []config.Server{cfg.Jellyfin, cfg.Emby} {
+		for _, raw := range []string{srv.URL, srv.PublicURL} {
+			if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+				private = append(private, u.Hostname())
+			}
+		}
+	}
+	s := &Service{
+		log:      log,
+		st:       store{root},
+		fetch:    NewFetcher(log, cfg.ScrubHostConns, cfg.ScrubHostLimit, cfg.ScrubAllow, private),
+		dec:      &Decoder{FFmpeg: probe.FFmpeg, Device: cfg.ScrubDevice, VAAPI: probe.HWAccel == "vaapi", Width: cfg.ScrubWidth},
+		interval: cfg.ScrubIntervalS,
+		width:    cfg.ScrubWidth,
+		hwaccel:  probe.HWAccel,
+		queueCap: cfg.ScrubQueue,
+		jobs:     map[string]*job{},
+		wake:     make(chan struct{}, 1),
+	}
+	n := cfg.ScrubJobs
+	if n < 1 {
+		n = 1
+	}
+	for i := 0; i < n; i++ {
+		go s.worker(ctx)
+	}
+	for _, key := range s.st.unfinished() {
+		if u := s.st.loadURL(key); u != "" {
+			s.enqueue(key, u, false)
+			log.Info("scrub resume", "key", key)
+		}
+	}
+	return s, nil
+}
+
+func (s *Service) Settings() httpapi.ScrubSettings {
+	return httpapi.ScrubSettings{IntervalS: s.interval, Width: s.width, HWAccel: s.hwaccel}
+}
+
+// enqueue adds a job unless one for key exists. It reports false when the queue is full.
+func (s *Service) enqueue(key, rawURL string, checkCap bool) (*job, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if j, ok := s.jobs[key]; ok {
+		if j.state == stQueued { // newest request first: move it to the end
+			s.dropWaiting(j)
+			s.waiting = append(s.waiting, j)
+		}
+		return j, true
+	}
+	if checkCap && s.queueCap > 0 && len(s.waiting) >= s.queueCap {
+		return nil, false
+	}
+	j := &job{key: key, url: rawURL, state: stQueued}
+	s.jobs[key] = j
+	s.waiting = append(s.waiting, j)
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+	return j, true
+}
+
+func (s *Service) dropWaiting(j *job) {
+	for i, w := range s.waiting {
+		if w == j {
+			s.waiting = append(s.waiting[:i], s.waiting[i+1:]...)
+			return
+		}
+	}
+}
+
+func (s *Service) worker(ctx context.Context) {
+	for {
+		s.mu.Lock()
+		var j *job
+		if n := len(s.waiting); n > 0 {
+			j = s.waiting[n-1]
+			s.waiting = s.waiting[:n-1]
+			j.state = stRunning
+		}
+		s.mu.Unlock()
+		if j == nil {
+			select {
+			case <-s.wake:
+				continue
+			case <-time.After(5 * time.Second):
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		s.runJob(ctx, j)
+		s.mu.Lock()
+		delete(s.jobs, j.key)
+		s.mu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// runJob makes the pictures for one file, retrying up to maxTries.
+func (s *Service) runJob(ctx context.Context, j *job) {
+	m, err := s.st.readMeta(j.key)
+	if err != nil {
+		m = &Meta{Key: j.key, Created: time.Now().UTC()}
+	}
+	t0 := time.Now()
+	for {
+		m.State, m.Tries, m.Error = stRunning, m.Tries+1, ""
+		m.Engine, m.Width, m.IntervalMs = Engine, s.width, int64(s.interval)*1000
+		s.st.writeMeta(m)
+		err = s.make(ctx, j, m)
+		if err == nil {
+			m.State, m.Finished = stDone, time.Now().UTC()
+			s.st.writeMeta(m)
+			os.RemoveAll(s.st.work(j.key))
+			os.Remove(s.st.path(j.key, "partial.bif"))
+			s.log.Info("scrub done", "key", j.key, "host", m.SourceHost, "pictures", m.Count, "seconds", int(time.Since(t0).Seconds()))
+			return
+		}
+		if ctx.Err() != nil {
+			return // shutting down: state stays running, the next start resumes it
+		}
+		m.Error = err.Error()
+		s.log.Warn("scrub try failed", "key", j.key, "host", m.SourceHost, "try", m.Tries, "err", err)
+		var conflict *sizeConflict
+		if errors.As(err, &conflict) || errors.Is(err, ErrNotMKV) || m.Tries >= maxTries {
+			m.State, m.Finished = stFailed, time.Now().UTC()
+			if conflict != nil {
+				m.State = stConflict
+			}
+			s.st.writeMeta(m)
+			return
+		}
+		select {
+		case <-time.After(time.Duration(m.Tries) * 15 * time.Second):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+type sizeConflict struct{ old, now int64 }
+
+func (e *sizeConflict) Error() string {
+	return fmt.Sprintf("size differs from the cached file (%d, now %d)", e.old, e.now)
+}
+
+// make runs the coarse pass, then the fine pass in batches. A cue whose JPEG is already in
+// work/ is skipped, so a restart carries on where it stopped.
+func (s *Service) make(ctx context.Context, j *job, m *Meta) error {
+	u, size, err := s.fetch.Resolve(ctx, j.url)
+	if err != nil {
+		return err
+	}
+	m.SourceHost = u.Hostname()
+	if m.Bytes != 0 && m.Bytes != size {
+		return &sizeConflict{m.Bytes, size}
+	}
+	m.Bytes = size
+	ix, err := s.fetch.ReadIndex(ctx, u, size)
+	if err != nil {
+		return err
+	}
+	m.DurationMs = int64(ix.DurationS * 1000)
+	spots := ix.Spots(float64(s.interval))
+	m.Count = len(spots)
+	s.st.writeMeta(m)
+
+	work := s.st.work(j.key)
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return err
+	}
+	jpg := func(cue int) string { return filepath.Join(work, fmt.Sprintf("c%06d.jpg", cue)) }
+
+	all := uniqCues(spots, 1)
+	s.mu.Lock()
+	j.total, j.done = len(all), 0
+	for _, c := range all {
+		if exists(jpg(c)) {
+			j.done++
+		}
+	}
+	s.mu.Unlock()
+
+	step := coarseS / s.interval
+	if step > 1 {
+		coarse := uniqCues(spots, step)
+		if err := s.pass(ctx, j, u, ix, coarse, jpg); err != nil {
+			return err
+		}
+		var pics [][]byte
+		for i := 0; i < len(spots); i += step {
+			b, _ := os.ReadFile(jpg(spots[i]))
+			pics = append(pics, b)
+		}
+		if err := writeBIF(s.st.path(j.key, "partial.bif"), pics, uint32(coarseS*1000)); err != nil {
+			return err
+		}
+		m.State = stPartial
+		s.st.writeMeta(m)
+		s.log.Info("scrub coarse ready", "key", j.key, "pictures", len(pics))
+	}
+	for a := 0; a < len(spots); a += batchSpots {
+		b := a + batchSpots
+		if b > len(spots) {
+			b = len(spots)
+		}
+		if err := s.pass(ctx, j, u, ix, uniqCues(spots[a:b], 1), jpg); err != nil {
+			return err
+		}
+	}
+	pics := make([][]byte, len(spots))
+	have := 0
+	for i, c := range spots {
+		if b, err := os.ReadFile(jpg(c)); err == nil {
+			pics[i] = b
+			have++
+		}
+	}
+	if have < len(spots)*9/10 {
+		return fmt.Errorf("decoded %d of %d pictures", have, len(spots))
+	}
+	return writeBIF(s.st.path(j.key, "index.bif"), pics, uint32(s.interval*1000))
+}
+
+// pass fetches the keyframes of cues that have no JPEG yet, decodes them in one ffmpeg run,
+// and saves one JPEG per cue.
+func (s *Service) pass(ctx context.Context, j *job, u *url.URL, ix *Index, cues []int, jpg func(int) string) error {
+	var todo []int
+	for _, c := range cues {
+		if !exists(jpg(c)) {
+			todo = append(todo, c)
+		}
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	clusters := make([][]byte, len(todo))
+	errs := make([]error, len(todo))
+	var wg sync.WaitGroup
+	for i, c := range todo {
+		wg.Add(1)
+		go func(i, c int) { // the fetcher's per-host cap limits how many run at once
+			defer wg.Done()
+			clusters[i], errs[i] = s.fetch.fetchKeyframe(ctx, u, ix, ix.Cues[c])
+		}(i, c)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	dec, err := os.MkdirTemp(s.st.work(j.key), "dec-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dec)
+	thin := filepath.Join(dec, "thin.mkv")
+	if err := writeThin(thin, ix, clusters); err != nil {
+		return err
+	}
+	if err := s.dec.Decode(ctx, ix, thin, dec); err != nil {
+		return err
+	}
+	got := 0
+	for i, c := range todo {
+		if os.Rename(filepath.Join(dec, fmt.Sprintf("%05d.jpg", i+1)), jpg(c)) == nil {
+			got++
+		}
+	}
+	s.mu.Lock()
+	j.done += got
+	s.mu.Unlock()
+	if got < len(todo)*9/10 {
+		return fmt.Errorf("decoder gave %d of %d pictures", got, len(todo))
+	}
+	return nil
+}
+
+// uniqCues returns the distinct cues of every step-th spot, in file order.
+func uniqCues(spots []int, step int) []int {
+	seen := map[int]bool{}
+	var out []int
+	for i := 0; i < len(spots); i += step {
+		if c := spots[i]; !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+// ---- HTTP ----
+
+func writeJSON(w http.ResponseWriter, code int, v any, retryAfter int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if retryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+	}
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+type status struct {
+	State string `json:"state"`
+	Done  int    `json:"done"`
+	Total int    `json:"total"`
+	Queue int    `json:"queue"`
+}
+
+func (s *Service) statusOf(j *job) status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q := 0
+	for i := len(s.waiting) - 1; i >= 0; i-- {
+		if s.waiting[i] == j {
+			break
+		}
+		q++
+	}
+	if j.state != stQueued {
+		q = 0
+	}
+	return status{State: j.state, Done: j.done, Total: j.total, Queue: q}
+}
+
+func (s *Service) running(key string) *job {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.jobs[key]
+}
+
+// ServeBIF answers GET /scrub/{fileKey}.bif (spec 3.6).
+func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
+	q := r.URL.Query()
+	m, _ := s.st.readMeta(key)
+	final := s.st.path(key, "index.bif")
+	raw := strings.TrimSpace(q.Get("url"))
+
+	if exists(final) && m != nil {
+		if m.Engine < Engine && raw != "" { // older recipe: serve it, rebuild in the background
+			os.Rename(final, s.st.path(key, "partial.bif"))
+			s.enqueue(key, raw, true)
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			w.Header().Set("ETag", fmt.Sprintf(`"%s-e%d"`, key, m.Engine))
+			w.Header().Set("X-Scrub-Final", "1")
+			w.Header().Set("Content-Type", "application/octet-stream")
+			http.ServeFile(w, r, final)
+			return
+		}
+	}
+
+	if j := s.running(key); j != nil {
+		s.answerRunning(w, r, key, j)
+		return
+	}
+	if m != nil {
+		switch m.State {
+		case stConflict:
+			if raw == "" || q.Get("retry") != "1" {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "size differs from the cached file"}, 0)
+				return
+			}
+			m.Bytes = 0 // asked to start over with this file
+		case stFailed:
+			if left := failHold - time.Since(m.Finished); left > 0 && q.Get("retry") != "1" {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": m.Error, "retryAfterS": int(left.Seconds())}, int(left.Seconds()))
+				return
+			}
+		}
+		if m.State == stFailed || m.State == stConflict {
+			m.Tries, m.State = 0, stQueued
+			s.st.writeMeta(m)
+		}
+	}
+	if raw == "" {
+		raw = s.st.loadURL(key)
+	}
+	if raw == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown file; send url"}, 0)
+		return
+	}
+	pu, err := url.Parse(raw)
+	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "url must be http or https"}, 0)
+		return
+	}
+	if m == nil {
+		m = &Meta{Key: key, State: stQueued, Created: time.Now().UTC(), Engine: Engine, SourceHost: pu.Hostname()}
+		if err := s.st.writeMeta(m); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write data folder"}, 0)
+			return
+		}
+	}
+	if err := s.st.saveURL(key, raw); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write data folder"}, 0)
+		return
+	}
+	j, ok := s.enqueue(key, raw, true)
+	if !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"}, 60)
+		return
+	}
+	s.log.Info("scrub queued", "key", key, "host", pu.Hostname())
+	s.answerRunning(w, r, key, j)
+}
+
+func (s *Service) answerRunning(w http.ResponseWriter, r *http.Request, key string, j *job) {
+	partial := s.st.path(key, "partial.bif")
+	if r.URL.Query().Get("partial") == "1" && exists(partial) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Scrub-Final", "0")
+		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		http.ServeFile(w, r, partial)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, s.statusOf(j), 5)
+}
+
+// ServeStatus answers GET /scrub/{fileKey}.json; it never starts a job.
+func (s *Service) ServeStatus(w http.ResponseWriter, r *http.Request, key string) {
+	if j := s.running(key); j != nil {
+		writeJSON(w, http.StatusOK, s.statusOf(j), 0)
+		return
+	}
+	m, err := s.st.readMeta(key)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown file"}, 0)
+		return
+	}
+	out := map[string]any{"state": m.State, "count": m.Count, "bytes": m.Bytes, "engine": m.Engine, "tries": m.Tries}
+	if m.Error != "" {
+		out["error"] = m.Error
+	}
+	writeJSON(w, http.StatusOK, out, 0)
+}
