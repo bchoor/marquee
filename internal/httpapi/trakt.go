@@ -63,6 +63,19 @@ func (s *server) traktWatched(w http.ResponseWriter, r *http.Request) {
 	s.traktMark(w, r, s.Trakt.Watched)
 }
 
+// traktProgress is the shared watch state: paused spots and everything watched.
+func (s *server) traktProgress(w http.ResponseWriter, r *http.Request) {
+	if s.Trakt == nil || !s.Trakt.SignedIn() {
+		writeJSON(w, http.StatusOK, "no-store", trakt.Progress{Playback: []trakt.Spot{}, Watched: []string{}})
+		return
+	}
+	writeJSON(w, http.StatusOK, "no-store", s.Trakt.Progress(r.Context()))
+}
+
+func (s *server) traktPause(w http.ResponseWriter, r *http.Request) {
+	s.traktMark(w, r, s.Trakt.Pause)
+}
+
 func (s *server) traktMark(w http.ResponseWriter, r *http.Request, do func(context.Context, trakt.Mark) (int, error)) {
 	if s.Trakt == nil || !s.Trakt.SignedIn() {
 		s.notConfigured(w, "trakt sign-in")
