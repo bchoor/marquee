@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.notdxbi.dxbi.tv.marquee.Prefs
 import com.notdxbi.dxbi.tv.marquee.label
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -76,7 +77,7 @@ class PlayerControls(
     var thumbs: com.notdxbi.dxbi.tv.marquee.ScrubThumbs? = null
     /** marquee-server making this stream's pictures: the stats line follows it */
     var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
-    // the card above the timeline while scrubbing: the picture at the head's time, the time under it
+    // the card above the timeline while scrubbing: the picture at the head's time (just the time when there's no picture)
     private val scrubLane: View = activity.findViewById(R.id.scrub_lane)
     private val scrubCard: View = activity.findViewById(R.id.scrub_card)
     private val scrubPic: android.widget.ImageView = activity.findViewById(R.id.scrub_pic)
@@ -167,9 +168,9 @@ class PlayerControls(
             }
         })
         line.accent = accent
-        // scrub card: 6 dp corners with a 2 dp edge around the picture; the time on a surface chip
+        // scrub card: square corners (Bikram) with a 2 dp edge around the picture; the time on a surface chip
         scrubPic.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = dp(6).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+            setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
         }
         scrubPic.clipToOutline = true
         // (the picture stays inside the 2 dp edge; without this, centerCrop paints over the edge)
@@ -208,8 +209,8 @@ class PlayerControls(
             poke()
             true
         }
-        // Left/Right on the timeline: a press moves 5 s; held, it speeds up (5 s, then 30 s, then 2 minutes
-        // a step), and the video jumps there when the key is let go
+        // Left/Right on the timeline: a press moves the smallest step chosen in Settings > Playback > Scrub steps
+        // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s, and the video jumps there when the key is let go
         line.setOnKeyListener { _, code, event ->
             val direction = when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
@@ -219,11 +220,8 @@ class PlayerControls(
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
                     val held = event.eventTime - event.downTime
-                    val step = when {
-                        held < 1_500 -> 5_000L
-                        held < 3_000 -> 30_000L
-                        else -> 120_000L
-                    }
+                    val steps = Prefs.scrubSteps
+                    val step = steps[(held / 1_500).toInt().coerceAtMost(steps.size - 1)] * 1_000L
                     val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                     var target = ((scrubTo ?: exo.currentPosition) + direction * step).coerceAtLeast(0L)
                     if (duration != null) target = target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
@@ -345,11 +343,13 @@ class PlayerControls(
         val picture = thumbs?.at(at)
         scrubPic.setImageBitmap(picture)
         scrubPic.visibility = if (picture != null) View.VISIBLE else View.GONE
+        // the picture says where you are (the clock sits under the timeline); the time only stands in for a missing picture
+        scrubTime.visibility = if (picture != null) View.GONE else View.VISIBLE
         scrubTime.text = time(at)
         scrubLane.visibility = View.VISIBLE
         // (the timeline's row is laid out even before the lane, so its sizes are always there)
         val row = line.parent as View
-        val cardW = dp(176)
+        val cardW = dp(320)
         val headX = line.left + line.width * (at.toFloat() / duration)
         scrubCard.translationX = (headX - cardW / 2f).coerceIn(0f, (row.width - cardW).coerceAtLeast(0).toFloat())
     }
