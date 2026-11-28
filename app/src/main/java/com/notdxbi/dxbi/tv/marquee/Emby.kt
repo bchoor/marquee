@@ -123,7 +123,8 @@ object Emby {
     fun watchLibrary(changed: () -> Unit): java.io.Closeable? {
         if (!signedIn) return null
         val base = server.trimEnd('/').replaceFirst(Regex("^http"), "ws")
-        val query = "?api_key=" + URLEncoder.encode(token, "UTF-8") + "&deviceId=" + URLEncoder.encode(deviceId, "UTF-8")
+        // Jellyfin 12 takes the token only as ApiKey (api_key is refused with legacy sign-in off)
+        val query = (if (jellyfin) "?ApiKey=" else "?api_key=") + URLEncoder.encode(token, "UTF-8") + "&deviceId=" + URLEncoder.encode(deviceId, "UTF-8")
         val socketClient = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(30, TimeUnit.SECONDS).build()
         var current: okhttp3.WebSocket? = null
         var closed = false
@@ -145,7 +146,7 @@ object Emby {
                 }
             })
         }
-        open("/embywebsocket", "/socket")
+        if (jellyfin) open("/socket", null) else open("/embywebsocket", "/socket")
         return java.io.Closeable { closed = true; current?.close(1000, null) }
     }
 
