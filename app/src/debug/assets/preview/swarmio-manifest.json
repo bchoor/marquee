@@ -1,0 +1,16 @@
+{
+ "id": "preview.swarmio",
+ "name": "swarmio",
+ "version": "1.0.0",
+ "resources": [
+  "stream"
+ ],
+ "types": [
+  "movie",
+  "series"
+ ],
+ "idPrefixes": [
+  "tt"
+ ],
+ "catalogs": []
+}

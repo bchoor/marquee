@@ -182,6 +182,7 @@ object Api {
     private lateinit var prefs: android.content.SharedPreferences
     fun init(context: Context) {
         prefs = context.getSharedPreferences("marquee", Context.MODE_PRIVATE)
+        assets = context.applicationContext.assets
         http = base().cache(okhttp3.Cache(java.io.File(context.cacheDir, "http"), 64L * 1024 * 1024))
             .addNetworkInterceptor(keep).build()
     }
@@ -191,6 +192,7 @@ object Api {
         set(v) { prefs.edit().putString("authKey", v).apply() }
 
     suspend fun get(url: String, timeoutMs: Long = 0): JSONObject = withContext(Dispatchers.IO) {
+        if (preview && url.startsWith(PREVIEW_HOST)) return@withContext previewReply(url)
         val client = if (timeoutMs > 0) http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else http
         client.newCall(Request.Builder().url(url).header("User-Agent", "Marquee").build()).execute().use { r ->
             if (!r.isSuccessful) throw ApiError("${r.code} from ${Request.Builder().url(url).build().url.host}")
@@ -224,7 +226,24 @@ object Api {
     } catch (_: Exception) { null }
 
     // ---- The account ----
+    /** The emulator screen test (debug builds only) runs signed out on Stremio's public add-ons */
+    // Public swarmio answers swarms only, which need a cachesvc account to play, so the test's sources come from
+    // two sample add-ons kept in the debug build's assets (app/src/debug/assets/preview): every card style shows
+    private const val PREVIEW_HOST = "https://preview.marquee.invalid/"
+    private val PREVIEW_ADDONS = listOf("https://v3-cinemeta.strem.io/manifest.json", "${PREVIEW_HOST}swarmio/manifest.json", "${PREVIEW_HOST}aggsrc/manifest.json")
+    private lateinit var assets: android.content.res.AssetManager
+
+    /** A sample add-on's reply, from the debug build's assets */
+    private fun previewReply(url: String): JSONObject {
+        val path = url.removePrefix(PREVIEW_HOST)
+        val addon = path.substringBefore('/')
+        val file = if (path.endsWith("manifest.json")) "manifest" else "stream"
+        return JSONObject(assets.open("preview/$addon-$file.json").bufferedReader().use { it.readText() })
+    }
+    val preview get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && authKey == null
+
     suspend fun addons(): List<Addon> {
+        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
         val key = authKey ?: throw ApiError("signed out")
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
@@ -235,6 +254,7 @@ object Api {
     }
 
     suspend fun library(): List<JSONObject> {
+        if (preview) return emptyList()
         val key = authKey ?: throw ApiError("signed out")
         val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true))
         return (result as? JSONArray).objects()

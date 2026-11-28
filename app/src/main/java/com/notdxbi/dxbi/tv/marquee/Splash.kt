@@ -205,10 +205,10 @@ class Splash(private val activity: Activity) {
                 }
                 val a = (255 * op).toInt()
                 fill.alpha = 255
-                fill.color = 0xFF3A4A8C.toInt(); fill.alpha = a; c.drawPath(top, fill)
-                fill.color = 0xFF1F2A5C.toInt(); fill.alpha = a; c.drawPath(left, fill)
+                fill.color = Ui.SPLASH_TOP; fill.alpha = a; c.drawPath(top, fill)
+                fill.color = Ui.SPLASH_LEFT; fill.alpha = a; c.drawPath(left, fill)
                 fill.color = Ui.BG; fill.alpha = a; c.drawPath(bottom, fill)
-                stroke.color = 0xFF6F7FC4.toInt(); stroke.strokeWidth = 0.8f; stroke.alpha = a
+                stroke.color = Ui.SPLASH_EDGE; stroke.strokeWidth = 0.8f; stroke.alpha = a
                 c.drawLine(52f, 26f, 68f, 36f, stroke)
                 c.restore()
             }
@@ -223,7 +223,7 @@ class Splash(private val activity: Activity) {
             val hotAlpha = when { t < CUT_MS -> 0f; cutting -> 1f; else -> 1f - ((t - CUT_MS - CUT_LEN) / 500f).coerceIn(0f, 1f) }
             if (hotAlpha > 0f) {
                 part.reset(); seamMeasure.getSegment(seamLength * (p - 0.09f).coerceAtLeast(0f), seamLength * p, part, true)
-                stroke.shader = null; stroke.color = 0xFFFFB35C.toInt()
+                stroke.shader = null; stroke.color = Ui.SPLASH_GOLD
                 stroke.strokeWidth = 3f; stroke.alpha = (90 * hotAlpha).toInt(); c.drawPath(part, stroke)
                 stroke.strokeWidth = 1.5f; stroke.alpha = (255 * hotAlpha).toInt(); c.drawPath(part, stroke)
             }
@@ -232,7 +232,7 @@ class Splash(private val activity: Activity) {
                 seamMeasure.getPosTan(seamLength * p, pos, null)
                 val (x, y) = pos[0] to pos[1]
                 val r = 4f + Math.random().toFloat() * 2.2f
-                glow.shader = RadialGradient(x, y, r, intArrayOf(0xFFFFF7D6.toInt(), 0xE6FFD27A.toInt(), 0x00FF6A00), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+                glow.shader = RadialGradient(x, y, r, intArrayOf(Ui.SPLASH_GLOW_CORE, Ui.SPLASH_GLOW_MID, Ui.SPLASH_GLOW_EDGE), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
                 c.drawCircle(x, y, r, glow)
                 fill.color = Color.WHITE; fill.alpha = 255
                 c.drawCircle(x, y, 1.2f, fill)
@@ -249,7 +249,7 @@ class Splash(private val activity: Activity) {
                 val k = 1f - sp.life / sp.max
                 if (k <= 0f) { it.remove(); continue }
                 stroke.shader = null
-                stroke.color = if (k > 0.6f) 0xFFFFF3C4.toInt() else if (k > 0.3f) 0xFFFFB35C.toInt() else 0xFFFF6A00.toInt()
+                stroke.color = if (k > 0.6f) Ui.SPLASH_SPARK else if (k > 0.3f) Ui.SPLASH_GOLD else Ui.SPLASH_EMBER
                 stroke.strokeWidth = 0.5f + k * 0.5f
                 stroke.alpha = (255 * k).toInt()
                 c.drawLine(sp.x, sp.y, sp.x - sp.vx * 1.6f, sp.y - sp.vy * 1.6f, stroke)

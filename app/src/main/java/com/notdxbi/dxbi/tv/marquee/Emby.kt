@@ -91,6 +91,43 @@ object Emby {
         index = null
     }
 
+    /** Forget the library read, so the next look asks Emby again (a download just landed) */
+    fun reload() { index = null }
+
+    /**
+     * Emby's own push: calls [changed] whenever the library changes (its "LibraryChanged" message), until
+     * the returned handle is closed. Emby serves it at /embywebsocket, Jellyfin (same messages) at /socket:
+     * the second is tried only when the first refuses outright.
+     */
+    fun watchLibrary(changed: () -> Unit): java.io.Closeable? {
+        if (!signedIn) return null
+        val base = server.trimEnd('/').replaceFirst(Regex("^http"), "ws")
+        val query = "?api_key=" + URLEncoder.encode(token, "UTF-8") + "&deviceId=" + URLEncoder.encode(deviceId, "UTF-8")
+        val socketClient = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(30, TimeUnit.SECONDS).build()
+        var current: okhttp3.WebSocket? = null
+        var closed = false
+        fun open(path: String, fallback: String?) {
+            if (closed) return
+            current = socketClient.newWebSocket(Request.Builder().url(base + path + query).build(), object : okhttp3.WebSocketListener() {
+                var opened = false
+                override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) { opened = true }
+                override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                    val type = try { JSONObject(text).optString("MessageType") } catch (_: Exception) { "" }
+                    when (type) {
+                        "LibraryChanged" -> changed()
+                        // Jellyfin closes a socket that never says it's alive
+                        "ForceKeepAlive", "KeepAlive" -> webSocket.send("{\"MessageType\":\"KeepAlive\"}")
+                    }
+                }
+                override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
+                    if (!opened && fallback != null) open(fallback, null)
+                }
+            })
+        }
+        open("/embywebsocket", "/socket")
+        return java.io.Closeable { closed = true; current?.close(1000, null) }
+    }
+
     // ---- IMDb id to Emby items ----
     private class Entry(val id: String, val type: String)
     private var index: Map<String, List<Entry>>? = null

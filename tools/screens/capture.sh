@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.0.2.10:5555) through steps.txt and saves,
+# for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
+# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard)
+# WAIT<s> (sleep s seconds) and TYPE:<text>. Lines starting with # are notes.
+set -uo pipefail
+OUT=${OUT:-screens}
+STEPS=${1:-$(dirname "$0")/steps.txt}
+A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
+mkdir -p "$OUT"
+key() { $A shell input keyevent "$1"; sleep 0.6; }
+n=0
+# the steps come in on fd 3: adb reads stdin, and would swallow the rest of the file
+while IFS= read -r line <&3; do
+  case "$line" in ''|'#'*) continue ;; esac
+  name=${line%%:*}; keys=${line#*:}
+  for k in $keys; do
+    case $k in
+      LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
+      PLAY) key 126 ;; MENU) key 82 ;; ESC) key 111 ;;
+      HOLD) $A shell input keyevent --longpress 23; sleep 1 ;;
+      WAIT*) sleep "${k#WAIT}" ;;
+      TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
+      START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
+      *) echo "unknown key $k"; exit 1 ;;
+    esac
+  done
+  sleep 1.5
+  n=$((n + 1)); f=$(printf '%02d-%s' "$n" "$name")
+  $A exec-out screencap -p > "$OUT/$f.png"
+  $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1
+  echo "$f"
+done 3< "$STEPS"

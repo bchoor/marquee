@@ -108,6 +108,8 @@ object Live {
             .put("accent", "#FF8A3D")
             .put("clock", true)
             .put("plain", true)
+        // A channel already playing is brought back as it is (its buffer kept), never tuned again
+        if (PlayerActivity.liveOpen) { ctx.startActivity(Intent(ctx, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); return }
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, stream.toString()))
     }
 }

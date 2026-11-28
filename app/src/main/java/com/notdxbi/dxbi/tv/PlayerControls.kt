@@ -28,6 +28,8 @@ interface Controls {
     /** Shows the timeline with the remote on it, to move along it */
     fun scrub() = show()
     fun hide()
+    /** When they last hid on their own (uptime ms), for Back's grace window */
+    val hiddenAt: Long get() = 0L
     /** Pressing anything keeps them up a while longer */
     fun poke()
     fun release()
@@ -77,12 +79,42 @@ class PlayerControls(
     private var audioDecoder = ""
     private var audioOut = ""
     private var bandwidth = 0L
+    // the app's real download speed, from Android's count of bytes this app received (idle time included),
+    // so a line slower than the stream shows as it is
+    private val rxTimes = ArrayDeque<Long>()
+    private val rxBytes = ArrayDeque<Long>()
+    private var rxPeak = 0L
+    private fun sampleRx() {
+        val b = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()).takeIf { it >= 0 } ?: return
+        val t = android.os.SystemClock.elapsedRealtime()
+        rxTimes.addLast(t); rxBytes.addLast(b)
+        while (rxTimes.size > 2 && t - rxTimes.first() > 10_000) { rxTimes.removeFirst(); rxBytes.removeFirst() }
+        rateOver(2_000)?.let { if (it > rxPeak) rxPeak = it }
+    }
+    /** Bits a second received over the last [ms], or null before there's that much */
+    private fun rateOver(ms: Long): Long? {
+        if (rxTimes.size < 2) return null
+        val t = rxTimes.last(); val b = rxBytes.last()
+        var i = rxTimes.size - 1
+        while (i > 0 && t - rxTimes[i] < ms) i--
+        val span = t - rxTimes[i]
+        return if (span < ms / 2) null else (b - rxBytes[i]) * 8 * 1000 / span
+    }
     private var stalls = 0
     private var wasReady = false
     private val opened = android.os.SystemClock.elapsedRealtime()
     private var firstFrameMs = -1L
 
-    private val hide = Runnable { if (!panelOpen) hide() }
+    // counts all the time, not only while the stats are up, so "Fastest seen" covers the whole film
+    private val rxTick = object : Runnable {
+        override fun run() {
+            if (activity.isDestroyed) return
+            sampleRx()
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
+    private val hide = Runnable { if (!panelOpen) { hiddenAt = android.os.SystemClock.uptimeMillis(); hide() } }
     private val tick = object : Runnable {
         override fun run() {
             paint()
@@ -125,6 +157,7 @@ class PlayerControls(
             }
         })
         line.accent = accent
+        handler.post(rxTick)
         click(R.id.ctl_back) { leave(false) }
         click(R.id.ctl_play) { exo.playWhenReady = !exo.playWhenReady; paint() }
         click(R.id.ctl_restart) { exo.seekTo(0L); exo.play(); paint() }
@@ -242,6 +275,9 @@ class PlayerControls(
         handler.removeCallbacks(hide)
         handler.postDelayed(hide, HIDE_AFTER_MS)
     }
+
+    override var hiddenAt = 0L
+        private set
 
     override fun hide() {
         closePanel()
@@ -736,7 +772,13 @@ class PlayerControls(
             bar = StatsPanel.Bar(listOf((ahead / target) to color)),
             rows = listOf(
                 "Buffered" to "%.0f of %.0f s".format(ahead, target),
-                "Download" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                // what really arrives (Android's byte count for this app), against what the video needs
+                "Download now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Fastest seen" to rxPeak.takeIf { it > 0 }?.let { p ->
+                    "%.0f Mbps".format(p / 1_000_000f) + if (p in 85_000_000L..110_000_000L) "  ·  line may be capped at 100" else "" },
+                "Stream needs" to exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
+                    ?: Bitrates.of(v.id).takeIf { it > 0 } }?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps (player's estimate)".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
                 "From" to from,
