@@ -86,6 +86,10 @@ class SearchActivity : PageActivity() {
             setTextColor(Ui.TEXT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             includeFontPadding = false
+            // OK on the box opens the keyboard, the way Leanback's SearchBar does it (an explicit show:
+            // TV keyboards ignore the implicit one a plain EditText sends)
+            @Suppress("DEPRECATION")
+            setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
         }
         val field = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
