@@ -263,6 +263,42 @@ object Play : PlaybackBus.Listener {
         } catch (_: Exception) { done(false) }
     }
 
+    /** Left part-way, so it shows in Continue watching */
+    fun inProgress(id: String): Boolean = library[id]?.let { !it.optBoolean("removed") && (it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 } == true
+
+    /**
+     * Hold OK → Mark as watched: the movie (or the episode it stopped on) counts as seen, here, on Trakt and on
+     * Jellyfin, and it leaves Continue watching. [done] hears whether Stremio took the change.
+     */
+    fun markWatched(item: Item, done: (Boolean) -> Unit) {
+        val entry = library[item.id]?.let { Api.libraryItem(it, item) } ?: return done(false)
+        val state = entry.getJSONObject("state")
+        val video = state.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: item.id
+        state.put("timeOffset", 0).put("lastWatched", Api.now()).put("timesWatched", state.optInt("timesWatched") + 1)
+        if (item.type == "movie") state.put("flaggedWatched", 1)
+        else if (video.startsWith(item.id + ":")) Prefs.setSet("watched_eps", Prefs.set("watched_eps") + video)
+        save(entry, done)
+        Trakt.watched(item, video)
+        scope.launch { Emby.markPlayed(item.type, video) }
+    }
+
+    /** Hold OK → Remove from Continue: forgets where it stopped, nothing else (not marked as seen) */
+    fun dropProgress(item: Item, done: (Boolean) -> Unit) {
+        val entry = library[item.id]?.let { Api.libraryItem(it, item) } ?: return done(false)
+        entry.getJSONObject("state").put("timeOffset", 0)
+        save(entry, done)
+    }
+
+    private fun save(entry: JSONObject, done: (Boolean) -> Unit) {
+        val id = entry.optString("_id")
+        val before = library[id]
+        library[id] = entry
+        scope.launch {
+            try { Api.libraryPut(entry); done(true) }
+            catch (_: Exception) { before?.let { library[id] = it }; done(false) }
+        }
+    }
+
     // ---- What the player reports ----
     override fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) = Unit
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
