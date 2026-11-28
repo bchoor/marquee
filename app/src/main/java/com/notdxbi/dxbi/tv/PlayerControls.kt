@@ -857,10 +857,14 @@ class PlayerControls(
             host.contains("premiumize") -> "Premiumize"
             host.contains("torbox") -> "TorBox"
             host.contains("easynews") -> "Easynews"
-            host.contains("elfhosted") -> "ElfHosted"
             else -> null
         }
-        val from = listOfNotNull(stream.optString("provider").takeIf { it.isNotEmpty() }, service).distinct().joinToString(" · ").ifEmpty { host }
+        // Only the real provider, never the add-on that found it (Bikram, 2026-11-28):
+        // "Torrentio · Real-Debrid" -> "Real-Debrid"; Easynews, Jellyfin, ... stay as they are
+        val aggregators = setOf("torrentio", "aiostreams", "elfhosted", "comet", "mediafusion")
+        val provider = stream.optString("provider").substringAfterLast(" · ").trim()
+            .takeUnless { it.isEmpty() || it.lowercase() in aggregators }
+        val from = provider ?: service ?: host
         return StatsPanel.Column(
             "Connection", R.drawable.ic_stats,
             status, color,
