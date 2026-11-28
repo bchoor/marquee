@@ -27,8 +27,9 @@ object Emby {
     /** Our own server in the full build; the Play build starts with none */
     const val DEFAULT_SERVER = BuildConfig.EMBY_DEFAULT
 
-    /** Emby's sources carry this add-on, so the ranking, cards and filters treat them like any other */
-    val addon = Addon("emby://local", JSONObject().put("id", ADDON_ID).put("name", "Emby"))
+    /** The library's sources carry this add-on, so the ranking, cards and filters treat them like any other.
+     *  Named after the server it really is (Jellyfin or Emby), which the source card and the stats show. */
+    val addon get() = Addon("emby://local", JSONObject().put("id", ADDON_ID).put("name", serverName))
 
     private val JSON = "application/json".toMediaType()
     private val http by lazy { Api.http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
