@@ -60,14 +60,15 @@ jobs:
       - name: Signing key
         run: echo "${{ secrets.DXBI_TV_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/marquee.jks"
 
-      # the live Dolby Digital encoder: FFmpeg's ac3 encoder built with the runner's NDK (kept between runs)
+      # the small FFmpeg: DTS and TrueHD decoders plus the live Dolby Digital encoder, built with the
+      # runner's NDK (kept between runs)
       - uses: actions/cache@v4
         with:
-          path: native/ac3enc/.work/out-*
-          key: ac3enc-ffmpeg-6.1.2-${{ hashFiles('native/ac3enc/build.sh') }}
+          path: native/ffmpeg/.work/out-*
+          key: ffmpeg-6.1.2-${{ hashFiles('native/ffmpeg/build.sh') }}
 
-      - name: Dolby Digital encoder
-        run: native/ac3enc/build.sh
+      - name: FFmpeg (DTS and TrueHD decoders, Dolby Digital encoder)
+        run: native/ffmpeg/build.sh
 
       # GitHub's Ubuntu runners come with the Android SDK (ANDROID_HOME); Gradle fetches what's missing
       - name: Build

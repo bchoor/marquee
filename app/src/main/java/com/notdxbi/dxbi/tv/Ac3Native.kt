@@ -2,9 +2,9 @@ package com.notdxbi.dxbi.tv
 
 import java.nio.ByteBuffer
 
-/** FFmpeg's Dolby Digital (AC-3) encoder (native/ac3enc); missing in builds made without the NDK */
+/** FFmpeg's Dolby Digital (AC-3) encoder, in the same small FFmpeg as the DTS and TrueHD decoders (native/ffmpeg); missing in builds made without the NDK */
 object Ac3Native {
-    val loaded: Boolean = try { System.loadLibrary("ac3enc"); true } catch (_: Throwable) { false }
+    val loaded: Boolean = try { System.loadLibrary("ffmpegJNI"); true } catch (_: Throwable) { false }
 
     @JvmStatic external fun open(sampleRate: Int, channels: Int, bitrate: Int): Long
     @JvmStatic external fun frameSize(handle: Long): Int
