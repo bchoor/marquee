@@ -78,6 +78,11 @@ object Ui {
     const val PANEL_W_BESIDE = 400
     const val PANEL_MARGIN = 16
     const val TITLE_LEFT_W = 408
+    /** A collection (mock A2): the films' list, from the page line down, and the narrower sources panel */
+    const val COLL_LIST_W = 510
+    const val COLL_LIST_TOP = 44
+    const val COLL_LIST_BOTTOM = 28
+    const val COLL_PANEL_W = 330
     /** Title pages: the poster in the header, and the left column's top and bottom */
     const val TITLE_POSTER_W = 92
     const val TITLE_POSTER_H = 138
