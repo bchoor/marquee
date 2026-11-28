@@ -80,6 +80,7 @@ class PlayerControls(
     private val previewsChip = activity.label("", 12f, com.notdxbi.dxbi.tv.marquee.Ui.TEXT, bold = true).apply {
         background = com.notdxbi.dxbi.tv.marquee.round(com.notdxbi.dxbi.tv.marquee.Ui.SURFACE, 999, activity)
         setPadding(dp(10), dp(3), dp(10), dp(3))
+        typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
         fontFeatureSettings = "tnum"
         visibility = View.GONE
     }
@@ -366,7 +367,7 @@ class PlayerControls(
     /** "Previews 42%" just above the timeline's right end while the server makes this stream's pictures */
     private fun paintPreviewsChip() {
         val p = serverScrub?.progress
-        if (p == null || p.final || p.problem != null || liveBehind != null || scrubLane.visibility == View.VISIBLE) {
+        if (p == null || p.final || p.problem != null || liveBehind != null || panelOpen || scrubLane.visibility == View.VISIBLE) {
             previewsChip.visibility = View.GONE
             return
         }
@@ -385,9 +386,9 @@ class PlayerControls(
         return when {
             s == null || p == null -> thumbs?.let { "${it.count} from Emby" }
             p.problem != null -> "none · ${p.problem}" + (thumbs?.let { " · ${it.count} so far" } ?: "")
-            p.final -> "${thumbs?.count ?: 0} from marquee-server · ready"
+            p.final -> "${thumbs?.count ?: 0} from your Marquee server · ready"
             p.total > 0 -> "${p.percent}% · ${p.done} of ${p.total} made" + (thumbs?.let { " · ${it.count} showing" } ?: "")
-            else -> "waiting for marquee-server"
+            else -> "waiting for your Marquee server"
         }
     }
 

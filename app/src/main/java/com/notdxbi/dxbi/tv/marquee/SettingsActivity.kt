@@ -148,9 +148,9 @@ open class SettingsActivity : PageActivity() {
             Row.Opt("Prefer my copy", "Put your own file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
             Row.Head("Marquee server"),
             Row.Action("Server address", MarqueeServer.address.removePrefix("https://").removePrefix("http://").let { a ->
-                if (a.isEmpty()) "Not set · your own marquee-server adds scrub pictures to streams" else "$a · scrub pictures for streams"
+                if (a.isEmpty()) "Not set · your own Marquee server adds preview pictures to streams" else "$a · preview pictures for streams"
             }, if (MarqueeServer.connected) "Change" else "Add") {
-                pasteKey("Marquee server", "server_url", "Your marquee-server's address, such as https://marquee-server.lan.homeyfy.com. Marquee checks that it answers before saving it.") { u ->
+                pasteKey("Marquee server", "server_url", "Your Marquee server's address, such as https://my-server.local:8098. Marquee checks that it answers before saving it.") { u ->
                     MarqueeServer.test(u)
                 }
             },

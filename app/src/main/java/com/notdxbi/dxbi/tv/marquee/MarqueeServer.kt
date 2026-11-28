@@ -28,15 +28,15 @@ object MarqueeServer {
     suspend fun test(base: String): String? = withContext(Dispatchers.IO) {
         try {
             http.newCall(Request.Builder().url(normal(base) + "/server.json").build()).execute().use { r ->
-                if (!r.isSuccessful) return@use "The server answered ${r.code}"
+                if (!r.isSuccessful) return@use "That address didn't answer as a Marquee server."
                 val doc = JSONObject(r.body?.string().orEmpty())
                 when {
-                    doc.optString("name") != "marquee-server" -> "That isn't a marquee-server"
-                    doc.optJSONObject("features")?.optBoolean("scrub") != true -> "The server has scrub pictures turned off"
+                    doc.optString("name") != "marquee-server" -> "That isn't a Marquee server."
+                    doc.optJSONObject("features")?.optBoolean("scrub") != true -> "That server has preview pictures turned off."
                     else -> null
                 }
             }
-        } catch (e: Exception) { "Couldn't reach it (${e.message ?: e.javaClass.simpleName})" }
+        } catch (_: Exception) { "Marquee couldn't reach that address." }
     }
 
     /**
@@ -120,8 +120,7 @@ class ServerScrub(
                 }
                 429 -> { progress = progress.copy(problem = "server busy"); return (retry ?: 60).coerceIn(10, 300) }
                 else -> {
-                    val why = try { JSONObject(r.body?.string().orEmpty()).optString("error") } catch (_: Exception) { "" }
-                    progress = progress.copy(problem = why.ifEmpty { "server answered ${r.code}" })
+                    progress = progress.copy(problem = if (r.code == 404 || r.code == 400) "the server can't use this source" else "the server couldn't open this stream")
                     return -1
                 }
             }
