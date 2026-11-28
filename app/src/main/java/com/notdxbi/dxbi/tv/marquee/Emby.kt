@@ -14,7 +14,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Your own Emby server, as a source beside the add-ons and as rows on Home.
+ * Your own media server (Emby or Jellyfin: Jellyfin grew out of Emby and answers the same calls),
+ * as a source beside the add-ons and as rows on Home.
+ * The two differ in sign-in: Jellyfin 12 takes only the "Authorization: MediaBrowser …" header and an ApiKey
+ * parameter, Emby its own X-Emby headers and api_key; which one it is gets read at sign-in from /System/Info/Public.
  * Titles are matched by IMDb id: Emby's movies and shows are read once (id and IMDb id only) and kept
  * for a while; a title page then asks Emby for that one item's files.
  * The sign-in token is kept on the TV only (the "marquee" preferences), never anywhere else.
@@ -46,20 +49,34 @@ object Emby {
     private val deviceId: String
         get() = Prefs.text("emby_device").ifEmpty { UUID.randomUUID().toString().also { Prefs.setText("emby_device", it) } }
 
+    /** "jellyfin" or "emby" (also when unset: TVs signed in before Jellyfin support were on Emby) */
+    private var kind: String
+        get() = Prefs.text("emby_kind").ifEmpty { "emby" }
+        set(v) = Prefs.setText("emby_kind", v)
+    val jellyfin get() = kind == "jellyfin"
+    /** What the server is called on screen */
+    val serverName get() = if (jellyfin) "Jellyfin" else "Emby"
+
     val signedIn get() = Prefs.ready && token.isNotEmpty() && userId.isNotEmpty()
+
+    private fun authParams(): String =
+        "Client=\"Marquee\", Device=\"Android TV\", DeviceId=\"$deviceId\", Version=\"1\"" +
+            (if (token.isNotEmpty()) ", Token=\"$token\"" else "")
 
     private fun authHeader(): String =
         "Emby UserId=\"${userId}\", Client=\"Marquee\", Device=\"Android TV\", DeviceId=\"$deviceId\", Version=\"1\"" +
             (if (token.isNotEmpty()) ", Token=\"$token\"" else "")
 
     private suspend fun call(path: String, body: JSONObject? = null): Any = withContext(Dispatchers.IO) {
-        val b = Request.Builder().url(server.trimEnd('/') + path)
-            .header("X-Emby-Authorization", authHeader())
-            .header("Accept", "application/json")
-        if (token.isNotEmpty()) b.header("X-Emby-Token", token)
+        val b = Request.Builder().url(server.trimEnd('/') + path).header("Accept", "application/json")
+        if (jellyfin) b.header("Authorization", "MediaBrowser " + authParams())
+        else {
+            b.header("X-Emby-Authorization", authHeader())
+            if (token.isNotEmpty()) b.header("X-Emby-Token", token)
+        }
         if (body != null) b.post(body.toString().toRequestBody(JSON))
         http.newCall(b.build()).execute().use { r ->
-            if (r.code == 401) throw ApiError("sign in again in Settings")
+            if (r.code == 401) throw ApiError(if (path.startsWith("/Users/AuthenticateByName")) "wrong user name or password" else "sign in again in Settings")
             if (!r.isSuccessful) throw ApiError("answered ${r.code}")
             val text = r.body?.string().orEmpty().trim()
             if (text.startsWith("[")) org.json.JSONArray(text) else JSONObject(text.ifEmpty { "{}" })
@@ -68,16 +85,20 @@ object Emby {
 
     private suspend fun obj(path: String) = call(path) as? JSONObject ?: JSONObject()
 
-    /** Signs in with an Emby user name and password; only the token Emby gives back is kept */
+    /** Signs in with the server's user name and password; only the token it gives back is kept */
     suspend fun signIn(serverUrl: String, user: String, password: String) {
         val clean = serverUrl.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
         server = clean
         token = ""
         userId = ""
+        kind = ""
+        // Emby or Jellyfin: both answer this without a sign-in, and only Jellyfin names itself in ProductName
+        val info = try { obj("/System/Info/Public") } catch (_: Exception) { JSONObject() }
+        kind = if (info.optString("ProductName").contains("jellyfin", true)) "jellyfin" else "emby"
         val r = call("/Users/AuthenticateByName", JSONObject().put("Username", user).put("Pw", password)) as JSONObject
         val t = r.optString("AccessToken")
         val u = r.optJSONObject("User")
-        if (t.isEmpty() || u == null) throw ApiError("Emby gave no session")
+        if (t.isEmpty() || u == null) throw ApiError("$serverName gave no session")
         token = t
         userId = u.optString("Id")
         userName = u.optString("Name", user)
@@ -102,7 +123,8 @@ object Emby {
     fun watchLibrary(changed: () -> Unit): java.io.Closeable? {
         if (!signedIn) return null
         val base = server.trimEnd('/').replaceFirst(Regex("^http"), "ws")
-        val query = "?api_key=" + URLEncoder.encode(token, "UTF-8") + "&deviceId=" + URLEncoder.encode(deviceId, "UTF-8")
+        // Jellyfin 12 takes the token only as ApiKey (api_key is refused with legacy sign-in off)
+        val query = (if (jellyfin) "?ApiKey=" else "?api_key=") + URLEncoder.encode(token, "UTF-8") + "&deviceId=" + URLEncoder.encode(deviceId, "UTF-8")
         val socketClient = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(30, TimeUnit.SECONDS).build()
         var current: okhttp3.WebSocket? = null
         var closed = false
@@ -124,7 +146,7 @@ object Emby {
                 }
             })
         }
-        open("/embywebsocket", "/socket")
+        if (jellyfin) open("/socket", null) else open("/embywebsocket", "/socket")
         return java.io.Closeable { closed = true; current?.close(1000, null) }
     }
 
@@ -186,10 +208,12 @@ object Emby {
         val width = video?.optInt("Width") ?: 0
         val height = video?.optInt("Height") ?: 0
         val res = when { width >= 3200 || height >= 2000 -> "2160p"; width >= 1800 || height >= 1000 -> "1080p"; width >= 1200 || height >= 700 -> "720p"; width > 0 -> "480p"; else -> "" }
-        val range = listOf(video?.optString("VideoRange"), video?.optString("ExtendedVideoType"), video?.optString("ExtendedVideoSubTypeDescription"), video?.optString("DisplayTitle"))
+        // Emby: ExtendedVideoType / …SubTypeDescription; Jellyfin: VideoRangeType (DOVIWithHDR10, HDR10Plus…) and VideoDoViTitle
+        val range = listOf(video?.optString("VideoRange"), video?.optString("ExtendedVideoType"), video?.optString("ExtendedVideoSubTypeDescription"),
+            video?.optString("VideoRangeType"), video?.optString("VideoDoViTitle"), video?.optString("DisplayTitle"))
             .filterNotNull().joinToString(" ")
         val picture = when {
-            Regex("""dolby ?vision|\bdovi\b""", RegexOption.IGNORE_CASE).containsMatchIn(range) -> "Dolby Vision"
+            Regex("""dolby ?vision|\bdovi""", RegexOption.IGNORE_CASE).containsMatchIn(range) -> "Dolby Vision"
             Regex("""hdr10\+|hdr10plus""", RegexOption.IGNORE_CASE).containsMatchIn(range) -> "HDR10+"
             Regex("""hdr|hlg""", RegexOption.IGNORE_CASE).containsMatchIn(range) -> "HDR"
             else -> ""
@@ -200,11 +224,11 @@ object Emby {
         val size = ms.optLong("Size").takeIf { it > 0 }?.let { "%.2f GB".format(it / 1e9) }.orEmpty()
         val container = ms.optString("Container").substringBefore(',').ifEmpty { fileName.substringAfterLast('.', "mkv") }
         val url = server.trimEnd('/') + "/Videos/$itemId/stream.$container?Static=true&MediaSourceId=" +
-            URLEncoder.encode(ms.optString("Id"), "UTF-8") + "&api_key=" + URLEncoder.encode(token, "UTF-8")
+            URLEncoder.encode(ms.optString("Id"), "UTF-8") + (if (jellyfin) "&ApiKey=" else "&api_key=") + URLEncoder.encode(token, "UTF-8")
         val label = ms.optString("Name").takeIf { it.isNotEmpty() && ms.optString("Name") != item.optString("Name") }
         val json = JSONObject()
             .put("url", url)
-            .put("name", "Emby")
+            .put("name", serverName)
             .put("title", listOfNotNull(label, fileName, listOf(res, picture, sound, size).filter { it.isNotBlank() }.joinToString(" ")).joinToString("\n"))
             .put("behaviorHints", JSONObject().put("filename", fileName.ifEmpty { "emby/$itemId/${ms.optString("Id")}" }))
         return Source(addon, json)
@@ -231,18 +255,15 @@ object Emby {
         )
     }
 
-    /** "Emby · Recently added movies" and "… shows": newest first, only titles Marquee can open (with an IMDb id) */
+    /** "Emby · Recently added movies" (or Jellyfin's) and "… shows": newest first, only titles Marquee can open (with an IMDb id) */
     suspend fun rows(): List<Row> {
         if (!signedIn) return emptyList()
         val fields = "Fields=ProviderIds,Overview,ProductionYear&ImageTypeLimit=1&EnableUserData=false&Recursive=true&Limit=40"
         val movies = obj("/Users/$userId/Items?IncludeItemTypes=Movie&SortBy=DateCreated&SortOrder=Descending&$fields").optJSONArray("Items").objects().mapNotNull(::item)
         val shows = obj("/Users/$userId/Items?IncludeItemTypes=Series&SortBy=DateLastContentAdded&SortOrder=Descending&$fields").optJSONArray("Items").objects().mapNotNull(::item)
         return listOfNotNull(
-            movies.takeIf { it.isNotEmpty() }?.let { Row(ROW_MOVIES, it, kind = "movie") },
-            shows.takeIf { it.isNotEmpty() }?.let { Row(ROW_SHOWS, it, kind = "series") },
+            movies.takeIf { it.isNotEmpty() }?.let { Row("$serverName · Recently added movies", it, kind = "movie") },
+            shows.takeIf { it.isNotEmpty() }?.let { Row("$serverName · Recently added shows", it, kind = "series") },
         )
     }
-
-    const val ROW_MOVIES = "Emby · Recently added movies"
-    const val ROW_SHOWS = "Emby · Recently added shows"
 }

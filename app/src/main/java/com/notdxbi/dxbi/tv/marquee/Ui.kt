@@ -162,7 +162,7 @@ object Ui {
     const val SHEET_W = 330
 
     fun addonColor(name: String): Int = when {
-        name.contains("emby", true) -> EMBY
+        name.contains("emby", true) || name.contains("jellyfin", true) -> EMBY
         name.contains("swarmio", true) -> swarmIO
         name.contains("aio", true) -> aggsrc
         name.contains("hydra", true) || name.contains("movielib", true) || name.contains("download", true) -> DOWNLOADS
