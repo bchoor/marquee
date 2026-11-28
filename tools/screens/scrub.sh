@@ -56,4 +56,11 @@ sleep 3; shot scrub-3-gone
 # single taps: each shows the card for a moment after it is let go
 $A shell input keyevent 22; sleep 0.3; shot scrub-4-tap
 $A shell input keyevent 21 21 21 21 21 21; sleep 0.3; shot scrub-5-back
+# the stats overlay: bring up the controls, walk Right to the stats button (checked by focus, not by count), open it
+focused() { $A shell dumpsys activity top | grep -E 'app:id/ctl_' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'ctl_[a-z]+' | head -1; }
+$A shell input keyevent 20; sleep 0.7
+for i in $(seq 1 8); do [ "$(focused)" = ctl_stats ] && break; $A shell input keyevent 22; sleep 0.4; done
+echo "stats button focus: $(focused)" >> "$OUT/scrub-state.txt"
+$A shell input keyevent 23; sleep 3; shot stats-1-connection
+$A shell input keyevent 4; sleep 0.5
 $A logcat -d -s AndroidRuntime:E > "$OUT/scrub-logcat.txt" || true
