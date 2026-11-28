@@ -35,7 +35,6 @@ android {
         // TMDB and Trakt app keys, from GitHub secrets (or keystore.properties locally); empty switches those rows off
         buildConfigField("String", "TMDB_TOKEN", "\"${signingValue("tmdbToken", "TMDB_TOKEN").orEmpty()}\"")
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"${signingValue("traktClientId", "TRAKT_CLIENT_ID").orEmpty()}\"")
-        buildConfigField("String", "TRAKT_CLIENT_SECRET", "\"${signingValue("traktClientSecret", "TRAKT_CLIENT_SECRET").orEmpty()}\"")
     }
     buildFeatures { buildConfig = true }
 
