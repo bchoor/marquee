@@ -125,6 +125,9 @@ object Session {
         .map { e -> Item(e.optString("_id"), e.optString("type"), e.optString("name"), e.optString("poster"), "", "", "") }
 }
 
+/** An episode label on a card ("S2 E7") */
+private val EPISODE = Regex("""S\d+ E\d+""")
+
 /** One row of posters (or wide pictures with progress, for Continue watching) */
 class CardsAdapter(private val items: List<Item>, private val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
                    /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
@@ -207,8 +210,10 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
             holder.image.load(backdropFor(item))
         } else {
             holder.image.load(item.poster.ifEmpty { null })
+            // a talk-show appearance says which episode under its poster ("S2 E7"), so two of one show differ
+            val episode = item.subtitle.takeIf { item.videoId.isNotEmpty() && EPISODE.matches(it) }
             fun fill() {
-                holder.year?.text = Session.yearOf(item)
+                holder.year?.text = episode ?: Session.yearOf(item)
                 holder.rating?.text = Session.scoresLine(item)
             }
             fill()
@@ -237,7 +242,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
 
 /** The rows on Home, one under the other */
 class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
-                  /** Home's smaller posters (100 dp); Search has the full 112 dp */
+                  /** Home's posters (100 dp), on every page of rows */
                   private val compact: Boolean = true) : RecyclerView.Adapter<RowsAdapter.Holder>() {
     val rows = mutableListOf<Row>()
     private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16) }
@@ -286,6 +291,29 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
             }
         }
         holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact)
+    }
+}
+
+/**
+ * The rows list of every browse page (Home, Search, Discover), so they all look and move the same:
+ * the focused row docks at the top with its title, rows scrolled past the edges are cut off there,
+ * and there is room under the last row for it to dock too.
+ */
+fun rowsList(ctx: android.content.Context, rows: RowsAdapter): RecyclerView = scrollList(ctx).apply {
+    layoutManager = DockedRows(ctx)
+    adapter = rows
+    itemAnimator = null
+    setPadding(0, 0, 0, ctx.dp(320))
+    descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    setItemViewCacheSize(4)
+}
+
+private class DockedRows(ctx: android.content.Context) : LinearLayoutManager(ctx) {
+    override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+        val dy = child.top - parent.paddingTop
+        if (dy == 0) return false
+        if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
+        return true
     }
 }
 

@@ -384,7 +384,7 @@ class PlayerControls(
         val s = serverScrub
         val p = s?.progress
         return when {
-            s == null || p == null -> thumbs?.let { "${it.count} from Emby" }
+            s == null || p == null -> thumbs?.let { "${it.count} from ${it.from}" }
             p.problem != null -> "none · ${p.problem}" + (thumbs?.let { " · ${it.count} so far" } ?: "")
             p.final -> "${thumbs?.count ?: 0} from your Marquee server · ready"
             p.total > 0 && p.percent == 0 && thumbs == null -> null  // nothing made yet: no "0%" row

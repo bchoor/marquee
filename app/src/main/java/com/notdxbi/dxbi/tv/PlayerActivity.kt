@@ -318,7 +318,7 @@ class PlayerActivity : AppCompatActivity() {
     private var player: ExoPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
-    /** marquee-server's scrub pictures for this stream (null for Emby films and without a server) */
+    /** marquee-server's scrub pictures for this stream (null for Jellyfin/Emby films and without a server) */
     private var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
     /** The film's length once the player knows it, for [serverScrub] (read off the main thread) */
     @Volatile private var lengthNow = 0L
@@ -597,11 +597,11 @@ class PlayerActivity : AppCompatActivity() {
             findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
         }
-        // Emby films: the preview pictures for scrubbing, read once in the background (memory only).
+        // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
         // Streams, when marquee-server is connected: its pictures, one a minute first, then every 10 s
         if (!isLive) (controls as? PlayerControls)?.let { c ->
             val scrubKey = stream.optString("scrubKey")
-            if (com.notdxbi.dxbi.tv.marquee.ScrubThumbs.embyBifUrl(url) == null && scrubKey.isNotEmpty()) {
+            if (!com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) && scrubKey.isNotEmpty()) {
                 serverScrub = com.notdxbi.dxbi.tv.marquee.ServerScrub(scrubKey, url, stream.optString("scrubTitle"),
                     { lengthNow }) { t -> runOnUiThread { c.thumbs = t } }
                     .also { c.serverScrub = it; it.start(lifecycleScope) }
