@@ -842,13 +842,17 @@ class PlayerControls(
         val needs = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
             ?: Bitrates.of(v.id).takeIf { it > 0 } }
         // Buffering: stalled waiting for data. Slow connection: playing, but data arrives slower than the
-        // video needs and under 15 s is buffered. Smooth: everything else (past stalls stay in the Stalls row).
+        // video needs and under 15 s is buffered. Memory full: the memory cap (Settings) is reached before
+        // the seconds target, so loading waits for the video to use some (a remux, mostly; paused it stays
+        // there). Smooth: everything else (past stalls stay in the Stalls row).
+        val memoryFull = StreamBuffer.capBytes > 0 && StreamBuffer.usedBytes() >= StreamBuffer.capBytes * 98L / 100 && ahead < target - 1f
         val status = when {
             exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady -> "Buffering"
             now != null && needs != null && now < needs && ahead < 15f -> "Slow connection"
+            memoryFull -> "Memory full"
             else -> "Smooth"
         }
-        val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
+        val color = if (status == "Smooth" || status == "Memory full") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val service = when {
