@@ -281,10 +281,18 @@ class TitleActivity : PageActivity() {
                         // the films above and below fade out at the list's edges (mock A2)
                         isVerticalFadingEdgeEnabled = true
                         setFadingEdgeLength(dp(56))
-                        // room above the first film and below the last, so either can sit in the middle
-                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                            val pad = (v.height / 2 - dp(CHOSEN_HALF)).coerceAtLeast(0)
-                            if (v.paddingTop != pad) v.post { v.setPadding(0, pad, 0, pad) }
+                        // room above the first film and below the last, so either can sit in the middle. It is
+                        // item spacing, not padding: the fade is drawn at the padding line, so padding would fade the
+                        // chosen film itself (seen on the Sony, v0.1.97)
+                        addItemDecoration(object : RecyclerView.ItemDecoration() {
+                            override fun getItemOffsets(out: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                                val p = parent.getChildAdapterPosition(view)
+                                out.top = if (p == 0) endRoom() else 0
+                                out.bottom = if (p >= 0 && p == state.itemCount - 1) endRoom() else 0
+                            }
+                        })
+                        addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                            if (bottom - top != oldBottom - oldTop) v.post { (v as RecyclerView).invalidateItemDecorations() }
                         }
                     } else {
                         layoutManager = KeylineLayout(context)
@@ -356,10 +364,10 @@ class TitleActivity : PageActivity() {
         plays.addView(playsBolt, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(5) })
         playsLine = label("", 10f, Ui.MUTED)
         plays.addView(playsLine, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        extras.addView(plays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        extras.addView(plays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         fillIcons()
-        extras.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
+        extras.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         libBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         libBox.addView(View(this).apply { setBackgroundColor(Ui.TAG) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
         val lib = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -382,6 +390,13 @@ class TitleActivity : PageActivity() {
         return extras
     }
 
+    /** The room above the first film and below the last: enough for either to sit in the middle */
+    private fun endRoom() = (rowsList.height / 2 - dp(CHOSEN_HALF)).coerceAtLeast(0)
+
+    /** Puts film [pos] in the middle at once (the first film's offset already holds [endRoom]) */
+    private fun jumpTo(pos: Int) =
+        (rowsList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(pos, if (pos == 0) 0 else endRoom())
+
     /** The chosen film's card in the middle of the list (mock A2: the films above and below fade at the edges) */
     private fun centre() {
         if (mode != Mode.COLLECTION) return
@@ -389,7 +404,7 @@ class TitleActivity : PageActivity() {
         if (pos < 0) return
         val lm = rowsList.layoutManager as LinearLayoutManager
         val v = lm.findViewByPosition(pos)
-        if (v == null) { lm.scrollToPositionWithOffset(pos, rowsList.height / 2 - dp(CHOSEN_HALF)); return }
+        if (v == null) { jumpTo(pos); return }
         val dy = (v.top + v.bottom) / 2 - rowsList.height / 2
         if (dy != 0) rowsList.smoothScrollBy(0, dy)
     }
@@ -555,7 +570,7 @@ class TitleActivity : PageActivity() {
         list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
         list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
         list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
-        list += icon(R.drawable.ic_mq_replace, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+        // no Replace your copy here: its ↺ looked the same as From the start (mock A2 has no such button)
         list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
             setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, target.name) } }
@@ -1067,7 +1082,7 @@ class TitleActivity : PageActivity() {
         paintFilms()
         // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
-        (rowsList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(films.indexOf(next).coerceAtLeast(0), rowsList.height / 2 - dp(CHOSEN_HALF))
+        jumpTo(films.indexOf(next).coerceAtLeast(0))
         rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
         // each film's details (plot, cast, IMDb, running time, trailer) and its RT score (the server's OMDb)
         films.map { f -> lifecycleScope.async { f.id to Session.meta("movie", f.id) } }.awaitAll().forEach { (id, m) ->
@@ -1411,6 +1426,7 @@ class TitleActivity : PageActivity() {
         adapter.more = all.size - shown.size
         adapter.download = downloading
         adapter.willPlay = if (mode == Mode.COLLECTION && !downloading) pick()?.key else null
+        adapter.compact = mode == Mode.COLLECTION
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         paintHeading()
         waiting()
