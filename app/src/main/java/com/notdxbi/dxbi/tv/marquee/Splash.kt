@@ -85,19 +85,23 @@ class Splash(private val activity: Activity) {
     }
 
     /**
-     * Home is not drawn while the splash covers it (alpha 0: laid out and focusable, but nothing to draw),
-     * so the app's render thread, which also draws the splash, is never busy with Home's first frames.
+     * Home is not drawn while the splash covers it (invisible: laid out and loading, but its changes
+     * neither draw nor ask for a frame), so the app's render thread, which also draws the splash, is
+     * never busy with Home's first frames. [onRevealed] runs once Home is shown (it lands the remote).
      */
     private val behind = ArrayList<View>()
+    var onRevealed: () -> Unit = {}
 
     fun hideBehind() {
         val parent = canvasView.parent as? ViewGroup ?: return
-        for (i in 0 until parent.childCount) parent.getChildAt(i).takeIf { it !== canvasView && it.alpha > 0f }?.let { it.alpha = 0f; behind += it }
+        for (i in 0 until parent.childCount) parent.getChildAt(i).takeIf { it !== canvasView && it.visibility == View.VISIBLE }?.let { it.visibility = View.INVISIBLE; behind += it }
     }
 
     private fun reveal() {
-        behind.forEach { it.alpha = 1f }
+        if (behind.isEmpty()) return
+        behind.forEach { it.visibility = View.VISIBLE }
         behind.clear()
+        onRevealed()
     }
 
     private inner class Stage(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
