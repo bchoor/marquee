@@ -166,7 +166,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         if (download) {
             val k = Radarr.kind(s)
             if (position == 0 && !Radarr.disc(s) && k != Radarr.Kind.TORRENT) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
-            h.tags.addView(ctx.badge(k.label, when (k) { Radarr.Kind.USENET -> Badge.SOLID; Radarr.Kind.CACHED -> Badge.GO; Radarr.Kind.TORRENT -> Badge.WARN }), gap())
+            // a cached torrent shows only the bolt, as on Sources (Bikram, 2026-11-28: it already says instant)
+            if (k != Radarr.Kind.CACHED) h.tags.addView(ctx.badge(k.label, if (k == Radarr.Kind.USENET) Badge.SOLID else Badge.WARN), gap())
             if (Radarr.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
         for ((text, kind) in s.badges()) h.tags.addView(ctx.badge(text, kind), gap())

@@ -68,7 +68,7 @@ class TitleActivity : PageActivity() {
     private var snd = if ("Atmos" in Prefs.defaultMust) 1 else 0
     /** null: every add-on; YOUR_COPY: Emby; else an add-on's short name */
     private var from: String? = null
-    /** Download only: 0 any, then Usenet, RD cached, torrent (Radarr.Kind order) */
+    /** Download only: 0 any, 1 Usenet, 2 torrent (cached or not: the bolt already says instant) */
     private var kind = 0
     /** true once you change the filter here; until then the default filter gives way when it would hide every source */
     private var filtersTouched = false
@@ -437,7 +437,7 @@ class TitleActivity : PageActivity() {
         val p = when (pic) { 1 -> s.pictureLabel == "DV"; 2 -> s.pictureLabel.startsWith("HDR"); 3 -> s.pictureLabel == "SDR"; else -> true }
         val a = when (snd) { 1 -> s.atmos; 2 -> s.surround; 3 -> !s.audio.startsWith("DTS"); else -> true }
         val f = when (from) { null -> true; YOUR_COPY -> s.local; else -> short(s.addon.name) == from && !s.local }
-        val k = !downloading || kind == 0 || Radarr.kind(s).ordinal == kind - 1
+        val k = !downloading || kind == 0 || (kind == 1) == (Radarr.kind(s) == Radarr.Kind.USENET)
         return r && p && a && f && k
     }
 
@@ -888,7 +888,7 @@ class TitleActivity : PageActivity() {
         val shown = if (downloading) {
             // Download: uncached torrents (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
             // (unless the Type filter asks for torrents: then only disc images wait)
-            val slow = { s: Source -> Radarr.disc(s) || (kind == 0 && Radarr.kind(s) == Radarr.Kind.TORRENT) }
+            val slow = { s: Source -> Radarr.disc(s) || (kind != 2 && Radarr.kind(s) == Radarr.Kind.TORRENT) }
             if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
@@ -1342,8 +1342,8 @@ class TitleActivity : PageActivity() {
         private val RES = listOf("Any", "4K", "1080p", "720p")
         private val PIC = listOf("Any", "Dolby Vision", "HDR", "SDR")
         private val SND = listOf("Any", "Atmos", "5.1+", "No DTS")
-        /** Download's Type group, in Radarr.Kind order after "Any" */
-        private val KINDS = listOf("Any", "Usenet", "RD cached", "Torrent")
+        /** Download's Type group */
+        private val KINDS = listOf("Any", "Usenet", "Torrent")
 
         /** An add-on's own name: "AIOStreams", not "AIOStreams | ElfHosted" */
         fun short(name: String) = when {
