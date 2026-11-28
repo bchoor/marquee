@@ -55,6 +55,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
     /** Every row we have; [rows] shows the ones for the page chosen in the menu */
     private val allRows = mutableListOf<Row>()
+    /** The Trakt rows on Home, as the Marquee server last sent them */
+    private var traktTitles = listOf<String>()
+    private var serverEvents: kotlinx.coroutines.Job? = null
     private var page = HOME
     private var loaded = false
     private var focusedOnce = false
@@ -254,6 +257,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             refocusOpened()
             lifecycleScope.launch { refreshLibrary(); refreshKeepGoing() }
         }
+        // the Marquee server says when its Trakt rows change; reopening the stream also catches up on what was missed
+        if (MarqueeServer.connected && serverEvents == null) serverEvents = MarqueeServer.events(lifecycleScope) { e ->
+            if (e == "trakt.rows" || e == "connected") refreshTrakt()
+        }
         // a page picked from Live TV's side menu opens once Live has closed
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
     }
@@ -288,6 +295,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // Trakt (your watchlist, picks for you), then TMDB's browsing rows: after Continue watching and My List
         if (Trakt.signedIn && Trakt.rowsOn || Tmdb.enabled && Prefs.on("tmdb_rows", true)) launch {
             val trakt = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } }.orEmpty()
+            traktTitles = trakt.map { it.title }
             if (trakt.isNotEmpty()) addFront(trakt)
             if (!Prefs.on("tmdb_rows", true)) return@launch
             val tmdb = withTimeoutOrNull(25_000) { try { Tmdb.rows() } catch (_: Exception) { null } }.orEmpty()
@@ -329,6 +337,29 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Rows that go above the add-ons' rows: Emby, Trakt and TMDB, each set after the ones already placed */
     private val frontTitles = mutableSetOf<String>()
+    /** The server said its Trakt rows changed (or the event stream reopened): swap in the new ones where the old ones were */
+    private fun refreshTrakt() = lifecycleScope.launch {
+        if (!loaded || !Trakt.signedIn || !Trakt.rowsOn) return@launch
+        val got = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } } ?: return@launch
+        fun sig(list: List<Row>) = list.joinToString("|") { r -> r.title + ":" + r.items.joinToString(",") { it.id } }
+        val current = allRows.filter { it.title in traktTitles }
+        if (sig(got) == sig(current)) return@launch
+        val at = allRows.indexOfFirst { it.title in traktTitles }
+        allRows.removeAll { it.title in traktTitles }
+        frontTitles -= traktTitles.toSet()
+        traktTitles = got.map { it.title }
+        if (at < 0) { addFront(got); return@launch }
+        allRows.addAll(at.coerceAtMost(allRows.size), got)
+        frontTitles += traktTitles
+        render()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        serverEvents?.cancel()
+        serverEvents = null
+    }
+
     private fun addFront(got: List<Row>) {
         val fresh = got.filter { g -> allRows.none { it.title == g.title } }
         if (fresh.isEmpty()) return
