@@ -36,6 +36,11 @@ type Config struct {
 
 	TraktClientID, TraktClientSecret string
 
+	movielibURL, movielibKey string
+
+	// UIDir holds the admin web page (index.html + assets); empty or missing = no page.
+	UIDir string
+
 	ScrubEnabled   bool
 	ScrubIntervalS int
 	ScrubWidth     int
@@ -113,6 +118,9 @@ func Load(getenv func(string) string) (Config, error) {
 		OMDBDailyStop:     num("OMDB_DAILY_STOP", 900),
 		TraktClientID:     str("TRAKT_CLIENT_ID", ""),
 		TraktClientSecret: str("TRAKT_CLIENT_SECRET", ""),
+		movielibURL:         strings.TrimRight(str("movielib_URL", ""), "/"),
+		movielibKey:         str("movielib_API_KEY", ""),
+		UIDir:             str("SERVER_UI", "/app/ui"),
 		ScrubEnabled:      flag("SCRUB_ENABLED", true),
 		ScrubIntervalS:    num("SCRUB_INTERVAL_S", 10),
 		ScrubWidth:        num("SCRUB_WIDTH", 320),
