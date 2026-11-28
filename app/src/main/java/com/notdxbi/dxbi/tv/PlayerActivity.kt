@@ -379,13 +379,9 @@ class PlayerActivity : AppCompatActivity() {
             // any other stream: a quiet spinner in the middle, a word under it only when it's slow
             val spin = !torrent && waiting && (waited >= 1 || !everReady)
             loading.visibility = if (spin) View.VISIBLE else View.GONE
-            val stage = if (spin && waited >= 2) arrival(now) else { lastBytesAt = 0; rate = 0.0; "" }
-            loadingWords.text = when {
-                now < busyUntil -> "Getting the file ready…"
-                waited >= 45 -> "$stage\nThis source isn't starting · Back to pick another"
-                waited >= 15 -> "$stage\nBack tries another source"
-                else -> stage
-            }.trim()
+            if (spin && waited >= 2) arrival(now) else { lastBytesAt = 0; rate = 0.0 }  // keeps the rate fresh for the stats
+            // just the spinner: no speed or amount downloaded under it (Bikram, 2026-11-28)
+            loadingWords.text = ""
             loadingWords.visibility = if (loadingWords.text.isEmpty()) View.GONE else View.VISIBLE
             // never ready and nothing received in 90 s: it isn't coming, say so instead of spinning on
             if (!torrent && !everReady && waited >= 90 && bytesIn.get() == 0L && !closed) {
