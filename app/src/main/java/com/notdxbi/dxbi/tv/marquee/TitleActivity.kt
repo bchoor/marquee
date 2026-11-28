@@ -136,6 +136,7 @@ class TitleActivity : PageActivity() {
     /** The film is in the library already: the release picked in Download replaces that copy */
     private var redownload = false
     private var followJob: Job? = null
+    private var embyJob: Job? = null
 
     private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
@@ -406,9 +407,11 @@ class TitleActivity : PageActivity() {
         sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; render() }
     }
 
-    /** All, Your copy (when Emby has it), then each add-on that answered (in Download: where the releases come from) */
+    /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
     private fun fromOptions(): List<String?> {
-        val names = if (downloading) releaseCounts.keys.toList() else counts.keys.filter { it != EMBY }.map { short(it) }.distinct()
+        // add-ons in the user's own order, never in the order they happened to answer
+        val names = if (downloading) releaseCounts.keys.toList()
+            else Session.addons.map { it.name }.filter { counts.containsKey(it) }.map { short(it) }.distinct()
         return listOf<String?>(null) + (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
     }
 
@@ -1046,6 +1049,7 @@ class TitleActivity : PageActivity() {
                     redownload = true
                     b.visibility = View.GONE
                     replaceButton?.visibility = View.VISIBLE
+                    awaitEmby()
                 } else b.visibility = View.VISIBLE
             }
         }
@@ -1073,13 +1077,44 @@ class TitleActivity : PageActivity() {
                 val p = try { Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                 when {
                     p == null -> {}
-                    p.done -> { cancelButton?.visibility = View.GONE; bar(-1); note(""); Radarr.forget(imdb); return@launch }
+                    p.done -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); awaitEmby(); return@launch }
                     p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
                     // left the queue without a file (cancelled in Radarr or failed): Download comes back
                     ++gone > 12 -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
                 }
                 kotlinx.coroutines.delay(5_000)
             }
+        }
+    }
+
+    /**
+     * Radarr has the file: Marquee looks again until Emby lists it, then the sources reload with your copy.
+     * Emby's push ("the library changed") makes it look at once; it also looks every 20 s, for 15 minutes.
+     */
+    private fun awaitEmby() {
+        if (!Emby.signedIn) { note(""); return }
+        val t = target
+        val id = videoId
+        note("✓ Downloaded · waiting for Emby to add it")
+        embyJob?.cancel()
+        embyJob = lifecycleScope.launch {
+            val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            val socket = Emby.watchLibrary { poke.trySend(Unit) }
+            try {
+                val until = System.currentTimeMillis() + 15 * 60_000
+                while (System.currentTimeMillis() < until) {
+                    Emby.reload()
+                    val got = try { Emby.sources(t.type, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                    if (got.isNotEmpty()) {
+                        SourceCache.drop("emby|${t.type}|$id")
+                        note("")
+                        loadSources()
+                        return@launch
+                    }
+                    kotlinx.coroutines.withTimeoutOrNull(20_000) { poke.receive() }
+                }
+                note("✓ Downloaded · Emby hasn't added it yet")
+            } finally { socket?.close() }
         }
     }
 

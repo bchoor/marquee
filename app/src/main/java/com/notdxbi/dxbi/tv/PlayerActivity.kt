@@ -92,8 +92,11 @@ class PlayerActivity : AppCompatActivity() {
                 }.awaitAll().flatten()
             }
             val byUrl = LinkedHashMap<String, FoundSub>()
+            // only the preferred language (Settings → Subtitle language)
+            val want = currentStream?.optString("subtitleWant").orEmpty()
             for ((name, byName, sub) in found) {
                 val u = sub.optString("url").takeIf { it.isNotEmpty() } ?: continue
+                if (want.isNotEmpty() && !com.notdxbi.dxbi.tv.marquee.Play.sameLanguage(sub.optString("lang"), want)) continue
                 val had = byUrl[u]
                 if (had == null || byName && !had.matched) byUrl[u] = FoundSub(u, sub.optString("lang"), name, byName, u in subSeen)
             }

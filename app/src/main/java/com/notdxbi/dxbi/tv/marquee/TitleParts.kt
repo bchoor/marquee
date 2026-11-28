@@ -323,4 +323,5 @@ object SourceCache {
     }
     @Synchronized fun get(key: String): List<Source>? = map[key]?.takeIf { System.currentTimeMillis() - it.first < KEEP_MS }?.second
     @Synchronized fun put(key: String, list: List<Source>) { map[key] = System.currentTimeMillis() to list }
+    @Synchronized fun drop(key: String) { map.remove(key) }
 }
