@@ -160,7 +160,11 @@ func (t *Trakt) loadProgress(ctx context.Context) *Progress {
 		t.log.Warn("trakt: watched shows unreadable", "err", err)
 		return nil
 	}
-	t.log.Info("trakt: watched shows", "shows", len(shows))
+	head := a.body
+	if len(head) > 300 {
+		head = head[:300]
+	}
+	t.log.Info("trakt: watched shows", "shows", len(shows), "head", string(head))
 	for _, s := range shows {
 		if !strings.HasPrefix(s.Show.IDs.IMDb, "tt") {
 			continue

@@ -743,7 +743,16 @@ func (t *Trakt) Watched(ctx context.Context, m Mark) (int, error) {
 	if !m.valid() || (m.Type == "series" && (m.Season < 0 || m.Episode < 1)) {
 		return 0, ErrBad
 	}
-	a, err := t.user(ctx, http.MethodPost, "/sync/history", m.body(true))
+	body := m.body(true)
+	if m.Type == "series" {
+		// by the episode's own Trakt id: a show with nested seasons was answered "added 0" (2026-11-28)
+		if id, err := t.episodeID(ctx, m); err == nil {
+			body = map[string]any{"episodes": []any{map[string]any{"ids": map[string]int64{"trakt": id}}}}
+		} else {
+			t.log.Warn("trakt: episode lookup failed", "err", err)
+		}
+	}
+	a, err := t.user(ctx, http.MethodPost, "/sync/history", body)
 	if err == nil {
 		// Trakt answers 201 even when it found nothing to add: log the counts
 		var r struct {
@@ -759,6 +768,26 @@ func (t *Trakt) Watched(ctx context.Context, m Mark) (int, error) {
 		t.RefreshProgress()
 	}
 	return a.code, err
+}
+
+// episodeID looks up one episode's Trakt id.
+func (t *Trakt) episodeID(ctx context.Context, m Mark) (int64, error) {
+	a, err := t.send(ctx, http.MethodGet, fmt.Sprintf("/shows/%s/seasons/%d/episodes/%d", m.ID, m.Season, m.Episode), nil, "")
+	if err != nil {
+		return 0, err
+	}
+	if a.code != http.StatusOK {
+		return 0, fmt.Errorf("lookup %d", a.code)
+	}
+	var e struct {
+		IDs struct {
+			Trakt int64 `json:"trakt"`
+		} `json:"ids"`
+	}
+	if json.Unmarshal(a.body, &e) != nil || e.IDs.Trakt == 0 {
+		return 0, errors.New("no episode id")
+	}
+	return e.IDs.Trakt, nil
 }
 
 // Probe logs whether the stored sign-in still works and warms the rows.
