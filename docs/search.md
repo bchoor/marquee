@@ -1,6 +1,6 @@
 # Search: keyboard and remote
 
-The rule: **the TV's own keyboard (Gboard) owns the remote while it is up. Marquee never reads a key before the keyboard does.**
+The rule: **the TV's own keyboard (Gboard) owns the remote while it is up. Marquee never reads a key before the keyboard does.** The box is Android's own `SearchView` (text box, magnifier, clear X).
 
 Android delivers a key to the keyboard first, then to the app (the frame's `dispatchKeyEvent` runs after the keyboard). So the keyboard is one more plane above the page (nav-spec.md planes), run by the system: no code opens, closes or steers it except the two standard calls below.
 
@@ -11,7 +11,8 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 | Open | Search key | Keyboard closes, remote goes to the first result | `goToResults()`: `hideSoftInputFromWindow` + frame `focus(results)` |
 | Open | Back | Keyboard closes, remote stays on the field | Gboard |
 | Closed, on field | ▼ | First result (results zone) | Frame zones (`stack(line, results)`) |
-| Closed, on field | ▶ | Mic, then recent searches | Frame zones |
+| Closed, on field | ▶ | Clear (X, when there is text), mic, then recent searches | Frame zones |
+| Closed, on X | OK | Box empties, old results go, keyboard opens | Android `SearchView` |
 | Closed, on field | OK | Keyboard opens | Android `EditText` |
 | Closed, on field | Back | Side menu (Discover pick: back to Discover) | Frame `back()` |
 | Closed, on a result | ▲ from top row | The field (keyboard stays closed) | Frame zones |

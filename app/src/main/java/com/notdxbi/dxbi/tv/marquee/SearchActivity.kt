@@ -53,22 +53,38 @@ class SearchActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A plain EditText and the TV's own keyboard (Gboard): while the keyboard is up it owns every key,
-        // ▼ ▲ ◀ ▶ move over its keys and Back closes it. Once it is closed, the frame's zones take the remote.
-        // Nothing here reads keys before the keyboard does (docs/search.md).
-        box = EditText(this).apply {
-            hint = when {
+        // Android's own SearchView: its text box, its magnifier and its clear (X) button. The TV's keyboard
+        // (Gboard) owns every key while it is up: ▼ ▲ ◀ ▶ move over its keys and Back closes it. Once it is
+        // closed, the frame's zones take the remote. Nothing here reads keys before the keyboard (docs/search.md).
+        val sv = android.widget.SearchView(this).apply {
+            isIconifiedByDefault = false
+            queryHint = when {
                 pick -> "A movie or show you liked"
                 collectionsFirst -> "Search collections, movies and shows"
                 else -> "Search movies, shows, actors and collections"
             }
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            maxWidth = Int.MAX_VALUE
+            // the field's own look comes from the page line (below), not the platform underline
+            findViewById<View>(resources.getIdentifier("search_plate", "id", "android"))?.background = null
+            listOf("search_mag_icon", "search_close_btn").forEach { id ->
+                (findViewById<View>(resources.getIdentifier(id, "id", "android")) as? ImageView)?.imageTintList = ColorStateList.valueOf(Ui.MUTED)
+            }
+            setOnQueryTextListener(object : android.widget.SearchView.OnQueryTextListener {
+                override fun onQueryTextChange(newText: String?) = false
+                // the keyboard's Search key
+                override fun onQueryTextSubmit(query: String?): Boolean {
+                    job?.cancel()
+                    remember(box.text.toString())
+                    job = lifecycleScope.launch { search(box.text.toString()); goToResults() }
+                    return true
+                }
+            })
+        }
+        box = sv.findViewById<EditText>(resources.getIdentifier("search_src_text", "id", "android")).apply {
             setHintTextColor(Ui.MUTED)
             setTextColor(Ui.TEXT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = null
-            setPadding(0, 0, 0, 0)
             includeFontPadding = false
         }
         // say it instead of typing it: the TV's own voice search, inside the field (▶ from the text)
@@ -88,15 +104,14 @@ class SearchActivity : PageActivity() {
         val field = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(7), dp(8), dp(7))
+            setPadding(dp(4), dp(0), dp(8), dp(0))
             // the field shows the white ring while its text is on the remote
             setAddStatesFromChildren(true)
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 6, this@SearchActivity, 2, Color.WHITE))
                 addState(intArrayOf(), round(Ui.SURFACE_2, 6, this@SearchActivity))
             }
-            addView(ImageView(context).apply { setImageResource(R.drawable.ic_mq_search); imageTintList = ColorStateList.valueOf(Ui.MUTED) }, LinearLayout.LayoutParams(dp(16), dp(16)))
-            addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(9); marginEnd = dp(8) })
+            addView(sv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
             addView(mic, LinearLayout.LayoutParams(dp(22), dp(22)))
         }
         count = label("", 11f, Ui.MUTED)
@@ -135,13 +150,6 @@ class SearchActivity : PageActivity() {
                 job = lifecycleScope.launch { delay(600); search(q) }
             }
         })
-        box.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId != EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
-            job?.cancel()
-            remember(box.text.toString())
-            job = lifecycleScope.launch { search(box.text.toString()); goToResults() }
-            true
-        }
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         showRecent()
         box.requestFocus()
