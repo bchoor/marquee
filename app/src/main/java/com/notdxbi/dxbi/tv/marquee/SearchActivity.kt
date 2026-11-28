@@ -68,6 +68,8 @@ class SearchActivity : PageActivity() {
             listOf("search_mag_icon", "search_close_btn").forEach { id ->
                 (findViewById<View>(resources.getIdentifier(id, "id", "android")) as? ImageView)?.imageTintList = ColorStateList.valueOf(Ui.MUTED)
             }
+            // the caret sits at the end whenever the box gets the remote, so ▶ goes on to the clear (X)
+            setOnQueryTextFocusChangeListener { _, has -> if (has) post { box.setSelection(box.length()) } }
             setOnQueryTextListener(object : android.widget.SearchView.OnQueryTextListener {
                 override fun onQueryTextChange(newText: String?) = false
                 // the keyboard's Search key
