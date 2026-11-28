@@ -15,6 +15,7 @@ import (
 	"github.com/bchoor/marquee-server/internal/httpapi"
 	"github.com/bchoor/marquee-server/internal/mediaserver"
 	"github.com/bchoor/marquee-server/internal/meta"
+	"github.com/bchoor/marquee-server/internal/scrub"
 )
 
 func main() {
@@ -46,6 +47,16 @@ func main() {
 		go tmdb.Probe(ctx)
 	}
 
+	var scrubber httpapi.Scrubber
+	if cfg.ScrubEnabled && probe.FFmpeg != "" {
+		s, err := scrub.New(ctx, cfg, probe, lib, log)
+		if err != nil {
+			log.Error("scrub disabled", "err", err)
+		} else {
+			scrubber = s
+		}
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.New(httpapi.Options{
@@ -56,7 +67,7 @@ func main() {
 			Library: lib,
 			TMDB:    tmdb,
 			OMDB:    omdb,
-			// Scrub is nil until step 3 wires internal/scrub in here.
+			Scrub:   scrubber,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
