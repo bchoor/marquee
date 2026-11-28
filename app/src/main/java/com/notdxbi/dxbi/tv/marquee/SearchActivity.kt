@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
-import android.view.KeyEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -20,7 +19,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
-import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -30,7 +28,7 @@ import java.net.URLEncoder
 
 /**
  * Search, as in the UI system (Bikram, 2026-11-27): the browse frame. The page line holds the search
- * field (the mic inside it), "6 results", and the recent searches; under it the hero and the result
+ * field (Android's SearchView; the keyboard has its own mic key), "6 results", and the recent searches; under it the hero and the result
  * rows with full-size posters. Every add-on that can search is asked as you type.
  * Opened with [PICK] (Discover's + Add a title), OK on a poster brings that title back instead.
  */
@@ -42,74 +40,75 @@ class SearchActivity : PageActivity() {
     private val rows = RowsAdapter({ hero.show(it) }, { opened(it) })
     private lateinit var hero: Hero
     private lateinit var box: EditText
-    private lateinit var mic: ImageView
     private lateinit var count: TextView
     private lateinit var recentWord: TextView
     private val recents = mutableListOf<TextView>()
     private lateinit var line: PageLine
     private lateinit var list: RecyclerView
+    private lateinit var results: Zone
     private var job: Job? = null
     private val collectionsFirst by lazy { intent.getBooleanExtra("collections", false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // ▼ in the field goes to the results even while the on-screen keyboard is up: the field sees the key
-        // before the keyboard does. Back right after the keyboard closed itself only closes the keyboard,
-        // never opens the side menu (Bikram, 2026-11-28: ▼ from the search box went down the menu).
-        box = object : EditText(this) {
-            override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) autoHidAt = 0L
-                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN && rows.rows.isNotEmpty()) {
-                    hideKeyboard(); goToResults(); return true
-                }
-                if (keyCode == KeyEvent.KEYCODE_BACK && android.os.SystemClock.uptimeMillis() - autoHidAt < 8_000) {
-                    if (event.action == KeyEvent.ACTION_UP) autoHidAt = 0L
-                    return true
-                }
-                return super.onKeyPreIme(keyCode, event)
+        // Android's own SearchView: its text box, its magnifier and its clear (X) button. The TV's keyboard
+        // (Gboard) owns every key while it is up: ▼ ▲ ◀ ▶ move over its keys and Back closes it. Once it is
+        // closed, the frame's zones take the remote. Nothing here reads keys before the keyboard (docs/search.md).
+        // SearchView's text box takes Back before the keyboard and calls clearFocus(), a phone habit: on a
+        // TV the remote would drop onto whatever Android finds first. Here Back closes the keyboard when it
+        // is up (the IME says whether it was), and otherwise is the frame's Back (the menu).
+        val sv = object : android.widget.SearchView(this) {
+            override fun clearFocus() {
+                if (!(getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(windowToken, 0)) back()
             }
         }.apply {
-            hint = when {
+            isIconifiedByDefault = false
+            queryHint = when {
                 pick -> "A movie or show you liked"
                 collectionsFirst -> "Search collections, movies and shows"
                 else -> "Search movies, shows, actors and collections"
             }
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            maxWidth = Int.MAX_VALUE
+            // the field's own look comes from the page line (below), not the platform underline
+            findViewById<View>(resources.getIdentifier("search_plate", "id", "android"))?.background = null
+            listOf("search_mag_icon", "search_close_btn").forEach { id ->
+                (findViewById<View>(resources.getIdentifier(id, "id", "android")) as? ImageView)?.imageTintList = ColorStateList.valueOf(Ui.MUTED)
+            }
+            // the caret sits at the end whenever the box gets the remote, so ▶ goes on to the clear (X)
+            setOnQueryTextFocusChangeListener { _, has -> if (has) post { box.setSelection(box.length()) } }
+            setOnQueryTextListener(object : android.widget.SearchView.OnQueryTextListener {
+                override fun onQueryTextChange(newText: String?) = false
+                // the keyboard's Search key
+                override fun onQueryTextSubmit(query: String?): Boolean {
+                    job?.cancel()
+                    remember(box.text.toString())
+                    job = lifecycleScope.launch { search(box.text.toString()); goToResults() }
+                    return true
+                }
+            })
+        }
+        box = sv.findViewById<EditText>(resources.getIdentifier("search_src_text", "id", "android")).apply {
             setHintTextColor(Ui.MUTED)
             setTextColor(Ui.TEXT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = null
-            setPadding(0, 0, 0, 0)
             includeFontPadding = false
-        }
-        // say it instead of typing it: the TV's own voice search, inside the field (▶ from the text)
-        mic = ImageView(this).apply {
-            setImageResource(R.drawable.ic_mq_mic)
-            imageTintList = ColorStateList.valueOf(Ui.TEXT)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL_FOCUSED, 12, this@SearchActivity, 2, Color.WHITE))
-                addState(intArrayOf(), round(Color.TRANSPARENT, 12, this@SearchActivity))
-            }
-            contentDescription = "Voice search"
-            isFocusable = true
-            isClickable = true
-            setOnClickListener { listen() }
+            // OK on the box opens the keyboard, the way Leanback's SearchBar does it (an explicit show:
+            // TV keyboards ignore the implicit one a plain EditText sends)
+            @Suppress("DEPRECATION")
+            setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
         }
         val field = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(7), dp(8), dp(7))
+            setPadding(dp(4), dp(0), dp(8), dp(0))
             // the field shows the white ring while its text is on the remote
             setAddStatesFromChildren(true)
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 6, this@SearchActivity, 2, Color.WHITE))
                 addState(intArrayOf(), round(Ui.SURFACE_2, 6, this@SearchActivity))
             }
-            addView(ImageView(context).apply { setImageResource(R.drawable.ic_mq_search); imageTintList = ColorStateList.valueOf(Ui.MUTED) }, LinearLayout.LayoutParams(dp(16), dp(16)))
-            addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(9); marginEnd = dp(8) })
-            addView(mic, LinearLayout.LayoutParams(dp(22), dp(22)))
+            addView(sv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         }
         count = label("", 11f, Ui.MUTED)
         recentWord = label("Recent", 11f, Ui.MUTED)
@@ -120,7 +119,7 @@ class SearchActivity : PageActivity() {
         setFrame(browseLayout(line, hero, list))
         // the zones (nav-spec.md): the search line over the result rows
         val lineZone = zone("line", line.view) { entry = { box } }
-        val results = rowsZone("results", list)
+        results = rowsZone("results", list)
         stack(lineZone, results)
         zones(lineZone, lineZone, results)
 
@@ -142,20 +141,11 @@ class SearchActivity : PageActivity() {
             override fun afterTextChanged(s: Editable?) {
                 job?.cancel()
                 val q = s?.toString().orEmpty()
-                autoHidAt = 0L
                 // a new query: the old results go at once, so nothing stale is ever on screen (Bikram, 2026-11-28)
                 if (q.trim() != shownQuery) clearResults(if (q.trim().length >= 2) "Searching…" else "")
-                job = lifecycleScope.launch { delay(600); search(q); hideKeyboardSoon() }
+                job = lifecycleScope.launch { delay(600); search(q) }
             }
         })
-        box.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId != EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
-            job?.cancel()
-            remember(box.text.toString())
-            job = lifecycleScope.launch { search(box.text.toString()); goToResults() }
-            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
-            true
-        }
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         showRecent()
         box.requestFocus()
@@ -179,53 +169,12 @@ class SearchActivity : PageActivity() {
         count.text = status
     }
 
-    /**
-     * Results are in and typing has stopped: the keyboard (on screen, or the "use your phone" bar)
-     * goes away, so ▼ on the remote moves from the field straight into the results.
-     */
-    private suspend fun hideKeyboardSoon() {
-        delay(1_500)
-        if (rows.rows.isEmpty() || !box.hasFocus()) return
-        if ((getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0))
-            autoHidAt = android.os.SystemClock.uptimeMillis()
-    }
-
-    /** When the keyboard last closed by itself: a Back soon after was meant for the keyboard */
-    private var autoHidAt = 0L
-
-    private fun hideKeyboard() {
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
-    }
-
     /** OK on a result: open it, or (picking for Discover) bring it back */
     private fun opened(item: Item) {
         remember(box.text.toString())
         if (!pick) { Session.open(this, item); return }
         setResult(RESULT_OK, Intent().putExtra(PICKED_ID, item.id).putExtra(PICKED_TYPE, item.type).putExtra(PICKED_NAME, item.name))
         finish()
-    }
-
-    // ---- Voice ----
-    private val voice = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        val said = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
-        if (said.isEmpty()) return@registerForActivityResult
-        box.setText(said)
-        box.setSelection(said.length)
-        remember(said)
-        job?.cancel()
-        job = lifecycleScope.launch { search(said); goToResults() }
-    }
-
-    private fun listen() {
-        val ask = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a movie, show or actor")
-        // Google TV voice search first, so the TV never asks "Just once / Always"
-        // between it and the text-to-speech app's recognizer.
-        try { voice.launch(Intent(ask).setPackage("com.google.android.katniss")); return }
-        catch (_: android.content.ActivityNotFoundException) {}
-        try { voice.launch(ask) }
-        catch (_: android.content.ActivityNotFoundException) { count.text = "This TV has no voice search" }
     }
 
     // ---- Recent searches, kept on this TV only: the last three on the page line ----
@@ -383,12 +332,13 @@ class SearchActivity : PageActivity() {
         }.map { it.await() }
     }
 
+    /**
+     * The keyboard's Search key, or a recent search: the keyboard closes (the standard IME call)
+     * and the remote goes to the first result through the frame's results zone.
+     */
     private fun goToResults() {
-        list.postDelayed({
-            val boxRow = list.layoutManager?.findViewByPosition(0) as? ViewGroup ?: return@postDelayed
-            val inner = (0 until boxRow.childCount).map { boxRow.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView
-            inner?.getChildAt(0)?.requestFocus()
-        }, 150)
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
+        if (rows.rows.isNotEmpty()) list.post { focus(results) }
     }
 
     override fun onDestroy() {

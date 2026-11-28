@@ -157,7 +157,7 @@ class Source(val addon: Addon, val json: JSONObject) {
         else -> 1 // DTS of any kind: last, but listed
     }
 
-    private val kindScore: Int = when (kind) { "Remux" -> 4; "BluRay" -> 3; "WEB" -> 2; "HDTV" -> 1; "CAM" -> -50; else -> 0 }
+    val kindScore: Int = when (kind) { "Remux" -> 4; "BluRay" -> 3; "WEB" -> 2; "HDTV" -> 1; "CAM" -> -50; else -> 0 }
     val resTier: Int = when { res >= 2160 -> 4; res >= 1440 -> 3; res >= 1080 -> 2; res >= 720 -> 1; else -> 0 }
 
     val score: Double = (if (instant) 1e9 else 0.0) + (if (pending) -1e9 else 0.0) +
@@ -246,7 +246,7 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     companion object {
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
-        fun limited(list: List<Source>): List<Source> {
+        fun limited(list: List<Source>, runtimeMin: Int = -1): List<Source> {
             val has1080 = list.any { it.res in 1080..2159 }
             val kept = list.filter { s ->
                 !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
@@ -255,8 +255,35 @@ class Source(val addon: Addon, val json: JSONObject) {
             // files over the size limits are never hidden: they go after the rest (so behind More)
             fun big(s: Source) = (Prefs.max4kGb > 0 && s.res >= 2160 && s.sizeBytes > Prefs.max4kGb * 1e9) ||
                 (Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
-            val ranked = if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e9 else 0.0 }
+            val ranked = if (runtimeMin >= 0) kept.sortedWith(playOrder(runtimeMin))
+                else if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e9 else 0.0 }
             return preferMine(ranked.sortedBy { big(it) })
+        }
+
+        /** Mbps from the size over the running time (the add-on's, else the title's); 0 when either is unknown */
+        fun mbps(s: Source, runtimeMin: Int): Double {
+            val mins = s.minutes.takeIf { it > 0 } ?: runtimeMin
+            return if (mins > 0 && s.sizeBytes > 0) s.sizeBytes * 8 / (mins * 60.0) / 1e6 else 0.0
+        }
+
+        /**
+         * The order to play in (Bikram, 2026-11-28: the Sony's link holds about 100 Mbps, so 60-70 Mbps is the
+         * most to prefer): cached first, then resolution; within a resolution anything over 100 Mbps goes last;
+         * then DV/HDR, Torrentio, and the bitrate: up to 70 Mbps the higher the better, 70-100 the nearer 70
+         * the better, unknown bitrate after those (bigger first).
+         */
+        private fun playOrder(runtimeMin: Int): Comparator<Source> {
+            fun head(s: Source) = (if (s.instant && Prefs.instantFirst) 1e9 else 0.0) +
+                (if (s.pending) -1e9 else 0.0) + (if (s.lesser) -5e8 else 0.0)
+            fun band(r: Double) = when { r <= 0 -> 2; r <= 70 -> 0; r <= 100 -> 1; else -> 3 }
+            return compareByDescending<Source> { head(it) }
+                .thenByDescending { it.resTier }
+                .thenBy { mbps(it, runtimeMin) > 100 }
+                .thenByDescending { it.picture }
+                .thenByDescending { it.torrentio }
+                .thenBy { band(mbps(it, runtimeMin)) }
+                .thenByDescending { mbps(it, runtimeMin).let { r -> when (band(r)) { 0 -> r; 1 -> -r; 2 -> it.sizeBytes; else -> -r } } }
+                .thenByDescending { it.sound * 5 + it.kindScore }
         }
 
         /**
