@@ -30,7 +30,7 @@ settings-back: BACK WAIT1
 # expect: Discover, focus on Browse
 nav-disc: START WAIT20 LEFT UP OK WAIT8
 # expect: first poster focused, menu shut (regression: went to the menu)
-nav-disc-line-down: DOWN WAIT1
+nav-disc-line-down: DOWN WAIT1 FOCUS:poster
 # expect: back on Browse (line memory)
 nav-disc-grid-up: UP WAIT1
 # expect: nothing moves (line top edge)
@@ -77,7 +77,9 @@ nav-disc-quick-back: BACK WAIT1
 # expect: Like these chosen; focus moves to the seed line (+ Add a title, or a picked title); with no titles the grid is empty and the second DOWN does nothing
 nav-disc-like: START WAIT20 LEFT UP OK WAIT8 RIGHT OK WAIT4 DOWN DOWN WAIT1
 # expect: back on Like these, then Browse chosen again (the choice is kept on the TV, so this restores it for the next run)
-nav-disc-like-undo: UP UP LEFT OK WAIT4
+nav-disc-like-undo: UP UP LEFT OK WAIT4 FOCUS:Browse
+# expect: first poster of Browse's first row (regression: nothing moved after Like these -> Browse)
+nav-disc-like-browse-down: DOWN WAIT1 FOCUS:poster
 
 # ---- Home ----
 # expect: first poster of the first row
