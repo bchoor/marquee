@@ -153,6 +153,9 @@ object Tmdb {
      */
     suspend fun people(text: String): People = coroutineScope {
         if (!enabled || text.trim().length < 3) return@coroutineScope People(emptyList(), false)
+        // marquee-server does the same grouping (GET /search/people), so the app and the server's own page agree;
+        // the code below runs only when there's no server or it can't answer
+        if (viaServer) serverPeople(text.trim())?.let { return@coroutineScope it }
         suspend fun find(q: String) = call("/search/person?query=${java.net.URLEncoder.encode(q, "UTF-8")}&include_adult=false")
             ?.optJSONArray("results").objects()
             .filter { it.optString("known_for_department") in setOf("Acting", "Directing") && it.optDouble("popularity", 0.0) >= 0.3 }
@@ -171,6 +174,38 @@ object Tmdb {
         val shown = if (strong) found.take(1) + found.drop(1).take(1).filter { isName(typed, it) } else found.take(2)
         People(shown.map { p -> async { personRows(p) } }.awaitAll().flatten(), strong)
     }
+
+    private val ROW_LABEL = mapOf("starring" to "Starring", "supporting" to "Supporting", "directed" to "Directed by", "appearances" to "Appearances")
+
+    /** The server's answer to a person search, as rows; null when there's no answer (then the app works it out itself) */
+    private suspend fun serverPeople(text: String): People? = withContext(Dispatchers.IO) {
+        val url = MarqueeServer.normal(MarqueeServer.address) + "/search/people?q=" + java.net.URLEncoder.encode(text, "UTF-8")
+        val j = try {
+            serverHttp.newCall(Request.Builder().url(url).header("accept", "application/json").build()).execute()
+                .use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
+        } catch (_: Exception) { null } ?: return@withContext null
+        val rows = j.optJSONArray("people").objects().flatMap { p ->
+            p.optJSONArray("rows").objects().mapNotNull { row ->
+                val label = ROW_LABEL[row.optString("kind")] ?: return@mapNotNull null
+                val items = row.optJSONArray("items").objects().map { m ->
+                    val s = m.optInt("season"); val e = m.optInt("episode")
+                    Item(
+                        id = m.optString("imdb"), type = m.optString("type"), name = m.optString("name"),
+                        poster = m.optString("poster"), background = m.optString("backdrop"),
+                        description = m.optString("overview"), year = m.optString("year"), rating = m.optString("rating"),
+                        videoId = if (s > 0) "${m.optString("imdb")}:$s:$e" else "",
+                        subtitle = when { s > 0 -> "S$s E$e"; m.optBoolean("coming") -> "Coming"; else -> "" },
+                    )
+                }.filter { it.id.startsWith("tt") }
+                if (items.isEmpty()) null else Row("${p.optString("name")} · $label", items, kind = "person")
+            }
+        }
+        android.util.Log.i("Marquee", "people \"$text\" from server: ${rows.size} rows, strong=${j.optBoolean("strong")}")
+        People(rows, j.optBoolean("strong"))
+    }
+
+    /** The server looks up a person's whole career (many TMDB calls on a cold cache), so it gets longer than one TMDB call (inside the search screen's 20 s) */
+    private val serverHttp by lazy { Api.http.newBuilder().callTimeout(18, TimeUnit.SECONDS).build() }
 
     /** The typed text names this person: nearly their whole name, or one of their names with them well known ("nolan") */
     private fun isName(typed: String, p: JSONObject): Boolean {
