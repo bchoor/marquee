@@ -32,9 +32,8 @@ android {
         targetSdk = 35
         versionCode = 30000 + vMajor * 10000 + vMinor * 100 + vPatch
         versionName = marqueeVersion
-        // TMDB and Trakt app keys, from GitHub secrets (or keystore.properties locally); empty switches those rows off
+        // TMDB app key, from a GitHub secret (or keystore.properties locally); empty switches those rows off. Trakt lives on the Marquee server.
         buildConfigField("String", "TMDB_TOKEN", "\"${signingValue("tmdbToken", "TMDB_TOKEN").orEmpty()}\"")
-        buildConfigField("String", "TRAKT_CLIENT_ID", "\"${signingValue("traktClientId", "TRAKT_CLIENT_ID").orEmpty()}\"")
     }
     buildFeatures { buildConfig = true }
 
