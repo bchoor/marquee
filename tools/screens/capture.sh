@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.0.2.10:5555) through steps.txt and saves,
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
-# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard)
+# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard) ENTER (the keyboard search key)
 # WAIT<s> (sleep s seconds) and TYPE:<text>. Lines starting with # are notes.
 set -uo pipefail
 OUT=${OUT:-screens}
@@ -17,7 +17,7 @@ while IFS= read -r line <&3; do
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
-      PLAY) key 126 ;; MENU) key 82 ;; ESC) key 111 ;;
+      PLAY) key 126 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;;
       HOLD) $A shell input keyevent --longpress 23; sleep 1 ;;
       WAIT*) sleep "${k#WAIT}" ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
