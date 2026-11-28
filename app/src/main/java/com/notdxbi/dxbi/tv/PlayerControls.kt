@@ -175,9 +175,9 @@ class PlayerControls(
             }
         })
         line.accent = accent
-        // scrub card: 6 dp corners with a 2 dp edge around the picture; the time on a surface chip
+        // scrub card: square corners (Bikram) with a 2 dp edge around the picture; the time on a surface chip
         scrubPic.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = dp(6).toFloat(); setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+            setColor(com.notdxbi.dxbi.tv.marquee.Ui.BG); setStroke(dp(2), com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
         }
         scrubPic.clipToOutline = true
         // (the picture stays inside the 2 dp edge; without this, centerCrop paints over the edge)
