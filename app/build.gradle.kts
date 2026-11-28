@@ -45,8 +45,8 @@ android {
             isDefault = true
             buildConfigField("boolean", "PLAY", "false")
             buildConfigField("String", "EMBY_DEFAULT", "\"http://192.0.2.10:8096\"")
-            buildConfigField("String", "LIVE_PLAYLIST", "\"https://n8n.home.example.example.com/webhook/iptv/playlist.m3u\"")
-            buildConfigField("String", "LIVE_EPG", "\"https://n8n.home.example.example.com/webhook/iptv/epg.xml.gz\"")
+            buildConfigField("String", "LIVE_PLAYLIST", "\"https://iptv.home.example.example.com/playlist.m3u\"")
+            buildConfigField("String", "LIVE_EPG", "\"https://iptv.home.example.example.com/epg.xml.gz\"")
         }
         create("play") {
             dimension = "store"
