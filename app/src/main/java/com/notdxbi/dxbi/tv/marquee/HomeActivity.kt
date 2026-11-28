@@ -87,7 +87,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         setFrame(browseLayout(null, hero, body))
         zones(rowsZone)
         // the animated splash covers Home until its first row is in
-        if (savedInstanceState == null && Api.authKey != null && !overLive) splash = Splash(this).also { overlay(it.view); it.start() }
+        if (savedInstanceState == null && Api.authKey != null && !overLive) splash = Splash(this).also { overlay(it.view); it.hideBehind(); it.start() }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
     }
 

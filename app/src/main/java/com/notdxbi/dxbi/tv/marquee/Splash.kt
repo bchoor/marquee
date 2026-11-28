@@ -13,6 +13,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
@@ -37,9 +38,9 @@ import kotlin.math.sin
  *
  * It draws on its own surface from its own thread, timed by that thread's vsync: Home builds its rows on
  * the main thread underneath (a 190 ms stall on the Fire TV Cube at 0.6 s), and a splash drawn there froze
- * with it, so the first seconds stuttered. It rasterizes in software (lockCanvas, never lockHardwareCanvas): a
- * hardware canvas is drawn by the app's one render thread, the same one that draws Home, so Home's busy
- * first frames held the splash back by 33 to 67 ms at a time (measured on the Bravia and the Cube).
+ * with it, so the first seconds stuttered. Its hardware canvas is drawn by the app's one render thread, the
+ * same one that draws Home, so Home is kept undrawn under it (alpha 0) until the lockup holds still: Home's
+ * busy first frames had held the splash back by 33 to 67 ms at a time (Bravia and Cube, 2026-11-28).
  */
 class Splash(private val activity: Activity) {
     private val canvasView = Stage(activity)
@@ -80,7 +81,23 @@ class Splash(private val activity: Activity) {
     fun done() {
         if (finished) return
         finished = true
-        canvasView.fadeAfter((READY_MS - canvasView.elapsed()).coerceAtLeast(0))
+        canvasView.ready = true
+    }
+
+    /**
+     * Home is not drawn while the splash covers it (alpha 0: laid out and focusable, but nothing to draw),
+     * so the app's render thread, which also draws the splash, is never busy with Home's first frames.
+     */
+    private val behind = ArrayList<View>()
+
+    fun hideBehind() {
+        val parent = canvasView.parent as? ViewGroup ?: return
+        for (i in 0 until parent.childCount) parent.getChildAt(i).takeIf { it !== canvasView && it.alpha > 0f }?.let { it.alpha = 0f; behind += it }
+    }
+
+    private fun reveal() {
+        behind.forEach { it.alpha = 1f }
+        behind.clear()
     }
 
     private inner class Stage(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
@@ -131,7 +148,8 @@ class Splash(private val activity: Activity) {
 
         fun elapsed() = if (still) END_MS.toLong() else if (t0 == 0L) 0L else SystemClock.uptimeMillis() - t0
 
-        fun fadeAfter(ms: Long) { fadeAt = SystemClock.uptimeMillis() + ms }
+        /** Home is ready: the fade follows once the lockup holds still */
+        @Volatile var ready = false
 
         override fun surfaceCreated(h: SurfaceHolder) {
             running = true
@@ -157,6 +175,7 @@ class Splash(private val activity: Activity) {
 
         override fun surfaceDestroyed(h: SurfaceHolder) {
             synchronized(lock) { running = false }
+            this@Splash.reveal()
             thread?.quitSafely()
             thread = null
         }
@@ -166,22 +185,27 @@ class Splash(private val activity: Activity) {
             if (!running || sw == 0f) return@synchronized running
             val now = SystemClock.uptimeMillis()
             val t = elapsed().toFloat()
+            // Home is ready and the lockup is still: Home is shown under it, and the fade starts once
+            // Home's first frames are drawn (any hitch then is behind a picture that isn't moving)
+            if (ready && drawnStill && fadeAt < 0) {
+                fadeAt = now + REVEAL_MS
+                post { this@Splash.reveal() }
+            }
             val fading = fadeAt in 1..now
             // the lockup holds still after the landing: nothing to draw until the fade
             if (!fading && t >= END_MS && drawnStill) return@synchronized true
             val a0 = System.nanoTime()
-            val c = holder.lockCanvas() ?: return@synchronized true
+            val c = (if (Build.VERSION.SDK_INT >= 26) holder.lockHardwareCanvas() else holder.lockCanvas()) ?: return@synchronized true
             val a1 = System.nanoTime()
             val k = if (fading) ((now - fadeAt) / FADE_MS).coerceIn(0f, 1f) else 0f
             try {
-                // the ground replaces the last frame in one pass (drawColor fills the whole surface)
+                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
                 c.save()
                 c.scale(1f + 0.04f * k, 1f + 0.04f * k, sw / 2f, sh / 2f)
-                c.drawColor(Ui.BG, PorterDuff.Mode.SRC)
+                if (k > 0f) c.saveLayerAlpha(0f, 0f, sw, sh, (255 * (1f - k)).toInt())
+                c.drawColor(Ui.BG)
                 paint(c, t)
                 c.restore()
-                // the fade: every pixel's alpha scaled in one pass (no offscreen layer to allocate)
-                if (k > 0f) c.drawColor(Color.argb((255 * (1f - k)).toInt(), 0, 0, 0), PorterDuff.Mode.DST_IN)
                 if (t >= END_MS) drawnStill = true
                 drawNs = System.nanoTime() - a1
             } finally { holder.unlockCanvasAndPost(c) }
@@ -380,8 +404,8 @@ class Splash(private val activity: Activity) {
         /** How much earlier the thump starts than the slam is drawn: the TV's audio path to the soundbar lags the picture */
         const val SOUND_LEAD_MS = 60L
         const val WORD_MS = HIT_MS + 150f
-        /** Home can take over once the button has landed and the name is up */
-        const val READY_MS = 4300L
+        /** From showing Home under the still lockup to the fade: Home's first frames are drawn in it */
+        const val REVEAL_MS = 300L
         const val END_MS = 4700f
         const val FADE_MS = 280f
 
