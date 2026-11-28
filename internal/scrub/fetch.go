@@ -90,8 +90,8 @@ func hostMatches(host string, list []string) bool {
 	return false
 }
 
-// checkHost refuses URLs that would make glue fetch from inside the LAN on a client's behalf,
-// unless the host is one glue itself is configured to use.
+// checkHost refuses URLs that would make the server fetch from inside the LAN on a client's behalf,
+// unless the host is one the server itself is configured to use.
 func (f *Fetcher) checkHost(u *url.URL) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("scheme %q not allowed", u.Scheme)
