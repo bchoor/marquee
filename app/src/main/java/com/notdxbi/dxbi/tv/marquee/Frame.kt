@@ -619,6 +619,8 @@ class PageLine(private val ctx: android.content.Context) {
     }
 
     fun add(v: View, push: Boolean = false, width: Int = ViewGroup.LayoutParams.WRAP_CONTENT): PageLine {
+        // bare words on the line ("43 results", "Recent") sit on the hero's art: a soft shadow keeps them readable on bright art
+        if (v is TextView && v.background == null) v.setShadowLayer(ctx.dp(4).toFloat(), 0f, 0f, android.graphics.Color.argb(230, 0, 0, 0))
         if (push) view.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
         view.addView(v, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -976,8 +978,10 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
 
     /** What the card knows shows at once; runtime, rating and plot come from its details after a short rest */
     fun show(item: Item) {
-        if (shown == item.id) return
-        shown = item.id
+        // a person's talk-show appearances are several episodes of one show: same id, own videoId
+        val key = item.id + "|" + item.videoId
+        if (shown == key) return
+        shown = key
         job?.cancel()
         keys.visibility = View.VISIBLE
         name.text = item.name
@@ -985,7 +989,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         logo.visibility = View.INVISIBLE
         val id = item.id.substringBefore(':')
         if (id.startsWith("tt")) logo.load("https://images.metahub.space/logo/medium/$id/img") {
-            listener(onSuccess = { _, _ -> if (shown == item.id) { logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE } })
+            listener(onSuccess = { _, _ -> if (shown == key) { logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE } })
         }
         backdrop.load(backdropFor(item))
         plot.text = because ?: item.description
@@ -995,14 +999,15 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         job = act.lifecycleScope.launch {
             delay(250)
             val m = Session.meta(item.type, item.id) ?: return@launch
-            if (shown != item.id) return@launch
+            if (shown != key) return@launch
+            // the card's own note (the episode, "Coming") stays after the details arrive
             fun paint() {
                 meta.set(MetaLine.of(m.optString("releaseInfo", m.optString("year")).takeIf { it != "null" }.orEmpty().ifEmpty { Session.yearOf(item) },
                     m.optString("runtime").takeIf { it != "null" }.orEmpty(), "",
-                    if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName))
+                    if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle)
             }
             paint()
-            Omdb.fetch(item.id) { if (shown == item.id) paint() }
+            Omdb.fetch(item.id) { if (shown == key) paint() }
             if (plot.text.isNullOrEmpty()) m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
         }
     }
@@ -1012,7 +1017,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         meta.set(emptyList())
         job = act.lifecycleScope.launch {
             val films = Collections.films(item.id)
-            if (shown != item.id || films.isEmpty()) return@launch
+            if (shown != item.id + "|" + item.videoId || films.isEmpty()) return@launch
             val s = Collections.standing(films)
             meta.set(listOf("${s.total} films", Collections.years(films)))
             if (plot.text.isNullOrEmpty()) plot.text = Collections.known(item.id)?.description.orEmpty()
