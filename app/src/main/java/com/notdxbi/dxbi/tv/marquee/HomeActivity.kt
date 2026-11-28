@@ -253,6 +253,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         MarqueeServer.has("movielib")
         if (MarqueeServer.connected && serverEvents == null) serverEvents = MarqueeServer.events(lifecycleScope) { e ->
             if (e == "trakt.rows" || e == "connected") refreshTrakt()
+            // the watch state (bars, watched marks) changed on Trakt, maybe from the other TV
+            if (e == "trakt.progress" || e == "connected") lifecycleScope.launch { WatchState.refresh() }
         }
         // a page picked from Live TV's side menu opens once Live has closed
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
