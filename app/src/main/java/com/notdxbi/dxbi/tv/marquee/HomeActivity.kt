@@ -249,6 +249,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             lifecycleScope.launch { refreshLibrary(); refreshKeepGoing() }
         }
         // the Marquee server says when its Trakt rows change; reopening the stream also catches up on what was missed
+        // reads what the server offers (downloads, ratings) before a title page asks
+        MarqueeServer.has("movielib")
         if (MarqueeServer.connected && serverEvents == null) serverEvents = MarqueeServer.events(lifecycleScope) { e ->
             if (e == "trakt.rows" || e == "connected") refreshTrakt()
         }
@@ -321,7 +323,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             } else if (row.kind == ANIME && page == ANIME || page == MOVIES || page == SHOWS) render()
             landFirst()
         }
-        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Emby or Jellyfin server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
+        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
         splash?.done()
     }

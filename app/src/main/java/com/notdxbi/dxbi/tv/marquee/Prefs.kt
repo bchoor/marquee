@@ -9,7 +9,11 @@ import android.content.SharedPreferences
  */
 object Prefs {
     private lateinit var p: SharedPreferences
-    fun init(context: Context) { p = context.applicationContext.getSharedPreferences("marquee", Context.MODE_PRIVATE) }
+    fun init(context: Context) {
+        p = context.applicationContext.getSharedPreferences("marquee", Context.MODE_PRIVATE)
+        // movielib's address and key now live only on the Marquee server: a key an older build kept on this TV goes
+        if (p.contains("movielib_key") || p.contains("movielib_url")) p.edit().remove("movielib_key").remove("movielib_url").apply()
+    }
     val ready get() = ::p.isInitialized
 
     fun choice(key: String, default: Int) = if (ready) p.getInt(key, default) else default
