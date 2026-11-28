@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
-import android.view.KeyEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -48,27 +47,16 @@ class SearchActivity : PageActivity() {
     private val recents = mutableListOf<TextView>()
     private lateinit var line: PageLine
     private lateinit var list: RecyclerView
+    private lateinit var results: Zone
     private var job: Job? = null
     private val collectionsFirst by lazy { intent.getBooleanExtra("collections", false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // ▼ in the field goes to the results even while the on-screen keyboard is up: the field sees the key
-        // before the keyboard does. Back right after the keyboard closed itself only closes the keyboard,
-        // never opens the side menu (Bikram, 2026-11-28: ▼ from the search box went down the menu).
-        box = object : EditText(this) {
-            override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) autoHidAt = 0L
-                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN && rows.rows.isNotEmpty()) {
-                    hideKeyboard(); goToResults(); return true
-                }
-                if (keyCode == KeyEvent.KEYCODE_BACK && android.os.SystemClock.uptimeMillis() - autoHidAt < 8_000) {
-                    if (event.action == KeyEvent.ACTION_UP) autoHidAt = 0L
-                    return true
-                }
-                return super.onKeyPreIme(keyCode, event)
-            }
-        }.apply {
+        // A plain EditText and the TV's own keyboard (Gboard): while the keyboard is up it owns every key,
+        // ▼ ▲ ◀ ▶ move over its keys and Back closes it. Once it is closed, the frame's zones take the remote.
+        // Nothing here reads keys before the keyboard does (docs/search.md).
+        box = EditText(this).apply {
             hint = when {
                 pick -> "A movie or show you liked"
                 collectionsFirst -> "Search collections, movies and shows"
@@ -120,7 +108,7 @@ class SearchActivity : PageActivity() {
         setFrame(browseLayout(line, hero, list))
         // the zones (nav-spec.md): the search line over the result rows
         val lineZone = zone("line", line.view) { entry = { box } }
-        val results = rowsZone("results", list)
+        results = rowsZone("results", list)
         stack(lineZone, results)
         zones(lineZone, lineZone, results)
 
@@ -142,10 +130,9 @@ class SearchActivity : PageActivity() {
             override fun afterTextChanged(s: Editable?) {
                 job?.cancel()
                 val q = s?.toString().orEmpty()
-                autoHidAt = 0L
                 // a new query: the old results go at once, so nothing stale is ever on screen (Bikram, 2026-11-28)
                 if (q.trim() != shownQuery) clearResults(if (q.trim().length >= 2) "Searching…" else "")
-                job = lifecycleScope.launch { delay(600); search(q); hideKeyboardSoon() }
+                job = lifecycleScope.launch { delay(600); search(q) }
             }
         })
         box.setOnEditorActionListener { _, actionId, _ ->
@@ -153,7 +140,6 @@ class SearchActivity : PageActivity() {
             job?.cancel()
             remember(box.text.toString())
             job = lifecycleScope.launch { search(box.text.toString()); goToResults() }
-            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
             true
         }
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
@@ -179,24 +165,6 @@ class SearchActivity : PageActivity() {
         count.text = status
     }
 
-    /**
-     * Results are in and typing has stopped: the keyboard (on screen, or the "use your phone" bar)
-     * goes away, so ▼ on the remote moves from the field straight into the results.
-     */
-    private suspend fun hideKeyboardSoon() {
-        delay(1_500)
-        if (rows.rows.isEmpty() || !box.hasFocus()) return
-        if ((getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0))
-            autoHidAt = android.os.SystemClock.uptimeMillis()
-    }
-
-    /** When the keyboard last closed by itself: a Back soon after was meant for the keyboard */
-    private var autoHidAt = 0L
-
-    private fun hideKeyboard() {
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
-    }
-
     /** OK on a result: open it, or (picking for Discover) bring it back */
     private fun opened(item: Item) {
         remember(box.text.toString())
@@ -220,10 +188,7 @@ class SearchActivity : PageActivity() {
         val ask = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a movie, show or actor")
-        // Google TV voice search first, so the TV never asks "Just once / Always"
-        // between it and the text-to-speech app's recognizer.
-        try { voice.launch(Intent(ask).setPackage("com.google.android.katniss")); return }
-        catch (_: android.content.ActivityNotFoundException) {}
+        // the plain system intent: with more than one voice app, Android asks which one (Bikram, 2026-11-28)
         try { voice.launch(ask) }
         catch (_: android.content.ActivityNotFoundException) { count.text = "This TV has no voice search" }
     }
@@ -383,12 +348,13 @@ class SearchActivity : PageActivity() {
         }.map { it.await() }
     }
 
+    /**
+     * The keyboard's Search key, a recent search or voice: the keyboard closes (the standard IME call)
+     * and the remote goes to the first result through the frame's results zone.
+     */
     private fun goToResults() {
-        list.postDelayed({
-            val boxRow = list.layoutManager?.findViewByPosition(0) as? ViewGroup ?: return@postDelayed
-            val inner = (0 until boxRow.childCount).map { boxRow.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView
-            inner?.getChildAt(0)?.requestFocus()
-        }, 150)
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
+        if (rows.rows.isNotEmpty()) list.post { focus(results) }
     }
 
     override fun onDestroy() {
