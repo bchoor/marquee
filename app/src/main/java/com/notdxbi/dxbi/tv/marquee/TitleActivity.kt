@@ -155,7 +155,10 @@ class TitleActivity : PageActivity() {
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
-        autoplay = x.getBooleanExtra("autoplay", false)
+        // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
+        // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
+        // so Back from the player looked like a restart (Bikram, 2026-11-28)
+        autoplay = savedInstanceState == null && x.getBooleanExtra("autoplay", false)
         mode = when {
             item.type == Collections.TYPE -> Mode.COLLECTION
             item.type == "series" && x.getBooleanExtra("episodePage", false) && item.videoId.isNotEmpty() -> Mode.EPISODE
@@ -841,8 +844,8 @@ class TitleActivity : PageActivity() {
             if (mode == Mode.MOVIE) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
-                autoplay = false
-                pick()?.let { play(it) }
+                // (Play pressed while the sources came in has already started it: never a second player on top)
+                if (autoplay) { autoplay = false; pick()?.let { play(it) } }
             }
             jobs.joinAll()
             paintPlay()
@@ -969,6 +972,7 @@ class TitleActivity : PageActivity() {
     }
 
     private fun play(source: Source) {
+        autoplay = false
         val at = resumeMs()
         startOver = false
         val next = nextEpisode()
