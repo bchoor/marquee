@@ -744,6 +744,15 @@ func (t *Trakt) Watched(ctx context.Context, m Mark) (int, error) {
 		return 0, ErrBad
 	}
 	a, err := t.user(ctx, http.MethodPost, "/sync/history", m.body(true))
+	if err == nil {
+		// Trakt answers 201 even when it found nothing to add: log the counts
+		var r struct {
+			Added    map[string]int `json:"added"`
+			NotFound map[string]any `json:"not_found"`
+		}
+		_ = json.Unmarshal(a.body, &r)
+		t.log.Info("trakt: history add", "status", a.code, "added", r.Added, "notFound", r.NotFound)
+	}
 	if err == nil && a.code < 300 {
 		// watched is no longer paused: Trakt keeps a paused spot after a history add
 		_, _ = t.dropPlayback(ctx, m.key())
