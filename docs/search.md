@@ -22,3 +22,4 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 - Voice: the keyboard's own press-and-hold mic key. No separate mic button (Bikram approved dropping it, 2026-11-28). No IME flags that hide the mic key.
 - Removed: `onKeyPreIme` override, the keyboard auto-hide, the "Back right after auto-hide" timer, and the hand-picked first-result focus.
 - Kept: Home's rows, new query clears old results at once, best match first, Collections never lead, person rows (Starring / Supporting / Directed by / Appearances), recent searches.
+- Stock look: SearchView exactly as Android draws it (no tint, no own box or focus ring). Bikram, 2026-11-28.
