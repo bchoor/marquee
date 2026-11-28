@@ -404,12 +404,20 @@ class TitleActivity : PageActivity() {
         sheet.clear()
         sheet.title(if (downloading) "Filter releases" else "Filter sources")
         // Download: how the release arrives comes first, then the same groups as Sources
-        if (downloading) sheet.group("Type", KINDS, { it == kind }) { kind = it; filtersTouched = true; forgetSources(); render() }
-        sheet.group("Resolution", RES, { it == res }) { res = it; filtersTouched = true; forgetSources(); render() }
-        sheet.group("Picture", PIC, { it == pic }) { pic = it; filtersTouched = true; forgetSources(); render() }
-        sheet.group("Sound", SND, { it == snd }) { snd = it; filtersTouched = true; forgetSources(); render() }
+        if (downloading) sheet.group("Type", KINDS, { it == kind }) { kind = it; refilter() }
+        sheet.group("Resolution", RES, { it == res }) { res = it; refilter() }
+        sheet.group("Picture", PIC, { it == pic }) { pic = it; refilter() }
+        sheet.group("Sound", SND, { it == snd }) { snd = it; refilter() }
         val froms = fromOptions()
-        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; filtersTouched = true; forgetSources(); render() }
+        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; refilter() }
+    }
+
+    /** A filter chip picked: the list starts again at its best (its top), not where the last list was scrolled */
+    private fun refilter() {
+        filtersTouched = true
+        forgetSources()
+        render()
+        sourcesList.scrollToPosition(0)
     }
 
     /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
@@ -1188,6 +1196,7 @@ class TitleActivity : PageActivity() {
         countReleases()
         if (!indexersDone) { searching = true; releaseStatus = releaseLine() }
         render()
+        sourcesList.scrollToPosition(0)
         if (releases.isNotEmpty()) toRight()
         if (indexersDone) return
         releaseJob?.cancel()
@@ -1258,6 +1267,7 @@ class TitleActivity : PageActivity() {
         showAll = false
         forgetSources()
         render()
+        sourcesList.scrollToPosition(0)
         (downloadButton?.takeIf { it.isShown } ?: replaceButton?.takeIf { it.isShown } ?: playButton).requestFocus()
     }
 
