@@ -11,7 +11,7 @@ discover-sheet: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT
 quick-menu: START WAIT20 HOLD
 movie: START WAIT20 OK WAIT12
 movie-menu: LEFT
-movie-sources: RIGHT RIGHT WAIT2
+movie-sources: RIGHT RIGHT RIGHT RIGHT WAIT2
 movie-left: LEFT WAIT1
 movie-sources-2: DOWN WAIT1
 sources-sheet: RIGHT WAIT2
