@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import okio.Path.Companion.toPath
+import coil3.request.allowHardware
 
 class MarqueeApp : Application() {
     override fun onCreate() {
@@ -31,9 +32,14 @@ class MarqueeApp : Application() {
         Tmdb.init(this)
         DoneWatch.init(this)
         PlaybackBus.listener = Play
-        // posters: a quarter of memory, and 256 MB on the TV, fetched through the same client
+        // posters: a quarter of memory, and 256 MB on the TV, fetched through the same client.
+        // Android 9 and older (the Fire TV Cube): no hardware bitmaps. Each one keeps its own GPU texture
+        // for as long as it is cached, and on a 2 GB device that ran the GPU out of memory, which hwui
+        // answers by killing the app (glGenTextures GL_OUT_OF_MEMORY, 2026-11-28). Plain bitmaps go through
+        // hwui's own bounded texture cache instead.
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx)
+                .allowHardware(android.os.Build.VERSION.SDK_INT >= 29)
                 .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.25).build() }
                 .diskCache { coil3.disk.DiskCache.Builder().directory(java.io.File(ctx.cacheDir, "images").absolutePath.toPath()).maxSizeBytes(256L * 1024 * 1024).build() }
                 .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { Api.http })) }
