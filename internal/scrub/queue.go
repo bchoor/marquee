@@ -159,10 +159,14 @@ func (s *Service) worker(ctx context.Context) {
 	for {
 		s.mu.Lock()
 		var j *job
+		var jctx context.Context
+		var cancel context.CancelFunc
 		if n := len(s.waiting); n > 0 {
 			j = s.waiting[n-1]
 			s.waiting = s.waiting[:n-1]
 			j.state = stRunning
+			jctx, cancel = context.WithCancel(ctx) // set with the dequeue, so DELETE sees one or the other
+			j.cancel = cancel
 		}
 		s.mu.Unlock()
 		if j == nil {
@@ -175,19 +179,14 @@ func (s *Service) worker(ctx context.Context) {
 				return
 			}
 		}
-		jctx, cancel := context.WithCancel(ctx)
-		s.mu.Lock()
-		j.cancel = cancel
-		s.mu.Unlock()
 		s.runSafe(jctx, j)
 		cancel()
 		s.mu.Lock()
 		delete(s.jobs, j.key)
-		paused := j.paused
-		s.mu.Unlock()
-		if paused && ctx.Err() == nil {
+		if j.paused { // also on shutdown: a paused job must not resume by itself
 			s.markPaused(j.key)
 		}
+		s.mu.Unlock()
 		if ctx.Err() != nil {
 			return
 		}
@@ -195,6 +194,7 @@ func (s *Service) worker(ctx context.Context) {
 }
 
 // markPaused records a stopped job as paused: a restart leaves it alone, the next GET resumes it.
+// Callers hold s.mu, so a GET cannot queue the key again in between.
 func (s *Service) markPaused(key string) {
 	if m, err := s.st.readMeta(key); err == nil && m.State != stDone && m.State != stFailed && m.State != stConflict {
 		m.State = stPaused
@@ -209,17 +209,15 @@ func (s *Service) ServeCancel(w http.ResponseWriter, r *http.Request, key string
 	j := s.jobs[key]
 	if j != nil {
 		j.paused = true
-		if j.cancel != nil {
-			j.cancel() // running: the worker marks it paused when it stops
+		if j.state == stRunning {
+			j.cancel() // the worker marks it paused when it stops
 		} else {
-			s.dropWaiting(j) // queued: never started
+			s.dropWaiting(j) // queued: never started, and no worker can take it now
 			delete(s.jobs, key)
+			s.markPaused(key)
 		}
 	}
 	s.mu.Unlock()
-	if j != nil && j.cancel == nil {
-		s.markPaused(key)
-	}
 	m, err := s.st.readMeta(key)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown file"}, 0)
@@ -447,10 +445,10 @@ func (s *Service) decodeSet(ctx context.Context, j *job, ix *Index, cues []int, 
 		}
 		return len(cues), nil
 	}
-	if len(cues) == 1 {
+	if len(cues) == 1 && derr == nil {
 		return 0, nil // this keyframe does not decode; the BIF repeats the picture before it
 	}
-	if derr != nil && len(outs) == 0 && len(cues) > 64 {
+	if derr != nil && len(outs) == 0 {
 		return 0, derr // the decoder itself is failing, not one keyframe
 	}
 	h := len(cues) / 2
@@ -566,13 +564,9 @@ func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 	}
 
 	if j := s.running(key); j != nil {
-		if raw != "" && (m == nil || m.URLHash != urlHash(raw)) { // a fresh link for a job in flight
+		if raw != "" && s.urlOf(j) != raw { // a fresh link for a job in flight; the worker owns meta.json
 			s.enqueue(key, raw, false)
 			s.st.saveURL(key, raw)
-			if m != nil {
-				m.URLHash = urlHash(raw)
-				s.st.writeMeta(m)
-			}
 		}
 		s.answerRunning(w, r, key, j)
 		return
