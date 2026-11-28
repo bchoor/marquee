@@ -30,6 +30,8 @@ Status: skeleton plus library, TMDB and OMDb routes. The scrub engine is still t
 | `POST /trakt/watched` | `{id,type,season,episode}` marks a film or episode watched |
 | `GET /trakt/progress` | the shared watch state: `playback` (paused films and episodes, percent, newest first) and `watched` (ids, episodes as `tt…:season:episode`); event `trakt.progress` when it changes |
 | `POST /trakt/progress` | `{id,type,season,episode,progress}` saves where it stopped (percent); `progress: 0` forgets it |
+| `GET /trakt/ratings` | thumbs on films and whole shows: `{"ratings": {"tt…": "up" \| "down"}}`, from Trakt ratings (7-10 up, 1-4 down) |
+| `POST /trakt/ratings` | `{id,type,thumb}` sets thumbs up (Trakt 10), down (Trakt 1), or `thumb: ""` clears the rating |
 | `GET /scrub/{fileKey}.bif` / `.json` | 404 until the scrub engine lands |
 
 Library routes answer an empty list with `X-Server-Error` when the media server is down, and send `Cache-Control: private` (URLs carry the server key). Other headers: `X-Server-Cache`.

@@ -72,6 +72,20 @@ func (s *server) traktProgress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, "no-store", s.Trakt.Progress(r.Context()))
 }
 
+// traktRatings lists thumbs: {"ratings": {"tt0111161": "up"}}.
+func (s *server) traktRatings(w http.ResponseWriter, r *http.Request) {
+	if s.Trakt == nil || !s.Trakt.SignedIn() {
+		writeJSON(w, http.StatusOK, "no-store", map[string]any{"ratings": map[string]string{}})
+		return
+	}
+	writeJSON(w, http.StatusOK, "no-store", map[string]any{"ratings": s.Trakt.Ratings(r.Context())})
+}
+
+// traktRate sets or clears one thumb: {"id": "tt…", "type": "movie", "thumb": "up"}.
+func (s *server) traktRate(w http.ResponseWriter, r *http.Request) {
+	s.traktMark(w, r, s.Trakt.Rate)
+}
+
 func (s *server) traktPause(w http.ResponseWriter, r *http.Request) {
 	s.traktMark(w, r, s.Trakt.Pause)
 }
