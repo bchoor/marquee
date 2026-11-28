@@ -92,6 +92,7 @@ type Trakt struct {
 	subs  map[chan struct{}]bool
 
 	prog progressState
+	rate ratingsState
 }
 
 // Subscribe returns a channel that gets a value whenever the rows change, and
@@ -702,6 +703,7 @@ type Mark struct {
 	Season   int      `json:"season,omitempty"`
 	Episode  int      `json:"episode,omitempty"`
 	Progress *float64 `json:"progress,omitempty"` // POST /trakt/progress: percent, 0 = forget
+	Thumb    string   `json:"thumb,omitempty"`    // POST /trakt/ratings: up, down, or empty to clear
 }
 
 func (m Mark) valid() bool {
