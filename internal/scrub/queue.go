@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bchoor/marquee-glue/internal/config"
-	"github.com/bchoor/marquee-glue/internal/httpapi"
-	"github.com/bchoor/marquee-glue/internal/mediaserver"
+	"github.com/bchoor/marquee-server/internal/config"
+	"github.com/bchoor/marquee-server/internal/httpapi"
+	"github.com/bchoor/marquee-server/internal/mediaserver"
 )
 
 const (
