@@ -142,6 +142,12 @@ class TitleActivity : PageActivity() {
     private var downloadButton: IconPill? = null
     private var cancelButton: IconPill? = null
     private var replaceButton: IconPill? = null
+    private var upButton: IconPill? = null
+    private var downButton: IconPill? = null
+    /** The movie page's bottom line: In Jellyfin (or the download's state) and which source Play uses */
+    private var libLine: LinearLayout? = null
+    private var movieLibText: TextView? = null
+    private var libPlays: TextView? = null
     private lateinit var downloadNote: TextView
     private lateinit var downloadBar: android.widget.ProgressBar
     private var trailerYt: String? = null
@@ -201,7 +207,7 @@ class TitleActivity : PageActivity() {
         name.text = shownName()
         backdrop.load(backdropFor(item))
         if (mode != Mode.COLLECTION) {
-            item.poster.takeIf { it.startsWith("http") }?.let { poster.load(it) }
+            if (mode == Mode.MOVIE) poster.load(backdropFor(item)) else item.poster.takeIf { it.startsWith("http") }?.let { poster.load(it) }
             loadLogo(item.id)
         }
         if (mode == Mode.SHOW) sdesc.text = item.description else if (mode != Mode.COLLECTION) plot.text = item.description
@@ -215,6 +221,7 @@ class TitleActivity : PageActivity() {
                 Mode.COLLECTION -> {}
             }
             if (mode == Mode.COLLECTION) { loadFilms(); return@launch }
+            if (Trakt.loadThumbs()) paintThumbs()
             val m = Session.meta(item.type, item.id)
             if (m != null) fill(m) else if (mode == Mode.SHOW && videoId.isEmpty()) headNote.text = "Couldn't load the episodes"
         }
@@ -233,9 +240,20 @@ class TitleActivity : PageActivity() {
         // a collection (mock A2): one page line over the films instead of the header
         if (mode == Mode.COLLECTION) page.addView(pageLine(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(Ui.LINE_TOP)
-        }) else left.addView(header())
+        }) else left.addView(if (mode == Mode.MOVIE) movieTop() else header())
         when (mode) {
-            Mode.MOVIE, Mode.EPISODE -> {
+            Mode.MOVIE -> {
+                // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
+                plot = label("", 13f, Ui.DESC, lines = 4).apply { setLineSpacing(0f, 1.42f) }
+                left.addView(plot, column(top = 8))
+                facts = label("", 12f, Ui.MUTED, lines = 2).apply { setLineSpacing(0f, 1.45f) }
+                left.addView(facts, column(top = 8))
+                icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+                fillIcons()
+                left.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+                left.addView(libraryLine(), column(top = 12))
+            }
+            Mode.EPISODE -> {
                 plot = label("", 13f, Ui.DESC, lines = 4).apply { setLineSpacing(0f, 1.45f) }
                 left.addView(plot, column(top = GAP))
                 facts = label("", 12f, Ui.MUTED, lines = 2).apply { setLineSpacing(0f, 1.45f) }
@@ -279,7 +297,7 @@ class TitleActivity : PageActivity() {
             }
         }
         val coll = mode == Mode.COLLECTION
-        page.addView(left, FrameLayout.LayoutParams(dp(if (coll) Ui.COLL_LIST_W else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
+        page.addView(left, FrameLayout.LayoutParams(dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE)
             topMargin = dp(if (coll) Ui.COLL_LIST_TOP else Ui.TITLE_TOP)
             bottomMargin = dp(if (coll) Ui.COLL_LIST_BOTTOM else Ui.TITLE_BOTTOM)
@@ -378,6 +396,68 @@ class TitleActivity : PageActivity() {
 
     private fun column(top: Int) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
 
+    /** The movie page's top (mock 2026-11-28): the 16:9 backdrop with the logo (or name) on it, the meta line under it */
+    private fun movieTop(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val banner = FrameLayout(this).apply {
+            background = round(Ui.SURFACE_2, 8, this@TitleActivity)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        banner.addView(poster, match())
+        banner.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.45f)) }, match())
+        name = label("", 26f, bold = true, lines = 1).apply { setShadowLayer(dp(6).toFloat(), 0f, dp(2).toFloat(), Ui.BG) }
+        banner.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = dp(14); marginEnd = dp(14); bottomMargin = dp(10)
+        })
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
+        banner.addView(logo, FrameLayout.LayoutParams(dp(LOGO_W - 60), dp(LOGO_H), Gravity.BOTTOM or Gravity.START).apply { marginStart = dp(14); bottomMargin = dp(10) })
+        col.addView(banner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.MOVIE_BANNER_H)))
+        meta = MetaLine(this, 12f)
+        col.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        // the other pages' parts, never shown here
+        kicker = label(""); epTitle = label(""); sdesc = label("")
+        progress = LinearLayout(this); progressText = label(""); progressBar = View(this)
+        return col
+    }
+
+    /** The movie page's last line: "In Jellyfin · 4K DV · Atmos · 61.2 GB" or the download's state, and "Plays: …" at the right */
+    private fun libraryLine(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.FILL, 6, this@TitleActivity); setPadding(dp(10), dp(6), dp(10), dp(6)); visibility = View.GONE }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        movieLibText = label("", 11f, Ui.MUTED)
+        row.addView(movieLibText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        libPlays = label("", 11f, Ui.MUTED)
+        row.addView(libPlays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        box.addView(row)
+        downloadNote = label("", 11f, Ui.MUTED).apply { visibility = View.GONE }
+        box.addView(downloadNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        downloadBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            visibility = View.GONE
+        }
+        box.addView(downloadBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(4) })
+        libLine = box
+        return box
+    }
+
+    /** Fills the library line from the sources: your copy, the download's state, and what Play will use */
+    private fun paintLibrary() {
+        val box = libLine ?: return
+        val mine = sources.firstOrNull { it.local }
+        movieLibText?.text = if (mine == null) "" else SpannableStringBuilder().apply {
+            append("In $EMBY"); setSpan(ForegroundColorSpan(Ui.GO), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append("   " + listOf(listOf(mine.resLabel, mine.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "), mine.soundLabel, mine.size)
+                .filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+        val best = pick()
+        libPlays?.text = if (best == null || best.local) "" else "Plays: ${best.addon.name.uppercase()} ${best.resLabel}"
+        box.visibility = if (movieLibText?.text.isNullOrEmpty() && libPlays?.text.isNullOrEmpty() && downloadNote.visibility != View.VISIBLE) View.GONE else View.VISIBLE
+    }
+
     /** The header: the poster, and beside it (to its foot) the logo or name, the lines under it and the round icons */
     private fun header(): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; clipChildren = false; clipToPadding = false }
@@ -433,13 +513,23 @@ class TitleActivity : PageActivity() {
         if (mode == Mode.COLLECTION) { filmIcons(list); return }
         playButton = icon(R.drawable.ic_mq_play, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
         if (mode == Mode.MOVIE || mode == Mode.EPISODE) list += playButton else playButton.visibility = View.GONE
+        // mock 2026-11-28: Resume, restart, +, thumbs up, thumbs down, Trailer, More like this, Download
+        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_replace, "Play from the start").apply {
+            visibility = View.GONE
+            setOnClickListener { pick()?.let { startOver = true; play(it) } }
+            restartButton = this
+        }
+        if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        if (mode == Mode.MOVIE || mode == Mode.SHOW) {
+            list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
+            list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
+        }
         if (mode == Mode.MOVIE || mode == Mode.SHOW) list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
             setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } }
             trailerButton = this
         }
-        if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
-        if (mode != Mode.EPISODE && Tmdb.enabled) list += icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } }
+        if (mode != Mode.EPISODE && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
         if (mode == Mode.MOVIE) {
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
@@ -451,6 +541,7 @@ class TitleActivity : PageActivity() {
             icons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { if (i > 0) marginStart = dp(8) })
         }
         updateListButton()
+        paintThumbs()
     }
 
     /**
@@ -543,7 +634,7 @@ class TitleActivity : PageActivity() {
         headNote = label("", 11f, Ui.MUTED)
         words.addView(headNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
+        summary = pill(listOf("All", "Any quality"), arrow = false, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
         head.addView(summary)
         // the summary pill's middle lines up with the note's (the count, what the indexers are doing), not the big heading's
         head.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -557,7 +648,7 @@ class TitleActivity : PageActivity() {
     }
 
     /** 420 dp at the right; beside an open sheet, 400 dp with its right edge 10 dp off the sheet */
-    private fun panelPlace(beside: Boolean) = FrameLayout.LayoutParams(dp(when { mode == Mode.COLLECTION -> Ui.COLL_PANEL_W; beside -> Ui.PANEL_W_BESIDE; else -> Ui.PANEL_W }), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
+    private fun panelPlace(beside: Boolean) = FrameLayout.LayoutParams(dp(when { mode == Mode.COLLECTION -> Ui.COLL_PANEL_W; beside -> Ui.PANEL_W_BESIDE; mode == Mode.MOVIE -> Ui.PANEL_W_MOVIE; else -> Ui.PANEL_W }), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
         topMargin = dp(Ui.PANEL_MARGIN); bottomMargin = dp(Ui.PANEL_MARGIN)
         marginEnd = dp(if (beside) Ui.SHEET_W + 10 else Ui.PANEL_MARGIN)
     }
@@ -803,7 +894,8 @@ class TitleActivity : PageActivity() {
             background = m.optString("background").ifEmpty { item.background }, description = m.optString("description").ifEmpty { item.description })
         if (mode != Mode.COLLECTION) target = item
         name.text = shownName()
-        posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
+        if (mode == Mode.MOVIE) { if (item.background.isNotEmpty()) poster.load(item.background) }
+        else posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
         m.optString("logo").takeIf { it.startsWith("http") }?.let { url ->
             logo.load(url) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE }) }
@@ -846,7 +938,12 @@ class TitleActivity : PageActivity() {
         val cert = m.optString("certification").takeIf { it != "null" }.orEmpty()
         val imdb = m.optString("imdbRating")
         when (mode) {
-            Mode.MOVIE -> meta.set(MetaLine.of(year, runtimeText(runtimeMinutes(m.optString("runtime"))), cert, imdb, item))
+            Mode.MOVIE -> {
+                // a longer cut only when a source is tagged Extended and says how long it runs; never guessed
+                val base = runtimeMinutes(m.optString("runtime"))
+                val ext = sources.filter { it.edition == "EXTENDED" && it.minutes > base + 2 }.maxOfOrNull { it.minutes } ?: 0
+                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""))
+            }
             Mode.SHOW -> {
                 val n = m.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
                 meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item))
@@ -1333,7 +1430,7 @@ class TitleActivity : PageActivity() {
             val onNow = optionsOf(g).filter { it !in o }
             if (onNow.size <= o.size) onNow.ifEmpty { listOf("None") }.joinToString("/") else "No " + o.joinToString("/")
         }
-        summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, arrow = true, on = parts.isNotEmpty())
+        summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
         heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {
@@ -1374,6 +1471,8 @@ class TitleActivity : PageActivity() {
             return
         }
         playButton.contentDescription = if (resumeMs() > 30_000) "Resume" else "Play"
+        restartButton?.visibility = if (resumeMs() > 30_000) View.VISIBLE else View.GONE
+        if (mode == Mode.MOVIE) { paintLibrary(); paintMeta() }
         playButton.sub = when {
             best == null && asking > 0 -> "Finding sources…"
             best == null -> if (asking == 0 && sources.isEmpty()) "No sources" else ""
@@ -1477,6 +1576,26 @@ class TitleActivity : PageActivity() {
         val on = Play.inWatchlist(target.id)
         b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
         b.contentDescription = if (on) "On My List" else "My List"
+    }
+
+    /** Thumbs up green, thumbs down red, while set; OK on the lit one clears it */
+    private fun paintThumbs() {
+        val t = Trakt.thumb(item.id)
+        upButton?.apply {
+            lit(if (t == "up") Ui.THUMB_UP else null, Ui.BG)
+            setImageResource(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up)
+            contentDescription = if (t == "up") "Liked" else "Thumbs up"
+        }
+        downButton?.apply {
+            lit(if (t == "down") Ui.THUMB_DOWN else null, android.graphics.Color.WHITE)
+            setImageResource(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down)
+            contentDescription = if (t == "down") "Disliked" else "Thumbs down"
+        }
+    }
+
+    private fun toggleThumb(which: String) {
+        Trakt.setThumb(item, if (Trakt.thumb(item.id) == which) "" else which)
+        paintThumbs()
     }
 
     private fun toggleList() {
@@ -1625,12 +1744,12 @@ class TitleActivity : PageActivity() {
 
     private fun bar(pct: Int) {
         if (mode == Mode.COLLECTION) { dlPct = pct; paintLib(); return }
-        downloadBar.apply { visibility = if (pct >= 0) View.VISIBLE else View.GONE; if (pct >= 0) progress = pct } }
+        downloadBar.apply { visibility = if (pct >= 0) View.VISIBLE else View.GONE; if (pct >= 0) progress = pct }; paintLibrary() }
 
     /** A line under the plot only while a download runs */
     private fun note(text: String) {
         if (mode == Mode.COLLECTION) { dlLine = text; paintLib(); return }
-        downloadNote.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE } }
+        downloadNote.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }; paintLibrary() }
 
     /**
      * ⬇: the panel lists what can be downloaded, best first, with the same cards and filter. The add-on's
