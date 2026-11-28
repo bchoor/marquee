@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"crypto/subtle"
+	_ "embed"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -78,12 +79,14 @@ func New(o Options) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /icon.png", iconPNG)
 	mux.HandleFunc("GET /server.json", s.serverDoc)
 	mux.HandleFunc("GET /scrub/{name}", s.scrub)
 	mux.HandleFunc("DELETE /scrub/{name}", s.scrubCancel)
 	mux.HandleFunc("GET /library/movie/{imdb}", s.libMovie)
 	mux.HandleFunc("GET /library/series/{imdb}/{season}/{episode}", s.libEpisode)
 	mux.HandleFunc("GET /tmdb/3/{path...}", s.tmdb)
+	mux.HandleFunc("GET /search/people", s.searchPeople)
 	mux.HandleFunc("GET /omdb/{name}", s.omdb)
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /jellyfin/{name}", s.pluginFile)
@@ -116,6 +119,17 @@ func named(next http.Handler) http.Handler {
 // usage serves today's and yesterday's third-party call counts.
 func (s *server) usage(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, "no-store", usage.Default().Report())
+}
+
+// icon is the app icon (Marquee's ticket), for the Unraid template's Icon URL.
+//
+//go:embed icon.png
+var icon []byte
+
+func iconPNG(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(icon)
 }
 
 func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
@@ -189,6 +203,20 @@ func (s *server) tmdb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.TMDB.Serve(w, r, r.PathValue("path"))
+}
+
+// searchPeople is person search (meta/people.go): rows of a person's work,
+// each title marked when the library holds it.
+func (s *server) searchPeople(w http.ResponseWriter, r *http.Request) {
+	if s.TMDB == nil {
+		s.notConfigured(w, "tmdb")
+		return
+	}
+	var has meta.LibraryCheck
+	if s.Library != nil {
+		has = s.Library.Has
+	}
+	s.TMDB.ServePeople(w, r, has)
 }
 
 // omdb answers 404 with the same body as the other routes when OMDB_KEY is
@@ -269,8 +297,8 @@ func cors(next http.Handler) http.Handler {
 }
 
 // auth enforces SERVER_TOKEN: "Authorization: Bearer <t>" or a "/k/<t>/" path
-// prefix, which is stripped before routing. /healthz and the /jellyfin/
-// plugin catalog are always open.
+// prefix, which is stripped before routing. /healthz, /icon.png and the
+// /jellyfin/ plugin catalog are always open.
 func (s *server) auth(next http.Handler) http.Handler {
 	token := s.Config.Token
 	if token == "" {
@@ -280,7 +308,7 @@ func (s *server) auth(next http.Handler) http.Handler {
 		return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || strings.HasPrefix(r.URL.Path, "/jellyfin/") || uiPath(r.URL.Path) {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/icon.png" || strings.HasPrefix(r.URL.Path, "/jellyfin/") || uiPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
