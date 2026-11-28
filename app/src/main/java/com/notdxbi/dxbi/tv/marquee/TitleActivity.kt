@@ -136,6 +136,9 @@ class TitleActivity : PageActivity() {
     private var indexersDone = false
     private val movieLock = kotlinx.coroutines.sync.Mutex()
     private var movielibId = 0
+    private var movielibTmdb = 0
+    /** The server looked and movielib didn't have the film: listing its releases adds it, so leaving takes it back */
+    private var movielibAbsent = false
     private var addedHere = false
     private var sent = false
     /** The film is in the library already: the release picked in Download replaces that copy */
@@ -1077,8 +1080,9 @@ class TitleActivity : PageActivity() {
         // already downloading (from this TV or anywhere else): show how it's going instead of the button,
         // so a second copy is never started by mistake. Only this film is asked about.
         lifecycleScope.launch {
-            val id = movielib.sentId(imdb).takeIf { it > 0 }
-                ?: try { movielib.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            // the lookup also tells the server's later answers (has it a file yet?) which film this is
+            val id = try { movielib.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                ?: movielib.sentId(imdb).takeIf { it > 0 }
             val p = id?.let { try { movielib.progress(it) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } }
             if (id != null && p != null && p.line != null && !p.done) {
                 movielibId = id; sent = true; b.visibility = View.GONE; note(p.line); bar(p.pct); follow()
@@ -1112,19 +1116,24 @@ class TitleActivity : PageActivity() {
         val id = movielibId.takeIf { it > 0 } ?: return
         val imdb = item.id.substringBefore(':')
         followJob = lifecycleScope.launch {
-            var gone = 0
-            while (true) {
-                if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
-                val p = try { movielib.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-                when {
-                    p == null -> {}
-                    p.done -> { cancelButton?.visibility = View.GONE; bar(-1); movielib.forget(imdb); awaitEmby(); return@launch }
-                    p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
-                    // left the queue without a file (cancelled in movielib or failed): Download comes back
-                    ++gone > 12 -> { cancelButton?.visibility = View.GONE; bar(-1); movielib.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
+            // the server says when the queue changes (Bikram: events, not polling); a slow look covers a lost event
+            val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            val events = MarqueeServer.events(this) { if (it == "movielib.queue" || it == "connected") poke.trySend(Unit) }
+            try {
+                var gone = 0
+                while (true) {
+                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
+                    val p = try { movielib.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                    when {
+                        p == null -> {}
+                        p.done -> { cancelButton?.visibility = View.GONE; bar(-1); movielib.forget(imdb); awaitEmby(); return@launch }
+                        p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
+                        // left the queue without a file (cancelled in movielib or failed): Download comes back
+                        ++gone > 2 -> { cancelButton?.visibility = View.GONE; bar(-1); movielib.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
+                    }
+                    kotlinx.coroutines.withTimeoutOrNull(if (gone > 0) 10_000 else 60_000) { poke.receive() }
                 }
-                kotlinx.coroutines.delay(5_000)
-            }
+            } finally { events.cancel() }
         }
     }
 
@@ -1163,7 +1172,7 @@ class TitleActivity : PageActivity() {
         val id = movielibId.takeIf { it > 0 } ?: return
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Stop this download?")
-            .setMessage("Marquee takes it out of movielib and the download client, and movielib won't pick that release again. You can then download another one.")
+            .setMessage("Your Marquee server takes it out of movielib and the download client, and movielib won't pick that release again. You can then download another one.")
             .setPositiveButton("Cancel download") { _, _ ->
                 lifecycleScope.launch {
                     try { movielib.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -1210,7 +1219,7 @@ class TitleActivity : PageActivity() {
         releaseJob = lifecycleScope.launch {
             var why: String? = null
             try {
-                val got = movielib.releases(movielibMovie())
+                val got = indexerReleases()
                 val keys = releases.map { it.key }.toSet()
                 releases.addAll(got.filter { it.key !in keys })
                 indexersDone = true
@@ -1248,12 +1257,24 @@ class TitleActivity : PageActivity() {
         return parts.joinToString("  ·  ")
     }
 
+    /** The film's TMDB id, and its movielib id when movielib has it already (0 until the releases are listed) */
     private suspend fun movielibMovie(): Int = movieLock.withLock {
-        if (movielibId == 0) {
-            val m = movielib.lookup(item.id.substringBefore(':')) ?: throw ApiError("movielib doesn't know this film")
-            if (m.id > 0) movielibId = m.id else { movielibId = movielib.add(m); addedHere = true }
+        if (movielibTmdb == 0) {
+            val m = movielib.lookup(item.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
+            movielibTmdb = m.tmdb
+            if (m.id > 0) movielibId = m.id else movielibAbsent = m.checked
         }
         movielibId
+    }
+
+    /** The indexers' releases, through the server; the server adds the film to movielib (unmonitored) when it isn't there */
+    private suspend fun indexerReleases(): List<Source> {
+        movielibMovie()
+        val (id, got) = movielib.releases(movielibTmdb)
+        movieLock.withLock {
+            if (movielibId == 0 && id > 0) { movielibId = id; addedHere = movielibAbsent }
+        }
+        return got
     }
 
     private fun waiting() {
@@ -1292,18 +1313,20 @@ class TitleActivity : PageActivity() {
     }
 
     private fun sendNow(s: Source) {
-        Toast.makeText(this, "Sending to movielib…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Sending to your Marquee server…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val client = try {
-                val id = movielibMovie()
+                // a swarm picked before the indexers answered: the film is in movielib once they have
+                if (movielibMovie() == 0) releaseJob?.join()
+                val id = movielibMovie().takeIf { it > 0 } ?: throw ApiError("movielib couldn't add this film")
                 // movielib only imports an upgrade over a file it has, and its profiles allow none: any copy it
                 // still has goes first, so the release picked here always imports
-                movielib.dropFiles(id)
+                if (redownload) movielib.dropFiles(id)
                 if (s.json.has("push")) movielib.push(id, s)
                 else try { movielib.grab(id, s) } catch (_: movielib.NotInCache) {
                     // movielib forgets a search after a while: search again and send the same release
                     val guid = s.json.optJSONObject("movielib")?.optString("guid")
-                    val again = movielib.releases(id).firstOrNull { it.json.optJSONObject("movielib")?.optString("guid") == guid }
+                    val again = indexerReleases().firstOrNull { it.json.optJSONObject("movielib")?.optString("guid") == guid }
                         ?: throw ApiError("that release is gone now")
                     movielib.grab(id, again)
                 }

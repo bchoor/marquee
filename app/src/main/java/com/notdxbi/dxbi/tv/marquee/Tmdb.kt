@@ -1,7 +1,6 @@
 package com.notdxbi.dxbi.tv.marquee
 
 import android.content.Context
-import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,8 +15,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Browsing rows from TMDB: trending, popular, top rated and the best of a genre, plus
- * "More like this" for a title. The read token is built into the app (GitHub secret TMDB_TOKEN);
- * without it these rows are simply left out.
+ * "More like this" for a title. Through your Marquee server when one is set (it holds the key), else
+ * with the key typed in Settings; with neither, these rows are simply left out. No key is built in.
  *
  * TMDB lists name titles by TMDB id, while sources, the library and ratings go by IMDb id, so
  * each title's IMDb id is looked up once and kept on the TV (it never changes).
@@ -25,8 +24,8 @@ import java.util.concurrent.TimeUnit
 object Tmdb {
     private const val API = "https://api.themoviedb.org/3"
     private const val IMG = "https://image.tmdb.org/t/p/"
-    /** The key pasted in Settings (the short API Key or the long Read Access Token), else the one built in */
-    private val token get() = Prefs.text("tmdb_key").ifEmpty { BuildConfig.TMDB_TOKEN }
+    /** The key pasted in Settings (the short API Key or the long Read Access Token) */
+    private val token get() = Prefs.text("tmdb_key")
     /** marquee-server, when one is set, holds the key and answers TMDB for us (its /tmdb/3 pass-through, cached) */
     private val viaServer get() = MarqueeServer.connected
     val enabled get() = token.isNotEmpty() || viaServer || Api.preview
