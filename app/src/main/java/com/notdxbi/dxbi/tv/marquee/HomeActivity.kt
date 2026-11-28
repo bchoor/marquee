@@ -81,6 +81,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(Ui.EDGE - Ui.RAIL) })
         }
         setFrame(browseLayout(null, hero, body))
+        zones(rowsZone)
         // the animated splash covers Home until its first row is in
         if (savedInstanceState == null && Api.authKey != null && !overLive) splash = Splash(this).also { overlay(it.view); it.start() }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
@@ -108,7 +109,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** Over Live TV, Back from the open menu returns to the channel (instead of asking to exit) */
     override fun back() { if (overLive && menu.isOpen) backToLive() else super.back() }
 
-    override fun firstFocus(): View? = rowsView.layoutManager?.findViewByPosition(0)?.let { rowList(it)?.getChildAt(0) }
+    /** One zone: the rows (nav-spec.md). ◀ at a row's start opens the menu; nothing else leaves them. */
+    private val rowsZone by lazy { rowsZone("rows", rowsView) }
 
     private fun backToLive() {
         finish()
@@ -357,68 +359,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     private fun focusRow(index: Int) = focusCard(index, 0)
 
-    private fun rowList(box: View?): RecyclerView? =
-        (box as? ViewGroup)?.let { b -> (0 until b.childCount).map { b.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView }
 
-    /** Puts the remote on poster [col] of row [row] (or the row's last one), with that row at the top */
-    private fun focusCard(row: Int, col: Int) {
-        if (row !in rows.rows.indices) return
-        val target = col.coerceIn(0, (rows.rows[row].items.size - 1).coerceAtLeast(0))
-        fun inRow(list: RecyclerView): Boolean {
-            val v = list.findViewHolderForAdapterPosition(target)?.itemView ?: return false
-            return v.requestFocus()
-        }
-        val box = rowsView.layoutManager?.findViewByPosition(row)
-        val list = rowList(box)
-        if (list != null && box!!.top == rowsView.paddingTop && inRow(list)) return
-        (rowsView.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
-        rowsView.post {
-            val l = rowList(rowsView.layoutManager?.findViewByPosition(row)) ?: return@post
-            if (inRow(l)) return@post
-            l.scrollToPosition(target)
-            l.post { if (!inRow(l)) l.getChildAt(0)?.requestFocus() }
-        }
-    }
-
-    /**
-     * In the rows the remote moves one step at a time, always where you'd expect: along a row, to the
-     * same spot in the row above or below. ◀ at a row's first poster opens the side menu (the frame's
-     * edge rule, on a fresh press only); it never slips past an edge.
-     */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN || !::rowsView.isInitialized) return super.dispatchKeyEvent(event)
-        val f = currentFocus ?: return super.dispatchKeyEvent(event)
-        val code = event.keyCode
-        if (code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN && code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT)
-            return super.dispatchKeyEvent(event)
-        if (menu.contains(f) || !isInside(rowsView, f)) return super.dispatchKeyEvent(event)
-        val box = rowsView.findContainingItemView(f) ?: return super.dispatchKeyEvent(event)
-        val r = rowsView.getChildAdapterPosition(box)
-        val list = rowList(box) ?: return super.dispatchKeyEvent(event)
-        val card = list.findContainingItemView(f) ?: return super.dispatchKeyEvent(event)
-        val c = list.getChildAdapterPosition(card)
-        if (r == RecyclerView.NO_POSITION || c == RecyclerView.NO_POSITION) return true
-        val count = list.adapter?.itemCount ?: 0
-        when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> if (r > 0) focusCard(r - 1, c)
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (r < rows.rows.size - 1) focusCard(r + 1, c)
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (c == 0) edge(View.FOCUS_LEFT, f, event) else {
-                val prev = list.findViewHolderForAdapterPosition(c - 1)?.itemView
-                if (prev == null || !prev.requestFocus()) { list.scrollToPosition(c - 1); list.post { list.findViewHolderForAdapterPosition(c - 1)?.itemView?.requestFocus() } }
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (c < count - 1) {
-                val next = list.findViewHolderForAdapterPosition(c + 1)?.itemView
-                if (next == null || !next.requestFocus()) { list.scrollToPosition(c + 1); list.post { list.findViewHolderForAdapterPosition(c + 1)?.itemView?.requestFocus() } }
-            }
-        }
-        return true
-    }
-
-    private fun isInside(parent: View, v: View): Boolean {
-        var p: View? = v
-        while (p != null) { if (p === parent) return true; p = p.parent as? View }
-        return false
-    }
+    private fun focusCard(row: Int, col: Int) = focusCard(rowsView, row, col)
 
     /** The hero follows the remote: the focused title's logo, meta, plot and art */
     private fun show(item: Item) = hero.show(item)

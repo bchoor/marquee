@@ -226,6 +226,10 @@ open class SettingsActivity : PageActivity() {
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setFrame(root)
+        // the zones (nav-spec.md): the section names beside their rows; both step on their own
+        val sections = zone("sections", rail) { step = { f, dir, _ -> stepKeys(f, dir) } }
+        val options = zone("options", list) { step = { f, dir, _ -> stepKeys(f, dir) }; left = Exit.To { sections } }
+        zones(sections, sections, options)
         show(0)
         railItems[0].requestFocus()
         // the add-ons are read again when Settings opened before Home loaded them
@@ -488,22 +492,26 @@ open class SettingsActivity : PageActivity() {
         railItems[current].requestFocus()
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
-        val f = currentFocus ?: return super.dispatchKeyEvent(event)
-        val code = event.keyCode
+    /** The section names and the rows step on their own (a row's ◀ ▶ change its value); false: the zone's exit */
+    private fun stepKeys(f: View, dir: Int): Boolean? {
+        val code = when (dir) {
+            View.FOCUS_UP -> KeyEvent.KEYCODE_DPAD_UP
+            View.FOCUS_DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+            View.FOCUS_LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+            else -> KeyEvent.KEYCODE_DPAD_RIGHT
+        }
         val railIndex = railItems.indexOf(f)
         if (railIndex >= 0) {
             when (code) {
                 KeyEvent.KEYCODE_DPAD_UP -> railItems.getOrNull(railIndex - 1)?.requestFocus()
                 KeyEvent.KEYCODE_DPAD_DOWN -> railItems.getOrNull(railIndex + 1)?.requestFocus()
                 KeyEvent.KEYCODE_DPAD_RIGHT -> enterRows()
-                else -> return super.dispatchKeyEvent(event)
+                else -> return false
             }
             return true
         }
         val i = rowViews.indexOf(f)
-        if (i < 0) return super.dispatchKeyEvent(event)
+        if (i < 0) return null
         val r = rows[i]
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> (i - 1 downTo 0).firstOrNull { rowViews[it] != null }?.let { cell = 0; rowViews[it]?.requestFocus() }
@@ -520,7 +528,7 @@ open class SettingsActivity : PageActivity() {
                     else -> if (by < 0) toRail()
                 }
             }
-            else -> return super.dispatchKeyEvent(event)
+            else -> return false
         }
         return true
     }

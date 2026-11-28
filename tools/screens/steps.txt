@@ -24,3 +24,143 @@ collection: OK WAIT14
 collection-rows: DOWN WAIT2
 settings: START WAIT20 LEFT DOWN DOWN DOWN DOWN DOWN DOWN OK WAIT3
 settings-back: BACK WAIT1
+
+# ==== navigation transitions (docs: /mnt/project-files/marquee/nav/nav-spec.md, section 5) ====
+# ---- Discover (opens with the remote on Browse) ----
+# expect: Discover, focus on Browse
+nav-disc: START WAIT20 LEFT UP OK WAIT8
+# expect: first poster focused, menu shut (regression: went to the menu)
+nav-disc-line-down: DOWN WAIT1
+# expect: back on Browse (line memory)
+nav-disc-grid-up: UP WAIT1
+# expect: nothing moves (line top edge)
+nav-disc-line-up: UP WAIT1
+# expect: Like these focused (not chosen), then the summary pill
+nav-disc-line-right: RIGHT RIGHT WAIT1
+# expect: sheet open, focus on the chosen Kind chip, no Back hint at the foot
+nav-disc-summary-sheet: RIGHT WAIT1
+# expect: sheet closed, focus on the summary pill (regression: Browse)
+nav-disc-sheet-left: LEFT WAIT1
+# expect: first poster (grid memory), then sixth poster
+nav-disc-grid-right: DOWN RIGHT RIGHT RIGHT RIGHT RIGHT WAIT1
+# expect: sheet open from the grid edge
+nav-disc-grid-sheet: RIGHT WAIT1
+# expect: focus stays inside the sheet at its top line
+nav-disc-sheet-top: UP UP UP UP WAIT1
+# expect: focus stays inside the sheet at a line's last chip
+nav-disc-sheet-right: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT WAIT1
+# expect: focus on the last line, still in the sheet
+nav-disc-sheet-bottom: DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN WAIT1
+# expect: chip chosen, focus still on it, grid behind changed
+nav-disc-sheet-pick: OK WAIT4
+# expect: sheet closed, focus on the first poster of the new grid
+nav-disc-sheet-back: BACK WAIT1
+# expect: menu open, Discover gold and focused
+nav-disc-menu: LEFT WAIT1
+# expect: focus on Settings (clamped), then on Search (clamped)
+nav-disc-menu-clamp: DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN UP UP UP UP UP UP UP UP UP UP WAIT1
+# expect: nothing moves
+nav-disc-menu-left: LEFT WAIT1
+# expect: menu shut, focus on the same first poster
+nav-disc-menu-right: RIGHT WAIT1
+# expect: second row, then grid keeps focus at its end (no jump to menu or line)
+nav-disc-grid-down: DOWN DOWN DOWN WAIT2
+# expect: menu open (Back on a top-level page)
+nav-disc-back: BACK WAIT1
+# expect: "Press Back again to exit" shown
+nav-disc-back-note: BACK WAIT1
+# expect: note gone, menu shut, focus on the poster it left
+nav-disc-back-return: WAIT4 RIGHT WAIT1
+# expect: quick menu beside the poster; arrows sideways do nothing; Back returns to the same poster
+nav-disc-quick: START WAIT20 LEFT UP OK WAIT8 DOWN HOLD LEFT RIGHT WAIT1
+nav-disc-quick-back: BACK WAIT1
+# expect: Like these chosen; focus moves to the seed line (+ Add a title, or a picked title); with no titles the grid is empty and the second DOWN does nothing
+nav-disc-like: START WAIT20 LEFT UP OK WAIT8 RIGHT OK WAIT4 DOWN DOWN WAIT1
+# expect: back on Like these, then Browse chosen again (the choice is kept on the TV, so this restores it for the next run)
+nav-disc-like-undo: UP UP LEFT OK WAIT4
+
+# ---- Home ----
+# expect: first poster of the first row
+nav-home: START WAIT25
+# expect: nothing moves (top edge), menu shut
+nav-home-up: UP WAIT1
+# expect: third poster of row 2, then row 1 same column
+nav-home-col: RIGHT RIGHT DOWN WAIT1 UP WAIT1
+# expect: menu open on Home; RIGHT returns to the third poster
+nav-home-menu: LEFT LEFT LEFT WAIT1
+nav-home-menu-right: RIGHT WAIT1
+# expect: stops on the row's last poster, no sheet
+nav-home-right-edge: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT WAIT1
+# expect: menu, then exit note, then back on the same poster
+nav-home-back: BACK BACK WAIT4 RIGHT WAIT1
+
+# ---- Search ----
+# expect: focus in the field
+nav-search: START WAIT20 LEFT UP UP OK WAIT6
+# expect: results in, keyboard hidden, focus on the first result
+nav-search-results: TYPE:dune WAIT8 ESC DOWN WAIT1
+# expect: back in the field (line memory), then nothing above it
+nav-search-up: UP WAIT1 UP WAIT1
+# expect: first result again, then second row same column, then menu on Search
+nav-search-down: DOWN DOWN WAIT1 LEFT WAIT1
+# expect: menu shut, same result
+nav-search-menu-right: RIGHT WAIT1
+
+# ---- Settings ----
+# expect: focus on the first section name
+nav-set: START WAIT20 LEFT DOWN DOWN DOWN DOWN DOWN DOWN OK WAIT3
+# expect: first option row; UP at the top stays
+nav-set-rows: RIGHT WAIT1 UP WAIT1
+# expect: back on the section name (Back from the options)
+nav-set-back: BACK WAIT1
+# expect: side menu on Settings; RIGHT returns to the section name
+nav-set-menu: LEFT WAIT1 RIGHT WAIT1
+# expect: last section (clamped)
+nav-set-clamp: DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN WAIT1
+
+# ---- Movie page ----
+# expect: focus on Play
+nav-movie: START WAIT20 OK WAIT12
+# expect: nothing above the icons
+nav-movie-up: UP WAIT1
+# expect: first source
+nav-movie-down: DOWN WAIT2
+# expect: back on Play (left memory), then last icon, then the same first source (right memory)
+nav-movie-left: LEFT WAIT1 RIGHT RIGHT RIGHT RIGHT WAIT1
+# expect: second source, then the filter pill above the list, then nothing above it
+nav-movie-sources: DOWN WAIT1 UP UP WAIT1 UP WAIT1
+# expect: sheet open, panel beside it, left column dimmed, no Back hint
+nav-movie-sheet: RIGHT WAIT2
+# expect: chip chosen, focus on it, sources narrowed
+nav-movie-sheet-pick: DOWN RIGHT OK WAIT2
+# expect: sheet shut, focus on the first source (list changed)
+nav-movie-sheet-back: BACK WAIT1
+# expect: left column, along the icons to Play, then menu open on Movies (extra LEFTs do nothing)
+nav-movie-menu: LEFT LEFT LEFT LEFT LEFT LEFT WAIT1
+# expect: menu shut (a title page does not ask to exit), focus on Play
+nav-movie-menu-back: BACK WAIT1
+# expect: Home, focus on the poster that opened the page
+nav-movie-leave: BACK WAIT3
+
+# ---- Show page ----
+# expect: focus on the up-next episode
+nav-show: START WAIT20 DOWN OK WAIT14
+# expect: season pills, then icons, then nothing above
+nav-show-up: UP UP UP UP UP UP UP UP WAIT1
+# expect: pills (chosen season), then the episode list where it was
+nav-show-down: DOWN DOWN WAIT1
+# expect: sources, then the same episode
+nav-show-right: RIGHT WAIT2 LEFT WAIT1
+# expect: quick menu for the episode; Back returns to the same episode
+nav-show-quick: HOLD WAIT1 BACK WAIT1
+# expect: sources, sheet at their edge, then closed back on the same source
+nav-show-sheet: RIGHT RIGHT WAIT2 LEFT WAIT1
+# expect: episode list, then menu on Shows, then closed on the same episode
+nav-show-menu: LEFT LEFT WAIT1 RIGHT WAIT1
+
+# ---- Collection page ----
+# expect: collection page, focus on the next film
+nav-coll: START WAIT20 LEFT DOWN DOWN DOWN DOWN OK WAIT10 OK WAIT14
+# expect: sources and back to the same film; menu and back to the same film
+nav-coll-sides: RIGHT WAIT2 LEFT WAIT1 LEFT WAIT1 RIGHT WAIT1
+

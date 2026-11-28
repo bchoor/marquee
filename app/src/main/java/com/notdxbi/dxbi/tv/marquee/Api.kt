@@ -240,6 +240,8 @@ object Api {
         val file = if (path.endsWith("manifest.json")) "manifest" else "stream"
         return JSONObject(assets.open("preview/$addon-$file.json").bufferedReader().use { it.readText() })
     }
+    /** A sample file from the debug build's assets (TMDB answers for Discover in the emulator) */
+    fun previewAsset(name: String): JSONObject? = try { JSONObject(assets.open("preview/$name").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
     val preview get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && authKey == null
 
     suspend fun addons(): List<Addon> {
