@@ -48,7 +48,7 @@ func (s *server) traktSignOut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) traktRows(w http.ResponseWriter, r *http.Request) {
-	if s.Trakt == nil || !s.Trakt.SignedIn() {
+	if s.Trakt == nil {
 		writeJSON(w, http.StatusOK, "no-store", map[string]any{"rows": []trakt.Row{}})
 		return
 	}
