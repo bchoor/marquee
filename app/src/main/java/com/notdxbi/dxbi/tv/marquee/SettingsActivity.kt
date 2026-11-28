@@ -146,6 +146,14 @@ open class SettingsActivity : PageActivity() {
             else Row.Action("Media server account", "Sign in to Emby or Jellyfin to list your copies as sources and show their rows", "Sign in") { embySignIn() },
             Row.Sw("Show ${Emby.serverName} rows on Home", "Recently added movies and shows", "emby_rows", true),
             Row.Opt("Prefer my copy", "Put your own file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
+            Row.Head("Marquee server"),
+            Row.Action("Server address", MarqueeServer.address.removePrefix("https://").removePrefix("http://").let { a ->
+                if (a.isEmpty()) "Not set · your own Marquee server adds preview pictures to streams" else "$a · preview pictures for streams"
+            }, if (MarqueeServer.connected) "Change" else "Add") {
+                pasteKey("Marquee server", "server_url", "Your Marquee server's address, such as https://my-server.local:8098. Marquee checks that it answers before saving it.") { u ->
+                    MarqueeServer.test(u)
+                }
+            },
             // (the Play build has no Download button, so no Radarr)
             *(if (BuildConfig.PLAY) emptyArray() else arrayOf<Row>(
                 Row.Head("Radarr"),

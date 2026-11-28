@@ -90,6 +90,12 @@ object Play : PlaybackBus.Listener {
             .put("subtitles", subtitles)
             .put("subtitleSearch", subtitleSearch(addons, item.type, videoId, source.fileName))
         source.headers?.let { stream.put("headers", it) }
+        // marquee-server's scrub pictures: its name for this file and the title it is (not for Emby copies,
+        // which have Emby's own previews, nor for links that need extra headers the server can't send)
+        if (MarqueeServer.connected && !source.local && source.headers == null) {
+            MarqueeServer.fileKey(source.json, source.fileName)?.let { stream.put("scrubKey", it) }
+            if (Regex("""^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$""").matches(videoId)) stream.put("scrubTitle", videoId)
+        }
         if (resumeMs > 30_000) stream.put("startMs", resumeMs)
         // Settings → Audio & subtitles
         Prefs.audioLanguage?.let { stream.put("audioLanguage", it) }
