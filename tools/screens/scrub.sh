@@ -35,9 +35,20 @@ $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
 sleep 12
 shot() { $A exec-out screencap -p > "$OUT/$1.png"; echo "$1"; }
 shot scrub-0-playing
-# wait for the controls to hide by themselves: Right then brings up the timeline, focused
-sleep 8
+# wait for the controls to hide by themselves (no controls node on screen): Right then brings up the timeline, focused
+for i in $(seq 1 12); do
+  $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+  UI=$($A shell cat /sdcard/u.xml 2>/dev/null)
+  case "$UI" in
+    *"id/controls\""*) echo "try $i: controls up" >> "$OUT/scrub-state.txt"; sleep 1 ;;
+    *"<hierarchy"*) echo "try $i: controls hidden" >> "$OUT/scrub-state.txt"; break ;;
+    *) echo "try $i: no dump" >> "$OUT/scrub-state.txt"; sleep 1 ;;
+  esac
+done
+shot scrub-0b-hidden
 $A shell input keyevent 22; sleep 0.3
+$A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+$A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep 'focused="true"' >> "$OUT/scrub-state.txt" || echo "no focused node" >> "$OUT/scrub-state.txt"
 # eight quick presses: the card follows the head and stays up a moment after the last
 $A shell input keyevent 22 22 22 22 22 22 22 22; shot scrub-1-moved
 sleep 0.5; shot scrub-2-after
