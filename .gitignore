@@ -8,5 +8,7 @@ keystore.properties
 .kotlin/
 .idea/
 
-# built in CI by native/ac3enc/build.sh
+# built in CI by native/ffmpeg/build.sh
+app/src/main/jniLibs/*/libffmpegJNI.so
 app/src/main/jniLibs/*/libac3enc.so
+native/ffmpeg/.work/
