@@ -182,6 +182,14 @@ object Emby {
      * Empty when signed out or when Emby doesn't have it; throws when Emby can't be reached.
      */
     suspend fun sources(type: String, videoId: String): List<Source> {
+        return itemIds(type, videoId).flatMap { id ->
+            val item = obj("/Users/$userId/Items/$id?Fields=MediaSources,Path")
+            item.optJSONArray("MediaSources").objects().map { source(id, item, it) }
+        }
+    }
+
+    /** The server's own item ids for a movie ("tt…") or an episode ("tt…:season:episode"); empty when it doesn't have it */
+    private suspend fun itemIds(type: String, videoId: String): List<String> {
         if (!signedIn || !videoId.startsWith("tt")) return emptyList()
         val parts = videoId.split(':')
         val entries = index()[parts[0]].orEmpty()
@@ -194,10 +202,12 @@ object Emby {
                     .map { it.optString("Id") }
             }
         } else entries.filter { it.type == "Movie" }.map { it.id }
-        return items.flatMap { id ->
-            val item = obj("/Users/$userId/Items/$id?Fields=MediaSources,Path")
-            item.optJSONArray("MediaSources").objects().map { source(id, item, it) }
-        }
+        return items
+    }
+
+    /** Marks a movie or an episode played on the server, so its own Continue watching drops it too. Quiet when it isn't there */
+    suspend fun markPlayed(type: String, videoId: String) {
+        try { for (id in itemIds(type, videoId)) call("/Users/$userId/PlayedItems/$id", JSONObject()) } catch (_: Exception) { }
     }
 
     /** One Emby file as a source: its streams written out the way add-ons describe theirs, so the same ranking reads it */

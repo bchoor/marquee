@@ -39,6 +39,10 @@ object QuickMenu {
         val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
         list += Entry(if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark, "My List") { toggleList(activity, item, on) }
         if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_like, "More like this") { moreLike(activity, item) }
+        if (!collection && Play.inProgress(item.id)) {
+            list += Entry(R.drawable.ic_mq_check, "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
+            list += Entry(R.drawable.ic_mq_close, "Remove from Continue") { Play.dropProgress(item) { ok -> progressChanged(activity, ok) } }
+        }
         menu(activity, anchor, list)
     }
 
@@ -107,6 +111,11 @@ object QuickMenu {
             if (yt == null) Toast.makeText(activity, "No trailer for ${item.name}", Toast.LENGTH_SHORT).show()
             else Play.trailer(activity, yt, item.name)
         }
+    }
+
+    private fun progressChanged(activity: Activity, ok: Boolean) {
+        if (!ok) Toast.makeText(activity, "Couldn't update Continue watching", Toast.LENGTH_SHORT).show()
+        (activity as? Listener)?.listChanged()
     }
 
     private fun toggleList(activity: Activity, item: Item, on: Boolean) {
