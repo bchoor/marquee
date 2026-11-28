@@ -14,7 +14,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Rotten Tomatoes and Metacritic scores, from OMDb (by IMDb id) with the key typed in Settings.
+ * Rotten Tomatoes and Metacritic scores, from OMDb (by IMDb id): through your Marquee server when it has
+ * an OMDb key (the key stays there), else with the key typed in Settings.
  * Each title is looked up once and kept on the TV for the days set in Settings, so rows reuse the
  * cache. A free key allows a limited number of lookups a day: Marquee stops at [DAILY_STOP].
  */
@@ -41,7 +42,8 @@ object Omdb {
         context.getSharedPreferences("omdb", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
-    val enabled get() = Prefs.omdbKey.isNotEmpty() && (Prefs.showRt || Prefs.showMc)
+    private val viaServer get() = MarqueeServer.has("omdb")
+    val enabled get() = (viaServer || Prefs.omdbKey.isNotEmpty()) && (Prefs.showRt || Prefs.showMc)
 
     /** "🍅 92%" and "Metacritic 80", as switched on in Settings: empty until the title is looked up */
     fun labels(id: String): List<String> {
@@ -71,12 +73,16 @@ object Omdb {
         if (!enabled) return
         val tt = imdbOf(id) ?: return
         if (known(id) != null || !asking.add(tt)) return
-        if (!countToday()) { asking.remove(tt); return }
+        // the server keeps its own daily budget; the TV counts only lookups with its own key
+        val server = viaServer
+        if (!server && !countToday()) { asking.remove(tt); return }
         scope.launch {
-            val json = limit.withPermit { withContext(Dispatchers.IO) { call(Prefs.omdbKey, tt) } }
+            val s = limit.withPermit { withContext(Dispatchers.IO) {
+                if (server) serverCall(tt) ?: Prefs.omdbKey.takeIf { it.isNotEmpty() && countToday() }?.let { k -> call(k, tt)?.takeIf { it.optString("Response") == "True" }?.let(::read) }
+                else call(Prefs.omdbKey, tt)?.takeIf { it.optString("Response") == "True" }?.let(::read)
+            } }
             asking.remove(tt)
-            if (json == null || json.optString("Response") != "True") return@launch
-            val s = read(json)
+            if (s == null) return@launch
             memory[tt] = s
             cache?.edit()?.putString(tt, "${s.rt}|${s.mc}|${System.currentTimeMillis()}")?.apply()
             done()
@@ -103,6 +109,13 @@ object Omdb {
     private fun call(key: String, tt: String): JSONObject? = try {
         Api.http.newCall(Request.Builder().url("https://www.omdbapi.com/?i=$tt&apikey=${java.net.URLEncoder.encode(key, "UTF-8")}").build()).execute().use {
             JSONObject(it.body?.string().orEmpty())
+        }
+    } catch (_: Exception) { null }
+
+    /** The server's answer ({imdb, rt, mc}); null when it can't answer (no key there, budget spent, unreachable) */
+    private fun serverCall(tt: String): Scores? = try {
+        MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/omdb/$tt.json").build()).execute().use {
+            if (!it.isSuccessful) null else JSONObject(it.body?.string().orEmpty()).let { j -> Scores(j.optString("rt"), j.optString("mc")) }
         }
     } catch (_: Exception) { null }
 

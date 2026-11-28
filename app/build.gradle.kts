@@ -32,8 +32,6 @@ android {
         targetSdk = 35
         versionCode = 30000 + vMajor * 10000 + vMinor * 100 + vPatch
         versionName = marqueeVersion
-        // TMDB app key, from a GitHub secret (or keystore.properties locally); empty switches those rows off. Trakt lives on the Marquee server.
-        buildConfigField("String", "TMDB_TOKEN", "\"${signingValue("tmdbToken", "TMDB_TOKEN").orEmpty()}\"")
     }
     buildFeatures { buildConfig = true }
 
@@ -47,7 +45,6 @@ android {
             isDefault = true
             buildConfigField("boolean", "PLAY", "false")
             buildConfigField("String", "EMBY_DEFAULT", "\"http://192.0.2.10:8096\"")
-            buildConfigField("String", "movielib_DEFAULT", "\"https://movielib.home.example.example.com\"")
             buildConfigField("String", "LIVE_PLAYLIST", "\"https://n8n.home.example.example.com/webhook/iptv/playlist.m3u\"")
             buildConfigField("String", "LIVE_EPG", "\"https://n8n.home.example.example.com/webhook/iptv/epg.xml.gz\"")
         }
@@ -55,7 +52,6 @@ android {
             dimension = "store"
             buildConfigField("boolean", "PLAY", "true")
             buildConfigField("String", "EMBY_DEFAULT", "\"\"")
-            buildConfigField("String", "movielib_DEFAULT", "\"\"")
             buildConfigField("String", "LIVE_PLAYLIST", "\"\"")
             buildConfigField("String", "LIVE_EPG", "\"\"")
         }
