@@ -79,6 +79,9 @@ class DiscoverActivity : PageActivity() {
         tabs = Tabs(this, listOf("Browse", "Like these"), if (like) 1 else 0) { i ->
             if (like == (i == 1)) return@Tabs
             like = i == 1
+            // the other tab's rows go at once: nothing from Like these stays under Browse (or back), so the
+            // remote can never land on rows that are about to be replaced (Bikram, 2026-11-28)
+            replaceWith(emptyList()); hero.clear(); count.text = ""
             save(); paint(); reload()
         }
         summary = pill(emptyList(), icon = R.drawable.ic_mq_filter).apply { setOnClickListener { openSheet(sheet) } }
