@@ -119,6 +119,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /trakt/rows", s.traktRows)
 	mux.HandleFunc("POST /trakt/watchlist", s.traktWatchlist)
 	mux.HandleFunc("POST /trakt/watched", s.traktWatched)
+	mux.HandleFunc("GET /trakt/progress", s.traktProgress)
+	mux.HandleFunc("POST /trakt/progress", s.traktPause)
 
 	mux.HandleFunc("GET /usage", s.usage)
 	mux.HandleFunc("GET /admin/overview", s.adminOverview)

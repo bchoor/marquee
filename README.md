@@ -22,12 +22,14 @@ Status: skeleton plus library, TMDB and OMDb routes. The scrub engine is still t
 | `GET /library/series/{imdb}/{season}/{episode}` | same shape for one episode |
 | `GET /icon.png` | the app icon, for the Unraid template (always open) |
 | `GET /tmdb/3/...`, `GET /omdb/{imdb}.json` | cached TMDB / OMDb lookups |
-| `GET /events` | server-sent events: `trakt.rows` when the Trakt rows change; a `: ping` comment every 25 s |
+| `GET /events` | server-sent events: `trakt.rows` when the Trakt rows change, `trakt.progress` when the watch state changes; a `: ping` comment every 25 s |
 | `GET /trakt/status` | `{signedIn,user,pending,error}` (404 until `TRAKT_CLIENT_ID` is set) |
 | `POST /trakt/signin` / `DELETE /trakt/signin` | start a device-code sign-in (`{userCode,verificationUrl,expires}`; the server polls Trakt itself) / sign out |
 | `GET /trakt/rows` | `{"rows":[{title,kind,items:[{id,type,name,year,description,poster,background}]}]}`: Watchlist, the account's own lists, Recommended, Trending; rebuilt when Trakt shows activity (checked once a minute; Trakt has no webhooks) and every 6 h |
 | `POST /trakt/watchlist` | `{id,type,on}` adds to or takes off the watchlist |
 | `POST /trakt/watched` | `{id,type,season,episode}` marks a film or episode watched |
+| `GET /trakt/progress` | the shared watch state: `playback` (paused films and episodes, percent, newest first) and `watched` (ids, episodes as `tt…:season:episode`); event `trakt.progress` when it changes |
+| `POST /trakt/progress` | `{id,type,season,episode,progress}` saves where it stopped (percent); `progress: 0` forgets it |
 | `GET /scrub/{fileKey}.bif` / `.json` | 404 until the scrub engine lands |
 
 Library routes answer an empty list with `X-Server-Error` when the media server is down, and send `Cache-Control: private` (URLs carry the server key). Other headers: `X-Server-Cache`.

@@ -80,15 +80,18 @@ type Trakt struct {
 	pending *SignIn
 	lastErr string
 
-	rowsMu  sync.Mutex
-	rows    []Row
-	rowsAt  time.Time
-	rowsRun bool
-	rowsSum string // fingerprint of rows, to tell listeners only about real changes
-	seen    string // the last /sync/last_activities answer we acted on
+	rowsMu    sync.Mutex
+	rows      []Row
+	rowsAt    time.Time
+	rowsRun   bool
+	rowsSum   string // fingerprint of rows, to tell listeners only about real changes
+	seen      string // the last /sync/last_activities answer we acted on
+	seenWatch string // its films and episodes part, for the watch state
 
 	subMu sync.Mutex
 	subs  map[chan struct{}]bool
+
+	prog progressState
 }
 
 // Subscribe returns a channel that gets a value whenever the rows change, and
@@ -155,13 +158,19 @@ func (t *Trakt) Watch(ctx context.Context) {
 		}
 		b, _ := json.Marshal(act)
 		sum := string(b)
+		// films and episodes carry watched_at and paused_at: the watch state
+		w, _ := json.Marshal([]json.RawMessage{act.Movies, act.Episodes})
 		t.rowsMu.Lock()
 		changed := t.seen != "" && t.seen != sum
-		t.seen = sum
+		watch := t.seenWatch != string(w)
+		t.seen, t.seenWatch = sum, string(w)
 		t.rowsMu.Unlock()
 		if changed {
 			t.log.Info("trakt: activity changed; rebuilding rows")
 			t.Refresh()
+		}
+		if watch {
+			t.RefreshProgress()
 		}
 	}
 }
@@ -685,13 +694,14 @@ func dedupe(in []Item) []Item {
 
 // ---- Keeping Trakt in step ----
 
-// Mark is the body of POST /trakt/watchlist and POST /trakt/watched.
+// Mark is the body of POST /trakt/watchlist, /trakt/watched and /trakt/progress.
 type Mark struct {
-	ID      string `json:"id"`   // IMDb id
-	Type    string `json:"type"` // movie or series
-	On      *bool  `json:"on,omitempty"`
-	Season  int    `json:"season,omitempty"`
-	Episode int    `json:"episode,omitempty"`
+	ID       string   `json:"id"`   // IMDb id
+	Type     string   `json:"type"` // movie or series
+	On       *bool    `json:"on,omitempty"`
+	Season   int      `json:"season,omitempty"`
+	Episode  int      `json:"episode,omitempty"`
+	Progress *float64 `json:"progress,omitempty"` // POST /trakt/progress: percent, 0 = forget
 }
 
 func (m Mark) valid() bool {
@@ -734,6 +744,11 @@ func (t *Trakt) Watched(ctx context.Context, m Mark) (int, error) {
 		return 0, ErrBad
 	}
 	a, err := t.user(ctx, http.MethodPost, "/sync/history", m.body(true))
+	if err == nil && a.code < 300 {
+		// watched is no longer paused: Trakt keeps a paused spot after a history add
+		_, _ = t.dropPlayback(ctx, m.key())
+		t.RefreshProgress()
+	}
 	return a.code, err
 }
 

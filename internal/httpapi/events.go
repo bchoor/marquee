@@ -12,6 +12,7 @@ import (
 // what it names:
 //
 //	event: trakt.rows     the curated Trakt rows changed (GET /trakt/rows)
+//	event: trakt.progress the watch state changed (GET /trakt/progress)
 //	event: radarr.queue   the download queue changed (GET /radarr/queue)
 //
 // A comment line every 25 s keeps proxies from closing an idle stream.
@@ -31,11 +32,14 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 	defer s.TVs.Live(usage.ClientOf(r.Context()))()
 
-	var trakt <-chan struct{}
+	var trakt, prog <-chan struct{}
 	if s.Trakt != nil {
 		ch, stop := s.Trakt.Subscribe()
 		defer stop()
 		trakt = ch
+		pch, pstop := s.Trakt.SubscribeProgress()
+		defer pstop()
+		prog = pch
 	}
 	dl, stopDL := downloads.subscribe(s)
 	defer stopDL()
@@ -50,6 +54,8 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			msg = ": ping\n\n"
 		case <-trakt:
 			msg = "event: trakt.rows\ndata: {}\n\n"
+		case <-prog:
+			msg = "event: trakt.progress\ndata: {}\n\n"
 		case <-dl:
 			msg = "event: radarr.queue\ndata: {}\n\n"
 		}
