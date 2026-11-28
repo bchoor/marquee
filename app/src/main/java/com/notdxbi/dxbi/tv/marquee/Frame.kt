@@ -783,6 +783,8 @@ class Sheet(private val ctx: android.content.Context, title: String) {
         // holds the remote while the chips are rebuilt, so it never slips out to the page
         addView(holder, LinearLayout.LayoutParams(1, 1))
     }
+    /** "Filter sources", or "Filter releases" in Download */
+    fun title(text: String) { heading.text = text }
     /** The chip the remote was on when the sheet was rebuilt: (group, option) */
     private var keep: Pair<String, Int>? = null
     private val groupsBuilt = mutableListOf<Pair<String, List<View>>>()

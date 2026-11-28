@@ -289,7 +289,7 @@ object Radarr {
     }
 
     /** Where a release downloads from, as the picker's badge: Usenet, a torrent Real-Debrid has cached, or a slow torrent */
-    enum class Kind(val label: String) { USENET("USENET"), CACHED("⚡ RD CACHED"), TORRENT("TORRENT · slow") }
+    enum class Kind(val label: String) { USENET("USENET"), CACHED("TORRENT · instant"), TORRENT("TORRENT · slow") }
     fun kind(s: Source): Kind = when {
         protocol(s).equals("usenet", true) -> Kind.USENET
         s.json.has("push") && s.instant -> Kind.CACHED
