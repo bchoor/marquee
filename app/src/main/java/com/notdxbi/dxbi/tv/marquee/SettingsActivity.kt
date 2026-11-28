@@ -149,7 +149,7 @@ open class SettingsActivity : PageActivity() {
             // (the Play build has no Download button, so no Radarr)
             *(if (BuildConfig.PLAY) emptyArray() else arrayOf<Row>(
                 Row.Head("Radarr"),
-                Row.Action("Radarr server", Radarr.server.removePrefix("https://").removePrefix("http://") + " · films Emby doesn't have get a Download button", "Change") {
+                Row.Action("Radarr server", Radarr.server.removePrefix("https://").removePrefix("http://") + " · films ${Emby.serverName} doesn't have get a Download button", "Change") {
                     pasteKey("Radarr server", "radarr_url", "Your Radarr's address, such as https://radarr.lan.homeyfy.com. Once a key is saved below, Marquee checks the address answers before saving it.") { u ->
                         if (Prefs.text("radarr_key").isEmpty()) null else Radarr.test(Prefs.text("radarr_key"), Radarr.normal(u))
                     }
@@ -576,6 +576,8 @@ open class SettingsActivity : PageActivity() {
             this.hint = hint
             inputType = InputType.TYPE_CLASS_TEXT or if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
+            // isSingleLine resets the transformation, which would show the password in clear
+            if (password) transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
         }
         val server = field(Emby.server.removePrefix("http://"), "Server, such as 192.168.1.10:8096")
         val user = field(Emby.userName, "User name")

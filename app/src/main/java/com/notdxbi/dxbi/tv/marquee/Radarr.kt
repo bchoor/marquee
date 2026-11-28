@@ -221,7 +221,7 @@ object Radarr {
         val r = q.optJSONArray("records").objects().firstOrNull { it.optInt("movieId") == movieId }
         if (r == null) {
             val has = try { (call("/movie/$movieId") as JSONObject).optBoolean("hasFile") } catch (_: Exception) { false }
-            return Progress(if (has) "✓ Downloaded · Emby adds it shortly" else null, has)
+            return Progress(if (has) "✓ Downloaded · ${Emby.serverName} adds it shortly" else null, has)
         }
         val size = r.optDouble("size", 0.0)
         val left = r.optDouble("sizeleft", 0.0)

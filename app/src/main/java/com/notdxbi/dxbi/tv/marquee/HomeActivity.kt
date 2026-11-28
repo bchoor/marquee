@@ -310,7 +310,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             } else if (row.kind == ANIME && page == ANIME || page == MOVIES || page == SHOWS) render()
             landFirst()
         }
-        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Emby server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
+        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Emby or Jellyfin server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
         splash?.done()
     }

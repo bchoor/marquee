@@ -1095,7 +1095,7 @@ class TitleActivity : PageActivity() {
         if (!Emby.signedIn) { note(""); return }
         val t = target
         val id = videoId
-        note("✓ Downloaded · waiting for Emby to add it")
+        note("✓ Downloaded · waiting for ${Emby.serverName} to add it")
         embyJob?.cancel()
         embyJob = lifecycleScope.launch {
             val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -1113,7 +1113,7 @@ class TitleActivity : PageActivity() {
                     }
                     kotlinx.coroutines.withTimeoutOrNull(20_000) { poke.receive() }
                 }
-                note("✓ Downloaded · Emby hasn't added it yet")
+                note("✓ Downloaded · ${Emby.serverName} hasn't added it yet")
             } finally { socket?.close() }
         }
     }
@@ -1239,7 +1239,7 @@ class TitleActivity : PageActivity() {
         val eta = Radarr.estimate(s.sizeBytes)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(if (redownload) "Replace your copy with this?" else "Download this?")
-            .setMessage(facts + "\n" + listOf(eta, "lands in Emby when done").filter { it.isNotEmpty() }.joinToString(" · ") +
+            .setMessage(facts + "\n" + listOf(eta, "lands in ${Emby.serverName} when done").filter { it.isNotEmpty() }.joinToString(" · ") +
                 if (redownload) "\nYour current copy is deleted first." else "")
             .setPositiveButton(if (redownload) "Replace" else "Download") { _, _ -> sendNow(s) }
             .setNegativeButton("Back", null)
@@ -1269,7 +1269,7 @@ class TitleActivity : PageActivity() {
             sent = true
             redownload = false
             addedHere = false
-            Toast.makeText(this@TitleActivity, "Sent to $client via Radarr. Emby adds it when it lands.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this@TitleActivity, "Sent to $client via Radarr. ${Emby.serverName} adds it when it lands.", Toast.LENGTH_LONG).show()
             note("Sent to $client via Radarr · waiting for it to start")
             Radarr.markSent(item.id.substringBefore(':'), radarrMovie())
             follow()
@@ -1309,7 +1309,7 @@ class TitleActivity : PageActivity() {
         private const val LOGO_H_SMALL = 34
         private const val SDESC_W = 250
         private const val PROGRESS_W = 120
-        private const val EMBY = "Emby"
+        private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
         private val RES = listOf("Any", "4K", "1080p", "720p")
         private val PIC = listOf("Any", "Dolby Vision", "HDR", "SDR")
