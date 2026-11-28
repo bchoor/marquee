@@ -64,3 +64,10 @@ path = ["gradlew", "gradlew.bat", "gradle/wrapper/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "Gradle, Inc."
 SPDX-License-Identifier = "Apache-2.0"
+
+# Media3's FFmpeg extension (androidx/media 1.5.1)
+[[annotations]]
+path = ["app/src/main/java/androidx/media3/decoder/ffmpeg/**", "native/ffmpeg/ffmpeg_jni.cc"]
+precedence = "override"
+SPDX-FileCopyrightText = "The Android Open Source Project"
+SPDX-License-Identifier = "Apache-2.0"
