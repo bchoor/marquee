@@ -103,12 +103,12 @@ class DiscoverActivity : PageActivity() {
         // the zones (nav-spec.md): page line over the picked titles over the rows; ▶ at the line's end or a row's end opens the filters
         lineZone = zone("line", line.view) { right = Exit.ToSheet; sheet = { this@DiscoverActivity.sheet }; entry = { tabs.view.let { t -> (0 until t.childCount).map { t.getChildAt(it) }.firstOrNull { it.isSelected } ?: t } } }
         val seedsZone = zone("seeds", seedLine)
-        rowsZone = rowsZone("rows", list) {
+        rowsArea = rowsZone("rows", list) {
             right = Exit.ToSheet
             sheet = { this@DiscoverActivity.sheet }
         }
-        stack(lineZone, seedsZone, rowsZone)
-        zones(lineZone, lineZone, seedsZone, rowsZone)
+        stack(lineZone, seedsZone, rowsArea)
+        zones(lineZone, lineZone, seedsZone, rowsArea)
 
         val from = intent.getStringExtra("like_imdb")
         if (from != null) {
@@ -131,7 +131,7 @@ class DiscoverActivity : PageActivity() {
     }
 
     private lateinit var lineZone: Zone
-    private lateinit var rowsZone: Zone
+    private lateinit var rowsArea: Zone
 
     // ---- The choices ----
 
@@ -258,7 +258,7 @@ class DiscoverActivity : PageActivity() {
     private fun reload() {
         job?.cancel()
         // new rows: coming back to them starts at the first poster
-        if (::rowsZone.isInitialized) forget(rowsZone)
+        if (::rowsArea.isInitialized) forget(rowsArea)
         hero.because = if (like && seeds.isNotEmpty()) "Because you liked ${names(seeds.map { it.name })}." else null
         if (!Tmdb.enabled) { replaceWith(emptyList()); count.text = ""; status.text = "Discover needs a TMDB key: Settings > Trakt & TMDB"; return }
         if (like && seeds.isEmpty()) { replaceWith(emptyList()); count.text = ""; status.text = "Add up to 5 titles you liked, and Marquee finds what's like all of them"; hero.clear(); return }
@@ -283,7 +283,7 @@ class DiscoverActivity : PageActivity() {
         replaceWith(fresh)
         count.text = titles(fresh.flatMap { it.items }.distinctBy { it.id }.size)
         status.text = if (fresh.isEmpty()) "Nothing like those: try Movies & shows" else ""
-        if (focusRows) { focusRows = false; list.post { focus(rowsZone) } }
+        if (focusRows) { focusRows = false; list.post { focus(rowsArea) } }
     }
 
     /** Browse: the filter in three orders, two pages each; Popular first, since it gives the count */
