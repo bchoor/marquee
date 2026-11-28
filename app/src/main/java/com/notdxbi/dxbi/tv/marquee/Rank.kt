@@ -79,6 +79,9 @@ class Source(val addon: Addon, val json: JSONObject) {
         else -> ""
     }
 
+    /** A WEB release ripped from the stream (WEBRip) rather than downloaded as is (WEB-DL) */
+    val webRip: Boolean = kind == "WEB" && has("""\bweb[ .-]?rip\b""")
+
     /** Screener copies (DVDScr, BDScr, Screener): hidden with CAM and TS in Settings */
     val screener: Boolean = has("""\b(?:dvd-?scr|bd-?scr|screener|scr)\b""")
 

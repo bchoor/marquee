@@ -62,15 +62,15 @@ class TitleActivity : PageActivity() {
     private var loadJob: Job? = null
     /** "More" pressed: every source, not only the best few of each resolution */
     private var showAll = false
-    /** The filter: one choice per group; Settings > Sources sets where it starts */
-    private var res = when (Prefs.defaultRes) { "4K" -> 1; "1080p" -> 2; else -> 0 }
-    private var pic = if ("DV" in Prefs.defaultMust) 1 else 0
-    private var snd = if ("Atmos" in Prefs.defaultMust) 1 else 0
-    /** null: every add-on; YOUR_COPY: Emby; else an add-on's short name */
-    private var from: String? = null
-    /** Download only: 0 any, 1 Usenet, 2 torrent (cached or not: the bolt already says instant) */
-    private var kind = 0
-    /** true once you change the filter here; until then the default filter gives way when it would hide every source */
+    /**
+     * The filter (Bikram, 2026-11-28): every chip starts on and you turn off what you don't want; chips in a
+     * group are OR. What's off sticks across titles (Prefs); Settings > Sources says where a group starts
+     * until it is first changed. A source a group can't place (no resolution in its name, say) is never hidden.
+     */
+    private val off = HashMap<String, MutableSet<String>>()
+    /** This page only: a stuck filter that would hide every source gives way until you change it here */
+    private var givenWay = false
+    /** true once you change the filter here; until then a filter that would hide every source gives way */
     private var filtersTouched = false
 
     // ---- the list (a show's episodes, a collection's films) ----
@@ -339,6 +339,12 @@ class TitleActivity : PageActivity() {
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         summary = pill(listOf("All", "Any quality"), arrow = true, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
         head.addView(summary)
+        // the summary pill's middle lines up with the note's (the count, what the indexers are doing), not the big heading's
+        head.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val noteMid = words.top + headNote.top + headNote.height / 2f
+            val dy = noteMid - (summary.top + summary.height / 2f)
+            if (kotlin.math.abs(summary.translationY - dy) > 0.5f) summary.translationY = dy
+        }
         p.addView(head)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
         return p
@@ -409,13 +415,40 @@ class TitleActivity : PageActivity() {
     private fun buildSheet() {
         sheet.clear()
         sheet.title(if (downloading) "Filter releases" else "Filter sources")
-        // Download: how the release arrives comes first, then the same groups as Sources
-        if (downloading) sheet.group("Type", KINDS, { it == kind }) { kind = it; refilter() }
-        sheet.group("Resolution", RES, { it == res }) { res = it; refilter() }
-        sheet.group("Picture", PIC, { it == pic }) { pic = it; refilter() }
-        sheet.group("Sound", SND, { it == snd }) { snd = it; refilter() }
+        // From first, then the cut and the source (they shape the rest), then resolution, picture, sound;
+        // Download adds how the release arrives after From
         val froms = fromOptions()
-        sheet.group("From", froms.map { it ?: "All" }, { froms[it] == from }) { from = froms[it]; refilter() }
+        chips("From", froms)
+        if (downloading) chips("Type", KINDS)
+        chips("Edition", EDITIONS)
+        chips("Source", ORIGINS)
+        chips("Resolution", RES)
+        chips("Picture", PIC)
+        chips("Sound", SND)
+    }
+
+    /** One group of on/off chips; OK turns one off or back on */
+    private fun chips(group: String, options: List<String>) =
+        sheet.group(group, options, { options[it] !in offIn(group) }) { i ->
+            // the filter had given way (all on): the other groups stay as shown here, all on, for this page
+            if (givenWay) { groups().forEach { off[it] = mutableSetOf() }; givenWay = false }
+            val now = offIn(group).toMutableSet()
+            if (!now.remove(options[i])) now.add(options[i])
+            off[group] = now
+            Prefs.setFilterOff(group, now)
+            refilter()
+        }
+
+    /** What's off in a group: stuck from before, else where Settings > Sources starts it (all on while it gives way) */
+    private fun offIn(group: String): Set<String> = if (givenWay) emptySet() else off.getOrPut(group) {
+        Prefs.filterOff(group) {
+            when (group) {
+                "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("1080p", "720p"); "1080p" -> setOf("4K", "720p"); else -> emptySet() }
+                "Picture" -> if ("DV" in Prefs.defaultMust) setOf("HDR", "SDR") else emptySet()
+                "Sound" -> if ("Atmos" in Prefs.defaultMust) SND.toSet() - "Atmos" else emptySet()
+                else -> emptySet()
+            }
+        }.toMutableSet()
     }
 
     /** A filter chip picked: the list starts again at its best (its top), not where the last list was scrolled */
@@ -426,12 +459,12 @@ class TitleActivity : PageActivity() {
         sourcesList.scrollToPosition(0)
     }
 
-    /** All, Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
-    private fun fromOptions(): List<String?> {
+    /** Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
+    private fun fromOptions(): List<String> {
         // add-ons in the user's own order, never in the order they happened to answer
         val names = if (downloading) releaseCounts.keys.toList()
             else Session.addons.map { it.name }.filter { counts.containsKey(it) }.map { short(it) }.distinct()
-        return listOf<String?>(null) + (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
+        return (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
     }
 
 
@@ -444,15 +477,23 @@ class TitleActivity : PageActivity() {
         paintHeading()
     }
 
-    private fun on() = res != 0 || pic != 0 || snd != 0 || from != null || (downloading && kind != 0)
+    private fun optionsOf(group: String): List<String> = when (group) {
+        "From" -> fromOptions(); "Type" -> KINDS; "Edition" -> EDITIONS; "Source" -> ORIGINS
+        "Resolution" -> RES; "Picture" -> PIC; else -> SND
+    }
+
+    /** Groups shown in this screen's sheet */
+    private fun groups() = listOf("From") + (if (downloading) listOf("Type") else emptyList()) + listOf("Edition", "Source", "Resolution", "Picture", "Sound")
+
+    private fun on() = groups().any { offIn(it).isNotEmpty() }
 
     private fun matches(s: Source): Boolean {
-        val r = when (res) { 1 -> s.res >= 2160; 2 -> s.res in 1080..2159; 3 -> s.res in 720..1079; else -> true }
-        val p = when (pic) { 1 -> s.pictureLabel == "DV"; 2 -> s.pictureLabel.startsWith("HDR"); 3 -> s.pictureLabel == "SDR"; else -> true }
-        val a = when (snd) { 1 -> s.atmos; 2 -> s.surround; 3 -> !s.audio.startsWith("DTS"); else -> true }
-        val f = when (from) { null -> true; YOUR_COPY -> s.local; else -> short(s.addon.name) == from && !s.local }
-        val k = !downloading || kind == 0 || (kind == 1) == (Radarr.kind(s) == Radarr.Kind.USENET)
-        return r && p && a && f && k
+        fun ok(group: String, chip: String?) = chip == null || chip !in offIn(group)
+        val from = if (s.local) YOUR_COPY else short(s.addon.name)
+        return ok("From", from) &&
+            (!downloading || ok("Type", if (Radarr.kind(s) == Radarr.Kind.USENET) "Usenet" else "Torrent")) &&
+            ok("Edition", editionChip(s)) && ok("Source", originChip(s)) && ok("Resolution", resChip(s)) &&
+            ok("Picture", picChip(s)) && ok("Sound", soundChip(s))
     }
 
     // ================================================================ the keys
@@ -816,7 +857,7 @@ class TitleActivity : PageActivity() {
     private fun loadSources() {
         loadJob?.cancel()
         sources.clear(); counts.clear(); failed.clear()
-        if (!filtersTouched) from = null
+        givenWay = false
         render()
         val id = videoId
         val t = target
@@ -910,7 +951,7 @@ class TitleActivity : PageActivity() {
         val all = ranked().filter(::matches)
         // a default filter (Settings > Sources) never hides every source: it gives way
         if (all.isEmpty() && !filtersTouched && listed().isNotEmpty() && on()) {
-            res = 0; pic = 0; snd = 0; from = null; kind = 0
+            givenWay = true
             return render()
         }
         // the best few of each resolution; the rest wait behind "More"
@@ -918,7 +959,8 @@ class TitleActivity : PageActivity() {
         val shown = if (downloading) {
             // Download: uncached torrents (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
             // (unless the Type filter asks for torrents: then only disc images wait)
-            val slow = { s: Source -> Radarr.disc(s) || (kind != 2 && Radarr.kind(s) == Radarr.Kind.TORRENT) }
+            val torrentsOnly = "Usenet" in offIn("Type") && "Torrent" !in offIn("Type")
+            val slow = { s: Source -> Radarr.disc(s) || (!torrentsOnly && Radarr.kind(s) == Radarr.Kind.TORRENT) }
             if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
@@ -939,8 +981,13 @@ class TitleActivity : PageActivity() {
     private fun paintHeading() {
         if (!::summary.isInitialized) return
         waiting()
-        val parts = listOfNotNull(KINDS[kind].takeIf { downloading && kind != 0 }) +
-            listOf(RES[res], PIC[pic], SND[snd]).filterIndexed { i, _ -> listOf(res, pic, snd)[i] != 0 } + listOfNotNull(from)
+        // each group with chips off: what's left on when that's shorter, else "No" and what's off
+        val parts = groups().mapNotNull { g ->
+            val o = offIn(g)
+            if (o.isEmpty()) return@mapNotNull null
+            val onNow = optionsOf(g).filter { it !in o }
+            if (onNow.size <= o.size) onNow.ifEmpty { listOf("None") }.joinToString("/") else "No " + o.joinToString("/")
+        }
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, arrow = true, on = parts.isNotEmpty())
         heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
@@ -1224,8 +1271,7 @@ class TitleActivity : PageActivity() {
     private fun enterDownload() {
         if (downloading) { toRight(); return }
         downloading = true
-        from = null
-        kind = 0
+        givenWay = false
         showAll = false
         forgetSources()
         val torrents = sources.mapNotNull { Radarr.fromStream(it) }
@@ -1312,8 +1358,7 @@ class TitleActivity : PageActivity() {
         downloading = false
         releaseJob?.cancel()
         searching = false
-        from = null
-        kind = 0
+        givenWay = false
         showAll = false
         forgetSources()
         render()
@@ -1403,11 +1448,38 @@ class TitleActivity : PageActivity() {
         private const val PROGRESS_W = 120
         private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
-        private val RES = listOf("Any", "4K", "1080p", "720p")
-        private val PIC = listOf("Any", "Dolby Vision", "HDR", "SDR")
-        private val SND = listOf("Any", "Atmos", "5.1+", "No DTS")
+        // the filter's chips; every source lands on one chip per group, or none (then that group never hides it)
+        private val EDITIONS = listOf("Theatrical", "Extended", "Director's Cut", "IMAX", "Other")
+        private val ORIGINS = listOf("Remux", "Blu-ray", "WEB-DL", "WEBRip", "HDTV")
+        private val RES = listOf("4K", "1080p", "720p")
+        private val PIC = listOf("Dolby Vision", "HDR", "SDR")
+        private val SND = listOf("Atmos", "TrueHD", "DD+", "DD", "DTS", "Other")
         /** Download's Type group */
-        private val KINDS = listOf("Any", "Usenet", "Torrent")
+        private val KINDS = listOf("Usenet", "Torrent")
+
+        /** A plain release (no cut in its name) is the theatrical cut */
+        fun editionChip(s: Source): String = when {
+            s.edition == "EXTENDED" -> "Extended"
+            s.edition == "DIRECTOR'S CUT" -> "Director's Cut"
+            s.imax -> "IMAX"
+            s.edition == "" || s.edition == "THEATRICAL" -> "Theatrical"
+            else -> "Other"
+        }
+        fun originChip(s: Source): String? = when (s.kind) {
+            "Remux" -> "Remux"; "BluRay" -> "Blu-ray"; "HDTV" -> "HDTV"
+            "WEB" -> if (s.webRip) "WEBRip" else "WEB-DL"
+            else -> null
+        }
+        fun resChip(s: Source): String? = when { s.res >= 2160 -> "4K"; s.res >= 1080 -> "1080p"; s.res >= 720 -> "720p"; else -> null }
+        fun picChip(s: Source): String = when { s.pictureLabel == "DV" -> "Dolby Vision"; s.pictureLabel == "SDR" -> "SDR"; else -> "HDR" }
+        fun soundChip(s: Source): String = when {
+            s.atmos -> "Atmos"
+            s.audio == "TrueHD" -> "TrueHD"
+            s.audio == "DD+" -> "DD+"
+            s.audio == "DD" -> "DD"
+            s.audio.startsWith("DTS") -> "DTS"
+            else -> "Other"
+        }
 
         /** An add-on's own name: "AIOStreams", not "AIOStreams | ElfHosted" */
         fun short(name: String) = when {
