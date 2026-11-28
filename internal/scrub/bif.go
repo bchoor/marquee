@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"os"
+	"path/filepath"
 )
 
 // writeBIF writes a Roku BIF (the layout Marquee's ScrubThumbs.parse reads): 64-byte header,
@@ -40,11 +41,12 @@ func writeBIF(path string, pics [][]byte, unitMs uint32) error {
 	index = binary.LittleEndian.AppendUint32(index, 0xFFFFFFFF)
 	index = binary.LittleEndian.AppendUint32(index, off)
 
-	tmp := path + ".part"
-	f, err := os.Create(tmp)
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.part")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
+	defer os.Remove(tmp) // no-op after the rename
 	w := bufio.NewWriterSize(f, 1<<20)
 	w.Write(head)
 	w.Write(index)
@@ -60,6 +62,9 @@ func writeBIF(path string, pics [][]byte, unitMs uint32) error {
 		return err
 	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

@@ -59,7 +59,8 @@ func (s *Service) match(title string, durMs int64, self string) *Meta {
 			continue
 		}
 		sm, err := s.st.readMeta(k)
-		if err != nil || sm.State != stDone || sm.Engine != Engine || sm.Width != s.width ||
+		// only files with pictures of their own, so lengths cannot drift along a chain of reuses
+		if err != nil || sm.State != stDone || sm.ReusedFrom != "" || sm.Engine != Engine || sm.Width != s.width ||
 			sm.IntervalMs != int64(s.interval)*1000 || !exists(s.st.path(k, "index.bif")) {
 			continue
 		}
@@ -126,10 +127,12 @@ func linkOrCopy(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.Create(dst + ".part")
+	out, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*.part")
 	if err != nil {
 		return err
 	}
+	tmp := out.Name()
+	defer os.Remove(tmp) // no-op after the rename
 	if _, err := io.Copy(out, in); err != nil {
 		out.Close()
 		return err
@@ -137,5 +140,8 @@ func linkOrCopy(src, dst string) error {
 	if err := out.Close(); err != nil {
 		return err
 	}
-	return os.Rename(dst+".part", dst)
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
