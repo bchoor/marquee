@@ -79,11 +79,13 @@ class SearchActivity : PageActivity() {
             setOnQueryTextFocusChangeListener { _, has -> if (has) post { box.setSelection(box.length()) } }
             setOnQueryTextListener(object : android.widget.SearchView.OnQueryTextListener {
                 override fun onQueryTextChange(newText: String?) = false
-                // the keyboard's Search key
+                // the keyboard's Search key: the keyboard closes and the remote stays on the box (▼ goes on to
+                // the results). The Fire TV keyboard sends this on Back too, so it never moves the remote.
                 override fun onQueryTextSubmit(query: String?): Boolean {
                     job?.cancel()
                     remember(box.text.toString())
-                    job = lifecycleScope.launch { search(box.text.toString()); goToResults() }
+                    (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
+                    job = lifecycleScope.launch { search(box.text.toString()) }
                     return true
                 }
             })

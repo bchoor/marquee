@@ -8,7 +8,7 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 |---|---|---|---|
 | Open | ▲ ▼ ◀ ▶ | Moves over the keyboard's keys | Gboard |
 | Open | OK | Types the key | Gboard |
-| Open | Search key | Keyboard closes, remote goes to the first result | `goToResults()`: `hideSoftInputFromWindow` + frame `focus(results)` |
+| Open | Search key | Keyboard closes, remote stays on the box (▼ to the results) | `hideSoftInputFromWindow` (the Fire TV keyboard sends Search on Back too) |
 | Open | Back | Keyboard closes, remote stays on the field | `SearchView` takes Back first; its `clearFocus()` is overridden to only close the keyboard |
 | Closed, on field | ▼ | First result (results zone) | Frame zones (`stack(line, results)`) |
 | Closed, on field | ▶ | Clear (X, when there is text), then recent searches | Frame zones |
