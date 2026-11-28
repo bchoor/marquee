@@ -40,6 +40,39 @@ object MarqueeServer {
     }
 
     /**
+     * The server's event stream (GET /events): [onEvent] gets each event's name, such as "trakt.rows",
+     * on the main thread, plus "connected" each time the stream (re)opens, so the caller can catch up on
+     * what it missed. Reconnects by itself until the returned job is cancelled.
+     */
+    fun events(scope: CoroutineScope, onEvent: (String) -> Unit): Job = scope.launch(Dispatchers.IO) {
+        val stream = http.newBuilder().readTimeout(70, TimeUnit.SECONDS).build()
+        var wait = 2_000L
+        while (true) {
+            if (!connected) return@launch
+            try {
+                val call = stream.newCall(Request.Builder().url(normal(address) + "/events").build())
+                // a blocked read ignores cancellation, so cancelling the job closes the connection
+                val stop = coroutineContext[Job]?.invokeOnCompletion { call.cancel() }
+                try { call.execute().use { r ->
+                    if (!r.isSuccessful) throw java.io.IOException("events ${r.code}")
+                    val src = r.body?.source() ?: throw java.io.IOException("no body")
+                    wait = 2_000L
+                    withContext(Dispatchers.Main) { onEvent("connected") }
+                    while (true) {
+                        val line = src.readUtf8Line() ?: break
+                        if (line.startsWith("event:")) {
+                            val name = line.removePrefix("event:").trim()
+                            withContext(Dispatchers.Main) { onEvent(name) }
+                        }
+                    }
+                } } finally { stop?.dispose() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(60_000L)
+        }
+    }
+
+    /**
      * The server's name for the file a source plays: bt-<infoHash>-<fileIdx> for a swarm, else
      * fn-<sha1 of "filename|size"> (the file's name and byte size, from the add-on). Null when there's neither.
      */
