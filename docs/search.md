@@ -9,12 +9,12 @@ Android delivers a key to the keyboard first, then to the app (the frame's `disp
 | Open | ▲ ▼ ◀ ▶ | Moves over the keyboard's keys | Gboard |
 | Open | OK | Types the key | Gboard |
 | Open | Search key | Keyboard closes, remote goes to the first result | `goToResults()`: `hideSoftInputFromWindow` + frame `focus(results)` |
-| Open | Back | Keyboard closes, remote stays on the field | Gboard |
+| Open | Back | Keyboard closes, remote stays on the field | `SearchView` takes Back first; its `clearFocus()` is overridden to only close the keyboard |
 | Closed, on field | ▼ | First result (results zone) | Frame zones (`stack(line, results)`) |
 | Closed, on field | ▶ | Clear (X, when there is text), then recent searches | Frame zones |
 | Closed, on X | OK | Box empties, old results go, keyboard opens | Android `SearchView` |
 | Closed, on field | OK | Keyboard opens | `showSoftInput(SHOW_FORCED)`, as Leanback's `SearchBar` does (TV keyboards ignore the implicit show) |
-| Closed, on field | Back | Side menu (Discover pick: back to Discover) | Frame `back()` |
+| Closed, on field | Back | Side menu (Discover pick: back to Discover) | Frame `back()`, from the same override (the keyboard was not up) |
 | Closed, on a result | ▲ from top row | The field (keyboard stays closed) | Frame zones |
 
 - Opening Search shows the keyboard (`stateVisible`). Coming back to Search with Back does not.

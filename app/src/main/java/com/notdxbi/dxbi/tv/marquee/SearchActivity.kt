@@ -54,7 +54,14 @@ class SearchActivity : PageActivity() {
         // Android's own SearchView: its text box, its magnifier and its clear (X) button. The TV's keyboard
         // (Gboard) owns every key while it is up: ▼ ▲ ◀ ▶ move over its keys and Back closes it. Once it is
         // closed, the frame's zones take the remote. Nothing here reads keys before the keyboard (docs/search.md).
-        val sv = android.widget.SearchView(this).apply {
+        // SearchView's text box takes Back before the keyboard and calls clearFocus(), a phone habit: on a
+        // TV the remote would drop onto whatever Android finds first. Here Back closes the keyboard when it
+        // is up (the IME says whether it was), and otherwise is the frame's Back (the menu).
+        val sv = object : android.widget.SearchView(this) {
+            override fun clearFocus() {
+                if (!(getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(windowToken, 0)) back()
+            }
+        }.apply {
             isIconifiedByDefault = false
             queryHint = when {
                 pick -> "A movie or show you liked"
