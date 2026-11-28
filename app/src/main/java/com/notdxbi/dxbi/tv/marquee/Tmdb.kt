@@ -90,13 +90,13 @@ object Tmdb {
         return when {
             path.startsWith("/genre/") -> Api.previewAsset("tmdb-genres.json")
             path.contains("/external_ids") -> JSONObject().put("imdb_id", sample.optJSONObject("imdb")?.optString(path.split('/')[2]).orEmpty())
-            path.startsWith("/discover/") || path.contains("/recommendations") || path.contains("/similar") -> sample
+            path.startsWith("/discover/movie") || path.contains("/recommendations") || path.contains("/similar") -> sample
             else -> null
         }
     }
 
     /** Every Home row, in order; rows that fail to load are left out */
-    suspend fun rows(): kotlin.collections.List<Row> = if (!enabled) emptyList() else coroutineScope {
+    suspend fun rows(): kotlin.collections.List<Row> = if (!enabled || (Api.preview && token.isEmpty())) emptyList() else coroutineScope {
         LISTS.map { l -> async { items(l.path, l.type).takeIf { it.isNotEmpty() }?.let { Row(l.title, it, kind = l.type) } } }
             .awaitAll().filterNotNull()
     }

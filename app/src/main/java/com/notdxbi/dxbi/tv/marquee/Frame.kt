@@ -802,8 +802,23 @@ class Sheet(private val ctx: android.content.Context, title: String) {
      * nearest chip on the line above or below. Null at an edge.
      */
     fun next(from: View, dir: Int): View? {
-        val n = android.view.FocusFinder.getInstance().findNextFocus(body, from, dir)
-        if (n == null && (dir == View.FOCUS_UP)) (body.parent as? android.widget.ScrollView)?.smoothScrollTo(0, 0)
+        val all = ArrayList<View>().also { body.addFocusables(it, View.FOCUS_DOWN) }.filter { it.isShown && it !== from }
+        val r = android.graphics.Rect().also { from.getGlobalVisibleRect(it) }
+        fun box(v: View) = android.graphics.Rect().also { v.getGlobalVisibleRect(it) }
+        val n = when (dir) {
+            // along the chip line only: a chip whose middle sits within this one's height
+            View.FOCUS_LEFT, View.FOCUS_RIGHT -> all.map { it to box(it) }
+                .filter { (_, b) -> b.centerY() in r.top..r.bottom && (if (dir == View.FOCUS_LEFT) b.centerX() < r.centerX() else b.centerX() > r.centerX()) }
+                .minByOrNull { (_, b) -> kotlin.math.abs(b.centerX() - r.centerX()) }?.first
+            // the nearest line above or below, then the chip on it nearest in x
+            else -> {
+                val side = all.map { it to box(it) }.filter { (_, b) -> if (dir == View.FOCUS_UP) b.bottom <= r.top else b.top >= r.bottom }
+                val lineY = (if (dir == View.FOCUS_UP) side.maxOfOrNull { it.second.centerY() } else side.minOfOrNull { it.second.centerY() })
+                side.filter { lineY != null && kotlin.math.abs(it.second.centerY() - lineY) < r.height() / 2 }
+                    .minByOrNull { (_, b) -> kotlin.math.abs(b.centerX() - r.centerX()) }?.first
+            }
+        }
+        if (n == null && dir == View.FOCUS_UP) (body.parent as? android.widget.ScrollView)?.smoothScrollTo(0, 0)
         return n
     }
 
