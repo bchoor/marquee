@@ -30,7 +30,8 @@ android {
         applicationId = "com.bchoor.marquee"
         minSdk = 24
         targetSdk = 35
-        versionCode = 30000 + vMajor * 10000 + vMinor * 100 + vPatch
+        // 0.1.99 was the last code of the old formula (30000 + MAJOR*10000 + MINOR*100 + PATCH = 30199); from 0.1.100 on, PATCH has 3 digits
+        versionCode = 30000 + vMajor * 1000000 + vMinor * 10000 + vPatch
         versionName = marqueeVersion
     }
     buildFeatures { buildConfig = true }

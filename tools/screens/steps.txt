@@ -15,6 +15,9 @@ movie-sources: RIGHT RIGHT RIGHT RIGHT WAIT2
 movie-left: LEFT WAIT1
 movie-sources-2: DOWN WAIT1
 sources-sheet: RIGHT WAIT2
+# expect: nothing ticked, every source listed; then one chip ticked, then a second in another group
+sources-tick: OK WAIT3
+sources-tick-2: DOWN OK WAIT3
 show: START WAIT20 DOWN OK WAIT14
 show-rows: DOWN DOWN WAIT3
 episode-quick: HOLD
