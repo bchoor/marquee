@@ -67,9 +67,9 @@ The emulator is not the problem: download and boot take 77 s. The walk is:
 - Gradle builds with its cache (incremental), as today.
 - The test only runs `adb install -r` of the new debug APK. No emulator setup, no ffmpeg install, unless that test needs it (the scrub card).
 
-### 3. Run only the change's own test
+### 3. Run only the criteria tests
 
-- Each change's test is a short steps file next to the PR's work (for example `tools/screens/tests/browse-down.txt`), run on its own.
+- Each criterion test is a short steps file (for example `tools/screens/tests/browse-down.txt`), run on its own.
 - `tools/screens/steps.txt`, the full walk, is split into area files. It runs only for a big change (shared parts in `Ui.kt`, the page frame, navigation), with areas side by side, each under 2 minutes.
 
 ### 4. Wait for the screen, not the clock
