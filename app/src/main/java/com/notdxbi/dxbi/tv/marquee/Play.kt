@@ -32,6 +32,7 @@ class MarqueeApp : Application() {
         Omdb.init(this)
         Tmdb.init(this)
         DoneWatch.init(this)
+        WatchNext.init(this)
         PlaybackBus.listener = Play
         // posters: a quarter of memory (32 MB on Android 9 and older), 256 MB on disk, fetched
         // through the same client. On Android 10 and newer images are hardware bitmaps.
@@ -69,6 +70,8 @@ object Play : PlaybackBus.Listener {
     /** The episode after the one playing, for autoplay */
     class Next(val videoId: String, val label: String, val thumbnail: String)
     private var next: Next? = null
+    /** The episode after the one playing, autoplay or not: the home screen's Next card once this one is finished */
+    private var nextUp: Next? = null
     /** Episodes started by the countdown in a row, with no button pressed: Settings → Stop after */
     private var autoInARow = 0
     private lateinit var app: Application
@@ -124,6 +127,8 @@ object Play : PlaybackBus.Listener {
         }
         // Settings → Playback: the next episode's countdown, or "Still watching?" after a few in a row
         this.next = if (Prefs.autoplayNext) next else null
+        nextUp = next
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeWatchNext", "play $videoId from ${if (resumeMs > 30_000) resumeMs else 0}")
         this.next?.let { n ->
             stream.put("next", JSONObject().put("title", n.label).put("thumbnail", n.thumbnail))
             stream.put("upNext", "10")
@@ -384,7 +389,7 @@ object Play : PlaybackBus.Listener {
         playing = item
         playingVideo = videoId
         playingCut = cut
-        next = null; lastSource = null; prefetch = null
+        next = null; nextUp = null; lastSource = null; prefetch = null
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
         val json = stream.toString()
         armed = saved; left = false
@@ -424,5 +429,7 @@ object Play : PlaybackBus.Listener {
         if (done) Trakt.watched(item, playingVideo)
         // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
         WatchState.stopped(item, playingVideo, time, duration, done, cut = playingCut)
+        // an episode finished: the home screen's card moves on to the next one
+        if (done && item.type == "series") nextUp?.let { WatchNext.upNext(item, it) }
     }
 }
