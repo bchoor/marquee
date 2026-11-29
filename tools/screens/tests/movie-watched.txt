@@ -1,0 +1,7 @@
+# Movie page: Watched (C1) marks the film watched, and a film that was on My List leaves it (C4).
+# The film is seeded on My List by the debug-only testOnList extra, so no key path through the My List chip.
+# expect: the page shows "On My List"; remote on Watched; after OK the chip reads Watched and "On My List" is gone
+seeded: OPENLISTED READY:Sources DESC:On_My_List RIGHT RIGHT FOCUSDESC:Mark_as_watched
+watched: OK WAIT2 DESC:Watched NODESC:On_My_List
+# undo (Bikram chose undo): OK on the lit Watched chip puts it back, and the film does not return to My List
+unwatched: OK WAIT2 DESC:Mark_as_watched NODESC:Watched NODESC:On_My_List

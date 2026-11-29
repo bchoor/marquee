@@ -90,9 +90,10 @@ object Trakt {
     }
 
     /** A finished film, or an episode ("tt…:season:episode"), marked watched */
-    fun watched(item: Item, videoId: String) {
+    fun watched(item: Item, videoId: String, on: Boolean = true) {
         if (!item.id.startsWith("tt")) return
         val body = mark(item)
+        if (!on) body.put("on", false)
         if (item.type != "movie") {
             val parts = videoId.split(':')
             body.put("season", parts.getOrNull(1)?.toIntOrNull() ?: return)
