@@ -54,7 +54,7 @@ object WatchState {
     }
 
     /** The player stopped: keep where (or that it finished), here and on Trakt */
-    fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean, toTrakt: Boolean = true) {
+    fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean, report: String? = "stopped") {
         if (videoId.isEmpty() || durationMs <= 0) return
         val all = local()
         if (done) all.remove(videoId) else all.put(videoId, JSONObject().put("p", ms.toDouble() / durationMs).put("ms", ms).put("d", durationMs).put("at", System.currentTimeMillis()))
@@ -65,7 +65,7 @@ object WatchState {
         if (done) {
             Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
             remote = remote - videoId
-        } else if (toTrakt) Trakt.paused(item, videoId, 100.0 * ms / durationMs)
+        } else if (report != null) Trakt.playing(item, videoId, 100.0 * ms / durationMs, report)
     }
 
     /** Marked watched by hand: no bar left */

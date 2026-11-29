@@ -110,18 +110,16 @@ case "$UI" in *"last used"*) log "PASS source: Plays line says last used";; *) l
 case "$UI" in *"WILL PLAY"*) log "PASS WILL PLAY shown";; *) log "FAIL WILL PLAY missing";; esac
 spots > "$OUT/spots.json"
 $A shell run-as $PKG cat shared_prefs/marquee.xml | grep -o 'last_source:[^"]*' > "$OUT/last-sources.txt"
-# Trakt send queue: with the server away, a spot waits on the TV; once the server is back it is sent and the queue empties
-outbox() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | tr '>' '\n' | grep -A1 'name="trakt_outbox"' | tail -1 | sed 's/&quot;/"/g'; }
-fresh; $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testServer "http://10.0.2.2:8097" >/dev/null; sleep 5
-fresh; play 7; $A shell input keyevent 85; sleep 3; $A shell input keyevent 4; sleep 3
-q=$(outbox); echo "$q" > "$OUT/outbox-away.txt"
-case "$q" in *"tt0903747:1:7"*) log "PASS queue: E7 spot waits while the server is away";; *) log "FAIL queue: E7 not queued";; esac
+# Reports to the Marquee server (a stand-in that notes every POST): every 10 s while playing, then paused, then stopped
 python3 "$(dirname "$0")/standin.py" "$WORK/posts.txt" </dev/null >/dev/null 2>&1 &
 STAND=$!
-for i in $(seq 1 24); do sleep 5; grep -q '"episode":7' "$WORK/posts.txt" 2>/dev/null && break; done
-cp "$WORK/posts.txt" "$OUT/posts.txt" 2>/dev/null
-if grep -q '/trakt/progress.*"episode":7' "$WORK/posts.txt" 2>/dev/null; then log "PASS queue: E7 sent once the server was back"; else log "FAIL queue: E7 never sent"; fi
-sleep 3; q=$(outbox)
-case "$q" in *"tt0903747:1:7"*) log "FAIL queue: still waiting after send";; *) log "PASS queue: empty after send";; esac
+sleep 2
+fresh; $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testServer "http://10.0.2.2:8097" >/dev/null; sleep 5
+fresh; play 7; sleep 10; $A shell input keyevent 85; sleep 3; $A shell input keyevent 4; sleep 4
+grep '/trakt/playing' "$WORK/posts.txt" > "$OUT/reports.txt" 2>/dev/null
+n=$(grep -c '"episode":7.*"state":"playing"\|"state":"playing".*"episode":7' "$OUT/reports.txt")
+if [ "$n" -ge 2 ]; then log "PASS server: $n playing reports for E7"; else log "FAIL server: $n playing reports for E7"; fi
+grep -q '"state":"paused"' "$OUT/reports.txt" && log "PASS server: paused report" || log "FAIL server: no paused report"
+grep -q '"state":"stopped"' "$OUT/reports.txt" && log "PASS server: stopped report" || log "FAIL server: no stopped report"
 kill $STAND 2>/dev/null
 cat "$OUT/result.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
