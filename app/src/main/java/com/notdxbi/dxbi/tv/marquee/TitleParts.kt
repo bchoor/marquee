@@ -336,7 +336,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
-        h.title.text = r.title
+        if (h.title.text.toString() != r.title) h.title.text = r.title
+        h.title.scrollOnce(h.row.hasFocus())
         h.title.setTextColor(if (trailer) Ui.PEACH else Ui.TEXT)
         // the date line, then the TMDB score: "TMDB" muted, the score white and bold, as on the info line
         h.sub.text = if (r.score.isEmpty() || trailer) r.sub else SpannableStringBuilder(r.sub).apply {
@@ -363,7 +364,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.image.setImageDrawable(null)
         r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
         h.row.contentDescription = r.title
-        h.row.setOnFocusChangeListener { _, has -> if (has) onFocus(r) }
+        h.row.setOnFocusChangeListener { _, has -> h.title.scrollOnce(has); if (has) onFocus(r) }
         h.row.setOnClickListener { onPick(r) }
         h.row.setOnLongClickListener { v -> onHold(r, v); true }
     }
@@ -381,7 +382,7 @@ object SourceCache {
 }
 
 /** One film of a collection (mock A2): what the row shows; ratings, cast and plot come from the film's details */
-class FilmRow(
+data class FilmRow(
     val id: String,
     val title: String,
     val year: String,
@@ -400,6 +401,9 @@ class FilmRow(
     val lib: String,
     /** Its details aren't in yet: skeleton bars where they go, so the card keeps its size when they come */
     val loading: Boolean = false,
+    /** "🍅 94%" and "Metacritic 92" as Settings shows them, or "" */
+    val rt: String = "",
+    val mc: String = "",
 )
 
 /**
@@ -424,10 +428,14 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
     override fun getItemCount() = items.size
 
     fun set(list: List<FilmRow>) {
-        val before = items.map { it.id }
+        val old = items.toList()
+        val before = old.map { it.id }
         items.clear()
         items.addAll(list)
-        swapIn(before, list.map { it.id }, { a, b -> a == b })
+        val was = HashMap<String, FilmRow>()
+        old.forEach { was[it.id] = it }
+        // only a card whose words changed is rebuilt (the trace, 2026-11-29: every card on each film's details)
+        swapIn(before, list.map { it.id }, { a, b -> a == b }, { a, b -> was[a] == list.firstOrNull { it.id == b } })
     }
 
     /** Another film is chosen: both rows repaint at once (not on the next layout), so the buttons move with it */
@@ -525,15 +533,12 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             }
         }
         h.title.textSize = if (big) 17f else 14f
+        h.title.scrollOnce(big)
         // the ratings line: the year, IMDb, RT and Metacritic (the server's OMDb), the running time, then EXT
         // only when a source says Extended
-        val o = Omdb.known(r.id)
-        h.meta.set(listOf(r.year,
-            o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
-            o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty(),
-            r.runtime), lead = false)
+        h.meta.set(listOf(r.year, r.rt, r.mc, r.runtime), lead = false)
         // IMDb as the mock's yellow chip and its score, just after the year
-        (r.imdb.takeIf { it.isNotEmpty() && it != "null" } ?: o?.imdb?.takeIf { it.isNotEmpty() })?.takeIf { Prefs.showImdb }?.let { score ->
+        r.imdb.takeIf { it.isNotEmpty() }?.let { score ->
             val at = if (r.year.isNotEmpty()) 1 else 0
             (h.meta.view.getChildAt(at)?.layoutParams as? LinearLayout.LayoutParams)?.marginStart = ctx.dp(9)
             val imdb = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
