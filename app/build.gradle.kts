@@ -119,6 +119,8 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // the TV home screen's Continue watching row (Watch Next), WatchNext.kt
+    implementation("androidx.tvprovider:tvprovider:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // the player
     implementation("androidx.media3:media3-exoplayer:1.5.1")
