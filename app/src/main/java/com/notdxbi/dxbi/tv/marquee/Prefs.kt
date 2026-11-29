@@ -56,11 +56,11 @@ object Prefs {
     val defaultRes get() = listOf("All", "4K", "1080p")[choice("src_res", 0).coerceIn(0, 2)]
     val defaultMust: Set<String> get() = if (ready && p.contains("src_must")) set("src_must") else setOf("Instant")
     /**
-     * The Sources / Download filter: for each group, the chips turned off (everything starts on). It sticks
+     * The Sources / Download filter: for each group, the chips ticked (none: everything shows). It sticks
      * across titles. Until a group is first changed, Settings > Sources says where it starts.
      */
-    fun filterOff(group: String, startOff: () -> Set<String>): Set<String> = if (has("flt_off_$group")) set("flt_off_$group") else startOff()
-    fun setFilterOff(group: String, off: Set<String>) = setSet("flt_off_$group", off)
+    fun filterPicked(group: String, start: () -> Set<String>): Set<String> = if (has("flt_on_$group")) set("flt_on_$group") else start()
+    fun setFilterPicked(group: String, picked: Set<String>) = setSet("flt_on_$group", picked)
     val perRes get() = PER_RES[choice("src_per_res", 1).coerceIn(0, 3)]
     /** a new key, so every TV starts on 200 GB (Bikram: 100 GB is too low for 4K) */
     val max4kGb get() = MAX_4K[choice("src_max4k_v2", 6).coerceIn(0, MAX_4K.size - 1)]
