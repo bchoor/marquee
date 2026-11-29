@@ -314,9 +314,9 @@ object Play : PlaybackBus.Listener {
         wasPaused = paused
         if (durationMs <= 0 || positionMs < 60_000 || positionMs > durationMs * 0.9) return
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!pausedNow && now - savedAt < 60_000) return
+        if (!pausedNow && now - savedAt < 5_000) return
         savedAt = now
-        // Trakt and the Stremio library on a pause and every 5 min; this TV every minute
+        // Trakt and the Stremio library on a pause and every 5 min; this TV every 5 s (live)
         // (buffering reads as paused too, so a pause reaches Trakt at most every 30 s)
         val far = (pausedNow && now - traktAt > 30_000) || now - traktAt > 300_000
         if (far) traktAt = now
