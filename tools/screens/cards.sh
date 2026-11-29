@@ -8,6 +8,7 @@
 #   C3b the chosen film's card shows IMDb, RT and Metacritic as its MC chip (scores stubbed: the emulator has no server)
 #   C3c the show page's info line shows the IMDb rating
 #   C4  UP NEXT sits on the episode's picture, and that episode's plot is as wide as the others
+#   C5  every episode row's date line ends with its TMDB score (a debug TMDB season sample: the emulator has no server)
 # Debug knobs (setprop debug.marquee.*): slow = seconds to hold each film's details back, omdb = "rt|mc|imdb".
 # Results: $OUT/summary.md, screenshots, the view trees; timings go to $OUT/times.txt.
 set -u
@@ -108,6 +109,10 @@ else:
         other = next((r for r in rows if r is not row), None)
         dw, ow = desc(row)[2] - desc(row)[0], (desc(other)[2] - desc(other)[0]) if other is not None else -1
         check("C4", u[0] < first and dw == ow, f"UP NEXT {'on the picture' if u[0] < first else 'beside the words'}; plot width {dw} px, other episodes {ow} px")
+if s is not None:
+    eps = [n.get("text") for n in s.iter("node") if re.match(r"\d+ \w{3} \d{4}", n.get("text") or "")]
+    scored = [t for t in eps if re.search(r"TMDB \d\.\d$", t)]
+    check("C5", bool(eps) and len(scored) == len(eps), f"{len(scored)} of {len(eps)} episode date lines end with a TMDB score" + (f", e.g. '{scored[0]}'" if scored else ""))
 with open(f"{out}/summary.md", "w") as f:
     f.write("### Card check\n")
     for c, ok, why in res: f.write(f"- {c} {'PASS' if ok else 'FAIL'}: {why}\n")
