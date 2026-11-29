@@ -20,11 +20,11 @@ sleep 1
 URL="http://10.0.2.2:8096/test.mp4"
 log() { echo "$*" | tee -a "$OUT/result.txt"; }
 spot() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | tr '>' '\n' | grep -A1 'name="watch_spots"' | tail -1 | python3 -c "import json,sys,html; t=html.unescape(sys.stdin.read().split('<')[0]); d=json.loads(t or '{}'); s=d.get('tt0903747:1:$1'); print(int(s['ms']/1000) if s else 0)"; }
-play() { $A shell am start -n $HOME_ACT --es testPlay "$URL" --ei testEp "$1" --el testFrom 61000 >/dev/null; sleep 8; }
+play() { $A shell am force-stop $PKG; $A shell am start -n $HOME_ACT --es testPlay "$URL" --ei testEp "$1" --el testFrom 61000 >/dev/null; sleep 8; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null; }
 # resume EP: open the show page, wait for its sources, OK on the focused episode, play 8 s, Back
 resume() {
-  $A shell am start -n $HOME_ACT --ez testOpen true >/dev/null
+  $A shell am force-stop $PKG; $A shell am start -n $HOME_ACT --ez testOpen true >/dev/null
   for i in 1 2 3 4 5 6; do sleep 1; dump > "$OUT/show$1.xml"; grep -q 'test.1080p.mp4' "$OUT/show$1.xml" && break; done
   $A shell input keyevent 23; sleep 8; $A shell input keyevent 4; sleep 1
 }
