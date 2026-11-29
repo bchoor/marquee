@@ -93,6 +93,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
+        if (savedInstanceState == null) fromHomeScreen(intent)
         // launched from the TV's home screen after the app died mid-video: straight back into that video
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
     }
@@ -112,14 +113,33 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"
             val src = Source(Addon("http://10.0.2.2:8096/manifest.json", JSONObject().put("id", "test").put("name", "Test")),
                 JSONObject().put("url", url).put("name", "Test 1080p").put("title", i.getStringExtra("testFile") ?: "test.1080p.mp4"))
-            lifecycleScope.launch { Play.start(this@HomeActivity, show, vid, "S1 E${i.getIntExtra("testEp", 1)}", src, emptyList(), i.getLongExtra("testFrom", WatchState.ms(vid))) }
+            lifecycleScope.launch { Play.start(this@HomeActivity, show, vid, "S1 E${i.getIntExtra("testEp", 1)}", src, emptyList(), i.getLongExtra("testFrom", WatchState.ms(vid)),
+                // "testNext": the episode after it, so finishing it can be checked (tools/screens/tests/watch-next.sh)
+                if (i.hasExtra("testNext")) Play.Next("tt0903747:1:${i.getIntExtra("testEp", 1) + 1}", "S1 E${i.getIntExtra("testEp", 1) + 1}", "") else null) }
         }
         if (i.hasExtra("testOpen")) Session.open(this, show)
+        // "testMovie": a film id, played (from "testFrom") as a film instead of the episode
+        i.getStringExtra("testMovie")?.let { id ->
+            val film = Item(id, "movie", "Test film", "", "", "", "")
+            val src = Source(Addon("http://10.0.2.2:8096/manifest.json", JSONObject().put("id", "test").put("name", "Test")),
+                JSONObject().put("url", i.getStringExtra("testMovieUrl").orEmpty()).put("name", "Test 1080p").put("title", "test.1080p.mp4"))
+            lifecycleScope.launch { Play.start(this@HomeActivity, film, id, "", src, emptyList(), i.getLongExtra("testFrom", 0)) }
+        }
+    }
+
+    /** A Continue watching card on the TV's home screen (WatchNext): that title's page, playing where it stopped */
+    private fun fromHomeScreen(i: Intent) {
+        if (i.action != WatchNext.ACTION) return
+        val item = Item(i.getStringExtra("id").orEmpty(), i.getStringExtra("type").orEmpty(), i.getStringExtra("name").orEmpty(),
+            i.getStringExtra("poster").orEmpty(), i.getStringExtra("background").orEmpty(), i.getStringExtra("description").orEmpty(),
+            i.getStringExtra("year").orEmpty(), videoId = i.getStringExtra("videoId").orEmpty())
+        if (item.id.isNotEmpty()) Session.open(this, item, autoplay = true)
     }
 
     /** A page picked in the menu of another screen (Discover, a title page): shown here, in place */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        fromHomeScreen(intent)
         intent.getStringExtra("page")?.let { k -> rowsView.post { showArea(k) } }
     }
 

@@ -1592,6 +1592,8 @@ class TitleActivity : PageActivity() {
             val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
             merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
             paintPlay()
+            // opened by a home-screen card (tools/screens/tests/watch-next.sh): it plays, as with real sources
+            if (autoplay) { autoplay = false; pick()?.let { play(it) } }
             return
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
