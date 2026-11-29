@@ -1492,7 +1492,7 @@ class TitleActivity : PageActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin).let { l ->
+    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else Prefs.text("last_source:$videoId")).let { l ->
         if (!downloading) l
         // Download (Bikram, 2026-11-27: "for download feednet"): within a resolution, feednet comes before any
         // swarm, cached or not; otherwise the usual order, DTS last
