@@ -426,9 +426,13 @@ class TitleActivity : PageActivity() {
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) {
             // the fold check (tools/screens/fold.sh): how often the list was laid out while the head moved, after the
             // first frame (that one takes the chosen card's new size)
+            CentreLayout.watchFrom = android.os.SystemClock.uptimeMillis()
             rowsList.postOnAnimation { rowsList.post {
                 val base = CentreLayout.passes
-                rowsList.postDelayed({ android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}") }, FOLD_MS)
+                rowsList.postDelayed({
+                    CentreLayout.watchFrom = 0
+                    android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
+                }, FOLD_MS)
             } }
         }
         listFade.animate().cancel()
@@ -872,8 +876,12 @@ class TitleActivity : PageActivity() {
 
     /** A collection's films: the page centres the chosen card itself ([centre]), so the list never scrolls on its own to a focused button */
     private class CentreLayout(ctx: android.content.Context) : LinearLayoutManager(ctx) {
-        companion object { var passes = 0 }
-        override fun onLayoutChildren(recycler: RecyclerView.Recycler?, state: RecyclerView.State?) { passes++; super.onLayoutChildren(recycler, state) }
+        companion object { var passes = 0; var watchFrom = 0L }
+        override fun onLayoutChildren(recycler: RecyclerView.Recycler?, state: RecyclerView.State?) {
+            passes++
+            if (watchFrom > 0) android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms")
+            super.onLayoutChildren(recycler, state)
+        }
         override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean) = true
     }
 
@@ -1432,6 +1440,7 @@ class TitleActivity : PageActivity() {
         resetDownload()
         target = f.item()
         videoId = f.id
+        val folding = mode == Mode.COLLECTION && (films.indexOf(f) <= 0) != headOpen
         foldHead(open = films.indexOf(f) <= 0)
         episodeLabel = f.title
         startOver = false
@@ -1440,7 +1449,13 @@ class TitleActivity : PageActivity() {
         adapter.runtimeMin = filmMinutes[f.id] ?: 0
         paintTrailer()
         updateListButton()
-        if (load) loadSources() else {
+        // while the head folds or opens, the chosen card's lines (which source plays) wait for the move to end,
+        // so the list is not laid out mid-move
+        if (load && folding) {
+            loadJob?.cancel()
+            val id = f.id
+            rowsList.postDelayed({ if (videoId == id) loadSources() }, FOLD_MS)
+        } else if (load) loadSources() else {
             loadJob?.cancel()
             sources.clear(); counts.clear(); failed.clear()
             asking = 0
