@@ -1,6 +1,6 @@
 # Movie page: the Watched chip is there and OK on it works (criterion C1). Home, first poster, its page.
 # expect: Play, My List, then Watched
-movie-watched: START READY:Popular OK READY:Sources RIGHT RIGHT FOCUS:Watched
+movie-watched: START READY:Popular OK READY:Sources RIGHT RIGHT FOCUSDESC:Mark_as_watched
 # C1+C4: add to My List, then Watched. expect: the Watched chip reads Watched, and the list chip is back to "My List" (off the list)
 list-on: LEFT OK WAIT2 DESC:On_My_List
 watched-on: RIGHT OK WAIT2 DESC:Watched

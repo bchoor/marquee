@@ -18,7 +18,7 @@ failed=""
 while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
-  want=""; ticks=""; desc=""
+  want=""; ticks=""; desc=""; fdesc=""
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
@@ -33,6 +33,7 @@ while IFS= read -r line <&3; do
         done
         if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
+      FOCUSDESC:*) fdesc=${k#FOCUSDESC:}; fdesc=${fdesc//_/ } ;;
       DESC:*) desc=${k#DESC:}; desc=${desc//_/ } ;;
       FOCUS:*) want=${k#FOCUS:}; want=${want//_/ } ;;
       TICKS) ticks=1 ;;
@@ -49,6 +50,8 @@ while IFS= read -r line <&3; do
   if [ -n "${ticks:-}" ]; then echo "$name ticked: $(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o ' text="[^"]*"' | sed 's/ text=//' | tr '\n' ' ')"; fi
   # DESC:<words> checks that a view on screen has exactly that content description
   if [ -n "$desc" ] && ! grep -qF "content-desc=\"$desc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: DESC:$desc not on screen"; fi
+  # FOCUSDESC:<words>: the focused view has exactly that content description (icon chips have no text)
+  if [ -n "$fdesc" ] && ! grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1 | grep -qF "content-desc=\"$fdesc\""; then failed="$failed $f"; echo "$f: FOCUSDESC:$fdesc failed"; fi
   if [ -n "$want" ]; then
     got=$(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1)
     if [ "$want" = poster ]; then pat='class="android.widget.FrameLayout" package="com.bchoor.marquee" content-desc="[^"]'; else pat="text=\"$want\""; fi
