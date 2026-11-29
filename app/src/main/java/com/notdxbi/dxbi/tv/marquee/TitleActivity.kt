@@ -217,6 +217,8 @@ class TitleActivity : PageActivity() {
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
+        // the emulator test starts a film already on My List (debug builds only)
+        if (BuildConfig.DEBUG && x.getBooleanExtra("testOnList", false)) Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false)
         // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
         // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
         // so Back from the player looked like a restart (Bikram, 2026-11-28)

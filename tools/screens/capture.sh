@@ -18,7 +18,7 @@ failed=""
 while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
-  want=""; ticks=""; desc=""; fdesc=""
+  want=""; ticks=""; desc=""; fdesc=""; nodesc=""
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
@@ -33,6 +33,8 @@ while IFS= read -r line <&3; do
         done
         if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
+      OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
+      NODESC:*) nodesc=${k#NODESC:}; nodesc=${nodesc//_/ } ;;
       FOCUSDESC:*) fdesc=${k#FOCUSDESC:}; fdesc=${fdesc//_/ } ;;
       DESC:*) desc=${k#DESC:}; desc=${desc//_/ } ;;
       FOCUS:*) want=${k#FOCUS:}; want=${want//_/ } ;;
@@ -50,6 +52,8 @@ while IFS= read -r line <&3; do
   if [ -n "${ticks:-}" ]; then echo "$name ticked: $(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o ' text="[^"]*"' | sed 's/ text=//' | tr '\n' ' ')"; fi
   # DESC:<words> checks that a view on screen has exactly that content description
   if [ -n "$desc" ] && ! grep -qF "content-desc=\"$desc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: DESC:$desc not on screen; on screen: $(grep -o 'content-desc="[^"][^"]*"' "$OUT/$f.xml" | sort -u | tr '\n' ' ') texts: $(grep -o ' text="[^"][^"]*"' "$OUT/$f.xml" | sort -u | head -30 | tr '\n' ' ')"; fi
+  # NODESC:<words>: no view on screen has exactly that content description
+  if [ -n "$nodesc" ] && grep -qF "content-desc=\"$nodesc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: NODESC:$nodesc is on screen"; fi
   # FOCUSDESC:<words>: the focused view has exactly that content description (icon chips have no text)
   if [ -n "$fdesc" ] && ! grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1 | grep -qF "content-desc=\"$fdesc\""; then failed="$failed $f"; echo "$f: FOCUSDESC:$fdesc failed, focused: $(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" | head -1 | grep -o 'content-desc="[^"]*"')"; fi
   if [ -n "$want" ]; then
