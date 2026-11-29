@@ -121,8 +121,20 @@ class PlayerControls(
         override fun run() {
             if (activity.isDestroyed) return
             sampleRx()
+            sampleBufferRate()
             handler.postDelayed(this, 1_000)
         }
+    }
+
+    // Bytes the buffer holds per second of video (video + audio), a running average (about the last 30 s)
+    // so the target below settles instead of jumping with each scene's bitrate
+    private var bufferBytesPerSec = 0f
+    private fun sampleBufferRate() {
+        val ahead = exo.totalBufferedDuration / 1000f
+        val used = StreamBuffer.usedBytes()
+        if (ahead < 2f || used <= 0) return
+        val now = used / ahead
+        bufferBytesPerSec = if (bufferBytesPerSec == 0f) now else bufferBytesPerSec + (now - bufferBytesPerSec) / 30f
     }
 
     private val hide = Runnable { if (!panelOpen) { hiddenAt = android.os.SystemClock.uptimeMillis(); hide() } }
@@ -837,22 +849,21 @@ class PlayerControls(
 
     private fun connectionColumn(): StatsPanel.Column {
         val ahead = exo.totalBufferedDuration / 1000f
-        val target = StreamBuffer.maxMs / 1000f
+        // What it fills up to: Load ahead, or the seconds the memory cap holds of this stream, whichever is
+        // less (a 100 Mbps remux fits about 15 s in 192 MB). Bytes per second: the buffer's running average.
+        val fits = if (bufferBytesPerSec > 0f && StreamBuffer.capBytes > 0) StreamBuffer.capBytes / bufferBytesPerSec else Float.MAX_VALUE
+        val target = minOf(StreamBuffer.maxMs / 1000f, fits).coerceAtLeast(ahead)
         val now = rateOver(5_000)
         val needs = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
             ?: Bitrates.of(v.id).takeIf { it > 0 } }
         // Buffering: stalled waiting for data. Slow connection: playing, but data arrives slower than the
-        // video needs and under 15 s is buffered. Memory full: the memory cap (Settings) is reached before
-        // the seconds target, so loading waits for the video to use some (a remux, mostly; paused it stays
-        // there). Smooth: everything else (past stalls stay in the Stalls row).
-        val memoryFull = StreamBuffer.capBytes > 0 && StreamBuffer.usedBytes() >= StreamBuffer.capBytes * 98L / 100 && ahead < target - 1f
+        // video needs and under 15 s is buffered. Smooth: everything else (past stalls stay in the Stalls row).
         val status = when {
             exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady -> "Buffering"
             now != null && needs != null && now < needs && ahead < 15f -> "Slow connection"
-            memoryFull -> "Memory full"
             else -> "Smooth"
         }
-        val color = if (status == "Smooth" || status == "Memory full") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
+        val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val service = when {
@@ -889,6 +900,8 @@ class PlayerControls(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,
                 "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576),
+                // only when Load ahead doesn't fit in the memory cap for this file
+                if (fits < StreamBuffer.maxMs / 1000f) "Limited to %.0f s for this file by the %d MB memory cap (Settings → Memory cap)".format(fits, StreamBuffer.capBytes / 1_048_576) else null,
             ),
         )
     }
