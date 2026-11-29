@@ -6,6 +6,7 @@
 #  C5 title page, remote left on the WILL PLAY card: swarmio's late 4K takes the star and the focus goes with it
 #  C6 same, remote moved to the 1080p card first: focus stays on that card, only the star moves
 #  C2 OK on swarmio's number, Down, OK: order saved as aio,swarmio and still so after Settings is reopened
+#  C7 swarmio's late card moves with the list's stock animation ("anim move" logged during C5)
 #  C4 with that order, the title's WILL PLAY stays on aggsrc' 4K after swarmio answers
 # Prints PASS/FAIL per check.
 set -u
@@ -36,6 +37,8 @@ case "$r" in "rows: 1 swarmio | 2 aggsrc | · Cinemeta") res C1 1 "$r";; *) res 
 # C5: Down from Play lands on the first card, aggsrc' 4K (WILL PLAY until swarmio answers 6 s in)
 stop; title; key 20; sleep 6.5; a=$(arrival); after=$(focus_desc); w=$(will)
 case "$a|$after|$w" in 'focus was=aio.2160p.DV.mkv '*'|'*swarmio*'|swarmio.2160p.mkv') res C5 1 "$a ($after), will $w";; *) res C5 0 "'$a' ($after), will $w";; esac
+m=$(log | grep -o 'anim move [^ ]*' | tail -1)
+case "$m" in "anim move "?*) res C7 1 "$m";; *) res C7 0 "'$m'";; esac
 $A shell screencap -p /sdcard/c5.png; $A pull /sdcard/c5.png "$OUT/c5-late-arrival.png" >/dev/null
 
 # C6: Down, Down (the panel is a column): the remote is on aggsrc' 1080p card when swarmio answers
