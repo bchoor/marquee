@@ -208,6 +208,7 @@ class TitleActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) { MainWatch.watch(15_000); android.util.Log.i("Marquee", "page created at ${android.os.SystemClock.uptimeMillis()}") }
         val x = intent
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
@@ -1273,7 +1274,7 @@ class TitleActivity : PageActivity() {
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
         paintFilms()
-        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "films shown")
+        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "films shown at ${android.os.SystemClock.uptimeMillis()}")
         // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
         jumpTo(films.indexOf(next).coerceAtLeast(0))

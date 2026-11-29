@@ -588,5 +588,35 @@ fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>
 inline fun <T> traced(name: String, block: () -> T): T {
     if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return block()
     android.os.Trace.beginSection(name.take(120))
-    try { return block() } finally { android.os.Trace.endSection() }
+    val t = System.nanoTime()
+    try { return block() } finally { android.os.Trace.endSection(); MainWatch.note(name.substringBefore(' '), System.nanoTime() - t) }
+}
+
+/**
+ * Debug builds (tools/screens/firstdown.sh): for [watch] ms, every main-thread message that runs longer than 16 ms
+ * is logged with what it was (the Handler and Runnable, a coroutine names its own class and line) and the
+ * traced() sections that ran inside it.
+ */
+object MainWatch {
+    private var until = 0L
+    private var start = 0L
+    private var what = ""
+    private val inside = LinkedHashMap<String, LongArray>()
+    fun note(name: String, ns: Long) {
+        if (until == 0L || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
+        inside.getOrPut(name) { LongArray(2) }.let { it[0] += ns; it[1]++ }
+    }
+    fun watch(ms: Long) {
+        until = android.os.SystemClock.uptimeMillis() + ms
+        android.os.Looper.getMainLooper().setMessageLogging { line ->
+            val now = android.os.SystemClock.uptimeMillis()
+            if (line.startsWith(">>>>>")) { start = now; what = line; inside.clear() }
+            else if (line.startsWith("<<<<<")) {
+                val took = now - start
+                if (took > 16) android.util.Log.i("Marquee", "main busy $took ms at $now: " +
+                    what.substringAfter("} ").take(200) + " | " + inside.entries.joinToString(", ") { (k, v) -> "$k ${v[0] / 1_000_000} ms x${v[1]}" })
+                if (now > until) { until = 0L; android.os.Looper.getMainLooper().setMessageLogging(null) }
+            }
+        }
+    }
 }

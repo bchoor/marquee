@@ -502,7 +502,7 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         return Holder(row, thumb, image, title, tag, meta, star, desc, prog, bar, watched, slot)
     }
 
-    override fun onBindViewHolder(h: Holder, position: Int) = paint(h, items[position])
+    override fun onBindViewHolder(h: Holder, position: Int) = traced("mq.bindFilm") { paint(h, items[position]) }
 
     override fun onViewRecycled(h: Holder) {
         if (extras.parent === h.slot) h.slot.removeView(extras)
