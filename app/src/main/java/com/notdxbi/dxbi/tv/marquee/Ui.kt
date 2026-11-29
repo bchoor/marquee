@@ -568,18 +568,21 @@ fun icon(ctx: Context, res: Int) = ContextCompat.getDrawable(ctx, res)
 
 
 /**
- * Changes what a list shows without starting it over: rows that stay keep their place (and the
- * remote's spot), and only what was added or dropped moves. Every list in Marquee updates this way,
- * so filtering, "More" and new results never reload the page or jump the focus.
- * Set the adapter's new data first, then call this with the old and new lists.
+ * The one way a Marquee list changes (CLAUDE.md, "Smooth lists"): rows that stay keep their place (and the
+ * remote's spot), only what was added or dropped moves, and a card is drawn again only when what it shows
+ * changed. Filtering, "More" and new results never reload the page, jump the focus or redraw the rest.
+ * [key] says which item is which. An item is redrawn when it is no longer equal (`==`) to what it was, so a
+ * list's items are data classes holding everything their card shows; [unchanged] is for the rare item that
+ * holds more than it shows. Set the adapter's new data first, then call this with the old and new lists.
+ * Never notifyDataSetChanged(): it redraws every card (the Smooth lists check in CI fails it).
  */
-fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>, new: List<T>, same: (T, T) -> Boolean, unchanged: (T, T) -> Boolean = { _, _ -> false }) {
+fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>, new: List<T>, key: (T) -> Any?, unchanged: (T, T) -> Boolean = { a, b -> a == b }) {
     val was = old.toList()
     val now = new.toList()
     androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
         override fun getOldListSize() = was.size
         override fun getNewListSize() = now.size
-        override fun areItemsTheSame(a: Int, b: Int) = same(was[a], now[b])
+        override fun areItemsTheSame(a: Int, b: Int) = key(was[a]) == key(now[b])
         override fun areContentsTheSame(a: Int, b: Int) = unchanged(was[a], now[b])
     }, false).dispatchUpdatesTo(this)
 }

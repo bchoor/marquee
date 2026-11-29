@@ -162,7 +162,7 @@ object Play : PlaybackBus.Listener {
         val addons = Session.ensureAddons().filter { it.supports("stream", item.type, videoId) && Prefs.streamsOn(it.id) }
         return addons.map { a ->
             scope.async(Dispatchers.IO) {
-                withTimeoutOrNull(20_000) { try { Api.get(a.streamUrl(item.type, videoId)).optJSONArray("streams").objects().map { Source(a, it) } } catch (_: Exception) { null } }.orEmpty()
+                withTimeoutOrNull(20_000) { try { Api.read(a.streamUrl(item.type, videoId)) { j -> j.optJSONArray("streams").objects().map { Source(a, it) } } } catch (_: Exception) { null } }.orEmpty()
             }
         }.awaitAll().flatten().filter { it.url.isNotEmpty() } +
             withTimeoutOrNull(15_000) { try { Emby.sources(item.type, videoId) } catch (_: Exception) { null } }.orEmpty()

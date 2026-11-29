@@ -53,8 +53,8 @@ object Collections {
 
     /** A collection row from one of the add-on's catalogs: popular, topRated or newReleases */
     suspend fun catalog(id: String): List<Item> = try {
-        Api.get("$BASE/catalog/$TYPE/ctmdb.$id.json", 20_000).optJSONArray("metas").objects()
-            .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") }
+        Api.read("$BASE/catalog/$TYPE/ctmdb.$id.json", 20_000) { j -> j.optJSONArray("metas").objects()
+            .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") } }
             .onEach { items.putIfAbsent(it.id, it) }
     } catch (_: Exception) { emptyList() }
 
@@ -63,13 +63,13 @@ object Collections {
     /** Collections whose name matches (the add-on's ctmdb.search catalog): "thor" finds the Thor Collection */
     suspend fun search(q: String): List<Item> = try {
         val extra = "search=" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")
-        Api.get("$BASE/catalog/$TYPE/ctmdb.search/$extra.json", 15_000).optJSONArray("metas").objects()
-            .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") }
+        Api.read("$BASE/catalog/$TYPE/ctmdb.search/$extra.json", 15_000) { j -> j.optJSONArray("metas").objects()
+            .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") } }
             .onEach { items.putIfAbsent(it.id, it) }
     } catch (_: Exception) { emptyList() }
 
     /** A featured franchise as a tile: the picture is its first part's (or first film's) */
-    suspend fun featuredItems(): List<Item> = coroutineScope {
+    suspend fun featuredItems(): List<Item> = offMain {
         FEATURED.map { f -> async {
             items[f.id] ?: run {
                 val pic = if (f.parts.isNotEmpty()) part(f.parts.first())?.let { it.optString("background") to it.optString("poster") }
@@ -80,8 +80,8 @@ object Collections {
     }
 
     /** The films of a collection that are out already, oldest first */
-    suspend fun films(id: String): List<Film> {
-        films[id]?.let { return it }
+    suspend fun films(id: String): List<Film> = offMain {
+        films[id]?.let { return@offMain it }
         val f = FEATURED.firstOrNull { it.id == id }
         val list = coroutineScope {
             when {
@@ -94,11 +94,11 @@ object Collections {
         val out = list.filter { Regex("""tt\d+""").matches(it.id) && it.released.isNotEmpty() && it.released.take(10) <= today }
             .distinctBy { it.id }.sortedBy { it.released }
         if (out.isNotEmpty()) films[id] = out
-        return out
+        return@offMain out
     }
 
     private suspend fun part(id: String): JSONObject? = limit.withPermit {
-        try { Api.get("$BASE/meta/movie/$id.json", 20_000).optJSONObject("meta") } catch (_: Exception) { null }
+        try { Api.read("$BASE/meta/movie/$id.json", 20_000) { it.optJSONObject("meta") } } catch (_: Exception) { null }
     }
 
     private val ratingIn = Regex("""IMDB:\s*([\d.]+)""")
@@ -114,8 +114,9 @@ object Collections {
 
     private suspend fun cinemeta(tt: String): Film? = limit.withPermit {
         try {
-            val m = Api.get("$CINEMETA/meta/movie/$tt.json", 20_000).optJSONObject("meta") ?: return@withPermit null
-            Film(tt, m.optString("name"), m.optString("released"), m.optString("background"), m.optString("imdbRating"))
+            Api.read("$CINEMETA/meta/movie/$tt.json", 20_000) { j ->
+                j.optJSONObject("meta")?.let { m -> Film(tt, m.optString("name"), m.optString("released"), m.optString("background"), m.optString("imdbRating")) }
+            }
         } catch (_: Exception) { null }
     }
 
@@ -138,7 +139,7 @@ object Collections {
     fun years(list: List<Film>) = if (list.isEmpty()) "" else list.first().year.let { a -> list.last().year.let { b -> if (a == b) a else "$a–$b" } }
 
     /** Keep going: started (one film watched or under way) but not finished, the one watched last first */
-    suspend fun keepGoing(candidates: List<Item>): List<Item> = coroutineScope {
+    suspend fun keepGoing(candidates: List<Item>): List<Item> = offMain {
         candidates.distinctBy { it.id }.map { c -> async { c to films(c.id) } }.awaitAll()
             .mapNotNull { (c, list) ->
                 val s = standing(list)
