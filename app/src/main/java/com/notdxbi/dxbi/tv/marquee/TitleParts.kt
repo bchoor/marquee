@@ -46,6 +46,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     var download = false
     /** A collection (mock A2): the source Resume plays carries WILL PLAY, a tag and never a ring (a ring means the remote) */
     var willPlay: String? = null
+    /** A collection's narrow panel (mock A2): the foot shows the running time and the add-on only, so the add-on fits */
+    var compact = false
 
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = if (position >= items.size) -1L else items[position].key.hashCode().toLong()
@@ -182,7 +184,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         h.runsIcon.visibility = h.runs.visibility
         // Mbps from the size over the running time: about what the connection must keep up
         val mbps = Source.mbps(s, runtimeMin)
-        h.rate.text = if (mbps >= 1) "%.0f Mbps".format(mbps) else ""
+        h.rate.text = if (mbps >= 1 && !compact) "%.0f Mbps".format(mbps) else ""
 
         val addon = if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)
         h.addon.text = addon.uppercase()
@@ -351,6 +353,8 @@ class FilmRow(
     val starring: String,
     val desc: String,
     val progress: Float,
+    /** "1h 25m watched · 1h 12m left", or "" */
+    val watched: String,
     val done: Boolean,
     /** "lib" in the library, "dl" downloading, "" neither (only what a source or the server said) */
     val lib: String,
@@ -400,11 +404,14 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         if (on == ring) return
         ring = on
         val p = items.indexOfFirst { it.id == chosen }
-        (list.findViewHolderForAdapterPosition(p) as? Holder)?.let { paint(it, items[p]) }
+        if (p < 0) return
+        // not laid out yet (the page has just opened): repaint it when it is
+        (list.findViewHolderForAdapterPosition(p) as? Holder)?.let { paint(it, items[p]) } ?: notifyItemChanged(p)
     }
 
-    class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
-                 val title: TextView, val meta: MetaLine, val star: TextView, val desc: TextView, val slot: FrameLayout) : RecyclerView.ViewHolder(row)
+    class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val title: TextView, val tag: FrameLayout,
+                 val meta: MetaLine, val star: TextView, val desc: TextView, val prog: LinearLayout, val bar: View,
+                 val watched: TextView, val slot: FrameLayout) : RecyclerView.ViewHolder(row)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
@@ -422,24 +429,34 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         }
         val image = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
-        val track = View(ctx).apply { background = round(Ui.TRACK_ON_PICTURE, 2, ctx) }
-        thumb.addView(track, FrameLayout.LayoutParams(MATCH, ctx.dp(3), Gravity.BOTTOM).apply { setMargins(ctx.dp(4), 0, ctx.dp(4), ctx.dp(3)) })
-        val bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
-        thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(4), 0, 0, ctx.dp(3)) })
         row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(SMALL_W), ctx.dp(SMALL_H)).apply { marginEnd = ctx.dp(12) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-        val title = ctx.label("", 14f, bold = true)
-        words.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+        // the title, then (on the other films) the IN LIBRARY / DOWNLOADING tag by it
+        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = ctx.label("", 14f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        head.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
+        val tag = FrameLayout(ctx)
+        head.addView(tag, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(8) })
+        words.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
         val meta = MetaLine(ctx, 11f)
         words.addView(meta.view, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = ctx.dp(3) })
         val star = ctx.label("", 11f, Ui.MUTED)
         words.addView(star, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
         val desc = ctx.label("", 12f, Ui.DESC, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.25f) }
         words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
+        // how far you are, under the plot (the chosen film only)
+        val track = FrameLayout(ctx).apply { background = round(Ui.TRACK, 2, ctx); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
+        val bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
+        track.addView(bar, FrameLayout.LayoutParams(0, MATCH))
+        val prog = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        prog.addView(track, LinearLayout.LayoutParams(ctx.dp(BAR_W), ctx.dp(3)))
+        val watched = ctx.label("", 11f, Ui.MUTED)
+        prog.addView(watched, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(8) })
+        words.addView(prog, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
         val slot = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
         words.addView(slot, LinearLayout.LayoutParams(MATCH, WRAP))
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-        return Holder(row, thumb, image, track, bar, title, meta, star, desc, slot)
+        return Holder(row, thumb, image, title, tag, meta, star, desc, prog, bar, watched, slot)
     }
 
     override fun onBindViewHolder(h: Holder, position: Int) = paint(h, items[position])
@@ -475,13 +492,24 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         h.title.textSize = if (big) 17f else 14f
         // the ratings line: IMDb, RT (from the server's OMDb), the running time, then EXT only when a source says Extended
         h.meta.set(listOf(
-            r.imdb.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty(),
             Omdb.known(r.id)?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
             r.runtime), lead = false)
-        val tags = listOfNotNull(
-            r.ext?.let { (if (it.isEmpty()) "EXT" else "EXT $it") to Badge.EXTENDED },
-            when (r.lib) { "lib" -> "IN LIBRARY" to Badge.LIB; "dl" -> "DOWNLOADING" to Badge.GOLD; else -> null })
-        for ((text, kind) in tags) h.meta.view.addView(ctx.badge(text, kind), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(8) })
+        // IMDb as the mock's yellow chip and its score, first on the line
+        r.imdb.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { score ->
+            (h.meta.view.getChildAt(0)?.layoutParams as? LinearLayout.LayoutParams)?.marginStart = ctx.dp(9)
+            val imdb = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            imdb.addView(ctx.badge("IMDb", Badge.IMDB))
+            imdb.addView(ctx.label(score, 11f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(4) })
+            h.meta.view.addView(imdb, 0)
+        }
+        r.ext?.let { h.meta.view.addView(ctx.badge(if (it.isEmpty()) "EXT" else "EXT $it", Badge.EXTENDED), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(9) }) }
+        // the other films carry a small library tag by the title; the chosen one has its own library line
+        h.tag.removeAllViews()
+        if (!big) when (r.lib) {
+            "lib" -> h.tag.addView(ctx.badge("IN LIBRARY", Badge.LIB))
+            "dl" -> h.tag.addView(ctx.badge("DOWNLOADING", Badge.GOLD))
+        }
+        h.tag.visibility = if (h.tag.childCount > 0) View.VISIBLE else View.GONE
         h.star.text = if (r.starring.isEmpty()) "" else SpannableStringBuilder("Starring ").apply {
             val a = length
             append(r.starring)
@@ -491,12 +519,23 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         h.desc.text = r.desc
         h.desc.setLines(if (big) 3 else 2)
         h.desc.maxLines = if (big) 3 else 2
-        // how far you are, inside the poster
+        // how far you are, under the plot of the chosen film
         val p = r.progress.coerceIn(0f, 1f)
-        val shows = p > 0f && !r.done
-        h.track.visibility = if (shows) View.VISIBLE else View.GONE
-        h.bar.visibility = h.track.visibility
-        h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = ((ctx.dp(w) - ctx.dp(8)) * p).toInt() }
+        h.prog.visibility = if (big && p > 0f && !r.done) View.VISIBLE else View.GONE
+        // the time beside the bar: what you've watched (bold) and what is left
+        h.watched.text = SpannableStringBuilder(r.watched).apply {
+            val cut = r.watched.indexOf(" · ")
+            if (cut > 0) {
+                setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), 0, cut, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, cut, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        // the chosen card breathes a little more (mock A3): more padding, more room between its lines
+        val pad = ctx.dp(if (big) 10 else 6)
+        h.row.setPadding(pad, pad, pad, pad)
+        val gap = ctx.dp(if (big) 6 else 3)
+        for (v in listOf(h.meta.view, h.star, h.desc, h.prog)) v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply { topMargin = gap }
+        h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (ctx.dp(BAR_W) * p).toInt() }
         if (h.image.tag != r.poster) {
             h.image.tag = r.poster
             h.image.setImageDrawable(null)
@@ -515,5 +554,7 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         const val SMALL_H = 96
         const val BIG_W = 104
         const val BIG_H = 156
+        /** The progress bar under the chosen film's plot (mock A2) */
+        const val BAR_W = 120
     }
 }
