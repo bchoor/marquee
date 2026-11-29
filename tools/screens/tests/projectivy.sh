@@ -55,7 +55,7 @@ HOMEA=$($A shell cmd package query-activities --brief -a android.intent.action.M
 echo "home activity: $HOMEA"; [ -n "$HOMEA" ] && $A shell cmd package set-home-activity "$HOMEA"
 # B
 launcher 3; snap 1-before; echo "before [$(pk 1-before)]"
-if ! grep -q "$LP" "$OUT/1-before.xml"; then res B 0 "Projectivy home not on screen: $(texts 1-before | cut -c1-200)"; elif grep -q 'Breaking Bad' "$OUT/1-before.xml"; then res B 0 "Breaking Bad already shown"; else res B 1 "no Breaking Bad: $(texts 1-before | cut -c1-300)"; fi
+if ! grep -q "$LP" "$OUT/1-before.xml"; then res B 0 "Projectivy home not on screen: $(texts 1-before | cut -c1-200)"; elif grep -q "Welcome!" "$OUT/1-before.xml"; then res B 0 "still on the welcome pages"; elif grep -q 'Breaking Bad' "$OUT/1-before.xml"; then res B 0 "Breaking Bad already shown"; else res B 1 "no Breaking Bad: $(texts 1-before | cut -c1-300)"; fi
 
 # a Marquee card
 $A logcat -c
