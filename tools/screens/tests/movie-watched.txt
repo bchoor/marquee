@@ -1,0 +1,3 @@
+# Movie page: the Watched chip is there and OK on it works (criterion C1). Home, first poster, its page.
+# expect: Play, My List, then Watched
+movie-watched: START READY:Popular OK READY:Sources RIGHT RIGHT FOCUS:Watched

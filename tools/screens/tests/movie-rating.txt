@@ -1,0 +1,4 @@
+# Movie page: a rating shows alone, and OK on it brings both thumbs back (criteria C2 and C3).
+# Play, My List, Watched, then Thumbs up. Rate up: Right must skip Thumbs down; un-rate: Right is Thumbs down again.
+rate-up: START READY:Popular OK READY:Sources RIGHT RIGHT RIGHT FOCUS:Thumbs_up OK RIGHT FOCUS:More_like_this
+rate-clear: LEFT OK RIGHT FOCUS:Thumbs_down
