@@ -99,6 +99,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      * show page. Every way playback ends can then be checked against what was kept.
      */
     private fun testHook(i: Intent) {
+        // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
+        i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"
@@ -273,6 +275,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (e == "trakt.rows" || e == "connected") refreshTrakt()
             // the watch state (bars, watched marks) changed on Trakt, maybe from the other TV
             if (e == "trakt.progress" || e == "connected") lifecycleScope.launch { WatchState.refresh() }
+            if (e == "connected") Trakt.flush()
         }
         // a page picked from Live TV's side menu opens once Live has closed
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
