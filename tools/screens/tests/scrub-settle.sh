@@ -3,32 +3,25 @@
 #   1. Right x5 quickly: no seek during the presses, then exactly one, 25 s on, after the remote settles
 #   2. Right x3 then OK: exactly one seek, at once (well before the 1 s settle)
 #   3. The scrub picture changes between press 1 and press 3, with no seek yet
-# Uses the 2 min test film served the Emby way (as tools/screens/scrub.sh does). Prints PASS/FAIL per check.
+# Uses a 2 min test film served the Jellyfin way (stream, item Trickplay field, one tile). Prints PASS/FAIL per check.
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 WORK=$(mktemp -d)
-mkdir -p "$WORK/emby/Videos/scrubtest" "$WORK/frames" "$OUT"
+mkdir -p "$WORK/jf/Videos/scrubtest/Trickplay/320" "$WORK/jf/Items" "$OUT"
 T0=$(date +%s)
+# served the way Jellyfin serves a library film: the stream, the item with its Trickplay field, one 10x10 tile of
+# 320x180 pictures, one every 10 s (12 for the 2 min film); the static server ignores the query
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 \
-  "$WORK/emby/Videos/scrubtest/stream.mp4"
-ffmpeg -loglevel error -i "$WORK/emby/Videos/scrubtest/stream.mp4" -vf "select=not(mod(n\,250)),scale=320:180" -vsync vfr -q:v 5 "$WORK/frames/%05d.jpg"
-python3 - "$WORK/frames" "$WORK/emby/Videos/scrubtest/index.bif" <<'PY'
-import os, struct, sys
-frames = sorted(os.listdir(sys.argv[1]))
-pics = [open(os.path.join(sys.argv[1], f), 'rb').read() for f in frames]
-head = b'\x89BIF\r\n\x1a\n' + struct.pack('<III', 0, len(pics), 10000) + bytes(44)
-at = 64 + (len(pics) + 1) * 8
-index = b''
-for i, p in enumerate(pics):
-    index += struct.pack('<II', i, at); at += len(p)
-index += struct.pack('<II', 0xFFFFFFFF, at)
-open(sys.argv[2], 'wb').write(head + index + b''.join(pics))
-PY
+  "$WORK/jf/Videos/scrubtest/stream.mp4"
+ffmpeg -loglevel error -i "$WORK/jf/Videos/scrubtest/stream.mp4" -vf "select=not(mod(n\,250)),scale=320:180,tile=10x10" -frames:v 1 -q:v 5 \
+  "$WORK/jf/Videos/scrubtest/Trickplay/320/0.jpg"
+echo '{"Trickplay":{"scrubtest":{"320":{"Width":320,"Height":180,"TileWidth":10,"TileHeight":10,"ThumbnailCount":12,"Interval":10000}}}}' \
+  > "$WORK/jf/Items/scrubtest"
 python3 -m http.server 8096 --directory "$WORK" </dev/null >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 echo "film ready in $(( $(date +%s) - T0 )) s"
-URL="http://10.0.2.2:8096/emby/Videos/scrubtest/stream.mp4?Static=true&api_key=test"
+URL="http://10.0.2.2:8096/jf/Videos/scrubtest/stream.mp4?Static=true&ApiKey=test"
 open_player() {
   $A shell am force-stop com.bchoor.marquee
   $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
