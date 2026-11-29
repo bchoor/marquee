@@ -21,12 +21,15 @@ import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import com.notdxbi.dxbi.tv.BuildConfig
 import com.notdxbi.dxbi.tv.R
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -208,6 +211,7 @@ class TitleActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) { MainWatch.watch(15_000); MainWatch.frames(window, 15_000); android.util.Log.i("Marquee", "page created at ${android.os.SystemClock.uptimeMillis()}") }
         val x = intent
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
@@ -225,6 +229,7 @@ class TitleActivity : PageActivity() {
         target = item
         build()
         name.text = shownName()
+        name.scrollOnce(true)
         backdrop.load(backdropFor(item))
         if (mode == Mode.COLLECTION) {
             banner.load(backdropFor(item))
@@ -792,10 +797,13 @@ class TitleActivity : PageActivity() {
     }
 
     /** The film before or after becomes the chosen one: the remote lands on its Resume/Play, its sources follow after a pause */
-    private fun moveFilm(by: Int): Boolean {
+    private fun moveFilm(by: Int): Boolean = traced("mq.moveFilm") { stepFilm(by) }
+
+    private fun stepFilm(by: Int): Boolean {
         val i = films.indexOfFirst { it.id == target.id }
         val f = films.getOrNull(i + by) ?: return false
         selectFilm(f, load = false)
+        prefetchAfter(f)
         playButton.requestFocus()
         rowFocus?.cancel()
         rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); if (target.id == f.id && pendingLoad) loadSources() }
@@ -1090,6 +1098,7 @@ class TitleActivity : PageActivity() {
             background = m.optString("background").ifEmpty { item.background }, description = m.optString("description").ifEmpty { item.description })
         if (mode != Mode.COLLECTION) target = item
         name.text = shownName()
+        name.scrollOnce(true)
         if (mode == Mode.MOVIE) { if (item.background.isNotEmpty()) poster.load(item.background) }
         else posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
@@ -1268,10 +1277,12 @@ class TitleActivity : PageActivity() {
         if (films.isEmpty()) { headNote.text = "Couldn't load this collection's films"; return }
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
-        paintFilms()
+        paintFilmsNow()
+        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "films shown at ${android.os.SystemClock.uptimeMillis()}")
         // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
         jumpTo(films.indexOf(next).coerceAtLeast(0))
+        prefetchAfter(next)
         rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
         // the ring follows focus changes, and the remote may already sit on Play with no change to report: paint it once
         rowsList.postDelayed({ currentFocus?.let { filmRows.ring(inside(rowsList, it), rowsList) } }, 300)
@@ -1286,21 +1297,57 @@ class TitleActivity : PageActivity() {
                 filmMeta[f.id] = m
                 runtimeMinutes(m.optString("runtime")).let { if (it > 0) filmMinutes[f.id] = it }
             }
-            if (!isDestroyed) paintFilms()
+            if (!isDestroyed) traced("mq.detailsIn") { paintFilms() }
         } }.awaitAll()
-        for (f in films) Omdb.fetch(f.id) { if (!isDestroyed) paintFilms() }
+        for (f in films) Omdb.fetch(f.id) { if (!isDestroyed) traced("mq.ratingsIn") { paintFilms() } }
         adapter.runtimeMin = filmMinutes[target.id] ?: 0
         paintTrailer()
         paintFilms()
     }
 
+    private var filmsPending = false
+
+    /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
+    /** One add-on's sources for [id]: fetched on the IO threads, parsed on the others, never on the main thread */
+    private suspend fun askAddon(a: Addon, type: String, id: String): List<Source> =
+        Api.get(a.streamUrl(type, id)).optJSONArray("streams").let { withContext(Dispatchers.Default) { it.objects().map { s -> Source(a, s) } } }
+
+    /** Add-on answers asked for ahead of time (the films after the chosen one), by the same key as [SourceCache] */
+    private val ahead = HashMap<String, Deferred<List<Source>?>>()
+
+    /**
+     * The next two films' sources are asked for in the background (Bikram, 2026-11-29), so a Down finds them
+     * waiting. Nothing is painted: the answers wait in [ahead] for the page to ask.
+     */
+    private fun prefetchAfter(f: Collections.Film) {
+        val i = films.indexOf(f)
+        for (n in films.drop(i + 1).take(2)) {
+            val t = n.item()
+            for (a in Session.addons.filter { it.supports("stream", t.type, n.id) && Prefs.streamsOn(it.id) }) {
+                val key = "${a.id}|${t.type}|${n.id}"
+                if (SourceCache.get(key) != null || key in ahead) continue
+                ahead[key] = lifecycleScope.async { withTimeoutOrNull(30_000) { try { askAddon(a, t.type, n.id) } catch (_: Exception) { null } } }
+            }
+        }
+    }
+
     private fun paintFilms() {
+        if (filmsPending) return
+        filmsPending = true
+        rowsList.postOnAnimation { filmsPending = false; if (!isDestroyed) paintFilmsNow() }
+    }
+
+    private fun paintFilmsNow() = traced("mq.paintFilms") {
         paintHeadMeta()
         filmRows.set(films.map { f ->
             val m = filmMeta[f.id]
             fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
+            val o = Omdb.known(f.id)
             FilmRow(f.id, f.title, f.year, "https://images.metahub.space/poster/medium/${f.id}/img",
-                imdb = text("imdbRating").ifEmpty { f.rating }, runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
+                imdb = text("imdbRating").ifEmpty { f.rating }.takeIf { it != "null" }.orEmpty().ifEmpty { o?.imdb.orEmpty() }.takeIf { Prefs.showImdb }.orEmpty(),
+                rt = o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
+                mc = o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty(),
+                runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
                 starring = m?.let { names(it, "cast", 3) }.orEmpty(), desc = text("description"),
                 progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty(),
                 loading = f.id !in filmAsked)
@@ -1522,7 +1569,9 @@ class TitleActivity : PageActivity() {
     // ================================================================ sources
 
     /** Every add-on with streams is asked at once; the list fills in as each one answers */
-    private fun loadSources() {
+    private fun loadSources() = traced("mq.loadSources") { askSources() }
+
+    private fun askSources() {
         loadJob?.cancel()
         pendingLoad = false
         sources.clear(); counts.clear(); failed.clear()
@@ -1569,10 +1618,10 @@ class TitleActivity : PageActivity() {
                         return@launch
                     }
                     suspend fun ask() = withTimeoutOrNull(30_000) {
-                        try { Api.get(a.streamUrl(t.type, id)).optJSONArray("streams").objects().map { Source(a, it) } }
-                        catch (e: Exception) { http = e.message ?: "error"; null }
+                        try { askAddon(a, t.type, id) } catch (e: Exception) { http = e.message ?: "error"; null }
                     }
-                    var got = ask()
+                    // the film after the chosen one was asked for already, in the background: its answer
+                    var got = ahead.remove(cacheKey)?.let { try { it.await() } catch (_: Exception) { null } } ?: ask()
                     // aggsrc answers empty when the services behind it (searchsrc) were too slow that time: ask once more
                     if (got != null && got.isEmpty() && a.base.contains("aggsrc", ignoreCase = true)) {
                         kotlinx.coroutines.delay(3_000)
@@ -1607,7 +1656,7 @@ class TitleActivity : PageActivity() {
         }
     }
 
-    private fun merge(got: List<Source>) {
+    private fun merge(got: List<Source>) = traced("mq.merge ${got.size}") {
         val best = LinkedHashMap<String, Source>()
         for (s in sources + got) { val old = best[s.key]; if (old == null || s.score > old.score) best[s.key] = s }
         sources.clear()

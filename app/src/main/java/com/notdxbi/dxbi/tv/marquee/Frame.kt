@@ -464,10 +464,30 @@ abstract class PageActivity : AppCompatActivity() {
      * Every arrow press is decided here, from the declared zones (nav-spec.md): inside a zone the remote
      * steps; at its edge the zone's exit decides. Android's search across the whole window never does.
      */
+    /** Debug builds: the key's wait for the main thread, and the time until the next frame is drawn, as trace sections */
+    private fun keyWait(event: KeyEvent) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val wait = now - event.eventTime
+        android.os.Trace.beginSection("mq.key ${event.keyCode} wait=${wait}ms"); android.os.Trace.endSection()
+        val root = window.decorView
+        val cookie = (now % Int.MAX_VALUE).toInt()
+        android.os.Trace.beginAsyncSection("mq.keyToDraw", cookie)
+        val l = object : android.view.ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                android.os.Trace.endAsyncSection("mq.keyToDraw", cookie)
+                android.util.Log.i("Marquee", "key ${event.keyCode} pressed at ${event.eventTime}: waited $wait ms, drawn ${android.os.SystemClock.uptimeMillis() - event.eventTime} ms after the press")
+                root.post { root.viewTreeObserver.removeOnDrawListener(this) }
+            }
+        }
+        root.viewTreeObserver.addOnDrawListener(l)
+        root.invalidate()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // a cover (the splash) takes every key while it shows
         if (covered()) return true
         if (event.action != KeyEvent.ACTION_DOWN || !::menu.isInitialized) return super.dispatchKeyEvent(event)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) keyWait(event)
         val code = event.keyCode
         val dir = when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
