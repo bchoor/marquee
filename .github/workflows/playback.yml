@@ -42,7 +42,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk && timeout 1500 bash tools/playback/playback.sh </dev/null
+          script: adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk && timeout 150 bash tools/playback/playback.sh </dev/null
       - uses: actions/upload-artifact@v4
         if: always()
         with:
