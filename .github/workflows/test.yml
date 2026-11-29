@@ -1,0 +1,82 @@
+name: Test
+
+# One criterion test from tools/screens/tests/ on an Android TV emulator (same device as Screens), with no
+# screen walk. Each test has a hard 120 s limit (REVIEW.md). Runs twice side by side: "after" on this commit,
+# "before" on main (plus the test's <name>.before.py log lines when it has one), so the run shows the test
+# fails without the change and passes with it. Build, emulator boot and the test are separate steps, timed
+# separately in the job log.
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: test name in tools/screens/tests (without .sh)
+        required: true
+  push:
+    paths: ["tools/screens/tests/**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [after, before]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Which test
+        run: |
+          T="${{ github.event.inputs.test }}"
+          if [ -z "$T" ]; then
+            T=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- tools/screens/tests 2>/dev/null | grep '\.sh$' | head -1 | xargs -r basename | sed 's/\.sh$//')
+          fi
+          [ -n "$T" ] || T=$(ls tools/screens/tests/*.sh | head -1 | xargs basename | sed 's/\.sh$//')
+          echo "TEST=$T" >> "$GITHUB_ENV"; echo "test: $T (${{ matrix.build }})"
+
+      - name: Before = main
+        if: matrix.build == 'before'
+        run: |
+          git checkout origin/main -- app
+          if [ -f "tools/screens/tests/$TEST.before.py" ]; then python3 "tools/screens/tests/$TEST.before.py" app/src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt; fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Build debug APK
+        run: ./gradlew assembleFullDebug --no-daemon
+
+      - name: ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Boot emulator and run the test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            echo "BOOTED $(date -u +%T)"
+            adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
+            adb shell settings put global window_animation_scale 0 && adb shell settings put global transition_animation_scale 0
+            echo "TEST START $(date -u +%T)"
+            OUT=screens timeout 120 bash tools/screens/tests/$TEST.sh </dev/null; r=$?; echo "TEST END $(date -u +%T) exit $r"; [ "${{ matrix.build }}" = before ] || exit $r
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.build }}
+          path: screens/
