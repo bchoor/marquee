@@ -48,6 +48,13 @@ fail=0
 check() { if [ "$2" = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 T1=$(date +%s)
 open_player
+# where the remote is (printed, so a failure is readable from the job log)
+echo "top: $($A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity')"
+$A shell input keyevent 22; sleep 0.5
+$A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+echo "focus after Right: $($A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep 'focused="true"' | grep -oE 'resource-id="[^"]*"' | head -3 | tr '\n' ' ')"
+echo "log so far:"; $A logcat -d -v epoch -s MarqueeScrub:I AndroidRuntime:E | tail -5
+sleep 2
 
 # 3. picture follows the head, no seek yet
 $A logcat -c
@@ -91,5 +98,5 @@ echo "c2: seeks 1.8 s after OK: $TOTAL"
 check "2 Right x3 then OK: exactly 1 seek, at once" $([ "$NOW" = 1 ] && [ "$TOTAL" = 1 ] && echo 1)
 $A exec-out screencap -p > "$OUT/scrub-settle-2.png"
 echo "checks took $(( $(date +%s) - T1 )) s (film $(( T1 - T0 )) s)"
-$A logcat -d -v epoch -s MarqueeScrub:I AndroidRuntime:E > "$OUT/scrub-settle-log.txt" || true
+$A logcat -d -v epoch -s MarqueeScrub:I AndroidRuntime:E | tee "$OUT/scrub-settle-log.txt" | tail -20
 exit $fail
