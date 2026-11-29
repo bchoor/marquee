@@ -23,6 +23,8 @@ What a Marquee change must pass before it is handed to the release thread.
 
 **Scope creep** is allowed only when Bikram approves it, on a decision card. New work then gets its own criteria and goes back through step 3.
 
+**Equal accountability.** The thread and the coordinator are both responsible for the work moving; neither waits on the other. The coordinator tracks every thread and enforces this process. A thread with no answer from the coordinator follows up, again and firmly. If it is still stuck, it escalates to Bikram with a decision card. No work sits idle.
+
 ## One test per criterion
 
 Each criterion goes in the PR, and in the reply, as four lines:
