@@ -475,7 +475,7 @@ abstract class PageActivity : AppCompatActivity() {
         val l = object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
                 android.os.Trace.endAsyncSection("mq.keyToDraw", cookie)
-                android.util.Log.i("Marquee", "key ${event.keyCode}: waited $wait ms, drawn ${android.os.SystemClock.uptimeMillis() - event.eventTime} ms after the press")
+                android.util.Log.i("Marquee", "key ${event.keyCode} pressed at ${event.eventTime}: waited $wait ms, drawn ${android.os.SystemClock.uptimeMillis() - event.eventTime} ms after the press")
                 root.post { root.viewTreeObserver.removeOnDrawListener(this) }
             }
         }

@@ -1,7 +1,7 @@
 name: First Down check
 
 # Why the first Down on a freshly opened collection hesitates (Bikram, 2026-11-29): builds the debug APK, boots the
-# TV emulator and runs tools/screens/firstdown.sh only, with a system trace. Build, boot and test times are separate.
+# TV emulator and runs tools/screens/firstdown.sh only, which logs what the main thread does. Build, boot and test times are separate.
 on:
   push:
     branches: ['claude/**']
@@ -37,9 +37,6 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: echo "boot_s=$(( $(date +%s) - $(cat boot_start) ))" >> times.txt; OUT=firstdown bash tools/screens/firstdown.sh
-      - name: Read the trace
-        if: always()
-        run: pip install -q perfetto && python3 tools/screens/firstdown.py firstdown
       - name: Times
         if: always()
         run: |
