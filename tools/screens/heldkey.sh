@@ -11,6 +11,8 @@ A=$P/com.notdxbi.dxbi.tv.marquee.TitleActivity
 mkdir -p "$OUT"
 t0=$(date +%s)
 adb install -r "$APK" >/dev/null
+adb root >/dev/null 2>&1; adb wait-for-device; sleep 2
+adb shell id | head -1
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell setprop debug.marquee.slow 0
@@ -51,3 +53,4 @@ echo "test_s=$((t1 - t0))" >> "$OUT/times.txt"
 for n in coll show; do
   { echo; echo "### $n: every key and focus move"; cat "$OUT/held-$n.txt" | sed 's/.*MarqueeHeld: //'; } >> "$OUT/summary.md"
 done
+cat "$OUT/summary.md"
