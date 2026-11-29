@@ -134,7 +134,9 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         return Holder(row, main, res, pic, snd, bolt, tags, size, name, runs, runsIcon, rate, addon)
     }
 
-    override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int) {
+    override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int): Unit = vh.bound(
+        // everything the card shows (Smooth lists check, debug builds)
+        if (position >= items.size) listOf("more", more, download) else items[position].let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact) }) {
         if (vh is MoreHolder) {
             vh.text.text = if (download) "More  ·  $more hidden (uncached torrents, disc images)" else "More  ·  $more other source${if (more == 1) "" else "s"}"
             vh.text.setOnClickListener { onMore() }
@@ -332,7 +334,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin)
     }
 
-    override fun onBindViewHolder(h: Holder, position: Int) {
+    override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
+        // everything the row shows (Smooth lists check, debug builds)
+        listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
@@ -510,7 +514,7 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         return Holder(row, thumb, image, title, tag, meta, star, desc, prog, bar, watched, slot)
     }
 
-    override fun onBindViewHolder(h: Holder, position: Int) = traced("mq.bindFilm") { paint(h, items[position]) }
+    override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { listOf(it, it.id == chosen, ring) }) { traced("mq.bindFilm") { paint(h, items[position]) } }
 
     override fun onViewRecycled(h: Holder) {
         if (extras.parent === h.slot) h.slot.removeView(extras)

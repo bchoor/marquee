@@ -190,7 +190,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
         return Holder(box, card, image, title, sub, bar, year, rating)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(items[position]) {
         val item = items[position]
         holder.title.text = item.name
         holder.card.contentDescription = item.name
@@ -279,7 +279,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         return Holder(box, title, list)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.items) }) {
         val row = rows[position]
         // "Movies  4": the row's name, and how many it holds in small muted figures
         holder.title.text = android.text.SpannableStringBuilder(row.title).apply {
