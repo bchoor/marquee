@@ -447,15 +447,30 @@ class TitleActivity : PageActivity() {
         // after the first frame (that one takes the chosen card's new size), up to the slide's end
         val debug = com.notdxbi.dxbi.tv.BuildConfig.DEBUG
         var base = -1
+        var watchers: List<Pair<View, View.OnLayoutChangeListener>> = emptyList()
         if (debug) {
             CentreLayout.watchFrom = android.os.SystemClock.uptimeMillis()
             rowsList.postOnAnimation { rowsList.post { base = CentreLayout.passes } }
+            // which view changed size or place in the move, so a layout the check counts names its cause
+            val views = ArrayList<View>()
+            fun walk(v: View) { views.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(rowsList); walk(headRoot)
+            watchers = views.map { v ->
+                val l = View.OnLayoutChangeListener { w, l, t, r, b, ol, ot, or, ob ->
+                    if (CentreLayout.watchFrom > 0 && (r - l != or - ol || b - t != ob - ot || l != ol || t != ot)) {
+                        val name = try { resources.getResourceEntryName(w.id) } catch (_: Exception) { "" }
+                        android.util.Log.i("Marquee", "fold: view ${w.javaClass.simpleName}$name ${or - ol}x${ob - ot}@$ol,$ot -> ${r - l}x${b - t}@$l,$t at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms")
+                    }
+                }
+                v.addOnLayoutChangeListener(l); v to l
+            }
         }
         rowsList.animate().translationY(if (open) openShift().toFloat() else 0f).setDuration(FOLD_MS).setInterpolator(ease)
             .withEndAction {
                 listSliding = false
                 if (debug) {
                     CentreLayout.watchFrom = 0
+                    for ((v, l) in watchers) v.removeOnLayoutChangeListener(l)
                     if (base >= 0) android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
                 }
                 // what waited for the move (the chosen card's source line) runs once it has ended, not on a parallel timer
