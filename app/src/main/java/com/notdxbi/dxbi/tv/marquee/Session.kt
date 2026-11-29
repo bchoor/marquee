@@ -24,6 +24,14 @@ import org.json.JSONObject
 /** What every screen shares while the app runs */
 object Session {
     var addons: List<Addon> = emptyList()
+        // debug builds: tools/screens/tests/addon-order.sh's stand-in add-ons (the emulator has no Stremio account)
+        get() = if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && Prefs.ready && Prefs.on("test_addons", false)) testAddons else field
+
+    private val testAddons by lazy {
+        fun one(id: String, name: String, vararg res: String) =
+            Addon("http://10.0.2.2:8096/$id/manifest.json", JSONObject().put("id", "test.$id").put("name", name).put("resources", org.json.JSONArray(res.toList())))
+        listOf(one("torrentio", "Torrentio", "stream"), one("aio", "AIOStreams", "stream"), one("cinemeta", "Cinemeta", "catalog", "meta"))
+    }
 
     /** The account's add-ons, fetched again when the app was restarted on a later screen */
     suspend fun ensureAddons(): List<Addon> {
