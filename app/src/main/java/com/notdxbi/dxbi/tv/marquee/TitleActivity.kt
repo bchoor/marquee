@@ -1588,14 +1588,14 @@ class TitleActivity : PageActivity() {
         val t = target
         showAll = false
         // debug builds only: tools/screens/tests/addon-order.sh's stand-in add-ons. aggsrc answers at once
-        // (4K DV, 1080p); swarmio answers 4 s later (4K SDR), as a slow add-on higher in the order would
+        // (4K DV, 1080p); swarmio answers 6 s later (4K SDR), as a slow add-on higher in the order would
         if (BuildConfig.DEBUG && Prefs.on("test_addons", false)) {
             val (tor, aio) = Session.addons
             fun src(a: Addon, name: String, file: String) = Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$file").put("name", name).put("title", file))
             loadJob = lifecycleScope.launch {
                 merge(listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
                 paintPlay()
-                kotlinx.coroutines.delay(4_000)
+                kotlinx.coroutines.delay(6_000)
                 merge(listOf(src(tor, "swarmio 4K", "swarmio.2160p.mkv")))
                 paintPlay()
             }
