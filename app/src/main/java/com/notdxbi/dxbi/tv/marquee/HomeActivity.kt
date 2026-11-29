@@ -101,6 +101,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun testHook(i: Intent) {
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
+        // "testSources": a base URL whose test.mp4 the title page offers as two test sources
+        i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it) }
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"

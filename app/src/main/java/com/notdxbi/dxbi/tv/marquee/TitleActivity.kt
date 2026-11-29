@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
+import com.notdxbi.dxbi.tv.BuildConfig
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1408,6 +1409,13 @@ class TitleActivity : PageActivity() {
         val id = videoId
         val t = target
         showAll = false
+        // debug builds only (R8 drops it from the release): tools/playback/playback.sh's two test sources
+        if (BuildConfig.DEBUG) Prefs.text("test_sources").takeIf { it.isNotEmpty() }?.let { base ->
+            val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
+            merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
+            paintPlay()
+            return
+        }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
         if (askers.isEmpty() && !emby) { headNote.text = "None of your add-ons has sources for this"; return }

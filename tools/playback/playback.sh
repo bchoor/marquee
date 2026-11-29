@@ -1,51 +1,85 @@
 #!/usr/bin/env bash
-# Every way playback can end, on the emulator (debug build, run by .github/workflows/playback.yml).
-# A 5 min test film plays through Play.start as Breaking Bad S1 E1..E5 (HomeActivity's debug test hook),
-# each started at 61 s (past the 60 s floor) and ended a different way 12 s later; then the kept spots are read from the app's prefs and the
-# show page is checked: a bar per episode, Mark as watched, the source used last and WILL PLAY.
+# The six agreed checks of PR #78 / marquee-server#22 on the emulator, under 2 minutes (debug build, run by
+# .github/workflows/playback.yml). A 2 min test film plays through Play.start as Breaking Bad S1 episodes
+# (HomeActivity's debug test hook), starting at 1:01 (past the 60 s floor) for 8 s; a stand-in Marquee
+# server notes the reports; the title page offers two debug-only test sources.
+#  C1 live local spot kept on Back, Home, TV off, app killed, pause then Home
+#  C2 the show page marks in-progress episodes, Resume starts at the spot
+#  C3 Mark as watched clears the bar and the spot
+#  C4 the source used last is picked again and carries WILL PLAY
+#  C5 the TV reports playing, paused and stopped to the server
+#  C6 an Extended file keeps its own spot
 set -x
 OUT=${OUT:-playback}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
+HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 "$WORK/test.mp4"
 python3 -m http.server 8096 --directory "$WORK" </dev/null >/dev/null 2>&1 &
-SERVER=$!
-trap 'kill $SERVER 2>/dev/null' EXIT
-sleep 2
+FILES=$!
+python3 "$(dirname "$0")/standin.py" "$WORK/posts.txt" </dev/null >/dev/null 2>&1 &
+STAND=$!
+trap 'kill $FILES $STAND 2>/dev/null' EXIT
+sleep 1
 URL="http://10.0.2.2:8096/test.mp4"
 log() { echo "$*" | tee -a "$OUT/result.txt"; }
 spots() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | tr '>' '\n' | grep -A1 'name="watch_spots"' | tail -1 | sed 's/&quot;/"/g'; }
 spot() { spots | python3 -c "import json,sys,html; t=html.unescape(sys.stdin.read().split('<')[0]); d=json.loads(t or '{}'); s=d.get('tt0903747:1:$1'); print(int(s['ms']/1000) if s else 0)"; }
-play() { $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testPlay "$URL" --ei testEp "$1" --el testFrom 61000 ${2:+--es testFile "$2"} >/dev/null; sleep 12; }
-fresh() { $A shell am force-stop $PKG; sleep 1; }
+# play EP [FILE] [FROM_MS]: FROM_MS "" resumes where the TV kept it
+play() { $A shell am start -n $HOME_ACT --es testPlay "$URL" --ei testEp "$1" ${2:+--es testFile "$2"} ${3:+--el testFrom "$3"} >/dev/null; sleep 8; }
+fresh() { $A shell am force-stop $PKG; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null; }
-check() { local s; s=$(spot "$1"); if [ "$s" -ge 61 ]; then log "PASS E$1 $2: kept at ${s}s"; else log "FAIL E$1 $2: kept ${s}s"; fi; }
+check() { local s; s=$(spot "$1"); if [ "$s" -ge 61 ]; then log "PASS C1 E$1 $2: kept at ${s}s"; else log "FAIL C1 E$1 $2: kept ${s}s"; fi; }
+sub() { python3 -c "
+import re,sys,html
+t=[html.unescape(m) for m in re.findall(r'text=\"([^\"]*)\"',open(sys.argv[1]).read())]
+for i,v in enumerate(t):
+    if v.startswith('E$1  ·') and i+1<len(t): print(t[i+1]); break
+" "$2"; }
 
-# under 2 min (Bikram, 2026-11-29): each play starts at 61 s and runs 12 s; a stand-in Marquee server notes the reports
-python3 "$(dirname "$0")/standin.py" "$WORK/posts.txt" </dev/null >/dev/null 2>&1 &
-STAND=$!
-sleep 1
-$A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testServer "http://10.0.2.2:8097" >/dev/null; sleep 4
+$A shell am start -n $HOME_ACT --es testServer "http://10.0.2.2:8097" --es testSources "http://10.0.2.2:8096" >/dev/null; sleep 3
 T0=$(date +%s)
-fresh; play 1; $A shell input keyevent 4; sleep 2; check 1 Back
-fresh; play 2; $A shell input keyevent 3; sleep 2; check 2 Home
-fresh; play 3; $A shell input keyevent 223; sleep 2; check 3 Sleep; $A shell input keyevent 224; sleep 1
-fresh; play 4; $A shell am force-stop $PKG; sleep 1; check 4 Killed
-fresh; play 5; $A shell input keyevent 85; sleep 2; $A shell input keyevent 3; sleep 2; check 5 Pause+Home
-# one spot per cut: E6 as an Extended file keeps "#EXTENDED", the plain cut stays empty
-fresh; play 6 test.Extended.1080p.mp4; $A shell input keyevent 4; sleep 2
+# C1
+fresh; play 1 "" 61000; $A shell input keyevent 4; sleep 1; check 1 Back
+fresh; play 2 "" 61000; $A shell input keyevent 3; sleep 1; check 2 Home
+fresh; play 3 "" 61000; $A shell input keyevent 223; sleep 1; check 3 Sleep; $A shell input keyevent 224
+fresh; play 4 "" 61000; $A shell am force-stop $PKG; check 4 Killed
+fresh; play 5 "" 61000; $A shell input keyevent 85; sleep 1; $A shell input keyevent 3; sleep 1; check 5 Pause+Home
+# C6
+fresh; play 6 test.Extended.1080p.mp4 61000; $A shell input keyevent 4; sleep 1
 sp=$(spots)
-case "$sp" in *"tt0903747:1:6#EXTENDED"*) log "PASS cut: Extended keeps its own spot";; *) log "FAIL cut: no Extended spot";; esac
-case "$sp" in *'"tt0903747:1:6"'*) log "FAIL cut: plain cut got the Extended spot";; *) log "PASS cut: plain cut untouched";; esac
-# the reports the server got: playing while it plays, paused on a pause or Home, stopped on Back
-grep '/trakt/playing' "$WORK/posts.txt" > "$OUT/reports.txt" 2>/dev/null
-for st in playing paused stopped; do
-  n=$(grep -c "\"state\":\"$st\"" "$OUT/reports.txt"); if [ "$n" -ge 1 ]; then log "PASS server: $n $st reports"; else log "FAIL server: no $st report"; fi
+case "$sp" in *"tt0903747:1:6#EXTENDED"*) e=1;; *) e=0;; esac
+case "$sp" in *'"tt0903747:1:6"'*) p=1;; *) p=0;; esac
+if [ $e = 1 ] && [ $p = 0 ]; then log "PASS C6: Extended keeps its own spot, plain cut untouched"; else log "FAIL C6: extended=$e plain=$p"; fi
+# C2 resume (and C4 setup: E1 now played from the 720p source, the newest spot)
+before=$(spot 1)
+fresh; play 1 test.720p.mp4 ""; $A shell input keyevent 4; sleep 1
+after=$(spot 1)
+if [ "$after" -ge "$before" ] && [ "$before" -ge 61 ]; then log "PASS C2 resume: E1 went on from ${before}s to ${after}s"; else log "FAIL C2 resume: ${before}s then ${after}s"; fi
+# C2 bars, C4 source: the show page opens on E1
+fresh; $A shell am start -n $HOME_ACT --ez testOpen true >/dev/null
+for i in $(seq 1 15); do sleep 1; dump > "$OUT/show.xml"; grep -q 'left' "$OUT/show.xml" && grep -q 'WILL PLAY' "$OUT/show.xml" && break; done
+$A exec-out screencap -p > "$OUT/show.png"
+bars=0; for n in 1 2 3 4 5; do case "$(sub $n "$OUT/show.xml")" in *left*) bars=$((bars+1));; esac; done
+if [ $bars = 5 ]; then log "PASS C2 bars: E1-E5 say left"; else log "FAIL C2 bars: $bars of 5 say left"; fi
+if grep -q 'WILL PLAY' "$OUT/show.xml" && grep -q 'last used' "$OUT/show.xml" && grep -q '720p' "$OUT/show.xml"; then log "PASS C4: last used 720p source carries WILL PLAY"; else log "FAIL C4: no WILL PLAY / last used"; fi
+# C3 Mark as watched on E1 (focused): hold OK, walk the quick menu to the entry
+$A shell input keyevent --longpress 23; sleep 1
+for i in 1 2 3 4 5; do
+  f=$(dump | tr '>' '\n' | grep 'focused="true"' | grep -o 'text="[^"]*"' | head -1)
+  case "$f" in *"Mark as watched"*) break;; esac; $A shell input keyevent 20; sleep 0.3
 done
-grep -q '"cut":"EXTENDED"' "$OUT/reports.txt" && log "PASS server: cut sent" || log "FAIL server: cut not sent"
-log "took $(( $(date +%s) - T0 )) s"
-kill $STAND 2>/dev/null
+$A shell input keyevent 23; sleep 2
+dump > "$OUT/marked.xml"
+s1=$(sub 1 "$OUT/marked.xml"); k1=$(spot 1)
+case "$s1" in *left*) b=1;; *) b=0;; esac
+if [ $b = 0 ] && [ "$k1" = 0 ]; then log "PASS C3: E1 bar and spot gone"; else log "FAIL C3: bar=$b ('$s1') spot=${k1}s"; fi
+# C5
+grep '/trakt/playing' "$WORK/posts.txt" > "$OUT/reports.txt" 2>/dev/null
+c5=""; for st in playing paused stopped; do grep -q "\"state\":\"$st\"" "$OUT/reports.txt" || c5="$c5 $st"; done
+if [ -z "$c5" ]; then log "PASS C5: playing, paused and stopped reports reached the server"; else log "FAIL C5: missing$c5"; fi
+log "test took $(( $(date +%s) - T0 )) s"
 spots > "$OUT/spots.json"
 cat "$OUT/result.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
