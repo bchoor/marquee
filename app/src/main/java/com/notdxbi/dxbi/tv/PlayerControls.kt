@@ -929,7 +929,7 @@ class PlayerControls(
                 exo.videoFormat?.containerMimeType,
                 "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576),
                 // only when Load ahead doesn't fit in the memory cap for this file
-                if (fits < StreamBuffer.maxMs / 1000f) "Limited to %.0f s for this file by the %d MB memory cap (Settings → Memory cap)".format(fits, StreamBuffer.capBytes / 1_048_576) else null,
+                if (fits < StreamBuffer.maxMs / 1000f) "Limited to %.0f s by the %d MB memory cap, see Settings".format(fits, StreamBuffer.capBytes / 1_048_576) else null,
             ),
         )
     }

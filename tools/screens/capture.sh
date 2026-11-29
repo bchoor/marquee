@@ -4,6 +4,9 @@
 # A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard) ENTER (the keyboard search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
+# PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
+# STATSBTN brings up the player controls and moves the remote to the stats button.
+# TEXT:<words> / NOTEXT:<words> check that a text on screen contains / does not contain them (use _ for a space).
 # TICKS logs the ticked (selected) chips once the step is done. FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
 set -uo pipefail
@@ -18,7 +21,7 @@ failed=""
 while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
-  want=""; ticks=""; desc=""; fdesc=""; nodesc=""
+  want=""; ticks=""; desc=""; fdesc=""; nodesc=""; text=""; notext=""
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
@@ -34,6 +37,26 @@ while IFS= read -r line <&3; do
         if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
       OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
+      PLAYSTATS)
+        if [ -z "${PLAYDIR:-}" ]; then
+          PLAYDIR=$(dirname "$0")/tests   # holds stats-film.mp4, a 100 s test film (no ffmpeg needed on the runner)
+          python3 -m http.server 8096 --directory "$PLAYDIR" </dev/null >/dev/null 2>&1 &
+          trap 'kill $!' EXIT
+          sleep 1
+        fi
+        $A shell am force-stop com.bchoor.marquee
+        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
+          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+        sleep 12 ;;
+      STATSBTN)
+        # bring up the controls, walk Right to the stats button (checked by focus, not by count)
+        $A shell input keyevent 20; sleep 0.7
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          [ "$($A shell dumpsys activity top | grep -E 'app:id/ctl_' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'ctl_[a-z]+' | head -1)" = ctl_stats ] && break
+          $A shell input keyevent 22; sleep 0.4
+        done ;;
+      TEXT:*) text=${k#TEXT:}; text=${text//_/ } ;;
+      NOTEXT:*) notext=${k#NOTEXT:}; notext=${notext//_/ } ;;
       NODESC:*) nodesc=${k#NODESC:}; nodesc=${nodesc//_/ } ;;
       FOCUSDESC:*) fdesc=${k#FOCUSDESC:}; fdesc=${fdesc//_/ } ;;
       DESC:*) desc=${k#DESC:}; desc=${desc//_/ } ;;
@@ -47,11 +70,19 @@ while IFS= read -r line <&3; do
   sleep 1.5
   n=$((n + 1)); f=$(printf '%02d-%s' "$n" "$name")
   $A exec-out screencap -p > "$OUT/$f.png"
-  $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1
+  # a playing video can make a dump fail ("could not get idle state"): try again
+  for try in 1; do
+    $A shell rm -f /sdcard/ui.xml
+    $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1 && break
+    sleep 1
+  done
   # TICKS: list the ticked (selected) chips and tabs on screen, for the log
   if [ -n "${ticks:-}" ]; then echo "$name ticked: $(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o ' text="[^"]*"' | sed 's/ text=//' | tr '\n' ' ')"; fi
   # DESC:<words> checks that a view on screen has exactly that content description
   if [ -n "$desc" ] && ! grep -qF "content-desc=\"$desc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: DESC:$desc not on screen; on screen: $(grep -o 'content-desc="[^"][^"]*"' "$OUT/$f.xml" | sort -u | tr '\n' ' ') texts: $(grep -o ' text="[^"][^"]*"' "$OUT/$f.xml" | sort -u | head -30 | tr '\n' ' ')"; fi
+  # TEXT:<words>: a text on screen contains them; NOTEXT:<words>: none does
+  if [ -n "$text" ] && ! grep -o ' text="[^"]*"' "$OUT/$f.xml" 2>/dev/null | grep -qiF "$text"; then failed="$failed $f"; echo "$f: TEXT:$text not on screen; texts: $(grep -o ' text="[^"][^"]*"' "$OUT/$f.xml" | sort -u | head -60 | tr '\n' ' ')"; fi
+  if [ -n "$notext" ] && grep -o ' text="[^"]*"' "$OUT/$f.xml" 2>/dev/null | grep -qiF "$notext"; then failed="$failed $f"; echo "$f: NOTEXT:$notext is on screen"; fi
   # NODESC:<words>: no view on screen has exactly that content description
   if [ -n "$nodesc" ] && grep -qF "content-desc=\"$nodesc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: NODESC:$nodesc is on screen"; fi
   # FOCUSDESC:<words>: the focused view has exactly that content description (icon chips have no text)

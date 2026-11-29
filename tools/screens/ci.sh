@@ -33,6 +33,15 @@ else
   done
 fi
 adb logcat -d -s AndroidRuntime:E Marquee:* > screens/logcat.txt || true
+# the crashes as text in the job log, so a run can be read without the artifact
+echo '--- crash buffer ---'; adb logcat -d -b crash | head -60 || true
+echo '--- AndroidRuntime FATAL ---'; grep -A12 FATAL screens/logcat.txt | head -60 || true
+echo '--- end ---'
+# the stats-details screenshots as base64 text in the job log, for a reviewer who cannot download the artifact
+for png in screens/stats-details/*.png; do
+  [ -f "$png" ] || continue
+  echo "--- PNG $(basename "$png") ---"; base64 -w 100 "$png"; echo "--- END PNG ---"
+done
 {
   echo "| Phase | Time |"
   echo "|---|---|"
