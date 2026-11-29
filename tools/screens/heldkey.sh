@@ -9,6 +9,7 @@ mkdir -p "$OUT"; t0=$(date +%s)
 adb install -r "$APK" >/dev/null
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
+adb shell setprop debug.marquee.legacyhold "${LEGACY:-0}"
 adb shell setprop debug.marquee.omdb "'94%|92|8.9'"
 adb shell am force-stop $P
 adb shell monkey -p $P -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1; sleep 8

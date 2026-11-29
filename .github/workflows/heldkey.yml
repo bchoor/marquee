@@ -7,6 +7,10 @@ on:
     branches: ['claude/**']
     paths: ['tools/screens/heldkey.*', '.github/workflows/heldkey.yml']
   workflow_dispatch:
+    inputs:
+      legacy:
+        description: '1 = run with the old behaviour (before the fix)'
+        default: '0'
 
 jobs:
   held:
@@ -37,7 +41,7 @@ jobs:
           profile: tv_1080p
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: echo "boot_s=$(( $(date +%s) - $(cat boot_start) ))" >> times.txt; OUT=held bash tools/screens/heldkey.sh
+          script: echo "boot_s=$(( $(date +%s) - $(cat boot_start) ))" >> times.txt; LEGACY=${{ github.event.inputs.legacy || '0' }} OUT=held bash tools/screens/heldkey.sh
       - name: Times
         if: always()
         run: |
