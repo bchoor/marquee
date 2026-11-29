@@ -129,7 +129,7 @@ object Play : PlaybackBus.Listener {
         }
         playing = item
         playingVideo = videoId
-        savedAt = 0L; traktAt = android.os.SystemClock.elapsedRealtime(); wasPaused = false
+        savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
         lastSource = source
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
@@ -305,7 +305,8 @@ object Play : PlaybackBus.Listener {
     // Progress is kept while it plays, not only when the player closes: the TV turned off or the Home
     // button left no close, so the spot was lost (Bikram, 2026-11-29: "episode progress isn't tracked")
     private var savedAt = 0L
-    private var traktAt = 0L
+    private var sentAt = 0L
+    private var pausedAt = 0L
     private var wasPaused = false
 
     override fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) {
@@ -316,16 +317,19 @@ object Play : PlaybackBus.Listener {
         val now = android.os.SystemClock.elapsedRealtime()
         if (!pausedNow && now - savedAt < 5_000) return
         savedAt = now
-        // Trakt and the Stremio library on a pause (Home and TV off pause the player too) and on close; this TV every 5 s
-        // (buffering reads as paused too, so a pause reaches Trakt at most every 30 s)
-        val far = pausedNow && now - traktAt > 30_000
-        if (far) traktAt = now
-        WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, toTrakt = far)
+        // kept on this TV at every report; the Marquee server hears every 10 s while it plays and at once on a
+        // pause (Home and TV off pause the player too) and tells Trakt. Buffering reads as paused too, so a
+        // pause is sent at most every 30 s.
+        val pauseSent = pausedNow && now - pausedAt > 30_000
+        if (pauseSent) pausedAt = now
+        val report = when { pauseSent -> "paused"; !paused && now - sentAt >= 10_000 -> "playing"; else -> null }
+        if (report != null) sentAt = now
+        WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, report = report)
         val entry = Api.libraryItem(library[item.id], item).put("removed", false)
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
         library[item.id] = entry
-        if (far) scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
+        if (pauseSent) scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
     }
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
     override fun onPartyLeave() = Unit

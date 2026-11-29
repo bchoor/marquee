@@ -72,61 +72,12 @@ object Trakt {
         year = m.optString("year"),
     )
 
-    // ---- Send queue (Bikram, 2026-11-29: "track it locally live and push it to trakt on some sort of basis") ----
-    // Every change for Trakt waits in a queue kept on the TV until the server takes it, so a spot or a watched
-    // mark made while the server or the network is away is sent later, not lost. One entry per title or
-    // episode: a newer change replaces the older one (a watched mark replaces a spot).
-
-    private const val OUTBOX = "trakt_outbox"
-    private const val OUTBOX_MAX = 400
-    private val lock = Any()
-    @Volatile private var flushing = false
-    @Volatile private var retryMs = 0L
-
-    private fun outbox() = try { JSONObject(Prefs.text(OUTBOX).ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
-
-    private fun post(path: String, body: JSONObject, key: String = path + "|" + body.optString("id")) {
+    private fun post(path: String, body: JSONObject) {
         if (!available) return
-        synchronized(lock) {
-            val all = outbox()
-            all.put(key, JSONObject().put("path", path).put("body", body).put("at", System.currentTimeMillis()))
-            if (all.length() > OUTBOX_MAX) all.keys().asSequence().toList().sortedBy { all.optJSONObject(it)?.optLong("at") ?: 0 }
-                .take(all.length() - OUTBOX_MAX).forEach { all.remove(it) }
-            Prefs.setText(OUTBOX, all.toString())
-        }
-        flush()
-    }
-
-    /** Sends what waits, oldest first; on a failure keeps the rest and tries again later (30 s, doubling to 10 min) */
-    fun flush() {
-        if (!available || flushing) return
-        flushing = true
         scope.launch {
-            var failed = false
             try {
-                val waiting = synchronized(lock) { outbox() }
-                for (key in waiting.keys().asSequence().toList().sortedBy { waiting.optJSONObject(it)?.optLong("at") ?: 0 }) {
-                    val entry = waiting.optJSONObject(key) ?: continue
-                    val ok = try {
-                        MarqueeServer.http.newCall(Request.Builder().url(base + entry.optString("path"))
-                            .post(entry.optJSONObject("body").toString().toRequestBody(JSON)).build()).execute().use { it.isSuccessful }
-                    } catch (_: Exception) { false }
-                    if (!ok) { failed = true; break }
-                    synchronized(lock) {
-                        val all = outbox()
-                        // only when no newer change came in while this one was on its way
-                        if (all.optJSONObject(key)?.optLong("at") == entry.optLong("at")) { all.remove(key); Prefs.setText(OUTBOX, all.toString()) }
-                    }
-                }
-            } finally { flushing = false }
-            if (failed) {
-                retryMs = (retryMs * 2).coerceIn(30_000L, 600_000L)
-                kotlinx.coroutines.delay(retryMs)
-                flush()
-            } else {
-                retryMs = 0L
-                if (synchronized(lock) { outbox().length() } > 0) flush()
-            }
+                MarqueeServer.http.newCall(Request.Builder().url(base + path).post(body.toString().toRequestBody(JSON)).build()).execute().close()
+            } catch (_: Exception) {}
         }
     }
 
@@ -147,7 +98,7 @@ object Trakt {
             body.put("season", parts.getOrNull(1)?.toIntOrNull() ?: return)
             body.put("episode", parts.getOrNull(2)?.toIntOrNull() ?: return)
         }
-        post("/trakt/watched", body, key = "watch|" + videoId.ifEmpty { item.id })
+        post("/trakt/watched", body)
     }
 
     // ---- Thumbs up / down (Bikram, 2026-11-28) ----
@@ -189,15 +140,19 @@ object Trakt {
         } catch (_: Exception) { false }
     }
 
-    /** Where a film or episode was stopped, in percent, so the other TV picks up there; 0 forgets it */
-    fun paused(item: Item, videoId: String, percent: Double) {
+    /**
+     * The player's report to the Marquee server, which tells Trakt (Bikram, 2026-11-29: "server-led, like
+     * Emby"): every 10 s while it plays ("playing"), and at once on a pause ("paused") or when it closes
+     * ("stopped"). A TV that goes quiet while playing (crash, power off) is sent on by the server itself.
+     */
+    fun playing(item: Item, videoId: String, percent: Double, state: String) {
         if (!item.id.startsWith("tt")) return
-        val body = mark(item).put("progress", percent.coerceIn(0.0, 99.0))
+        val body = mark(item).put("progress", percent.coerceIn(0.1, 99.0)).put("state", state)
         if (item.type != "movie") {
             val parts = videoId.split(':')
             body.put("season", parts.getOrNull(1)?.toIntOrNull() ?: return)
             body.put("episode", parts.getOrNull(2)?.toIntOrNull() ?: return)
         }
-        post("/trakt/progress", body, key = "watch|" + videoId.ifEmpty { item.id })
+        post("/trakt/playing", body)
     }
 }
