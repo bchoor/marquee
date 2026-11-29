@@ -49,7 +49,7 @@ while IFS= read -r line <&3; do
   # TICKS: list the ticked (selected) chips and tabs on screen, for the log
   if [ -n "${ticks:-}" ]; then echo "$name ticked: $(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o ' text="[^"]*"' | sed 's/ text=//' | tr '\n' ' ')"; fi
   # DESC:<words> checks that a view on screen has exactly that content description
-  if [ -n "$desc" ] && ! grep -qF "content-desc=\"$desc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: DESC:$desc not on screen"; fi
+  if [ -n "$desc" ] && ! grep -qF "content-desc=\"$desc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: DESC:$desc not on screen; on screen: $(grep -o 'content-desc="[^"][^"]*"' "$OUT/$f.xml" | sort -u | tr '\n' ' ') texts: $(grep -o ' text="[^"][^"]*"' "$OUT/$f.xml" | sort -u | head -30 | tr '\n' ' ')"; fi
   # FOCUSDESC:<words>: the focused view has exactly that content description (icon chips have no text)
   if [ -n "$fdesc" ] && ! grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1 | grep -qF "content-desc=\"$fdesc\""; then failed="$failed $f"; echo "$f: FOCUSDESC:$fdesc failed"; fi
   if [ -n "$want" ]; then
