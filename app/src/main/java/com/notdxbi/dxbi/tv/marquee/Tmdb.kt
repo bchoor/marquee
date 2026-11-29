@@ -97,6 +97,9 @@ object Tmdb {
             path.contains("/external_ids") -> JSONObject().put("imdb_id", sample.optJSONObject("imdb")?.optString(path.split('/')[2]).orEmpty())
             // films and shows alike (the same sample), so Discover's count shows both kinds were asked for
             path.startsWith("/discover/") || path.contains("/recommendations") || path.contains("/similar") -> sample
+            // a show's id and one season's episodes (the card check's episode scores)
+            path.startsWith("/find/") -> JSONObject().put("tv_results", org.json.JSONArray().put(JSONObject().put("id", 1396)))
+            Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
             else -> null
         }
     }
@@ -130,13 +133,26 @@ object Tmdb {
             .map { it.optString("key") }.distinct()
     }
 
-    /** One season's episode plots (episode number to overview), for shows whose add-on has none (Seinfeld on Cinemeta) */
-    suspend fun seasonOverviews(imdb: String, season: Int): Map<Int, String> {
+    /** One episode as TMDB has it: its plot ("" when none) and its score ("8.4", "" when nobody has voted) */
+    class Episode(val overview: String, val score: String)
+
+    private val seasons = java.util.concurrent.ConcurrentHashMap<String, Map<Int, Episode>>()
+
+    /**
+     * One season's episodes by number, in ONE call per season (the server caches it): the plots for shows whose
+     * add-on has none (Seinfeld on Cinemeta) and each episode's TMDB score (Bikram, 2026-11-29). Kept for the session.
+     */
+    suspend fun season(imdb: String, season: Int): Map<Int, Episode> {
         if (!enabled || !imdb.startsWith("tt")) return emptyMap()
+        seasons["$imdb:$season"]?.let { return it }
         val id = tvIds[imdb] ?: call("/find/$imdb?external_source=imdb_id")?.optJSONArray("tv_results").objects().firstOrNull()?.optInt("id")
             ?.also { tvIds[imdb] = it } ?: return emptyMap()
-        return call("/tv/$id/season/$season")?.optJSONArray("episodes").objects()
-            .mapNotNull { e -> e.optString("overview").trim().takeIf { it.isNotEmpty() }?.let { e.optInt("episode_number") to it } }.toMap()
+        val eps = call("/tv/$id/season/$season")?.optJSONArray("episodes").objects().associate { e ->
+            val score = e.optDouble("vote_average", 0.0).takeIf { it > 0 && e.optInt("vote_count") > 0 }?.let { String.format(java.util.Locale.US, "%.1f", it) }.orEmpty()
+            e.optInt("episode_number") to Episode(e.optString("overview").trim().takeIf { it != "null" }.orEmpty(), score)
+        }
+        if (eps.isNotEmpty()) seasons["$imdb:$season"] = eps
+        return eps
     }
 
     private suspend fun items(path: String, type: String): kotlin.collections.List<Item> =

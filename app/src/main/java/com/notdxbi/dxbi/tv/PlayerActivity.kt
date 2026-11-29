@@ -637,6 +637,9 @@ class PlayerActivity : AppCompatActivity() {
         dim = View(this).apply { setBackgroundColor(0xE6000000.toInt()); alpha = 0f; isClickable = false; isFocusable = false }
         (window.decorView as android.view.ViewGroup).addView(dim, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         upNextCard = findViewById(R.id.up_next)
+        // debug builds: every focus change in the player, for the emulator tests (tools/screens/tests)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> android.util.Log.i("MarqueeFocus", "focus " + focusName(v)) }
         controls = extras?.controls(exo, sound, zoom, accent, next != null, showClock)
             ?: PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null || isLive, ::seek, { PlaybackBus.listener?.onPartyLeave() }) { go -> if (isLive && go) goLive() else finishWith(next = go) }
         if (isLive) {
@@ -829,6 +832,8 @@ class PlayerActivity : AppCompatActivity() {
      * pauses or plays. With the controls showing, the arrows move between them as usual.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            android.util.Log.i("MarqueeFocus", "key ${event.keyCode} on " + focusName(currentFocus) + (if (::controls.isInitialized) " controls=${controls.visible} panel=${controls.panelOpen}" else ""))
         val exo = player ?: return super.dispatchKeyEvent(event)
         // any key wakes the screen from the screensaver (and the key does nothing else)
         if ((dim?.alpha ?: 0f) > 0f) {
@@ -868,6 +873,9 @@ class PlayerActivity : AppCompatActivity() {
         }
         return super.dispatchKeyEvent(event)
     }
+
+    private fun focusName(v: View?): String =
+        if (v == null) "none" else if (v.id != View.NO_ID) try { resources.getResourceEntryName(v.id) } catch (_: Exception) { v.javaClass.simpleName } else v.javaClass.simpleName
 
     private fun segmentEnd(s: Segment, durationMs: Long): Long =
         if (s.end < 0) durationMs else (s.end * 1000).toLong()
@@ -1019,6 +1027,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         if (live != null) { player?.pause(); liveLeft = true }
+        // Home or TV off is leaving, not an interruption: Marquee won't reopen this video by itself
+        if (!isChangingConfigurations) PlaybackBus.left()
     }
     override fun onResume() {
         super.onResume()

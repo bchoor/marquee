@@ -121,7 +121,7 @@ open class SettingsActivity : PageActivity() {
             Row.Head("Show"),
             Row.Sw("IMDb", "From Cinemeta, no key needed", "r_imdb", true),
             Row.Sw("Rotten Tomatoes", "Critics score, from OMDb", "r_rt", true),
-            Row.Sw("Metacritic", "From OMDb, same key", "r_mc", false),
+            Row.Sw("Metacritic", "From OMDb, same key", "r_mc", true),
             Row.Opt("Under posters show", "", "r_under", listOf("IMDb", "Rotten Tomatoes", "Both"), 2),
             Row.Head("OMDb key"),
             Row.Action("Key", if (MarqueeServer.has("omdb")) "Your Marquee server has one: this key is only used without it" else "Free at omdbapi.com · stored on this TV only", "Enter key") { askKey(it) },

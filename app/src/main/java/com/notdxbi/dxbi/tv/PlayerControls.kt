@@ -342,7 +342,9 @@ class PlayerControls(
         // (a spot chosen but not yet settled is not lost)
         commitScrub()
         closePanel()
-        root.visibility = View.GONE
+        // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
+        // timeline (a key only goes to a focused view that has bounds; before, it fell to the full-screen player view)
+        root.visibility = View.INVISIBLE
         clock?.visibility = View.GONE
         playerView.subtitleView?.translationY = 0f
         handler.removeCallbacks(tick)
@@ -724,7 +726,7 @@ class PlayerControls(
         opener = from
         statsPanel = StatsPanel(activity, panel.parent as android.widget.FrameLayout)
         // the stats have the screen to themselves: the controls go away (the stats keep updating), Back brings them back
-        root.visibility = View.GONE
+        root.visibility = View.INVISIBLE
         clock?.visibility = View.GONE
         playerView.subtitleView?.translationY = 0f
         handler.removeCallbacks(hide)
