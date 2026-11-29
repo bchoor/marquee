@@ -10,6 +10,7 @@ on:
       - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/Play.kt'
       - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/WatchState.kt'
       - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt'
+      - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/Trakt.kt'
       - 'tools/playback/**'
       - '.github/workflows/playback.yml'
 
