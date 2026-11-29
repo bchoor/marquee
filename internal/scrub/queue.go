@@ -84,7 +84,7 @@ func New(ctx context.Context, cfg config.Config, probe config.Probe, lib *medias
 	s := &Service{
 		log:      log,
 		st:       store{root},
-		fetch:    NewFetcher(log, cfg.ScrubHostConns, cfg.ScrubHostLimit, cfg.ScrubAllow, private),
+		fetch:    NewFetcher(log, cfg.ScrubHostConns, cfg.ScrubHostLimit, cfg.ScrubAllow, private, cfg.ScrubLAN),
 		dec:      &Decoder{FFmpeg: probe.FFmpeg, Device: cfg.ScrubDevice, VAAPI: probe.HWAccel == "vaapi", Width: cfg.ScrubWidth},
 		interval: cfg.ScrubIntervalS,
 		width:    cfg.ScrubWidth,
