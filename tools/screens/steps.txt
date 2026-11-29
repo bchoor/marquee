@@ -22,6 +22,10 @@ show: START WAIT20 DOWN OK WAIT14
 show-rows: DOWN DOWN WAIT3
 episode-quick: HOLD
 episode: OK WAIT12
+# expect: OK on an episode whose sources aren't in yet: at once its picture spins, the sources' heading says Starting… with the moving bar
+episode-starting: START WAIT20 DOWN OK WAIT14 DOWN DOWN OK
+# expect: then the player opens
+episode-started: WAIT14
 collections: START WAIT20 LEFT DOWN DOWN DOWN DOWN OK WAIT10
 collection: OK WAIT14
 collection-rows: DOWN WAIT2
