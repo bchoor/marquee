@@ -95,7 +95,7 @@ jobs:
 
       - name: Alignment gate
         if: always()
-        run: python3 tools/screens/align.py screens/*.xml | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 tools/screens/align.py $(find screens -name "*.xml") | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
