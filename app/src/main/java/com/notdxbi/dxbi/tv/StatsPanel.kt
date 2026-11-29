@@ -59,9 +59,13 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     }
 
     private val columns = LinearLayout(ctx).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+    /** Details: one row under all the columns, two columns wide, one line per item */
+    private val detailsRow = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), 0) }
+    private var shownDetails: List<String>? = null
 
     init {
         view.addView(columns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        view.addView(detailsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         hint.setPadding(dp(16), dp(8), dp(16), 0)
         fun key(name: String) = TextView(ctx).apply {
             text = name
@@ -95,6 +99,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     fun toggleDetails() {
         details = !details
         shown.indices.forEach { shown[it] = null } // repaint everything
+        shownDetails = null
         paintHint()
     }
 
@@ -115,6 +120,24 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
             shown += null
         }
         cols.forEachIndexed { i, c -> if (shown[i] != c) { fill(cells[i], c); shown[i] = c } }
+        val items = if (details) cols.flatMap { it.raw } else emptyList()
+        if (items != shownDetails) { fillDetails(items); shownDetails = items }
+    }
+
+    private fun fillDetails(items: List<String>) {
+        detailsRow.removeAllViews()
+        if (items.isEmpty()) return
+        detailsRow.addView(View(ctx).apply {
+            background = GradientDrawable().apply { setStroke(dp(1), 0x33FFFFFF, dp(4).toFloat(), dp(3).toFloat()) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(0, dp(8), 0, dp(6)) })
+        items.chunked(2).forEach { pair ->
+            detailsRow.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                pair.forEach { addView(text(it, 10f, Ui.MUTED, Typeface.MONOSPACE), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+                if (pair.size == 1) addView(View(ctx), LinearLayout.LayoutParams(0, 0, 1f))
+                setPadding(0, dp(1), 0, dp(1))
+            })
+        }
     }
 
     private fun fill(cell: LinearLayout, c: Column) {
@@ -145,12 +168,6 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
                 addView(text(v!!, 13f, Ui.TEXT, lines = 2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 setPadding(0, dp(2), 0, dp(2))
             })
-        }
-        if (details && c.raw.isNotEmpty()) {
-            cell.addView(View(ctx).apply {
-                background = GradientDrawable().apply { setStroke(dp(1), 0x33FFFFFF, dp(4).toFloat(), dp(3).toFloat()) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(0, dp(8), 0, dp(6)) })
-            c.raw.forEach { cell.addView(text(it, 10f, Ui.MUTED, Typeface.MONOSPACE, lines = 2)) }
         }
     }
 

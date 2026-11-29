@@ -1,0 +1,8 @@
+# Nerd stats: Details is one full-width row under the 4 columns, 2 columns wide, one line per item (marquee PR #106).
+# A playing video makes view dumps fail, so this test has no text checks: the three screenshots are judged by the reviewer.
+# 01-closed (criteria 1, 2): stats open, details closed: four columns, no Details row, no raw lines in a column
+closed: PLAYSTATS STATSBTN OK WAIT3
+# 02-open (criteria 2 to 4): OK: one Details row under all 4 columns, 2 columns inside, every line on one line, none cut
+open: OK WAIT2
+# 03-shut (criterion 5): OK again: the row is gone, the columns look as in 01-closed
+shut: OK WAIT2
