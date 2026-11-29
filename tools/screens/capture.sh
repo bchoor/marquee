@@ -4,7 +4,7 @@
 # A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard) ENTER (the keyboard search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
-# FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
+# TICKS logs the ticked (selected) chips once the step is done. FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
 set -uo pipefail
 OUT=${OUT:-screens}
@@ -18,7 +18,7 @@ failed=""
 while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
-  want=""
+  want=""; ticks=""
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
@@ -34,6 +34,7 @@ while IFS= read -r line <&3; do
         if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
       FOCUS:*) want=${k#FOCUS:} ;;
+      TICKS) ticks=1 ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
       START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
@@ -43,6 +44,8 @@ while IFS= read -r line <&3; do
   n=$((n + 1)); f=$(printf '%02d-%s' "$n" "$name")
   $A exec-out screencap -p > "$OUT/$f.png"
   $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1
+  # TICKS: list the ticked (selected) chips and tabs on screen, for the log
+  if [ -n "${ticks:-}" ]; then echo "$name ticked: $(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o ' text="[^"]*"' | sed 's/ text=//' | tr '\n' ' ')"; fi
   if [ -n "$want" ]; then
     got=$(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1)
     if [ "$want" = poster ]; then pat='class="android.widget.FrameLayout" package="com.bchoor.marquee" content-desc="[^"]'; else pat="text=\"$want\""; fi
