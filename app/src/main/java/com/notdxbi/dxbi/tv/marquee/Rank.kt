@@ -9,6 +9,8 @@ import org.json.JSONObject
  * disc > web only break ties. Cached (instant) sources come first, since the others only start a download.
  */
 class Source(val addon: Addon, val json: JSONObject) {
+    /** Debug builds: reading a source is the section "mq.parse" (tools/screens/smooth.sh) */
+    private val readStart = System.nanoTime()
     val url: String = json.optString("url")
     val name: String = json.optString("name")
     private val text: String = listOf(name, json.optString("title"), json.optString("description")).joinToString("\n")
@@ -243,6 +245,8 @@ class Source(val addon: Addon, val json: JSONObject) {
         ?: fileName.ifEmpty { url.substringBefore('?') }
 
     val headers: JSONObject? = json.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
+
+    init { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.note("mq.parse", System.nanoTime() - readStart) }
 
     companion object {
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */

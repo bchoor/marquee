@@ -85,8 +85,8 @@ class PlayerActivity : AppCompatActivity() {
                 (0 until search.length()).mapNotNull { search.optJSONObject(it) }.map { q ->
                     async {
                         val byName = "filename=" in q.optString("url")
-                        try { com.notdxbi.dxbi.tv.marquee.Api.get(q.optString("url"), 20_000).optJSONArray("subtitles")
-                            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Triple(q.optString("name"), byName, it) } } ?: emptyList() }
+                        try { com.notdxbi.dxbi.tv.marquee.Api.read(q.optString("url"), 20_000) { j -> j.optJSONArray("subtitles")
+                            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Triple(q.optString("name"), byName, it) } } ?: emptyList() } }
                         catch (_: Exception) { emptyList() }
                     }
                 }.awaitAll().flatten()
