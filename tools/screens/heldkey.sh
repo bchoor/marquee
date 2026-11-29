@@ -25,9 +25,12 @@ DEV=$(adb shell getevent -p | awk '/^add device/ {d=$4} /KEY.*\(0067\)|0067/ && 
 [ -z "$DEV" ] && DEV=$(adb shell getevent -p | awk '/^add device/ {d=$4} /0067/ {print d; exit}')
 echo "input device: $DEV" | tee "$OUT/summary.md"
 # KEY_UP 103, KEY_DOWN 108
-# the arrows pressed back to back, in one process (as fast as the input service takes them), then one at a time
-rapid() { adb shell "input keyevent $(printf "$1 %.0s" $(seq 1 12))"; }
-slow() { for _ in $(seq 1 12); do adb shell input keyevent $1; done; }
+# a real hold: the emulator console presses the key, the input dispatcher repeats it (repeatCount rises), then it is released
+hold() { # key seconds
+  adb emu event send "EV_KEY:$1:1" 2>&1 | head -2
+  sleep $2
+  adb emu event send "EV_KEY:$1:0" 2>&1 | head -2
+}
 run() { # name start-args
   local n=$1; shift
   adb logcat -c
@@ -37,10 +40,10 @@ run() { # name start-args
     sleep 1
   else sleep 7; fi
   adb exec-out screencap -p > "$OUT/$n-0-start.png"
-  rapid 20; sleep 1; adb exec-out screencap -p > "$OUT/$n-1b.png"; slow 20
+  hold KEY_DOWN 3
   sleep 1
   adb exec-out screencap -p > "$OUT/$n-1-after-down.png"
-  rapid 19; sleep 1; slow 19
+  hold KEY_UP 3
   sleep 1
   adb exec-out screencap -p > "$OUT/$n-2-after-up.png"
   adb logcat -d -s MarqueeHeld > "$OUT/held-$n.txt"
