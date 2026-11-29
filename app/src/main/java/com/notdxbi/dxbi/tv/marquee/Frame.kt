@@ -329,6 +329,8 @@ abstract class PageActivity : AppCompatActivity() {
             Exit.ToMenu -> if (fresh) openMenu()
             Exit.ToSheet -> if (fresh) from?.sheet?.invoke()?.let { openSheet(it) }
             is Exit.To -> {
+                // a held ▲ ▼ stops at the zone's edge: leaving it takes a fresh press
+                if (!fresh && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) && !legacyHold()) return
                 val z = exit.zone() ?: return
                 if (!focus(z) && depth < 6) take(z.exit(dir), dir, z, fresh, depth + 1)
             }
@@ -483,6 +485,41 @@ abstract class PageActivity : AppCompatActivity() {
         root.invalidate()
     }
 
+    /**
+     * Debug builds only: `am broadcast -a com.bchoor.marquee.HOLD --es key DOWN --ei n 8 --ei ms 60` holds the key like a remote:
+     * one press, then n repeats (repeatCount 1..n) every ms, then the release. Each repeat logs what had the remote when it arrived
+     * (tag MarqueeHold), so a held key that finds the remote nowhere shows as focus=null.
+     */
+    private fun legacyHold() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && debugProp("legacyhold") == "1"
+
+    private var holdReceiver: android.content.BroadcastReceiver? = null
+    override fun onStart() { super.onStart(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold() }
+    override fun onStop() { holdReceiver?.let { unregisterReceiver(it) }; holdReceiver = null; super.onStop() }
+
+    private fun registerHold() {
+        if (holdReceiver != null) return
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                val code = if (i.getStringExtra("key") == "UP") KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+                val n = i.getIntExtra("n", 8); val ms = i.getIntExtra("ms", 60).toLong()
+                val t0 = android.os.SystemClock.uptimeMillis()
+                for (k in 0..n) h.postDelayed({
+                    val f = currentFocus
+                    android.util.Log.i("MarqueeHold", "step $k focus=${if (f == null) "null" else (f.contentDescription ?: f.javaClass.simpleName)}")
+                    dispatchKeyEvent(KeyEvent(t0, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, code, k))
+                }, k * ms)
+                h.postDelayed({
+                    dispatchKeyEvent(KeyEvent(t0, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
+                    android.util.Log.i("MarqueeHold", "done focus=${currentFocus?.let { it.contentDescription ?: it.javaClass.simpleName }}")
+                }, (n + 1) * ms + 300)
+            }
+        }
+        holdReceiver = r
+        val f = android.content.IntentFilter("com.bchoor.marquee.HOLD")
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, android.content.Context.RECEIVER_EXPORTED) else registerReceiver(r, f)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // a cover (the splash) takes every key while it shows
         if (covered()) return true
@@ -497,7 +534,15 @@ abstract class PageActivity : AppCompatActivity() {
             else -> return super.dispatchKeyEvent(event)
         }
         // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
-        val f = currentFocus ?: run { if (zoneList.isEmpty()) return super.dispatchKeyEvent(event); back2page(); return true }
+        var f = currentFocus
+        // the remote on a bare list (Android parks it there while a card hands over its buttons) is as good as nowhere
+        if (f is androidx.recyclerview.widget.RecyclerView && event.repeatCount > 0 && !legacyHold()) f = null
+        if (f == null) {
+            if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
+            back2page()
+            // a held key arriving while a card hands the remote over (a few ms) is not lost: the remote goes back and the step runs
+            f = currentFocus?.takeIf { event.repeatCount > 0 && !legacyHold() && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) } ?: return true
+        }
         if (menu.contains(f)) return menu.key(code) { closeMenu() } || super.dispatchKeyEvent(event)
         val s = sheet
         if (s != null) {
