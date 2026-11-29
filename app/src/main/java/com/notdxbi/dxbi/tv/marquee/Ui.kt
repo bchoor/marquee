@@ -606,6 +606,24 @@ object MainWatch {
         if (until == 0L || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
         inside.getOrPut(name) { LongArray(2) }.let { it[0] += ns; it[1]++ }
     }
+    /** Each slow frame of [w] split into Android's own phases (FrameMetrics), so a slow frame says where its time went */
+    fun frames(w: android.view.Window, ms: Long) {
+        val stop = android.os.SystemClock.uptimeMillis() + ms
+        val l = object : android.view.Window.OnFrameMetricsAvailableListener {
+            override fun onFrameMetricsAvailable(win: android.view.Window, m: android.view.FrameMetrics, dropped: Int) {
+                fun f(k: Int) = m.getMetric(k) / 1_000_000
+                val total = f(android.view.FrameMetrics.TOTAL_DURATION)
+                if (total > 50) android.util.Log.i("Marquee", "frame $total ms at ${android.os.SystemClock.uptimeMillis()}: " +
+                    "input ${f(android.view.FrameMetrics.INPUT_HANDLING_DURATION)}, animation ${f(android.view.FrameMetrics.ANIMATION_DURATION)}, " +
+                    "measure+layout ${f(android.view.FrameMetrics.LAYOUT_MEASURE_DURATION)}, draw ${f(android.view.FrameMetrics.DRAW_DURATION)}, " +
+                    "sync ${f(android.view.FrameMetrics.SYNC_DURATION)}, GPU commands ${f(android.view.FrameMetrics.COMMAND_ISSUE_DURATION)}, " +
+                    "swap ${f(android.view.FrameMetrics.SWAP_BUFFERS_DURATION)}, waited ${f(android.view.FrameMetrics.UNKNOWN_DELAY_DURATION)}")
+                if (android.os.SystemClock.uptimeMillis() > stop) android.os.Handler(android.os.Looper.getMainLooper()).post { win.removeOnFrameMetricsAvailableListener(this) }
+            }
+        }
+        w.addOnFrameMetricsAvailableListener(l, android.os.Handler(android.os.HandlerThread("frames").apply { start() }.looper))
+    }
+
     fun watch(ms: Long) {
         until = android.os.SystemClock.uptimeMillis() + ms
         android.os.Looper.getMainLooper().setMessageLogging { line ->
