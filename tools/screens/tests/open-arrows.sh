@@ -21,36 +21,39 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 echo "film ready in $(( $(date +%s) - T0 )) s"
 URL="http://10.0.2.2:8096/jf/Videos/scrubtest/stream.mp4?Static=true&ApiKey=test"
-focus() { $A shell dumpsys activity top | grep -E 'app:id/' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'app:id/[a-z_]+' | tail -1; }
 fail=0
 check() { if [ "$2" = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+log() { $A logcat -d -s MarqueeFocus:I | grep MarqueeFocus | sed 's/.*MarqueeFocus: //'; }
+open() {
+  $A shell am force-stop com.bchoor.marquee
+  $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
+    --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+  sleep 4
+  $A logcat -c
+}
+keys() { for k in "$@"; do $A shell input keyevent $k; sleep 0.4; done; }
 T1=$(date +%s)
-$A shell am force-stop com.bchoor.marquee
-$A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
-  --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
-sleep 2.5
-F0=$(focus); echo "opened: focus $F0"
-$A exec-out screencap -p > "$OUT/open-arrows-0.png"
-$A shell input keyevent 22; sleep 0.4; F1=$(focus); echo "after Right: $F1"
-$A shell input keyevent 21; sleep 0.4; F2=$(focus); echo "after Left: $F2"
-$A shell input keyevent 20; sleep 0.4; F3=$(focus); echo "after Down: $F3"
-$A shell input keyevent 19; sleep 0.4; F4=$(focus); echo "after Up: $F4"
-$A exec-out screencap -p > "$OUT/open-arrows-1.png"
-check "1 Right moves focus off the play button" $([ "$F0" = "app:id/ctl_play" ] && [ -n "$F1" ] && [ "$F1" != "$F0" ] && case "$F1" in app:id/ctl_*) echo 1;; esac)
-check "2 Down leaves the button row, Up comes back" $([ -n "$F3" ] && [ "$F3" != "$F2" ] && [ "$F4" = "$F2" ] && echo 1)
-# reproduce: the same, with Settings > Stream stats overlay on (it opens Stream stats as the video starts)
+
+# A. stats overlay off: Down brings up the controls, then Right, Left, Down, Up
+open
+keys 20 22 21 20 19
+A_LOG=$(log); echo "--- A (stats off): Down Right Left Down Up"; echo "$A_LOG"
+$A exec-out screencap -p > "$OUT/open-arrows-A.png"
+# 1: after the Right, focus is on a control button other than play
+check "1 Right moves focus off the play button" $(echo "$A_LOG" | sed -n '/^key 22/,$p' | sed -n '2,/^key/p' | grep -qE '^focus ctl_' && echo "$A_LOG" | sed -n '/^key 22/,/^key 21/p' | grep -E '^focus ctl_' | grep -vq ctl_play && echo 1)
+# 2: the Down after Left leaves the button row and Up comes back
+check "2 Down leaves the button row, Up comes back" $(echo "$A_LOG" | awk '/^key 20/{n++} n==2&&/^focus/{d=$2} /^key 19/{u=1} u&&/^focus/{up=$2} END{if(d!=""&&up!=""&&d!=up)print 1}')
+
+# B. Settings > Stream stats overlay on (Stream stats opens as the video starts): Right, Down, then Back, OK, Right
 $A shell am force-stop com.bchoor.marquee
 printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" '<map>' '<boolean name="stats_overlay" value="true" />' '</map>' > "$WORK/prefs.xml"
 $A shell "run-as com.bchoor.marquee sh -c 'mkdir -p shared_prefs; cat > shared_prefs/marquee.xml'" < "$WORK/prefs.xml"
-echo "prefs: $($A shell "run-as com.bchoor.marquee cat shared_prefs/marquee.xml" | grep stats_overlay)"
-$A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
-  --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
-sleep 3.5
-S0=$(focus); echo "stats on, opened: focus $S0"
-$A shell input keyevent 22; sleep 0.4; S1=$(focus); echo "stats on, after Right: $S1"
-$A shell input keyevent 20; sleep 0.4; S2=$(focus); echo "stats on, after Down: $S2"
-$A exec-out screencap -p > "$OUT/open-arrows-stats.png"
-echo "repro (stats overlay on): focus moved on Right: $([ "$S1" != "$S0" ] && echo yes || echo no)"
+open
+keys 22 20
+$A exec-out screencap -p > "$OUT/open-arrows-B.png"
+keys 4 23 22
+B_LOG=$(log); echo "--- B (stats on): Right Down, then Back OK Right"; echo "$B_LOG"
+echo "B: focus changes before Back: $(echo "$B_LOG" | sed -n '1,/^key 4 /p' | grep -c '^focus'), after Back+OK: $(echo "$B_LOG" | sed -n '/^key 4 /,$p' | grep -c '^focus')"
 echo "checks took $(( $(date +%s) - T1 )) s"
 $A logcat -d -s AndroidRuntime:E | tail -5
 exit $fail
