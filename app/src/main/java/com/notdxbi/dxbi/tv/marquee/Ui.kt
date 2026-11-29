@@ -648,5 +648,14 @@ fun TextView.scrollOnce(on: Boolean) {
     marqueeRepeatLimit = 1
     val e = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
     if (ellipsize != e) ellipsize = e
-    if (isSelected != on) isSelected = on
+    if (isSelected != on) {
+        isSelected = on
+        // debug builds (tools/screens/titles.sh): where the title is and whether it fits, once it is laid out
+        if (on && com.notdxbi.dxbi.tv.BuildConfig.DEBUG) postDelayed({
+            val at = IntArray(2).also { getLocationOnScreen(it) }
+            val need = paint.measureText(text.toString()) + totalPaddingLeft + totalPaddingRight
+            android.util.Log.i("Marquee", "scroll title '$text' at ${at[0]},${at[1]},${at[0] + width},${at[1] + height} " +
+                "fits=${need <= width}")
+        }, 400)
+    }
 }
