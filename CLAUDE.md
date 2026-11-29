@@ -5,7 +5,7 @@
 - Keep the signing key and `applicationId` (`com.bchoor.marquee`) unchanged, and keep the version code rising, so updates install over the TV's copy.
 - Code is derived from dx.bi (GPL-3.0): keep LICENSE and NOTICE.md, and credit dx.bi. Never use dx.bi's name or logo as branding.
 - Licences: our own code is PolyForm Noncommercial 1.0.0; the player files that came from dx.bi stay GPL-3.0-or-later and are listed in REUSE.toml. A new file is ours (PolyForm Noncommercial 1.0.0). Anything copied from dx.bi or another GPL project goes on that list. The app as a whole ships under GPL-3.0.
-- No unit tests. Verify on the TV.
+- No unit tests. Test in the emulator as REVIEW.md says (every test under 2 minutes); the Cube is only the release smoke check.
 - UI building blocks live in `marquee/Ui.kt`; use them, never raw views (Bikram: "managed centrally"):
   - Scrollers: `hScroll` / `vScroll` / `scrollList` only. They clip at their own edge, so a focused card grows whole and nothing spills behind another panel. Never set `clipChildren`/`clipToPadding` on them.
   - Text that changes as the remote moves (plots, hero titles, details) uses `label(..., reserve = true)`, so it keeps its height and nothing under it jumps.
