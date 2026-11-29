@@ -103,6 +103,12 @@ object WatchState {
         Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
     }
 
+    /** Marked watched by mistake: no longer watched */
+    fun unmarkedWatched(videoId: String) {
+        remoteWatched = remoteWatched - videoId
+        Prefs.setSet("watched_eps", Prefs.set("watched_eps") - videoId)
+    }
+
     /** Reads Trakt's watch state from the Marquee server; true when it changed what a page shows */
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         if (!MarqueeServer.connected) return@withContext false

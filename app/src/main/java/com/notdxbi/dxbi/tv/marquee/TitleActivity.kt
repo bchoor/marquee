@@ -1908,10 +1908,10 @@ class TitleActivity : PageActivity() {
         }
     }
 
-    /** Watched: the film counts as seen (here, Trakt, Jellyfin) and leaves My List; one-way */
+    /** Watched: the film counts as seen (here, Trakt, Jellyfin) and leaves My List; OK again undoes it (it stays off My List) */
     private fun markMovieWatched() {
-        if (Collections.watched(item.id)) return
-        Play.markWatched(item) { ok ->
+        val was = Collections.watched(item.id)
+        (if (was) Play::markUnwatched else Play::markWatched)(item) { ok ->
             runOnUiThread {
                 if (!ok) Toast.makeText(this, "Couldn't mark as watched", Toast.LENGTH_SHORT).show()
                 paintWatched(); updateListButton()

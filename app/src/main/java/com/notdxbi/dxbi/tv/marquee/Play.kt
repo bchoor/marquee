@@ -292,6 +292,15 @@ object Play : PlaybackBus.Listener {
         scope.launch { Emby.markPlayed(item.type, video) }
     }
 
+    /** The Watched chip pressed again: the film is unwatched again, here and on Trakt (it does not go back on My List) */
+    fun markUnwatched(item: Item, done: (Boolean) -> Unit) {
+        val entry = Api.libraryItem(library[item.id], item)
+        entry.getJSONObject("state").put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0)
+        WatchState.unmarkedWatched(item.id)
+        save(entry, done)
+        Trakt.watched(item, item.id, on = false)
+    }
+
     /** Hold OK → Remove from Continue: forgets where it stopped, nothing else (not marked as seen) */
     fun dropProgress(item: Item, done: (Boolean) -> Unit) {
         val entry = library[item.id]?.let { Api.libraryItem(it, item) } ?: return done(false)
