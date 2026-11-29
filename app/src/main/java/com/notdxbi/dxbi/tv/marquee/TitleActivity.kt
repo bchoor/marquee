@@ -292,13 +292,13 @@ class TitleActivity : PageActivity() {
                         // the films above and below fade out at the list's edges (mock A2)
                         isVerticalFadingEdgeEnabled = true
                         setFadingEdgeLength(dp(56))
-                        // room above the first film and below the last, so either can sit in the middle. It is
-                        // item spacing, not padding: the fade is drawn at the padding line, so padding would fade the
-                        // chosen film itself (seen on the Sony, v0.1.97)
+                        // room below the last film, so it can sit in the middle. The first film sits at the top, under
+                        // the collection's head (mock A3). Item spacing, not padding: the fade is drawn at the padding
+                        // line, so padding would fade the chosen film itself (seen on the Sony, v0.1.97)
                         addItemDecoration(object : RecyclerView.ItemDecoration() {
                             override fun getItemOffsets(out: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
                                 val p = parent.getChildAdapterPosition(view)
-                                out.top = if (p == 0) endRoom() else 0
+                                out.top = 0
                                 out.bottom = if (p >= 0 && p == state.itemCount - 1) endRoom() else 0
                             }
                         })
@@ -468,7 +468,7 @@ class TitleActivity : PageActivity() {
     /** The room above the first film and below the last: enough for either to sit in the middle */
     private fun endRoom() = (rowsList.height / 2 - dp(CHOSEN_HALF)).coerceAtLeast(0)
 
-    /** Puts film [pos] in the middle at once (the first film's offset already holds [endRoom]) */
+    /** Puts film [pos] in the middle at once (the first film at the top) */
     private fun jumpTo(pos: Int) =
         (rowsList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(pos, if (pos == 0) 0 else endRoom())
 
