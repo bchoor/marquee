@@ -25,8 +25,10 @@ DEV=$(adb shell getevent -p | awk '/^add device/ {d=$4} /KEY.*\(0067\)|0067/ && 
 [ -z "$DEV" ] && DEV=$(adb shell getevent -p | awk '/^add device/ {d=$4} /0067/ {print d; exit}')
 echo "input device: $DEV" | tee "$OUT/summary.md"
 # KEY_UP 103, KEY_DOWN 108
-hold() { # key seconds
-  adb shell "sendevent $DEV 1 $1 1; sendevent $DEV 0 0 0; sleep $2; sendevent $DEV 1 $1 0; sendevent $DEV 0 0 0"
+hold() { # key seconds: the emulator console presses and releases a real key, the input dispatcher repeats it
+  adb emu event send "EV_KEY:$1:1" "EV_SYN:SYN_REPORT:0" 2>&1 | head -3
+  sleep $2
+  adb emu event send "EV_KEY:$1:0" "EV_SYN:SYN_REPORT:0" >/dev/null 2>&1
 }
 run() { # name start-args
   local n=$1; shift
@@ -37,10 +39,10 @@ run() { # name start-args
     sleep 1
   else sleep 7; fi
   adb exec-out screencap -p > "$OUT/$n-0-start.png"
-  hold 108 3          # DOWN held 3 s
+  hold KEY_DOWN 3          # DOWN held 3 s
   sleep 1
   adb exec-out screencap -p > "$OUT/$n-1-after-down.png"
-  hold 103 3          # UP held 3 s
+  hold KEY_UP 3          # UP held 3 s
   sleep 1
   adb exec-out screencap -p > "$OUT/$n-2-after-up.png"
   adb logcat -d -s MarqueeHeld > "$OUT/held-$n.txt"
