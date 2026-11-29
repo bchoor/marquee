@@ -63,11 +63,11 @@ class TitleActivity : PageActivity() {
     /** "More" pressed: every source, not only the best few of each resolution */
     private var showAll = false
     /**
-     * The filter (Bikram, 2026-11-28): every chip starts on and you turn off what you don't want; chips in a
-     * group are OR. What's off sticks across titles (Prefs); Settings > Sources says where a group starts
-     * until it is first changed. A source a group can't place (no resolution in its name, say) is never hidden.
+     * The filter (Bikram, 2026-11-29): every chip starts unticked and you tick what you want; several can be
+     * ticked in a group (OR), and a group with none ticked shows everything. What's ticked sticks across titles
+     * (Prefs); Settings > Sources says where a group starts until it is first changed.
      */
-    private val off = HashMap<String, MutableSet<String>>()
+    private val picked = HashMap<String, MutableSet<String>>()
     /** This page only: a stuck filter that would hide every source gives way until you change it here */
     private var givenWay = false
     /** true once you change the filter here; until then a filter that would hide every source gives way */
@@ -729,25 +729,25 @@ class TitleActivity : PageActivity() {
         chips("Sound", SND)
     }
 
-    /** One group of on/off chips; OK turns one off or back on */
+    /** One group of tick chips; OK ticks one or unticks it, any number per group */
     private fun chips(group: String, options: List<String>) =
-        sheet.group(group, options, { options[it] !in offIn(group) }) { i ->
-            // the filter had given way (all on): the other groups stay as shown here, all on, for this page
-            if (givenWay) { groups().forEach { off[it] = mutableSetOf() }; givenWay = false }
-            val now = offIn(group).toMutableSet()
+        sheet.group(group, options, { options[it] in pickedIn(group) }) { i ->
+            // the filter had given way (nothing ticked): the other groups stay as shown here, for this page
+            if (givenWay) { groups().forEach { picked[it] = mutableSetOf() }; givenWay = false }
+            val now = pickedIn(group).toMutableSet()
             if (!now.remove(options[i])) now.add(options[i])
-            off[group] = now
-            Prefs.setFilterOff(group, now)
+            picked[group] = now
+            Prefs.setFilterPicked(group, now)
             refilter()
         }
 
-    /** What's off in a group: stuck from before, else where Settings > Sources starts it (all on while it gives way) */
-    private fun offIn(group: String): Set<String> = if (givenWay) emptySet() else off.getOrPut(group) {
-        Prefs.filterOff(group) {
+    /** What's ticked in a group: stuck from before, else where Settings > Sources starts it (none while it gives way) */
+    private fun pickedIn(group: String): Set<String> = if (givenWay) emptySet() else picked.getOrPut(group) {
+        Prefs.filterPicked(group) {
             when (group) {
-                "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("1080p", "720p"); "1080p" -> setOf("4K", "720p"); else -> emptySet() }
-                "Picture" -> if ("DV" in Prefs.defaultMust) setOf("HDR", "SDR") else emptySet()
-                "Sound" -> if ("Atmos" in Prefs.defaultMust) SND.toSet() - "Atmos" else emptySet()
+                "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("4K"); "1080p" -> setOf("1080p"); else -> emptySet() }
+                "Picture" -> if ("DV" in Prefs.defaultMust) setOf("Dolby Vision") else emptySet()
+                "Sound" -> if ("Atmos" in Prefs.defaultMust) setOf("Atmos") else emptySet()
                 else -> emptySet()
             }
         }.toMutableSet()
@@ -787,10 +787,11 @@ class TitleActivity : PageActivity() {
     /** Groups shown in this screen's sheet */
     private fun groups() = listOf("From") + (if (downloading) listOf("Type") else emptyList()) + listOf("Edition", "Source", "Resolution", "Picture", "Sound")
 
-    private fun on() = groups().any { offIn(it).isNotEmpty() }
+    private fun on() = groups().any { pickedIn(it).isNotEmpty() }
 
     private fun matches(s: Source): Boolean {
-        fun ok(group: String, chip: String?) = chip == null || chip !in offIn(group)
+        // a group with nothing ticked lets everything through; with ticks, only sources on a ticked chip
+        fun ok(group: String, chip: String?) = pickedIn(group).let { it.isEmpty() || chip in it }
         val from = if (s.local) YOUR_COPY else short(s.addon.name)
         return ok("From", from) &&
             (!downloading || ok("Type", if (Radarr.kind(s) == Radarr.Kind.USENET) "Usenet" else "Torrent")) &&
@@ -1398,7 +1399,7 @@ class TitleActivity : PageActivity() {
         val shown = if (downloading) {
             // Download: uncached torrents (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
             // (unless the Type filter asks for torrents: then only disc images wait)
-            val torrentsOnly = "Usenet" in offIn("Type") && "Torrent" !in offIn("Type")
+            val torrentsOnly = pickedIn("Type") == setOf("Torrent")
             val slow = { s: Source -> Radarr.disc(s) || (!torrentsOnly && Radarr.kind(s) == Radarr.Kind.TORRENT) }
             if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
             else all.filterNot(slow)
@@ -1423,12 +1424,10 @@ class TitleActivity : PageActivity() {
     private fun paintHeading() {
         if (!::summary.isInitialized) return
         waiting()
-        // each group with chips off: what's left on when that's shorter, else "No" and what's off
+        // each group with ticks: what's ticked, in the chips' order
         val parts = groups().mapNotNull { g ->
-            val o = offIn(g)
-            if (o.isEmpty()) return@mapNotNull null
-            val onNow = optionsOf(g).filter { it !in o }
-            if (onNow.size <= o.size) onNow.ifEmpty { listOf("None") }.joinToString("/") else "No " + o.joinToString("/")
+            val p = pickedIn(g)
+            if (p.isEmpty()) null else (optionsOf(g).filter { it in p } + (p - optionsOf(g).toSet())).joinToString("/")
         }
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
         heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
@@ -1946,7 +1945,7 @@ class TitleActivity : PageActivity() {
         private const val CHOSEN_HALF = 100
         private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
-        // the filter's chips; every source lands on one chip per group, or none (then that group never hides it)
+        // the filter's chips; every source lands on one chip per group, or none (then a group with ticks hides it)
         private val EDITIONS = listOf("Theatrical", "Extended", "Director's Cut", "IMAX", "Other")
         private val ORIGINS = listOf("Remux", "Blu-ray", "WEB-DL", "WEBRip", "HDTV")
         private val RES = listOf("4K", "1080p", "720p")
