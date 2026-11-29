@@ -638,3 +638,15 @@ object MainWatch {
         }
     }
 }
+
+/**
+ * A title too long for its card scrolls once while [on] (Bikram, 2026-11-29), then rests at its start; off, it ends
+ * in "…". Android's own TextView marquee: a title that fits never moves.
+ */
+fun TextView.scrollOnce(on: Boolean) {
+    if (!isSingleLine) isSingleLine = true
+    marqueeRepeatLimit = 1
+    val e = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
+    if (ellipsize != e) ellipsize = e
+    if (isSelected != on) isSelected = on
+}

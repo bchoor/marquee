@@ -19,6 +19,7 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      - run: pip install -q pillow
       - name: Debug APK
         run: |
           s=$(date +%s); ./gradlew assembleFullDebug --no-daemon -q; echo "build_s=$(( $(date +%s) - s ))" >> times.txt
