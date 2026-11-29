@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.notdxbi.dxbi.tv.BuildConfig
+import org.json.JSONObject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -89,6 +90,23 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             it.start()
         }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
+        if (BuildConfig.DEBUG) testHook(intent)
+    }
+
+    /**
+     * Debug builds only, for tools/screens/playback.sh on the emulator: "testPlay" (a video URL) plays it
+     * through Play.start as Breaking Bad S1 E"testEp", resuming where WatchState says; "testOpen" opens the
+     * show page. Every way playback ends can then be checked against what was kept.
+     */
+    private fun testHook(i: Intent) {
+        val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
+        i.getStringExtra("testPlay")?.let { url ->
+            val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"
+            val src = Source(Addon("http://10.0.2.2:8096/manifest.json", JSONObject().put("id", "test").put("name", "Test")),
+                JSONObject().put("url", url).put("name", "Test 1080p").put("title", "test.1080p.mp4"))
+            lifecycleScope.launch { Play.start(this@HomeActivity, show, vid, "S1 E${i.getIntExtra("testEp", 1)}", src, emptyList(), WatchState.ms(vid)) }
+        }
+        if (i.hasExtra("testOpen")) Session.open(this, show)
     }
 
     /** A page picked in the menu of another screen (Discover, a title page): shown here, in place */
