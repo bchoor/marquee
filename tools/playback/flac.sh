@@ -34,6 +34,7 @@ for v in $VARIANTS; do
   alive=$($A shell pidof $PKG | wc -w)
   top=$($A shell dumpsys activity activities | grep -m1 -o 'topResumedActivity.*' | head -1)
   err=$(grep -E 'FATAL EXCEPTION|ExoPlaybackException|AudioSink|MediaCodec.*(Error|error)|DecoderException|signal [0-9]+ \(SIG' "$OUT/log-$n.txt" | head -5)
+  echo "--- $n log"; grep -iE "flac|c2\.|OMX\.|Codec2|audio ?(decoder|track|sink)|ExoPlayer|PlayerActivity|Marquee|AndroidRuntime| E " "$OUT/log-$n.txt" | grep -v "ColorBuffer" | head -25
   $A exec-out screencap -p > "$OUT/shot-$n.png"
   if [ "$alive" -ge 1 ] && [ -z "$err" ]; then log "OK   $n: alive, no player error; $top"; else log "FAIL $n: alive=$alive; $top"; echo "$err" | tee -a "$OUT/result.txt"; fi
 done
