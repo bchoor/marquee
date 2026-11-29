@@ -936,12 +936,10 @@ class TitleActivity : PageActivity() {
 
     /** One group of tick chips; OK ticks one or unticks it, any number per group */
     private fun chips(group: String, options: List<String>) =
-        sheet.group(group, options, { options[it] in pickedIn(group) }) { i ->
+        sheet.multi(group, options, { pickedIn(group) }) { now ->
             // the filter had given way (nothing ticked): the other groups stay as shown here, for this page
             if (givenWay) { groups().forEach { picked[it] = mutableSetOf() }; givenWay = false }
-            val now = pickedIn(group).toMutableSet()
-            if (!now.remove(options[i])) now.add(options[i])
-            picked[group] = now
+            picked[group] = now.toMutableSet()
             Prefs.setFilterPicked(group, now)
             refilter()
         }

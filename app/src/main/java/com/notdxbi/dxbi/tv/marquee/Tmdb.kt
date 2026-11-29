@@ -95,7 +95,8 @@ object Tmdb {
         return when {
             path.startsWith("/genre/") -> Api.previewAsset("tmdb-genres.json")
             path.contains("/external_ids") -> JSONObject().put("imdb_id", sample.optJSONObject("imdb")?.optString(path.split('/')[2]).orEmpty())
-            path.startsWith("/discover/movie") || path.contains("/recommendations") || path.contains("/similar") -> sample
+            // films and shows alike (the same sample), so Discover's count shows both kinds were asked for
+            path.startsWith("/discover/") || path.contains("/recommendations") || path.contains("/similar") -> sample
             // a show's id and one season's episodes (the card check's episode scores)
             path.startsWith("/find/") -> JSONObject().put("tv_results", org.json.JSONArray().put(JSONObject().put("id", 1396)))
             Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
@@ -325,20 +326,20 @@ object Tmdb {
         .also { if (it.isNotEmpty()) genreLists[kind] = it } }
 
     /** What Discover asks TMDB for; years are inclusive, 0 means open */
-    data class Filter(val kind: String = "movie", val genre: Int = 0, val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc", val lang: String = "")
+    data class Filter(val kind: String = "movie", val genre: String = "", val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc", val lang: String = "")
 
-    /** One page of titles that pass the filter, with whether more pages follow */
-    /** How many titles the last Discover answer matched in all ("1,240 titles") */
-    var lastTotal = 0
+    /** One page of Discover: its titles, whether more pages follow, and how many titles match in all */
+    class Page(val items: kotlin.collections.List<Item>, val more: Boolean, val total: Int)
 
-    suspend fun discover(f: Filter, page: Int): Pair<kotlin.collections.List<Item>, Boolean> = offMain {
-        if (!enabled) return@offMain emptyList<Item>() to false
+    /** One page of titles that pass the filter; [Filter.genre] is TMDB ids joined with "|" (any of them) */
+    suspend fun discover(f: Filter, page: Int): Page = offMain {
+        if (!enabled) return@offMain Page(emptyList(), false, 0)
         val date = if (f.kind == "movie") "primary_release_date" else "first_air_date"
         val today = java.time.LocalDate.now().toString()
         val sort = when (f.sort) { "date.desc" -> "$date.desc"; else -> f.sort }
         val q = buildString {
             append("/discover/${f.kind}?page=$page&sort_by=$sort&include_adult=false")
-            if (f.genre > 0) append("&with_genres=${f.genre}")
+            if (f.genre.isNotEmpty()) append("&with_genres=${f.genre}")
             // Bollywood: Hindi-language films
             if (f.lang.isNotEmpty()) append("&with_original_language=${f.lang}")
             if (f.from > 0) append("&$date.gte=${f.from}-01-01")
@@ -347,10 +348,9 @@ object Tmdb {
             // a score needs enough voters to mean something; "top rated" needs more
             append("&vote_count.gte=${when { f.sort.startsWith("vote_average") -> if (f.kind == "movie") 1000 else 300; f.score > 0 -> 150; else -> 20 }}")
         }
-        val j = call(q) ?: return@offMain emptyList<Item>() to false
+        val j = call(q) ?: return@offMain Page(emptyList(), false, 0)
         val items = toItems(j.optJSONArray("results").objects().map { f.kind to it })
-        lastTotal = j.optInt("total_results")
-        return@offMain items to (page < j.optInt("total_pages", 1).coerceAtMost(500))
+        return@offMain Page(items, page < j.optInt("total_pages", 1).coerceAtMost(500), j.optInt("total_results"))
     }
 
     /** A title picked to find more like it */
@@ -386,7 +386,7 @@ object Tmdb {
      * Titles like all the seeds together: each seed's recommendations and similar titles (two pages),
      * ranked by how many seeds point at them, then by how high each seed ranks them. Seeds themselves are left out.
      */
-    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, kind: String? = null, lang: String = ""): kotlin.collections.List<Item> = offMain {
+    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, keep: (kind: String, r: JSONObject) -> Boolean = { _, _ -> true }): kotlin.collections.List<Item> = offMain {
         if (!enabled || seeds.isEmpty()) return@offMain emptyList()
         val score = HashMap<String, Double>()
         val hits = HashMap<String, Int>()
@@ -407,9 +407,8 @@ object Tmdb {
                 if (mine.add(k)) hits[k] = (hits[k] ?: 0) + 1
             }
         }
-        val ranked = found.keys.filter { kind == null || it.startsWith("$kind/") }
-            // Bollywood: only Hindi-language titles
-            .filter { lang.isEmpty() || found.getValue(it).second.optString("original_language") == lang }
+        // [keep]: the kinds ticked in Like these (Bollywood: Hindi-language films)
+        val ranked = found.keys.filter { found.getValue(it).let { (k, r) -> keep(k, r) } }
             .sortedWith(compareByDescending<String> { hits[it] ?: 0 }.thenByDescending { score[it] ?: 0.0 })
             .take(60).map { found.getValue(it) }
         toItems(ranked)
