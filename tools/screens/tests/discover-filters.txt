@@ -1,0 +1,21 @@
+# Discover filter framework (PR criteria 1-5). Kind and Genre multi-select, Years and Score single with Any.
+# Debug builds use the TMDB sample: films and shows both get its 15 titles, so "30 titles" means both kinds were asked.
+# expect (1): Discover open, summary "All", 30 titles (films and shows)
+disc-open: START READY:Popular LEFT READY:Settings UP OK READY:30_titles
+# expect (1): sheet open; ticked: only Browse, Any year, Any score (no Kind or Genre chip, no Any genre chip)
+disc-sheet: RIGHT RIGHT OK READY:Filter_titles TICKS FOCUS:Movies
+# expect (2): Movies and Shows both ticked, summary Movies/Shows
+disc-kind: OK RIGHT OK READY:Movies/Shows TICKS FOCUS:Shows
+# expect (2): both unticked, summary back to All, 30 titles
+disc-untick: OK LEFT OK READY:30_titles TICKS FOCUS:Movies
+# expect (2): Comedy and Drama both ticked, summary Comedy/Drama, rows reloaded
+disc-genre: DOWN RIGHT OK RIGHT OK READY:Comedy/Drama TICKS FOCUS:Drama
+# expect (3): 2010s chosen, Any year not
+# down the left edge (Thriller, back to Science Fiction, Any year, the next years line) so wrapping cannot shift it
+disc-years: DOWN LEFT DOWN DOWN RIGHT OK READY:2010s TICKS FOCUS:2010s
+# expect (4): Like these sheet: Kind Movies Shows Bollywood, none ticked, no Movies & shows chip
+disc-like: BACK LEFT OK RIGHT OK READY:Bollywood TICKS
+# expect (5): Sources sheet, 4K and 1080p both ticked
+src-open: START READY:Popular OK READY:Sources RIGHT RIGHT RIGHT RIGHT LEFT DOWN RIGHT READY:Filter
+# From, Edition (two lines), Source (two lines), then Resolution
+src-res: DOWN DOWN DOWN DOWN DOWN OK RIGHT OK READY:4K/1080p TICKS FOCUS:1080p
