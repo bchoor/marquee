@@ -48,7 +48,9 @@ class TitleActivity : PageActivity() {
     private lateinit var target: Item
     private var videoId = ""
     private var episodeLabel = ""
+    /** Play pressed while the sources are still coming: it starts once they're in. Until then the page says so at once (Bikram, 2026-11-29: every press shows feedback right away) */
     private var autoplay = false
+        set(v) { field = v; paintStarting() }
 
     override val area get() = when (mode) { Mode.SHOW, Mode.EPISODE -> HomeActivity.SHOWS; Mode.COLLECTION -> HomeActivity.COLLECTIONS; Mode.MOVIE -> HomeActivity.MOVIES }
     override val topLevel = false
@@ -383,8 +385,16 @@ class TitleActivity : PageActivity() {
     private fun foldHead(open: Boolean, force: Boolean = false) {
         if (mode != Mode.COLLECTION || (open == headOpen && !force)) return
         headOpen = open
+        // stock Android transitions: the banner and description fold away and the list slides up with them, in one
+        // smooth move; the films inside the list are left to the list's own scroll
+        if (!force) android.transition.TransitionManager.beginDelayedTransition(left, android.transition.AutoTransition().apply {
+            duration = FOLD_MS
+            setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+            excludeChildren(rowsList, true)
+        })
         headPic.visibility = if (open) View.VISIBLE else View.GONE
-        backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        if (force) backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        else fadeBackdrop(show = !open)
         headBox.layoutParams = (headBox.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0)).apply {
             height = if (open) dp(Ui.COLL_BANNER_H) else LinearLayout.LayoutParams.WRAP_CONTENT
         }
@@ -410,7 +420,28 @@ class TitleActivity : PageActivity() {
                 }
             })
         }
-        if (films.isNotEmpty()) paintHeadMeta()
+        if (films.isNotEmpty()) paintHeadMeta() else fitName()
+    }
+
+    /** On the folded line a long collection name is cut short ("…"), so the collection's buttons stay on the page, clear of Sources */
+    private fun fitName() {
+        if (headOpen) { name.maxWidth = Int.MAX_VALUE; return }
+        // set now when the line is laid out (so the fold animates to the right size), else once it is
+        if (headLine.width == 0) { headLine.post { if (!headOpen && headLine.width > 0) fitName() }; return }
+        val any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        fun natural(v: View) = v.apply { measure(any, any) }.measuredWidth
+        // the folded line has no side padding: its full width less the kicker, the meta, the buttons and the gaps
+        val room = headLine.width - natural(collIcons) - dp(14) - natural(headText.getChildAt(0)) - natural(meta.view) - dp(20)
+        name.maxWidth = room.coerceAtLeast(dp(80))
+    }
+
+    /** The page backdrop fades in as the banner folds away, and out as it opens again */
+    private fun fadeBackdrop(show: Boolean) {
+        backdrop.animate().cancel()
+        if (show) {
+            if (backdrop.visibility != View.VISIBLE) { backdrop.alpha = 0f; backdrop.visibility = View.VISIBLE }
+            backdrop.animate().alpha(1f).setDuration(FOLD_MS).start()
+        } else backdrop.animate().alpha(0f).setDuration(FOLD_MS).withEndAction { backdrop.visibility = View.INVISIBLE; backdrop.alpha = 1f }.start()
     }
 
     /** "8 films · 2001 – 2011 · 0 of 8 watched"; the years only on the open head (the folded line has less room) */
@@ -419,6 +450,7 @@ class TitleActivity : PageActivity() {
         val years = films.mapNotNull { it.year.take(4).toIntOrNull() }
         val span = if (headOpen && years.isNotEmpty()) (if (years.min() == years.max()) "${years.min()}" else "${years.min()} – ${years.max()}") else ""
         meta.set(listOf("${films.size} films", span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
+        fitName()
     }
 
     private fun updatePinButton() {
@@ -481,7 +513,7 @@ class TitleActivity : PageActivity() {
         val v = lm.findViewByPosition(pos)
         if (v == null) { jumpTo(pos); return }
         val dy = (v.top + v.bottom) / 2 - rowsList.height / 2
-        if (dy != 0) rowsList.smoothScrollBy(0, dy)
+        if (dy != 0) rowsList.smoothScrollBy(0, dy, android.view.animation.DecelerateInterpolator(1.5f), FOLD_MS.toInt())
     }
 
     private fun column(top: Int) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
@@ -1391,12 +1423,13 @@ class TitleActivity : PageActivity() {
         sources.clear(); counts.clear(); failed.clear()
         givenWay = false
         render()
+        paintStarting()
         val id = videoId
         val t = target
         showAll = false
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
-        if (askers.isEmpty() && !emby) { headNote.text = "None of your add-ons has sources for this"; return }
+        if (askers.isEmpty() && !emby) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
         asking = askers.size + if (emby) 1 else 0
         paintHeading()
         paintPlay()
@@ -1451,7 +1484,11 @@ class TitleActivity : PageActivity() {
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 // (Play pressed while the sources came in has already started it: never a second player on top)
-                if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+                if (autoplay) {
+                    autoplay = false
+                    val p = pick()
+                    if (p != null) play(p) else android.widget.Toast.makeText(this@TitleActivity, "No sources to play", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
             jobs.joinAll()
             paintPlay()
@@ -1523,7 +1560,7 @@ class TitleActivity : PageActivity() {
             if (p.isEmpty()) null else (optionsOf(g).filter { it in p } + (p - optionsOf(g).toSet())).joinToString("/")
         }
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
-        heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
+        heading.text = when { !downloading -> if (autoplay) "Starting…" else "Sources"; redownload -> "Replace your copy"; else -> "Download" }
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {
             val total = Source.limited(listed()).size
@@ -1935,7 +1972,14 @@ class TitleActivity : PageActivity() {
         val wait = downloading && searching
         val empty = adapter.items.isEmpty()
         waitBox?.visibility = if (wait && empty) View.VISIBLE else View.GONE
-        waitBar?.visibility = if (wait && !empty) View.VISIBLE else View.GONE
+        waitBar?.visibility = if ((wait && !empty) || (autoplay && !downloading)) View.VISIBLE else View.GONE
+    }
+
+    /** Starting: a spinner on the episode's picture, the moving bar over the sources and "Starting…" for their heading, until the player opens */
+    private fun paintStarting() {
+        if (!::heading.isInitialized) return
+        rows.starting(if (autoplay) videoId else "")
+        paintHeading()
     }
 
     /** Back (or ◀): the play sources come back */
@@ -2046,6 +2090,8 @@ class TitleActivity : PageActivity() {
         /** Room between a collection's head and its films: open (under the description), folded (under the line) */
         private const val HEAD_GAP_OPEN = 12
         private const val HEAD_GAP_SHUT = 4
+        /** How long the collection head takes to fold or open, and the list to glide to the chosen film */
+        private const val FOLD_MS = 280L
         private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
         // the filter's chips; every source lands on one chip per group, or none (then a group with ticks hides it)
