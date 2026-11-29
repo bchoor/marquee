@@ -166,6 +166,7 @@ class TitleActivity : PageActivity() {
     private var cancelButton: IconPill? = null
     private var replaceButton: IconPill? = null
     private var upButton: IconPill? = null
+    private var watchedButton: IconPill? = null
     private var downButton: IconPill? = null
     /** The movie page's bottom line: In Jellyfin (or the download's state) and which source Play uses */
     private var libLine: LinearLayout? = null
@@ -709,6 +710,7 @@ class TitleActivity : PageActivity() {
             restartButton = this
         }
         if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_check, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
         if (mode == Mode.MOVIE || mode == Mode.SHOW) {
             list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
             list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
@@ -731,6 +733,7 @@ class TitleActivity : PageActivity() {
         }
         updateListButton()
         paintThumbs()
+        paintWatched()
     }
 
     /**
@@ -1882,6 +1885,9 @@ class TitleActivity : PageActivity() {
     /** Thumbs up green, thumbs down red, while set; OK on the lit one clears it */
     private fun paintThumbs() {
         val t = Trakt.thumb(item.id)
+        // once rated, only the chosen thumb shows; OK on it clears the rating and brings both back
+        upButton?.visibility = if (t == "down") View.GONE else View.VISIBLE
+        downButton?.visibility = if (t == "up") View.GONE else View.VISIBLE
         upButton?.apply {
             lit(if (t == "up") Ui.THUMB_UP else null, Ui.BG)
             setImageResource(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up)
@@ -1891,6 +1897,25 @@ class TitleActivity : PageActivity() {
             lit(if (t == "down") Ui.THUMB_DOWN else null, android.graphics.Color.WHITE)
             setImageResource(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down)
             contentDescription = if (t == "down") "Disliked" else "Thumbs down"
+        }
+    }
+
+    private fun paintWatched() {
+        watchedButton?.apply {
+            val on = Collections.watched(item.id)
+            lit(if (on) Ui.THUMB_UP else null, Ui.BG)
+            contentDescription = if (on) "Watched" else "Mark as watched"
+        }
+    }
+
+    /** Watched: the film counts as seen (here, Trakt, Jellyfin) and leaves My List; one-way */
+    private fun markMovieWatched() {
+        if (Collections.watched(item.id)) return
+        Play.markWatched(item) { ok ->
+            runOnUiThread {
+                if (!ok) Toast.makeText(this, "Couldn't mark as watched", Toast.LENGTH_SHORT).show()
+                paintWatched(); updateListButton()
+            }
         }
     }
 
