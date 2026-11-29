@@ -1,0 +1,5 @@
+# First Down on a freshly opened collection (L1) and the chosen film's long title (T1), for Screens.
+# The timing (how long the press waits for the main thread) and the title pictures are read by
+# tools/screens/firstdown.sh in the First Down check workflow.
+coll-open: START WAIT20 LEFT DOWN DOWN DOWN DOWN OK WAIT10 OK WAIT3
+coll-first-down: DOWN WAIT1
