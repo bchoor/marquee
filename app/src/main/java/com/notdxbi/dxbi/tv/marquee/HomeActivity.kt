@@ -91,6 +91,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
+        // launched from the TV's home screen after the app died mid-video: straight back into that video
+        if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
     }
 
     /**

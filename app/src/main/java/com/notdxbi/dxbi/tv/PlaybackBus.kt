@@ -17,6 +17,8 @@ object PlaybackBus {
         fun onClosed()
         fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float)
         fun onPartyLeave()
+        /** The player went to the background on purpose (Home, TV off): not an interruption */
+        fun onLeft() {}
     }
 
     /** The open player, for what the page's watch party asks of it */
@@ -54,6 +56,9 @@ object PlaybackBus {
         activePlayback = null
         listener?.onClosed()
     }
+
+    /** The player stopped with the app still running (Home, TV off) */
+    fun left() { listener?.onLeft() }
 
     @Synchronized
     fun takePendingClose(): String? = pendingClose.also { pendingClose = null }
