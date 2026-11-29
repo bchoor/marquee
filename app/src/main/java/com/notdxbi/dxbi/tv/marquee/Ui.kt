@@ -644,7 +644,7 @@ object MainWatch {
  * in "…". Android's own TextView marquee: a title that fits never moves.
  */
 fun TextView.scrollOnce(on: Boolean) {
-    if (!isSingleLine) isSingleLine = true
+    if (maxLines != 1) isSingleLine = true // the isSingleLine getter is API 29+; the Cube is API 28
     marqueeRepeatLimit = 1
     val e = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
     if (ellipsize != e) ellipsize = e
