@@ -1,0 +1,59 @@
+name: Fold check
+
+# The quick check for the collection head (Bikram, 2026-11-29): builds the debug APK, boots the TV emulator and
+# runs tools/screens/fold.sh only. Build, boot and test times are reported separately. A second job runs the same
+# check on main's app as the baseline. Runs on a push to a claude/ branch that touches the check.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/screens/fold.sh', '.github/workflows/fold.yml', 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt']
+
+jobs:
+  fold:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [branch, main]
+    name: fold (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: main's app (baseline)
+        if: matrix.app == 'main'
+        run: git checkout origin/main -- app/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Debug APK
+        run: |
+          s=$(date +%s); ./gradlew assembleFullDebug --no-daemon -q; echo "build_s=$(( $(date +%s) - s ))" >> times.txt
+          date +%s > boot_start
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Fold check on the TV emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: echo "boot_s=$(( $(date +%s) - $(cat boot_start) ))" >> times.txt; OUT=fold bash tools/screens/fold.sh
+      - name: Times
+        if: always()
+        run: |
+          cat times.txt fold/times.txt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+          cat fold/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fold-${{ matrix.app }}
+          path: fold/
