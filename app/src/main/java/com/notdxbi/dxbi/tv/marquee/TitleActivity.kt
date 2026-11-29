@@ -63,11 +63,11 @@ class TitleActivity : PageActivity() {
     /** "More" pressed: every source, not only the best few of each resolution */
     private var showAll = false
     /**
-     * The filter (Bikram, 2026-11-28): every chip starts on and you turn off what you don't want; chips in a
-     * group are OR. What's off sticks across titles (Prefs); Settings > Sources says where a group starts
-     * until it is first changed. A source a group can't place (no resolution in its name, say) is never hidden.
+     * The filter (Bikram, 2026-11-29): every chip starts unticked and you tick what you want; several can be
+     * ticked in a group (OR), and a group with none ticked shows everything. What's ticked sticks across titles
+     * (Prefs); Settings > Sources says where a group starts until it is first changed.
      */
-    private val off = HashMap<String, MutableSet<String>>()
+    private val picked = HashMap<String, MutableSet<String>>()
     /** This page only: a stuck filter that would hide every source gives way until you change it here */
     private var givenWay = false
     /** true once you change the filter here; until then a filter that would hide every source gives way */
@@ -95,6 +95,14 @@ class TitleActivity : PageActivity() {
     private lateinit var libPct: TextView
     private var restartButton: IconPill? = null
     private lateinit var collIcons: LinearLayout
+    // a collection's head (mock A3): the banner box, its picture, its line of words and buttons, the description
+    private lateinit var headBox: FrameLayout
+    private lateinit var headPic: FrameLayout
+    private lateinit var banner: ImageView
+    private lateinit var headLine: LinearLayout
+    private lateinit var headText: LinearLayout
+    private lateinit var headDesc: TextView
+    private var headOpen = true
     private var pinButton: IconPill? = null
     private var collZone: Zone? = null
     /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
@@ -206,6 +214,11 @@ class TitleActivity : PageActivity() {
         build()
         name.text = shownName()
         backdrop.load(backdropFor(item))
+        if (mode == Mode.COLLECTION) {
+            banner.load(backdropFor(item))
+            headDesc.text = item.description
+            headDesc.visibility = if (headOpen && item.description.isNotBlank()) View.VISIBLE else View.GONE
+        }
         if (mode != Mode.COLLECTION) {
             if (mode == Mode.MOVIE) poster.load(backdropFor(item)) else item.poster.takeIf { it.startsWith("http") }?.let { poster.load(it) }
             loadLogo(item.id)
@@ -237,10 +250,8 @@ class TitleActivity : PageActivity() {
         page.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.4f)) }, match())
 
         left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-        // a collection (mock A2): one page line over the films instead of the header
-        if (mode == Mode.COLLECTION) page.addView(pageLine(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(Ui.EDGE); topMargin = dp(Ui.LINE_TOP)
-        }) else left.addView(if (mode == Mode.MOVIE) movieTop() else header())
+        // a collection (mock A3): its banner and description over the films, folding to one page line
+        left.addView(when (mode) { Mode.COLLECTION -> collHead(); Mode.MOVIE -> movieTop(); else -> header() })
         when (mode) {
             Mode.MOVIE -> {
                 // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
@@ -281,10 +292,18 @@ class TitleActivity : PageActivity() {
                         // the films above and below fade out at the list's edges (mock A2)
                         isVerticalFadingEdgeEnabled = true
                         setFadingEdgeLength(dp(56))
-                        // room above the first film and below the last, so either can sit in the middle
-                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                            val pad = (v.height / 2 - dp(CHOSEN_HALF)).coerceAtLeast(0)
-                            if (v.paddingTop != pad) v.post { v.setPadding(0, pad, 0, pad) }
+                        // room below the last film, so it can sit in the middle. The first film sits at the top, under
+                        // the collection's head (mock A3). Item spacing, not padding: the fade is drawn at the padding
+                        // line, so padding would fade the chosen film itself (seen on the Sony, v0.1.97)
+                        addItemDecoration(object : RecyclerView.ItemDecoration() {
+                            override fun getItemOffsets(out: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                                val p = parent.getChildAdapterPosition(view)
+                                out.top = 0
+                                out.bottom = if (p >= 0 && p == state.itemCount - 1) endRoom() else 0
+                            }
+                        })
+                        addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                            if (bottom - top != oldBottom - oldTop) v.post { (v as RecyclerView).invalidateItemDecorations() }
                         }
                     } else {
                         layoutManager = KeylineLayout(context)
@@ -292,14 +311,14 @@ class TitleActivity : PageActivity() {
                     }
                 }
                 left.addView(rowsList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                    topMargin = dp(when (mode) { Mode.SHOW -> GAP - 4; Mode.COLLECTION -> 0; else -> GAP })
+                    topMargin = dp(when (mode) { Mode.SHOW -> GAP - 4; Mode.COLLECTION -> HEAD_GAP_OPEN; else -> GAP })
                 })
             }
         }
         val coll = mode == Mode.COLLECTION
         page.addView(left, FrameLayout.LayoutParams(dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE)
-            topMargin = dp(if (coll) Ui.COLL_LIST_TOP else Ui.TITLE_TOP)
+            topMargin = dp(if (coll) Ui.LINE_TOP else Ui.TITLE_TOP)
             bottomMargin = dp(if (coll) Ui.COLL_LIST_BOTTOM else Ui.TITLE_BOTTOM)
         })
 
@@ -319,23 +338,87 @@ class TitleActivity : PageActivity() {
         }
     }
 
-    /** A collection's page line (mock A2): COLLECTION, its name, how many films and how many watched */
-    private fun pageLine(): View {
-        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        line.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
-        name = label("", 18f, bold = true)
-        line.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+    /**
+     * A collection's head (mock A3). While the first film is chosen: the collection's artwork as a banner, with
+     * COLLECTION, its name, films, years and how many watched, and its own buttons (My List, More like this),
+     * then its description. Further in, it folds to one page line so the films get the room.
+     */
+    private fun collHead(): View {
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        headBox = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        headPic = FrameLayout(this).apply {
+            background = round(Ui.SURFACE_2, 10, this@TitleActivity)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        banner = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        headPic.addView(banner, match())
+        headPic.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BANNER_FADE, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.75f)) }, match())
+        headBox.addView(headPic, match())
+        headLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
+        headText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        headText.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
+        name = label("", 26f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        headText.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         meta = MetaLine(this, 12f)
-        line.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        headText.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        headLine.addView(headText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         // the collection's own buttons, as before: My List (pins the collection) and More like this
         collIcons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         val pin = icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
         collIcons.addView(pin, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)))
         if (Tmdb.enabled) collIcons.addView(icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { marginStart = dp(8) })
-        line.addView(collIcons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        headLine.addView(collIcons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        headBox.addView(headLine, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        head.addView(headBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.COLL_BANNER_H)))
+        headDesc = label("", 12f, Ui.DESC, lines = 2).apply { setLineSpacing(0f, 1.4f) }
+        head.addView(headDesc, column(top = 10))
         updatePinButton()
-        return line
+        foldHead(open = true, force = true)
+        return head
+    }
+
+    /** The head open (banner, description) while the first film is chosen, else folded to one line */
+    private fun foldHead(open: Boolean, force: Boolean = false) {
+        if (mode != Mode.COLLECTION || (open == headOpen && !force)) return
+        headOpen = open
+        headPic.visibility = if (open) View.VISIBLE else View.GONE
+        backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        headBox.layoutParams = (headBox.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0)).apply {
+            height = if (open) dp(Ui.COLL_BANNER_H) else LinearLayout.LayoutParams.WRAP_CONTENT
+        }
+        headLine.gravity = if (open) Gravity.BOTTOM else Gravity.CENTER_VERTICAL
+        headLine.setPadding(if (open) dp(14) else 0, 0, if (open) dp(14) else 0, if (open) dp(10) else 0)
+        headText.orientation = if (open) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        headText.gravity = if (open) Gravity.START else Gravity.CENTER_VERTICAL
+        headText.layoutParams = (headText.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (open) 0 else LinearLayout.LayoutParams.WRAP_CONTENT; weight = if (open) 1f else 0f
+        }
+        name.textSize = if (open) 26f else 18f
+        for (v in listOf(name, meta.view)) v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = if (open) 0 else dp(10); topMargin = if (open) dp(2) else 0
+        }
+        headDesc.visibility = if (open && item.description.isNotBlank()) View.VISIBLE else View.GONE
+        if (::rowsList.isInitialized) {
+            rowsList.layoutParams = (rowsList.layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(if (open) HEAD_GAP_OPEN else HEAD_GAP_SHUT) }
+            // the list's height changes: centre the chosen film again once it is laid out
+            rowsList.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, orr: Int, ob: Int) {
+                    v.removeOnLayoutChangeListener(this)
+                    v.post { centre() }
+                }
+            })
+        }
+        if (films.isNotEmpty()) paintHeadMeta()
+    }
+
+    /** "8 films · 2001 – 2011 · 0 of 8 watched"; the years only on the open head (the folded line has less room) */
+    private fun paintHeadMeta() {
+        val s = Collections.standing(films)
+        val years = films.mapNotNull { it.year.take(4).toIntOrNull() }
+        val span = if (headOpen && years.isNotEmpty()) (if (years.min() == years.max()) "${years.min()}" else "${years.min()} – ${years.max()}") else ""
+        meta.set(listOf("${films.size} films", span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
     }
 
     private fun updatePinButton() {
@@ -356,10 +439,10 @@ class TitleActivity : PageActivity() {
         plays.addView(playsBolt, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(5) })
         playsLine = label("", 10f, Ui.MUTED)
         plays.addView(playsLine, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        extras.addView(plays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        extras.addView(plays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         fillIcons()
-        extras.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
+        extras.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         libBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         libBox.addView(View(this).apply { setBackgroundColor(Ui.TAG) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
         val lib = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -382,6 +465,13 @@ class TitleActivity : PageActivity() {
         return extras
     }
 
+    /** The room above the first film and below the last: enough for either to sit in the middle */
+    private fun endRoom() = (rowsList.height / 2 - dp(CHOSEN_HALF)).coerceAtLeast(0)
+
+    /** Puts film [pos] in the middle at once (the first film at the top) */
+    private fun jumpTo(pos: Int) =
+        (rowsList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(pos, if (pos == 0) 0 else endRoom())
+
     /** The chosen film's card in the middle of the list (mock A2: the films above and below fade at the edges) */
     private fun centre() {
         if (mode != Mode.COLLECTION) return
@@ -389,7 +479,7 @@ class TitleActivity : PageActivity() {
         if (pos < 0) return
         val lm = rowsList.layoutManager as LinearLayoutManager
         val v = lm.findViewByPosition(pos)
-        if (v == null) { lm.scrollToPositionWithOffset(pos, rowsList.height / 2 - dp(CHOSEN_HALF)); return }
+        if (v == null) { jumpTo(pos); return }
         val dy = (v.top + v.bottom) / 2 - rowsList.height / 2
         if (dy != 0) rowsList.smoothScrollBy(0, dy)
     }
@@ -555,7 +645,7 @@ class TitleActivity : PageActivity() {
         list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
         list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
         list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
-        list += icon(R.drawable.ic_mq_replace, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+        // no Replace your copy here: its ↺ looked the same as From the start (mock A2 has no such button)
         list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
             setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, target.name) } }
@@ -729,25 +819,25 @@ class TitleActivity : PageActivity() {
         chips("Sound", SND)
     }
 
-    /** One group of on/off chips; OK turns one off or back on */
+    /** One group of tick chips; OK ticks one or unticks it, any number per group */
     private fun chips(group: String, options: List<String>) =
-        sheet.group(group, options, { options[it] !in offIn(group) }) { i ->
-            // the filter had given way (all on): the other groups stay as shown here, all on, for this page
-            if (givenWay) { groups().forEach { off[it] = mutableSetOf() }; givenWay = false }
-            val now = offIn(group).toMutableSet()
+        sheet.group(group, options, { options[it] in pickedIn(group) }) { i ->
+            // the filter had given way (nothing ticked): the other groups stay as shown here, for this page
+            if (givenWay) { groups().forEach { picked[it] = mutableSetOf() }; givenWay = false }
+            val now = pickedIn(group).toMutableSet()
             if (!now.remove(options[i])) now.add(options[i])
-            off[group] = now
-            Prefs.setFilterOff(group, now)
+            picked[group] = now
+            Prefs.setFilterPicked(group, now)
             refilter()
         }
 
-    /** What's off in a group: stuck from before, else where Settings > Sources starts it (all on while it gives way) */
-    private fun offIn(group: String): Set<String> = if (givenWay) emptySet() else off.getOrPut(group) {
-        Prefs.filterOff(group) {
+    /** What's ticked in a group: stuck from before, else where Settings > Sources starts it (none while it gives way) */
+    private fun pickedIn(group: String): Set<String> = if (givenWay) emptySet() else picked.getOrPut(group) {
+        Prefs.filterPicked(group) {
             when (group) {
-                "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("1080p", "720p"); "1080p" -> setOf("4K", "720p"); else -> emptySet() }
-                "Picture" -> if ("DV" in Prefs.defaultMust) setOf("HDR", "SDR") else emptySet()
-                "Sound" -> if ("Atmos" in Prefs.defaultMust) SND.toSet() - "Atmos" else emptySet()
+                "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("4K"); "1080p" -> setOf("1080p"); else -> emptySet() }
+                "Picture" -> if ("DV" in Prefs.defaultMust) setOf("Dolby Vision") else emptySet()
+                "Sound" -> if ("Atmos" in Prefs.defaultMust) setOf("Atmos") else emptySet()
                 else -> emptySet()
             }
         }.toMutableSet()
@@ -787,10 +877,11 @@ class TitleActivity : PageActivity() {
     /** Groups shown in this screen's sheet */
     private fun groups() = listOf("From") + (if (downloading) listOf("Type") else emptyList()) + listOf("Edition", "Source", "Resolution", "Picture", "Sound")
 
-    private fun on() = groups().any { offIn(it).isNotEmpty() }
+    private fun on() = groups().any { pickedIn(it).isNotEmpty() }
 
     private fun matches(s: Source): Boolean {
-        fun ok(group: String, chip: String?) = chip == null || chip !in offIn(group)
+        // a group with nothing ticked lets everything through; with ticks, only sources on a ticked chip
+        fun ok(group: String, chip: String?) = pickedIn(group).let { it.isEmpty() || chip in it }
         val from = if (s.local) YOUR_COPY else short(s.addon.name)
         return ok("From", from) &&
             (!downloading || ok("Type", if (Radarr.kind(s) == Radarr.Kind.USENET) "Usenet" else "Torrent")) &&
@@ -1067,8 +1158,10 @@ class TitleActivity : PageActivity() {
         paintFilms()
         // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
-        (rowsList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(films.indexOf(next).coerceAtLeast(0), rowsList.height / 2 - dp(CHOSEN_HALF))
+        jumpTo(films.indexOf(next).coerceAtLeast(0))
         rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
+        // the ring follows focus changes, and the remote may already sit on Play with no change to report: paint it once
+        rowsList.postDelayed({ currentFocus?.let { filmRows.ring(inside(rowsList, it), rowsList) } }, 300)
         // each film's details (plot, cast, IMDb, running time, trailer) and its RT score (the server's OMDb)
         films.map { f -> lifecycleScope.async { f.id to Session.meta("movie", f.id) } }.awaitAll().forEach { (id, m) ->
             if (m == null) return@forEach
@@ -1082,15 +1175,14 @@ class TitleActivity : PageActivity() {
     }
 
     private fun paintFilms() {
-        val s = Collections.standing(films)
-        meta.set(listOf("${films.size} films", if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
+        paintHeadMeta()
         filmRows.set(films.map { f ->
             val m = filmMeta[f.id]
             fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
             FilmRow(f.id, f.title, f.year, "https://images.metahub.space/poster/medium/${f.id}/img",
                 imdb = text("imdbRating").ifEmpty { f.rating }, runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
                 starring = m?.let { names(it, "cast", 3) }.orEmpty(), desc = text("description"),
-                progress = progressOf(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty())
+                progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty())
         })
     }
 
@@ -1259,6 +1351,7 @@ class TitleActivity : PageActivity() {
         resetDownload()
         target = f.item()
         videoId = f.id
+        foldHead(open = films.indexOf(f) <= 0)
         episodeLabel = f.title
         startOver = false
         filmRows.choose(f.id, rowsList)
@@ -1398,7 +1491,7 @@ class TitleActivity : PageActivity() {
         val shown = if (downloading) {
             // Download: uncached torrents (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
             // (unless the Type filter asks for torrents: then only disc images wait)
-            val torrentsOnly = "Usenet" in offIn("Type") && "Torrent" !in offIn("Type")
+            val torrentsOnly = pickedIn("Type") == setOf("Torrent")
             val slow = { s: Source -> Radarr.disc(s) || (!torrentsOnly && Radarr.kind(s) == Radarr.Kind.TORRENT) }
             if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
             else all.filterNot(slow)
@@ -1411,6 +1504,7 @@ class TitleActivity : PageActivity() {
         adapter.more = all.size - shown.size
         adapter.download = downloading
         adapter.willPlay = if (mode == Mode.COLLECTION && !downloading) pick()?.key else null
+        adapter.compact = mode == Mode.COLLECTION
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         paintHeading()
         waiting()
@@ -1423,12 +1517,10 @@ class TitleActivity : PageActivity() {
     private fun paintHeading() {
         if (!::summary.isInitialized) return
         waiting()
-        // each group with chips off: what's left on when that's shorter, else "No" and what's off
+        // each group with ticks: what's ticked, in the chips' order
         val parts = groups().mapNotNull { g ->
-            val o = offIn(g)
-            if (o.isEmpty()) return@mapNotNull null
-            val onNow = optionsOf(g).filter { it !in o }
-            if (onNow.size <= o.size) onNow.ifEmpty { listOf("None") }.joinToString("/") else "No " + o.joinToString("/")
+            val p = pickedIn(g)
+            if (p.isEmpty()) null else (optionsOf(g).filter { it in p } + (p - optionsOf(g).toSet())).joinToString("/")
         }
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
         heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
@@ -1488,6 +1580,13 @@ class TitleActivity : PageActivity() {
 
     /** How far into [id] you are (a film, or one episode of the show) */
     private fun progressMs(id: String): Long = progressOn(id).first
+
+    /** "1h 25m watched · 1h 12m left" for a part-watched film, else "" */
+    private fun watchedText(id: String): String {
+        val (at, len) = progressOn(id)
+        if (at <= 0 || len <= at) return ""
+        return "${runtimeText((at / 60_000).toInt().coerceAtLeast(1))} watched · ${runtimeText(((len - at) / 60_000).toInt().coerceAtLeast(1))} left"
+    }
 
     private fun progressOf(id: String): Float {
         val (at, len) = progressOn(id)
@@ -1944,9 +2043,12 @@ class TitleActivity : PageActivity() {
         /** A collection: the chosen film's buttons, and about half its card's height (for centring) */
         private const val FILM_ICON = 28
         private const val CHOSEN_HALF = 100
+        /** Room between a collection's head and its films: open (under the description), folded (under the line) */
+        private const val HEAD_GAP_OPEN = 12
+        private const val HEAD_GAP_SHUT = 4
         private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
-        // the filter's chips; every source lands on one chip per group, or none (then that group never hides it)
+        // the filter's chips; every source lands on one chip per group, or none (then a group with ticks hides it)
         private val EDITIONS = listOf("Theatrical", "Extended", "Director's Cut", "IMAX", "Other")
         private val ORIGINS = listOf("Remux", "Blu-ray", "WEB-DL", "WEBRip", "HDTV")
         private val RES = listOf("4K", "1080p", "720p")

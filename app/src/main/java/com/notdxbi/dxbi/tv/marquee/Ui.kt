@@ -70,6 +70,8 @@ object Ui {
     const val ROW = 0xB30B1026.toInt()
     /** Rotten Tomatoes red */
     const val RT = 0xFFFF6B5B.toInt()
+    /** IMDb's own yellow, for the IMDb chip on a collection's films (mock A2) */
+    const val IMDB = 0xFFF5C518.toInt()
     /** Small words on a white (focused) pill: "· Your copy · 4K DV" */
     const val SUB_ON_WHITE = 0xFF5A6080.toInt()
     /** Title pages: the header icons, the sources panel and the left column */
@@ -81,6 +83,8 @@ object Ui {
     /** A collection (mock A2): the films' list, from the page line down, and the narrower sources panel */
     const val COLL_LIST_W = 510
     const val COLL_LIST_TOP = 44
+    /** A collection's banner (mock A3): its artwork, shown while the first film is chosen */
+    const val COLL_BANNER_H = 124
     const val COLL_LIST_BOTTOM = 28
     const val COLL_PANEL_W = 330
     /** The movie page (mock 2026-11-28): a wider left column under a 16:9 banner, a narrower sources panel */
@@ -99,6 +103,8 @@ object Ui {
     val TITLE_FADE = intArrayOf(BG, 0xF00B1026.toInt(), 0x990B1026.toInt(), 0x330B1026, 0x550B1026)
     val TITLE_FADE_AT = floatArrayOf(0f, 0.30f, 0.52f, 0.75f, 1f)
     const val TITLE_FADE_BOTTOM = 0xCC0B1026.toInt()
+    /** The foot of a collection's banner, under its words (mock A3) */
+    const val BANNER_FADE = 0xF20B1026.toInt()
     /** Long words on a title page (a plot), and a show's short description */
     const val DESC = 0xFFDFE2EA.toInt()
     const val SDESC = 0xFFD5D8E0.toInt()
@@ -273,6 +279,7 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
         Badge.EXTENDED -> 0xFF1A1030.toInt() to 0xFFC79BFF.toInt()
         Badge.THEATRICAL -> 0xFF0B2622.toInt() to 0xFF5FD6C8.toInt()
         Badge.CUT -> Ui.BG to Ui.WARN
+        Badge.IMDB -> Color.BLACK to Ui.IMDB
     }
     setTextColor(fg)
     background = round(bg, 3, this@badge)
