@@ -38,6 +38,19 @@ $A shell input keyevent 19; sleep 0.4; F4=$(focus); echo "after Up: $F4"
 $A exec-out screencap -p > "$OUT/open-arrows-1.png"
 check "1 Right moves focus off the play button" $([ "$F0" = "app:id/ctl_play" ] && [ -n "$F1" ] && [ "$F1" != "$F0" ] && case "$F1" in app:id/ctl_*) echo 1;; esac)
 check "2 Down leaves the button row, Up comes back" $([ -n "$F3" ] && [ "$F3" != "$F2" ] && [ "$F4" = "$F2" ] && echo 1)
+# reproduce: the same, with Settings > Stream stats overlay on (it opens Stream stats as the video starts)
+$A shell am force-stop com.bchoor.marquee
+printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" '<map>' '<boolean name="stats_overlay" value="true" />' '</map>' > "$WORK/prefs.xml"
+$A shell "run-as com.bchoor.marquee sh -c 'mkdir -p shared_prefs; cat > shared_prefs/marquee.xml'" < "$WORK/prefs.xml"
+echo "prefs: $($A shell "run-as com.bchoor.marquee cat shared_prefs/marquee.xml" | grep stats_overlay)"
+$A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
+  --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+sleep 3.5
+S0=$(focus); echo "stats on, opened: focus $S0"
+$A shell input keyevent 22; sleep 0.4; S1=$(focus); echo "stats on, after Right: $S1"
+$A shell input keyevent 20; sleep 0.4; S2=$(focus); echo "stats on, after Down: $S2"
+$A exec-out screencap -p > "$OUT/open-arrows-stats.png"
+echo "repro (stats overlay on): focus moved on Right: $([ "$S1" != "$S0" ] && echo yes || echo no)"
 echo "checks took $(( $(date +%s) - T1 )) s"
 $A logcat -d -s AndroidRuntime:E | tail -5
 exit $fail
