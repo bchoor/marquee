@@ -108,6 +108,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
         // "testSources": a base URL whose test.mp4 the title page offers as two test sources
         i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it) }
+        // "testAddons": stand-in add-ons and their sources, the first answering 6 s late (tools/screens/tests/addon-order.sh);
+        // starts on the default order
+        if (i.hasExtra("testAddons")) { Prefs.setOn("test_addons", i.getBooleanExtra("testAddons", false)); Prefs.setText("addon_order", "") }
+        // "testSettings": opens Settings
+        if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"
