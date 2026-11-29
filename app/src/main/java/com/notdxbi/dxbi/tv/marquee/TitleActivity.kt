@@ -383,8 +383,16 @@ class TitleActivity : PageActivity() {
     private fun foldHead(open: Boolean, force: Boolean = false) {
         if (mode != Mode.COLLECTION || (open == headOpen && !force)) return
         headOpen = open
+        // stock Android transitions: the banner and description fold away and the list slides up with them, in one
+        // smooth move; the films inside the list are left to the list's own scroll
+        if (!force) android.transition.TransitionManager.beginDelayedTransition(left, android.transition.AutoTransition().apply {
+            duration = FOLD_MS
+            setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+            excludeChildren(rowsList, true)
+        })
         headPic.visibility = if (open) View.VISIBLE else View.GONE
-        backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        if (force) backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        else fadeBackdrop(show = !open)
         headBox.layoutParams = (headBox.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0)).apply {
             height = if (open) dp(Ui.COLL_BANNER_H) else LinearLayout.LayoutParams.WRAP_CONTENT
         }
@@ -411,6 +419,15 @@ class TitleActivity : PageActivity() {
             })
         }
         if (films.isNotEmpty()) paintHeadMeta()
+    }
+
+    /** The page backdrop fades in as the banner folds away, and out as it opens again */
+    private fun fadeBackdrop(show: Boolean) {
+        backdrop.animate().cancel()
+        if (show) {
+            if (backdrop.visibility != View.VISIBLE) { backdrop.alpha = 0f; backdrop.visibility = View.VISIBLE }
+            backdrop.animate().alpha(1f).setDuration(FOLD_MS).start()
+        } else backdrop.animate().alpha(0f).setDuration(FOLD_MS).withEndAction { backdrop.visibility = View.INVISIBLE; backdrop.alpha = 1f }.start()
     }
 
     /** "8 films · 2001 – 2011 · 0 of 8 watched"; the years only on the open head (the folded line has less room) */
@@ -481,7 +498,7 @@ class TitleActivity : PageActivity() {
         val v = lm.findViewByPosition(pos)
         if (v == null) { jumpTo(pos); return }
         val dy = (v.top + v.bottom) / 2 - rowsList.height / 2
-        if (dy != 0) rowsList.smoothScrollBy(0, dy)
+        if (dy != 0) rowsList.smoothScrollBy(0, dy, android.view.animation.DecelerateInterpolator(1.5f), FOLD_MS.toInt())
     }
 
     private fun column(top: Int) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
@@ -2046,6 +2063,8 @@ class TitleActivity : PageActivity() {
         /** Room between a collection's head and its films: open (under the description), folded (under the line) */
         private const val HEAD_GAP_OPEN = 12
         private const val HEAD_GAP_SHUT = 4
+        /** How long the collection head takes to fold or open, and the list to glide to the chosen film */
+        private const val FOLD_MS = 280L
         private val EMBY get() = Emby.serverName
         private const val YOUR_COPY = "Your copy"
         // the filter's chips; every source lands on one chip per group, or none (then a group with ticks hides it)
