@@ -16,20 +16,25 @@ Measured on Screens run 46209405629 (2026-11-29):
 | Part | Time |
 |---|---|
 | Debug APK build | 58 s |
-| Emulator boot + walk + scrub card | 23 min 9 s |
+| Download SDK, emulator and TV system image | 49 s |
+| Emulator boot (create AVD to boot complete) | 28 s |
+| Install APK, set animations | 11 s |
+| **Walk the screens (90 screenshots)** | **20 min 30 s** |
+| Scrub card (30 s of it makes the test film) | 69 s |
 
-The build is not the problem. The walk is:
-- 94 steps in one run, one after another.
+Source: the job log timestamps of the "Walk every screen" step (23 min 9 s in all).
+
+The emulator is not the problem: download and boot take 77 s. The walk is:
+- 90 screens in one run, one after another.
 - 733 s (12 min) of fixed `WAIT` sleeps in `tools/screens/steps.txt`, mostly `START WAIT20` (20 restarts of the app, 20 s each).
 - A screenshot and a view-tree dump after every step, even where nothing is checked.
-- A cold emulator every run (`-no-snapshot`), on a fresh GitHub runner.
 
 ## How each test stays under 2 minutes
 
 ### 1. A warm emulator that stays up
 
 - One Android TV emulator (API 31, `tv_1080p`, 1920x1080 at 320 dpi) runs all the time, already booted, on a self-hosted runner with KVM. Candidate: a beelink LXC with `/dev/kvm` passed through (not yet checked that the CT can use KVM).
-- Tests never boot or reboot it. Between tests the app's data is cleared (`pm clear com.bchoor.marquee`), so every test starts clean.
+- This saves the 77 s of download and boot; the walk changes below save the rest. Tests never boot or reboot it. Between tests the app's data is cleared (`pm clear com.bchoor.marquee`), so every test starts clean.
 - Fallback while no runner exists: GitHub's runner with the emulator started from a saved snapshot instead of a cold boot. Measure that boot before relying on it.
 
 ### 2. Build once, install only the APK
