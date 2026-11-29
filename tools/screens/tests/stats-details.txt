@@ -1,7 +1,7 @@
 # Nerd stats: Details is one full-width row under the 4 columns, 2 columns wide, one line per item (marquee PR #106).
-# The test film is h264, so its detail lines start "video/avc". Controls show on a key press; the stats button is on the right of the row.
+# The test film (stats-film.mp4) is h264, so its detail lines start "video/avc". STATSBTN walks the remote to the stats button.
 # criteria 1 and 2: stats open, details closed: the columns show and no detail line is on screen
-closed: PLAYSTATS DOWN RIGHT RIGHT RIGHT RIGHT RIGHT FOCUSDESC:Stream_stats OK WAIT3 TEXT:Connection NOTEXT:video/avc
+closed: PLAYSTATS STATSBTN OK WAIT3 TEXT:Connection NOTEXT:video/avc
 # criteria 2 to 4: OK shows the details: the lines are on screen, none cut with an ellipsis
 open: OK WAIT2 TEXT:video/avc NOTEXT:…
 # criterion 5: OK again hides the row

@@ -5,6 +5,7 @@
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
 # PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
+# STATSBTN brings up the player controls and moves the remote to the stats button.
 # TEXT:<words> / NOTEXT:<words> check that a text on screen contains / does not contain them (use _ for a space).
 # TICKS logs the ticked (selected) chips once the step is done. FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
@@ -44,7 +45,16 @@ while IFS= read -r line <&3; do
           sleep 1
         fi
         $A shell am force-stop com.bchoor.marquee
-        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testPlay "http://10.0.2.2:8096/stats-film.mp4" --ei testEp 1 --el testFrom 0 >/dev/null; sleep 10 ;;
+        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
+          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+        sleep 12 ;;
+      STATSBTN)
+        # bring up the controls, walk Right to the stats button (checked by focus, not by count)
+        $A shell input keyevent 20; sleep 0.7
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          [ "$($A shell dumpsys activity top | grep -E 'app:id/ctl_' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'ctl_[a-z]+' | head -1)" = ctl_stats ] && break
+          $A shell input keyevent 22; sleep 0.4
+        done ;;
       TEXT:*) text=${k#TEXT:}; text=${text//_/ } ;;
       NOTEXT:*) notext=${k#NOTEXT:}; notext=${notext//_/ } ;;
       NODESC:*) nodesc=${k#NODESC:}; nodesc=${nodesc//_/ } ;;
@@ -60,7 +70,12 @@ while IFS= read -r line <&3; do
   sleep 1.5
   n=$((n + 1)); f=$(printf '%02d-%s' "$n" "$name")
   $A exec-out screencap -p > "$OUT/$f.png"
-  $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1
+  # a playing video can make a dump fail ("could not get idle state"): try again
+  for try in 1 2 3 4 5 6; do
+    $A shell rm -f /sdcard/ui.xml
+    $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1 && break
+    sleep 1
+  done
   # TICKS: list the ticked (selected) chips and tabs on screen, for the log
   if [ -n "${ticks:-}" ]; then echo "$name ticked: $(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o ' text="[^"]*"' | sed 's/ text=//' | tr '\n' ' ')"; fi
   # DESC:<words> checks that a view on screen has exactly that content description
