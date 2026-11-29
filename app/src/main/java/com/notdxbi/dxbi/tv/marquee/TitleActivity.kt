@@ -808,6 +808,7 @@ class TitleActivity : PageActivity() {
         val i = films.indexOfFirst { it.id == target.id }
         val f = films.getOrNull(i + by) ?: return false
         selectFilm(f, load = false)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeHold", "film ${i + by + 1} of ${films.size}")
         prefetchAfter(f)
         playButton.requestFocus()
         rowFocus?.cancel()
