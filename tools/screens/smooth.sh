@@ -4,7 +4,7 @@
 # page's first 15 s, every main-thread message over 16 ms with the app work inside it (MainWatch). It fails when one
 # of them holds a redraw of a card that changed nothing (mq.bind.same, C1) or an add-on, TMDB or collection answer
 # being turned into cards (mq.parse, C2). Under 2 minutes. Results: $OUT/log.txt, $OUT/summary.md.
-set -u
+set -u -o pipefail
 OUT=${OUT:-smooth}
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
 P=com.bchoor.marquee
