@@ -269,12 +269,26 @@ func secsToMidnight() int {
 // cacheKey keeps MDBList answers apart from the OMDb ones cached before the switch.
 func cacheKey(id string) string { return "mdblist:" + id }
 
-// lookup returns the parsed scores, or the HTTP status to answer with.
-// GET https://api.mdblist.com/imdb/any/{id}: a film or a show by IMDb id, with
-// a "ratings" list of {source, value} ("imdb" 0-10, "tomatoes" and
-// "metacritic" 0-100; value null when the source has none).
+// lookup returns the parsed scores, or the HTTP status to answer with. The TVs
+// send only an IMDb id, so it asks for a film first and, when MDBList has no
+// such film, for a show (a show costs two requests, once a week per show).
 func (o *Ratings) lookup(ctx context.Context, id string) (scores, int, error) {
-	u := "https://api.mdblist.com/imdb/any/" + id + "?" + url.Values{"apikey": {o.key}}.Encode()
+	s, status, err := o.lookupType(ctx, "movie", id)
+	if err == nil && status == http.StatusNotFound {
+		// the second request counts against the daily stop too
+		if ok, _ := o.spend(); !ok {
+			return scores{}, http.StatusTooManyRequests, nil
+		}
+		return o.lookupType(ctx, "show", id)
+	}
+	return s, status, err
+}
+
+// lookupType is GET https://api.mdblist.com/imdb/{movie|show}/{id}/ (checked
+// live 2026-11-29): a "ratings" list of {source, value}, "imdb" 0-10,
+// "tomatoes" and "metacritic" 0-100, value null when the source has none.
+func (o *Ratings) lookupType(ctx context.Context, kind, id string) (scores, int, error) {
+	u := "https://api.mdblist.com/imdb/" + kind + "/" + id + "/?" + url.Values{"apikey": {o.key}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return scores{}, 0, errors.New("bad request")
@@ -299,9 +313,9 @@ func (o *Ratings) lookup(ctx context.Context, id string) (scores, int, error) {
 		return scores{}, http.StatusNotFound, nil
 	case resp.StatusCode >= 500:
 		return scores{}, 0, errors.New("mdblist error " + strconv.Itoa(resp.StatusCode))
-	case resp.StatusCode != http.StatusOK:
+	case resp.StatusCode != http.StatusOK: // a refused request is ours to fix: never cached as "no scores"
 		o.log.Warn("mdblist answered", "status", resp.StatusCode)
-		return scores{}, http.StatusNotFound, nil
+		return scores{}, 0, errors.New("mdblist answered " + strconv.Itoa(resp.StatusCode))
 	}
 	var j struct {
 		Ratings []struct {
