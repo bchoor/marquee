@@ -412,7 +412,9 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         if (on == ring) return
         ring = on
         val p = items.indexOfFirst { it.id == chosen }
-        (list.findViewHolderForAdapterPosition(p) as? Holder)?.let { paint(it, items[p]) }
+        if (p < 0) return
+        // not laid out yet (the page has just opened): repaint it when it is
+        (list.findViewHolderForAdapterPosition(p) as? Holder)?.let { paint(it, items[p]) } ?: notifyItemChanged(p)
     }
 
     class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val title: TextView, val tag: FrameLayout,
