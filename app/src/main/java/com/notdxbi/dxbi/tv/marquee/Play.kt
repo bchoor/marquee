@@ -60,6 +60,8 @@ object Play : PlaybackBus.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var playing: Item? = null
     private var playingVideo: String = ""
+    /** The cut of the source playing (WatchState.cut), so each cut keeps its own spot */
+    private var playingCut: String = ""
 
     /** The account's library, kept for progress and the watchlist */
     var library: MutableMap<String, JSONObject> = mutableMapOf()
@@ -129,6 +131,8 @@ object Play : PlaybackBus.Listener {
         }
         playing = item
         playingVideo = videoId
+        playingCut = WatchState.cut(source.edition)
+        savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
         lastSource = source
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
@@ -276,7 +280,8 @@ object Play : PlaybackBus.Listener {
         val video = state.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: item.id
         state.put("timeOffset", 0).put("lastWatched", Api.now()).put("timesWatched", state.optInt("timesWatched") + 1)
         if (item.type == "movie") state.put("flaggedWatched", 1)
-        else if (video.startsWith(item.id + ":")) Prefs.setSet("watched_eps", Prefs.set("watched_eps") + video)
+        // its own spot and bar go too (WatchState also keeps it in the watched set)
+        WatchState.markedWatched(video)
         save(entry, done)
         Trakt.watched(item, video)
         scope.launch { Emby.markPlayed(item.type, video) }
@@ -300,7 +305,35 @@ object Play : PlaybackBus.Listener {
     }
 
     // ---- What the player reports ----
-    override fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) = Unit
+    // Progress is kept while it plays, not only when the player closes: the TV turned off or the Home
+    // button left no close, so the spot was lost (Bikram, 2026-11-29: "episode progress isn't tracked")
+    private var savedAt = 0L
+    private var sentAt = 0L
+    private var pausedAt = 0L
+    private var wasPaused = false
+
+    override fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) {
+        val item = playing ?: return
+        val pausedNow = paused && !wasPaused
+        wasPaused = paused
+        if (durationMs <= 0 || positionMs < 60_000 || positionMs > durationMs * 0.9) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!pausedNow && now - savedAt < 5_000) return
+        savedAt = now
+        // kept on this TV at every report; the Marquee server hears every 10 s while it plays and at once on a
+        // pause (Home and TV off pause the player too) and tells Trakt. Buffering reads as paused too, so a
+        // pause is sent at most every 30 s.
+        val pauseSent = pausedNow && now - pausedAt > 30_000
+        if (pauseSent) pausedAt = now
+        val report = when { pauseSent -> "paused"; !paused && now - sentAt >= 10_000 -> "playing"; else -> null }
+        if (report != null) sentAt = now
+        WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, report = report, cut = playingCut)
+        val entry = Api.libraryItem(library[item.id], item).put("removed", false)
+        entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
+            .put("duration", durationMs).put("video_id", playingVideo)
+        library[item.id] = entry
+        if (pauseSent) scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
+    }
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
     override fun onPartyLeave() = Unit
 
@@ -327,6 +360,6 @@ object Play : PlaybackBus.Listener {
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
         if (done) Trakt.watched(item, playingVideo)
         // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
-        WatchState.stopped(item, playingVideo, time, duration, done)
+        WatchState.stopped(item, playingVideo, time, duration, done, cut = playingCut)
     }
 }

@@ -121,8 +121,20 @@ class PlayerControls(
         override fun run() {
             if (activity.isDestroyed) return
             sampleRx()
+            sampleBufferRate()
             handler.postDelayed(this, 1_000)
         }
+    }
+
+    // Bytes the buffer holds per second of video (video + audio), a running average (about the last 30 s)
+    // so the target below settles instead of jumping with each scene's bitrate
+    private var bufferBytesPerSec = 0f
+    private fun sampleBufferRate() {
+        val ahead = exo.totalBufferedDuration / 1000f
+        val used = StreamBuffer.usedBytes()
+        if (ahead < 2f || used <= 0) return
+        val now = used / ahead
+        bufferBytesPerSec = if (bufferBytesPerSec == 0f) now else bufferBytesPerSec + (now - bufferBytesPerSec) / 30f
     }
 
     private val hide = Runnable { if (!panelOpen) { hiddenAt = android.os.SystemClock.uptimeMillis(); hide() } }
@@ -210,15 +222,22 @@ class PlayerControls(
             true
         }
         // Left/Right on the timeline: a press moves the smallest step chosen in Settings > Playback > Scrub steps
-        // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s, and the video jumps there when the key is let go
+        // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s. Only the head and its picture move while
+        // the remote is moving: the video jumps there once no Left/Right came for SCRUB_SETTLE_MS, or at once on OK
         line.setOnKeyListener { _, code, event ->
             val direction = when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
                 KeyEvent.KEYCODE_DPAD_RIGHT -> +1
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (scrubTo == null) return@setOnKeyListener false
+                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); paint(); poke() }
+                    return@setOnKeyListener true
+                }
                 else -> return@setOnKeyListener false
             }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
+                    handler.removeCallbacks(settle)
                     val held = event.eventTime - event.downTime
                     val steps = Prefs.scrubSteps
                     val step = steps[(held / 1_500).toInt().coerceAtMost(steps.size - 1)] * 1_000L
@@ -226,11 +245,12 @@ class PlayerControls(
                     var target = ((scrubTo ?: exo.currentPosition) + direction * step).coerceAtLeast(0L)
                     if (duration != null) target = target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
                     scrubTo = target
+                    android.util.Log.i("MarqueeScrub", "head $target")
                 }
                 KeyEvent.ACTION_UP -> {
-                    scrubTo?.let { exo.seekTo(it) }
-                    scrubTo = null
-                    cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
+                    handler.removeCallbacks(settle)
+                    handler.postDelayed(settle, SCRUB_SETTLE_MS)
+                    cardUntil = android.os.SystemClock.uptimeMillis() + SCRUB_SETTLE_MS + CARD_LINGER_MS
                 }
             }
             paint()
@@ -272,8 +292,21 @@ class PlayerControls(
         }
     }
 
-    /** Where the timeline is being moved to (the video jumps there when the key is let go) */
+    /** Where the timeline is being moved to (the video jumps there once the remote settles, see [settle]) */
     private var scrubTo: Long? = null
+
+    /** The one seek of a scrub: the video goes to the head's spot and buffers only now, not on every press */
+    private fun commitScrub() {
+        handler.removeCallbacks(settle)
+        val to = scrubTo ?: return
+        scrubTo = null
+        android.util.Log.i("MarqueeScrub", "seek $to")
+        exo.seekTo(to)
+        cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
+    }
+    private val settle = Runnable { commitScrub(); paint() }
+
+    private var lastPicture: android.graphics.Bitmap? = null
 
     /** The scrub card stays up a moment after the key is let go, so a single tap shows its picture too */
     private var cardUntil = 0L
@@ -306,6 +339,8 @@ class PlayerControls(
         private set
 
     override fun hide() {
+        // (a spot chosen but not yet settled is not lost)
+        commitScrub()
         closePanel()
         root.visibility = View.GONE
         clock?.visibility = View.GONE
@@ -341,6 +376,9 @@ class PlayerControls(
             return
         }
         val picture = thumbs?.at(at)
+        // (one line each time the card's picture changes, so a test can see it follow the head)
+        if (picture != null && picture !== lastPicture) android.util.Log.i("MarqueeScrub", "picture at $at")
+        lastPicture = picture
         scrubPic.setImageBitmap(picture)
         scrubPic.visibility = if (picture != null) View.VISIBLE else View.GONE
         if (picture != null) fitScrubPic(picture.width, picture.height)
@@ -837,22 +875,21 @@ class PlayerControls(
 
     private fun connectionColumn(): StatsPanel.Column {
         val ahead = exo.totalBufferedDuration / 1000f
-        val target = StreamBuffer.maxMs / 1000f
+        // What it fills up to: Load ahead, or the seconds the memory cap holds of this stream, whichever is
+        // less (a 100 Mbps remux fits about 15 s in 192 MB). Bytes per second: the buffer's running average.
+        val fits = if (bufferBytesPerSec > 0f && StreamBuffer.capBytes > 0) StreamBuffer.capBytes / bufferBytesPerSec else Float.MAX_VALUE
+        val target = minOf(StreamBuffer.maxMs / 1000f, fits).coerceAtLeast(ahead)
         val now = rateOver(5_000)
         val needs = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
             ?: Bitrates.of(v.id).takeIf { it > 0 } }
         // Buffering: stalled waiting for data. Slow connection: playing, but data arrives slower than the
-        // video needs and under 15 s is buffered. Memory full: the memory cap (Settings) is reached before
-        // the seconds target, so loading waits for the video to use some (a remux, mostly; paused it stays
-        // there). Smooth: everything else (past stalls stay in the Stalls row).
-        val memoryFull = StreamBuffer.capBytes > 0 && StreamBuffer.usedBytes() >= StreamBuffer.capBytes * 98L / 100 && ahead < target - 1f
+        // video needs and under 15 s is buffered. Smooth: everything else (past stalls stay in the Stalls row).
         val status = when {
             exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady -> "Buffering"
             now != null && needs != null && now < needs && ahead < 15f -> "Slow connection"
-            memoryFull -> "Memory full"
             else -> "Smooth"
         }
-        val color = if (status == "Smooth" || status == "Memory full") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
+        val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val service = when {
@@ -889,6 +926,8 @@ class PlayerControls(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,
                 "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576),
+                // only when Load ahead doesn't fit in the memory cap for this file
+                if (fits < StreamBuffer.maxMs / 1000f) "Limited to %.0f s for this file by the %d MB memory cap (Settings → Memory cap)".format(fits, StreamBuffer.capBytes / 1_048_576) else null,
             ),
         )
     }
@@ -942,5 +981,7 @@ class PlayerControls(
         const val HIDE_AFTER_MS = 6000L
         /** How long the scrub card stays after the last Left or Right is let go */
         const val CARD_LINGER_MS = 1500L
+        /** How long after the last Left/Right the video seeks (Android TV and YouTube use about a second) */
+        const val SCRUB_SETTLE_MS = 1000L
     }
 }
