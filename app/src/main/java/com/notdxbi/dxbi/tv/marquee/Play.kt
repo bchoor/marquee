@@ -129,6 +129,7 @@ object Play : PlaybackBus.Listener {
         }
         playing = item
         playingVideo = videoId
+        savedAt = 0L; traktAt = android.os.SystemClock.elapsedRealtime(); wasPaused = false
         lastSource = source
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
@@ -300,7 +301,31 @@ object Play : PlaybackBus.Listener {
     }
 
     // ---- What the player reports ----
-    override fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) = Unit
+    // Progress is kept while it plays, not only when the player closes: the TV turned off or the Home
+    // button left no close, so the spot was lost (Bikram, 2026-11-29: "episode progress isn't tracked")
+    private var savedAt = 0L
+    private var traktAt = 0L
+    private var wasPaused = false
+
+    override fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) {
+        val item = playing ?: return
+        val pausedNow = paused && !wasPaused
+        wasPaused = paused
+        if (durationMs <= 0 || positionMs < 60_000 || positionMs > durationMs * 0.9) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!pausedNow && now - savedAt < 60_000) return
+        savedAt = now
+        // Trakt and the Stremio library on a pause and every 5 min; this TV every minute
+        // (buffering reads as paused too, so a pause reaches Trakt at most every 30 s)
+        val far = (pausedNow && now - traktAt > 30_000) || now - traktAt > 300_000
+        if (far) traktAt = now
+        WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, toTrakt = far)
+        val entry = Api.libraryItem(library[item.id], item).put("removed", false)
+        entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
+            .put("duration", durationMs).put("video_id", playingVideo)
+        library[item.id] = entry
+        if (far) scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
+    }
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
     override fun onPartyLeave() = Unit
 
