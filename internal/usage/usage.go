@@ -1,5 +1,5 @@
 // Package usage counts the server's calls to third-party services (TMDB,
-// OMDb, Trakt) per day, per service and per client, so the free-tier limits
+// MDBList, Trakt) per day, per service and per client, so the free-tier limits
 // can be watched on the admin page. Counts are kept for today and yesterday
 // (UTC days) and saved to <data>/usage.json.
 package usage

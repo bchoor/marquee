@@ -76,7 +76,7 @@ const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () => api<
 const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('/admin/settings') });
 const useServer = () => useQuery({ queryKey: ['server'], queryFn: () => api<Server>('/server.json') });
 
-/** The warnings the Overview and the status bar show (OMDb has no key, …). */
+/** The warnings the Overview and the status bar show (MDBList has no key, …). */
 export function useNotes() {
   return useOverview().data?.notes ?? [];
 }
@@ -448,7 +448,7 @@ function Integrations() {
       <Trakt s={s} />
       <ServerConn s={s} id="jellyfin" name="Jellyfin" prefix="JELLYFIN" info="Your film and show library. Its files get scrub pictures made on the GPU." />
       <KeyConn s={s} id="tmdb" name="TMDB" env="TMDB_TOKEN" label="TMDB API key or read token" url="https://www.themoviedb.org/settings/api" info="Search, Discover, browsing rows and artwork." />
-      <KeyConn s={s} id="omdb" name="OMDb" env="OMDB_KEY" label="OMDb API key" url="https://www.omdbapi.com/apikey.aspx" info="Rotten Tomatoes scores. Free key, 1,000 a day." />
+      <KeyConn s={s} id="mdblist" name="MDBList" env="MDBLIST_API_KEY" label="MDBList API key" url="https://mdblist.com/preferences/" info="IMDb, Rotten Tomatoes and Metacritic scores, for films and shows. Free key, 1,000 a day." />
       <ServerConn s={s} id="movielib" name="movielib" prefix="movielib" info="Downloads. The server asks movielib; it never talks to download clients." />
     </LumenExpandList>
   );

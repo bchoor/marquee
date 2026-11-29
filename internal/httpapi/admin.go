@@ -167,8 +167,8 @@ func (s *server) adminOverview(w http.ResponseWriter, r *http.Request) {
 	var notes []map[string]string
 	note := func(title, text string) { notes = append(notes, map[string]string{"title": title, "note": text}) }
 	c := s.Config
-	if c.OMDBKey == "" {
-		note("OMDb has no key.", "Rotten Tomatoes scores stay hidden on the TVs.")
+	if c.MDBListKey == "" {
+		note("MDBList has no key.", "Rotten Tomatoes and Metacritic scores stay hidden on the TVs.")
 	}
 	if c.TMDBToken == "" {
 		note("TMDB has no key.", "Search, Discover and artwork need it.")
@@ -205,7 +205,7 @@ var integrations = []integration{
 	{"trakt", []string{"TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET"}, testTrakt},
 	{"jellyfin", []string{"JELLYFIN_URL", "JELLYFIN_API_KEY"}, testJellyfin},
 	{"tmdb", []string{"TMDB_TOKEN"}, testTMDB},
-	{"omdb", []string{"OMDB_KEY"}, testOMDb},
+	{"mdblist", []string{"MDBLIST_API_KEY"}, testMDBList},
 	{"movielib", []string{"movielib_URL", "movielib_API_KEY"}, testRadarr},
 	{"pictures", []string{"SCRUB_STREAMS", "SCRUB_FINE"}, nil},
 }
@@ -431,23 +431,18 @@ func testTMDB(ctx context.Context, v func(string) string) (bool, string) {
 
 var hex32 = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
 
-func testOMDb(ctx context.Context, v func(string) string) (bool, string) {
-	key := v("OMDB_KEY")
+// testMDBList asks for the key's own account (GET /user), not a title.
+func testMDBList(ctx context.Context, v func(string) string) (bool, string) {
+	key := v("MDBLIST_API_KEY")
 	if key == "" {
 		return false, "No key"
 	}
-	var ans struct {
-		Response, Error string
-	}
-	code, err := call(ctx, "OMDb", http.MethodGet, "https://www.omdbapi.com/?i=tt0111161&apikey="+url.QueryEscape(key), nil, &ans)
+	code, err := call(ctx, "MDBList", http.MethodGet, "https://api.mdblist.com/user?apikey="+url.QueryEscape(key), nil, nil)
 	if err != nil {
 		return false, err.Error()
 	}
 	if code >= 300 {
 		return false, refused(code)
-	}
-	if ans.Response == "False" {
-		return false, ans.Error
 	}
 	return true, "The key works"
 }
