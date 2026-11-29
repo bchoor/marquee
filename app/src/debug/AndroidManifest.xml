@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: the emulator walk (tools/screens/scrub.sh) opens the player straight from adb -->
+<!-- Debug builds only: the emulator checks open the player (tools/screens/scrub.sh) and a title page (tools/screens/cards.sh) straight from adb -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
         <activity
             android:name="com.notdxbi.dxbi.tv.PlayerActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <activity
+            android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
             android:exported="true"
             tools:replace="android:exported" />
     </application>

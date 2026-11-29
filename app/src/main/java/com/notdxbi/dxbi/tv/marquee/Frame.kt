@@ -941,6 +941,14 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             val t = when {
                 i == 0 && lead && p.first().isDigit() -> ctx.label(p, sizeSp, Ui.TEXT, bold = true)
                 p.startsWith("🍅") -> ctx.label(p, sizeSp, Ui.RT, bold = true)
+                // Metacritic as a small MC chip and its score, so it fits a long line (Bikram, 2026-11-29)
+                p.startsWith("Metacritic ") -> LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(ctx.badge("MC", Badge.MC))
+                    addView(ctx.label(p.removePrefix("Metacritic "), sizeSp, Ui.TEXT, bold = true),
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dp(4) })
+                }
                 p.startsWith("EXT ") -> ctx.badge(p, Badge.EXTENDED)
                 p.startsWith("IMDb ") || p.startsWith("TMDB ") -> ctx.label(SpannableStringBuilder(p).apply {
                     setSpan(ForegroundColorSpan(Ui.TEXT), p.indexOf(' ') + 1, p.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -956,8 +964,10 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
         /** "2024 · 2h 46m · PG-13 · IMDb 8.5 · 🍅 92%" from a title's details and its OMDb scores */
         fun of(year: String, runtime: String, cert: String, imdb: String, item: Item?, scoreName: String = "IMDb"): List<String> {
             val o = item?.let { Omdb.known(it.id) }
+            // a show's details often carry no IMDb rating: OMDb's, then the catalog's
+            val score = imdb.takeIf { it.isNotEmpty() && it != "null" } ?: o?.imdb?.takeIf { it.isNotEmpty() } ?: item?.rating.orEmpty()
             return listOf(year, runtime, cert,
-                imdb.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty(),
+                score.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty(),
                 o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
                 o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty())
         }

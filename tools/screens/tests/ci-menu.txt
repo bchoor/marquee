@@ -1,0 +1,2 @@
+# CI self-test (REVIEW.md criteria 2 and 3): the side menu opens from Home, no fixed sleeps
+menu: START READY:Popular_Movies LEFT READY:Settings
