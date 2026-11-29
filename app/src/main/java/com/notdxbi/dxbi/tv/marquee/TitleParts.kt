@@ -216,10 +216,10 @@ class TitleRow(
 
 /**
  * The rows under a show's season pills, or a collection's header (mock: s-show, s-coll):
- *   [ still ▬▬ ]  E7 · The Quiet Island                       ✓
- *                 12 Mar 2024  ·  50m  ·  28m left     UP NEXT
+ *   [UP NEXT   ]  E7 · The Quiet Island                       ✓
+ *   [ still ▬▬ ]  12 Mar 2024  ·  50m  ·  28m left
  *                 The plot, two lines at most…
- * Watched rows are dimmed with a green tick; the one to play next says UP NEXT; the remote's has the white ring.
+ * Watched rows are dimmed with a green tick; the one to play next has UP NEXT on its picture; the remote's has the white ring.
  */
 class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (TitleRow) -> Unit,
                 private val onHold: (TitleRow, View) -> Unit) : RecyclerView.Adapter<TitleRows.Holder>() {
@@ -310,12 +310,13 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
         row.addView(tick)
-        val next = ctx.label("UP NEXT", 9f, Ui.BG, bold = true).apply {
+        // UP NEXT sits on the picture's top left corner, so the plot keeps the row's full width (Bikram, 2026-11-29)
+        val next = ctx.label("UP NEXT", 8f, Ui.BG, bold = true).apply {
             letterSpacing = 0.06f
-            background = round(Ui.ACCENT, 4, ctx)
-            setPadding(ctx.dp(6), ctx.dp(2), ctx.dp(6), ctx.dp(2))
+            background = round(Ui.ACCENT, 3, ctx)
+            setPadding(ctx.dp(4), ctx.dp(1), ctx.dp(4), ctx.dp(1))
         }
-        row.addView(next, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(4) })
+        thumb.addView(next, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(4), ctx.dp(4), 0, 0) })
         return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin)
     }
 
@@ -377,12 +378,14 @@ class FilmRow(
     val done: Boolean,
     /** "lib" in the library, "dl" downloading, "" neither (only what a source or the server said) */
     val lib: String,
+    /** Its details aren't in yet: skeleton bars where they go, so the card keeps its size when they come */
+    val loading: Boolean = false,
 )
 
 /**
  * A collection's films (mock A2):
- *   [poster]  The Two Towers  2002                      IN LIBRARY
- *             IMDb 8.8  ·  🍅 95%  ·  2h 59m  ·  EXT 3h 55m
+ *   [poster]  The Two Towers                            IN LIBRARY
+ *             2002  ·  IMDb 8.8  ·  🍅 95%  ·  Metacritic 87  ·  2h 59m  ·  EXT 3h 55m
  *             Starring Elijah Wood, Ian McKellen…           (the chosen film only)
  *             The plot, two lines (three on the chosen film)…
  *             [extras: the Plays line, the buttons, the library line] (the chosen film only)
@@ -458,7 +461,8 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         head.addView(tag, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(8) })
         words.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
         val meta = MetaLine(ctx, 11f)
-        words.addView(meta.view, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = ctx.dp(3) })
+        // one height whatever the line holds (chips, words or a skeleton), so the card never changes size
+        words.addView(meta.view, LinearLayout.LayoutParams(WRAP, ctx.dp(18)).apply { topMargin = ctx.dp(3) })
         val star = ctx.label("", 11f, Ui.MUTED)
         words.addView(star, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
         val desc = ctx.label("", 12f, Ui.DESC, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.25f) }
@@ -491,16 +495,8 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         h.row.alpha = if (r.done && !big) 0.55f else 1f
         val w = if (big) BIG_W else SMALL_W
         h.thumb.layoutParams = (h.thumb.layoutParams as LinearLayout.LayoutParams).apply { width = ctx.dp(w); height = ctx.dp(if (big) BIG_H else SMALL_H) }
-        // the title, its year (small, muted), a ✓ when watched, and the library tag
+        // the title alone (cut short with "…"), a ✓ when watched, and the library tag; the year leads the next line
         h.title.text = SpannableStringBuilder(r.title).apply {
-            if (r.year.isNotEmpty()) {
-                append("  ")
-                val a = length
-                append(r.year)
-                setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(android.text.style.AbsoluteSizeSpan(12, true), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(StyleSpan(android.graphics.Typeface.NORMAL), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
             if (r.done) {
                 append("  ")
                 val a = length
@@ -509,18 +505,25 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             }
         }
         h.title.textSize = if (big) 17f else 14f
-        // the ratings line: IMDb, RT (from the server's OMDb), the running time, then EXT only when a source says Extended
-        h.meta.set(listOf(
-            Omdb.known(r.id)?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
+        // the ratings line: the year, IMDb, RT and Metacritic (the server's OMDb), the running time, then EXT
+        // only when a source says Extended
+        val o = Omdb.known(r.id)
+        h.meta.set(listOf(r.year,
+            o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
+            o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty(),
             r.runtime), lead = false)
-        // IMDb as the mock's yellow chip and its score, first on the line
-        r.imdb.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { score ->
-            (h.meta.view.getChildAt(0)?.layoutParams as? LinearLayout.LayoutParams)?.marginStart = ctx.dp(9)
+        // IMDb as the mock's yellow chip and its score, just after the year
+        (r.imdb.takeIf { it.isNotEmpty() && it != "null" } ?: o?.imdb?.takeIf { it.isNotEmpty() })?.takeIf { Prefs.showImdb }?.let { score ->
+            val at = if (r.year.isNotEmpty()) 1 else 0
+            (h.meta.view.getChildAt(at)?.layoutParams as? LinearLayout.LayoutParams)?.marginStart = ctx.dp(9)
             val imdb = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             imdb.addView(ctx.badge("IMDb", Badge.IMDB))
             imdb.addView(ctx.label(score, 11f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(4) })
-            h.meta.view.addView(imdb, 0)
+            h.meta.view.addView(imdb, at, LinearLayout.LayoutParams(WRAP, WRAP).apply { if (at > 0) marginStart = ctx.dp(9) })
         }
+        // still loading: a bar where the ratings go
+        if (r.loading) h.meta.view.addView(View(ctx).apply { background = Skeleton(1, ctx.dp(14).toFloat(), ctx.dp(3).toFloat()); contentDescription = "skeleton" },
+            LinearLayout.LayoutParams(ctx.dp(120), ctx.dp(14)).apply { if (h.meta.view.childCount > 0) marginStart = ctx.dp(9) })
         r.ext?.let { h.meta.view.addView(ctx.badge(if (it.isEmpty()) "EXT" else "EXT $it", Badge.EXTENDED), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(9) }) }
         // the other films carry a small library tag by the title; the chosen one has its own library line
         h.tag.removeAllViews()
@@ -534,10 +537,13 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             append(r.starring)
             setSpan(android.text.style.ForegroundColorSpan(Ui.DESC), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        h.star.visibility = if (big && r.starring.isNotEmpty()) View.VISIBLE else View.GONE
+        // the chosen card always has its Starring line, so it doesn't grow when the cast comes in
+        h.star.visibility = if (big) View.VISIBLE else View.GONE
+        h.star.skeleton(big && r.loading, 1)
         h.desc.text = r.desc
         h.desc.setLines(if (big) 3 else 2)
         h.desc.maxLines = if (big) 3 else 2
+        h.desc.skeleton(r.loading && r.desc.isEmpty(), if (big) 3 else 2)
         // how far you are, under the plot of the chosen film
         val p = r.progress.coerceIn(0f, 1f)
         h.prog.visibility = if (big && p > 0f && !r.done) View.VISIBLE else View.GONE

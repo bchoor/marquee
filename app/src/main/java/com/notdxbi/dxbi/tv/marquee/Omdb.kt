@@ -21,7 +21,8 @@ import java.util.concurrent.TimeUnit
  * cache. A free key allows a limited number of lookups a day: Marquee stops at [DAILY_STOP].
  */
 object Omdb {
-    class Scores(val rt: String, val mc: String)
+    /** [imdb]: OMDb's IMDb rating, for titles whose details have none (shows) */
+    class Scores(val rt: String, val mc: String, val imdb: String = "")
 
     sealed class Test {
         class Works(val rt: String?) : Test()
@@ -43,7 +44,10 @@ object Omdb {
         context.getSharedPreferences("omdb", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
-    val enabled get() = (MarqueeServer.connected || Prefs.omdbKey.isNotEmpty()) && (Prefs.showRt || Prefs.showMc)
+    val enabled get() = (MarqueeServer.connected || Prefs.omdbKey.isNotEmpty() || stub != null) && (Prefs.showRt || Prefs.showMc || Prefs.showImdb)
+
+    /** Debug builds only: `setprop debug.marquee.omdb "94%|92|8.9"` answers every title with these scores, for the emulator check */
+    private val stub get() = debugProp("omdb").split('|').takeIf { it.size == 3 }?.let { Scores(it[0], it[1], it[2]) }
 
     /** "🍅 92%" and "Metacritic 80", as switched on in Settings: empty until the title is looked up */
     fun labels(id: String): List<String> {
@@ -59,13 +63,15 @@ object Omdb {
     /** The scores already known for a title (from memory or the TV's cache), else null */
     fun known(id: String): Scores? {
         val tt = imdbOf(id) ?: return null
+        stub?.let { return it }
         memory[tt]?.let { return it }
         val saved = cache?.getString(tt, null) ?: return null
         val parts = saved.split('|')
-        if (parts.size < 3) return null
+        // saved before the IMDb rating was kept (3 parts): looked up again once
+        if (parts.size < 4) return null
         val age = System.currentTimeMillis() - (parts[2].toLongOrNull() ?: 0)
         if (age > Prefs.cacheDays * 86_400_000L) return null
-        return Scores(parts[0], parts[1]).also { memory[tt] = it }
+        return Scores(parts[0], parts[1], parts[3]).also { memory[tt] = it }
     }
 
     /** Looks the title up when it isn't known yet, then calls [done] on the main thread */
@@ -78,7 +84,7 @@ object Omdb {
             asking.remove(tt)
             if (s == null) return@launch
             memory[tt] = s
-            cache?.edit()?.putString(tt, "${s.rt}|${s.mc}|${System.currentTimeMillis()}")?.apply()
+            cache?.edit()?.putString(tt, "${s.rt}|${s.mc}|${System.currentTimeMillis()}|${s.imdb}")?.apply()
             done()
         }
     }
@@ -119,11 +125,11 @@ object Omdb {
         return if (json.optString("Response") == "True") read(json) else null
     }
 
-    /** GET /omdb/{tt}.json on the server: {"rt": "92%", "mc": "80"} */
+    /** GET /omdb/{tt}.json on the server: {"imdb": "8.9", "rt": "92%", "mc": "80"} */
     private fun fromServer(tt: String): Answer = try {
         MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/omdb/$tt.json").build()).execute().use { r ->
             when {
-                r.isSuccessful -> JSONObject(r.body?.string().orEmpty()).let { Answer.Got(Scores(it.optString("rt"), it.optString("mc"))) }
+                r.isSuccessful -> JSONObject(r.body?.string().orEmpty()).let { Answer.Got(Scores(it.optString("rt"), it.optString("mc"), it.optString("imdb"))) }
                 // looked up, nothing there (a server without an OMDb key says so without this header)
                 r.code == 404 && r.header("X-Server-Cache") != null -> Answer.Stop
                 r.code == 429 -> Answer.Stop
@@ -142,7 +148,8 @@ object Omdb {
         val ratings = json.optJSONArray("Ratings").objects()
         val rt = ratings.firstOrNull { it.optString("Source") == "Rotten Tomatoes" }?.optString("Value").orEmpty()
         val mc = json.optString("Metascore").takeIf { it.isNotEmpty() && it != "N/A" }.orEmpty()
-        return Scores(rt, mc)
+        val imdb = json.optString("imdbRating").takeIf { it.isNotEmpty() && it != "N/A" }.orEmpty()
+        return Scores(rt, mc, imdb)
     }
 
     /** Counts a lookup against today's allowance; false once it's used up */
