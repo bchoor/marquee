@@ -54,6 +54,16 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = if (position >= items.size) -1L else items[position].key.hashCode().toLong()
     override fun getItemCount() = items.size + if (more > 0) 1 else 0
+
+    /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
+    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean)
+
+    /** The cards as they are now: take them before a change, then give both to [show] */
+    fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact) } +
+        (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
+
+    /** After the fields changed: only the cards whose content changed are drawn again */
+    fun show(before: List<Card>) = swapIn(before, cards(), { it.s?.key ?: "\u0000more" })
     override fun getItemViewType(position: Int) = if (position >= items.size) 1 else 0
 
     private class MoreHolder(val text: TextView) : RecyclerView.ViewHolder(text)
@@ -134,7 +144,9 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         return Holder(row, main, res, pic, snd, bolt, tags, size, name, runs, runsIcon, rate, addon)
     }
 
-    override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int) {
+    override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int): Unit = vh.bound(
+        // everything the card shows (Smooth lists check, debug builds)
+        if (position >= items.size) listOf("more", more, download) else items[position].let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact) }) {
         if (vh is MoreHolder) {
             vh.text.text = if (download) "More  ·  $more hidden (uncached torrents, disc images)" else "More  ·  $more other source${if (more == 1) "" else "s"}"
             vh.text.setOnClickListener { onMore() }
@@ -197,7 +209,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 }
 
 /** One row of a show's season or a collection's films: what it is, its picture, and how far you are */
-class TitleRow(
+data class TitleRow(
     val id: String,
     val title: String,
     val sub: String,
@@ -229,10 +241,11 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     private var chosen = ""
 
     fun set(list: List<TitleRow>) {
-        val before = items.map { it.id }
+        val before = items.toList()
         items.clear()
         items.addAll(list)
-        swapIn(before, list.map { it.id }, { a, b -> a == b })
+        // only a row whose words or picture changed is drawn again; its add-on JSON is not shown, so it is left out
+        swapIn(before, list, TitleRow::id) { a, b -> a.copy(json = null) == b.copy(json = null) }
     }
 
     /** Rows that go before the rest (a season's trailers) */
@@ -246,7 +259,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         items.forEachIndexed { i, r ->
             val d = texts[r.id] ?: return@forEachIndexed
             if (r.desc.isNotEmpty()) return@forEachIndexed
-            items[i] = TitleRow(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.json, d, r.score)
+            items[i] = r.copy(desc = d)
             notifyItemChanged(i)
         }
     }
@@ -256,7 +269,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         items.forEachIndexed { i, r ->
             val sc = scores[r.id] ?: return@forEachIndexed
             if (r.score == sc) return@forEachIndexed
-            items[i] = TitleRow(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.json, r.desc, sc)
+            items[i] = r.copy(score = sc)
             notifyItemChanged(i)
         }
     }
@@ -332,7 +345,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin)
     }
 
-    override fun onBindViewHolder(h: Holder, position: Int) {
+    override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
+        // everything the row shows (Smooth lists check, debug builds)
+        listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
@@ -428,14 +443,11 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
     override fun getItemCount() = items.size
 
     fun set(list: List<FilmRow>) {
-        val old = items.toList()
-        val before = old.map { it.id }
+        val before = items.toList()
         items.clear()
         items.addAll(list)
-        val was = HashMap<String, FilmRow>()
-        old.forEach { was[it.id] = it }
         // only a card whose words changed is rebuilt (the trace, 2026-11-29: every card on each film's details)
-        swapIn(before, list.map { it.id }, { a, b -> a == b }, { a, b -> was[a] == list.firstOrNull { it.id == b } })
+        swapIn(before, list, FilmRow::id)
     }
 
     /** Another film is chosen: both rows repaint at once (not on the next layout), so the buttons move with it */
@@ -510,7 +522,7 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         return Holder(row, thumb, image, title, tag, meta, star, desc, prog, bar, watched, slot)
     }
 
-    override fun onBindViewHolder(h: Holder, position: Int) = traced("mq.bindFilm") { paint(h, items[position]) }
+    override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { listOf(it, it.id == chosen, ring) }) { traced("mq.bindFilm") { paint(h, items[position]) } }
 
     override fun onViewRecycled(h: Holder) {
         if (extras.parent === h.slot) h.slot.removeView(extras)
