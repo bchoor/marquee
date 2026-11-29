@@ -583,3 +583,10 @@ fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>
         override fun areContentsTheSame(a: Int, b: Int) = unchanged(was[a], now[b])
     }, false).dispatchUpdatesTo(this)
 }
+
+/** Debug builds: a named section in the system trace (tools/screens/firstdown.sh reads them); release builds run [block] only */
+inline fun <T> traced(name: String, block: () -> T): T {
+    if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return block()
+    android.os.Trace.beginSection(name.take(120))
+    try { return block() } finally { android.os.Trace.endSection() }
+}
