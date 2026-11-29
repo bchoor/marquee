@@ -1027,6 +1027,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         if (live != null) { player?.pause(); liveLeft = true }
+        // Home or TV off is leaving, not an interruption: Marquee won't reopen this video by itself
+        if (!isChangingConfigurations) PlaybackBus.left()
     }
     override fun onResume() {
         super.onResume()

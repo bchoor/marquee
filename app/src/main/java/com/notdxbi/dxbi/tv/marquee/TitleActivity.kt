@@ -117,6 +117,8 @@ class TitleActivity : PageActivity() {
     private var collZone: Zone? = null
     /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
     private val filmMeta = HashMap<String, JSONObject>()
+    /** Films whose details were asked for and answered (or failed): the rest show skeletons */
+    private val filmAsked = HashSet<String>()
     /** A film a source tagged Extended: "" when its length isn't measured, else that length */
     private val filmExt = HashMap<String, String>()
     /** "lib" or "dl" for films a source or the server said so of */
@@ -1236,13 +1238,16 @@ class TitleActivity : PageActivity() {
         rows.set(list)
         val at = list.indexOfFirst { it.id == videoId }
         if (at > 0) rowsList.scrollToPosition(at)
-        // no plot from the add-on (Cinemeta has none for Seinfeld): TMDB's, through the server
-        val bare = episodes.filter { it.optInt("season") == s && listOf("overview", "description").none { k -> ep(it, k) } }
-        if (bare.isNotEmpty()) lifecycleScope.launch {
-            val plots = try { Tmdb.seasonOverviews(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
-            if (season != s || plots.isEmpty()) return@launch
-            val texts = bare.mapNotNull { e -> plots[e.optInt("episode")]?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
-            rows.describe(texts)
+        // from TMDB in one call for the season (through the server, which caches it): each episode's score, and the
+        // plot where the add-on has none (Cinemeta has none for Seinfeld)
+        lifecycleScope.launch {
+            val tm = try { Tmdb.season(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
+            if (season != s || tm.isEmpty()) return@launch
+            val mine = episodes.filter { it.optInt("season") == s }
+            val bare = mine.filter { listOf("overview", "description").none { k -> ep(it, k) } }
+            val texts = bare.mapNotNull { e -> tm[e.optInt("episode")]?.overview?.takeIf { it.isNotEmpty() }?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
+            if (texts.isNotEmpty()) rows.describe(texts)
+            rows.score(mine.mapNotNull { e -> tm[e.optInt("episode")]?.score?.takeIf { it.isNotEmpty() }?.let { e.optString("id") to it } }.toMap())
         }
         // the season's own trailers go at the top, before episode 1 (Bikram, 2026-11-26)
         lifecycleScope.launch {
@@ -1272,12 +1277,19 @@ class TitleActivity : PageActivity() {
         rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
         // the ring follows focus changes, and the remote may already sit on Play with no change to report: paint it once
         rowsList.postDelayed({ currentFocus?.let { filmRows.ring(inside(rowsList, it), rowsList) } }, 300)
-        // each film's details (plot, cast, IMDb, running time, trailer) and its RT score (the server's OMDb)
-        films.map { f -> lifecycleScope.async { f.id to Session.meta("movie", f.id) } }.awaitAll().forEach { (id, m) ->
-            if (m == null) return@forEach
-            filmMeta[id] = m
-            runtimeMinutes(m.optString("runtime")).let { if (it > 0) filmMinutes[id] = it }
-        }
+        // each film's details (plot, cast, IMDb, running time, trailer) and its RT score (the server's OMDb),
+        // painted as each comes in: until then its card shows skeletons, and the remote never waits on them
+        val slow = debugProp("slow").toLongOrNull() ?: 0L // debug builds: hold the details back N seconds (the skeleton check)
+        films.map { f -> lifecycleScope.async {
+            if (slow > 0) kotlinx.coroutines.delay(slow * 1000)
+            val m = Session.meta("movie", f.id)
+            filmAsked.add(f.id)
+            if (m != null) {
+                filmMeta[f.id] = m
+                runtimeMinutes(m.optString("runtime")).let { if (it > 0) filmMinutes[f.id] = it }
+            }
+            if (!isDestroyed) paintFilms()
+        } }.awaitAll()
         for (f in films) Omdb.fetch(f.id) { if (!isDestroyed) paintFilms() }
         adapter.runtimeMin = filmMinutes[target.id] ?: 0
         paintTrailer()
@@ -1292,7 +1304,8 @@ class TitleActivity : PageActivity() {
             FilmRow(f.id, f.title, f.year, "https://images.metahub.space/poster/medium/${f.id}/img",
                 imdb = text("imdbRating").ifEmpty { f.rating }, runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
                 starring = m?.let { names(it, "cast", 3) }.orEmpty(), desc = text("description"),
-                progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty())
+                progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty(),
+                loading = f.id !in filmAsked)
         })
     }
 
