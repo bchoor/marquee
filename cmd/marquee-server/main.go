@@ -47,14 +47,14 @@ func main() {
 	probe := config.RunProbes(ctx, cfg, log)
 
 	usage.Open(cfg.Data, map[string]usage.Limit{
-		"TMDB":  {Note: "No daily cap. TMDB refuses bursts (429); the server then waits out Retry-After and serves its cache."},
-		"OMDb":  {Daily: 1000, Note: fmt.Sprintf("Free key: 1,000 a day. The server stops itself at %d.", cfg.OMDBDailyStop)},
-		"Trakt": {Note: "Refuses bursts (429); the server then waits out Retry-After. It checks for changes once a minute."},
+		"TMDB":    {Note: "No daily cap. TMDB refuses bursts (429); the server then waits out Retry-After and serves its cache."},
+		"MDBList": {Daily: 1000, Note: fmt.Sprintf("Free key: 1,000 a day (and 1,000 per 5 minutes). The server stops itself at %d.", cfg.MDBListDailyStop)},
+		"Trakt":   {Note: "Refuses bursts (429); the server then waits out Retry-After. It checks for changes once a minute."},
 	}, log)
 	lib := mediaserver.New(cfg, log)
 	tmdb := meta.NewTMDB(cfg.TMDBToken, cfg.Data, log)
 	tr := trakt.New(cfg.TraktClientID, cfg.TraktClientSecret, cfg.Data, config.Version, log)
-	omdb := meta.NewOMDB(cfg.OMDBKey, cfg.OMDBDailyStop, cfg.Data, log)
+	ratings := meta.NewRatings(cfg.MDBListKey, cfg.MDBListDailyStop, cfg.Data, log)
 	// Start-up probes run beside the server so a slow or dead upstream never
 	// delays listening; /server.json reports each feature as it answers.
 	if lib != nil {
@@ -88,7 +88,7 @@ func main() {
 
 			Library: lib,
 			TMDB:    tmdb,
-			OMDB:    omdb,
+			Ratings: ratings,
 			Trakt:   tr,
 			movielib:  movielib.New(cfg.movielibURL, cfg.movielibKey, log),
 			Scrub:   scrubber,
