@@ -922,6 +922,14 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             val t = when {
                 i == 0 && lead && p.first().isDigit() -> ctx.label(p, sizeSp, Ui.TEXT, bold = true)
                 p.startsWith("🍅") -> ctx.label(p, sizeSp, Ui.RT, bold = true)
+                // Metacritic as a small MC chip and its score, so it fits a long line (Bikram, 2026-11-29)
+                p.startsWith("Metacritic ") -> LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(ctx.badge("MC", Badge.MC))
+                    addView(ctx.label(p.removePrefix("Metacritic "), sizeSp, Ui.TEXT, bold = true),
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dp(4) })
+                }
                 p.startsWith("EXT ") -> ctx.badge(p, Badge.EXTENDED)
                 p.startsWith("IMDb ") || p.startsWith("TMDB ") -> ctx.label(SpannableStringBuilder(p).apply {
                     setSpan(ForegroundColorSpan(Ui.TEXT), p.indexOf(' ') + 1, p.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

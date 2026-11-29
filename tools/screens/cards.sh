@@ -5,7 +5,7 @@
 #   C1  Down to the next film while its details are held back: skeleton bars on the new card, then the real words,
 #       and the card is the same height both times
 #   C2  a film's title line holds only its title; the next line starts with the year, then the IMDb chip
-#   C3b the chosen film's card shows IMDb, RT and Metacritic (scores stubbed: the emulator has no server)
+#   C3b the chosen film's card shows IMDb, RT and Metacritic as its MC chip (scores stubbed: the emulator has no server)
 #   C3c the show page's info line shows the IMDb rating
 #   C4  UP NEXT sits on the episode's picture, and that episode's plot is as wide as the others
 # Debug knobs (setprop debug.marquee.*): slow = seconds to hold each film's details back, omdb = "rt|mc|imdb".
@@ -88,7 +88,7 @@ else:
 if cb is None: check("C3b", False, "the chosen card not found")
 else:
     w = [n.get("text") for n in texts(cb)]
-    check("C3b", "IMDb" in w and any(x.startswith("🍅") for x in w) and any(x.startswith("Metacritic") for x in w), "chosen card shows: " + " | ".join(x for x in w if x == "IMDb" or x.startswith("🍅") or x.startswith("Metacritic") or re.fullmatch(r"\d\.\d", x)))
+    check("C3b", "IMDb" in w and any(x.startswith("🍅") for x in w) and "MC" in w, "chosen card shows: " + " | ".join(x for x in w if x in ("IMDb", "MC") or x.startswith("🍅") or x.startswith("Metacritic") or re.fullmatch(r"\d+(\.\d)?", x)))
 s = tree("show")
 if s is None: check("C3c", False, "no show page"); check("C4", False, "no show page")
 else:

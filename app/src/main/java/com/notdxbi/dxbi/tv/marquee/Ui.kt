@@ -72,6 +72,8 @@ object Ui {
     const val RT = 0xFFFF6B5B.toInt()
     /** IMDb's own yellow, for the IMDb chip on a collection's films (mock A2) */
     const val IMDB = 0xFFF5C518.toInt()
+    /** Metacritic's green, for its MC chip */
+    const val MC = 0xFF66CC33.toInt()
     /** Small words on a white (focused) pill: "· Your copy · 4K DV" */
     const val SUB_ON_WHITE = 0xFF5A6080.toInt()
     /** Title pages: the header icons, the sources panel and the left column */
@@ -315,6 +317,7 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
         Badge.THEATRICAL -> 0xFF0B2622.toInt() to 0xFF5FD6C8.toInt()
         Badge.CUT -> Ui.BG to Ui.WARN
         Badge.IMDB -> Color.BLACK to Ui.IMDB
+        Badge.MC -> Color.BLACK to Ui.MC
     }
     setTextColor(fg)
     background = round(bg, 3, this@badge)
