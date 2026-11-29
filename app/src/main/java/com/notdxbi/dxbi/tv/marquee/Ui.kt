@@ -574,7 +574,7 @@ fun icon(ctx: Context, res: Int) = ContextCompat.getDrawable(ctx, res)
  * [key] says which item is which. An item is redrawn when it is no longer equal (`==`) to what it was, so a
  * list's items are data classes holding everything their card shows; [unchanged] is for the rare item that
  * holds more than it shows. Set the adapter's new data first, then call this with the old and new lists.
- * Never notifyDataSetChanged(): it redraws every card (the Smooth lists check in CI fails it).
+ * Never tell the adapter that everything changed: that redraws every card (the Smooth lists check in CI fails it).
  */
 fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>, new: List<T>, key: (T) -> Any?, unchanged: (T, T) -> Boolean = { a, b -> a == b }) {
     val was = old.toList()
