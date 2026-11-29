@@ -1095,7 +1095,12 @@ class TitleActivity : PageActivity() {
         val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (_: Exception) { 0L }
         val spot = WatchState.latestEpisode(item.id)
         val last = if (spot != null && spot.second > libAt) spot.first else lib
-        return episodes.firstOrNull { it.optString("id") == last } ?: episodes.firstOrNull { it.optInt("season") > 0 }
+        val at = episodes.indexOfFirst { it.optString("id") == last }
+        if (at < 0) return episodes.firstOrNull { it.optInt("season") > 0 }
+        // watched and not part-way again: you're on the one after it
+        val id = episodes[at].optString("id")
+        if (WatchState.watched(id) && progressMs(id) <= 0) return episodes.getOrNull(at + 1) ?: episodes[at]
+        return episodes[at]
     }
 
     private fun showSeason(s: Int) {
@@ -1333,7 +1338,16 @@ class TitleActivity : PageActivity() {
         } else {
             WatchState.markedWatched(r.id)
             Trakt.watched(item, r.id)
+            // the library's one spot, when it is this episode, goes too: it kept the bar and kept
+            // the episode as the one you're on, so it never showed as watched
+            Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") == r.id }?.let { e ->
+                val entry = Api.libraryItem(e, item)
+                entry.getJSONObject("state").put("timeOffset", 0)
+                Play.library[item.id] = entry
+                lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
+            }
             showSeason(season)
+            paintPlay()
         }
     }
 
