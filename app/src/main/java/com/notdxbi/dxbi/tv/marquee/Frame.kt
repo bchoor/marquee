@@ -470,7 +470,7 @@ abstract class PageActivity : AppCompatActivity() {
         val wait = now - event.eventTime
         android.os.Trace.beginSection("mq.key ${event.keyCode} wait=${wait}ms"); android.os.Trace.endSection()
         val root = window.decorView
-        val cookie = (now and 0x7fffffff).toInt()
+        val cookie = (now % Int.MAX_VALUE).toInt()
         android.os.Trace.beginAsyncSection("mq.keyToDraw", cookie)
         val l = object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
