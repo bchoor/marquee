@@ -857,7 +857,13 @@ class TitleActivity : PageActivity() {
             layoutManager = KeylineLayout(context)
             adapter = this@TitleActivity.adapter
             sourcesList = this
-            itemAnimator = null
+            // Android's stock list animation, so a card that a late add-on moves slides to its place (Bikram,
+            // 2026-11-29); no change cross-fade, so a card whose text changes repaints in place
+            itemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
+                override fun onMoveFinished(item: RecyclerView.ViewHolder) {
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "anim move ${this@TitleActivity.adapter.items.getOrNull(item.bindingAdapterPosition)?.key}")
+                }
+            }.apply { supportsChangeAnimations = false }
             setPadding(0, dp(2), 0, dp(12))
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(20))
