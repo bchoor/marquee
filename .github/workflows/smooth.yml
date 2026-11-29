@@ -2,10 +2,8 @@ name: Smooth lists check
 
 # The Smooth lists check (CLAUDE.md): builds the debug APK, boots the TV emulator and runs tools/screens/smooth.sh only,
 # which reads the main-thread log on Home, a show and a collection. Build, boot and test times are separate.
+# Run by hand (workflow_dispatch) on the build to check, so it never runs outside a PR's criteria.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/smooth.*', '.github/workflows/smooth.yml']
   workflow_dispatch:
 
 jobs:
