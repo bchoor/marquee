@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Arrow keys on the controls right after a video opens (Bikram, 0.2.2: arrows did nothing until Back then OK).
-#   1. Controls up just after opening: Right moves focus off ctl_play to another control
-#   2. Down moves focus out of the button row, Up brings it back
+#   1. Right (or Left) as the first key after opening: focus stays on the controls, never on the player view
+#   2. Down/Up move between the timeline and the buttons
+#   3. #83 guard: no seek while Right is being pressed, one seek once it settles
 # Uses the same 2 min Jellyfin-style test film as scrub-settle.sh. Prints PASS/FAIL per check.
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -23,7 +24,7 @@ echo "film ready in $(( $(date +%s) - T0 )) s"
 URL="http://10.0.2.2:8096/jf/Videos/scrubtest/stream.mp4?Static=true&ApiKey=test"
 fail=0
 check() { if [ "$2" = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
-log() { $A logcat -d -s MarqueeFocus:I | grep MarqueeFocus | sed 's/.*MarqueeFocus: //'; }
+log() { $A logcat -d -s MarqueeFocus:I MarqueeScrub:I | grep -E 'Marquee(Focus|Scrub)' | sed 's/.*Marquee[A-Za-z]*: //'; }
 open() {
   $A shell am force-stop com.bchoor.marquee
   $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
@@ -39,11 +40,6 @@ open
 keys 20 22 21 20 19
 A_LOG=$(log); echo "--- A (stats off): Down Right Left Down Up"; echo "$A_LOG"
 $A exec-out screencap -p > "$OUT/open-arrows-A.png"
-# 1: after the Right, focus is on a control button other than play
-check "1 Right moves focus off the play button" $(echo "$A_LOG" | sed -n '/^key 22/,$p' | sed -n '2,/^key/p' | grep -qE '^focus ctl_' && echo "$A_LOG" | sed -n '/^key 22/,/^key 21/p' | grep -E '^focus ctl_' | grep -vq ctl_play && echo 1)
-# 2: the Down after Left leaves the button row and Up comes back
-check "2 Down leaves the button row, Up comes back" $(echo "$A_LOG" | awk '/^key 20/{n++} n==2&&/^focus/{d=$2} /^key 19/{u=1} u&&/^focus/{up=$2} END{if(d!=""&&up!=""&&d!=up)print 1}')
-
 # C. stats overlay off: Right first (brings up the timeline and scrubs), wait past the settle, then Down Up Left Right
 open
 keys 22
@@ -55,6 +51,13 @@ $A exec-out screencap -p > "$OUT/open-arrows-C.png"
 open
 keys 22 22 20 19 21
 D_LOG=$(log); echo "--- D (stats off): Right Right Down Up Left"; echo "$D_LOG"
+stuck() { echo "$1" | grep -qE '^focus player_view|on player_view controls=true' && echo 0 || echo 1; }
+check "1 Right first: focus stays on the controls (C)" $(stuck "$C_LOG")
+check "1 Right Right first: focus stays on the controls (D)" $(stuck "$D_LOG")
+check "2 Up from the buttons reaches the timeline (A)" $(echo "$A_LOG" | sed -n '/^key 19/,$p' | grep -q '^focus seek_line' && echo 1)
+check "2 Down from the timeline reaches a button (C)" $(echo "$C_LOG" | sed -n '/^key 20/,$p' | grep -q '^focus ctl_' && echo 1)
+check "3 one head, then one seek after the settle (C)" $(echo "$C_LOG" | sed -n '1,/^key 20/p' | awk '/^head/{h++} /^seek/{s++} END{if(h==1&&s==1)print 1}')
+check "3 no seek between the two Right presses (D)" $(echo "$D_LOG" | awk '/^head/{h++} /^seek/&&h==1{bad=1} END{if(h>=2&&!bad)print 1}')
 echo "checks took $(( $(date +%s) - T1 )) s"
 $A logcat -d -s AndroidRuntime:E | tail -5
 exit $fail
