@@ -1917,6 +1917,8 @@ class TitleActivity : PageActivity() {
                 paintWatched(); updateListButton()
             }
         }
+        // shown at once: the library and watched set are updated before the save goes out, which can be slow
+        paintWatched(); updateListButton()
     }
 
     private fun toggleThumb(which: String) {
