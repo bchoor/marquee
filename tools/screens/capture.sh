@@ -31,7 +31,8 @@ while IFS= read -r line <&3; do
           if $A shell cat /sdcard/r.xml 2>/dev/null | grep -qiF "text=\"$r\""; then ok=1; break; fi
           sleep 0.5
         done
-        if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s"; fi ;;
+        if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
+          $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
       FOCUS:*) want=${k#FOCUS:} ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
       START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
