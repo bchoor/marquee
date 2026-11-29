@@ -331,6 +331,7 @@ abstract class PageActivity : AppCompatActivity() {
             Exit.ToSheet -> if (fresh) from?.sheet?.invoke()?.let { openSheet(it) }
             is Exit.To -> {
                 // a held ▲ ▼ stops at the zone's edge: leaving it takes a fresh press
+                if (!fresh && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN)) return
                 val z = exit.zone() ?: return
                 if (!focus(z) && depth < 6) take(z.exit(dir), dir, z, fresh, depth + 1)
             }
@@ -531,7 +532,7 @@ abstract class PageActivity : AppCompatActivity() {
             if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
             back2page()
             // a held key arriving while a card hands the remote over (a few ms) is not lost: the remote goes back and the step runs
-            f = currentFocus?.takeIf { false && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) } ?: return true
+            f = currentFocus?.takeIf { event.repeatCount > 0 && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) } ?: return true
         }
         if (menu.contains(f)) return menu.key(code) { closeMenu() } || super.dispatchKeyEvent(event)
         val s = sheet

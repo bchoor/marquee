@@ -35,3 +35,4 @@ adb shell input keyevent 19; sleep 1
 echo "show after one fresh Up (expect Season pills): $(focus)" | tee -a "$OUT/summary.md"
 adb shell setprop debug.marquee.omdb "''"
 echo "test_s=$(( $(date +%s) - t0 ))" >> "$OUT/times.txt"
+# (run after the fix: held Up/Down stops at a zone edge, a held key is not lost while a card hands over the remote)
