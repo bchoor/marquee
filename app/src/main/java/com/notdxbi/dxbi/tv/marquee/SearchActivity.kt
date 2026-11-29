@@ -105,7 +105,7 @@ class SearchActivity : PageActivity() {
             box.setText(kept.query)
             box.setSelection(kept.query.length)
             rows.rows.addAll(kept.rows)
-            rows.notifyDataSetChanged()
+            rows.swapIn(emptyList(), kept.rows, Row::title)
             count.text = kept.count
         }
 
@@ -138,7 +138,7 @@ class SearchActivity : PageActivity() {
         shownQuery = ""
         val before = rows.rows.toList()
         rows.rows.clear()
-        rows.swapIn(before, emptyList<Row>(), { a, b -> a.title == b.title }, { a, b -> a.items.map { it.id } == b.items.map { it.id } })
+        rows.swapIn(before, emptyList(), Row::title)
         hero.clear()
         count.text = status
     }
@@ -192,7 +192,7 @@ class SearchActivity : PageActivity() {
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
-            rows.swapIn(before, next, { a, b -> a.title == b.title }, { a, b -> a.items.map { it.id } == b.items.map { it.id } })
+            rows.swapIn(before, next, Row::title)
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
@@ -217,9 +217,9 @@ class SearchActivity : PageActivity() {
             c to coroutineScope.async {
                 withTimeoutOrNull(15_000) {
                     try {
-                        Api.get(c.addon.url("catalog", c.type, c.id, extra)).optJSONArray("metas").objects()
+                        Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() }
-                            .map { if (it.type.isEmpty()) it.copy(type = c.type) else it }
+                            .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
                     } catch (_: Exception) { null }
                 }
             }

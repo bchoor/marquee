@@ -61,7 +61,7 @@ object Session {
         val key = "$type/$id"
         metas.get(key)?.let { return it }
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
-            try { Api.get(a.url("meta", type, id), 10_000).optJSONObject("meta")?.let { metas.put(key, it); return it } } catch (_: Exception) { }
+            try { Api.read(a.url("meta", type, id), 10_000) { it.optJSONObject("meta") }?.let { metas.put(key, it); return it } } catch (_: Exception) { }
         }
         return null
     }
@@ -129,10 +129,18 @@ object Session {
 private val EPISODE = Regex("""S\d+ E\d+""")
 
 /** One row of posters (or wide pictures with progress, for Continue watching) */
-class CardsAdapter(private val items: List<Item>, private val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
+class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
                    /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
                    private val compact: Boolean = false) :
     RecyclerView.Adapter<CardsAdapter.Holder>() {
+    private var items: List<Item> = items
+
+    /** The row's cards changed: only the cards whose content changed are drawn again ([swapIn]) */
+    fun set(list: List<Item>) {
+        val before = items
+        items = list
+        swapIn(before, list, Item::id)
+    }
 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
                  val year: android.widget.TextView?, val rating: android.widget.TextView?) : RecyclerView.ViewHolder(view)
@@ -190,7 +198,7 @@ class CardsAdapter(private val items: List<Item>, private val wide: Boolean, pri
         return Holder(box, card, image, title, sub, bar, year, rating)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(items[position]) {
         val item = items[position]
         holder.title.text = item.name
         holder.card.contentDescription = item.name
@@ -250,7 +258,10 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = rows[position].title.hashCode().toLong()
 
-    class Holder(view: LinearLayout, val title: android.widget.TextView, val list: RecyclerView) : RecyclerView.ViewHolder(view)
+    class Holder(view: LinearLayout, val title: android.widget.TextView, val list: RecyclerView) : RecyclerView.ViewHolder(view) {
+        /** The row this holder shows: the same row again keeps its cards and only redraws the changed ones */
+        var shows = ""
+    }
 
     override fun getItemCount() = rows.size
 
@@ -279,7 +290,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         return Holder(box, title, list)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.items) }) {
         val row = rows[position]
         // "Movies  4": the row's name, and how many it holds in small muted figures
         holder.title.text = android.text.SpannableStringBuilder(row.title).apply {
@@ -290,7 +301,11 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
                 setSpan(android.text.style.AbsoluteSizeSpan(12, true), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact)
+        // the same row with new cards: only the changed cards are drawn again, and the row keeps its place
+        val cards = holder.list.adapter as? CardsAdapter
+        if (cards != null && holder.shows == row.title && cards.wide == row.wide) cards.set(row.items)
+        else holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact)
+        holder.shows = row.title
     }
 }
 

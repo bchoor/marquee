@@ -71,6 +71,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // debug builds: every main-thread message over 16 ms for the page's first 15 s (tools/screens/smooth.sh)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.watch(15_000)
         hero = Hero(this)
         status = label("Loading your catalogs…", 14f, Ui.MUTED)
         // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
@@ -192,7 +194,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val before = rows.rows.toList()
         rows.rows.clear()
         rows.rows.addAll(shown)
-        rows.swapIn(before, shown, { a, b -> a.title == b.title }, { a, b -> a.wide == b.wide && a.items.map { it.id } == b.items.map { it.id } })
+        rows.swapIn(before, shown, Row::title)
         if (shown.isNotEmpty()) status.visibility = View.GONE
     }
 
@@ -327,9 +329,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             c to async {
                 withTimeoutOrNull(20_000) {
                     try {
-                        Api.get(c.addon.url("catalog", c.type, c.id)).optJSONArray("metas").objects()
+                        Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() && it.poster.isNotEmpty() }
-                            .map { if (it.type.isEmpty()) it.copy(type = c.type) else it }
+                            .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
                     } catch (_: Exception) { null }
                 }
             }
