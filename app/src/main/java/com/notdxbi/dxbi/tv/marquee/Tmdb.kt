@@ -428,7 +428,7 @@ object Tmdb {
                 val imdb = imdbOf(kind, r.optInt("id")) ?: return@async null
                 val date = r.optString(if (kind == "movie") "release_date" else "first_air_date")
                 val vote = r.optDouble("vote_average", 0.0)
-                Item(
+                traced("mq.parse") { Item(
                     id = imdb,
                     type = type,
                     name = r.optString(if (kind == "movie") "title" else "name"),
@@ -437,7 +437,7 @@ object Tmdb {
                     description = r.optString("overview"),
                     year = date.take(4),
                     rating = if (vote > 0) String.format(java.util.Locale.US, "%.1f", vote) else "",
-                ).let { adjust(r, it) }
+                ).let { adjust(r, it) } }
             }
         }.awaitAll().filterNotNull()
     }

@@ -121,7 +121,7 @@ data class Item(
     val rating: String = "",
 ) {
     companion object {
-        fun from(m: JSONObject) = Item(
+        fun from(m: JSONObject) = traced("mq.parse") { Item(
             id = m.optString("id", m.optString("imdb_id")),
             type = m.optString("type"),
             name = m.optString("name"),
@@ -130,7 +130,7 @@ data class Item(
             description = m.optString("description"),
             year = m.optString("releaseInfo", m.optString("year")),
             rating = m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" }.orEmpty(),
-        )
+        ) }
     }
 }
 

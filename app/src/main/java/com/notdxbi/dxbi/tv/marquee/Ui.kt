@@ -584,6 +584,19 @@ fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>
     }, false).dispatchUpdatesTo(this)
 }
 
+/** Debug builds: what each card holder last showed, so a redraw of the same thing is told apart (tools/screens/smooth.sh) */
+object BoundCards { val last = java.util.WeakHashMap<androidx.recyclerview.widget.RecyclerView.ViewHolder, Any>() }
+
+/**
+ * Debug builds: a card's bind is the section "mq.bind", or "mq.bind.same" when the card already showed [now]
+ * (a redraw that changed nothing: CLAUDE.md, Smooth lists). Release builds run [block] only.
+ */
+inline fun androidx.recyclerview.widget.RecyclerView.ViewHolder.bound(now: Any, block: () -> Unit) {
+    if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return block()
+    val same = BoundCards.last.put(this, now) == now
+    traced(if (same) "mq.bind.same" else "mq.bind", block)
+}
+
 /** Debug builds: a named section in the system trace (tools/screens/firstdown.sh reads them); release builds run [block] only */
 inline fun <T> traced(name: String, block: () -> T): T {
     if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return block()

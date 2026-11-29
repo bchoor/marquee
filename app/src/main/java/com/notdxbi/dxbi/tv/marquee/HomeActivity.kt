@@ -71,6 +71,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // debug builds: every main-thread message over 16 ms for the page's first 15 s (tools/screens/smooth.sh)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.watch(15_000)
         hero = Hero(this)
         status = label("Loading your catalogs…", 14f, Ui.MUTED)
         // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
