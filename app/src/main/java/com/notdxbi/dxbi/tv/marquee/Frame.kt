@@ -535,6 +535,8 @@ abstract class PageActivity : AppCompatActivity() {
         }
         // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
         var f = currentFocus
+        // the remote on a bare list (Android parks it there while a card hands over its buttons) is as good as nowhere
+        if (f is androidx.recyclerview.widget.RecyclerView && event.repeatCount > 0 && !legacyHold()) f = null
         if (f == null) {
             if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
             back2page()
