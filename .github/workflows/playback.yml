@@ -5,6 +5,13 @@ name: Playback
 # Results: the job summary and the artifact "playback". See tools/playback/playback.sh.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/Play.kt'
+      - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/WatchState.kt'
+      - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt'
+      - 'tools/playback/**'
+      - '.github/workflows/playback.yml'
 
 jobs:
   playback:
