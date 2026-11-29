@@ -3,5 +3,6 @@
 movie-watched: START READY:Popular OK READY:Sources RIGHT RIGHT FOCUSDESC:Mark_as_watched
 # C1+C4: add to My List, then Watched. expect: the Watched chip reads Watched, and the list chip is back to "My List" (off the list)
 list-on: LEFT OK WAIT2 DESC:On_My_List
-watched-on: RIGHT OK WAIT2 DESC:Watched
+to-watched: RIGHT FOCUSDESC:Mark_as_watched
+watched-on: OK WAIT2 DESC:Watched
 list-off: DESC:My_List
