@@ -166,6 +166,7 @@ class TitleActivity : PageActivity() {
     private var cancelButton: IconPill? = null
     private var replaceButton: IconPill? = null
     private var upButton: IconPill? = null
+    private var watchedButton: IconPill? = null
     private var downButton: IconPill? = null
     /** The movie page's bottom line: In Jellyfin (or the download's state) and which source Play uses */
     private var libLine: LinearLayout? = null
@@ -216,6 +217,8 @@ class TitleActivity : PageActivity() {
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
+        // the emulator test starts a film already on My List (debug builds only)
+        if (BuildConfig.DEBUG && x.getBooleanExtra("testOnList", false)) Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false)
         // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
         // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
         // so Back from the player looked like a restart (Bikram, 2026-11-28)
@@ -709,6 +712,7 @@ class TitleActivity : PageActivity() {
             restartButton = this
         }
         if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_check, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
         if (mode == Mode.MOVIE || mode == Mode.SHOW) {
             list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
             list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
@@ -731,6 +735,7 @@ class TitleActivity : PageActivity() {
         }
         updateListButton()
         paintThumbs()
+        paintWatched()
     }
 
     /**
@@ -1882,6 +1887,9 @@ class TitleActivity : PageActivity() {
     /** Thumbs up green, thumbs down red, while set; OK on the lit one clears it */
     private fun paintThumbs() {
         val t = Trakt.thumb(item.id)
+        // once rated, only the chosen thumb shows; OK on it clears the rating and brings both back
+        upButton?.visibility = if (t == "down") View.GONE else View.VISIBLE
+        downButton?.visibility = if (t == "up") View.GONE else View.VISIBLE
         upButton?.apply {
             lit(if (t == "up") Ui.THUMB_UP else null, Ui.BG)
             setImageResource(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up)
@@ -1892,6 +1900,27 @@ class TitleActivity : PageActivity() {
             setImageResource(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down)
             contentDescription = if (t == "down") "Disliked" else "Thumbs down"
         }
+    }
+
+    private fun paintWatched() {
+        watchedButton?.apply {
+            val on = Collections.watched(item.id)
+            lit(if (on) Ui.THUMB_UP else null, Ui.BG)
+            contentDescription = if (on) "Watched" else "Mark as watched"
+        }
+    }
+
+    /** Watched: the film counts as seen (here, Trakt, Jellyfin) and leaves My List; OK again undoes it (it stays off My List) */
+    private fun markMovieWatched() {
+        val was = Collections.watched(item.id)
+        (if (was) Play::markUnwatched else Play::markWatched)(item) { ok ->
+            runOnUiThread {
+                if (!ok) Toast.makeText(this, "Couldn't mark as watched", Toast.LENGTH_SHORT).show()
+                paintWatched(); updateListButton()
+            }
+        }
+        // shown at once: the library and watched set are updated before the save goes out, which can be slow
+        paintWatched(); updateListButton()
     }
 
     private fun toggleThumb(which: String) {

@@ -280,16 +280,25 @@ object Play : PlaybackBus.Listener {
      * Jellyfin, and it leaves Continue watching. [done] hears whether Stremio took the change.
      */
     fun markWatched(item: Item, done: (Boolean) -> Unit) {
-        val entry = library[item.id]?.let { Api.libraryItem(it, item) } ?: return done(false)
+        val entry = Api.libraryItem(library[item.id], item)
         val state = entry.getJSONObject("state")
         val video = state.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: item.id
         state.put("timeOffset", 0).put("lastWatched", Api.now()).put("timesWatched", state.optInt("timesWatched") + 1)
-        if (item.type == "movie") state.put("flaggedWatched", 1)
+        if (item.type == "movie") { state.put("flaggedWatched", 1); entry.put("removed", true); Trakt.setWatchlist(item, false) }
         // its own spot and bar go too (WatchState also keeps it in the watched set)
         WatchState.markedWatched(video)
         save(entry, done)
         Trakt.watched(item, video)
         scope.launch { Emby.markPlayed(item.type, video) }
+    }
+
+    /** The Watched chip pressed again: the film is unwatched again, here and on Trakt (it does not go back on My List) */
+    fun markUnwatched(item: Item, done: (Boolean) -> Unit) {
+        val entry = Api.libraryItem(library[item.id], item)
+        entry.getJSONObject("state").put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0)
+        WatchState.unmarkedWatched(item.id)
+        save(entry, done)
+        Trakt.watched(item, item.id, on = false)
     }
 
     /** Hold OK → Remove from Continue: forgets where it stopped, nothing else (not marked as seen) */
@@ -408,6 +417,8 @@ object Play : PlaybackBus.Listener {
             .put("timeWatched", state.optLong("timeWatched") + time)
             .put("overallTimeWatched", state.optLong("overallTimeWatched") + time)
         if (done) state.put("timesWatched", state.optInt("timesWatched") + 1).put("flaggedWatched", if (item.type == "movie") 1 else state.optInt("flaggedWatched"))
+        // a finished film (ended, or past 90%) leaves My List: the list is for what is still unwatched
+        if (done && item.type == "movie") { entry.put("removed", true); Trakt.setWatchlist(item, false) }
         library[item.id] = entry
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
         if (done) Trakt.watched(item, playingVideo)
