@@ -792,7 +792,9 @@ class TitleActivity : PageActivity() {
     }
 
     /** The film before or after becomes the chosen one: the remote lands on its Resume/Play, its sources follow after a pause */
-    private fun moveFilm(by: Int): Boolean {
+    private fun moveFilm(by: Int): Boolean = traced("mq.moveFilm") { stepFilm(by) }
+
+    private fun stepFilm(by: Int): Boolean {
         val i = films.indexOfFirst { it.id == target.id }
         val f = films.getOrNull(i + by) ?: return false
         selectFilm(f, load = false)
@@ -1271,6 +1273,7 @@ class TitleActivity : PageActivity() {
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
         paintFilms()
+        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "films shown")
         // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
         jumpTo(films.indexOf(next).coerceAtLeast(0))
@@ -1288,15 +1291,15 @@ class TitleActivity : PageActivity() {
                 filmMeta[f.id] = m
                 runtimeMinutes(m.optString("runtime")).let { if (it > 0) filmMinutes[f.id] = it }
             }
-            if (!isDestroyed) paintFilms()
+            if (!isDestroyed) traced("mq.detailsIn") { paintFilms() }
         } }.awaitAll()
-        for (f in films) Omdb.fetch(f.id) { if (!isDestroyed) paintFilms() }
+        for (f in films) Omdb.fetch(f.id) { if (!isDestroyed) traced("mq.ratingsIn") { paintFilms() } }
         adapter.runtimeMin = filmMinutes[target.id] ?: 0
         paintTrailer()
         paintFilms()
     }
 
-    private fun paintFilms() {
+    private fun paintFilms() = traced("mq.paintFilms") {
         paintHeadMeta()
         filmRows.set(films.map { f ->
             val m = filmMeta[f.id]
@@ -1524,7 +1527,9 @@ class TitleActivity : PageActivity() {
     // ================================================================ sources
 
     /** Every add-on with streams is asked at once; the list fills in as each one answers */
-    private fun loadSources() {
+    private fun loadSources() = traced("mq.loadSources") { askSources() }
+
+    private fun askSources() {
         loadJob?.cancel()
         pendingLoad = false
         sources.clear(); counts.clear(); failed.clear()
@@ -1571,7 +1576,7 @@ class TitleActivity : PageActivity() {
                         return@launch
                     }
                     suspend fun ask() = withTimeoutOrNull(30_000) {
-                        try { Api.get(a.streamUrl(t.type, id)).optJSONArray("streams").objects().map { Source(a, it) } }
+                        try { Api.get(a.streamUrl(t.type, id)).optJSONArray("streams").let { traced("mq.parseSources") { it.objects().map { s -> Source(a, s) } } } }
                         catch (e: Exception) { http = e.message ?: "error"; null }
                     }
                     var got = ask()
@@ -1609,7 +1614,7 @@ class TitleActivity : PageActivity() {
         }
     }
 
-    private fun merge(got: List<Source>) {
+    private fun merge(got: List<Source>) = traced("mq.merge ${got.size}") {
         val best = LinkedHashMap<String, Source>()
         for (s in sources + got) { val old = best[s.key]; if (old == null || s.score > old.score) best[s.key] = s }
         sources.clear()
