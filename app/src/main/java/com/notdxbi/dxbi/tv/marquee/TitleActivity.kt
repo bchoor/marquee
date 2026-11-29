@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
+import com.notdxbi.dxbi.tv.BuildConfig
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1127,7 +1128,12 @@ class TitleActivity : PageActivity() {
         val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (_: Exception) { 0L }
         val spot = WatchState.latestEpisode(item.id)
         val last = if (spot != null && spot.second > libAt) spot.first else lib
-        return episodes.firstOrNull { it.optString("id") == last } ?: episodes.firstOrNull { it.optInt("season") > 0 }
+        val at = episodes.indexOfFirst { it.optString("id") == last }
+        if (at < 0) return episodes.firstOrNull { it.optInt("season") > 0 }
+        // watched and not part-way again: you're on the one after it
+        val id = episodes[at].optString("id")
+        if (WatchState.watched(id) && progressMs(id) <= 0) return episodes.getOrNull(at + 1) ?: episodes[at]
+        return episodes[at]
     }
 
     private fun showSeason(s: Int) {
@@ -1365,7 +1371,16 @@ class TitleActivity : PageActivity() {
         } else {
             WatchState.markedWatched(r.id)
             Trakt.watched(item, r.id)
+            // the library's one spot, when it is this episode, goes too: it kept the bar and kept
+            // the episode as the one you're on, so it never showed as watched
+            Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") == r.id }?.let { e ->
+                val entry = Api.libraryItem(e, item)
+                entry.getJSONObject("state").put("timeOffset", 0)
+                Play.library[item.id] = entry
+                lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
+            }
             showSeason(season)
+            paintPlay()
         }
     }
 
@@ -1427,6 +1442,13 @@ class TitleActivity : PageActivity() {
         val id = videoId
         val t = target
         showAll = false
+        // debug builds only (R8 drops it from the release): tools/playback/playback.sh's two test sources
+        if (BuildConfig.DEBUG) Prefs.text("test_sources").takeIf { it.isNotEmpty() }?.let { base ->
+            val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
+            merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
+            paintPlay()
+            return
+        }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
         if (askers.isEmpty() && !emby) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
@@ -1507,7 +1529,7 @@ class TitleActivity : PageActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin).let { l ->
+    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else Prefs.text("last_source:$videoId")).let { l ->
         if (!downloading) l
         // Download (Bikram, 2026-11-27: "for download feednet"): within a resolution, feednet comes before any
         // swarm, cached or not; otherwise the usual order, DTS last
@@ -1540,7 +1562,8 @@ class TitleActivity : PageActivity() {
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
-        adapter.willPlay = if (mode == Mode.COLLECTION && !downloading) pick()?.key else null
+        // WILL PLAY on the source Play starts, on every page (it was on collections only)
+        adapter.willPlay = if (!downloading) pick()?.key else null
         adapter.compact = mode == Mode.COLLECTION
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         paintHeading()
@@ -1610,9 +1633,14 @@ class TitleActivity : PageActivity() {
         }
     }
 
-    private fun resumeMs(): Long {
+    /** Where Play starts [source]: its cut's own spot (each cut keeps its own, Bikram 2026-11-29), 0 when only
+     *  another cut was watched; with no source yet, the spot of any cut */
+    private fun resumeMs(source: Source? = pick()): Long {
         if (startOver) return 0
-        return progressMs(videoId)
+        if (source == null) return progressMs(videoId)
+        val (at, len) = progressOn(videoId)
+        WatchState.spotFor(videoId, WatchState.cut(source.edition))?.let { s -> return if (s.ms > 0) s.ms else (s.pct * len).toLong() }
+        return if (WatchState.spot(videoId) != null) 0 else at
     }
 
     /** How far into [id] you are (a film, or one episode of the show) */
@@ -1656,16 +1684,14 @@ class TitleActivity : PageActivity() {
     private fun pick(): Source? {
         val order = Source.limited(sources, adapter.runtimeMin)
         val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
-        // a collection (mock A2): the source you used last, whenever it's still offered, else the best
-        if (mode == Mode.COLLECTION) return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k } } ?: best
-        if (resumeMs() <= 30_000) return best
-        val last = Prefs.text("last_source:$videoId").ifEmpty { return best }
-        return sources.firstOrNull { it.key == last } ?: best
+        // the source you used last for this film or episode, whenever it's still offered, else the best
+        // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
+        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k } } ?: best
     }
 
     private fun play(source: Source) {
         autoplay = false
-        val at = resumeMs()
+        val at = resumeMs(source)
         startOver = false
         val next = nextEpisode()
         val t = target
