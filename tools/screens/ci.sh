@@ -33,6 +33,10 @@ else
   done
 fi
 adb logcat -d -s AndroidRuntime:E Marquee:* > screens/logcat.txt || true
+# the crashes as text in the job log, so a run can be read without the artifact
+echo '--- crash buffer ---'; adb logcat -d -b crash | head -60 || true
+echo '--- AndroidRuntime FATAL ---'; grep -A12 FATAL screens/logcat.txt | head -60 || true
+echo '--- end ---'
 {
   echo "| Phase | Time |"
   echo "|---|---|"
