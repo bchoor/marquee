@@ -5,24 +5,34 @@ What a Marquee change must pass before it is handed to the release thread.
 ## The rule
 
 - **No test runs longer than 2 minutes.** A test is one run: install the APK, start the app, walk its steps, save screenshots, give a pass or fail. A hard 120 s timeout kills a run that goes over, and that counts as a fail. A test that can't fit is split, never given more time.
-- **One test proves one fix.** Test only the piece you solved, nothing around it. Walking screens that already work hides the one that doesn't.
+- **Test only the success criteria.** Each test proves one agreed criterion, nothing around it. Walking screens that already work hides the one that doesn't.
 - **Big change, full walk, still 2 minutes each.** The full walk is split into area tests that run side by side, each under 2 minutes.
 - **The Fire TV Cube is the release smoke check only**: the release installs, opens and doesn't crash. No feature testing on the Cube or the Sony.
 
-## Every test proves one fix
+## How every PR is done (Bikram, 2026-11-29, standing rule)
 
-Before testing, write these four lines. They go in the PR and in the reply to Bikram.
+1. **Scope.** The thread writes the requirements for the PR: what it does, and what it leaves out.
+2. **Success criteria.** Before building, the thread writes numbered criteria. Each one is a single pass/fail check on the TV that maps to a requirement. It sends them to the coordinator.
+3. **Criteria review.** The coordinator confirms the criteria cover the requirements, no more and no less. No building until they are confirmed.
+4. **Build.**
+5. **Test only the criteria.** One test per criterion, nothing else (see below). Any check outside the criteria is a breach; the coordinator calls it out at once.
+6. **Completion review.** The thread sends each criterion with its result. The coordinator confirms the tests prove it is done before the PR is handed to the release thread.
 
-1. **Solved:** one sentence, in what the TV does. Example: "On Browse, Down from the first row now moves to the second row."
+**Scope creep** is allowed only when Bikram approves it, on a decision card. New work then gets its own criteria and goes back through step 3.
+
+## One test per criterion
+
+Each criterion goes in the PR, and in the reply, as four lines:
+
+1. **Criterion:** one sentence, in what the TV does. Example: "On Browse, Down from the first row moves to the second row."
 2. **Test:** the start screen, the exact keys, and the one result that must be true. Example: `Discover, Browse focused` → `DOWN` → focus is on a poster in row 2.
-3. **Before:** the test run on the build without the fix fails. A test that passes without the fix proves nothing.
-4. **After:** the same test passes on the fix. Attach the one screenshot of that moment.
+3. **Before:** the test run on the build without the change fails. A test that passes without the change proves nothing.
+4. **After:** the same test passes on the change. Attach the one screenshot of that moment.
 
 Rules for the test:
 - The result is a check the script passes or fails (`FOCUS:`, text on screen, a view there or gone), not a screenshot to look over.
-- Only the keys that reach the fix. No walk through other screens, no "while I'm here".
-- A visual change also lists, item by item, what changed against the mock-up, and compares only that screen.
-- A change that solves three things has three tests, each with its own four lines.
+- Only the keys that reach the criterion. No walk through other screens, no "while I'm here".
+- A visual criterion lists, item by item, what changed against the mock-up, and compares only that screen.
 
 ## Why today's run takes 25 minutes
 
@@ -72,17 +82,19 @@ The emulator is not the problem: download and boot take 77 s. The walk is:
 
 | Change | Test | Budget |
 |---|---|---|
-| Small fix or tweak | Only that fix's test (before fails, after passes), in the emulator | 2 min |
+| Small fix or tweak | Only the tests for its criteria (before fails, after passes), in the emulator | 2 min each |
 | Big change (new screen, shared parts, navigation) | Every area, side by side, plus mock-up comparison | 2 min per area |
-| Follow-up to a passed change | Only the follow-up's own test | 2 min |
+| Follow-up to a passed change | Only the follow-up's own criteria | 2 min each |
 | Release | Cube smoke check: install, open, no crash | 2 min |
 
-A small change that passed its own test goes straight to the release thread. No full walk is re-run for it.
+A small change that passed its criteria goes straight to the release thread. No full walk is re-run for it.
 
 ## Review checks (blocking)
 
-- The PR has the four lines (Solved, Test, Before, After) for each thing it solves.
-- Each test failed before the fix, passes after it, and finished inside 2 minutes.
+- The coordinator confirmed the criteria before the build, and the completion after it.
+- The PR has the four lines (Criterion, Test, Before, After) for each criterion, and no other tests.
+- Each test failed before the change, passes after it, and finished inside 2 minutes.
+- Any scope beyond the criteria has Bikram's approval on a decision card.
 - For visual changes: the changed screen matches the approved mock-up, item by item.
 - The alignment gate (`tools/screens/align.py`) passes on the screens that ran.
 - No colour is typed outside `Ui.kt`.
