@@ -20,7 +20,7 @@ var Keys = map[string]bool{ // name -> secret
 	"JELLYFIN_URL":        false,
 	"JELLYFIN_API_KEY":    true,
 	"TMDB_TOKEN":          true,
-	"OMDB_KEY":            true,
+	"MDBLIST_API_KEY":     true,
 	"RADARR_URL":          false,
 	"RADARR_API_KEY":      true,
 	"TRAKT_CLIENT_ID":     true,

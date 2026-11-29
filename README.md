@@ -5,12 +5,12 @@ The [Marquee](https://github.com/bchoor/marquee) TV app works on its own against
 - scrub pictures (BIF) for any stream
 - your Emby or Jellyfin library (Plex later)
 - Radarr (Sonarr later)
-- TMDB and OMDb lookups, with the keys held on the server
+- TMDB lookups and MDBList scores (IMDb, Rotten Tomatoes, Metacritic), with the keys held on the server
 - one Trakt account for the household: curated Home rows, watchlist and watched history
 
 The app talks to the server directly over plain HTTP routes; it is not a Stremio add-on. marquee-server never touches torrents, Usenet or indexers.
 
-Status: skeleton plus library, TMDB and OMDb routes. The scrub engine is still to land; `/server.json` reports a feature `true` only when this build implements it.
+Status: skeleton plus library, TMDB and scores routes. The scrub engine is still to land; `/server.json` reports a feature `true` only when this build implements it.
 
 ## Routes
 
@@ -21,7 +21,7 @@ Status: skeleton plus library, TMDB and OMDb routes. The scrub engine is still t
 | `GET /library/movie/{imdb}` | `{"sources":[{server,fileKey,title,url,size,resolution,hdr,audio}]}` (404 until Jellyfin or Emby is configured) |
 | `GET /library/series/{imdb}/{season}/{episode}` | same shape for one episode |
 | `GET /icon.png` | the app icon, for the Unraid template (always open) |
-| `GET /tmdb/3/...`, `GET /omdb/{imdb}.json` | cached TMDB / OMDb lookups |
+| `GET /tmdb/3/...`, `GET /omdb/{imdb}.json` | cached TMDB lookups / MDBList scores (the scores route keeps its old name for the TVs) |
 | `GET /events` | server-sent events: `trakt.rows` when the Trakt rows change, `trakt.progress` when the watch state changes; a `: ping` comment every 25 s |
 | `GET /trakt/status` | `{signedIn,user,pending,error}` (404 until `TRAKT_CLIENT_ID` is set) |
 | `POST /trakt/signin` / `DELETE /trakt/signin` | start a device-code sign-in (`{userCode,verificationUrl,expires}`; the server polls Trakt itself) / sign out |
@@ -54,7 +54,7 @@ The admin page (Settings, Integrations and Scrub pictures) can set the keys, add
 | `JELLYFIN_PUBLIC_URL` | = `JELLYFIN_URL` | base put in stream URLs |
 | `EMBY_URL`, `EMBY_API_KEY`, `EMBY_USER_ID`, `EMBY_PUBLIC_URL` | unset | |
 | `TMDB_TOKEN` | unset | read token or API key |
-| `OMDB_KEY`, `OMDB_DAILY_STOP` | unset, `900` | |
+| `MDBLIST_API_KEY`, `MDBLIST_DAILY_STOP` | unset, `900` | free key at mdblist.com Preferences: 1,000 requests a day |
 | `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET` | unset | from trakt.tv/oauth/applications; the secret is optional (newer apps sign in without one). The sign-in is kept in `<data>/trakt/default.json` (mode 600) |
 | `SCRUB_ENABLED` | `true` | |
 | `SCRUB_INTERVAL_S`, `SCRUB_WIDTH` | `10`, `320` | |

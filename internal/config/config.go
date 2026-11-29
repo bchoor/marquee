@@ -30,9 +30,10 @@ type Config struct {
 
 	Jellyfin, Emby Server
 
-	TMDBToken     string
-	OMDBKey       string
-	OMDBDailyStop int
+	TMDBToken string
+	// MDBList: IMDb, Rotten Tomatoes and Metacritic scores (replaced OMDb, 2026-11-29)
+	MDBListKey       string
+	MDBListDailyStop int
 
 	TraktClientID, TraktClientSecret string
 
@@ -116,8 +117,8 @@ func Load(getenv func(string) string) (Config, error) {
 		Jellyfin:          server("JELLYFIN"),
 		Emby:              server("EMBY"),
 		TMDBToken:         str("TMDB_TOKEN", ""),
-		OMDBKey:           str("OMDB_KEY", ""),
-		OMDBDailyStop:     num("OMDB_DAILY_STOP", 900),
+		MDBListKey:        str("MDBLIST_API_KEY", ""),
+		MDBListDailyStop:  num("MDBLIST_DAILY_STOP", 900),
 		TraktClientID:     str("TRAKT_CLIENT_ID", ""),
 		TraktClientSecret: str("TRAKT_CLIENT_SECRET", ""),
 		RadarrURL:         strings.TrimRight(str("RADARR_URL", ""), "/"),

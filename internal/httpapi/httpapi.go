@@ -66,7 +66,7 @@ type Options struct {
 	// then answer 404 and /server.json reports the feature as false.
 	Library *mediaserver.Library // Jellyfin and/or Emby
 	TMDB    *meta.TMDB
-	OMDB    *meta.OMDB
+	Ratings *meta.Ratings
 	Trakt   *trakt.Trakt
 	Radarr  *radarr.Client
 
@@ -194,17 +194,20 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"jellyfin": s.Library.Up(mediaserver.Jellyfin),
 			"emby":     s.Library.Up(mediaserver.Emby),
 			"tmdb":     s.TMDB.Up(),
-			"omdb":     s.OMDB.Up(),
-			"trakt":    s.Trakt.SignedIn(),
-			"events":   true,
-			"radarr":   s.Radarr.Up(),
-			"ui":       s.uiReady(),
+			// "omdb": the scores route; the name stays for the TVs that read it
+			"omdb":    s.Ratings.Up(),
+			"mdblist": s.Ratings.Up(),
+			"trakt":   s.Trakt.SignedIn(),
+			"events":  true,
+			"radarr":  s.Radarr.Up(),
+			"ui":      s.uiReady(),
 		},
 		"configured": map[string]bool{
 			"jellyfin": c.Jellyfin.Configured(),
 			"emby":     c.Emby.Configured(),
 			"tmdb":     c.TMDBToken != "",
-			"omdb":     c.OMDBKey != "",
+			"omdb":     c.MDBListKey != "",
+			"mdblist":  c.MDBListKey != "",
 			"trakt":    c.TraktClientID != "",
 			"radarr":   c.RadarrURL != "" && c.RadarrKey != "",
 		},
@@ -255,15 +258,16 @@ func (s *server) searchPeople(w http.ResponseWriter, r *http.Request) {
 	s.TMDB.ServePeople(w, r, has)
 }
 
-// omdb answers 404 with the same body as the other routes when OMDB_KEY is
-// unset; /server.json then reports omdb:false.
+// omdb serves the scores (from MDBList since 2026-11-29; the route keeps its
+// name for the TVs). It answers 404 with the same body as the other routes when
+// MDBLIST_API_KEY is unset; /server.json then reports omdb:false.
 func (s *server) omdb(w http.ResponseWriter, r *http.Request) {
 	id, ok := strings.CutSuffix(r.PathValue("name"), ".json")
-	if s.OMDB == nil || !ok {
+	if s.Ratings == nil || !ok {
 		s.notConfigured(w, "omdb")
 		return
 	}
-	s.OMDB.Serve(w, r, id)
+	s.Ratings.Serve(w, r, id)
 }
 
 func (s *server) scrubCancel(w http.ResponseWriter, r *http.Request) {
