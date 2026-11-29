@@ -60,22 +60,30 @@ after=$(spot 1)
 if [ "$after" -ge "$before" ] && [ "$before" -ge 61 ]; then log "PASS C2 resume: E1 went on from ${before}s to ${after}s"; else log "FAIL C2 resume: ${before}s then ${after}s"; fi
 # C2 bars, C4 source: the show page opens on E1
 fresh; $A shell am start -n $HOME_ACT --ez testOpen true >/dev/null
-for i in $(seq 1 15); do sleep 1; dump > "$OUT/show.xml"; grep -q 'left' "$OUT/show.xml" && grep -q 'WILL PLAY' "$OUT/show.xml" && break; done
+for i in 1 2 3 4 5 6; do sleep 1; dump > "$OUT/show.xml"; grep -q 'left' "$OUT/show.xml" && grep -q '720p' "$OUT/show.xml" && break; done
+grep -o 'text="[^"]*"' "$OUT/show.xml" | grep -v 'text=""' | head -40
 $A exec-out screencap -p > "$OUT/show.png"
 bars=0; for n in 1 2 3 4 5; do case "$(sub $n "$OUT/show.xml")" in *left*) bars=$((bars+1));; esac; done
 if [ $bars = 5 ]; then log "PASS C2 bars: E1-E5 say left"; else log "FAIL C2 bars: $bars of 5 say left"; fi
 if grep -q 'WILL PLAY' "$OUT/show.xml" && grep -q 'last used' "$OUT/show.xml" && grep -q '720p' "$OUT/show.xml"; then log "PASS C4: last used 720p source carries WILL PLAY"; else log "FAIL C4: no WILL PLAY / last used"; fi
-# C3 Mark as watched on E1 (focused): hold OK, walk the quick menu to the entry
+# C3 Mark as watched on E1 (focused): hold OK; the menu is its own window and opens on its first entry,
+# so one dump gives how many Downs reach the entry
 $A shell input keyevent --longpress 23; sleep 1
-for i in 1 2 3 4 5; do
-  f=$(dump | tr '>' '\n' | grep 'focused="true"' | grep -o 'text="[^"]*"' | head -1)
-  case "$f" in *"Mark as watched"*) break;; esac; $A shell input keyevent 20; sleep 0.3
-done
-$A shell input keyevent 23; sleep 2
+dump > "$OUT/menu.xml"
+downs=$(python3 -c "
+import re,sys,html
+t=[html.unescape(m) for m in re.findall(r'text=\"([^\"]*)\"',open(sys.argv[1]).read())]
+t=[v for v in t if v]
+print(t.index('Mark as watched') if 'Mark as watched' in t else -1)
+" "$OUT/menu.xml")
+if [ "$downs" -ge 0 ]; then
+  for i in $(seq 1 "$downs"); do $A shell input keyevent 20; done
+  $A shell input keyevent 23; sleep 2
+fi
 dump > "$OUT/marked.xml"
 s1=$(sub 1 "$OUT/marked.xml"); k1=$(spot 1)
 case "$s1" in *left*) b=1;; *) b=0;; esac
-if [ $b = 0 ] && [ "$k1" = 0 ]; then log "PASS C3: E1 bar and spot gone"; else log "FAIL C3: bar=$b ('$s1') spot=${k1}s"; fi
+if [ "$downs" -ge 0 ] && [ $b = 0 ] && [ "$k1" = 0 ]; then log "PASS C3: E1 bar and spot gone"; else log "FAIL C3: menu entry=$downs bar=$b ('$s1') spot=${k1}s"; fi
 # C5
 grep '/trakt/playing' "$WORK/posts.txt" > "$OUT/reports.txt" 2>/dev/null
 c5=""; for st in playing paused stopped; do grep -q "\"state\":\"$st\"" "$OUT/reports.txt" || c5="$c5 $st"; done
