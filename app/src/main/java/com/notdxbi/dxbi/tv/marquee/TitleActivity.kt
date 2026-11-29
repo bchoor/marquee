@@ -1503,7 +1503,8 @@ class TitleActivity : PageActivity() {
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
-        adapter.willPlay = if (mode == Mode.COLLECTION && !downloading) pick()?.key else null
+        // WILL PLAY on the source Play starts, on every page (it was on collections only)
+        adapter.willPlay = if (!downloading) pick()?.key else null
         adapter.compact = mode == Mode.COLLECTION
         adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
         paintHeading()
@@ -1619,11 +1620,9 @@ class TitleActivity : PageActivity() {
     private fun pick(): Source? {
         val order = Source.limited(sources, adapter.runtimeMin)
         val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
-        // a collection (mock A2): the source you used last, whenever it's still offered, else the best
-        if (mode == Mode.COLLECTION) return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k } } ?: best
-        if (resumeMs() <= 30_000) return best
-        val last = Prefs.text("last_source:$videoId").ifEmpty { return best }
-        return sources.firstOrNull { it.key == last } ?: best
+        // the source you used last for this film or episode, whenever it's still offered, else the best
+        // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
+        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k } } ?: best
     }
 
     private fun play(source: Source) {
