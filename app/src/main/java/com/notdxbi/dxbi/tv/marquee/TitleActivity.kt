@@ -105,6 +105,13 @@ class TitleActivity : PageActivity() {
     private lateinit var headText: LinearLayout
     private lateinit var headDesc: TextView
     private var headOpen = true
+    private lateinit var stack: FrameLayout
+    private lateinit var headRoot: View
+    private lateinit var listFade: View
+    /** The open head's height, once laid out; how many head fades are running */
+    private var openH = 0
+    private var headFading = 0
+    private var listSliding = false
     private var pinButton: IconPill? = null
     private var collZone: Zone? = null
     /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
@@ -253,7 +260,11 @@ class TitleActivity : PageActivity() {
 
         left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         // a collection (mock A3): its banner and description over the films, folding to one page line
-        left.addView(when (mode) { Mode.COLLECTION -> collHead(); Mode.MOVIE -> movieTop(); else -> header() })
+        if (mode == Mode.COLLECTION) {
+            // the head lies over the films; the list never changes size, it only slides (see foldHead)
+            stack = FrameLayout(this).apply { clipChildren = true }
+            left.addView(stack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else left.addView(when (mode) { Mode.MOVIE -> movieTop(); else -> header() })
         when (mode) {
             Mode.MOVIE -> {
                 // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
@@ -312,8 +323,14 @@ class TitleActivity : PageActivity() {
                         adapter = rows
                     }
                 }
-                left.addView(rowsList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                    topMargin = dp(when (mode) { Mode.SHOW -> GAP - 4; Mode.COLLECTION -> HEAD_GAP_OPEN; else -> GAP })
+                if (mode == Mode.COLLECTION) {
+                    stack.addView(rowsList, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { topMargin = shutTop() })
+                    // while the head is open the list's own bottom fade is below the page: this one stands in for it
+                    listFade = View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BG, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 1f)) }
+                    stack.addView(listFade, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(56), Gravity.BOTTOM))
+                    stack.addView(collHead(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+                } else left.addView(rowsList, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    topMargin = dp(if (mode == Mode.SHOW) GAP - 4 else GAP)
                 })
             }
         }
@@ -347,6 +364,11 @@ class TitleActivity : PageActivity() {
      */
     private fun collHead(): View {
         val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        headRoot = head
+        // the open head's height sets where the list rests while the first film is chosen
+        head.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            if (headOpen && headFading == 0 && bottom - top > 0) { openH = bottom - top; if (!listSliding) rowsList.translationY = openShift().toFloat() }
+        }
         headBox = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
         headPic = FrameLayout(this).apply {
             background = round(Ui.SURFACE_2, 10, this@TitleActivity)
@@ -381,22 +403,51 @@ class TitleActivity : PageActivity() {
         return head
     }
 
-    /** The head open (banner, description) while the first film is chosen, else folded to one line */
+    /**
+     * The head open (banner, description) while the first film is chosen, else folded to one line.
+     * Only slides and fades (stock ViewPropertyAnimator, on hardware layers), so the TV never lays the page out
+     * mid-move: the list keeps one size and slides; the head fades out, is laid out once while hidden, and fades in.
+     */
     private fun foldHead(open: Boolean, force: Boolean = false) {
         if (mode != Mode.COLLECTION || (open == headOpen && !force)) return
         headOpen = open
-        // stock Android transitions: the banner and description fold away and the list slides up with them, in one
-        // smooth move; the films inside the list are left to the list's own scroll
-        if (!force) android.transition.TransitionManager.beginDelayedTransition(left, android.transition.AutoTransition().apply {
-            duration = FOLD_MS
-            setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
-            excludeChildren(rowsList, true)
-        })
+        if (force) {
+            shapeHead(open)
+            backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
+            listFade.alpha = if (open) 1f else 0f
+            return
+        }
+        val ease = android.view.animation.DecelerateInterpolator(1.5f)
+        // the films slide to their place (open: under the banner; folded: under the line)
+        rowsList.animate().cancel()
+        listSliding = true
+        rowsList.animate().translationY(if (open) openShift().toFloat() else 0f).setDuration(FOLD_MS).setInterpolator(ease)
+            .withEndAction { listSliding = false }.start()
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) {
+            // the fold check (tools/screens/fold.sh): how often the list was laid out while the head moved, after the
+            // first frame (that one takes the chosen card's new size)
+            rowsList.postOnAnimation { rowsList.post {
+                val base = CentreLayout.passes
+                rowsList.postDelayed({ android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}") }, FOLD_MS)
+            } }
+        }
+        listFade.animate().cancel()
+        listFade.animate().alpha(if (open) 1f else 0f).setDuration(FOLD_MS).withLayer().start()
+        fadeBackdrop(show = !open)
+        // the head: out, re-shaped once while hidden, back in
+        headFading = 1
+        headRoot.animate().cancel()
+        headRoot.animate().alpha(0f).setDuration(FOLD_MS / 2).setInterpolator(ease).withLayer().withEndAction {
+            shapeHead(headOpen)
+            headRoot.animate().alpha(1f).setDuration(FOLD_MS / 2).setInterpolator(ease).withLayer().withEndAction { headFading = 0 }.start()
+        }.start()
+    }
+
+    /** Lays the head out open (banner, name, meta, description) or folded (one line); never while it shows */
+    private fun shapeHead(open: Boolean) {
         headPic.visibility = if (open) View.VISIBLE else View.GONE
-        if (force) backdrop.visibility = if (open) View.INVISIBLE else View.VISIBLE
-        else fadeBackdrop(show = !open)
-        headBox.layoutParams = (headBox.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0)).apply {
-            height = if (open) dp(Ui.COLL_BANNER_H) else LinearLayout.LayoutParams.WRAP_CONTENT
+        headBox.layoutParams = (headBox.layoutParams as LinearLayout.LayoutParams).apply {
+            height = dp(if (open) Ui.COLL_BANNER_H else Ui.TITLE_ICON)
         }
         headLine.gravity = if (open) Gravity.BOTTOM else Gravity.CENTER_VERTICAL
         headLine.setPadding(if (open) dp(14) else 0, 0, if (open) dp(14) else 0, if (open) dp(10) else 0)
@@ -410,18 +461,14 @@ class TitleActivity : PageActivity() {
             marginStart = if (open) 0 else dp(10); topMargin = if (open) dp(2) else 0
         }
         headDesc.visibility = if (open && item.description.isNotBlank()) View.VISIBLE else View.GONE
-        if (::rowsList.isInitialized) {
-            rowsList.layoutParams = (rowsList.layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(if (open) HEAD_GAP_OPEN else HEAD_GAP_SHUT) }
-            // the list's height changes: centre the chosen film again once it is laid out
-            rowsList.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
-                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, orr: Int, ob: Int) {
-                    v.removeOnLayoutChangeListener(this)
-                    v.post { centre() }
-                }
-            })
-        }
         if (films.isNotEmpty()) paintHeadMeta() else fitName()
     }
+
+    /** Where the list's top sits: under the folded line */
+    private fun shutTop() = dp(Ui.TITLE_ICON + HEAD_GAP_SHUT)
+
+    /** How far down the list rests while the head is open (under the description) */
+    private fun openShift() = (if (openH > 0) openH + dp(HEAD_GAP_OPEN) - shutTop() else dp(Ui.COLL_BANNER_H)).coerceAtLeast(0)
 
     /** On the folded line a long collection name is cut short ("…"), so the collection's buttons stay on the page, clear of Sources */
     private fun fitName() {
@@ -440,8 +487,8 @@ class TitleActivity : PageActivity() {
         backdrop.animate().cancel()
         if (show) {
             if (backdrop.visibility != View.VISIBLE) { backdrop.alpha = 0f; backdrop.visibility = View.VISIBLE }
-            backdrop.animate().alpha(1f).setDuration(FOLD_MS).start()
-        } else backdrop.animate().alpha(0f).setDuration(FOLD_MS).withEndAction { backdrop.visibility = View.INVISIBLE; backdrop.alpha = 1f }.start()
+            backdrop.animate().alpha(1f).setDuration(FOLD_MS).withLayer().start()
+        } else backdrop.animate().alpha(0f).setDuration(FOLD_MS).withLayer().withEndAction { backdrop.visibility = View.INVISIBLE; backdrop.alpha = 1f }.start()
     }
 
     /** "8 films · 2001 – 2011 · 0 of 8 watched"; the years only on the open head (the folded line has less room) */
@@ -825,6 +872,8 @@ class TitleActivity : PageActivity() {
 
     /** A collection's films: the page centres the chosen card itself ([centre]), so the list never scrolls on its own to a focused button */
     private class CentreLayout(ctx: android.content.Context) : LinearLayoutManager(ctx) {
+        companion object { var passes = 0 }
+        override fun onLayoutChildren(recycler: RecyclerView.Recycler?, state: RecyclerView.State?) { passes++; super.onLayoutChildren(recycler, state) }
         override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean) = true
     }
 
