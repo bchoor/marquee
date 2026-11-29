@@ -121,8 +121,20 @@ class PlayerControls(
         override fun run() {
             if (activity.isDestroyed) return
             sampleRx()
+            sampleBufferRate()
             handler.postDelayed(this, 1_000)
         }
+    }
+
+    // Bytes the buffer holds per second of video (video + audio), a running average (about the last 30 s)
+    // so the target below settles instead of jumping with each scene's bitrate
+    private var bufferBytesPerSec = 0f
+    private fun sampleBufferRate() {
+        val ahead = exo.totalBufferedDuration / 1000f
+        val used = StreamBuffer.usedBytes()
+        if (ahead < 2f || used <= 0) return
+        val now = used / ahead
+        bufferBytesPerSec = if (bufferBytesPerSec == 0f) now else bufferBytesPerSec + (now - bufferBytesPerSec) / 30f
     }
 
     private val hide = Runnable { if (!panelOpen) { hiddenAt = android.os.SystemClock.uptimeMillis(); hide() } }
@@ -838,9 +850,8 @@ class PlayerControls(
     private fun connectionColumn(): StatsPanel.Column {
         val ahead = exo.totalBufferedDuration / 1000f
         // What it fills up to: Load ahead, or the seconds the memory cap holds of this stream, whichever is
-        // less (a 100 Mbps remux fits about 15 s in 192 MB). Seconds per byte measured from the buffer itself.
-        val used = StreamBuffer.usedBytes()
-        val fits = if (ahead >= 2f && used > 0 && StreamBuffer.capBytes > 0) StreamBuffer.capBytes * ahead / used else Float.MAX_VALUE
+        // less (a 100 Mbps remux fits about 15 s in 192 MB). Bytes per second: the buffer's running average.
+        val fits = if (bufferBytesPerSec > 0f && StreamBuffer.capBytes > 0) StreamBuffer.capBytes / bufferBytesPerSec else Float.MAX_VALUE
         val target = minOf(StreamBuffer.maxMs / 1000f, fits).coerceAtLeast(ahead)
         val now = rateOver(5_000)
         val needs = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
