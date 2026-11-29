@@ -26,15 +26,18 @@ for _ in $(seq 1 100); do adb logcat -d -s Marquee | grep -q "films shown" && br
 sleep 0.5
 adb shell input keyevent 20   # cold Down
 sleep 5
-adb shell input keyevent 19   # Up: The Fellowship of the Ring is chosen again
+adb shell input keyevent 19   # Up
+sleep 3
+adb shell input keyevent 20   # warm Down
+sleep 1
+adb logcat -d -s Marquee > "$OUT/log.txt"
+# T1: back on The Fellowship of the Ring, its title 0.5 s and 3 s after landing
+adb shell input keyevent 19
 sleep 0.5
 adb exec-out screencap -p > "$OUT/t1-start.png"
 sleep 2
 adb exec-out screencap -p > "$OUT/t1-later.png"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/coll.xml"
-adb shell input keyevent 20   # warm Down
-sleep 1
-adb logcat -d -s Marquee > "$OUT/log.txt"
 # the show page: the focused episode's title (they fit: it must not move)
 adb shell am start -n $A --es id tt0903747 --es type series --es name "'Breaking Bad'" >/dev/null
 sleep 6
@@ -45,7 +48,7 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard
 adb shell setprop debug.marquee.omdb "''"
 t1=$(date +%s)
 echo "test_s=$((t1 - t0))" >> "$OUT/times.txt"
-grep -o "I Marquee.*" "$OUT/log.txt" | grep -v "fold:" > "$OUT/summary.md"
+grep -o "I Marquee : key.*\|I Marquee : films.*" "$OUT/log.txt" | tee "$OUT/summary.md"
 # T1/T2: a title's pixels 0.5 s and 3 s after landing: a long one has moved, one that fits has not
 python3 - "$OUT" <<'PY2' | tee -a "$OUT/summary.md"
 import re, sys, xml.etree.ElementTree as ET
@@ -61,8 +64,8 @@ def moved(a, b, n):
     return ImageChops.difference(A.convert("RGB"), B.convert("RGB")).getbbox() is not None
 for c, xml, a, b, test, want in [
     ("T1", "coll.xml", "t1-start.png", "t1-later.png", lambda t: t.startswith("The Lord of the Rings: The Fellowship"), True),
-    ("T2", "coll.xml", "t1-start.png", "t1-later.png", lambda t: t == "The Lord of the Rings & The Hobbit", False),
-    ("T2 episodes", "show.xml", "t3-start.png", "t3-later.png", lambda t: t.startswith("E") and re.match(r"E\d+ ", t) is not None or t == "Pilot", False)]:
+    ("T4 (the page's own title, longer than its space)", "coll.xml", "t1-start.png", "t1-later.png", lambda t: t == "The Lord of the Rings & The Hobbit", True),
+    ("T2 (an episode title that fits)", "show.xml", "t3-start.png", "t3-later.png", lambda t: t.startswith("E") and re.match(r"E\d+ ", t) is not None or t == "Pilot", False)]:
     n = node(xml, test)
     if n is None: print(f"- {c} FAIL: title not found"); continue
     m = moved(a, b, n)
