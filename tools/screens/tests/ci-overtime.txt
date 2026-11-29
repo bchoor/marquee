@@ -1,0 +1,2 @@
+# CI self-test (REVIEW.md criterion 4): goes over 120 s, so the run must fail
+slow: WAIT130
