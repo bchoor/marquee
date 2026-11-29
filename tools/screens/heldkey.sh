@@ -22,7 +22,7 @@ sleep 1
 echo "coll start: $(focus)" | tee "$OUT/summary.md"
 hold DOWN 5
 echo "coll after 1 press + 5 repeats Down (expect film 7: one press + 5 repeats): $(focus)" | tee -a "$OUT/summary.md"
-adb logcat -d -s MarqueeHold | sed 's/.*MarqueeHold: //' | tee -a "$OUT/summary.md"
+adb logcat -d -s MarqueeHold AndroidRuntime:E | sed 's/.*MarqueeHold: //' | tee -a "$OUT/summary.md"
 adb logcat -c
 adb shell am start -n $A --es id tt0903747 --es type series --es name "'Breaking Bad'" >/dev/null
 sleep 7
@@ -31,7 +31,7 @@ echo "show mid-list: $(focus)" | tee -a "$OUT/summary.md"
 adb logcat -c
 hold UP 12
 echo "show after 1 press + 12 repeats Up (expect first episode): $(focus)" | tee -a "$OUT/summary.md"
-adb logcat -d -s MarqueeHold | sed 's/.*MarqueeHold: //' >> "$OUT/summary.md"
+adb logcat -d -s MarqueeHold AndroidRuntime:E | sed 's/.*MarqueeHold: //' >> "$OUT/summary.md"
 adb shell input keyevent 19; sleep 1
 echo "show after one fresh Up (expect Season pills): $(focus)" | tee -a "$OUT/summary.md"
 adb shell setprop debug.marquee.omdb "''"
