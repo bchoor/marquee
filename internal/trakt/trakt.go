@@ -741,12 +741,20 @@ func (t *Trakt) SetWatchlist(ctx context.Context, m Mark) (int, error) {
 	return a.code, err
 }
 
-// Watched marks a film, or one episode, watched.
+// Watched marks a film, or one episode, watched; with "on": false it takes
+// the mark off again (Trakt history remove).
 func (t *Trakt) Watched(ctx context.Context, m Mark) (int, error) {
 	if !m.valid() || (m.Type == "series" && (m.Season < 0 || m.Episode < 1)) {
 		return 0, ErrBad
 	}
 	t.Forget(m)
+	if m.On != nil && !*m.On {
+		a, err := t.user(ctx, http.MethodPost, "/sync/history/remove", m.body(true))
+		if err == nil && a.code < 300 {
+			t.RefreshProgress()
+		}
+		return a.code, err
+	}
 	body := m.body(true)
 	if m.Type == "series" {
 		// by the episode's own Trakt id: a show with nested seasons was answered "added 0" (2026-11-28)
