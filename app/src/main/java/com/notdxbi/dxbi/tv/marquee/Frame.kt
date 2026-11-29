@@ -152,6 +152,7 @@ abstract class PageActivity : AppCompatActivity() {
         root.addView(exitNote, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(56) })
         setContentView(root)
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeHeld", "focus ${describe(old)} -> ${describe(now)} at ${android.os.SystemClock.uptimeMillis()}")
             movedAt = android.os.SystemClock.uptimeMillis()
             val inMenu = now != null && menu.contains(now)
             if (now != null && !inMenu) menuOpen = false
@@ -483,12 +484,25 @@ abstract class PageActivity : AppCompatActivity() {
         root.invalidate()
     }
 
+    /** Debug logs: a view as the nearest words on it or above it (a card's title), else its class */
+    private fun describe(v: View?): String {
+        var p: View? = v
+        while (p != null) {
+            val t = p.contentDescription?.toString()?.takeIf { it.isNotEmpty() } ?: (p as? TextView)?.text?.toString()?.takeIf { it.isNotEmpty() }
+            if (t != null) return "'${t.take(30)}'${if (p === v) "" else "^"}"
+            p = p.parent as? View
+        }
+        return v?.javaClass?.simpleName ?: "none"
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // a cover (the splash) takes every key while it shows
         if (covered()) return true
         if (event.action != KeyEvent.ACTION_DOWN || !::menu.isInitialized) return super.dispatchKeyEvent(event)
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) keyWait(event)
         val code = event.keyCode
+        val dbg = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
+        fun path(how: String) { if (dbg) android.util.Log.i("MarqueeHeld", "key $code rc=${event.repeatCount} on ${describe(currentFocus)} -> $how at ${android.os.SystemClock.uptimeMillis()}") }
         val dir = when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
             KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
@@ -497,7 +511,7 @@ abstract class PageActivity : AppCompatActivity() {
             else -> return super.dispatchKeyEvent(event)
         }
         // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
-        val f = currentFocus ?: run { if (zoneList.isEmpty()) return super.dispatchKeyEvent(event); back2page(); return true }
+        val f = currentFocus ?: run { path("NO FOCUS: back2page"); if (zoneList.isEmpty()) return super.dispatchKeyEvent(event); back2page(); return true }
         if (menu.contains(f)) return menu.key(code) { closeMenu() } || super.dispatchKeyEvent(event)
         val s = sheet
         if (s != null) {
@@ -510,19 +524,20 @@ abstract class PageActivity : AppCompatActivity() {
             return true
         }
         if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
-        val z = zoneOf(f) ?: run { (lastZone ?: startZone)?.let { focus(it) }; return true }
+        val z = zoneOf(f) ?: run { path("NO ZONE: back to ${(lastZone ?: startZone)?.name}"); (lastZone ?: startZone)?.let { focus(it) }; return true }
         // a text field keeps ◀ ▶ while its caret can still move
         if (f is android.widget.EditText && ((dir == View.FOCUS_LEFT && f.selectionStart > 0) || (dir == View.FOCUS_RIGHT && f.selectionEnd < f.length())))
             return super.dispatchKeyEvent(event)
-        when (z.step?.invoke(f, dir, event)) {
+        when (z.step?.invoke(f, dir, event).also { if (it != null) path("zone ${z.name} step=$it") }) {
             true -> return true
             false -> { take(z.exit(dir), dir, z, fresh = event.repeatCount == 0 && (dir != View.FOCUS_LEFT || event.eventTime - movedAt > 250)); return true }
             null -> {}
         }
         val next = f.focusSearch(dir)
-        if (next != null && z.contains(next)) { next.requestFocus(dir); return true }
+        if (next != null && z.contains(next)) { path("zone ${z.name} focusSearch -> ${describe(next)}"); next.requestFocus(dir); return true }
         val inner = (z.root as? ViewGroup)?.let { android.view.FocusFinder.getInstance().findNextFocus(it, f, dir) }
-        if (inner != null) { inner.requestFocus(dir); return true }
+        if (inner != null) { path("zone ${z.name} findNextFocus -> ${describe(inner)}"); inner.requestFocus(dir); return true }
+        path("zone ${z.name} EXIT ${z.exit(dir)} (focusSearch=${describe(next)})")
         take(z.exit(dir), dir, z, fresh = event.repeatCount == 0 && (dir != View.FOCUS_LEFT || event.eventTime - movedAt > 250))
         return true
     }
