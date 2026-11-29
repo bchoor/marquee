@@ -43,16 +43,18 @@ tap() { # tap the centre of the first node whose text is one of $1 (regex)
   local b; b=$(tr '>' '\n' < "$OUT/$2.xml" | grep -E "(text|content-desc)=\"($1)\"" | grep -o 'bounds="[^"]*"' | head -1 | tr -dc '0-9,[]' | tr '[]' '  ')
   [ -n "$b" ] || return 1
   set -- $(echo $b | tr ',' ' '); $A shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 1.2; return 0; }
-launcher 6
-for i in $(seq 1 10); do
+launcher 4
+for i in $(seq 1 12); do
   snap "0-first-$i"; echo "first $i [$(pk 0-first-$i)]: $(texts 0-first-$i | cut -c1-200)"
-  tap 'Next|NEXT|Allow|ALLOW|Allow all the time|While using the app|OK|Ok|Skip|SKIP|Done|DONE|Finish|Continue|Got it|Start|Always|ALWAYS|Yes|Accept|I agree|Close|Later|No thanks' "0-first-$i" || break
+  # optional extras are declined (No), so the wizard never leaves for Android Settings
+  grep -q 'package=' "$OUT/0-first-$i.xml" || { key 4; continue; }
+  grep -q "package=\"$LP\"" "$OUT/0-first-$i.xml" || { echo "left Projectivy: $(pk 0-first-$i)"; key 4; continue; }
+  tap 'No|NO|Not now|Later|No thanks|Skip|SKIP' "0-first-$i" || tap 'Next|NEXT|Allow|ALLOW|While using the app|OK|Ok|Done|DONE|Finish|Continue|Got it|Start|Always|ALWAYS|Accept|I agree|Close' "0-first-$i" || break
 done
 HOMEA=$($A shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | grep -o "$LP/[^ ]*" | head -1 | tr -d '\r')
 echo "home activity: $HOMEA"; [ -n "$HOMEA" ] && $A shell cmd package set-home-activity "$HOMEA"
-key 3; sleep 3; launcher 4; snap 0-home; echo "home [$(pk 0-home)]: $(texts 0-home | cut -c1-300)"
 # B
-launcher 4; snap 1-before
+launcher 3; snap 1-before; echo "before [$(pk 1-before)]"
 if ! grep -q "$LP" "$OUT/1-before.xml"; then res B 0 "Projectivy home not on screen: $(texts 1-before | cut -c1-200)"; elif grep -q 'Breaking Bad' "$OUT/1-before.xml"; then res B 0 "Breaking Bad already shown"; else res B 1 "no Breaking Bad: $(texts 1-before | cut -c1-300)"; fi
 
 # a Marquee card
@@ -63,7 +65,7 @@ echo "card: $($A logcat -d -s MarqueeWatchNext:I | grep ' rows:' | tail -1 | sed
 key 4; sleep 1; $A shell am force-stop $PKG
 
 # P2: the home screen after the card
-launcher 5; snap 2-after
+launcher 4; snap 2-after; echo "after [$(pk 2-after)]: $(texts 2-after | cut -c1-300)"
 for i in 1 2 3; do key 20; done; snap 2b-after-down
 if ! grep -q "package=\"$LP\"" "$OUT/2-after.xml"; then res P2 0 "Projectivy not on screen: $(pk 2-after)"; elif grep -q 'Breaking Bad' "$OUT/2-after.xml" "$OUT/2b-after-down.xml"; then res P2 1 "Breaking Bad card shown"; else res P2 0 "$(texts 2-after | cut -c1-300) / $(texts 2b-after-down | cut -c1-300)"; fi
 
