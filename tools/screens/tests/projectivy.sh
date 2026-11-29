@@ -35,7 +35,7 @@ res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | 
 snap() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml > "$OUT/$1.xml" 2>/dev/null; $A exec-out screencap -p > "$OUT/$1.png"; }
 pk() { grep -o 'package="[^"]*"' "$OUT/$1.xml" | sort | uniq -c | sort -rn | head -2 | tr '\n' ' '; }
 texts() { tr '>' '\n' < "$OUT/$1.xml" | grep -oE '(text|content-desc)="[^"]+"' | sed 's/^[a-z-]*="//;s/"$//' | sort -u | tr '\n' '|'; }
-launcher() { $A shell monkey -p $LP -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep "${1:-5}"; }
+launcher() { $A shell am start -n $LP/.ui.home.MainActivity >/dev/null 2>&1; sleep "${1:-5}"; }
 key() { $A shell input keyevent "$@"; sleep 0.6; }
 
 # first run: tap through the welcome pages and permission prompts, then make Projectivy the home screen
@@ -76,7 +76,7 @@ if grep -qi 'Marquee' "$OUT/3-menu.xml" "$OUT/2-after.xml" "$OUT/2b-after-down.x
 # the key screens as small JPEGs in the log (artifact storage is not reachable from every reviewer)
 for n in 1-before 2-after 2b-after-down 3-menu; do
   [ -s "$OUT/$n.png" ] || continue
-  ffmpeg -loglevel error -y -i "$OUT/$n.png" -vf scale=960:-2 -q:v 6 "$WORK/$n.jpg" && base64 -w 3000 "$WORK/$n.jpg" | sed "s/^/IMG $n /"
+  ffmpeg -loglevel error -y -i "$OUT/$n.png" -vf scale=960:-2 -q:v 6 "$WORK/$n.jpg" && base64 < "$WORK/$n.jpg" | tr -d "\n" | fold -w 3000 | sed "s/^/IMG $n /"
 done
 echo "test took $(( $(date +%s) - T1 )) s (setup $(( T1 - T0 )) s)" | tee -a "$OUT/result.txt"
 cat "$OUT/result.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
