@@ -418,7 +418,19 @@ class TitleActivity : PageActivity() {
                 }
             })
         }
-        if (films.isNotEmpty()) paintHeadMeta()
+        if (films.isNotEmpty()) paintHeadMeta() else fitName()
+    }
+
+    /** On the folded line a long collection name is cut short ("…"), so the collection's buttons stay on the page, clear of Sources */
+    private fun fitName() {
+        if (headOpen) { name.maxWidth = Int.MAX_VALUE; return }
+        // set now when the line is laid out (so the fold animates to the right size), else once it is
+        if (headLine.width == 0) { headLine.post { if (!headOpen && headLine.width > 0) fitName() }; return }
+        val any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        fun natural(v: View) = v.apply { measure(any, any) }.measuredWidth
+        // the folded line has no side padding: its full width less the kicker, the meta, the buttons and the gaps
+        val room = headLine.width - natural(collIcons) - dp(14) - natural(headText.getChildAt(0)) - natural(meta.view) - dp(20)
+        name.maxWidth = room.coerceAtLeast(dp(80))
     }
 
     /** The page backdrop fades in as the banner folds away, and out as it opens again */
@@ -436,6 +448,7 @@ class TitleActivity : PageActivity() {
         val years = films.mapNotNull { it.year.take(4).toIntOrNull() }
         val span = if (headOpen && years.isNotEmpty()) (if (years.min() == years.max()) "${years.min()}" else "${years.min()} – ${years.max()}") else ""
         meta.set(listOf("${films.size} films", span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
+        fitName()
     }
 
     private fun updatePinButton() {
