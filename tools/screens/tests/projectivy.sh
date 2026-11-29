@@ -49,7 +49,7 @@ for i in $(seq 1 12); do
   # optional extras are declined (No), so the wizard never leaves for Android Settings
   grep -q 'package=' "$OUT/0-first-$i.xml" || { key 4; continue; }
   grep -q "package=\"$LP\"" "$OUT/0-first-$i.xml" || { echo "left Projectivy: $(pk 0-first-$i)"; key 4; continue; }
-  tap 'No|NO|Not now|Later|No thanks|Skip|SKIP' "0-first-$i" || tap 'Next|NEXT|Allow|ALLOW|While using the app|OK|Ok|Done|DONE|Finish|Continue|Got it|Start|Always|ALWAYS|Accept|I agree|Close' "0-first-$i" || break
+  tap 'No|NO|Not now|Later|No thanks|Skip|SKIP' "0-first-$i" || tap 'Next|NEXT|Allow|ALLOW|While using the app|OK|Ok|Done|DONE|Finish|Continue|Got it|Start|Always|ALWAYS|Accept|I agree|Close|GET STARTED|Get started|Get Started' "0-first-$i" || break
 done
 HOMEA=$($A shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | grep -o "$LP/[^ ]*" | head -1 | tr -d '\r')
 echo "home activity: $HOMEA"; [ -n "$HOMEA" ] && $A shell cmd package set-home-activity "$HOMEA"
