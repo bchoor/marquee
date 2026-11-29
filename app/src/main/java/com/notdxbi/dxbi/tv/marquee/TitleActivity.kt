@@ -302,6 +302,14 @@ class TitleActivity : PageActivity() {
                         filmRows = FilmRows(buildExtras())
                         layoutManager = CentreLayout(context)
                         adapter = filmRows
+                        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) filmRows.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+                            fun log(what: String) { if (CentreLayout.watchFrom > 0) android.util.Log.i("Marquee", "fold: adapter $what at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms") }
+                            override fun onChanged() = log("all changed")
+                            override fun onItemRangeChanged(a: Int, n: Int) = log("changed $a+$n")
+                            override fun onItemRangeChanged(a: Int, n: Int, payload: Any?) = log("changed $a+$n")
+                            override fun onItemRangeInserted(a: Int, n: Int) = log("inserted $a+$n")
+                            override fun onItemRangeRemoved(a: Int, n: Int) = log("removed $a+$n")
+                        })
                         // the films above and below fade out at the list's edges (mock A2)
                         isVerticalFadingEdgeEnabled = true
                         setFadingEdgeLength(dp(56))
@@ -876,10 +884,17 @@ class TitleActivity : PageActivity() {
 
     /** A collection's films: the page centres the chosen card itself ([centre]), so the list never scrolls on its own to a focused button */
     private class CentreLayout(ctx: android.content.Context) : LinearLayoutManager(ctx) {
-        companion object { var passes = 0; var watchFrom = 0L }
+        companion object {
+            var passes = 0; var watchFrom = 0L
+            private val WHY = setOf("consumePendingUpdateOperations", "scrollStep", "onMeasure", "performTraversals", "doFrame", "dispatchLayout", "onLayout", "requestChildFocus", "onFocusChanged")
+        }
         override fun onLayoutChildren(recycler: RecyclerView.Recycler?, state: RecyclerView.State?) {
             passes++
-            if (watchFrom > 0) android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms")
+            if (watchFrom > 0) {
+                // which path asked for it: a frame's layout, or pending adapter changes picked up by a scroll step
+                val via = Throwable().stackTrace.map { it.methodName }.filter { it in WHY }.distinct().joinToString(">")
+                android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms via $via")
+            }
             super.onLayoutChildren(recycler, state)
         }
         override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean) = true
