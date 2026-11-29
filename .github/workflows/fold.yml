@@ -11,6 +11,7 @@ on:
 jobs:
   fold:
     strategy:
+      fail-fast: false
       matrix:
         app: [branch, main]
     name: fold (${{ matrix.app }})
