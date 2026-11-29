@@ -132,11 +132,16 @@ object Play : PlaybackBus.Listener {
         playing = item
         playingVideo = videoId
         playingCut = WatchState.cut(source.edition)
-        savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
+        savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false; left = false
         lastSource = source
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
         val json = stream.toString()
+        // kept until the player closes or is left on purpose: if the app dies first (a crash, a kill, an
+        // install over it), the next launch reopens this video at its spot (Bikram, 2026-11-29)
+        armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
+            .put("label", episodeLabel).put("cut", playingCut).toString()
+        Prefs.setText(INTERRUPTED, armed)
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -314,6 +319,8 @@ object Play : PlaybackBus.Listener {
 
     override fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) {
         val item = playing ?: return
+        // back in the player after Home: an interruption from here on reopens it again
+        if (left && !paused && armed.isNotEmpty()) { left = false; Prefs.setText(INTERRUPTED, armed) }
         val pausedNow = paused && !wasPaused
         wasPaused = paused
         if (durationMs <= 0 || positionMs < 60_000 || positionMs > durationMs * 0.9) return
@@ -337,7 +344,52 @@ object Play : PlaybackBus.Listener {
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
     override fun onPartyLeave() = Unit
 
+    /** What the next launch reopens if the app dies while this video plays; set again when it plays on after Home */
+    private var armed = ""
+    private var left = false
+    override fun onLeft() { left = true; Prefs.setText(INTERRUPTED, "") }
+
+    private const val INTERRUPTED = "interrupted_play"
+
+    private fun itemJson(i: Item) = JSONObject().put("id", i.id).put("type", i.type).put("name", i.name).put("poster", i.poster)
+        .put("background", i.background).put("description", i.description).put("year", i.year)
+
+    /**
+     * On launch: the video that was playing when the app died (a crash, a kill, an install over it) opens again,
+     * on the same source, at the spot kept for it. Nothing after a normal close or after Home / TV off.
+     */
+    fun resumeInterrupted(context: android.content.Context): Boolean {
+        val saved = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() } ?: return false
+        Prefs.setText(INTERRUPTED, "")
+        val j = try { JSONObject(saved) } catch (_: Exception) { return false }
+        val stream = try { JSONObject(j.optString("stream")) } catch (_: Exception) { return false }
+        val o = j.optJSONObject("item") ?: return false
+        val item = Item(o.optString("id"), o.optString("type"), o.optString("name"), o.optString("poster"),
+            o.optString("background"), o.optString("description"), o.optString("year"))
+        val videoId = j.optString("videoId")
+        val cut = j.optString("cut")
+        val at = WatchState.spotFor(videoId, cut)?.ms ?: stream.optLong("startMs")
+        if (at > 30_000) stream.put("startMs", at) else stream.remove("startMs")
+        // no Up Next: this episode's next one was looked up by the page that started it
+        stream.remove("next"); stream.remove("upNext"); stream.remove("upNextAsk")
+        playing = item
+        playingVideo = videoId
+        playingCut = cut
+        next = null; lastSource = null; prefetch = null
+        savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
+        val json = stream.toString()
+        armed = saved; left = false
+        Prefs.setText(INTERRUPTED, saved)
+        PlaybackBus.started(json)
+        val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return true
+    }
+
     override fun onClosed() {
+        armed = ""; left = false
+        Prefs.setText(INTERRUPTED, "")
         val close = PlaybackBus.takePendingClose()?.let { JSONObject(it) } ?: return
         val item = playing ?: return
         val n = next
