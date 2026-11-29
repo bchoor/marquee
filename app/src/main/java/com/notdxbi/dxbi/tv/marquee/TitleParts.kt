@@ -533,6 +533,12 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             }
         }
         h.title.textSize = if (big) 17f else 14f
+        // the chosen card's title is held to the card's width, so a long one scrolls instead of running past it
+        // (the other cards keep their tag right after the title)
+        (h.title.layoutParams as LinearLayout.LayoutParams).let { lp ->
+            val w = if (big) 0 else WRAP
+            if (lp.width != w) { lp.width = w; lp.weight = if (big) 1f else 0f; h.title.layoutParams = lp }
+        }
         h.title.scrollOnce(big)
         // the ratings line: the year, IMDb, RT and Metacritic (the server's OMDb), the running time, then EXT
         // only when a source says Extended
