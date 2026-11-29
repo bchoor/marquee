@@ -1,0 +1,223 @@
+diff --git a/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt b/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt
+index 3d29cdc..c30632a 100644
+--- a/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt
++++ b/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt
+@@ -21,15 +21,12 @@ import androidx.recyclerview.widget.RecyclerView
+ import coil3.load
+ import com.notdxbi.dxbi.tv.BuildConfig
+ import com.notdxbi.dxbi.tv.R
+-import kotlinx.coroutines.Deferred
+-import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.async
+ import kotlinx.coroutines.awaitAll
+ import kotlinx.coroutines.joinAll
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.withLock
+-import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeoutOrNull
+ import org.json.JSONObject
+ 
+@@ -229,7 +226,6 @@ class TitleActivity : PageActivity() {
+         target = item
+         build()
+         name.text = shownName()
+-        name.scrollOnce(true)
+         backdrop.load(backdropFor(item))
+         if (mode == Mode.COLLECTION) {
+             banner.load(backdropFor(item))
+@@ -803,7 +799,6 @@ class TitleActivity : PageActivity() {
+         val i = films.indexOfFirst { it.id == target.id }
+         val f = films.getOrNull(i + by) ?: return false
+         selectFilm(f, load = false)
+-        prefetchAfter(f)
+         playButton.requestFocus()
+         rowFocus?.cancel()
+         rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); if (target.id == f.id && pendingLoad) loadSources() }
+@@ -936,10 +931,12 @@ class TitleActivity : PageActivity() {
+ 
+     /** One group of tick chips; OK ticks one or unticks it, any number per group */
+     private fun chips(group: String, options: List<String>) =
+-        sheet.multi(group, options, { pickedIn(group) }) { now ->
++        sheet.group(group, options, { options[it] in pickedIn(group) }) { i ->
+             // the filter had given way (nothing ticked): the other groups stay as shown here, for this page
+             if (givenWay) { groups().forEach { picked[it] = mutableSetOf() }; givenWay = false }
+-            picked[group] = now.toMutableSet()
++            val now = pickedIn(group).toMutableSet()
++            if (!now.remove(options[i])) now.add(options[i])
++            picked[group] = now
+             Prefs.setFilterPicked(group, now)
+             refilter()
+         }
+@@ -1098,7 +1095,6 @@ class TitleActivity : PageActivity() {
+             background = m.optString("background").ifEmpty { item.background }, description = m.optString("description").ifEmpty { item.description })
+         if (mode != Mode.COLLECTION) target = item
+         name.text = shownName()
+-        name.scrollOnce(true)
+         if (mode == Mode.MOVIE) { if (item.background.isNotEmpty()) poster.load(item.background) }
+         else posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
+         if (item.background.isNotEmpty()) backdrop.load(item.background)
+@@ -1277,12 +1273,11 @@ class TitleActivity : PageActivity() {
+         if (films.isEmpty()) { headNote.text = "Couldn't load this collection's films"; return }
+         val next = Collections.standing(films).next ?: films.last()
+         selectFilm(next)
+-        paintFilmsNow()
++        paintFilms()
+         if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "films shown at ${android.os.SystemClock.uptimeMillis()}")
+         // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
+         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
+         jumpTo(films.indexOf(next).coerceAtLeast(0))
+-        prefetchAfter(next)
+         rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
+         // the ring follows focus changes, and the remote may already sit on Play with no change to report: paint it once
+         rowsList.postDelayed({ currentFocus?.let { filmRows.ring(inside(rowsList, it), rowsList) } }, 300)
+@@ -1305,49 +1300,13 @@ class TitleActivity : PageActivity() {
+         paintFilms()
+     }
+ 
+-    private var filmsPending = false
+-
+-    /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
+-    /** One add-on's sources for [id]: fetched on the IO threads, parsed on the others, never on the main thread */
+-    private suspend fun askAddon(a: Addon, type: String, id: String): List<Source> =
+-        Api.get(a.streamUrl(type, id)).optJSONArray("streams").let { withContext(Dispatchers.Default) { it.objects().map { s -> Source(a, s) } } }
+-
+-    /** Add-on answers asked for ahead of time (the films after the chosen one), by the same key as [SourceCache] */
+-    private val ahead = HashMap<String, Deferred<List<Source>?>>()
+-
+-    /**
+-     * The next two films' sources are asked for in the background (Bikram, 2026-11-29), so a Down finds them
+-     * waiting. Nothing is painted: the answers wait in [ahead] for the page to ask.
+-     */
+-    private fun prefetchAfter(f: Collections.Film) {
+-        val i = films.indexOf(f)
+-        for (n in films.drop(i + 1).take(2)) {
+-            val t = n.item()
+-            for (a in Session.addons.filter { it.supports("stream", t.type, n.id) && Prefs.streamsOn(it.id) }) {
+-                val key = "${a.id}|${t.type}|${n.id}"
+-                if (SourceCache.get(key) != null || key in ahead) continue
+-                ahead[key] = lifecycleScope.async { withTimeoutOrNull(30_000) { try { askAddon(a, t.type, n.id) } catch (_: Exception) { null } } }
+-            }
+-        }
+-    }
+-
+-    private fun paintFilms() {
+-        if (filmsPending) return
+-        filmsPending = true
+-        rowsList.postOnAnimation { filmsPending = false; if (!isDestroyed) paintFilmsNow() }
+-    }
+-
+-    private fun paintFilmsNow() = traced("mq.paintFilms") {
++    private fun paintFilms() = traced("mq.paintFilms") {
+         paintHeadMeta()
+         filmRows.set(films.map { f ->
+             val m = filmMeta[f.id]
+             fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
+-            val o = Omdb.known(f.id)
+             FilmRow(f.id, f.title, f.year, "https://images.metahub.space/poster/medium/${f.id}/img",
+-                imdb = text("imdbRating").ifEmpty { f.rating }.takeIf { it != "null" }.orEmpty().ifEmpty { o?.imdb.orEmpty() }.takeIf { Prefs.showImdb }.orEmpty(),
+-                rt = o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
+-                mc = o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty(),
+-                runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
++                imdb = text("imdbRating").ifEmpty { f.rating }, runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
+                 starring = m?.let { names(it, "cast", 3) }.orEmpty(), desc = text("description"),
+                 progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty(),
+                 loading = f.id !in filmAsked)
+@@ -1618,10 +1577,10 @@ class TitleActivity : PageActivity() {
+                         return@launch
+                     }
+                     suspend fun ask() = withTimeoutOrNull(30_000) {
+-                        try { askAddon(a, t.type, id) } catch (e: Exception) { http = e.message ?: "error"; null }
++                        try { Api.get(a.streamUrl(t.type, id)).optJSONArray("streams").let { traced("mq.parseSources") { it.objects().map { s -> Source(a, s) } } } }
++                        catch (e: Exception) { http = e.message ?: "error"; null }
+                     }
+-                    // the film after the chosen one was asked for already, in the background: its answer
+-                    var got = ahead.remove(cacheKey)?.let { try { it.await() } catch (_: Exception) { null } } ?: ask()
++                    var got = ask()
+                     // AIOStreams answers empty when the services behind it (Easynews) were too slow that time: ask once more
+                     if (got != null && got.isEmpty() && a.base.contains("aiostreams", ignoreCase = true)) {
+                         kotlinx.coroutines.delay(3_000)
+diff --git a/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleParts.kt b/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleParts.kt
+index d87b946..ec41ed1 100644
+--- a/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleParts.kt
++++ b/app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleParts.kt
+@@ -336,8 +336,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
+         val r = items[position]
+         val ctx = h.row.context
+         val trailer = r.trailer.isNotEmpty()
+-        if (h.title.text.toString() != r.title) h.title.text = r.title
+-        h.title.scrollOnce(h.row.hasFocus())
++        h.title.text = r.title
+         h.title.setTextColor(if (trailer) Ui.PEACH else Ui.TEXT)
+         // the date line, then the TMDB score: "TMDB" muted, the score white and bold, as on the info line
+         h.sub.text = if (r.score.isEmpty() || trailer) r.sub else SpannableStringBuilder(r.sub).apply {
+@@ -364,7 +363,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
+         h.image.setImageDrawable(null)
+         r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
+         h.row.contentDescription = r.title
+-        h.row.setOnFocusChangeListener { _, has -> h.title.scrollOnce(has); if (has) onFocus(r) }
++        h.row.setOnFocusChangeListener { _, has -> if (has) onFocus(r) }
+         h.row.setOnClickListener { onPick(r) }
+         h.row.setOnLongClickListener { v -> onHold(r, v); true }
+     }
+@@ -382,7 +381,7 @@ object SourceCache {
+ }
+ 
+ /** One film of a collection (mock A2): what the row shows; ratings, cast and plot come from the film's details */
+-data class FilmRow(
++class FilmRow(
+     val id: String,
+     val title: String,
+     val year: String,
+@@ -401,9 +400,6 @@ data class FilmRow(
+     val lib: String,
+     /** Its details aren't in yet: skeleton bars where they go, so the card keeps its size when they come */
+     val loading: Boolean = false,
+-    /** "🍅 94%" and "Metacritic 92" as Settings shows them, or "" */
+-    val rt: String = "",
+-    val mc: String = "",
+ )
+ 
+ /**
+@@ -428,14 +424,10 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
+     override fun getItemCount() = items.size
+ 
+     fun set(list: List<FilmRow>) {
+-        val old = items.toList()
+-        val before = old.map { it.id }
++        val before = items.map { it.id }
+         items.clear()
+         items.addAll(list)
+-        val was = HashMap<String, FilmRow>()
+-        old.forEach { was[it.id] = it }
+-        // only a card whose words changed is rebuilt (the trace, 2026-11-29: every card on each film's details)
+-        swapIn(before, list.map { it.id }, { a, b -> a == b }, { a, b -> was[a] == list.firstOrNull { it.id == b } })
++        swapIn(before, list.map { it.id }, { a, b -> a == b })
+     }
+ 
+     /** Another film is chosen: both rows repaint at once (not on the next layout), so the buttons move with it */
+@@ -533,18 +525,15 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
+             }
+         }
+         h.title.textSize = if (big) 17f else 14f
+-        // the chosen card's title is held to the card's width, so a long one scrolls instead of running past it
+-        // (the other cards keep their tag right after the title)
+-        (h.title.layoutParams as LinearLayout.LayoutParams).let { lp ->
+-            val w = if (big) 0 else WRAP
+-            if (lp.width != w) { lp.width = w; lp.weight = if (big) 1f else 0f; h.title.layoutParams = lp }
+-        }
+-        h.title.scrollOnce(big)
+         // the ratings line: the year, IMDb, RT and Metacritic (the server's OMDb), the running time, then EXT
+         // only when a source says Extended
+-        h.meta.set(listOf(r.year, r.rt, r.mc, r.runtime), lead = false)
++        val o = Omdb.known(r.id)
++        h.meta.set(listOf(r.year,
++            o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
++            o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty(),
++            r.runtime), lead = false)
+         // IMDb as the mock's yellow chip and its score, just after the year
+-        r.imdb.takeIf { it.isNotEmpty() }?.let { score ->
++        (r.imdb.takeIf { it.isNotEmpty() && it != "null" } ?: o?.imdb?.takeIf { it.isNotEmpty() })?.takeIf { Prefs.showImdb }?.let { score ->
+             val at = if (r.year.isNotEmpty()) 1 else 0
+             (h.meta.view.getChildAt(at)?.layoutParams as? LinearLayout.LayoutParams)?.marginStart = ctx.dp(9)
+             val imdb = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
