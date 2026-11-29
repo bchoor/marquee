@@ -38,8 +38,8 @@ stop; title; key 20; sleep 6.5; a=$(arrival); after=$(focus_desc); w=$(will)
 case "$a|$after|$w" in 'focus was=aio.2160p.DV.mkv '*'|'*Torrentio*'|torrentio.2160p.mkv') res C5 1 "$a ($after), will $w";; *) res C5 0 "'$a' ($after), will $w";; esac
 $A shell screencap -p /sdcard/c5.png; $A pull /sdcard/c5.png "$OUT/c5-late-arrival.png" >/dev/null
 
-# C6: Down, Right: the remote is on AIOStreams' 1080p card when Torrentio answers
-stop; title; key 20; key 22; sleep 6.5; a=$(arrival); w=$(will)
+# C6: Down, Down (the panel is a column): the remote is on AIOStreams' 1080p card when Torrentio answers
+stop; title; key 20; key 20; sleep 6.5; a=$(arrival); w=$(will)
 case "$a|$w" in 'focus was=aio.1080p.mkv now=aio.1080p.mkv|torrentio.2160p.mkv') res C6 1 "$a, will $w";; *) res C6 0 "'$a', will $w";; esac
 
 # C2
