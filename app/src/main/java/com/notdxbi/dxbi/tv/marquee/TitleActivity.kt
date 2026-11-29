@@ -123,6 +123,8 @@ open class TitleActivity : PageActivity() {
     private var openH = 0
     private var headFading = 0
     private var listSliding = false
+    /** Runs when the list's fold slide ends (dropped if another move cancels it; that move asks again) */
+    private var afterMove: (() -> Unit)? = null
     private var pinButton: IconPill? = null
     private var collZone: Zone? = null
     /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
@@ -456,20 +458,25 @@ open class TitleActivity : PageActivity() {
         // the films slide to their place (open: under the banner; folded: under the line)
         rowsList.animate().cancel()
         listSliding = true
-        rowsList.animate().translationY(if (open) openShift().toFloat() else 0f).setDuration(FOLD_MS).setInterpolator(ease)
-            .withEndAction { listSliding = false }.start()
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) {
-            // the fold check (tools/screens/fold.sh): how often the list was laid out while the head moved, after the
-            // first frame (that one takes the chosen card's new size)
+        afterMove = null
+        // the fold check (tools/screens/fold.sh, debug builds): how often the list was laid out while the head moved,
+        // after the first frame (that one takes the chosen card's new size), up to the slide's end
+        val debug = com.notdxbi.dxbi.tv.BuildConfig.DEBUG
+        var base = -1
+        if (debug) {
             CentreLayout.watchFrom = android.os.SystemClock.uptimeMillis()
-            rowsList.postOnAnimation { rowsList.post {
-                val base = CentreLayout.passes
-                rowsList.postDelayed({
-                    CentreLayout.watchFrom = 0
-                    android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
-                }, FOLD_MS)
-            } }
+            rowsList.postOnAnimation { rowsList.post { base = CentreLayout.passes } }
         }
+        rowsList.animate().translationY(if (open) openShift().toFloat() else 0f).setDuration(FOLD_MS).setInterpolator(ease)
+            .withEndAction {
+                listSliding = false
+                if (debug) {
+                    CentreLayout.watchFrom = 0
+                    if (base >= 0) android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
+                }
+                // what waited for the move (the chosen card's source line) runs once it has ended, not on a parallel timer
+                afterMove?.let { afterMove = null; it() }
+            }.start()
         listFade.animate().cancel()
         listFade.animate().alpha(if (open) 1f else 0f).setDuration(FOLD_MS).withLayer().start()
         fadeBackdrop(show = !open)
@@ -1570,7 +1577,7 @@ open class TitleActivity : PageActivity() {
         if (load && folding) {
             loadJob?.cancel()
             val id = f.id
-            rowsList.postDelayed({ if (videoId == id) loadSources() }, FOLD_MS)
+            afterMove = { if (videoId == id) loadSources() }
         } else if (load) loadSources() else {
             loadJob?.cancel()
             sources.clear(); counts.clear(); failed.clear()
