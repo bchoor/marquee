@@ -73,6 +73,11 @@ if ! grep -q "package=\"$LP\"" "$OUT/2-after.xml"; then res P2 0 "Projectivy not
 key 82; snap 3-menu; echo "menu: $(texts 3-menu | cut -c1-400)"
 if grep -qi 'Marquee' "$OUT/3-menu.xml" "$OUT/2-after.xml" "$OUT/2b-after-down.xml"; then res P1 1 "Marquee named on screen"; else res P1 0 "Marquee not named on screen (see 3-menu.png)"; fi
 
+# the key screens as small JPEGs in the log (artifact storage is not reachable from every reviewer)
+for n in 1-before 2-after 2b-after-down 3-menu; do
+  [ -s "$OUT/$n.png" ] || continue
+  ffmpeg -loglevel error -y -i "$OUT/$n.png" -vf scale=960:-2 -q:v 6 "$WORK/$n.jpg" && base64 -w 3000 "$WORK/$n.jpg" | sed "s/^/IMG $n /"
+done
 echo "test took $(( $(date +%s) - T1 )) s (setup $(( T1 - T0 )) s)" | tee -a "$OUT/result.txt"
 cat "$OUT/result.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 exit $fail
