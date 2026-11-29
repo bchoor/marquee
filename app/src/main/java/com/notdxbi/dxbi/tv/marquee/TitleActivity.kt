@@ -208,7 +208,7 @@ class TitleActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (BuildConfig.DEBUG) { MainWatch.watch(15_000); android.util.Log.i("Marquee", "page created at ${android.os.SystemClock.uptimeMillis()}") }
+        if (BuildConfig.DEBUG) { MainWatch.watch(15_000); MainWatch.frames(window, 15_000); android.util.Log.i("Marquee", "page created at ${android.os.SystemClock.uptimeMillis()}") }
         val x = intent
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
