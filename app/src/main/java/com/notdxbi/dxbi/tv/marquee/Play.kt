@@ -277,7 +277,8 @@ object Play : PlaybackBus.Listener {
         val video = state.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: item.id
         state.put("timeOffset", 0).put("lastWatched", Api.now()).put("timesWatched", state.optInt("timesWatched") + 1)
         if (item.type == "movie") state.put("flaggedWatched", 1)
-        else if (video.startsWith(item.id + ":")) Prefs.setSet("watched_eps", Prefs.set("watched_eps") + video)
+        // its own spot and bar go too (WatchState also keeps it in the watched set)
+        WatchState.markedWatched(video)
         save(entry, done)
         Trakt.watched(item, video)
         scope.launch { Emby.markPlayed(item.type, video) }
