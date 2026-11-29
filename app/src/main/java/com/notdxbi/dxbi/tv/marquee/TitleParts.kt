@@ -25,6 +25,8 @@ private val FOCUSED = intArrayOf(android.R.attr.state_focused)
 /** A card that is navy at rest and gets the white ring with the remote on it: the same for rows and sources */
 private fun card(ctx: android.content.Context, rest: android.graphics.drawable.Drawable, focusedFill: Int, radius: Int, line: Int, restLine: Int = Color.TRANSPARENT) =
     StateListDrawable().apply {
+        // OK held down: the ring turns the accent colour at once, so a press always shows
+        addState(intArrayOf(android.R.attr.state_pressed), round(focusedFill, radius, ctx, line, Ui.ACCENT))
         addState(FOCUSED, round(focusedFill, radius, ctx, line, Color.WHITE))
         addState(intArrayOf(), rest.also { (it as? GradientDrawable)?.setStroke(ctx.dp(line), restLine) })
     }
@@ -250,8 +252,18 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     /** The row whose sources are showing (no ring: rings mean the remote) */
     fun choose(id: String) { chosen = id }
 
+    /** The row OK was pressed on, while its sources come in before the player opens: a spinner on its picture */
+    private var startingId = ""
+    fun starting(id: String) {
+        if (id == startingId) return
+        val was = startingId
+        startingId = id
+        items.forEachIndexed { i, r -> if (r.id == was || r.id == id) notifyItemChanged(i) }
+    }
+
     class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
-                 val title: TextView, val sub: TextView, val desc: TextView, val tick: TextView, val next: TextView) : RecyclerView.ViewHolder(row)
+                 val title: TextView, val sub: TextView, val desc: TextView, val tick: TextView, val next: TextView,
+                 val spin: android.widget.ProgressBar) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
     override fun getItemViewType(position: Int) = if (items[position].poster) 1 else 0
@@ -281,6 +293,12 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         thumb.addView(track, FrameLayout.LayoutParams(MATCH, ctx.dp(3), Gravity.BOTTOM).apply { setMargins(ctx.dp(4), 0, ctx.dp(4), ctx.dp(3)) })
         val bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
         thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(4), 0, 0, ctx.dp(3)) })
+        val spin = android.widget.ProgressBar(ctx).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            visibility = View.GONE
+        }
+        thumb.addView(spin, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.CENTER))
         row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(w), ctx.dp(54)).apply { marginEnd = ctx.dp(10) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val title = ctx.label("", 13f, bold = true)
@@ -298,7 +316,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             setPadding(ctx.dp(6), ctx.dp(2), ctx.dp(6), ctx.dp(2))
         }
         row.addView(next, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(4) })
-        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next)
+        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin)
     }
 
     override fun onBindViewHolder(h: Holder, position: Int) {
@@ -320,6 +338,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.track.visibility = if (shows) View.VISIBLE else View.GONE
         h.bar.visibility = h.track.visibility
         h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (w * p).toInt() }
+        h.spin.visibility = if (r.id == startingId && !trailer) View.VISIBLE else View.GONE
         h.image.setImageDrawable(null)
         r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
         h.row.contentDescription = r.title

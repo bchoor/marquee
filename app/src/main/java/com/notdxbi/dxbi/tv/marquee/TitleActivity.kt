@@ -48,7 +48,9 @@ class TitleActivity : PageActivity() {
     private lateinit var target: Item
     private var videoId = ""
     private var episodeLabel = ""
+    /** Play pressed while the sources are still coming: it starts once they're in. Until then the page says so at once (Bikram, 2026-11-29: every press shows feedback right away) */
     private var autoplay = false
+        set(v) { field = v; paintStarting() }
 
     override val area get() = when (mode) { Mode.SHOW, Mode.EPISODE -> HomeActivity.SHOWS; Mode.COLLECTION -> HomeActivity.COLLECTIONS; Mode.MOVIE -> HomeActivity.MOVIES }
     override val topLevel = false
@@ -1391,12 +1393,13 @@ class TitleActivity : PageActivity() {
         sources.clear(); counts.clear(); failed.clear()
         givenWay = false
         render()
+        paintStarting()
         val id = videoId
         val t = target
         showAll = false
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
-        if (askers.isEmpty() && !emby) { headNote.text = "None of your add-ons has sources for this"; return }
+        if (askers.isEmpty() && !emby) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
         asking = askers.size + if (emby) 1 else 0
         paintHeading()
         paintPlay()
@@ -1451,7 +1454,11 @@ class TitleActivity : PageActivity() {
             if (autoplay) {
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 // (Play pressed while the sources came in has already started it: never a second player on top)
-                if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+                if (autoplay) {
+                    autoplay = false
+                    val p = pick()
+                    if (p != null) play(p) else android.widget.Toast.makeText(this@TitleActivity, "No sources to play", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
             jobs.joinAll()
             paintPlay()
@@ -1523,7 +1530,7 @@ class TitleActivity : PageActivity() {
             if (p.isEmpty()) null else (optionsOf(g).filter { it in p } + (p - optionsOf(g).toSet())).joinToString("/")
         }
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
-        heading.text = when { !downloading -> "Sources"; redownload -> "Replace your copy"; else -> "Download" }
+        heading.text = when { !downloading -> if (autoplay) "Starting…" else "Sources"; redownload -> "Replace your copy"; else -> "Download" }
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {
             val total = Source.limited(listed()).size
@@ -1935,7 +1942,14 @@ class TitleActivity : PageActivity() {
         val wait = downloading && searching
         val empty = adapter.items.isEmpty()
         waitBox?.visibility = if (wait && empty) View.VISIBLE else View.GONE
-        waitBar?.visibility = if (wait && !empty) View.VISIBLE else View.GONE
+        waitBar?.visibility = if ((wait && !empty) || (autoplay && !downloading)) View.VISIBLE else View.GONE
+    }
+
+    /** Starting: a spinner on the episode's picture, the moving bar over the sources and "Starting…" for their heading, until the player opens */
+    private fun paintStarting() {
+        if (!::heading.isInitialized) return
+        rows.starting(if (autoplay) videoId else "")
+        paintHeading()
     }
 
     /** Back (or ◀): the play sources come back */
