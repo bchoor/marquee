@@ -95,7 +95,8 @@ object Tmdb {
         return when {
             path.startsWith("/genre/") -> Api.previewAsset("tmdb-genres.json")
             path.contains("/external_ids") -> JSONObject().put("imdb_id", sample.optJSONObject("imdb")?.optString(path.split('/')[2]).orEmpty())
-            path.startsWith("/discover/movie") || path.contains("/recommendations") || path.contains("/similar") -> sample
+            // films and shows alike (the same sample), so Discover's count shows both kinds were asked for
+            path.startsWith("/discover/") || path.contains("/recommendations") || path.contains("/similar") -> sample
             else -> null
         }
     }
