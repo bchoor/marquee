@@ -145,9 +145,10 @@ object Trakt {
      * Emby"): every 10 s while it plays ("playing"), and at once on a pause ("paused") or when it closes
      * ("stopped"). A TV that goes quiet while playing (crash, power off) is sent on by the server itself.
      */
-    fun playing(item: Item, videoId: String, percent: Double, state: String) {
-        if (!item.id.startsWith("tt")) return
-        val body = mark(item).put("progress", percent.coerceIn(0.1, 99.0)).put("state", state)
+    fun playing(item: Item, videoId: String, ms: Long, durationMs: Long, state: String, cut: String) {
+        if (!item.id.startsWith("tt") || durationMs <= 0) return
+        val body = mark(item).put("progress", (100.0 * ms / durationMs).coerceIn(0.1, 99.0)).put("state", state)
+            .put("cut", cut).put("ms", ms).put("durationMs", durationMs)
         if (item.type != "movie") {
             val parts = videoId.split(':')
             body.put("season", parts.getOrNull(1)?.toIntOrNull() ?: return)
