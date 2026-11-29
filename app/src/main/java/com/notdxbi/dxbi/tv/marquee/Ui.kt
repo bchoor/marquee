@@ -583,3 +583,70 @@ fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>
         override fun areContentsTheSame(a: Int, b: Int) = unchanged(was[a], now[b])
     }, false).dispatchUpdatesTo(this)
 }
+
+/** Debug builds: a named section in the system trace (tools/screens/firstdown.sh reads them); release builds run [block] only */
+inline fun <T> traced(name: String, block: () -> T): T {
+    if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return block()
+    android.os.Trace.beginSection(name.take(120))
+    val t = System.nanoTime()
+    try { return block() } finally { android.os.Trace.endSection(); MainWatch.note(name.substringBefore(' '), System.nanoTime() - t) }
+}
+
+/**
+ * Debug builds (tools/screens/firstdown.sh): for [watch] ms, every main-thread message that runs longer than 16 ms
+ * is logged with what it was (the Handler and Runnable, a coroutine names its own class and line) and the
+ * traced() sections that ran inside it.
+ */
+object MainWatch {
+    private var until = 0L
+    private var start = 0L
+    private var what = ""
+    private val inside = LinkedHashMap<String, LongArray>()
+    fun note(name: String, ns: Long) {
+        if (until == 0L || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
+        inside.getOrPut(name) { LongArray(2) }.let { it[0] += ns; it[1]++ }
+    }
+    /** Each slow frame of [w] split into Android's own phases (FrameMetrics), so a slow frame says where its time went */
+    fun frames(w: android.view.Window, ms: Long) {
+        val stop = android.os.SystemClock.uptimeMillis() + ms
+        val l = object : android.view.Window.OnFrameMetricsAvailableListener {
+            override fun onFrameMetricsAvailable(win: android.view.Window, m: android.view.FrameMetrics, dropped: Int) {
+                fun f(k: Int) = m.getMetric(k) / 1_000_000
+                val total = f(android.view.FrameMetrics.TOTAL_DURATION)
+                if (total > 50) android.util.Log.i("Marquee", "frame $total ms at ${android.os.SystemClock.uptimeMillis()}: " +
+                    "input ${f(android.view.FrameMetrics.INPUT_HANDLING_DURATION)}, animation ${f(android.view.FrameMetrics.ANIMATION_DURATION)}, " +
+                    "measure+layout ${f(android.view.FrameMetrics.LAYOUT_MEASURE_DURATION)}, draw ${f(android.view.FrameMetrics.DRAW_DURATION)}, " +
+                    "sync ${f(android.view.FrameMetrics.SYNC_DURATION)}, GPU commands ${f(android.view.FrameMetrics.COMMAND_ISSUE_DURATION)}, " +
+                    "swap ${f(android.view.FrameMetrics.SWAP_BUFFERS_DURATION)}, waited ${f(android.view.FrameMetrics.UNKNOWN_DELAY_DURATION)}")
+                if (android.os.SystemClock.uptimeMillis() > stop) android.os.Handler(android.os.Looper.getMainLooper()).post { win.removeOnFrameMetricsAvailableListener(this) }
+            }
+        }
+        w.addOnFrameMetricsAvailableListener(l, android.os.Handler(android.os.HandlerThread("frames").apply { start() }.looper))
+    }
+
+    fun watch(ms: Long) {
+        until = android.os.SystemClock.uptimeMillis() + ms
+        android.os.Looper.getMainLooper().setMessageLogging { line ->
+            val now = android.os.SystemClock.uptimeMillis()
+            if (line.startsWith(">>>>>")) { start = now; what = line; inside.clear() }
+            else if (line.startsWith("<<<<<")) {
+                val took = now - start
+                if (took > 16) android.util.Log.i("Marquee", "main busy $took ms at $now: " +
+                    what.substringAfter("} ").take(200) + " | " + inside.entries.joinToString(", ") { (k, v) -> "$k ${v[0] / 1_000_000} ms x${v[1]}" })
+                if (now > until) { until = 0L; android.os.Looper.getMainLooper().setMessageLogging(null) }
+            }
+        }
+    }
+}
+
+/**
+ * A title too long for its card scrolls once while [on] (Bikram, 2026-11-29), then rests at its start; off, it ends
+ * in "…". Android's own TextView marquee: a title that fits never moves.
+ */
+fun TextView.scrollOnce(on: Boolean) {
+    if (!isSingleLine) isSingleLine = true
+    marqueeRepeatLimit = 1
+    val e = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
+    if (ellipsize != e) ellipsize = e
+    if (isSelected != on) isSelected = on
+}
