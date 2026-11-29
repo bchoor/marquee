@@ -13,7 +13,7 @@ jobs:
   apk:
     strategy:
       matrix:
-        build: [after, before]
+        build: [after] # "before" (pre-#94) no longer applies over #96; the Mac keeps the earlier apk-before
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
