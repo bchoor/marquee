@@ -4,7 +4,7 @@
 # A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard) ENTER (the keyboard search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
-# PLAYSTATS plays a 2 min test film (ffmpeg, served from this machine) so the player and its stats can be opened.
+# PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
 # TEXT:<words> / NOTEXT:<words> check that a text on screen contains / does not contain them (use _ for a space).
 # TICKS logs the ticked (selected) chips once the step is done. FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
@@ -38,14 +38,13 @@ while IFS= read -r line <&3; do
       OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
       PLAYSTATS)
         if [ -z "${PLAYDIR:-}" ]; then
-          PLAYDIR=$(mktemp -d)
-          ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 "$PLAYDIR/test.mp4"
+          PLAYDIR=$(dirname "$0")/tests   # holds stats-film.mp4, a 100 s test film (no ffmpeg needed on the runner)
           python3 -m http.server 8096 --directory "$PLAYDIR" </dev/null >/dev/null 2>&1 &
           trap 'kill $!' EXIT
           sleep 1
         fi
         $A shell am force-stop com.bchoor.marquee
-        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testPlay "http://10.0.2.2:8096/test.mp4" --ei testEp 1 --el testFrom 0 >/dev/null; sleep 10 ;;
+        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testPlay "http://10.0.2.2:8096/stats-film.mp4" --ei testEp 1 --el testFrom 0 >/dev/null; sleep 10 ;;
       TEXT:*) text=${k#TEXT:}; text=${text//_/ } ;;
       NOTEXT:*) notext=${k#NOTEXT:}; notext=${notext//_/ } ;;
       NODESC:*) nodesc=${k#NODESC:}; nodesc=${nodesc//_/ } ;;
