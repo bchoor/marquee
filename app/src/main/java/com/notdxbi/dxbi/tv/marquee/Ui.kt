@@ -660,7 +660,10 @@ object MainWatch {
  * in "…". Android's own TextView marquee: a title that fits never moves.
  */
 fun TextView.scrollOnce(on: Boolean) {
-    if (maxLines != 1) isSingleLine = true // the isSingleLine getter is API 29+; the Cube is API 28
+    // maxLines = 1 alone still wraps, so the marquee never starts and the second line is cut off.
+    // setSingleLine(true) is API 1; it installs SingleLineTransformationMethod (API 1 getter), which tells
+    // us it was done without the API 29+ isSingleLine getter that crashed the Cube.
+    if (transformationMethod !is android.text.method.SingleLineTransformationMethod) setSingleLine(true)
     marqueeRepeatLimit = 1
     val e = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
     if (ellipsize != e) ellipsize = e
