@@ -17,6 +17,9 @@ What a Marquee change must pass before it is handed to the release thread.
 4. **Build.**
 5. **Test only the criteria.** One test per criterion, nothing else (see below). Any check outside the criteria is a breach; the coordinator calls it out at once.
 6. **Completion review.** The thread sends each criterion with its result. The coordinator confirms the tests prove it is done before the PR is handed to the release thread.
+7. **Merge.** Once the coordinator has confirmed completion and CI is green, the PR is merged.
+
+**No testing outside the criteria, ever.** A thread never runs a check, test or walk that is not one of its agreed criteria.
 
 **Scope creep** is allowed only when Bikram approves it, on a decision card. New work then gets its own criteria and goes back through step 3.
 
