@@ -1,13 +1,45 @@
 #!/usr/bin/env bash
-# Runs inside the emulator step of .github/workflows/screens.yml
+# Runs inside the emulator step of .github/workflows/screens.yml.
+# SCREENS is "full" (the whole walk plus the scrub card) or a list of criteria test files,
+# each capped at 120 s (REVIEW.md). Times go to the job summary, one line per phase.
 set -x
+SUM=${GITHUB_STEP_SUMMARY:-/dev/null}
+now() { date +%s; }
+booted=$(now)
 adb shell wm size; adb shell wm density
+t=$(now)
 adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
+installed=$(now)
 # the TVs keep window and transition animations off, animator on (see Bikram, 2026-11-26)
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
-OUT=screens bash tools/screens/capture.sh tools/screens/steps.txt; walk=$?
-OUT=screens timeout 240 bash tools/screens/scrub.sh </dev/null
+walk=0
+tests=""
+if [ "${SCREENS:-full}" = full ]; then
+  s=$(now)
+  OUT=screens bash tools/screens/capture.sh tools/screens/steps.txt || walk=1
+  OUT=screens timeout 240 bash tools/screens/scrub.sh </dev/null
+  tests="| full walk + scrub card | $(( $(now) - s )) s |"
+else
+  for f in $SCREENS; do
+    s=$(now)
+    OUT=screens/$(basename "$f" .txt) timeout 120 bash tools/screens/capture.sh "$f"; rc=$?
+    d=$(( $(now) - s ))
+    if [ $rc -eq 124 ]; then echo "::error::$f went over 120 s"; walk=1; res="over 120 s, fail"
+    elif [ $rc -ne 0 ]; then walk=1; res="fail"
+    else res="pass"; fi
+    tests="$tests
+| test $f ($res) | $d s |"
+  done
+fi
 adb logcat -d -s AndroidRuntime:E Marquee:* > screens/logcat.txt || true
-# a failed FOCUS check fails the run (after the screenshots and the log are saved)
+{
+  echo "| Phase | Time |"
+  echo "|---|---|"
+  echo "| Debug APK build | ${BUILD_SECS:-?} s |"
+  echo "| Emulator setup and boot | $(( booted - ${EMU_START:-$booted} )) s |"
+  echo "| Install APK | $(( installed - t )) s |"
+  echo "$tests"
+} >> "$SUM"
+# a failed check or a test over 120 s fails the run (after the screenshots and the log are saved)
 exit $walk

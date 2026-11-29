@@ -838,6 +838,25 @@ class Sheet(private val ctx: android.content.Context, title: String) {
     }
 
     /**
+     * A multi-select group (Bikram, 2026-11-29: the filter framework). Nothing ticked means all; OK
+     * ticks or unticks one chip, any number per group, and the ticked chips are an include list.
+     * [ticked] reads what's ticked now; [changed] gets the new set. No "Any" chip: none ticked is all.
+     */
+    fun multi(name: String, options: List<String>, ticked: () -> Set<String>, changed: (Set<String>) -> Unit) =
+        group(name, options, { options[it] in ticked() }) { i ->
+            val now = ticked().toMutableSet()
+            if (!now.remove(options[i])) now.add(options[i])
+            changed(now)
+        }
+
+    /**
+     * A single-option group (the filter framework): exactly one chip is chosen. The first option is the
+     * catch-all ("Any year", "Any score") and is where the group starts. [chosen] is the chosen index.
+     */
+    fun single(name: String, options: List<String>, chosen: () -> Int, choose: (Int) -> Unit) =
+        group(name, options, { it == chosen() }) { i -> if (i != chosen()) choose(i) }
+
+    /**
      * The next chip going [dir] from [from], never outside the sheet: ◀ ▶ along a line, ▲ ▼ to the
      * nearest chip on the line above or below. Null at an edge.
      */
