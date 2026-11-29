@@ -60,6 +60,8 @@ object Play : PlaybackBus.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var playing: Item? = null
     private var playingVideo: String = ""
+    /** The cut of the source playing (WatchState.cut), so each cut keeps its own spot */
+    private var playingCut: String = ""
 
     /** The account's library, kept for progress and the watchlist */
     var library: MutableMap<String, JSONObject> = mutableMapOf()
@@ -129,6 +131,7 @@ object Play : PlaybackBus.Listener {
         }
         playing = item
         playingVideo = videoId
+        playingCut = WatchState.cut(source.edition)
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
         lastSource = source
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
@@ -324,7 +327,7 @@ object Play : PlaybackBus.Listener {
         if (pauseSent) pausedAt = now
         val report = when { pauseSent -> "paused"; !paused && now - sentAt >= 10_000 -> "playing"; else -> null }
         if (report != null) sentAt = now
-        WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, report = report)
+        WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, report = report, cut = playingCut)
         val entry = Api.libraryItem(library[item.id], item).put("removed", false)
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
@@ -357,6 +360,6 @@ object Play : PlaybackBus.Listener {
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
         if (done) Trakt.watched(item, playingVideo)
         // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
-        WatchState.stopped(item, playingVideo, time, duration, done)
+        WatchState.stopped(item, playingVideo, time, duration, done, cut = playingCut)
     }
 }

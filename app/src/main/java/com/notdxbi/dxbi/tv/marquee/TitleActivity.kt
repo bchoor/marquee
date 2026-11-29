@@ -1588,9 +1588,14 @@ class TitleActivity : PageActivity() {
         }
     }
 
-    private fun resumeMs(): Long {
+    /** Where Play starts [source]: its cut's own spot (each cut keeps its own, Bikram 2026-11-29), 0 when only
+     *  another cut was watched; with no source yet, the spot of any cut */
+    private fun resumeMs(source: Source? = pick()): Long {
         if (startOver) return 0
-        return progressMs(videoId)
+        if (source == null) return progressMs(videoId)
+        val (at, len) = progressOn(videoId)
+        WatchState.spotFor(videoId, WatchState.cut(source.edition))?.let { s -> return if (s.ms > 0) s.ms else (s.pct * len).toLong() }
+        return if (WatchState.spot(videoId) != null) 0 else at
     }
 
     /** How far into [id] you are (a film, or one episode of the show) */
@@ -1641,7 +1646,7 @@ class TitleActivity : PageActivity() {
 
     private fun play(source: Source) {
         autoplay = false
-        val at = resumeMs()
+        val at = resumeMs(source)
         startOver = false
         val next = nextEpisode()
         val t = target

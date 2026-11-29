@@ -110,6 +110,12 @@ case "$UI" in *"last used"*) log "PASS source: Plays line says last used";; *) l
 case "$UI" in *"WILL PLAY"*) log "PASS WILL PLAY shown";; *) log "FAIL WILL PLAY missing";; esac
 spots > "$OUT/spots.json"
 $A shell run-as $PKG cat shared_prefs/marquee.xml | grep -o 'last_source:[^"]*' > "$OUT/last-sources.txt"
+# One spot per cut: E8 played as an Extended file keeps its spot under "#EXTENDED", not the plain cut
+fresh; $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testPlay "$URL" --ei testEp 8 --es testFile "test.Extended.1080p.mp4" >/dev/null; sleep 78
+$A shell input keyevent 4; sleep 3
+sp=$(spots)
+case "$sp" in *"tt0903747:1:8#EXTENDED"*) log "PASS cut: Extended keeps its own spot";; *) log "FAIL cut: no Extended spot";; esac
+case "$sp" in *'"tt0903747:1:8"'*) log "FAIL cut: plain cut got the Extended spot";; *) log "PASS cut: plain cut untouched";; esac
 # Reports to the Marquee server (a stand-in that notes every POST): every 10 s while playing, then paused, then stopped
 python3 "$(dirname "$0")/standin.py" "$WORK/posts.txt" </dev/null >/dev/null 2>&1 &
 STAND=$!

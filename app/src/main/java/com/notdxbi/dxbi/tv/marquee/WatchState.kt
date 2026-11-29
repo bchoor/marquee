@@ -30,12 +30,30 @@ object WatchState {
 
     private fun local(): JSONObject = try { JSONObject(Prefs.text(KEY).ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
 
-    /** The newest spot for [id], or null when it isn't part-way */
+    // One spot per cut (Bikram, 2026-11-29, as Plex and Emby do): Extended, Director's Cut and so on each keep
+    // their own spot under "id#CUT"; the plain or Theatrical cut keeps "id". Other files of the same cut share it.
+    // Trakt keeps one percent per title with no cut, so its spot stands in only when this TV has none for any cut.
+
+    /** The cut a source's [edition] names, as spots are keyed: "" for a plain or Theatrical release */
+    fun cut(edition: String?): String = edition.orEmpty().takeUnless { it == "THEATRICAL" }.orEmpty()
+    private fun key(id: String, cut: String) = if (cut.isEmpty()) id else "$id#$cut"
+    private fun localSpot(o: JSONObject?) = o?.let { Spot(it.optDouble("p").toFloat(), it.optLong("ms"), it.optLong("d"), it.optLong("at")) }
+    private fun localCuts(all: JSONObject, id: String) = all.keys().asSequence().filter { it == id || it.startsWith("$id#") }.toList()
+
+    /** The newest spot for [id] in any cut, or null when it isn't part-way (the bars) */
     fun spot(id: String): Spot? {
-        val l = local().optJSONObject(id)?.let { Spot(it.optDouble("p").toFloat(), it.optLong("ms"), it.optLong("d"), it.optLong("at")) }
-        val r = remote[id]
-        val s = listOfNotNull(l, r).maxByOrNull { it.at } ?: return null
+        val all = local()
+        val l = localCuts(all, id).mapNotNull { localSpot(all.optJSONObject(it)) }
+        val s = (l + listOfNotNull(remote[id])).maxByOrNull { it.at } ?: return null
         return s.takeIf { it.pct > 0f }
+    }
+
+    /** The spot for [id] in [cut] (resume): that cut's own, else Trakt's when no cut was watched here, else none */
+    fun spotFor(id: String, cut: String): Spot? {
+        val all = local()
+        localSpot(all.optJSONObject(key(id, cut)))?.let { return it.takeIf { s -> s.pct > 0f } }
+        if (localCuts(all, id).isNotEmpty()) return null
+        return remote[id]?.takeIf { it.pct > 0f }
     }
 
     /** How far into [id], in ms; a Trakt-only spot uses [runtimeMs] (the episode's length) */
@@ -48,16 +66,16 @@ object WatchState {
 
     /** The episode of [showId] you stopped in most recently, if any */
     fun latestEpisode(showId: String): Pair<String, Long>? {
-        val ids = local().keys().asSequence().toList() + remote.keys
+        val ids = local().keys().asSequence().map { it.substringBefore('#') }.toList() + remote.keys
         return ids.filter { it.startsWith("$showId:") }.distinct()
             .mapNotNull { id -> spot(id)?.let { id to it.at } }.maxByOrNull { it.second }
     }
 
     /** The player stopped: keep where (or that it finished), here and on Trakt */
-    fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean, report: String? = "stopped") {
+    fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean, report: String? = "stopped", cut: String = "") {
         if (videoId.isEmpty() || durationMs <= 0) return
         val all = local()
-        if (done) all.remove(videoId) else all.put(videoId, JSONObject().put("p", ms.toDouble() / durationMs).put("ms", ms).put("d", durationMs).put("at", System.currentTimeMillis()))
+        if (done) localCuts(all, videoId).forEach { all.remove(it) } else all.put(key(videoId, cut), JSONObject().put("p", ms.toDouble() / durationMs).put("ms", ms).put("d", durationMs).put("at", System.currentTimeMillis()))
         // the oldest go first once there are many
         if (all.length() > MAX) all.keys().asSequence().toList().sortedBy { all.optJSONObject(it)?.optLong("at") ?: 0 }
             .take(all.length() - MAX).forEach { all.remove(it) }
@@ -70,7 +88,7 @@ object WatchState {
 
     /** Marked watched by hand: no bar left */
     fun markedWatched(videoId: String) {
-        val all = local(); all.remove(videoId); Prefs.setText(KEY, all.toString())
+        val all = local(); localCuts(all, videoId).forEach { all.remove(it) }; Prefs.setText(KEY, all.toString())
         remote = remote - videoId
         Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
     }
@@ -96,7 +114,7 @@ object WatchState {
                 val fresh = w - remoteWatched
                 if (fresh.isNotEmpty()) {
                     val all = local()
-                    fresh.forEach { if (it !in spots) all.remove(it) }
+                    fresh.forEach { id -> if (id !in spots) localCuts(all, id).forEach { all.remove(it) } }
                     Prefs.setText(KEY, all.toString())
                 }
                 val changed = fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != remote.mapValues { it.value.pct }

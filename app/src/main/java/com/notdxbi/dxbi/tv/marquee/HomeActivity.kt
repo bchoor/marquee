@@ -105,7 +105,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"
             val src = Source(Addon("http://10.0.2.2:8096/manifest.json", JSONObject().put("id", "test").put("name", "Test")),
-                JSONObject().put("url", url).put("name", "Test 1080p").put("title", "test.1080p.mp4"))
+                JSONObject().put("url", url).put("name", "Test 1080p").put("title", i.getStringExtra("testFile") ?: "test.1080p.mp4"))
             lifecycleScope.launch { Play.start(this@HomeActivity, show, vid, "S1 E${i.getIntExtra("testEp", 1)}", src, emptyList(), WatchState.ms(vid)) }
         }
         if (i.hasExtra("testOpen")) Session.open(this, show)
