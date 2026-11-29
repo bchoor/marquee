@@ -937,8 +937,10 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
         /** "2024 · 2h 46m · PG-13 · IMDb 8.5 · 🍅 92%" from a title's details and its OMDb scores */
         fun of(year: String, runtime: String, cert: String, imdb: String, item: Item?, scoreName: String = "IMDb"): List<String> {
             val o = item?.let { Omdb.known(it.id) }
+            // a show's details often carry no IMDb rating: OMDb's, then the catalog's
+            val score = imdb.takeIf { it.isNotEmpty() && it != "null" } ?: o?.imdb?.takeIf { it.isNotEmpty() } ?: item?.rating.orEmpty()
             return listOf(year, runtime, cert,
-                imdb.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty(),
+                score.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty(),
                 o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
                 o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty())
         }
