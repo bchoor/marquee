@@ -18,6 +18,7 @@ import coil3.load
 import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -32,14 +33,21 @@ import org.json.JSONObject
  * and Newest. Like these finds titles like all the ones picked (up to 5), then one row like each of
  * them; its only filter is the kind. The filters are a sheet from the
  * right (▶ at a row's end, or OK or ▶ on the summary). The choices are kept on this TV.
+ * The filter framework (Bikram, 2026-11-29): Kind and Genre are multi-select (nothing ticked is all,
+ * the ticked ones an include list), like the Sources filter; Years and Score are single options whose
+ * first chip, "Any year" / "Any score", is the catch-all and the start.
  */
 class DiscoverActivity : PageActivity() {
     override val area = "discover"
 
     private var like = false
+    /** Years and score (its kind and genre are set per query from the ticks below) */
     private var filter = Tmdb.Filter()
-    /** In Like these: "movie", "tv", BOLLYWOOD, or null for both */
-    private var likeKind: String? = null
+    /** Browse: the kinds and genres ticked (by name); none ticked is all */
+    private var kinds: Set<String> = emptySet()
+    private var genreTicks: Set<String> = emptySet()
+    /** Like these: the kinds ticked; none ticked is all */
+    private var likeKinds: Set<String> = emptySet()
     private val seeds = mutableListOf<Tmdb.Seed>()
 
     private val rows = RowsAdapter({ hero.show(it) }, { Session.open(this, it) })
@@ -144,17 +152,43 @@ class DiscoverActivity : PageActivity() {
     private val scores = listOf("Any score" to 0.0, "6+" to 6.0, "7+" to 7.0, "7.5+" to 7.5, "8+" to 8.0)
     /** Browse's rows: the same filter in three orders */
     private val sorts = listOf("Popular" to "popularity.desc", "Top rated" to "vote_average.desc", "Newest" to "date.desc")
-    private var genres: List<Tmdb.Genre> = emptyList()
 
     private fun thisYear() = java.time.LocalDate.now().year
 
-    private val browseKinds get() = listOf("Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
-    private val likeKinds get() = listOf("Movies & shows" to null, "Movies" to "movie", "Shows" to "tv", "Bollywood" to BOLLYWOOD)
-    private fun browseKind() = if (filter.lang == "hi") BOLLYWOOD else filter.kind
+    private var movieGenres: List<Tmdb.Genre> = emptyList()
+    private var tvGenres: List<Tmdb.Genre> = emptyList()
+
+    /**
+     * What Browse asks TMDB for, from the ticked kinds: films (any language) for Movies, Hindi films for
+     * Bollywood alone (Movies already has them), shows for Shows; nothing ticked asks for films and shows.
+     */
+    private fun queries(): List<Pair<String, String>> = buildList {
+        val all = kinds.isEmpty()
+        if (all || MOVIES in kinds) add("movie" to "") else if (BOLLYWOOD in kinds) add("movie" to "hi")
+        if (all || SHOWS in kinds) add("tv" to "")
+    }
+
+    private fun genresOf(kind: String) = if (kind == "movie") movieGenres else tvGenres
+
+    /** The Genre chips: every genre of the kinds asked for, by name (films and shows share most), A to Z */
+    private fun genreOptions(): List<String> = queries().map { it.first }.distinct().flatMap { genresOf(it).map { g -> g.name } }.distinct().sorted()
+
+    /** The TMDB ids of the ticked genres in [kind], joined for "any of them"; null when ticks match none there */
+    private fun genreIds(kind: String): String? {
+        if (genreTicks.isEmpty()) return ""
+        return genresOf(kind).filter { it.name in genreTicks }.joinToString("|") { it.id.toString() }.ifEmpty { null }
+    }
+
+    private fun genresLoaded() = queries().all { genresOf(it.first).isNotEmpty() }
+
+    /** Like these: whether a found title passes the ticked kinds */
+    private fun likeKeeps(kind: String, r: JSONObject) = likeKinds.isEmpty() ||
+        (MOVIES in likeKinds && kind == "movie") || (SHOWS in likeKinds && kind == "tv") ||
+        (BOLLYWOOD in likeKinds && kind == "movie" && r.optString("original_language") == "hi")
 
     /** The summary, the picked titles and the sheet, from the choices */
     private fun paint() {
-        summary.setPillText(summaryParts())
+        paintSummary()
         paintSeeds()
         fillSheet()
     }
@@ -213,50 +247,51 @@ class DiscoverActivity : PageActivity() {
         focusGrow(Ui.PILL_GROW)
     }
 
-    /** The sheet's groups: Browse has kind, genre, years, score and order; Like these only the kind */
+    /** The sheet's groups: Browse has kind, genre, years and score; Like these only the kind */
     private fun fillSheet() {
         sheet.clear()
         if (like) {
-            sheet.group("Kind", likeKinds.map { it.first }, { likeKinds[it].second == likeKind }) { i ->
-                likeKind = likeKinds[i].second; changed()
-            }
+            sheet.multi("Kind", KINDS, { likeKinds }) { now -> likeKinds = now; changed() }
             return
         }
-        sheet.group("Kind", browseKinds.map { it.first }, { browseKinds[it].second == browseKind() }) { i ->
-            val k = browseKinds[i].second
-            if (k == browseKind()) return@group
-            val kind = if (k == BOLLYWOOD) "movie" else k
-            if (kind != filter.kind) genres = emptyList()
-            filter = filter.copy(kind = kind, lang = if (k == BOLLYWOOD) "hi" else "", genre = if (kind != filter.kind) 0 else filter.genre)
+        sheet.multi("Kind", KINDS, { kinds }) { now ->
+            kinds = now
+            // genres the new kinds don't have go: a tick you can't see never filters
+            if (genresLoaded()) genreTicks = genreTicks.intersect(genreOptions().toSet())
             changed(rebuild = true)
         }
-        if (genres.isEmpty()) lifecycleScope.launch {
-            val kind = filter.kind
-            val got = Tmdb.genres(kind)
-            if (got.isNotEmpty() && kind == filter.kind && !like) { genres = got; paint() }
-        } else sheet.group("Genre", listOf("Any genre") + genres.map { it.name }, { if (it == 0) filter.genre == 0 else genres[it - 1].id == filter.genre }) { i ->
-            filter = filter.copy(genre = if (i == 0) 0 else genres[i - 1].id); changed()
+        if (!genresLoaded()) lifecycleScope.launch {
+            val m = Tmdb.genres("movie")
+            val t = Tmdb.genres("tv")
+            if (m.isNotEmpty() && t.isNotEmpty()) { movieGenres = m; tvGenres = t; if (!like) paint() }
+        } else {
+            val options = genreOptions()
+            sheet.multi("Genre", options, { genreTicks }) { now -> genreTicks = now; changed() }
         }
-        sheet.group("Years", years.map { it.first }, { years[it].second == (filter.from to filter.to) }) { i ->
+        sheet.single("Years", years.map { it.first }, { years.indexOfFirst { it.second == (filter.from to filter.to) }.coerceAtLeast(0) }) { i ->
             filter = filter.copy(from = years[i].second.first, to = years[i].second.second); changed()
         }
-        sheet.group("Score", scores.map { it.first }, { scores[it].second == filter.score }) { i -> filter = filter.copy(score = scores[i].second); changed() }
+        sheet.single("Score", scores.map { it.first }, { scores.indexOfFirst { it.second == filter.score }.coerceAtLeast(0) }) { i ->
+            filter = filter.copy(score = scores[i].second); changed()
+        }
     }
 
     /** A chip was picked: the rows behind update at once; a new kind redraws the sheet (its genres differ) */
     private fun changed(rebuild: Boolean = false) {
         save()
-        if (rebuild) { paint() } else {
-            summary.setPillText(summaryParts())
-        }
+        if (rebuild) paint() else paintSummary()
         reload()
     }
 
-    private fun summaryParts(): List<String> = if (like) listOf(likeKinds.first { it.second == likeKind }.first)
-        else listOfNotNull(browseKinds.first { it.second == browseKind() }.first,
-            genres.firstOrNull { it.id == filter.genre }?.name,
-            years.firstOrNull { it.second == (filter.from to filter.to) }?.first?.takeIf { filter.from != 0 || filter.to != 0 },
-            scores.firstOrNull { it.second == filter.score }?.first?.takeIf { filter.score > 0 })
+    /** The summary pill: what's ticked or chosen in each group, "All" when nothing narrows the titles */
+    private fun paintSummary() {
+        val parts = if (like) listOfNotNull(KINDS.filter { it in likeKinds }.joinToString("/").ifEmpty { null })
+            else listOfNotNull(KINDS.filter { it in kinds }.joinToString("/").ifEmpty { null },
+                genreTicks.sorted().joinToString("/").ifEmpty { null },
+                years.firstOrNull { it.second == (filter.from to filter.to) }?.first?.takeIf { filter.from != 0 || filter.to != 0 },
+                scores.firstOrNull { it.second == filter.score }?.first?.takeIf { filter.score > 0 })
+        summary.setPillText(parts.ifEmpty { listOf("All") }, on = parts.isNotEmpty())
+    }
 
 
     // ---- Loading ----
@@ -274,12 +309,10 @@ class DiscoverActivity : PageActivity() {
 
     /** Like these: what's like all of them first, then a row like each one */
     private suspend fun loadLike() = coroutineScope {
-        val kind = if (likeKind == BOLLYWOOD) "movie" else likeKind
-        val lang = if (likeKind == BOLLYWOOD) "hi" else ""
         val asked = buildList {
             if (seeds.size > 1) add("Like all of these" to seeds.toList())
             seeds.forEach { add("Like ${it.name}" to listOf(it)) }
-        }.map { (title, s) -> title to async { Tmdb.likeThese(s, kind, lang) } }
+        }.map { (title, s) -> title to async { Tmdb.likeThese(s, ::likeKeeps) } }
         val fresh = mutableListOf<Row>()
         for ((title, answer) in asked) {
             val got = answer.await()
@@ -287,33 +320,44 @@ class DiscoverActivity : PageActivity() {
         }
         replaceWith(fresh)
         count.text = titles(fresh.flatMap { it.items }.distinctBy { it.id }.size)
-        status.text = if (fresh.isEmpty()) "Nothing like those: try Movies & shows" else ""
+        status.text = if (fresh.isEmpty()) "Nothing like those: untick a kind" else ""
         if (focusRows) { focusRows = false; list.post { focus(rowsArea) } }
     }
 
-    /** Browse: the filter in three orders, two pages each; Popular first, since it gives the count */
+    /** Browse: the filter in three orders, two pages each, films and shows taken in turn; Popular gives the count */
     private suspend fun loadBrowse() = coroutineScope {
+        // genres first (their ids differ between films and shows)
+        if (genreTicks.isNotEmpty() && !genresLoaded()) { movieGenres = Tmdb.genres("movie"); tvGenres = Tmdb.genres("tv") }
         val asked = filter
-        suspend fun two(f: Tmdb.Filter): List<Item> {
-            val (first, more) = Tmdb.discover(f, 1)
-            val total = if (f.sort == "popularity.desc") Tmdb.lastTotal else -1
-            val second = if (more) Tmdb.discover(f, 2).first else emptyList()
-            if (total >= 0) count.text = if (first.isEmpty()) "" else titles(total)
-            return (first + second).distinctBy { it.id }
+        val ticks = kinds to genreTicks
+        // each kind asked for, with its genre ids; a kind none of the ticked genres belongs to is left out
+        val each = queries().mapNotNull { (kind, lang) -> genreIds(kind)?.let { asked.copy(kind = kind, lang = lang, genre = it) } }
+        suspend fun two(f: Tmdb.Filter): Tmdb.Page {
+            val first = Tmdb.discover(f, 1)
+            val second = if (first.more) Tmdb.discover(f, 2).items else emptyList()
+            return Tmdb.Page(first.items + second, false, first.total)
         }
         val answers = sorts.mapIndexed { i, (title, sort) ->
-            title to async { if (i > 0) delay(150); two(asked.copy(sort = sort)) }
+            title to each.map { f -> async { if (i > 0) delay(150); two(f.copy(sort = sort)) } }
         }
         val fresh = mutableListOf<Row>()
-        for ((title, answer) in answers) {
-            val got = answer.await()
-            if (asked != filter || like) return@coroutineScope
-            if (got.isNotEmpty()) { fresh.add(Row(title, got)); replaceWith(fresh.toList(), partial = true) }
+        for ((title, parts) in answers) {
+            val got = parts.awaitAll()
+            if (asked != filter || ticks != (kinds to genreTicks) || like) return@coroutineScope
+            if (title == sorts[0].first) count.text = got.sumOf { it.total }.let { if (it == 0) "" else titles(it) }
+            val items = mix(got.map { it.items })
+            if (items.isNotEmpty()) { fresh.add(Row(title, items)); replaceWith(fresh.toList(), partial = true) }
         }
         replaceWith(fresh)
         if (fresh.isEmpty()) count.text = ""
         status.text = if (fresh.isEmpty()) "Nothing matches: try fewer filters" else ""
     }
+
+    /** Films and shows taken in turn, so neither crowds the other out of a row */
+    private fun mix(lists: List<List<Item>>): List<Item> = buildList {
+        val longest = lists.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until longest) lists.forEach { l -> l.getOrNull(i)?.let { add(it) } }
+    }.distinctBy { it.id }
 
     /** "Interstellar and Arrival", "A, B and C" */
     private fun names(n: List<String>) = if (n.size <= 1) n.joinToString() else n.dropLast(1).joinToString(", ") + " and " + n.last()
@@ -334,8 +378,9 @@ class DiscoverActivity : PageActivity() {
     // ---- Kept on this TV ----
 
     private fun save() {
-        val j = JSONObject().put("like", like).put("kind", filter.kind).put("genre", filter.genre).put("from", filter.from).put("to", filter.to)
-            .put("score", filter.score).put("sort", filter.sort).put("lang", filter.lang).put("likeKind", likeKind ?: "")
+        // new keys for the ticks (2026-11-29), so every TV starts on All
+        val j = JSONObject().put("like", like).put("from", filter.from).put("to", filter.to).put("score", filter.score)
+            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("likeKinds2", JSONArray(likeKinds.toList()))
             .put("seeds", JSONArray().apply { seeds.forEach { put(JSONObject().put("kind", it.kind).put("id", it.id).put("name", it.name).put("year", it.year).put("poster", it.poster)) } })
         prefs.edit().putString("discover", j.toString()).apply()
     }
@@ -343,15 +388,22 @@ class DiscoverActivity : PageActivity() {
     private fun restore() {
         val j = try { JSONObject(prefs.getString("discover", null) ?: return) } catch (_: Exception) { return }
         like = j.optBoolean("like")
-        filter = Tmdb.Filter(j.optString("kind", "movie"), j.optInt("genre"), j.optInt("from"), j.optInt("to"), j.optDouble("score", 0.0), j.optString("sort", "popularity.desc"), j.optString("lang"))
-        likeKind = j.optString("likeKind").ifEmpty { null }
+        filter = Tmdb.Filter(from = j.optInt("from"), to = j.optInt("to"), score = j.optDouble("score", 0.0))
+        fun names(key: String) = j.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+        kinds = names("kinds2").intersect(KINDS.toSet())
+        genreTicks = names("genres2")
+        likeKinds = names("likeKinds2").intersect(KINDS.toSet())
         j.optJSONArray("seeds").objects().forEach { seeds.add(Tmdb.Seed(it.optString("kind"), it.optInt("id"), it.optString("name"), it.optString("year"), it.optString("poster"))) }
     }
 
     override fun onDestroy() { job?.cancel(); super.onDestroy() }
 
     private companion object {
-        const val BOLLYWOOD = "bollywood"
+        const val MOVIES = "Movies"
+        const val SHOWS = "Shows"
+        const val BOLLYWOOD = "Bollywood"
+        /** The Kind chips, Browse and Like these alike */
+        val KINDS = listOf(MOVIES, SHOWS, BOLLYWOOD)
         const val MAX_SEEDS = 5
     }
 }
