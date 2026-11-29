@@ -44,16 +44,17 @@ check "1 Right moves focus off the play button" $(echo "$A_LOG" | sed -n '/^key 
 # 2: the Down after Left leaves the button row and Up comes back
 check "2 Down leaves the button row, Up comes back" $(echo "$A_LOG" | awk '/^key 20/{n++} n==2&&/^focus/{d=$2} /^key 19/{u=1} u&&/^focus/{up=$2} END{if(d!=""&&up!=""&&d!=up)print 1}')
 
-# B. Settings > Stream stats overlay on (Stream stats opens as the video starts): Right, Down, then Back, OK, Right
-$A shell am force-stop com.bchoor.marquee
-printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" '<map>' '<boolean name="stats_overlay" value="true" />' '</map>' > "$WORK/prefs.xml"
-$A shell "run-as com.bchoor.marquee sh -c 'mkdir -p shared_prefs; cat > shared_prefs/marquee.xml'" < "$WORK/prefs.xml"
+# C. stats overlay off: Right first (brings up the timeline and scrubs), wait past the settle, then Down Up Left Right
 open
-keys 22 20
-$A exec-out screencap -p > "$OUT/open-arrows-B.png"
-keys 4 23 22
-B_LOG=$(log); echo "--- B (stats on): Right Down, then Back OK Right"; echo "$B_LOG"
-echo "B: focus changes before Back: $(echo "$B_LOG" | sed -n '1,/^key 4 /p' | grep -c '^focus'), after Back+OK: $(echo "$B_LOG" | sed -n '/^key 4 /,$p' | grep -c '^focus')"
+keys 22
+sleep 2
+keys 20 19 21 22 22
+C_LOG=$(log); echo "--- C (stats off): Right, 2 s, Down Up Left Right Right"; echo "$C_LOG"
+$A exec-out screencap -p > "$OUT/open-arrows-C.png"
+# D. the same with a quick Right Right first (no wait)
+open
+keys 22 22 20 19 21
+D_LOG=$(log); echo "--- D (stats off): Right Right Down Up Left"; echo "$D_LOG"
 echo "checks took $(( $(date +%s) - T1 )) s"
 $A logcat -d -s AndroidRuntime:E | tail -5
 exit $fail
