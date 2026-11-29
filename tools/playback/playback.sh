@@ -61,11 +61,19 @@ if [ "$after" -ge "$before" ] && [ "$before" -ge 61 ]; then log "PASS C2 resume:
 # C2 bars, C4 source: the show page opens on E1
 fresh; $A shell am start -n $HOME_ACT --ez testOpen true >/dev/null
 for i in 1 2 3 4 5 6; do sleep 1; dump > "$OUT/show.xml"; grep -q 'left' "$OUT/show.xml" && grep -q '720p' "$OUT/show.xml" && break; done
-grep -o 'text="[^"]*"' "$OUT/show.xml" | grep -v 'text=""' | head -40
+grep -o 'text="[^"]*"' "$OUT/show.xml" | grep -v 'text=""' | sed -n '/text="Sources"/,$p'
+$A shell run-as $PKG cat shared_prefs/marquee.xml | grep -o 'last_source:tt0903747:1:1">[^<]*'
 $A exec-out screencap -p > "$OUT/show.png"
 bars=0; for n in 1 2 3 4 5; do case "$(sub $n "$OUT/show.xml")" in *left*) bars=$((bars+1));; esac; done
 if [ $bars = 5 ]; then log "PASS C2 bars: E1-E5 say left"; else log "FAIL C2 bars: $bars of 5 say left"; fi
-if grep -q 'WILL PLAY' "$OUT/show.xml" && grep -q 'last used' "$OUT/show.xml" && grep -q '720p' "$OUT/show.xml"; then log "PASS C4: last used 720p source carries WILL PLAY"; else log "FAIL C4: no WILL PLAY / last used"; fi
+# C4: the card list puts WILL PLAY in the tags just above the file name, so the next file name after it is the one that plays
+wp=$(python3 -c "
+import re,sys,html
+t=[html.unescape(m) for m in re.findall(r'text=\"([^\"]*)\"',open(sys.argv[1]).read())]
+i=t.index('WILL PLAY') if 'WILL PLAY' in t else -1
+print(next((v for v in t[i:] if v.endswith('.mp4')),'') if i>=0 else '')
+" "$OUT/show.xml")
+if [ "$wp" = test.720p.mp4 ]; then log "PASS C4: the last used source (720p) carries WILL PLAY"; else log "FAIL C4: WILL PLAY on '$wp'"; fi
 # C3 Mark as watched on E1 (focused): hold OK; the menu is its own window and opens on its first entry,
 # so one dump gives how many Downs reach the entry
 $A shell input keyevent --longpress 23; sleep 1

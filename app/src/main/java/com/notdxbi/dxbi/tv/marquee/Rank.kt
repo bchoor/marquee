@@ -246,10 +246,11 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     companion object {
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
-        fun limited(list: List<Source>, runtimeMin: Int = -1): List<Source> {
+        /** [keep]: the source used last, never hidden by Settings > Sources, so the card Play starts (WILL PLAY) is on screen */
+        fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = ""): List<Source> {
             val has1080 = list.any { it.res in 1080..2159 }
             val kept = list.filter { s ->
-                !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
+                (keep.isNotEmpty() && s.key == keep) || !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
                     !(Prefs.hide720 && has1080 && s.res in 720..1079)
             }
             // files over the size limits are never hidden: they go after the rest (so behind More)
