@@ -1105,7 +1105,7 @@ class TitleActivity : PageActivity() {
         m.optString("logo").takeIf { it.startsWith("http") }?.let { url ->
             logo.load(url) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE }) }
         }
-        runtimeMinutes(m.optString("runtime")).let { if (it in 1..600 && it != adapter.runtimeMin) { adapter.runtimeMin = it; adapter.notifyDataSetChanged(); if (sources.isNotEmpty()) render() } }
+        runtimeMinutes(m.optString("runtime")).let { if (it in 1..600 && it != adapter.runtimeMin) { val before = adapter.cards(); adapter.runtimeMin = it; adapter.show(before); if (sources.isNotEmpty()) render() } }
         trailerYt = Session.trailerId(m)
         trailerButton?.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
         when (mode) {
@@ -1310,7 +1310,7 @@ class TitleActivity : PageActivity() {
     /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
     /** One add-on's sources for [id]: fetched on the IO threads, parsed on the others, never on the main thread */
     private suspend fun askAddon(a: Addon, type: String, id: String): List<Source> =
-        Api.get(a.streamUrl(type, id)).optJSONArray("streams").let { withContext(Dispatchers.Default) { it.objects().map { s -> Source(a, s) } } }
+        Api.read(a.streamUrl(type, id)) { j -> j.optJSONArray("streams").objects().map { s -> Source(a, s) } }
 
     /** Add-on answers asked for ahead of time (the films after the chosen one), by the same key as [SourceCache] */
     private val ahead = HashMap<String, Deferred<List<Source>?>>()
@@ -1697,14 +1697,14 @@ class TitleActivity : PageActivity() {
             val seen = HashMap<Int, Int>()
             all.filter { s -> (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
-        val before = adapter.items.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList()
+        val before = adapter.cards()
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
         // WILL PLAY on the source Play starts, on every page (it was on collections only)
         adapter.willPlay = if (!downloading) pick()?.key else null
         adapter.compact = mode == Mode.COLLECTION
-        adapter.swapIn(before, shown.map { it.key } + if (adapter.more > 0) listOf("\u0000more") else emptyList(), { a, b -> a == b })
+        adapter.show(before)
         paintHeading()
         waiting()
         paintPlay()
