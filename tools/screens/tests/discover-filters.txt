@@ -1,0 +1,18 @@
+# Discover filter framework (PR criteria 1-5). Kind and Genre multi-select, Years and Score single with Any.
+# expect (1): Discover open, summary pill "All", rows of films and shows
+disc-open: START READY:Popular LEFT READY:Settings UP OK READY:titles
+# expect (1): sheet open, Kind has Movies Shows Bollywood, none ticked; Genre has no Any chip; Years "Any year" and Score "Any score" chosen
+disc-sheet: RIGHT RIGHT OK READY:Filter_titles READY:Drama FOCUS:Movies
+# expect (2): Movies and Shows both ticked, summary "Movies/Shows"
+disc-kind: OK RIGHT OK READY:Movies/Shows FOCUS:Shows
+# expect (2): both unticked, summary back to "All"
+disc-untick: OK LEFT OK FOCUS:Movies
+# expect (2): Comedy and Drama both ticked, summary "Comedy/Drama"
+disc-genre: DOWN RIGHT RIGHT RIGHT RIGHT OK RIGHT RIGHT RIGHT OK READY:Comedy/Drama FOCUS:Drama
+# expect (3): 2010s chosen, Any year not
+disc-years: DOWN DOWN DOWN DOWN DOWN DOWN DOWN OK READY:2010s
+# expect (4): Like these sheet: Kind Movies Shows Bollywood, none ticked, no "Movies & shows"
+disc-like: BACK LEFT OK RIGHT OK READY:Filter_titles
+# expect (5): Sources sheet, 4K and 1080p both ticked
+src-open: START READY:Popular OK READY:Sources RIGHT RIGHT RIGHT RIGHT LEFT DOWN RIGHT READY:Filter
+src-res: DOWN DOWN DOWN OK RIGHT OK READY:4K/1080p
