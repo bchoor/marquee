@@ -72,6 +72,8 @@ object Ui {
     const val RT = 0xFFFF6B5B.toInt()
     /** IMDb's own yellow, for the IMDb chip on a collection's films (mock A2) */
     const val IMDB = 0xFFF5C518.toInt()
+    /** Metacritic's green, for its MC chip */
+    const val MC = 0xFF66CC33.toInt()
     /** Small words on a white (focused) pill: "· Your copy · 4K DV" */
     const val SUB_ON_WHITE = 0xFF5A6080.toInt()
     /** Title pages: the header icons, the sources panel and the left column */
@@ -110,6 +112,8 @@ object Ui {
     const val SDESC = 0xFFD5D8E0.toInt()
     /** A progress bar's track: under a collection's header, and on an episode's picture */
     const val TRACK = 0x22FFFFFF
+    /** Loading bars (skeletons) */
+    const val SKELETON = 0x1AFFFFFF
     const val TRACK_ON_PICTURE = 0x33FFFFFF
     /** Source cards: the picture pills, the tags, and your own copy's green card */
     const val HDR = 0xFF7FB2FF.toInt()
@@ -264,6 +268,39 @@ fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.
     includeFontPadding = false
 }
 
+/**
+ * Grey bars where words are still loading (Bikram, 2026-11-29: skeletons, so moving between cards never
+ * waits on details and a card keeps its size when they arrive). One bar per line; the last is shorter.
+ */
+class Skeleton(private val lines: Int, private val lineH: Float, private val radius: Float) : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SKELETON }
+    override fun draw(c: android.graphics.Canvas) {
+        val b = bounds
+        for (i in 0 until lines) {
+            val top = b.top + i * lineH + lineH * 0.2f
+            val w = if (i == lines - 1 && lines > 1) b.width() * 0.6f else b.width().toFloat()
+            c.drawRoundRect(b.left.toFloat(), top, b.left + w, top + lineH * 0.6f, radius, radius, paint)
+        }
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/** Shows [lines] skeleton bars while [loading] (its words empty), else its words; the height never changes */
+fun TextView.skeleton(loading: Boolean, lines: Int) {
+    background = if (loading) Skeleton(lines, lineHeight.toFloat(), context.dp(3).toFloat()) else null
+    contentDescription = if (loading) "skeleton" else null
+}
+
+/** Debug builds only: a test knob set with `adb shell setprop debug.marquee.<name> <value>` ("" when unset) */
+fun debugProp(name: String): String {
+    if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return ""
+    return try {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.marquee.$name") as String
+    } catch (_: Exception) { "" }
+}
+
 /** A tag: on a source card (WEB, REMUX, IN YOUR LIBRARY), and the SOON chip. One shape, the colour says what it is */
 fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).apply {
     letterSpacing = 0.04f
@@ -280,6 +317,7 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
         Badge.THEATRICAL -> 0xFF0B2622.toInt() to 0xFF5FD6C8.toInt()
         Badge.CUT -> Ui.BG to Ui.WARN
         Badge.IMDB -> Color.BLACK to Ui.IMDB
+        Badge.MC -> Color.BLACK to Ui.MC
     }
     setTextColor(fg)
     background = round(bg, 3, this@badge)
