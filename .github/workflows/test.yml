@@ -39,7 +39,10 @@ jobs:
       - name: Before = main
         if: matrix.build == 'before'
         run: |
-          git checkout origin/main -- app
+          REF=origin/main
+          if [ -f "tools/screens/tests/$TEST.before-ref" ]; then REF=$(cat "tools/screens/tests/$TEST.before-ref"); fi
+          echo "before = $REF"
+          git checkout "$REF" -- app
           if [ -f "tools/screens/tests/$TEST.before.py" ]; then python3 "tools/screens/tests/$TEST.before.py" app/src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt; fi
 
       - uses: actions/setup-java@v4
