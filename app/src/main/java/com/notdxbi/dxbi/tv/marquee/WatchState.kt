@@ -88,6 +88,8 @@ object WatchState {
         if (all.length() > MAX) all.keys().asSequence().toList().sortedBy { all.optJSONObject(it)?.optLong("at") ?: 0 }
             .take(all.length() - MAX).forEach { all.remove(it) }
         Prefs.setText(KEY, all.toString())
+        // the TV home screen's Continue watching row follows the same spot
+        if (done) WatchNext.remove(videoId) else WatchNext.progress(item, videoId, ms, durationMs)
         if (done) {
             Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
             remote = remote - videoId
@@ -101,6 +103,7 @@ object WatchState {
         remote = remote - videoId
         remoteCuts = remoteCuts.filterKeys { it != videoId && !it.startsWith("$videoId#") }
         Prefs.setSet("watched_eps", Prefs.set("watched_eps") + videoId)
+        WatchNext.remove(videoId)
     }
 
     /** Marked watched by mistake: no longer watched */
