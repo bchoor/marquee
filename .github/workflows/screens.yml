@@ -63,6 +63,17 @@ jobs:
             echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
           fi
 
+      - name: Smooth lists (no full-list redraw, no add-on answer read on the main thread)
+        run: |
+          # CLAUDE.md "Smooth lists": every list changes through swapIn() in Ui.kt, which redraws only the cards that changed
+          if grep -rnE "notifyDataSetChanged|notifyItemRangeChanged" app/src --include=*.kt; then
+            echo "::error::A list redraws every card. Change it with swapIn() (Ui.kt) instead; see CLAUDE.md, Smooth lists"; exit 1
+          fi
+          # add-on answers are fetched and parsed together off the main thread: Api.read(url) { parse }, never Api.get
+          if grep -rn "Api\.get(" app/src --include=*.kt; then
+            echo "::error::Use Api.read(url) { parse }, so the answer is parsed off the main thread; see CLAUDE.md, Smooth lists"; exit 1
+          fi
+
       - name: Debug APK
         id: build
         run: |

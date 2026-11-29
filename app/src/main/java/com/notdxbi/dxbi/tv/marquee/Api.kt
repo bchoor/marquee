@@ -134,7 +134,8 @@ data class Item(
     }
 }
 
-class Row(val title: String, val items: List<Item>, val wide: Boolean = false, val kind: String = "")
+/** A row of cards. A data class: [swapIn] redraws a row only when its title, cards or look changed */
+data class Row(val title: String, val items: List<Item>, val wide: Boolean = false, val kind: String = "")
 
 /** Stremio's account services and the add-ons' own APIs, called directly: no web page in between */
 object Api {
@@ -210,6 +211,13 @@ object Api {
         get() = prefs.getString("authKey", null)
         set(v) { prefs.edit().putString("authKey", v).apply() }
 
+    /**
+     * One add-on answer, fetched and turned into what the page shows off the main thread, so the main thread only
+     * draws (CLAUDE.md, "Smooth lists"). Every add-on call goes through here; [parse] never touches a view.
+     */
+    suspend fun <T> read(url: String, timeoutMs: Long = 0, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs)) }
+
+    /** The raw answer; pages call [read], which also parses it off the main thread */
     suspend fun get(url: String, timeoutMs: Long = 0): JSONObject = withContext(Dispatchers.IO) {
         if (preview && url.startsWith(PREVIEW_HOST)) return@withContext previewReply(url)
         val client = if (timeoutMs > 0) http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else http
@@ -311,6 +319,12 @@ object Api {
 }
 
 class ApiError(message: String) : Exception(message)
+
+/**
+ * A module's work for a page (TMDB, Collections): fetching, parsing and turning answers into cards all run here,
+ * off the main thread; the page gets finished results (CLAUDE.md, "Smooth lists")
+ */
+suspend fun <T> offMain(block: suspend kotlinx.coroutines.CoroutineScope.() -> T): T = withContext(Dispatchers.Default, block)
 
 fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).mapNotNull { opt(it) as? String }

@@ -326,7 +326,7 @@ class DiscoverActivity : PageActivity() {
         val next = if (partial) got + before.filter { o -> got.none { it.title == o.title } } else got
         rows.rows.clear()
         rows.rows.addAll(next)
-        rows.swapIn(before, next, { a, b -> a.title == b.title }, { a, b -> a.items.map { it.id } == b.items.map { it.id } })
+        rows.swapIn(before, next, Row::title)
         // the hero shows the title under the remote, or the first one
         if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) }
     }
