@@ -62,8 +62,11 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact) } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
-    /** After the fields changed: only the cards whose content changed are drawn again */
-    fun show(before: List<Card>) = swapIn(before, cards(), { it.s?.key ?: "\u0000more" })
+    /**
+     * After the fields changed: only the cards whose content changed are drawn again. A card that moves (a
+     * source from an add-on that answered late goes above it) slides to its place and keeps the remote's focus.
+     */
+    fun show(before: List<Card>) = swapIn(before, cards(), { it.s?.key ?: "\u0000more" }, moves = true)
     override fun getItemViewType(position: Int) = if (position >= items.size) 1 else 0
 
     private class MoreHolder(val text: TextView) : RecyclerView.ViewHolder(text)
