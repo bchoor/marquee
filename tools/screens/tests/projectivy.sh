@@ -31,20 +31,28 @@ for p in android.permission.READ_TV_LISTINGS com.android.providers.tv.permission
 echo "setup $(( $(date +%s) - T0 )) s"
 T1=$(date +%s)
 fail=0
-res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
+res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
 snap() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml > "$OUT/$1.xml" 2>/dev/null; $A exec-out screencap -p > "$OUT/$1.png"; }
 texts() { tr '>' '\n' < "$OUT/$1.xml" | grep -oE '(text|content-desc)="[^"]+"' | sed 's/^[a-z-]*="//;s/"$//' | sort -u | tr '\n' '|'; }
 launcher() { $A shell monkey -p $LP -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep "${1:-5}"; }
 key() { $A shell input keyevent "$@"; sleep 0.6; }
 
-# first run: launch, skip any welcome screens with Enter/Back, become home
-launcher 6; snap 0-first; echo "first: $(texts 0-first)"
-for i in 1 2 3; do key 23; done; snap 0b-first; echo "first after enter: $(texts 0b-first)"
-key 3; sleep 2
-
+# first run: tap through the welcome pages and permission prompts, then make Projectivy the home screen
+tap() { # tap the centre of the first node whose text is one of $1 (regex)
+  local b; b=$(tr '>' '\n' < "$OUT/$2.xml" | grep -E "text=\"($1)\"" | grep -o 'bounds="[^"]*"' | head -1 | tr -dc '0-9,[]' | tr '[]' '  ')
+  [ -n "$b" ] || return 1
+  set -- $(echo $b | tr ',' ' '); $A shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 1.2; return 0; }
+launcher 6
+for i in $(seq 1 10); do
+  snap "0-first-$i"; echo "first $i: $(texts 0-first-$i | cut -c1-200)"
+  tap 'Next|NEXT|Allow|ALLOW|Allow all the time|While using the app|OK|Ok|Skip|SKIP|Done|DONE|Finish|Continue|Got it|Start|Always|ALWAYS|Yes|Accept|I agree|Close|Later|No thanks' "0-first-$i" || break
+done
+HOMEA=$($A shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | grep -o "$LP/[^ ]*" | head -1 | tr -d '\r')
+echo "home activity: $HOMEA"; [ -n "$HOMEA" ] && $A shell cmd package set-home-activity "$HOMEA"
+key 3; sleep 3; snap 0-home; echo "home: $(texts 0-home | cut -c1-300)"
 # B
-launcher 4; snap 1-before
-if grep -q 'Breaking Bad' "$OUT/1-before.xml"; then res B 0 "Breaking Bad already shown"; else res B 1 "no Breaking Bad: $(texts 1-before | cut -c1-300)"; fi
+key 3; sleep 3; snap 1-before
+if ! grep -q "$LP" "$OUT/1-before.xml"; then res B 0 "Projectivy home not on screen: $(texts 1-before | cut -c1-200)"; elif grep -q 'Breaking Bad' "$OUT/1-before.xml"; then res B 0 "Breaking Bad already shown"; else res B 1 "no Breaking Bad: $(texts 1-before | cut -c1-300)"; fi
 
 # a Marquee card
 $A logcat -c
@@ -54,7 +62,7 @@ echo "card: $($A logcat -d -s MarqueeWatchNext:I | grep ' rows:' | tail -1 | sed
 key 4; sleep 1; $A shell am force-stop $PKG
 
 # P2: the home screen after the card
-$A shell am force-stop $LP; launcher 6; snap 2-after
+key 3; sleep 4; snap 2-after
 for i in 1 2 3; do key 20; done; snap 2b-after-down
 if grep -q 'Breaking Bad' "$OUT/2-after.xml" "$OUT/2b-after-down.xml"; then res P2 1 "Breaking Bad card shown"; else res P2 0 "$(texts 2-after | cut -c1-300) / $(texts 2b-after-down | cut -c1-300)"; fi
 
