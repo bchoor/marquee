@@ -1159,6 +1159,8 @@ class TitleActivity : PageActivity() {
         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
         jumpTo(films.indexOf(next).coerceAtLeast(0))
         rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
+        // the ring follows focus changes, and the remote may already sit on Play with no change to report: paint it once
+        rowsList.postDelayed({ currentFocus?.let { filmRows.ring(inside(rowsList, it), rowsList) } }, 300)
         // each film's details (plot, cast, IMDb, running time, trailer) and its RT score (the server's OMDb)
         films.map { f -> lifecycleScope.async { f.id to Session.meta("movie", f.id) } }.awaitAll().forEach { (id, m) ->
             if (m == null) return@forEach
