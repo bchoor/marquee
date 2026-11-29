@@ -172,7 +172,6 @@ abstract class PageActivity : AppCompatActivity() {
             }
             paintShade()
         }
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
@@ -331,7 +330,7 @@ abstract class PageActivity : AppCompatActivity() {
             Exit.ToSheet -> if (fresh) from?.sheet?.invoke()?.let { openSheet(it) }
             is Exit.To -> {
                 // a held ▲ ▼ stops at the zone's edge: leaving it takes a fresh press
-                if (!fresh && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN)) return
+                if (!fresh && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) && !legacyHold()) return
                 val z = exit.zone() ?: return
                 if (!focus(z) && depth < 6) take(z.exit(dir), dir, z, fresh, depth + 1)
             }
@@ -491,7 +490,14 @@ abstract class PageActivity : AppCompatActivity() {
      * one press, then n repeats (repeatCount 1..n) every ms, then the release. Each repeat logs what had the remote when it arrived
      * (tag MarqueeHold), so a held key that finds the remote nowhere shows as focus=null.
      */
+    private fun legacyHold() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && debugProp("legacyhold") == "1"
+
+    private var holdReceiver: android.content.BroadcastReceiver? = null
+    override fun onStart() { super.onStart(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold() }
+    override fun onStop() { holdReceiver?.let { unregisterReceiver(it) }; holdReceiver = null; super.onStop() }
+
     private fun registerHold() {
+        if (holdReceiver != null) return
         val h = android.os.Handler(android.os.Looper.getMainLooper())
         val r = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: android.content.Context, i: android.content.Intent) {
@@ -509,6 +515,7 @@ abstract class PageActivity : AppCompatActivity() {
                 }, (n + 1) * ms + 300)
             }
         }
+        holdReceiver = r
         val f = android.content.IntentFilter("com.bchoor.marquee.HOLD")
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, android.content.Context.RECEIVER_EXPORTED) else registerReceiver(r, f)
     }
@@ -532,7 +539,7 @@ abstract class PageActivity : AppCompatActivity() {
             if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
             back2page()
             // a held key arriving while a card hands the remote over (a few ms) is not lost: the remote goes back and the step runs
-            f = currentFocus?.takeIf { event.repeatCount > 0 && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) } ?: return true
+            f = currentFocus?.takeIf { event.repeatCount > 0 && !legacyHold() && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) } ?: return true
         }
         if (menu.contains(f)) return menu.key(code) { closeMenu() } || super.dispatchKeyEvent(event)
         val s = sheet
