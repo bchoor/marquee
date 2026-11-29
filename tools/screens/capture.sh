@@ -2,7 +2,7 @@
 # Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.168.4.32:5555) through steps.txt and saves,
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
 # A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard) ENTER (the keyboard search key)
-# WAIT<s> (sleep s seconds), READY:<text> (wait until that text is on screen, any case, every 0.5 s, fail after 15 s;
+# WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
 # FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
@@ -28,7 +28,7 @@ while IFS= read -r line <&3; do
       READY:*) r=${k#READY:}; r=${r//_/ }; ok=""; until=$(( $(date +%s) + 15 ))
         while [ "$(date +%s)" -lt "$until" ]; do
           $A shell uiautomator dump /sdcard/r.xml >/dev/null 2>&1
-          if $A shell cat /sdcard/r.xml 2>/dev/null | grep -qiF "text=\"$r\""; then ok=1; break; fi
+          if $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"]*"' | grep -qiF "$r"; then ok=1; break; fi
           sleep 0.5
         done
         if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
