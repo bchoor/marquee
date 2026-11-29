@@ -212,6 +212,8 @@ class TitleRow(
     val json: JSONObject? = null,
     /** An episode's plot, two lines at most (Bikram, 2026-11-28) */
     val desc: String = "",
+    /** The episode's TMDB score ("8.4"), shown at the end of its date line (Bikram, 2026-11-29) */
+    val score: String = "",
 )
 
 /**
@@ -244,7 +246,17 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         items.forEachIndexed { i, r ->
             val d = texts[r.id] ?: return@forEachIndexed
             if (r.desc.isNotEmpty()) return@forEachIndexed
-            items[i] = TitleRow(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.json, d)
+            items[i] = TitleRow(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.json, d, r.score)
+            notifyItemChanged(i)
+        }
+    }
+
+    /** Episode scores that arrived later (from TMDB), by row id */
+    fun score(scores: Map<String, String>) {
+        items.forEachIndexed { i, r ->
+            val sc = scores[r.id] ?: return@forEachIndexed
+            if (r.score == sc) return@forEachIndexed
+            items[i] = TitleRow(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.json, r.desc, sc)
             notifyItemChanged(i)
         }
     }
@@ -326,8 +338,16 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         val trailer = r.trailer.isNotEmpty()
         h.title.text = r.title
         h.title.setTextColor(if (trailer) Ui.PEACH else Ui.TEXT)
-        h.sub.text = r.sub
-        h.sub.visibility = if (r.sub.isEmpty()) View.GONE else View.VISIBLE
+        // the date line, then the TMDB score: "TMDB" muted, the score white and bold, as on the info line
+        h.sub.text = if (r.score.isEmpty() || trailer) r.sub else SpannableStringBuilder(r.sub).apply {
+            if (isNotEmpty()) append("  ·  ")
+            append("TMDB ")
+            val a = length
+            append(r.score)
+            setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(android.graphics.Typeface.BOLD), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        h.sub.visibility = if (h.sub.text.isEmpty()) View.GONE else View.VISIBLE
         h.desc.text = r.desc
         h.desc.visibility = if (r.desc.isEmpty()) View.GONE else View.VISIBLE
         h.tick.visibility = if (r.done && !trailer) View.VISIBLE else View.GONE

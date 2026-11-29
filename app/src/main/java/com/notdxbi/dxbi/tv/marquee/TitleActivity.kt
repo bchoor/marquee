@@ -1238,13 +1238,16 @@ class TitleActivity : PageActivity() {
         rows.set(list)
         val at = list.indexOfFirst { it.id == videoId }
         if (at > 0) rowsList.scrollToPosition(at)
-        // no plot from the add-on (Cinemeta has none for Seinfeld): TMDB's, through the server
-        val bare = episodes.filter { it.optInt("season") == s && listOf("overview", "description").none { k -> ep(it, k) } }
-        if (bare.isNotEmpty()) lifecycleScope.launch {
-            val plots = try { Tmdb.seasonOverviews(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
-            if (season != s || plots.isEmpty()) return@launch
-            val texts = bare.mapNotNull { e -> plots[e.optInt("episode")]?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
-            rows.describe(texts)
+        // from TMDB in one call for the season (through the server, which caches it): each episode's score, and the
+        // plot where the add-on has none (Cinemeta has none for Seinfeld)
+        lifecycleScope.launch {
+            val tm = try { Tmdb.season(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
+            if (season != s || tm.isEmpty()) return@launch
+            val mine = episodes.filter { it.optInt("season") == s }
+            val bare = mine.filter { listOf("overview", "description").none { k -> ep(it, k) } }
+            val texts = bare.mapNotNull { e -> tm[e.optInt("episode")]?.overview?.takeIf { it.isNotEmpty() }?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
+            if (texts.isNotEmpty()) rows.describe(texts)
+            rows.score(mine.mapNotNull { e -> tm[e.optInt("episode")]?.score?.takeIf { it.isNotEmpty() }?.let { e.optString("id") to it } }.toMap())
         }
         // the season's own trailers go at the top, before episode 1 (Bikram, 2026-11-26)
         lifecycleScope.launch {
