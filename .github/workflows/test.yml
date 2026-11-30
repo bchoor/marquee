@@ -15,26 +15,61 @@ on:
     paths: ["tools/screens/tests/**"]
 
 jobs:
+  # Which test: the dispatch input, else the test whose <name>.sh, .before.py or .before-ref this push changed
+  # (against the previous push, or against main on a branch's first push). No match = no test: the emulator
+  # job is skipped and the run is green. Never a fallback to some other script.
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      test: ${{ steps.pick.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Which test
+        id: pick
+        env:
+          INPUT: ${{ github.event.inputs.test }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          D=tools/screens/tests
+          T="$INPUT"
+          if [ -n "$T" ]; then
+            [ -f "$D/$T.sh" ] || { echo "::error::no such test: $D/$T.sh"; exit 1; }
+          else
+            if [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -q '^0*$' && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              BASE=$BEFORE
+            else
+              BASE=$(git merge-base origin/main HEAD)
+            fi
+            echo "changes since $BASE"
+            for f in $(git diff --name-only --diff-filter=AMR "$BASE" HEAD -- "$D"); do
+              n=$(basename "$f"); n=${n%.sh}; n=${n%.before.py}; n=${n%.before-ref}
+              if [ -f "$D/$n.sh" ]; then T=$n; break; fi
+            done
+          fi
+          if [ -n "$T" ]; then echo "test: $T"; else echo "no test changed, skipping"; fi
+          echo "test=$T" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: pick
+    if: needs.pick.outputs.test != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         build: [after, before]
+    env:
+      TEST: ${{ needs.pick.outputs.test }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Which test
-        run: |
-          T="${{ github.event.inputs.test }}"
-          if [ -z "$T" ]; then
-            T=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- tools/screens/tests 2>/dev/null | grep '\.sh$' | head -1 | xargs -r basename | sed 's/\.sh$//')
-          fi
-          [ -n "$T" ] || T=$(ls tools/screens/tests/*.sh | head -1 | xargs basename | sed 's/\.sh$//')
-          echo "TEST=$T" >> "$GITHUB_ENV"; echo "test: $T (${{ matrix.build }})"
+        run: 'echo "test: $TEST (${{ matrix.build }})"'
 
       - name: Before = main
         if: matrix.build == 'before'
