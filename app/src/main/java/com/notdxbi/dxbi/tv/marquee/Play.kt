@@ -500,6 +500,10 @@ object Play : PlaybackBus.Listener {
         val item = playing ?: return
         // a dead source: no progress to keep, the next source starts from where this one was asked to
         if (close.optBoolean("dead")) { fallBack(item, close.optLong("timeMs")); return }
+        // any other error that closed the player says so: it never just disappears
+        (if (close.isNull("error")) "" else close.optString("error")).takeIf { it.isNotEmpty() && !close.optBoolean("switch") }?.let { why ->
+            Toast.makeText(app, "${lastSource?.let { DeadSources.label(it) } ?: "This source"} stopped: $why", Toast.LENGTH_LONG).show()
+        }
         // picked in the Sources panel over the player: it starts from where the video was (progress is kept below first)
         if (close.optBoolean("switch")) switchTo?.let { picked ->
             switchTo = null

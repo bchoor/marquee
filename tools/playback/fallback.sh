@@ -18,7 +18,7 @@ HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 HERE=$(dirname "$0")
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
-WANT=" ${*:-1 2 3 4 5 6 7} "
+WANT=" ${*:-1 2 3 4 5 6 7 8} "
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -movflags +faststart "$WORK/test.mp4"
 head -c 65536 "$WORK/test.mp4" > "$WORK/failed.mp4"
 python3 -I "$HERE/fallback_server.py" "$WORK" 8096 </dev/null >/dev/null 2>&1 &
@@ -86,6 +86,15 @@ if want 1; then
   if [ "$n" = 1 ] && flog | grep -q "next: Stand-in B .* after dead Stand-in A" && flog | grep -q "start: Stand-in B"; then
     pass "C1 A dead: one request to A (no retry), the Toast and B started ($seen)"
   else fail "C1 requests to A=$n; log: $(flog | grep -E 'dead|next|start' | sed 's/^[0-9.]* *[0-9]* *[0-9]* //' | tr '\n' ';')"; fi
+fi
+
+# 8: G answers like streammount did for Seinfeld S09E23-24 (503 "tried 3 release(s), none playable"): no retry, D plays
+if want 8; then
+  begin G,D play reset
+  waitlog "first frame: Stand-in D" 15
+  n=$(reqs G)
+  if [ "$n" = 1 ] && flog | grep -q "next: Stand-in D .* after dead Stand-in G"; then pass "C8 streammount's Seinfeld answer: one request to G (no retry), D plays"
+  else fail "C8 requests to G=$n; log: $(flog | grep -E 'dead|next|start' | sed 's/^[0-9.]* *[0-9]* *[0-9]* //' | tr '\n' ';')"; fi
 fi
 
 # 2: A, B, C dead: after C the "pick one" Toast and the Sources panel on top

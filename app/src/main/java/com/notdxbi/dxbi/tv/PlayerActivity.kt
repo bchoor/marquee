@@ -1387,8 +1387,8 @@ private val FAILED_CLIP = Regex("""/videos/[a-z_]+_v\d+\.mp4$""")
 
 /**
  * Why a load error means the source is dead, or null when it may still come right (a timeout, a dropped connection:
- * those keep their retries). Dead: the failed-file clip, any 404 or 410, and a 5xx whose body says "No playable"
- * (streammount: "tried 3 release(s), none playable", a 503 that takes 7 to 11 s to answer).
+ * those keep their retries). Dead: the failed-file clip, any 404 or 410, any 503 from streammount (it answers so only after
+ * its own tries of every release failed, in 7 to 11 s), and from another host a 5xx whose body says a release isn't playable.
  */
 @OptIn(UnstableApi::class)
 internal fun deadReason(error: Throwable?): String? {
@@ -1398,7 +1398,15 @@ internal fun deadReason(error: Throwable?): String? {
         if (t is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
             val code = t.responseCode
             if (code == 404 || code == 410) return "HTTP $code"
-            if (code in 500..599 && String(t.responseBody, Charsets.UTF_8).contains("No playable", ignoreCase = true)) return "HTTP $code, no playable release"
+            // streammount answers 503 only once its own tries of every release failed: that is final, whatever it says
+            val host = t.dataSpec.uri.host.orEmpty()
+            if (code == 503 && host.startsWith("streammount.")) return "HTTP 503 from streammount"
+            // the wording, as a backup for another host: "tried 3 release(s), none playable", "No playable release found",
+            // "No playable Stremio release found", "release previously failed"
+            if (code in 500..599) {
+                val body = String(t.responseBody, Charsets.UTF_8)
+                if (body.contains("playable", ignoreCase = true) || body.contains("release previously failed", ignoreCase = true)) return "HTTP $code, no playable release"
+            }
         }
         t = t.cause
     }
