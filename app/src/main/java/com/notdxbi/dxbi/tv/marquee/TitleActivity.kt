@@ -1579,6 +1579,8 @@ open class TitleActivity : PageActivity() {
         target = f.item()
         videoId = f.id
         val folding = mode == Mode.COLLECTION && (films.indexOf(f) <= 0) != headOpen
+        // the fold check reads which film the remote reached, so a walk that never folds says so
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && mode == Mode.COLLECTION) android.util.Log.i("Marquee", "fold: chose film ${films.indexOf(f)} of ${films.size}, folding $folding")
         foldHead(open = films.indexOf(f) <= 0)
         episodeLabel = f.title
         startOver = false
