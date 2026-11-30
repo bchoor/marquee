@@ -35,6 +35,9 @@ object DeadSources {
         if (map().remove(key) != null) save()
     }
 
+    /** Debug test hook (HomeActivity "testReset"): forget every dead source */
+    @Synchronized fun reset() { known = HashMap(); save() }
+
     private fun save() {
         val j = JSONObject()
         for ((k, at) in map()) j.put(k, at)

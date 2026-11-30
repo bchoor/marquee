@@ -1605,6 +1605,15 @@ open class TitleActivity : PageActivity() {
         showAll = false
         // debug builds only (R8 drops it from the release): tools/playback/playback.sh's two test sources
         if (BuildConfig.DEBUG) Prefs.text("test_sources").takeIf { it.isNotEmpty() }?.let { base ->
+            // "testOrder" (fallback.sh): one stand-in per letter, all alike so the list keeps this order; each its own add-on name for the log
+            val order = Prefs.text("test_order").split(',').filter { it.isNotEmpty() }
+            if (order.isNotEmpty()) {
+                merge(order.map { n -> Source(Addon("$base/manifest.json", JSONObject().put("id", "test-$n").put("name", "Stand-in $n")),
+                    JSONObject().put("url", "$base/s/$n").put("name", "Stand-in $n").put("title", "standin.$n.1080p.mp4")) })
+                paintPlay()
+                if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+                return
+            }
             val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
             merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
             paintPlay()

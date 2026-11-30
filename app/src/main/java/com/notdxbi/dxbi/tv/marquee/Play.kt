@@ -138,6 +138,7 @@ object Play : PlaybackBus.Listener {
     override fun onFirstFrame() {
         // a source that plays is not dead (a takedown can be undone), and the run of dead ones is over
         deadRun = 0
+        note("first frame: ${lastSource?.addon?.name}")
         lastSource?.let { DeadSources.clear(it.key) }
         announce?.let { announce = null; Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
     }
@@ -166,6 +167,7 @@ object Play : PlaybackBus.Listener {
         // a fresh play (not a fallback of the last one) starts a new run of tries
         if (!fallback) { deadRun = 0; tried.clear(); announce = null }
         tried += source.key
+        note("start: ${source.addon.name} ${source.resLabel} from $resumeMs ms")
         playingLabel = episodeLabel
         // Resume picks this source again next time (a newer pick replaces it)
         Prefs.setText("last_source:$videoId", source.key)
