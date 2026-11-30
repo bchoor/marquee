@@ -408,7 +408,21 @@ fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).cl
  * "Add to My List"), and closes back to a circle when the remote moves on (Bikram, 2026-11-26).
  * The name is its contentDescription, so a button that changes ("On My List") says so.
  */
+/** Debug builds (tools/screens/fold.sh): while [from] is set, views that ask for a layout say who asked, and why */
+object LayoutWatch {
+    var from = 0L
+    fun note(who: String) {
+        if (from == 0L) return
+        val why = Throwable().stackTrace.drop(2).firstOrNull { it.className.startsWith("com.notdxbi") }?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        android.util.Log.i("Marquee", "fold: $who asks for layout at +${android.os.SystemClock.uptimeMillis() - from} ms from $why")
+    }
+}
+
 class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : androidx.appcompat.widget.AppCompatImageView(ctx) {
+    override fun requestLayout() {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && LayoutWatch.from > 0 && !isLayoutRequested) LayoutWatch.note("pill '${contentDescription}' open=$open")
+        super.requestLayout()
+    }
     private var open = 0f
     private var anim: android.animation.ValueAnimator? = null
     private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
