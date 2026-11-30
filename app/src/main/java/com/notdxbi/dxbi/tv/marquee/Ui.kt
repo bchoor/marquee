@@ -452,12 +452,23 @@ class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : and
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         anim?.cancel()
-        anim = android.animation.ValueAnimator.ofFloat(open, if (gainFocus) 1f else 0f).apply {
+        val to = if (gainFocus) 1f else 0f
+        // already there (the chosen film's buttons move to the next film with the remote still on Play): nothing to animate
+        if (open == to) { anim = null; invalidate(); return }
+        anim = android.animation.ValueAnimator.ofFloat(open, to).apply {
             duration = 160
-            addUpdateListener { open = it.animatedValue as Float; requestLayout(); invalidate() }
+            addUpdateListener {
+                val wide = widthAt(open)
+                open = it.animatedValue as Float
+                // a new layout only when the pill's width changes; the name's fade alone is a redraw
+                if (widthAt(open) != wide) requestLayout()
+                invalidate()
+            }
             start()
         }
     }
+
+    private fun widthAt(o: Float) = sizePx + (extra * o).toInt()
 
     // a new name ("Add to My List" to "Remove from My List") resizes an open pill
     override fun setContentDescription(contentDescription: CharSequence?) {
@@ -466,7 +477,7 @@ class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : and
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(sizePx + (extra * open).toInt(), sizePx)
+        setMeasuredDimension(widthAt(open), sizePx)
     }
 
     override fun onDraw(canvas: android.graphics.Canvas) {
