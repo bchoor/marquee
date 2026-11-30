@@ -30,12 +30,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private lateinit var hero: Hero
     private lateinit var rowsView: RecyclerView
     private lateinit var status: TextView
-    private val rows = RowsAdapter({ show(it) }, { remember(it); Session.open(this, it) })
+    private val rows = RowsAdapter({ show(it) }, { if (it.type == Live.TYPE) Live.play(this, it.id) else { remember(it); Session.open(this, it) } })
 
     /** The card that opened a title (its row's name and the title), so coming back puts the remote on it again */
     private var openedFrom: Pair<String?, String>? = null
 
     private fun remember(item: Item) {
+        userMoved = true
         val f = currentFocus
         val at = if (f == null || !::rowsView.isInitialized) -1 else rowsView.findContainingViewHolder(f)?.bindingAdapterPosition ?: -1
         openedFrom = rows.rows.getOrNull(at)?.title to item.id
@@ -59,7 +60,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var serverEvents: kotlinx.coroutines.Job? = null
     private var page = HOME
     private var loaded = false
-    private var focusedOnce = false
+    /** Set by the first key pressed on Home: until then the remote stays on the first row's first card as rows load in */
+    private var userMoved = false
+    /** Home's Live TV row: the channels watched most recently (none over Live TV, whose own Down strip has them) */
+    private var liveCards: List<Item> = emptyList()
     private var splash: Splash? = null
     private val bornAt = android.os.SystemClock.uptimeMillis()
 
@@ -84,11 +88,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         setFrame(browseLayout(null, hero, body))
         zones(rowsZone)
         // the animated splash covers Home until its first row is in
-        if (savedInstanceState == null && Api.authKey != null && !overLive) splash = Splash(this).also {
+        // (debug: "testSplash" shows it in the signed-out preview too, as on the TV)
+        if (savedInstanceState == null && (Api.authKey != null || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) splash = Splash(this).also {
             overlay(it.view)
             it.hideBehind()
             // Home was hidden under the splash, so the remote lands once it shows
-            it.onRevealed = { if (currentFocus == null && rows.rows.isNotEmpty()) focusRow(0) }
+            // (it was hidden, so no row could take the remote before; rows inserted meanwhile can have moved it)
+            it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
             it.start()
         }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
@@ -104,6 +110,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      * show page. Every way playback ends can then be checked against what was kept.
      */
     private fun testHook(i: Intent) {
+        // "testLibrary", "testLive": a Continue watching row and recently watched channels (tools/screens/tests/home-live.sh)
+        TestSeed.apply(this, i)
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
         // "testSources": a base URL whose test.mp4 the title page offers as two test sources
@@ -234,7 +242,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!Prefs.hideWatched) return list
         fun watched(id: String) = Play.library[id]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
         return list.mapNotNull { r ->
-            if (r.title == CONTINUE || r.title == MY_LIST_ROW) r
+            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW) r
             else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
         }
     }
@@ -303,7 +311,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             render()
             placeLibraryRows()
             refocusOpened()
-            lifecycleScope.launch { refreshLibrary(); refreshKeepGoing() }
+            lifecycleScope.launch { refreshLive(); refreshLibrary(); refreshKeepGoing() }
         }
         // the Marquee server says when its Trakt rows change; reopening the stream also catches up on what was missed
         // reads what the server offers (downloads, ratings) before a title page asks
@@ -336,6 +344,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             }
         }
         Session.addons = addons
+        refreshLive()
         refreshLibrary()
         loadedWith = catalogSettings()
         // Settings → Local library: Emby's recently added rows, after Continue watching and My List
@@ -415,7 +424,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun addFront(got: List<Row>) {
         val fresh = got.filter { g -> allRows.none { it.title == g.title } }
         if (fresh.isEmpty()) return
-        val at = allRows.indexOfLast { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title in frontTitles } + 1
+        val at = allRows.indexOfLast { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title == LIVE_ROW || it.title in frontTitles } + 1
         frontTitles += fresh.map { it.title }
         allRows.addAll(at, fresh)
         render()
@@ -428,26 +437,41 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         placeLibraryRows()
     }
 
-    /** Continue watching and My List go first, and change only when what's in them changed */
+    /** The channels watched most recently, for the Live TV row (Home only, never over Live TV) */
+    private suspend fun refreshLive() {
+        if (overLive) return
+        liveCards = try { Live.recentCards(this) } catch (_: Exception) { return }
+        placeLibraryRows()
+    }
+
+    /** Continue watching, the Live TV row right under it, and My List go first; they change only when what's in them changed */
     private fun placeLibraryRows() {
-        val wanted = listOfNotNull(
-            Session.continueWatching(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) },
-            Session.watchlist(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) },
-        ).let { if (Prefs.continueFirst) it else it.reversed() }
-        val current = allRows.filter { it.title == CONTINUE || it.title == MY_LIST_ROW }
+        val cw = Session.continueWatching(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) }
+        val live = liveCards.takeIf { it.isNotEmpty() }?.let { Row(LIVE_ROW, it, wide = true, kind = Live.TYPE) }
+        val mine = Session.watchlist(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }
+        val wanted = (if (Prefs.continueFirst) listOf(cw, live, mine) else listOf(mine, cw, live)).filterNotNull()
+        val current = allRows.filter { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title == LIVE_ROW }
         fun sig(list: List<Row>) = list.joinToString("|") { r -> r.title + ":" + r.items.joinToString(",") { "${it.id}/${it.videoId}/${(it.progress * 100).toInt()}" } }
         if (sig(wanted) == sig(current)) return
-        allRows.removeAll { it.title == CONTINUE || it.title == MY_LIST_ROW }
+        allRows.removeAll { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title == LIVE_ROW }
         allRows.addAll(0, wanted)
         render()
         landFirst()
     }
 
+    /**
+     * Until the first key, the remote stays on the first card of the top row (Continue watching) with that
+     * row at the top, however the rows load in or move (Bikram, 2026-11-30: Home opened on a lower row)
+     */
     private fun landFirst() {
         if (rows.rows.isNotEmpty()) splash?.done()
-        if (focusedOnce || rows.rows.isEmpty()) return
-        focusedOnce = true
-        rowsView.postDelayed({ focusRow(0) }, 150)
+        if (userMoved || rows.rows.isEmpty()) return
+        rowsView.postDelayed({ if (!userMoved) focusRow(0) }, 150)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && !covered()) userMoved = true
+        return super.dispatchKeyEvent(event)
     }
 
     private fun focusRow(index: Int) = focusCard(index, 0)
@@ -466,6 +490,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     companion object {
         const val CONTINUE = "Continue watching"
         const val MY_LIST_ROW = "My List"
+        const val LIVE_ROW = "Live TV"
         const val PINNED = "Pinned collections"
         const val HOME = "home"
         const val SHOWS = "shows"

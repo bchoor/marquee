@@ -210,7 +210,18 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         val item = items[position]
         holder.title.text = item.name
         holder.card.contentDescription = item.name
-        if (wide) {
+        // a Live TV channel: its logo whole on the card, its group under its name; OK plays it
+        val channel = item.type == Live.TYPE
+        holder.image.scaleType = if (channel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        holder.image.setPadding(if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(12) else 0, if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(30) else 0)
+        if (wide && channel) {
+            // the name shows once, in the card's bottom line (never also behind a see-through logo)
+            holder.title.text = ""
+            (holder.card.tag as android.widget.TextView).text = item.name
+            holder.sub?.text = item.subtitle
+            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = 0 }
+            holder.image.load(item.poster.ifEmpty { null })
+        } else if (wide) {
             (holder.card.tag as android.widget.TextView).text = item.name
             // Continue watching: "94 min left · 2006 · ★ 8.0" (collections keep their own line)
             fun fillWide() {
@@ -238,10 +249,10 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         }
         holder.card.setOnClickListener { onOpen(item) }
         // the same three keys on every poster in the app: OK opens, ▶ plays, Hold OK the quick menu
-        holder.card.setOnLongClickListener { v -> v.context.activity()?.let { QuickMenu.show(it, v, item) }; true }
+        holder.card.setOnLongClickListener { v -> if (!channel) v.context.activity()?.let { QuickMenu.show(it, v, item) }; true }
         holder.card.setOnKeyListener { v, code, e ->
             if (code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY && code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return@setOnKeyListener false
-            if (e.action == android.view.KeyEvent.ACTION_UP) v.context.activity()?.let { QuickMenu.play(it, item) }
+            if (e.action == android.view.KeyEvent.ACTION_UP) { if (channel) onOpen(item) else v.context.activity()?.let { QuickMenu.play(it, item) } }
             true
         }
         holder.card.setOnFocusChangeListener { v, has ->

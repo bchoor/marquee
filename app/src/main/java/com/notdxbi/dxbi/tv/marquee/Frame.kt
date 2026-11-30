@@ -1101,6 +1101,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         if (id.startsWith("tt")) logo.load("https://images.metahub.space/logo/medium/$id/img") {
             listener(onSuccess = { _, _ -> if (shown == key) { logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE } })
         }
+        if (item.type == Live.TYPE) { showLive(item); return }
         backdrop.load(backdropFor(item))
         plot.text = item.description
         if (item.type == Collections.TYPE) { showCollection(item); return }
@@ -1120,6 +1121,15 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
             Omdb.fetch(item.id) { if (shown == key) paint() }
             if (plot.text.isNullOrEmpty()) m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
         }
+    }
+
+    /** A Live TV channel: its group and what's on now (when the guide has it); OK plays it */
+    private fun showLive(item: Item) {
+        backdrop.setImageDrawable(null)
+        val now = Live.byId(item.id)?.let { Epg.nowNext(it.tvg).first }
+        meta.set(listOfNotNull(item.subtitle.ifEmpty { null }, now?.let { "Now: ${it.title}" }))
+        plot.text = now?.sub.orEmpty()
+        keys.visibility = View.INVISIBLE
     }
 
     /** A collection: how many films, their years, and how far you are */
