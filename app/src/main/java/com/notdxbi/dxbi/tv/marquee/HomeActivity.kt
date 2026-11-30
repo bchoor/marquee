@@ -383,6 +383,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun loadAll() = lifecycleScope.launch {
         status.visibility = View.VISIBLE
         status.text = "Loading your catalogs…"
+        // the page's rows as placeholders from the first frame, before anything has answered
+        render()
         val addons = if (BuildConfig.PLAY && Api.authKey == null) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
             if (Api.authKey == null && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
             else {
