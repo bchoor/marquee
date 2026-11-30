@@ -520,6 +520,7 @@ class PlayerActivity : AppCompatActivity() {
         autoSkip = stream.optString("autoSkip", "off")
         showClock = stream.optBoolean("clock", true)
         torrent = stream.optBoolean("torrent", false)
+        deadAfterMs = stream.optLong("deadAfterMs", DEAD_AFTER_MS).takeIf { it > 0 } ?: DEAD_AFTER_MS
         // "plain": no words over the picture (title, details, button names): Marquee's player
         val plain = stream.optBoolean("plain", false)
         findViewById<TextView>(R.id.title).apply {
@@ -588,7 +589,8 @@ class PlayerActivity : AppCompatActivity() {
         })
         // a link that opens to Real-Debrid's "this file is gone" clip is a dead source: it says so (see DeadWatch)
         val inner = extras?.dataSource(once) ?: once
-        val dataSource = androidx.media3.datasource.DataSource.Factory { DeadWatch(inner.createDataSource()) }
+        val mainUri = Uri.parse(url)
+        val dataSource = androidx.media3.datasource.DataSource.Factory { DeadWatch(inner.createDataSource(), mainUri) { early() } }
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
         // spinner that never ends
@@ -599,6 +601,9 @@ class PlayerActivity : AppCompatActivity() {
                     busyUntil = android.os.SystemClock.elapsedRealtime() + 20_000
                     return if (info.errorCount <= 4) 2000L shl (info.errorCount - 1) else C.TIME_UNSET
                 }
+                // before the first picture every load error is final: the source is dead, Play tries the next one (a subtitle
+                // file failing is not the film failing: it keeps the default retries)
+                if (early() && info.mediaLoadData.trackType != C.TRACK_TYPE_TEXT) return C.TIME_UNSET
                 // a dead source (altmount's "none playable", a 404 or 410, the failed-file clip) says so at once: no retries
                 if (deadReason(info.exception) != null) return C.TIME_UNSET
                 if (code != null && code in 400..499) return C.TIME_UNSET // a refused link won't start working by waiting
@@ -728,6 +733,14 @@ class PlayerActivity : AppCompatActivity() {
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
+                    // a file that is only a short clip of a longer title is Real-Debrid's failed-file clip, whatever its address
+                    if (early()) {
+                        val len = exo.duration
+                        val title = currentStream?.optLong("titleMs") ?: 0L
+                        if (len != C.TIME_UNSET && len > 0 && len < 60_000 && title > len) { sourceDead("a ${len / 1000} s clip of a ${title / 60_000} min title"); return }
+                        // nothing to draw (sound only): there is no first picture to wait for
+                        if (exo.currentTracks.groups.isNotEmpty() && exo.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) firstPicture()
+                    }
                     everReady = true
                     exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { lengthNow = it }
                     // Settings → Stream stats overlay
@@ -767,17 +780,26 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 lastError = describe(error)
                 // a dead source: no other app, no waiting; Play marks it and tries the next one
-                deadReason(error)?.let { sourceDead(it); return }
+                // (a film or episode that already showed a picture is not dead: an error then keeps its retries and says why it stopped)
+                if (!judged() || !firstFrameSeen) deadReason(error)?.let { sourceDead(it); return }
                 // A phone: a format this player can't handle may play in another app. Handed on, it
                 // closes without an error (the page would otherwise move on to another stream)
                 if (!torrent && cantHandle(error) && Phone.offerOtherApp(this@PlayerActivity, stream, lastError ?: "") { elsewhere ->
                         finishWith(error = if (elsewhere) null else lastError)
                     }) return
+                // anything that fails before the first picture (an HTTP error, a reset, bytes the decoder can't use) is dead
+                if (early()) { sourceDead(lastError ?: "failed before the picture"); return }
                 finishWith(error = lastError)
+            }
+
+            // a seek before the first picture starts the wait again
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && early()) armDeadWatch()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) { extras?.changed() }
             override fun onRenderedFirstFrame() {
+                firstPicture()
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
                 if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
             }
@@ -821,6 +843,7 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             exo.prepare()
             exo.playWhenReady = true
+            armDeadWatch()
         }
         handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
         if (showClock) handler.post(updateClock)
@@ -1013,6 +1036,34 @@ class PlayerActivity : AppCompatActivity() {
     /** The source is dead and the Sources panel decides what plays; [deadFinal]: it was the last try (Play said so already) */
     private var deadHeld = false
     private var deadFinal = false
+
+    /** The first picture is up: from here the source is not dead, whatever happens (an error keeps its retries) */
+    private var firstFrameSeen = false
+    private var deadAfterMs = DEAD_AFTER_MS
+
+    /** A film or episode from Play (not Live TV, not a trailer): the dead-source rule judges it */
+    private fun judged() = live == null && currentStream?.let { !it.optBoolean("live") && it.optString("videoId").isNotEmpty() } == true
+
+    /** Judged, and no first picture yet: any failure now means the source is dead */
+    private fun early() = judged() && !firstFrameSeen
+
+    private fun firstPicture() {
+        firstFrameSeen = true
+        handler.removeCallbacks(deadWatchdog)
+    }
+
+    /** No first picture within [deadAfterMs] of the start (or of a seek before it): dead, however it is waiting */
+    private val deadWatchdog = Runnable {
+        if (closed || firstFrameSeen || deadHeld || !judged()) return@Runnable
+        // the app is away or the viewer paused: nothing says the source is slow, look again later (the Sources panel is not away)
+        if (!overlayUp && (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || player?.playWhenReady == false)) { armDeadWatch(); return@Runnable }
+        sourceDead("no picture in ${deadAfterMs / 1000} s")
+    }
+
+    private fun armDeadWatch() {
+        handler.removeCallbacks(deadWatchdog)
+        if (early()) handler.postDelayed(deadWatchdog, deadAfterMs)
+    }
 
     private fun note(text: String) { if (BuildConfig.DEBUG) android.util.Log.i("MarqueeFallback", text) }
 
@@ -1332,6 +1383,8 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STREAM = "stream"
+        /** No first picture within this long of the start: the source is dead (debug builds can shorten it: Play, "testDeadAfterMs") */
+        const val DEAD_AFTER_MS = 20_000L
         /** The Live TV player, if one is open: a film starting asks it to give up the decoders */
         private var liveOne: java.lang.ref.WeakReference<PlayerActivity>? = null
         /** True while a Live TV player is open: going to Live TV brings that one back instead of tuning again */
@@ -1415,7 +1468,13 @@ internal fun deadReason(error: Throwable?): String? {
 
 /** Opens like the data source it wraps, then turns Real-Debrid's failed-file clip (the address it ended up at) into a [DeadSourceException] */
 @OptIn(UnstableApi::class)
-private class DeadWatch(private val up: androidx.media3.datasource.DataSource) : androidx.media3.datasource.DataSource by up {
+private class DeadWatch(
+    private val up: androidx.media3.datasource.DataSource,
+    /** The film's own address: only its file is judged by size (subtitles are small) */
+    private val main: Uri,
+    /** No first picture yet */
+    private val early: () -> Boolean,
+) : androidx.media3.datasource.DataSource by up {
     override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
         val length = up.open(dataSpec)
         val final = up.uri
@@ -1423,6 +1482,20 @@ private class DeadWatch(private val up: androidx.media3.datasource.DataSource) :
             val host = final.host
             up.close()
             throw DeadSourceException("Real-Debrid's failed-file clip (from $host)")
+        }
+        // the same clip served at an ordinary address is a file under 1 MB (a playlist or manifest is small by nature: not judged)
+        if (dataSpec.uri == main && early()) {
+            val h = up.responseHeaders
+            fun header(name: String) = h.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull().orEmpty()
+            val type = header("Content-Type").lowercase()
+            val total = header("Content-Range").substringAfterLast('/', "").toLongOrNull()
+                ?: if (dataSpec.position == 0L) length.takeIf { it != C.LENGTH_UNSET.toLong() && dataSpec.length == C.LENGTH_UNSET.toLong() } else null
+            val manifest = listOf("mpegurl", "dash", "xml", "json", "text", "html").any { type.contains(it) }
+            if (total != null && total > 0 && total < 1_000_000 && !manifest) {
+                val host = final?.host
+                up.close()
+                throw DeadSourceException("a ${total / 1000} KB file, too small for a film (from $host)")
+            }
         }
         return length
     }
