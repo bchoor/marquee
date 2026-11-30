@@ -612,16 +612,33 @@ fun icon(ctx: Context, res: Int) = ContextCompat.getDrawable(ctx, res)
  * both a triangle). Every screen asks here, so each state has one picture app-wide. Stock Material shapes:
  * My List = bookmark_add / bookmark_added, Watched = visibility (an eye), Play = play_arrow, Resume = resume,
  * Play from the start = restart_alt, Replace your copy = swap_horiz.
+ * The two toggles read from the icon alone (Bikram, 2026-11-30): off is the outline shape in grey, on is the
+ * filled shape in its colour (My List the accent, Watched green), and the name says the state.
  */
 object Icons {
     val PLAY = R.drawable.ic_mq_play
     val RESUME = R.drawable.ic_mq_resume
-    val WATCHED = R.drawable.ic_mq_watched
+    /** The My List page (side menu, Live TV menu): a page link, not the toggle */
     val MY_LIST = R.drawable.ic_mq_bookmark
     val RESTART = R.drawable.ic_mq_restart
     val REPLACE = R.drawable.ic_mq_swap
-    fun myList(on: Boolean) = if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark
     fun play(resume: Boolean) = if (resume) RESUME else PLAY
+
+    /** A toggle's look in one state: its icon, the icon's colour at rest, and its name */
+    data class Toggle(val icon: Int, val tint: Int, val name: String, val iconName: String)
+    fun myList(on: Boolean) = if (on) Toggle(R.drawable.ic_mq_list_on, Ui.ACCENT, "On My List", "ic_mq_list_on")
+        else Toggle(R.drawable.ic_mq_list_off, Ui.MUTED, "My List", "ic_mq_list_off")
+    fun watched(on: Boolean) = if (on) Toggle(R.drawable.ic_mq_watched_on, Ui.GO, "Watched", "ic_mq_watched_on")
+        else Toggle(R.drawable.ic_mq_watched_off, Ui.MUTED, "Mark as watched", "ic_mq_watched_off")
+}
+
+/** Paints a round toggle button in [t]'s state: its icon in its colour at rest, navy on the white focused pill */
+fun IconPill.show(t: Icons.Toggle) {
+    lit(null)
+    setImageResource(t.icon)
+    imageTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, t.tint))
+    contentDescription = t.name
+    if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeIcons", "${t.name} icon=${t.iconName} tint=#%08X".format(t.tint))
 }
 
 

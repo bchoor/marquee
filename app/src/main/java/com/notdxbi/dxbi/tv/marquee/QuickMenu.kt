@@ -27,7 +27,10 @@ object QuickMenu {
     fun play(activity: Activity, item: Item) = Session.open(activity, item, autoplay = item.type != Collections.TYPE)
 
     /** One menu item: its icon, its name, what OK on it does */
-    class Entry(val icon: Int, val name: String, val action: () -> Unit)
+    class Entry(val icon: Int, val name: String, val tint: Int? = null, val action: () -> Unit) {
+        /** A toggle (My List, Watched): its state's icon and colour (Icons.Toggle) */
+        constructor(t: Icons.Toggle, name: String, action: () -> Unit) : this(t.icon, name, t.tint, action)
+    }
 
     /** A poster's menu (mock s-quick): Play, Trailer, My List, More like this. A collection's: Play next film, My List, More like this */
     fun show(activity: Activity, anchor: View, item: Item) {
@@ -37,7 +40,7 @@ object QuickMenu {
             else Session.playWord(item).let { w -> Entry(Icons.play(w.startsWith("Resume")), w) { play(activity, item) } }
         if (!collection) list += Entry(R.drawable.ic_mq_trailer, "Trailer") { trailer(activity, item) }
         val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
-        list += Entry(Icons.myList(on), "My List") { toggleList(activity, item, on) }
+        list += Entry(Icons.myList(on), Icons.myList(on).name) { toggleList(activity, item, on) }
         if (!collection && item.id.startsWith("tt")) {
             val t = Trakt.thumb(item.id)
             list += Entry(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up, if (t == "up") "Remove thumbs up" else "Thumbs up") { Trakt.setThumb(item, if (t == "up") "" else "up") }
@@ -45,7 +48,7 @@ object QuickMenu {
         }
         if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_discover, "More like this") { moreLike(activity, item) }
         if (!collection && Play.inProgress(item.id)) {
-            list += Entry(Icons.WATCHED, "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
+            list += Entry(Icons.watched(false), "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
             list += Entry(R.drawable.ic_mq_close, "Remove from Continue") { Play.dropProgress(item) { ok -> progressChanged(activity, ok) } }
         }
         menu(activity, anchor, list)
@@ -61,7 +64,7 @@ object QuickMenu {
             elevation = activity.dp(14).toFloat()
         }
         val popup = PopupWindow(panel, w, LinearLayout.LayoutParams.WRAP_CONTENT, true)
-        for (e in entries) panel.addView(row(activity, e.icon, e.name).apply { setOnClickListener { popup.dismiss(); e.action() } },
+        for (e in entries) panel.addView(row(activity, e.icon, e.name, e.tint).apply { setOnClickListener { popup.dismiss(); e.action() } },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         // beside what has focus: to its right when there's room, else to its left
@@ -78,7 +81,7 @@ object QuickMenu {
     /** The menu's width, in dp (mock: 190) */
     const val WIDTH = 190
 
-    private fun row(activity: Activity, icon: Int, name: String) = LinearLayout(activity).apply {
+    private fun row(activity: Activity, icon: Int, name: String, tint: Int? = null) = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         isFocusable = true
@@ -89,7 +92,8 @@ object QuickMenu {
             addState(intArrayOf(), round(Color.TRANSPARENT, 5, activity))
         }
         val fg = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, Ui.TEXT))
-        addView(ImageView(activity).apply { setImageResource(icon); imageTintList = fg; isDuplicateParentStateEnabled = true },
+        val iconFg = if (tint == null) fg else android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, tint))
+        addView(ImageView(activity).apply { setImageResource(icon); imageTintList = iconFg; isDuplicateParentStateEnabled = true },
             LinearLayout.LayoutParams(activity.dp(16), activity.dp(16)).apply { marginEnd = activity.dp(9) })
         addView(activity.label(name, 14f).apply {
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
