@@ -102,6 +102,16 @@ object Session {
             .putExtra("videoId", item.videoId).putExtra("autoplay", autoplay))
     }
 
+    /**
+     * A library entry's kind. A show left part-way keeps an episode id ("tt0121955:3:5") as its spot, and that is
+     * what makes it a show: the entry's own "type" is whatever wrote it first (another Stremio app, an older
+     * build), and a show whose entry was not typed "series" opened on the movie page from Continue watching.
+     */
+    fun typeOf(e: JSONObject): String {
+        val video = e.optJSONObject("state")?.optString("video_id").orEmpty()
+        return if (Regex("""tt\d+:\d+:\d+""").matches(video)) "series" else e.optString("type")
+    }
+
     /** Library entries in progress, newest first */
     fun continueWatching(library: Collection<JSONObject>): List<Item> = library
         .filter { !it.optBoolean("removed") && (it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 }
@@ -111,9 +121,9 @@ object Session {
             val s = e.optJSONObject("state")!!
             val video = s.optString("video_id").takeIf { it != "null" }.orEmpty()
             val parts = video.split(':')
-            val ep = if (e.optString("type") == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
+            val ep = if (typeOf(e) == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
             val left = ((s.optLong("duration") - s.optLong("timeOffset")) / 60_000).coerceAtLeast(1)
-            Item(e.optString("_id"), e.optString("type"), e.optString("name"), e.optString("poster"), "", "", "",
+            Item(e.optString("_id"), typeOf(e), e.optString("name"), e.optString("poster"), "", "", "",
                 progress = (s.optLong("timeOffset").toFloat() / s.optLong("duration").coerceAtLeast(1)).coerceIn(0f, 1f),
                 videoId = video, subtitle = listOf(ep, "$left min left").filter { it.isNotEmpty() }.joinToString(" · "))
         }

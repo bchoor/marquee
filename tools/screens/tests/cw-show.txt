@@ -1,0 +1,3 @@
+# Continue watching opens a show as a show (C1; the check itself runs in tools/screens/tests/cw-show.sh, Test workflow).
+# Breaking Bad's entry stored as type "movie" with spot S1 E2; OK on its card opens the show page: Episode page, no Play from the start
+cw: CWSHOW OK READY:Season_1 DESC:Episode_page NODESC:Play_from_the_start
