@@ -38,8 +38,8 @@ for rv in root.iter("node"):
     def is_row(k):
         c = list(k)
         return len(c) >= 2 and c[0].get("class") == "android.widget.TextView" and c[1].get("class") == RV
-    if not all(is_row(k) for k in kids): continue
-    for k in kids:
+    if not any(is_row(k) for k in kids): continue
+    for k in [k for k in kids if is_row(k)]:
         c = list(k)
         title = re.sub(r"\s+\d+$", "", c[0].get("text", "")).strip()
         cards = [n for n in c[1] ]
@@ -54,7 +54,7 @@ PY
 }
 titles() { echo "$1" | cut -d'|' -f1 | tr '\n' ';'; }
 # when a dump shows no rows: how big it was and the words on it, so the run says why
-why() { [ -n "$2" ] || echo "  ($1: $(wc -c < "$WORK/$1.xml") bytes; text: $(grep -o ' text="[^"]*"' "$WORK/$1.xml" | head -12 | tr '\n' ' '))"; }
+why() { [ -n "$2" ] || echo "  ($1: $(wc -c < "$WORK/$1.xml") bytes; text: $(grep -o ' text="[^"]\+"' "$WORK/$1.xml" | head -12 | tr '\n' ' '))"; }
 cold() { $A shell am force-stop $PKG; sleep 1; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 
 # first opening, not timed: seeds Continue watching, My List and three channels, loads every row, keeps each page's layout
