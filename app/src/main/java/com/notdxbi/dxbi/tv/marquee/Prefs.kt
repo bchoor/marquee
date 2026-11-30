@@ -110,7 +110,7 @@ object Prefs {
     val showRt get() = on("r_rt", true)
     val showMc get() = on("r_mc", true)
     /** 0 IMDb, 1 Rotten Tomatoes, 2 both */
-    val underPosters get() = choice("r_under", 2)
+    val underPosters get() = choice("r_under", 0)
     var omdbKey: String
         get() = text("omdb_key")
         set(v) = setText("omdb_key", v)
