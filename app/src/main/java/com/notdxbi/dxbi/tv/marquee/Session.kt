@@ -183,8 +183,6 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         var sub: android.widget.TextView? = null
         var bar: View? = null
         if (wide) {
-            val shade = View(ctx).apply { background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.CARD_SHADE, Ui.CLEAR)) }
-            card.addView(shade, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(56), Gravity.BOTTOM))
             val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
             val t2 = ctx.label("", 13f, bold = true)
             sub = ctx.label("", 11f, Ui.MUTED)
