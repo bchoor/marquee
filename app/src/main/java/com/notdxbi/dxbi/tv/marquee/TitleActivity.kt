@@ -467,6 +467,7 @@ open class TitleActivity : PageActivity() {
         var watchers: List<Pair<View, View.OnLayoutChangeListener>> = emptyList()
         if (debug) {
             CentreLayout.watchFrom = android.os.SystemClock.uptimeMillis()
+            LayoutWatch.from = CentreLayout.watchFrom
             rowsList.postOnAnimation { rowsList.post { base = CentreLayout.passes } }
             // which view changed size or place in the move, so a layout the check counts names its cause
             val views = ArrayList<View>()
@@ -487,6 +488,7 @@ open class TitleActivity : PageActivity() {
                 listSliding = false
                 if (debug) {
                     CentreLayout.watchFrom = 0
+                    LayoutWatch.from = 0
                     for ((v, l) in watchers) v.removeOnLayoutChangeListener(l)
                     if (base >= 0) android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
                 }
@@ -958,8 +960,9 @@ open class TitleActivity : PageActivity() {
                 // the views that asked for this layout: flagged, with no flagged child (the request starts there)
                 val asked = ArrayList<String>()
                 fun walk(v: View) {
-                    if (!v.isLayoutRequested) return
-                    val kids = (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it.isLayoutRequested } }.orEmpty()
+                    // a hidden view keeps its flag until it shows again, so it never asked for this one
+                    if (!v.isLayoutRequested || v.visibility == View.GONE) return
+                    val kids = (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it.isLayoutRequested && it.visibility != View.GONE } }.orEmpty()
                     if (kids.isEmpty()) asked.add(v.javaClass.simpleName + ((v as? TextView)?.text?.let { " '" + it.take(24) + "'" } ?: "")) else kids.forEach { walk(it) }
                 }
                 for (i in 0 until childCount) getChildAt(i)?.let { walk(it) }
