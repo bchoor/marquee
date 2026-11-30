@@ -281,6 +281,8 @@ fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.
     if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
     if (reserve && lines > 0) setLines(lines)
     includeFontPadding = false
+    // a glyph from a fallback font (★, 🍅) never makes its line taller, so texts side by side share one baseline
+    if (android.os.Build.VERSION.SDK_INT >= 28) isFallbackLineSpacing = false
 }
 
 /**

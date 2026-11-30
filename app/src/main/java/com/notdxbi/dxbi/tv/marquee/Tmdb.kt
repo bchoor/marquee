@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -451,4 +452,44 @@ object Tmdb {
         cache?.edit()?.putString(key, tt)?.apply()
         return tt
     }
+
+    // ---- IN THEATERS on a film's poster (Bikram, 2026-11-30: in cinemas only, so good sources are unlikely) ----
+    private const val DAY = 86_400_000L
+    /** IMDb id to (in cinemas only, when checked); a film is checked again after a day */
+    private val theaters = ConcurrentHashMap<String, Pair<Boolean, Long>>()
+    private val theatersAsking = ConcurrentHashMap.newKeySet<String>()
+    private val theatersScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+
+    /** Whether the film is known to be in cinemas only (false until checked) */
+    fun inTheaters(item: Item) = theaters[item.id]?.first == true
+
+    /** Checks a film from this year or last once a day, then calls [done]; other titles are never asked about */
+    fun checkTheaters(item: Item, done: () -> Unit) {
+        val year = Session.yearOf(item).take(4).toIntOrNull() ?: return
+        if (item.type != "movie" || !enabled || !item.id.startsWith("tt") || year < java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1) return
+        theaters[item.id]?.let { if (System.currentTimeMillis() - it.second < DAY) return }
+        if (!theatersAsking.add(item.id)) return
+        theatersScope.launch {
+            val out = offMain { theatersNow(item.id) }
+            theatersAsking.remove(item.id)
+            if (out != null) { theaters[item.id] = out to System.currentTimeMillis(); if (out) done() }
+        }
+    }
+
+    /** TMDB release dates: a theatrical one (type 2 or 3) has come, and no digital, disc or TV one (4, 5, 6) yet, in any country; null when TMDB can't answer */
+    private suspend fun theatersNow(imdb: String): Boolean? {
+        val now = System.currentTimeMillis()
+        val film = (call("/find/$imdb?external_source=imdb_id") ?: return null).optJSONArray("movie_results").objects().firstOrNull() ?: return false
+        val first = dayOf(film.optString("release_date")) ?: return false
+        if (first > now || now - first > 183 * DAY) return false
+        val types = (call("/movie/${film.optInt("id")}/release_dates") ?: return null).optJSONArray("results").objects()
+            .flatMap { it.optJSONArray("release_dates").objects() }
+            .filter { (dayOf(it.optString("release_date")) ?: Long.MAX_VALUE) <= now }
+            .map { it.optInt("type") }
+        return types.any { it == 2 || it == 3 } && types.none { it == 4 || it == 5 || it == 6 }
+    }
+
+    private fun dayOf(date: String): Long? = try {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(date.take(10))?.time
+    } catch (_: Exception) { null }
 }
