@@ -95,6 +95,12 @@ if want 8; then
   n=$(reqs G)
   if [ "$n" = 1 ] && flog | grep -q "next: Stand-in D .* after dead Stand-in G"; then pass "C8 altmount's Seinfeld answer: one request to G (no retry), D plays"
   else fail "C8 requests to G=$n; log: $(flog | grep -E 'dead|next|start' | sed 's/^[0-9.]* *[0-9]* *[0-9]* //' | tr '\n' ';')"; fi
+  # the title opened again: G carries the DOWN chip and sorts below D
+  begin G,D open
+  for i in 1 2 3 4 5 6 7 8; do c=$(cards); case "$c" in *D*G*) break;; esac; sleep 1; done
+  $A exec-out screencap -p > "$OUT/c8.png"
+  if [ "${c%% |*}" = "D G!" ]; then pass "C8 re-opened: G shows DOWN and sorts below D ($c)"
+  else fail "C8 re-opened: expected 'D G!', got '$c'"; fi
 fi
 
 # 2: A, B, C dead: after C the "pick one" Toast and the Sources panel on top
