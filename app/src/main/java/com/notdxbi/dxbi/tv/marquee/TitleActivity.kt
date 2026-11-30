@@ -1953,6 +1953,7 @@ open class TitleActivity : PageActivity() {
         val order = Source.limited(sources, adapter.runtimeMin).let { l -> l.filter { matches(it) }.ifEmpty { l } }
         fun go(from: Long) = lifecycleScope.launch {
             Play.candidates = order
+            Play.titleMs = adapter.runtimeMin * 60_000L
             Play.start(this@TitleActivity, t, videoId, episodeLabel, source, Session.addons, from, next)
         }
         // Settings → Resume where I left off: Always, Ask or Never

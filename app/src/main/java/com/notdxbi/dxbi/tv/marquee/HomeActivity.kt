@@ -109,7 +109,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testSources": a base URL whose test.mp4 the title page offers as two test sources
         i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it); Prefs.setText("test_order", i.getStringExtra("testOrder").orEmpty()) }
         // "testReset": no dead sources and no remembered source (tools/playback/fallback.sh starts each case clean)
-        if (i.hasExtra("testReset")) { DeadSources.reset(); Prefs.setText("last_source:tt0903747:1:1", "") }
+        if (i.hasExtra("testReset")) { DeadSources.reset(); Prefs.setText("last_source:tt0903747:1:1", ""); Prefs.setText("test_dead_after", "") }
+        // "testDeadAfterMs": how long the first source tried waits for its first picture before it counts as dead (20 s without it)
+        if (i.hasExtra("testDeadAfterMs")) Prefs.setText("test_dead_after", i.getIntExtra("testDeadAfterMs", 0).toString())
         // "testAddons": stand-in add-ons and their sources, the first answering 6 s late (tools/screens/tests/addon-order.sh);
         // starts on the default order
         if (i.hasExtra("testAddons")) { Prefs.setOn("test_addons", i.getBooleanExtra("testAddons", false)); Prefs.setText("addon_order", "") }
