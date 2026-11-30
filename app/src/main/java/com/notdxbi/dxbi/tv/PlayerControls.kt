@@ -145,7 +145,7 @@ class PlayerControls(
         }
     }
 
-    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_rewind, R.id.ctl_forward, R.id.ctl_next, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_external, R.id.ctl_party)
+    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_rewind, R.id.ctl_forward, R.id.ctl_next, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_sources, R.id.ctl_external, R.id.ctl_party)
         .map { activity.findViewById<View>(it) }
 
     override val visible get() = root.visibility == View.VISIBLE
@@ -209,6 +209,8 @@ class PlayerControls(
         click(R.id.ctl_speed) { showSpeed(it) }
         click(R.id.ctl_subtitles) { showTracks(it, C.TRACK_TYPE_TEXT, "Subtitles") }
         click(R.id.ctl_audio) { showTracks(it, C.TRACK_TYPE_AUDIO, "Audio") }
+        // Sources: the controls go away (as with the stats) and the title page's Sources panel opens over the video
+        click(R.id.ctl_sources) { hide(); activity.openSources() }
         click(R.id.ctl_party) { showParty(it) }
         click(R.id.ctl_external) { showPlayers(it) }
         // Phones: a tap shows or hides them, and the bar can be touched

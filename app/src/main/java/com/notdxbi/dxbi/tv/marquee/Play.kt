@@ -78,9 +78,97 @@ object Play : PlaybackBus.Listener {
 
     fun init(application: Application) { app = application }
 
-    suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false) {
+    // ---- Dead sources: fall back on the next one ----
+    /** The sources the page picked from, in the order it would play them: a dead source falls back on the next of these */
+    var candidates: List<Source> = emptyList()
+    /** Picked in the Sources panel over the player: the player closes with "switch" and this one starts from the spot */
+    var switchTo: Source? = null
+    private var playingLabel = ""
+    /** Dead sources in a row for this play; after [MAX_DEAD] the viewer picks */
+    private var deadRun = 0
+    /** The keys tried for this play so far, so a fallback never goes back to one */
+    private val tried = HashSet<String>()
+    /** What the Toast says when the fallback source's first picture is up */
+    private var announce: String? = null
+    private const val MAX_DEAD = 3
+    private const val TAG = "MarqueeFallback"
+
+    private fun note(text: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i(TAG, text) }
+
+    /** Where the Sources panel over the player opens: the title page's own, given what the page gets from [Session.open] */
+    fun sourcesIntent(context: android.content.Context): Intent? {
+        val item = playing ?: return null
+        switchTo = null
+        return Intent(context, SourcesOverlayActivity::class.java)
+            .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
+            .putExtra("poster", item.poster).putExtra("background", item.background.ifEmpty { item.poster })
+            .putExtra("description", item.description).putExtra("year", item.year)
+            .putExtra("videoId", playingVideo).putExtra("autoplay", false)
+            // an episode is its own page (its own sources), not the show's
+            .putExtra("episodePage", item.type == "series")
+    }
+
+    /** A pick in the Sources panel when no player is open any more (the video ended meanwhile): it starts from the spot kept for it */
+    fun pickWithoutPlayer(source: Source) {
+        val item = playing ?: return
+        note("picked with no player open: ${source.addon.name} ${source.resLabel}")
+        scope.launch { start(app, item, playingVideo, playingLabel, source, Session.addons, WatchState.ms(playingVideo), nextUp) }
+    }
+
+    /** The next source to try after [after]: the first of [candidates] not tried yet and not known to be dead */
+    private fun nextAfter(after: Source?): Source? =
+        candidates.firstOrNull { it.key != after?.key && it.key !in tried && !DeadSources.isDead(it.key) && it.url.isNotEmpty() }
+
+    private fun markDead(s: Source) {
+        DeadSources.mark(s.key)
+        // Play would start it again next time: it no longer does
+        if (Prefs.text("last_source:$playingVideo") == s.key) Prefs.setText("last_source:$playingVideo", "")
+    }
+
+    /** The player says the last source it was given is dead and holds still: it is marked, the viewer picks */
+    override fun onDeadFinal() {
+        val s = lastSource ?: return
+        markDead(s)
+        val n = deadRun + 1
+        deadRun = 0
+        note("gave up after $n dead (last: ${s.addon.name})")
+        Toast.makeText(app, if (n == 1) "That source is down, pick one" else "$n sources down, pick one", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onFirstFrame() {
+        // a source that plays is not dead (a takedown can be undone), and the run of dead ones is over
+        deadRun = 0
+        note("first frame: ${lastSource?.addon?.name}")
+        lastSource?.let { DeadSources.clear(it.key) }
+        announce?.let { announce = null; Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
+    }
+
+    /** The source playing is dead: it is marked and the next one starts from the same spot, up to [MAX_DEAD] in a row */
+    private fun fallBack(item: Item, positionMs: Long) {
+        val dead = lastSource
+        if (dead != null) markDead(dead)
+        deadRun++
+        val next = nextAfter(dead)
+        if (next == null || deadRun >= MAX_DEAD) {
+            note("gave up after $deadRun dead" + if (next == null) " (no other source)" else "")
+            Toast.makeText(app, if (deadRun == 1) "That source is down, pick one" else "$deadRun sources down, pick one", Toast.LENGTH_LONG).show()
+            deadRun = 0
+            return
+        }
+        note("next: ${next.addon.name} ${next.resLabel} after dead ${dead?.addon?.name}")
+        Toast.makeText(app, "${dead?.let { DeadSources.label(it) } ?: "Source"} down, trying ${DeadSources.label(next)}…", Toast.LENGTH_LONG).show()
+        announce = "Playing ${DeadSources.label(next)}"
+        scope.launch { start(app, item, playingVideo, playingLabel, next, Session.addons, positionMs, nextUp, fallback = true) }
+    }
+
+    suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false, fallback: Boolean = false, sameSpot: Boolean = false) {
         if (source.url.isEmpty()) { Toast.makeText(context, "This source has no link to play", Toast.LENGTH_SHORT).show(); return }
         if (!auto) autoInARow = 0
+        // a fresh play (not a fallback of the last one) starts a new run of tries
+        if (!fallback) { deadRun = 0; tried.clear(); announce = null }
+        tried += source.key
+        note("start: ${source.addon.name} ${source.resLabel} from $resumeMs ms")
+        playingLabel = episodeLabel
         // Resume picks this source again next time (a newer pick replaces it)
         Prefs.setText("last_source:$videoId", source.key)
         // no add-on subtitles up front (Bikram, 2026-11-27): the file's own tracks play, and the subtitle
@@ -99,6 +187,8 @@ object Play : PlaybackBus.Listener {
             .put("videoId", videoId)
             .put("subtitles", subtitles)
             .put("subtitleSearch", subtitleSearch(addons, item.type, videoId, source.fileName))
+            // the last try: when it is dead too, the player holds and opens the Sources panel instead of closing
+            .put("lastTry", deadRun + 1 >= MAX_DEAD || nextAfter(source) == null)
         source.headers?.let { stream.put("headers", it) }
         // marquee-server's scrub pictures: its name for this file and the title it is (not for Emby copies,
         // which have Emby's own previews, nor for links that need extra headers the server can't send)
@@ -106,7 +196,8 @@ object Play : PlaybackBus.Listener {
             MarqueeServer.fileKey(source.json, source.fileName)?.let { stream.put("scrubKey", it) }
             if (Regex("""^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$""").matches(videoId)) stream.put("scrubTitle", videoId)
         }
-        if (resumeMs > 30_000) stream.put("startMs", resumeMs)
+        // a fallback or a pick in the Sources panel goes on from the very spot, however early it is
+        if (resumeMs > 30_000 || (fallback || sameSpot) && resumeMs > 0) stream.put("startMs", resumeMs)
         // Settings → Audio & subtitles
         Prefs.audioLanguage?.let { stream.put("audioLanguage", it) }
         // "Find subtitles…" lists only this language
@@ -185,6 +276,7 @@ object Play : PlaybackBus.Listener {
         val found = (if (ready != null && ready.isCompleted) try { ready.await() } catch (_: Exception) { null } else null)
             ?.takeIf { it.isNotEmpty() } ?: run { ready?.cancel(); sourcesFor(item, n.videoId) }
         val ranked = Source.limited(found)
+        candidates = ranked
         val was = lastSource
         fun tier(s: Source) = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
         val best = was?.let { w -> ranked.firstOrNull { !it.pending && it.addon.id == w.addon.id && tier(it) == tier(w) } }
@@ -406,6 +498,14 @@ object Play : PlaybackBus.Listener {
         Prefs.setText(INTERRUPTED, "")
         val close = PlaybackBus.takePendingClose()?.let { JSONObject(it) } ?: return
         val item = playing ?: return
+        // a dead source: no progress to keep, the next source starts from where this one was asked to
+        if (close.optBoolean("dead")) { fallBack(item, close.optLong("timeMs")); return }
+        // picked in the Sources panel over the player: it starts from where the video was (progress is kept below first)
+        if (close.optBoolean("switch")) switchTo?.let { picked ->
+            switchTo = null
+            note("switched to ${picked.addon.name} ${picked.resLabel}")
+            scope.launch { start(app, item, playingVideo, playingLabel, picked, Session.addons, close.optLong("timeMs"), nextUp, sameSpot = true) }
+        }
         val n = next
         if (close.optBoolean("next") && n != null) playNext(item, n, close.optBoolean("auto"))
         else autoInARow = 0

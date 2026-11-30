@@ -19,6 +19,10 @@ object PlaybackBus {
         fun onPartyLeave()
         /** The player went to the background on purpose (Home, TV off): not an interruption */
         fun onLeft() {}
+        /** The first picture of a source is on screen: it plays */
+        fun onFirstFrame() {}
+        /** The last source Play tried is dead and no other is tried by itself: it is marked and the viewer is told to pick */
+        fun onDeadFinal() {}
     }
 
     /** The open player, for what the page's watch party asks of it */
@@ -41,7 +45,7 @@ object PlaybackBus {
         pendingClose = null
     }
 
-    fun closed(positionMs: Long, durationMs: Long, ended: Boolean, error: String?, next: Boolean = false, auto: Boolean = false) {
+    fun closed(positionMs: Long, durationMs: Long, ended: Boolean, error: String?, next: Boolean = false, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         val stream = try { JSONObject(activePlayback ?: "{}") } catch (_: Exception) { JSONObject() }
         pendingClose = JSONObject()
             .put("timeMs", positionMs)
@@ -49,6 +53,10 @@ object PlaybackBus {
             .put("ended", ended)
             .put("next", next)
             .put("auto", auto)
+            // the source is dead (taken down, fake): Play marks it and tries the next one from this spot (timeMs)
+            .put("dead", dead)
+            // a source was picked in the Sources panel over the player: Play starts it from this spot
+            .put("switch", switch)
             .put("error", error ?: JSONObject.NULL)
             .put("hash", stream.optString("hash"))
             .put("videoId", stream.optString("videoId"))

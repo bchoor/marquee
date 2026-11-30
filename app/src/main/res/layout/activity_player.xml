@@ -256,6 +256,11 @@
                     android:contentDescription="Audio"
                     android:src="@drawable/ic_audio" />
                 <ImageButton
+                    android:id="@+id/ctl_sources"
+                    style="@style/PlayerButton"
+                    android:contentDescription="Sources"
+                    android:src="@drawable/ic_sources" />
+                <ImageButton
                     android:id="@+id/ctl_external"
                     style="@style/PlayerButton"
                     android:contentDescription="Open in another player"
