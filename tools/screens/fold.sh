@@ -20,6 +20,9 @@ adb shell monkey -p $P -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null
 sleep 20
 key 21; key 20; key 20; key 20; key 20; key 23 10; key 23 14
 adb exec-out screencap -p > "$OUT/1-open.png"
+# where the remote is once the collection opens: the focused view and the film list's focusable cards
+adb shell dumpsys activity top > "$OUT/top-open.txt"
+grep -nE "RecyclerView|IconPill|\.F" "$OUT/top-open.txt" | grep -E "F|RecyclerView" | head -40 | sed 's/^/  top: /'
 adb shell dumpsys gfxinfo $P reset >/dev/null
 for i in 1 2 3 4 5; do
   key 20 1.4
