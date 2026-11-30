@@ -1,7 +1,7 @@
 # Stand-in sources for tools/playback/fallback.sh. Usage: fallback_server.py WORKDIR PORT
 # WORKDIR holds test.mp4 (a working film) and failed.mp4 (a small file). Every request to /s/<name> is noted as one
 # line "<name>" in WORKDIR/req.log, so the test can count retries.
-#   A  503 {"error":{"message":"No playable release found"}}      B  404 (after WORKDIR/slowb seconds, when that file exists)
+#   A  503 {"error":{"message":"No playable release found"}}   G  503 "tried 3 release(s), none playable" (altmount, Seinfeld)      B  404 (after WORKDIR/slowb seconds, when that file exists)
 #   C  302 to /videos/failed_infringement_v2.mp4 (Real-Debrid's failed-file clip)
 #   D, F  the working film      E  the working film, the first request answered after 6 s
 import http.server
@@ -51,8 +51,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if p.startswith('/s/'):
                 n = p[3:]
                 self.note(n)
-                if n == 'A':
-                    body = b'{"error":{"message":"No playable release found"}}'
+                if n in ('A', 'G'):
+                    # G: altmount's real answer for Seinfeld S09E23-24 on 2026-11-30 (all 3 releases taken down)
+                    body = b'{"error":{"message":"No playable release found"}}' if n == 'A' else b'{"error":{"message":"tried 3 release(s), none playable"}}'
                     self.send_response(503)
                     self.send_header('Content-Type', 'application/json')
                     self.send_header('Content-Length', str(len(body)))
