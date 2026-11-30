@@ -86,7 +86,7 @@ while IFS= read -r line <&3; do
   if [ -n "$desc" ] && ! grep -qF "content-desc=\"$desc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: DESC:$desc not on screen; on screen: $(grep -o 'content-desc="[^"][^"]*"' "$OUT/$f.xml" | sort -u | tr '\n' ' ') texts: $(grep -o ' text="[^"][^"]*"' "$OUT/$f.xml" | sort -u | head -30 | tr '\n' ' ')"; fi
   # TEXT:<words>: a text on screen contains them; NOTEXT:<words>: none does
   if [ -n "$text" ] && ! grep -o ' text="[^"]*"' "$OUT/$f.xml" 2>/dev/null | grep -qiF "$text"; then failed="$failed $f"; echo "$f: TEXT:$text not on screen; texts: $(grep -o ' text="[^"][^"]*"' "$OUT/$f.xml" | sort -u | head -60 | tr '\n' ' ')"; fi
-  if [ -n "$notext" ] && grep -o ' text="[^"]*"' "$OUT/$f.xml" 2>/dev/null | grep -qiF "$notext"; then failed="$failed $f"; echo "$f: NOTEXT:$notext is on screen"; fi
+  if [ -n "$notext" ] && grep -o ' text="[^"]*"' "$OUT/$f.xml" 2>/dev/null | grep -qiF "$notext"; then failed="$failed $f"; echo "$f: NOTEXT:$notext is on screen:"; grep -o ' text="[^"]*"' "$OUT/$f.xml" | grep -iF "$notext"; fi
   # NODESC:<words>: no view on screen has exactly that content description
   if [ -n "$nodesc" ] && grep -qF "content-desc=\"$nodesc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: NODESC:$nodesc is on screen"; fi
   # FOCUSDESC:<words>: the focused view has exactly that content description (icon chips have no text)

@@ -687,7 +687,7 @@ open class TitleActivity : PageActivity() {
                 .filter { it.isNotEmpty() }.joinToString(" · "))
         }
         val best = pick()
-        libPlays?.text = if (best == null || best.local) "" else "Plays: ${best.addon.name.uppercase()} ${best.resLabel}"
+        libPlays?.text = if (best == null || best.local) "" else "Plays: ${Source.chipLabel(best.provider)} ${best.resLabel}"
         box.visibility = if (movieLibText?.text.isNullOrEmpty() && libPlays?.text.isNullOrEmpty() && downloadNote.visibility != View.VISIBLE) View.GONE else View.VISIBLE
     }
 
