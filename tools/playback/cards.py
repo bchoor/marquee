@@ -1,5 +1,5 @@
 # Reads a uiautomator dump of the Sources panel (tools/playback/fallback.sh): prints the stand-in cards in the order
-# shown, "!" after a letter whose card carries UNAVAILABLE, then "|" and the letter of the focused card ("-" if none).
+# shown, "!" after a letter whose card carries DOWN, then "|" and the letter of the focused card ("-" if none).
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -8,7 +8,7 @@ root = ET.parse(sys.argv[1]).getroot()
 out, pend = [], False
 for n in root.iter('node'):
     t = n.get('text', '')
-    if t == 'UNAVAILABLE':
+    if t == 'DOWN':
         pend = True
     m = re.match(r'standin\.([A-Z])\.', t)
     if m:

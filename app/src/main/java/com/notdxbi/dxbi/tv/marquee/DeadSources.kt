@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /**
  * Sources that turned out dead (a takedown, a fake, a link that answers "none playable"), kept by the
- * source's key for a week. A dead source sorts last in the play order and its card says UNAVAILABLE, but
+ * source's key for a week. A dead source sorts last in the play order and its card carries a red DOWN chip, but
  * it stays pickable by hand: a takedown can be undone, and a source that plays is cleared again.
  */
 object DeadSources {

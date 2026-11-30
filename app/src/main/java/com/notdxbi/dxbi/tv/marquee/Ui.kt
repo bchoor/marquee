@@ -29,6 +29,8 @@ object Ui {
     const val GO_BG = 0xFF173A30.toInt()
     const val WARN = 0xFFF5C46A.toInt()
     const val WARN_BG = 0xFF3A2F1E.toInt()
+    /** A source found dead: the red DOWN chip on its card */
+    const val DOWN = 0xFFD64545.toInt()
     /** Every button at rest: one see-through grey, the same everywhere (focused buttons turn white) */
     const val BUTTON = 0x7376808A
     /** The main action (Play) and a chosen chip: lighter, with the same see-through */
@@ -318,6 +320,7 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
         Badge.CUT -> Ui.BG to Ui.WARN
         Badge.IMDB -> Color.BLACK to Ui.IMDB
         Badge.MC -> Color.BLACK to Ui.MC
+        Badge.DOWN -> Color.WHITE to Ui.DOWN
     }
     setTextColor(fg)
     background = round(bg, 3, this@badge)
