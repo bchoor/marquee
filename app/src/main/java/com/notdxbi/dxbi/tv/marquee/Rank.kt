@@ -262,7 +262,9 @@ class Source(val addon: Addon, val json: JSONObject) {
                 (Prefs.max1080Gb > 0 && s.res in 1080..2159 && s.sizeBytes > Prefs.max1080Gb * 1e9)
             val ranked = if (runtimeMin >= 0) kept.sortedWith(playOrder(runtimeMin))
                 else if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e9 else 0.0 }
-            return preferMine(ranked.sortedBy { big(it) })
+            // sources that turned out dead go after everything else, still listed and pickable by hand (the sort is stable);
+            // [keep] is the source picked last, which Play starts first whatever its place, so it is not pushed back
+            return preferMine(ranked.sortedBy { big(it) }.sortedBy { DeadSources.isDead(it.key) && it.key != keep })
         }
 
         /** Mbps from the size over the running time (the add-on's, else the title's); 0 when either is unknown */
