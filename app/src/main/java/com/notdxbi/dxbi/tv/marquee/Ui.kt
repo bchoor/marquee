@@ -147,7 +147,6 @@ object Ui {
     const val DASH = 0x30FFFFFF
     const val NAVY_CLEAR = 0x000B1026
     const val GUIDE_EMPTY = 0x0AFFFFFF
-    const val CARD_SHADE = 0xE6000000.toInt()
     const val CLEAR = 0x00000000
     const val SPLASH_TOP = 0xFF3A4A8C.toInt()
     const val SPLASH_LEFT = 0xFF1F2A5C.toInt()
