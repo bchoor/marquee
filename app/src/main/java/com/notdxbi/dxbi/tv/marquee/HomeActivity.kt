@@ -30,7 +30,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private lateinit var hero: Hero
     private lateinit var rowsView: RecyclerView
     private lateinit var status: TextView
-    private val rows = RowsAdapter({ show(it) }, { if (it.type == Live.TYPE) Live.play(this, it.id) else { remember(it); Session.open(this, it) } })
+    private val rows = RowsAdapter({ show(it) }, { when (it.type) {
+        RowPlan.TYPE -> {} // a placeholder: its title is not in yet
+        Live.TYPE -> Live.play(this, it.id)
+        else -> { remember(it); Session.open(this, it) }
+    } })
 
     /** The card that opened a title (its row's name and the title), so coming back puts the remote on it again */
     private var openedFrom: Pair<String?, String>? = null
@@ -221,9 +225,20 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
     }
 
-    /** Fills the rows for the chosen page */
+    /** Fills the rows for the chosen page (with the rows still loading as placeholders, in their place) */
     private fun render() {
-        val shown = watchedHidden(when (page) {
+        val shown = withPlaceholders(page, rowsFor(page))
+        val before = rows.rows.toList()
+        rows.rows.clear()
+        rows.rows.addAll(shown)
+        rows.swapIn(before, shown, Row::title)
+        if (shown.isNotEmpty()) status.visibility = View.GONE
+        // until the first key the remote stays on the top row's first card, placeholder or not
+        if (!userMoved && shown.isNotEmpty()) landFirst()
+    }
+
+    /** The rows a page shows, from what has loaded so far */
+    private fun rowsFor(page: String): List<Row> = watchedHidden(when (page) {
             HOME -> allRows.filter { showAnime || it.kind != ANIME }
             MY_LIST -> allRows.filter { it.title == MY_LIST_ROW } + pinnedRow()
             COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
@@ -236,11 +251,40 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 }
             }
         })
-        val before = rows.rows.toList()
-        rows.rows.clear()
-        rows.rows.addAll(shown)
-        rows.swapIn(before, shown, Row::title)
-        if (shown.isNotEmpty()) status.visibility = View.GONE
+
+    // ---- Rows in their final order from the first frame (Bikram, 2026-11-30: nothing pops in above, the remote never jumps) ----
+    /** False while Home's rows are still coming in: rows of the page's last layout that are not in yet show as placeholders */
+    private var settled = false
+
+    /** The pages whose layout is kept for their next opening */
+    private val planned = listOf(HOME, SHOWS, MOVIES, ANIME)
+
+    /**
+     * While loading, the page's rows as it last showed them (kept on the TV): each one that is in takes its own
+     * place, each one not in yet is a row of placeholder cards. A row that was not there last time goes in after
+     * the row it follows. Once loading ends the plain rows show, and their order is kept for next time.
+     */
+    private fun withPlaceholders(page: String, real: List<Row>): List<Row> {
+        if (settled || page !in planned) return real
+        val plan = RowPlan.read(page)
+        if (plan.isEmpty()) return real
+        val byTitle = real.associateBy { it.title }
+        val out = plan.map { p -> byTitle[p.title] ?: RowPlan.placeholder(p) }.toMutableList()
+        real.forEachIndexed { i, r ->
+            if (out.any { it.title == r.title }) return@forEachIndexed
+            val after = real.subList(0, i).lastOrNull { prev -> out.any { it.title == prev.title } }
+            val at = if (after == null) out.size.coerceAtMost(1) else out.indexOfFirst { it.title == after.title } + 1
+            out.add(at.coerceAtLeast(1).coerceAtMost(out.size), r)
+        }
+        return out
+    }
+
+    /** Loading ended: placeholders that never filled go, and each page's rows are kept as its next opening's layout */
+    private fun settle() {
+        if (settled) return
+        settled = true
+        for (p in planned) RowPlan.write(p, rowsFor(p))
+        render()
     }
 
     /** Settings → Hide what I've watched: catalog rows leave out titles the library marks as watched */
@@ -310,14 +354,14 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // the Play build opens signed out: Stremio add-ons are optional there
         if (Api.authKey == null && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
-        if (!loaded) { loaded = true; loadAll() } else {
+        if (!loaded) { loaded = true; val job = loadAll(); lifecycleScope.launch { job.join(); settle() } } else {
             menu.shown()
             if (!menu.visible(page)) page = HOME
             menu.mark(page)
             render()
             placeLibraryRows()
             refocusOpened()
-            lifecycleScope.launch { refreshLive(); refreshLibrary(); refreshKeepGoing() }
+            lifecycleScope.launch { refreshLibrary(); refreshLive(); refreshKeepGoing() }
         }
         // the Marquee server says when its Trakt rows change; reopening the stream also catches up on what was missed
         // reads what the server offers (downloads, ratings) before a title page asks
@@ -350,8 +394,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             }
         }
         Session.addons = addons
-        refreshLive()
+        // the library first: the top rows are placed only from the whole library, never from what was in memory
         refreshLibrary()
+        refreshLive()
         loadedWith = catalogSettings()
         // Settings → Local library: Emby's recently added rows, after Continue watching and My List
         if (Prefs.embyRows && Emby.signedIn) launch {
@@ -390,11 +435,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (allRows.any { it.title == title }) title = "$title · ${c.addon.name}"
             val row = Row(title, items, kind = kind)
             allRows.add(row)
-            if (page == HOME && (showAnime || row.kind != ANIME)) {
-                rows.rows.add(row)
-                rows.notifyItemInserted(rows.rows.size - 1)
-                status.visibility = View.GONE
-            } else if (row.kind == ANIME && page == ANIME || page == MOVIES || page == SHOWS) render()
+            render()
             landFirst()
         }
         if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
@@ -437,9 +478,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         landFirst()
     }
 
+    /** Set once the library was read (or could not be): until then the top rows are not placed from a partial one */
+    private var libraryRead = false
+
     private suspend fun refreshLibrary() {
-        val lib = try { Api.library() } catch (_: Exception) { return }
+        val lib = try { Api.library() } catch (_: Exception) { libraryRead = true; placeLibraryRows(); return }
         Play.library = lib.associateBy { it.optString("_id") }.toMutableMap()
+        libraryRead = true
         placeLibraryRows()
     }
 
@@ -452,6 +497,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Continue watching, the Live TV row right under it, and My List go first; they change only when what's in them changed */
     private fun placeLibraryRows() {
+        if (!libraryRead) return
         val cw = Session.continueWatching(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) }
         val live = liveCards.takeIf { it.isNotEmpty() }?.let { Row(LIVE_ROW, it, wide = true, kind = Live.TYPE) }
         val mine = Session.watchlist(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }
@@ -486,7 +532,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun focusCard(row: Int, col: Int) = focusCard(rowsView, row, col)
 
     /** The hero follows the remote: the focused title's logo, meta, plot and art */
-    private fun show(item: Item) = hero.show(item)
+    private fun show(item: Item) = if (item.type == RowPlan.TYPE) hero.clear() else hero.show(item)
 
     /** Your pinned collections, newest pin first */
     private fun pinnedRow(): List<Row> = Collections.pinned().takeIf { it.isNotEmpty() }
