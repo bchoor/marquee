@@ -43,7 +43,14 @@ import org.json.JSONObject
  *   the filter sheet and the panel moves beside it.
  * The pages differ only in what fills those slots ([Mode]); the layout and the keys are the same.
  */
-class TitleActivity : PageActivity() {
+open class TitleActivity : PageActivity() {
+    /**
+     * The Sources panel over the player (SourcesOverlayActivity): only the panel and its filter sheet are drawn, on a
+     * see-through page with no menu, and a pick goes back to the player instead of starting a film. Everything else
+     * (the cards, the filter pill and sheet, the order, the sources kept in [SourceCache]) is this page's own.
+     */
+    protected open val asOverlay: Boolean get() = false
+    private var overlayFocused = false
     private enum class Mode { MOVIE, SHOW, EPISODE, COLLECTION }
     private lateinit var mode: Mode
     /** The page's title: the film, the show (also on an episode page), or the collection */
@@ -231,6 +238,11 @@ class TitleActivity : PageActivity() {
         }
         target = item
         build()
+        if (asOverlay) {
+            menu.view.visibility = View.GONE
+            // the remote starts on the filter pill; it moves onto the first card once there is one (see render)
+            sourcesList.post { focus(filterZone) }
+        }
         name.text = shownName()
         name.scrollOnce(true)
         backdrop.load(backdropFor(item))
@@ -266,8 +278,11 @@ class TitleActivity : PageActivity() {
         val page = FrameLayout(this)
         backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         page.addView(backdrop, match())
-        page.addView(View(this).apply { background = fade(GradientDrawable.Orientation.LEFT_RIGHT, Ui.TITLE_FADE, Ui.TITLE_FADE_AT) }, match())
-        page.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.4f)) }, match())
+        // over the player only the panel is drawn: no picture, no fades, no left column (the video shows through)
+        if (asOverlay) backdrop.visibility = View.GONE else {
+            page.addView(View(this).apply { background = fade(GradientDrawable.Orientation.LEFT_RIGHT, Ui.TITLE_FADE, Ui.TITLE_FADE_AT) }, match())
+            page.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.4f)) }, match())
+        }
 
         left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         // a collection (mock A3): its banner and description over the films, folding to one page line
@@ -360,6 +375,7 @@ class TitleActivity : PageActivity() {
             bottomMargin = dp(if (coll) Ui.COLL_LIST_BOTTOM else Ui.TITLE_BOTTOM)
         })
 
+        if (asOverlay) left.visibility = View.GONE
         panel = sourcesPanel()
         page.addView(panel, panelPlace(beside = false))
         setFrame(page)
@@ -367,7 +383,7 @@ class TitleActivity : PageActivity() {
         addSheet(sheet)
         buildSheet()
         declareZones()
-        playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
+        if (!asOverlay) playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
         // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
         if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             val inList = now != null && inside(rowsList, now)
@@ -1049,7 +1065,7 @@ class TitleActivity : PageActivity() {
             leftZones += z
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
-        val start = listZone ?: iconsZone
+        val start = if (asOverlay) filterZone else listZone ?: iconsZone
         zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
     }
 
@@ -1713,6 +1729,11 @@ class TitleActivity : PageActivity() {
         adapter.willPlay = if (!downloading) pick()?.key else null
         adapter.compact = mode == Mode.COLLECTION
         adapter.show(before)
+        // over the player: the remote goes to the first card once, when the sources first show
+        if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
+            overlayFocused = true
+            sourcesList.post { if (!sheetOpen && currentFocus.let { it == null || it === summary }) focus(sourcesZone) }
+        }
         paintHeading()
         waiting()
         paintPlay()
@@ -1833,16 +1854,27 @@ class TitleActivity : PageActivity() {
         val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
         // the source you used last for this film or episode, whenever it's still offered, else the best
         // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
-        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k } } ?: best
+        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k && !DeadSources.isDead(k) } } ?: best
     }
 
     private fun play(source: Source) {
         autoplay = false
+        // over the player: the pick goes back to it (it plays from where the video is now)
+        if (asOverlay) {
+            if (com.notdxbi.dxbi.tv.PlaybackBus.player != null) Play.switchTo = source else Play.pickWithoutPlayer(source)
+            finish()
+            return
+        }
         val at = resumeMs(source)
         startOver = false
         val next = nextEpisode()
         val t = target
-        fun go(from: Long) = lifecycleScope.launch { Play.start(this@TitleActivity, t, videoId, episodeLabel, source, Session.addons, from, next) }
+        // the sources a dead one falls back on, in the order Play would take them (pick's own order)
+        val order = Source.limited(sources, adapter.runtimeMin).let { l -> l.filter { matches(it) }.ifEmpty { l } }
+        fun go(from: Long) = lifecycleScope.launch {
+            Play.candidates = order
+            Play.start(this@TitleActivity, t, videoId, episodeLabel, source, Session.addons, from, next)
+        }
         // Settings → Resume where I left off: Always, Ask or Never
         when {
             at <= 30_000 || Prefs.resume == 0 -> go(at)
@@ -2260,7 +2292,9 @@ class TitleActivity : PageActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!::playButton.isInitialized) return
+        if (!::playButton.isInitialized || asOverlay) return
+        // back from the player: sources found dead meanwhile say so on their cards, and move to the end
+        if (sources.isNotEmpty() && !downloading) render()
         updateListButton()
         if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
