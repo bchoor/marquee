@@ -629,6 +629,8 @@ object MainWatch {
     fun frames(w: android.view.Window, ms: Long) {
         val stop = android.os.SystemClock.uptimeMillis() + ms
         val l = object : android.view.Window.OnFrameMetricsAvailableListener {
+            // frames keep arriving until the removal runs on the main thread: remove once, or the second removal throws
+            private val removing = java.util.concurrent.atomic.AtomicBoolean(false)
             override fun onFrameMetricsAvailable(win: android.view.Window, m: android.view.FrameMetrics, dropped: Int) {
                 fun f(k: Int) = m.getMetric(k) / 1_000_000
                 val total = f(android.view.FrameMetrics.TOTAL_DURATION)
@@ -637,7 +639,7 @@ object MainWatch {
                     "measure+layout ${f(android.view.FrameMetrics.LAYOUT_MEASURE_DURATION)}, draw ${f(android.view.FrameMetrics.DRAW_DURATION)}, " +
                     "sync ${f(android.view.FrameMetrics.SYNC_DURATION)}, GPU commands ${f(android.view.FrameMetrics.COMMAND_ISSUE_DURATION)}, " +
                     "swap ${f(android.view.FrameMetrics.SWAP_BUFFERS_DURATION)}, waited ${f(android.view.FrameMetrics.UNKNOWN_DELAY_DURATION)}")
-                if (android.os.SystemClock.uptimeMillis() > stop) android.os.Handler(android.os.Looper.getMainLooper()).post { win.removeOnFrameMetricsAvailableListener(this) }
+                if (android.os.SystemClock.uptimeMillis() > stop && removing.compareAndSet(false, true)) android.os.Handler(android.os.Looper.getMainLooper()).post { win.removeOnFrameMetricsAvailableListener(this) }
             }
         }
         w.addOnFrameMetricsAvailableListener(l, android.os.Handler(android.os.HandlerThread("frames").apply { start() }.looper))
