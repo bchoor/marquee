@@ -408,7 +408,21 @@ fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).cl
  * "Add to My List"), and closes back to a circle when the remote moves on (Bikram, 2026-11-26).
  * The name is its contentDescription, so a button that changes ("On My List") says so.
  */
+/** Debug builds (tools/screens/fold.sh): while [from] is set, views that ask for a layout say who asked, and why */
+object LayoutWatch {
+    var from = 0L
+    fun note(who: String) {
+        if (from == 0L) return
+        val why = Throwable().stackTrace.drop(2).firstOrNull { it.className.startsWith("com.notdxbi") }?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        android.util.Log.i("Marquee", "fold: $who asks for layout at +${android.os.SystemClock.uptimeMillis() - from} ms from $why")
+    }
+}
+
 class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : androidx.appcompat.widget.AppCompatImageView(ctx) {
+    override fun requestLayout() {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && LayoutWatch.from > 0 && !isLayoutRequested) LayoutWatch.note("pill '${contentDescription}' open=$open")
+        super.requestLayout()
+    }
     private var open = 0f
     private var anim: android.animation.ValueAnimator? = null
     private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -438,12 +452,23 @@ class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : and
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         anim?.cancel()
-        anim = android.animation.ValueAnimator.ofFloat(open, if (gainFocus) 1f else 0f).apply {
+        val to = if (gainFocus) 1f else 0f
+        // already there (the chosen film's buttons move to the next film with the remote still on Play): nothing to animate
+        if (open == to) { anim = null; invalidate(); return }
+        anim = android.animation.ValueAnimator.ofFloat(open, to).apply {
             duration = 160
-            addUpdateListener { open = it.animatedValue as Float; requestLayout(); invalidate() }
+            addUpdateListener {
+                val wide = widthAt(open)
+                open = it.animatedValue as Float
+                // a new layout only when the pill's width changes; the name's fade alone is a redraw
+                if (widthAt(open) != wide) requestLayout()
+                invalidate()
+            }
             start()
         }
     }
+
+    private fun widthAt(o: Float) = sizePx + (extra * o).toInt()
 
     // a new name ("Add to My List" to "Remove from My List") resizes an open pill
     override fun setContentDescription(contentDescription: CharSequence?) {
@@ -452,7 +477,7 @@ class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : and
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(sizePx + (extra * open).toInt(), sizePx)
+        setMeasuredDimension(widthAt(open), sizePx)
     }
 
     override fun onDraw(canvas: android.graphics.Canvas) {
@@ -629,6 +654,8 @@ object MainWatch {
     fun frames(w: android.view.Window, ms: Long) {
         val stop = android.os.SystemClock.uptimeMillis() + ms
         val l = object : android.view.Window.OnFrameMetricsAvailableListener {
+            // frames keep arriving until the removal runs on the main thread: remove once, or the second removal throws
+            private val removing = java.util.concurrent.atomic.AtomicBoolean(false)
             override fun onFrameMetricsAvailable(win: android.view.Window, m: android.view.FrameMetrics, dropped: Int) {
                 fun f(k: Int) = m.getMetric(k) / 1_000_000
                 val total = f(android.view.FrameMetrics.TOTAL_DURATION)
@@ -637,7 +664,7 @@ object MainWatch {
                     "measure+layout ${f(android.view.FrameMetrics.LAYOUT_MEASURE_DURATION)}, draw ${f(android.view.FrameMetrics.DRAW_DURATION)}, " +
                     "sync ${f(android.view.FrameMetrics.SYNC_DURATION)}, GPU commands ${f(android.view.FrameMetrics.COMMAND_ISSUE_DURATION)}, " +
                     "swap ${f(android.view.FrameMetrics.SWAP_BUFFERS_DURATION)}, waited ${f(android.view.FrameMetrics.UNKNOWN_DELAY_DURATION)}")
-                if (android.os.SystemClock.uptimeMillis() > stop) android.os.Handler(android.os.Looper.getMainLooper()).post { win.removeOnFrameMetricsAvailableListener(this) }
+                if (android.os.SystemClock.uptimeMillis() > stop && removing.compareAndSet(false, true)) android.os.Handler(android.os.Looper.getMainLooper()).post { win.removeOnFrameMetricsAvailableListener(this) }
             }
         }
         w.addOnFrameMetricsAvailableListener(l, android.os.Handler(android.os.HandlerThread("frames").apply { start() }.looper))

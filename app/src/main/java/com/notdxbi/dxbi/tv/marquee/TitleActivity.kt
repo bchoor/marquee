@@ -123,6 +123,8 @@ open class TitleActivity : PageActivity() {
     private var openH = 0
     private var headFading = 0
     private var listSliding = false
+    /** Runs when the list's fold slide ends (dropped if another move cancels it; that move asks again) */
+    private var afterMove: (() -> Unit)? = null
     private var pinButton: IconPill? = null
     private var collZone: Zone? = null
     /** Each film's details (Cinemeta): plot, cast, IMDb rating, running time, trailer */
@@ -387,6 +389,7 @@ open class TitleActivity : PageActivity() {
         // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
         if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             val inList = now != null && inside(rowsList, now)
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("Marquee", "fold: focus ${now?.javaClass?.simpleName} ${(now as? TextView)?.text ?: now?.contentDescription ?: ""} inList=$inList")
             filmRows.ring(inList, rowsList)
             if (inList) rowsList.post { centre() }
         }
@@ -456,20 +459,42 @@ open class TitleActivity : PageActivity() {
         // the films slide to their place (open: under the banner; folded: under the line)
         rowsList.animate().cancel()
         listSliding = true
-        rowsList.animate().translationY(if (open) openShift().toFloat() else 0f).setDuration(FOLD_MS).setInterpolator(ease)
-            .withEndAction { listSliding = false }.start()
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) {
-            // the fold check (tools/screens/fold.sh): how often the list was laid out while the head moved, after the
-            // first frame (that one takes the chosen card's new size)
+        afterMove = null
+        // the fold check (tools/screens/fold.sh, debug builds): how often the list was laid out while the head moved,
+        // after the first frame (that one takes the chosen card's new size), up to the slide's end
+        val debug = com.notdxbi.dxbi.tv.BuildConfig.DEBUG
+        var base = -1
+        var watchers: List<Pair<View, View.OnLayoutChangeListener>> = emptyList()
+        if (debug) {
             CentreLayout.watchFrom = android.os.SystemClock.uptimeMillis()
-            rowsList.postOnAnimation { rowsList.post {
-                val base = CentreLayout.passes
-                rowsList.postDelayed({
-                    CentreLayout.watchFrom = 0
-                    android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
-                }, FOLD_MS)
-            } }
+            LayoutWatch.from = CentreLayout.watchFrom
+            rowsList.postOnAnimation { rowsList.post { base = CentreLayout.passes } }
+            // which view changed size or place in the move, so a layout the check counts names its cause
+            val views = ArrayList<View>()
+            fun walk(v: View) { views.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(rowsList); walk(headRoot)
+            watchers = views.map { v ->
+                val l = View.OnLayoutChangeListener { w, l, t, r, b, ol, ot, or, ob ->
+                    if (CentreLayout.watchFrom > 0 && (r - l != or - ol || b - t != ob - ot || l != ol || t != ot)) {
+                        val name = try { resources.getResourceEntryName(w.id) } catch (_: Exception) { "" }
+                        android.util.Log.i("Marquee", "fold: view ${w.javaClass.simpleName}$name ${or - ol}x${ob - ot}@$ol,$ot -> ${r - l}x${b - t}@$l,$t at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms")
+                    }
+                }
+                v.addOnLayoutChangeListener(l); v to l
+            }
         }
+        rowsList.animate().translationY(if (open) openShift().toFloat() else 0f).setDuration(FOLD_MS).setInterpolator(ease)
+            .withEndAction {
+                listSliding = false
+                if (debug) {
+                    CentreLayout.watchFrom = 0
+                    LayoutWatch.from = 0
+                    for ((v, l) in watchers) v.removeOnLayoutChangeListener(l)
+                    if (base >= 0) android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
+                }
+                // what waited for the move (the chosen card's source line) runs once it has ended, not on a parallel timer
+                afterMove?.let { afterMove = null; it() }
+            }.start()
         listFade.animate().cancel()
         listFade.animate().alpha(if (open) 1f else 0f).setDuration(FOLD_MS).withLayer().start()
         fadeBackdrop(show = !open)
@@ -932,7 +957,16 @@ open class TitleActivity : PageActivity() {
             if (watchFrom > 0) {
                 // which path asked for it: a frame's layout, or pending adapter changes picked up by a scroll step
                 val via = Throwable().stackTrace.map { it.methodName }.filter { it in WHY }.distinct().joinToString(">")
-                android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms via $via")
+                // the views that asked for this layout: flagged, with no flagged child (the request starts there)
+                val asked = ArrayList<String>()
+                fun walk(v: View) {
+                    // a hidden view keeps its flag until it shows again, so it never asked for this one
+                    if (!v.isLayoutRequested || v.visibility == View.GONE) return
+                    val kids = (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it.isLayoutRequested && it.visibility != View.GONE } }.orEmpty()
+                    if (kids.isEmpty()) asked.add(v.javaClass.simpleName + ((v as? TextView)?.text?.let { " '" + it.take(24) + "'" } ?: "")) else kids.forEach { walk(it) }
+                }
+                for (i in 0 until childCount) getChildAt(i)?.let { walk(it) }
+                android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms via $via; asked by ${asked.joinToString().ifEmpty { "the list or a parent" }}")
             }
             super.onLayoutChildren(recycler, state)
         }
@@ -1557,6 +1591,8 @@ open class TitleActivity : PageActivity() {
         target = f.item()
         videoId = f.id
         val folding = mode == Mode.COLLECTION && (films.indexOf(f) <= 0) != headOpen
+        // the fold check reads which film the remote reached, so a walk that never folds says so
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && mode == Mode.COLLECTION) android.util.Log.i("Marquee", "fold: chose film ${films.indexOf(f)} of ${films.size}, folding $folding")
         foldHead(open = films.indexOf(f) <= 0)
         episodeLabel = f.title
         startOver = false
@@ -1570,7 +1606,7 @@ open class TitleActivity : PageActivity() {
         if (load && folding) {
             loadJob?.cancel()
             val id = f.id
-            rowsList.postDelayed({ if (videoId == id) loadSources() }, FOLD_MS)
+            afterMove = { if (videoId == id) loadSources() }
         } else if (load) loadSources() else {
             loadJob?.cancel()
             sources.clear(); counts.clear(); failed.clear()
