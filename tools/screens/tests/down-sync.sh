@@ -39,7 +39,9 @@ if [ "$n" -ge 2 ] && [ "$d" = 0 ]; then res C1 1 "$n cards, none DOWN"; else res
 
 $A shell input keyevent KEYCODE_HOME; sleep 1
 $A shell am broadcast -a com.bchoor.marquee.DEAD --es key "$RD" >/dev/null
-$A shell monkey -p $PKG -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1; sleep 2
+# the same title page back to the front (no new page: a new one would draw DOWN from scratch)
+$A shell am start -n $TITLE_ACT --activity-reorder-to-front >/dev/null; sleep 2
+$A shell dumpsys activity activities | grep -m1 -E "mResumedActivity|topResumedActivity" | tee "$OUT/resumed.txt"
 c=$(cards); echo "$c" > "$OUT/cards-2.txt"
 $A shell screencap -p /sdcard/p2.png; $A pull /sdcard/p2.png "$OUT/p2-after.png" >/dev/null
 rdd=$(echo "$c" | grep '|RD$' | grep -c '|DOWN|'); last=$(echo "$c" | grep ' :: ' | tail -1)
