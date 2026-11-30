@@ -1,0 +1,5 @@
+# Total runtime under the player's title (marquee PR #126). The test film is 100 s, so the runtime reads "2m".
+# 01-film (criteria 2, 3, 4): a film: the line under the title reads 2m; the bottom right label has no total
+film: PLAYSTATS PAUSE WAIT2 TEXT:2m NOTEXT:_/_
+# 02-episode (criteria 1, 3, 4): an episode: the line under the title reads S1 E1 · 2m; no total at the bottom
+episode: PLAYEP PAUSE WAIT2 TEXT:S1_E1_·_2m NOTEXT:_/_

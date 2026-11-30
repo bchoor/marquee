@@ -2,7 +2,8 @@ name: Runtime check
 
 # The total runtime under the player's title (thread "Show total runtime in the player"): builds the debug APK,
 # boots the TV emulator and runs tools/screens/runtime.sh only. Build, boot and test times are reported
-# separately. A second job runs the same check on main's app as the baseline (it should fail C1 and C2).
+# separately. It runs on main's app only, as the before (C1 and C2 should fail there); the after is the Screens
+# check with tools/screens/tests/runtime.txt.
 on:
   push:
     branches: ['claude/**']
@@ -13,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [branch, main]
+        app: [main]
     name: runtime (${{ matrix.app }})
     runs-on: ubuntu-latest
     timeout-minutes: 30

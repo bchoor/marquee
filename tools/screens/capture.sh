@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.168.4.32:5555) through steps.txt and saves,
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
-# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY MENU ESC (hides the keyboard) ENTER (the keyboard search key)
+# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU ESC (hides the keyboard) ENTER (the keyboard search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
 # PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
+# PLAYEP plays the same film as an episode ("S1 E1" on the line under the title).
 # PROVIDERS opens the title page with the stand-in sources of tests/providers.sh.
 # STATSBTN brings up the player controls and moves the remote to the stats button.
 # TEXT:<words> / NOTEXT:<words> check that a text on screen contains / does not contain them (use _ for a space).
@@ -26,7 +27,7 @@ while IFS= read -r line <&3; do
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
-      PLAY) key 126 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;;
+      PLAY) key 126 ;; PAUSE) key 127 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;;
       HOLD) $A shell input keyevent --longpress 23; sleep 1 ;;
       WAIT*) sleep "${k#WAIT}" ;;
       READY:*) r=${k#READY:}; r=${r//_/ }; ok=""; until=$(( $(date +%s) + 15 ))
@@ -41,7 +42,7 @@ while IFS= read -r line <&3; do
       # PROVIDERS: the title page with the stand-in sources of tests/providers.sh (debug hook testProviders)
       PROVIDERS) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProviders 2 >/dev/null; sleep 2
         $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" >/dev/null; sleep 4 ;;
-      PLAYSTATS)
+      PLAYSTATS|PLAYEP)
         if [ -z "${PLAYDIR:-}" ]; then
           PLAYDIR=$(dirname "$0")/tests   # holds stats-film.mp4, a 100 s test film (no ffmpeg needed on the runner)
           python3 -m http.server 8096 --directory "$PLAYDIR" </dev/null >/dev/null 2>&1 &
@@ -50,7 +51,7 @@ while IFS= read -r line <&3; do
         fi
         $A shell am force-stop com.bchoor.marquee
         $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
-          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",$([ "$k" = PLAYEP ] && echo '\"episode\":\"S1 E1\",')\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
         sleep 12 ;;
       STATSBTN)
         # bring up the controls, walk Right to the stats button (checked by focus, not by count)
