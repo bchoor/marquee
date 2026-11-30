@@ -96,7 +96,8 @@ deadcase() {
 reopen() {
   local i k; k=$(echo "$1" | tr ',' '\n' | wc -l)
   begin "$1" open
-  for i in 1 2 3 4 5 6 7 8; do c=$(cards); [ "$(echo "${c%% |*}" | wc -w)" = "$k" ] && break; sleep 1; done
+  # every letter of ORDER on screen (a list cached from the last case can show first, with the same count)
+  for i in 1 2 3 4 5 6 7 8; do c=$(cards); all=1; for l in $(echo "$1" | tr ',' ' '); do case " ${c%% |*} " in *" $l "*|*" $l! "*) ;; *) all=0;; esac; done; [ $all = 1 ] && break; sleep 1; done
   $A exec-out screencap -p > "$OUT/$2"
 }
 # below CASE LETTER: in $c, LETTER carries the DOWN chip and sits after D (the working row)
