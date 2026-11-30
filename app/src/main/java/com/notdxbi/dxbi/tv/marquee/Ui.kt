@@ -610,13 +610,16 @@ fun icon(ctx: Context, res: Int) = ContextCompat.getDrawable(ctx, res)
 /**
  * The state icons, in one place (Bikram, 2026-11-30: My List and Watched both showed a check, Play and Resume
  * both a triangle). Every screen asks here, so each state has one picture app-wide. Stock Material shapes:
- * My List = bookmark_add / bookmark_added, Watched = visibility (an eye), Play = play_arrow, Resume = resume.
+ * My List = bookmark_add / bookmark_added, Watched = visibility (an eye), Play = play_arrow, Resume = resume,
+ * Play from the start = restart_alt, Replace your copy = swap_horiz.
  */
 object Icons {
     val PLAY = R.drawable.ic_mq_play
     val RESUME = R.drawable.ic_mq_resume
     val WATCHED = R.drawable.ic_mq_watched
     val MY_LIST = R.drawable.ic_mq_bookmark
+    val RESTART = R.drawable.ic_mq_restart
+    val REPLACE = R.drawable.ic_mq_swap
     fun myList(on: Boolean) = if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark
     fun play(resume: Boolean) = if (resume) RESUME else PLAY
 }

@@ -751,7 +751,7 @@ open class TitleActivity : PageActivity() {
         playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
         if (mode == Mode.MOVIE || mode == Mode.EPISODE) list += playButton else playButton.visibility = View.GONE
         // mock 2026-11-28: Resume, restart, +, thumbs up, thumbs down, Trailer, More like this, Download
-        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_replace, "Play from the start").apply {
+        if (mode == Mode.MOVIE) list += icon(Icons.RESTART, "Play from the start").apply {
             visibility = View.GONE
             setOnClickListener { pick()?.let { startOver = true; play(it) } }
             restartButton = this
@@ -771,7 +771,7 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.MOVIE) {
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
-            list += icon(R.drawable.ic_mq_replace, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+            list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
         // an episode: no Sonarr yet, so Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
         if (mode == Mode.EPISODE) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
@@ -790,7 +790,7 @@ open class TitleActivity : PageActivity() {
     private fun filmIcons(list: MutableList<IconPill>) {
         playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { playFilm(fromStart = false) } }
         list += playButton
-        list += icon(R.drawable.ic_mq_replace, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
+        list += icon(Icons.RESTART, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
         list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
         list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
         list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
@@ -814,7 +814,7 @@ open class TitleActivity : PageActivity() {
         val started = progressMs(film.id)
         val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_trailer, "Movie page") { Session.open(this, film.item()) })
         if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playFilm(fromStart = false) }
-        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playFilm(fromStart = true) }
+        entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playFilm(fromStart = true) }
         if (!Collections.watched(film.id)) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as watched") { markFilmWatched(film) }
         QuickMenu.menu(this, v, entries)
     }
@@ -1535,7 +1535,7 @@ open class TitleActivity : PageActivity() {
         val entries = mutableListOf(
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
         if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
-        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playRow(r, fromStart = true) }
+        entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playRow(r, fromStart = true) }
         if (!r.done) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as watched") { markWatched(r) }
         QuickMenu.menu(this, v, entries)
     }
