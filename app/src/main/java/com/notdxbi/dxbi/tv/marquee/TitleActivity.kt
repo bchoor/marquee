@@ -389,6 +389,7 @@ open class TitleActivity : PageActivity() {
         // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
         if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             val inList = now != null && inside(rowsList, now)
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("Marquee", "fold: focus ${now?.javaClass?.simpleName} ${(now as? TextView)?.text ?: now?.contentDescription ?: ""} inList=$inList")
             filmRows.ring(inList, rowsList)
             if (inList) rowsList.post { centre() }
         }
@@ -954,7 +955,15 @@ open class TitleActivity : PageActivity() {
             if (watchFrom > 0) {
                 // which path asked for it: a frame's layout, or pending adapter changes picked up by a scroll step
                 val via = Throwable().stackTrace.map { it.methodName }.filter { it in WHY }.distinct().joinToString(">")
-                android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms via $via")
+                // the views that asked for this layout: flagged, with no flagged child (the request starts there)
+                val asked = ArrayList<String>()
+                fun walk(v: View) {
+                    if (!v.isLayoutRequested) return
+                    val kids = (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it.isLayoutRequested } }.orEmpty()
+                    if (kids.isEmpty()) asked.add(v.javaClass.simpleName + ((v as? TextView)?.text?.let { " '" + it.take(24) + "'" } ?: "")) else kids.forEach { walk(it) }
+                }
+                for (i in 0 until childCount) getChildAt(i)?.let { walk(it) }
+                android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms via $via; asked by ${asked.joinToString().ifEmpty { "the list or a parent" }}")
             }
             super.onLayoutChildren(recycler, state)
         }
