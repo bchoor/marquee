@@ -51,7 +51,7 @@ while IFS= read -r line <&3; do
         fi
         $A shell am force-stop com.bchoor.marquee
         $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
-          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",$([ "$k" = PLAYEP ] && echo '\"episode\":\"S1 E1\",')\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",$([ "$k" = PLAYEP ] && echo '"episode":"S1 E1",')\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
         sleep 12 ;;
       STATSBTN)
         # bring up the controls, walk Right to the stats button (checked by focus, not by count)
@@ -76,7 +76,7 @@ while IFS= read -r line <&3; do
   n=$((n + 1)); f=$(printf '%02d-%s' "$n" "$name")
   $A exec-out screencap -p > "$OUT/$f.png"
   # a playing video can make a dump fail ("could not get idle state"): try again
-  for try in 1; do
+  for try in 1 2 3; do
     $A shell rm -f /sdcard/ui.xml
     $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1 && break
     sleep 1
