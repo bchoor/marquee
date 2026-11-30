@@ -1,6 +1,6 @@
 # Settings > Add-ons order (marquee PR #110). The stand-in add-on checks (C1 to C6) run in tools/screens/tests/addon-order.sh
 # (Test workflow); this walk shows the section on the CI emulator's own add-ons.
 # 01-addons: the Add-ons section: the lede says sources rank by resolution, then this order; each add-on that gives
-# The test strips the "@provider" part of source keys (keys carry it since #123).
 # sources has a number at the left, the others a dot
+# The test strips the "@provider" part of source keys (keys carry it since #123).
 addons: START READY:Popular_Movies LEFT DOWN DOWN DOWN DOWN DOWN DOWN OK READY:Settings DOWN DOWN WAIT1 RIGHT READY:Sources_rank_by_resolution
