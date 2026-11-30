@@ -46,6 +46,11 @@ object Ui {
     const val TORRENTIO = 0xFF5B4BB5.toInt()
     const val AIOSTREAMS = 0xFF1E6E8C.toInt()
     const val DOWNLOADS = 0xFF9A5B12.toInt()
+    /** Source cards: one chip colour per provider (Bikram, 2026-11-30) */
+    const val REAL_DEBRID = 0xFF2A5FA8.toInt()
+    const val TORBOX = 0xFF5B4BB5.toInt()
+    const val EASYNEWS = 0xFF1E6E8C.toInt()
+    const val USENET = 0xFF9A5B12.toInt()
     /** How much a focused poster or card grows: little, so it never crowds the row's title */
     const val GROW = 1.04f
     /** How much a focused pill, tab or chip grows */
@@ -134,8 +139,6 @@ object Ui {
     const val LIVE_BAR_ON = 0xFFD9DCE6.toInt()
     const val LIVE_BAR = 0x2EFFFFFF
     const val NOTE_ON_WHITE = 0xFF41475E.toInt()
-    const val FROM_TORRENTIO = 0xFF5AA9FF.toInt()
-    const val FROM_TORBOX = 0xFFC79BFF.toInt()
     const val HERO_TRACK = 0x40FFFFFF
     const val SETTINGS_RAIL_LIVE = 0xE60E1430.toInt()
     const val SETTINGS_RAIL = 0xFF0E1430.toInt()
@@ -184,6 +187,16 @@ object Ui {
     const val ROWS_GAP = 12
     /** The filter sheet's width */
     const val SHEET_W = 330
+
+    /** A source card's provider chip (Source.provider) */
+    fun providerColor(provider: String): Int = when (provider) {
+        Emby.serverName -> EMBY
+        "Real-Debrid" -> REAL_DEBRID
+        "TorBox" -> TORBOX
+        "Easynews" -> EASYNEWS
+        "Usenet" -> USENET
+        else -> 0xFF4A5068.toInt()
+    }
 
     fun addonColor(name: String): Int = when {
         name.contains("emby", true) || name.contains("jellyfin", true) -> EMBY

@@ -221,36 +221,49 @@ class Source(val addon: Addon, val json: JSONObject) {
         if (first.isEmpty() || first.equals(addon.name, true)) addon.name else "${addon.name} · ${first.take(28)}"
     }
 
-    /** Where it really comes from: Torrentio, or the service an add-on like AIOStreams got it from */
-    val provider: String = run {
-        val service = listOf("Easynews" to "easynews", "TorBox" to "torbox", "Real-Debrid" to "real-?debrid|\\[rd", "AllDebrid" to "alldebrid|\\[ad",
-            "Premiumize" to "premiumize|\\[pm", "Debrid-Link" to "debrid-?link|\\[dl", "Usenet" to "usenet|nzb")
-            .firstOrNull { Regex(it.second, RegexOption.IGNORE_CASE).containsMatchIn(name) }?.first
-        when {
-            addon.name.contains("torrentio", true) -> if (service != null && service != "Easynews") "Torrentio · $service" else "Torrentio"
-            service != null -> service
-            else -> addon.name
-        }
-    }
+    /**
+     * Who serves the file (Bikram, 2026-11-30: "it's the provider really that matters, the indexing/aggregation
+     * is just a conduit"): Real-Debrid, TorBox, Easynews, Usenet, your own server; never the add-on that found it.
+     * Read from the add-on's name line ("[RD+] Torrentio", "[TB+] Torrentio", "Easynews++"), else its title
+     * (altmount names only its indexer, "NZBHydra2", so it is Usenet); an add-on that names none keeps its own name.
+     */
+    val provider: String = if (local) Emby.serverName else
+        providerIn(name) ?: providerIn(json.optString("title"), usenetOnly = true) ?: TitleActivity.short(addon.name)
 
     /** One colour per provider, so they can be told apart at a glance */
-    val providerColor: Int = when {
-        local -> Ui.ACCENT
-        provider.startsWith("Torrentio") -> Ui.FROM_TORRENTIO
-        provider.startsWith("Easynews") -> Ui.GO
-        provider.startsWith("TorBox") -> Ui.FROM_TORBOX
-        else -> Ui.PEACH
-    }
+    val providerColor: Int = Ui.providerColor(provider)
 
-    /** What the player keeps this source's audio choice under */
-    val key: String = json.optString("infoHash").takeIf { it.isNotEmpty() }?.let { "$it/${json.optInt("fileIdx", 0)}" }
-        ?: fileName.ifEmpty { url.substringBefore('?') }
+    /** What the player keeps this source's audio choice, DOWN and WILL PLAY under: one per file and provider */
+    val key: String = (json.optString("infoHash").takeIf { it.isNotEmpty() }?.let { "$it/${json.optInt("fileIdx", 0)}" }
+        ?: fileName.ifEmpty { url.substringBefore('?') }) + "@" + provider
+
+    /**
+     * The same file from the same provider, whichever add-on found it (Torrentio's and AIOStreams' Real-Debrid
+     * copy of one release): the list shows it once
+     */
+    val same: String = if (fileName.isNotEmpty()) "${fileName.trim().lowercase()}@$provider" else key
+
 
     val headers: JSONObject? = json.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
 
     init { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.note("mq.parse", System.nanoTime() - readStart) }
 
     companion object {
+        /** The providers, in the order the From filter lists them */
+        val PROVIDERS = listOf(Emby.serverName, "Real-Debrid", "TorBox", "Easynews", "Usenet", "AllDebrid", "Premiumize", "Debrid-Link")
+
+        /** A card's provider chip: RD and TB as Torrentio tags them (Bikram, 2026-11-30; the bolt says cached), the rest spelled out */
+        fun chipLabel(provider: String): String = when (provider) { "Real-Debrid" -> "RD"; "TorBox" -> "TB"; else -> provider.uppercase() }
+
+        /** The provider a line names: a word ("TorBox") or a debrid tag ("[TB+]", "[RD⚡]") */
+        fun providerIn(text: String, usenetOnly: Boolean = false): String? {
+            val all = listOf("Easynews" to "easynews", "TorBox" to "torbox|\\[tb\\b", "Real-Debrid" to "real-?debrid|\\[rd\\b",
+                "AllDebrid" to "alldebrid|\\[ad\\b", "Premiumize" to "premiumize|\\[pm\\b", "Debrid-Link" to "debrid-?link|\\[dl\\b",
+                "Usenet" to "usenet|nzb")
+            return (if (usenetOnly) all.filter { it.first == "Easynews" || it.first == "Usenet" } else all)
+                .firstOrNull { Regex(it.second, RegexOption.IGNORE_CASE).containsMatchIn(text) }?.first
+        }
+
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
         /** [keep]: the source used last, never hidden by Settings > Sources, so the card Play starts (WILL PLAY) is on screen */
         fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = ""): List<Source> {
