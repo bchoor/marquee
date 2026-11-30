@@ -107,7 +107,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
         // "testSources": a base URL whose test.mp4 the title page offers as two test sources
-        i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it) }
+        i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it); Prefs.setText("test_order", i.getStringExtra("testOrder").orEmpty()) }
+        // "testReset": no dead sources and no remembered source (tools/playback/fallback.sh starts each case clean)
+        if (i.hasExtra("testReset")) { DeadSources.reset(); Prefs.setText("last_source:tt0903747:1:1", "") }
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"
@@ -118,6 +120,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 if (i.hasExtra("testNext")) Play.Next("tt0903747:1:${i.getIntExtra("testEp", 1) + 1}", "S1 E${i.getIntExtra("testEp", 1) + 1}", "") else null) }
         }
         if (i.hasExtra("testOpen")) Session.open(this, show)
+        // "testTitle": "play" or "open" the page of S1 E1 with the test sources (the page plays them as it would, with its fallback order)
+        i.getStringExtra("testTitle")?.let { Session.open(this, show.copy(videoId = "tt0903747:1:1"), autoplay = it == "play") }
         // "testMovie": a film id, played (from "testFrom") as a film instead of the episode
         i.getStringExtra("testMovie")?.let { id ->
             val film = Item(id, "movie", "Test film", "", "", "", "")

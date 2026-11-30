@@ -779,7 +779,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onVideoSizeChanged(videoSize: VideoSize) { extras?.changed() }
             override fun onRenderedFirstFrame() {
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
-                if (!isLive && stream.optString("videoId").isNotEmpty()) PlaybackBus.listener?.onFirstFrame()
+                if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 extras?.changed()
@@ -1091,7 +1091,7 @@ class PlayerActivity : AppCompatActivity() {
         if (overlayUp) {
             overlayUp = false
             val pick = com.notdxbi.dxbi.tv.marquee.Play.switchTo
-            if (pick != null) { note("pick from the panel, playing it from here"); finishWith(switch = true) }
+            if (pick != null) { note("pick from the panel, playing it from ${player?.currentPosition} ms"); finishWith(switch = true) }
             else if (deadHeld) finishWith(error = lastError, dead = !deadFinal)
         }
         if (liveReleased) { recreate(); return }
