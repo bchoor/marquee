@@ -33,14 +33,16 @@ for m in re.finditer(r'<node [^>]*>', x):
     if not b: continue
     t = re.search(r' text="([^"]*)"', n).group(1); d = re.search(r'content-desc="([^"]*)"', n).group(1)
     nodes.append((int(b.group(2)), int(b.group(1)), t, d, 'focused="true"' in n))
-titles = sorted((y, re.sub(r'\s+\d+$', '', t)) for y, x0, t, d, f in nodes if re.match(r'^.+   \d+$', t))
-for i, (y, name) in enumerate(titles):
+titles = sorted((y, re.sub(r'\s+\d+$', '', t), x0) for y, x0, t, d, f in nodes if re.match(r'^.+   \d+$', t))
+for i, (y, name, tx) in enumerate(titles):
     end = titles[i + 1][0] if i + 1 < len(titles) else 10**6
-    cards = sorted((x0, d, f) for yy, x0, t, d, f in nodes if d and y < yy < end)
+    # the side menu's words share the rows' height: only what starts at or right of the row's title counts
+    cards = sorted((x0, d, f) for yy, x0, t, d, f in nodes if d and y < yy < end and x0 >= tx - 40)
     print(name + "|" + ",".join(d for _, d, _ in cards) + "|" + ",".join(d for _, d, f in cards if f))
 PY
 }
-pref() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | grep "name=\"$1\"" | sed 's/.*">//; s/<\/string>//'; }
+# a pref's first line (the XML keeps newlines as &#10;)
+pref() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | grep "name=\"$1\"" | sed 's/.*">//; s/<\/string>//; s/&#10;.*//'; }
 cold() { $A shell am force-stop $PKG; sleep 1; $A shell am start -n $HOME_ACT --ez testSplash true >/dev/null; sleep "$1"; }
 
 # seed: the Continue watching row and the playlist with three channels watched
@@ -63,7 +65,7 @@ top=$($A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mRe
 newest=$(pref live_recent | head -1)
 $A exec-out screencap -p > "$OUT/home-live-c3.png"
 case "$top" in *PlayerActivity*) [ "$newest" = "US News|c1" ] && ok=1 || ok=0;; *) ok=0;; esac
-res C3 $ok "front: ${top##* } / newest watched: '$newest'"
+res C3 $ok "front: $(echo "$top" | grep -o '[A-Za-z]*Activity' | tail -1) / newest watched: '$newest'"
 
 # C4: no channels watched
 $A shell am force-stop $PKG
