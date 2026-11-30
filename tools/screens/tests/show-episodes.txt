@@ -1,0 +1,14 @@
+# Show page on the collection's cards (Bikram, 2026-11-30), criteria C1-C5. Breaking Bad, S3 E1 finished, so S3 E2 is up next.
+# C1: the page opens on S3 E2 as the chosen card, the remote on its Play
+open: OPENSHOW READY:Season_3 FOCUSDESC:Play CHOSEN:E2_
+# C3: Watched on the up-next episode sticks: the chip reads Watched and the card is ticked
+mark: RIGHT OK WAIT1 FOCUSDESC:Watched CHOSEN:E2_ CHOSENWATCHED
+# C4: OK on it again undoes it (the log has "trakt on=false")
+undo: OK WAIT1 FOCUSDESC:Mark_as_watched CHOSENUNWATCHED
+# C5: up moves the chosen card to E1, with the remote on its Play
+up: LEFT UP CHOSEN:E1_ FOCUSDESC:Play
+# C2: up from the season's first episode lands on the Season 3 chip, not Season 1
+strip: UP FOCUS:Season_3
+# C5: down comes back to E1, down again to E2; right past the last button reaches the Sources panel (no filter sheet)
+down: DOWN DOWN CHOSEN:E2_ FOCUSDESC:Play
+panel: PANEL NOTEXT:Filter_sources
