@@ -43,6 +43,7 @@ while IFS= read -r line <&3; do
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
       OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
       OPENRESUME) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --el testResumeMs 600000 >/dev/null; sleep 6 ;;
+      CWSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --ez testLibrary true --es testShowType movie >/dev/null; sleep 6 ;;
       OPENSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0903747 --es type series --es name "'Breaking_Bad'" --es testWatched tt0903747:3:1 >/dev/null; sleep 6 ;;
       UPTO:*) t=${k#UPTO:}; t=${t//_/ }; got=""
         for i in 1 2 3 4 5 6; do
