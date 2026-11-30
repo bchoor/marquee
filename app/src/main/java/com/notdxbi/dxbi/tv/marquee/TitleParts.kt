@@ -189,7 +189,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         if (!download && s.key == willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
         // a source that came back dead (a takedown, a fake): said on the card, the card dimmed, still pickable
         val dead = !download && DeadSources.isDead(s.key)
-        if (dead) h.tags.addView(ctx.badge("UNAVAILABLE", Badge.WARN), gap())
+        if (dead) h.tags.addView(ctx.badge("DOWN", Badge.DOWN), gap())
         h.itemView.alpha = if (dead) 0.45f else 1f
         for ((text, kind) in s.badges()) h.tags.addView(ctx.badge(text, kind), gap())
         h.size.text = if (download) listOf(s.size, movielib.estimate(s.sizeBytes)).filter { it.isNotEmpty() }.joinToString("  ·  ") else s.size

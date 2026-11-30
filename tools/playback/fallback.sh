@@ -5,7 +5,7 @@
 # served by fallback_server.py on the host (10.0.2.2 from the emulator), which counts the requests to each:
 #   A 503 "No playable release found"   B 404   C 302 to Real-cachesvc's failed-file clip   D the 2 min film
 #   E the film after 6 s   F the film (a second working row to pick)
-#  1 A dead: one request to A (no retry), the Toast, B starts      5 re-opened title: A, B, C UNAVAILABLE, below D
+#  1 A dead: one request to A (no retry), the Toast, B starts      5 re-opened title: A, B, C DOWN, below D
 #  2 A, B, C dead: "pick one" Toast and the Sources panel on top    6 E (6 s slow) plays and is not marked dead
 #  3 order A, D: D's first frame within 15 s of Play                7 B being tried: Sources, pick D, retries stop
 #  4 Sources button over D: panel with the filter pill, a pick plays within 5 s of the same spot
@@ -62,7 +62,7 @@ openpanel() {
   $A shell input keyevent 23; sleep 1.5
   top | grep -q SourcesOverlayActivity
 }
-# cards: the stand-in cards on screen, "D A! B! | D" (a ! after the letter: UNAVAILABLE; after |: the focused card)
+# cards: the stand-in cards on screen, "D A! B! | D" (a ! after the letter: DOWN; after |: the focused card)
 cards() { dump "$WORK/c.xml"; python3 -I "$HERE/cards.py" "$WORK/c.xml" 2>/dev/null; }
 # pickrow LETTER: Down from the focused card to LETTER's card, then OK (by the order dumped, not a count)
 pickrow() {
@@ -106,7 +106,7 @@ if want 5; then
   for i in 1 2 3 4 5 6 7 8; do c=$(cards); case "$c" in *D*A*B*C*) break;; esac; sleep 1; done
   echo "title: $c" >> "$OUT/result.txt"; $A exec-out screencap -p > "$OUT/c5.png"
   order=${c%% |*}
-  if [ "$order" = "D A! B! C!" ]; then pass "C5 A, B, C show UNAVAILABLE and sort below D ($c)"
+  if [ "$order" = "D A! B! C!" ]; then pass "C5 A, B, C show DOWN and sort below D ($c)"
   else fail "C5 expected 'D A! B! C!', got '$c'"; fi
 fi
 
