@@ -1465,7 +1465,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** "Plays 4K DV · TrueHD · Atmos · Extended · Torrentio · last used · ▶ to change": the source Resume and ↺ use */
+    /** "Plays 4K DV · TrueHD · Atmos · Extended · Real-Debrid · last used · ▶ to change": the source Resume and ↺ use, named by its provider */
     private fun paintPlays(best: Source?) {
         if (!::playsLine.isInitialized) return
         playsBolt.visibility = if (best != null && best.instant && !best.local) View.VISIBLE else View.GONE
@@ -1475,7 +1475,7 @@ open class TitleActivity : PageActivity() {
         }
         val what = listOf(listOf(best.resLabel, best.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "),
             best.soundLabel, best.edition.lowercase().replaceFirstChar { it.uppercase() }).filter { it.isNotEmpty() }.joinToString(" · ")
-        val from = if (best.local) Emby.serverName else short(best.addon.name)
+        val from = best.provider
         val why = if (best.key == Prefs.text("last_source:$videoId")) "last used" else "best"
         playsLine.text = SpannableStringBuilder("Plays  ").apply {
             val a = length
