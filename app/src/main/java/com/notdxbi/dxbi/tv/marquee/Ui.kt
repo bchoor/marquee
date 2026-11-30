@@ -147,7 +147,6 @@ object Ui {
     const val DASH = 0x30FFFFFF
     const val NAVY_CLEAR = 0x000B1026
     const val GUIDE_EMPTY = 0x0AFFFFFF
-    const val CARD_SHADE = 0xE6000000.toInt()
     const val CLEAR = 0x00000000
     const val SPLASH_TOP = 0xFF3A4A8C.toInt()
     const val SPLASH_LEFT = 0xFF1F2A5C.toInt()
@@ -281,6 +280,8 @@ fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.
     if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
     if (reserve && lines > 0) setLines(lines)
     includeFontPadding = false
+    // a glyph from a fallback font (★, 🍅) never makes its line taller, so texts side by side share one baseline
+    if (android.os.Build.VERSION.SDK_INT >= 28) isFallbackLineSpacing = false
 }
 
 /**
