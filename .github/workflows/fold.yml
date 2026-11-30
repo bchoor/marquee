@@ -23,7 +23,8 @@ jobs:
           fetch-depth: 0
       - name: main's app (baseline)
         if: matrix.app == 'main'
-        run: git checkout origin/main -- app/
+        # main's app only: files this branch added would stay behind and fail main's build
+        run: rm -rf app && git checkout origin/main -- app/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
