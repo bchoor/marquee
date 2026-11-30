@@ -21,8 +21,9 @@ object TestSeed {
     fun apply(ctx: Context, i: Intent) {
         if (i.hasExtra("testSlowMs")) Prefs.setText("test_slow", i.getIntExtra("testSlowMs", 0).toString())
         // "testLibrary": two titles part-way through, so Home has a Continue watching row
+        // "testShowType": the kind the show's entry was written with (tools/screens/tests/cw-show.sh: not "series")
         if (i.hasExtra("testLibrary")) Prefs.setText("test_library", JSONArray()
-            .put(entry("tt0903747", "series", "Breaking Bad", "tt0903747:1:2", "2026-11-30T10:00:00.000Z"))
+            .put(entry("tt0903747", i.getStringExtra("testShowType") ?: "series", "Breaking Bad", "tt0903747:1:2", "2026-11-30T10:00:00.000Z"))
             .put(entry("tt0111161", "movie", "The Shawshank Redemption", "tt0111161", "2026-11-29T10:00:00.000Z"))
             .toString())
         // "testLive": a base URL serving test.mp4 and logo.png; four channels, three of them watched (C3 newest)
