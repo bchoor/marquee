@@ -55,12 +55,6 @@ object Prefs {
     /** "All", "4K" or "1080p": where the Filter button starts */
     val defaultRes get() = listOf("All", "4K", "1080p")[choice("src_res", 0).coerceIn(0, 2)]
     val defaultMust: Set<String> get() = if (ready && p.contains("src_must")) set("src_must") else setOf("Instant")
-    /**
-     * The Sources / Download filter: for each group, the chips ticked (none: everything shows). It sticks
-     * across titles. Until a group is first changed, Settings > Sources says where it starts.
-     */
-    fun filterPicked(group: String, start: () -> Set<String>): Set<String> = if (has("flt_on_$group")) set("flt_on_$group") else start()
-    fun setFilterPicked(group: String, picked: Set<String>) = setSet("flt_on_$group", picked)
     val perRes get() = PER_RES[choice("src_per_res", 1).coerceIn(0, 3)]
     /** a new key, so every TV starts on 200 GB (Bikram: 100 GB is too low for 4K) */
     val max4kGb get() = MAX_4K[choice("src_max4k_v2", 6).coerceIn(0, MAX_4K.size - 1)]
@@ -151,4 +145,20 @@ object Prefs {
     val SCREENSAVER = listOf(0, 5, 10)
     val screensaverMin get() = SCREENSAVER[choice("screensaver", 1).coerceIn(0, 2)]
     val statsOverlay get() = on("stats_overlay", false)
+}
+
+/**
+ * The Sources / Download filter, per title (Bikram, 2026-11-30): a show (all its episodes share it) or a film. It is
+ * kept in memory only, never saved, so a filter set on a title page carries into the player's Sources panel for that
+ * title and never reaches another title. A title not seen yet starts where Settings > Sources says.
+ */
+object TitleFilters {
+    private const val KEEP = 30
+    private val byTitle = LinkedHashMap<String, HashMap<String, Set<String>>>(16, 0.75f, true)
+    fun has(title: String) = byTitle.containsKey(title)
+    fun get(title: String, group: String): Set<String>? = byTitle[title]?.get(group)
+    fun set(title: String, group: String, picked: Set<String>) {
+        byTitle.getOrPut(title) { HashMap() }[group] = picked.toSet()
+        while (byTitle.size > KEEP) byTitle.remove(byTitle.keys.first())
+    }
 }
