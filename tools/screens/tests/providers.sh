@@ -3,7 +3,7 @@
 # checks, under 2 minutes. Stand-ins (debug hook testProviders): one 4K release on Real-Debrid (from Torrentio and from
 # AIOStreams) and on TorBox (Torrentio [TB+]), an Easynews++ file, an altmount file (it names only NZBHydra2) and, with
 # "1", a Jellyfin copy. Cards are read from the screen (uiautomator), the From chips and Stats From from the log (MarqueeProvider).
-#  C1 the cards read REAL-DEBRID and TORBOX; no card names an add-on (TORRENTIO, AIOSTREAMS, EASYNEWS++, ALTMOUNT)
+#  C1 the cards read RD and TB (Bikram, 2026-11-30: short, as Torrentio tags them); no card names an add-on (TORRENTIO, AIOSTREAMS, EASYNEWS++, ALTMOUNT)
 #  C2 the Real-Debrid copy marked DOWN: its card shows DOWN, the TorBox card (same hash) does not
 #  C3 the Real-Debrid file from Torrentio and AIOStreams is one card (4 cards in all)
 #  C4 From chips Jellyfin|Real-Debrid|TorBox|Easynews|Usenet; with TorBox ticked, only TorBox cards are listed
@@ -46,10 +46,10 @@ for n in ET.parse(sys.argv[1]).iter("node"):
 stop; home --es testProviders 2 --es testPick "''" --es testDead "$RD"; title
 c=$(cards); echo "$c" > "$OUT/cards.txt"
 $A shell screencap -p /sdcard/p1.png; $A pull /sdcard/p1.png "$OUT/p1-cards.png" >/dev/null
-rd=$(echo "$c" | grep -c '|REAL-DEBRID$'); tb=$(echo "$c" | grep -c '|TORBOX$'); n=$(echo "$c" | grep -c ' :: ')
+rd=$(echo "$c" | grep -c '|RD$'); tb=$(echo "$c" | grep -c '|TB$'); n=$(echo "$c" | grep -c ' :: ')
 ad=$(echo "$c" | grep -cE '(::|\|) ?(TORRENTIO|AIOSTREAMS|EASYNEWS\+\+|ALTMOUNT)(\||$)')
-if [ "$rd" = 1 ] && [ "$tb" = 1 ] && [ "$ad" = 0 ]; then res C1 1 "REAL-DEBRID $rd, TORBOX $tb, add-on chips $ad"; else res C1 0 "REAL-DEBRID $rd, TORBOX $tb, add-on chips $ad: $c"; fi
-rdd=$(echo "$c" | grep '|REAL-DEBRID$' | grep -c '|DOWN|'); tbd=$(echo "$c" | grep '|TORBOX$' | grep -c '|DOWN|')
+if [ "$rd" = 1 ] && [ "$tb" = 1 ] && [ "$ad" = 0 ]; then res C1 1 "RD $rd, TB $tb, add-on chips $ad"; else res C1 0 "RD $rd, TB $tb, add-on chips $ad: $c"; fi
+rdd=$(echo "$c" | grep '|RD$' | grep -c '|DOWN|'); tbd=$(echo "$c" | grep '|TB$' | grep -c '|DOWN|')
 if [ "$rdd" = 1 ] && [ "$tbd" = 0 ] && [ "$tb" = 1 ]; then res C2 1 "Real-Debrid DOWN, TorBox not"; else res C2 0 "Real-Debrid DOWN $rdd, TorBox DOWN $tbd"; fi
 if [ "$rd" = 1 ] && [ "$n" = 4 ]; then res C3 1 "one Real-Debrid card, $n cards ($(log | grep -o 'keys: .*' | tail -1))"; else res C3 0 "Real-Debrid cards $rd, $n cards"; fi
 en=$(echo "$c" | grep -c '|EASYNEWS$'); us=$(echo "$c" | grep -c '|USENET$')
@@ -58,7 +58,7 @@ if [ "$en" = 1 ] && [ "$us" = 1 ]; then res C6 1 "EASYNEWS $en, USENET $us"; els
 # C4: with the Jellyfin copy, then TorBox ticked
 stop; home --es testProviders 1 --es testPick "TorBox"; title
 f=$(log | grep -o 'from: .*' | tail -1); c=$(cards)
-others=$(echo "$c" | grep ' :: ' | grep -vc '|TORBOX$'); tb=$(echo "$c" | grep -c '|TORBOX$')
+others=$(echo "$c" | grep ' :: ' | grep -vc '|TB$'); tb=$(echo "$c" | grep -c '|TB$')
 $A shell screencap -p /sdcard/p2.png; $A pull /sdcard/p2.png "$OUT/p2-torbox-ticked.png" >/dev/null
 if [ "$f" = "from: Jellyfin|Real-Debrid|TorBox|Easynews|Usenet" ] && [ "$tb" -ge 1 ] && [ "$others" = 0 ]; then res C4 1 "$f; TorBox ticked: $tb TorBox card, $others others"; else res C4 0 "'$f'; TorBox ticked: $tb TorBox, $others others"; fi
 

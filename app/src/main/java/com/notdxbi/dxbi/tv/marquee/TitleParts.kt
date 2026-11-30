@@ -212,7 +212,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 
         // the provider that serves the file, never the add-on that found it (Bikram, 2026-11-30); Download keeps where the release is listed
         val from = if (download) (if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)) else s.provider
-        h.addon.text = from.uppercase()
+        h.addon.text = if (download) from.uppercase() else Source.chipLabel(from)
         h.addon.background = round(if (download) Ui.addonColor("download") else s.providerColor, 4, ctx)
         h.card.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} $from"
         h.card.setOnClickListener { onPlay(s) }

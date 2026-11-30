@@ -252,6 +252,9 @@ class Source(val addon: Addon, val json: JSONObject) {
         /** The providers, in the order the From filter lists them */
         val PROVIDERS = listOf(Emby.serverName, "Real-Debrid", "TorBox", "Easynews", "Usenet", "AllDebrid", "Premiumize", "Debrid-Link")
 
+        /** A card's provider chip: RD and TB as Torrentio tags them (Bikram, 2026-11-30; the bolt says cached), the rest spelled out */
+        fun chipLabel(provider: String): String = when (provider) { "Real-Debrid" -> "RD"; "TorBox" -> "TB"; else -> provider.uppercase() }
+
         /** The provider a line names: a word ("TorBox") or a debrid tag ("[TB+]", "[RD⚡]") */
         fun providerIn(text: String, usenetOnly: Boolean = false): String? {
             val all = listOf("Easynews" to "easynews", "TorBox" to "torbox|\\[tb\\b", "Real-Debrid" to "real-?debrid|\\[rd\\b",
