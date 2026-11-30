@@ -15,7 +15,11 @@ object TestSeed {
     /** The library Api.library() answers with in the debug preview (signed out); empty when none was seeded */
     fun library(): List<JSONObject> = Prefs.text("test_library").takeIf { it.isNotEmpty() }?.let { JSONArray(it).objects() }.orEmpty()
 
+    /** "testSlowMs": the preview library answers this much later, so a page's loading moment can be seen */
+    suspend fun slow() { Prefs.text("test_slow").toLongOrNull()?.takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) } }
+
     fun apply(ctx: Context, i: Intent) {
+        if (i.hasExtra("testSlowMs")) Prefs.setText("test_slow", i.getIntExtra("testSlowMs", 0).toString())
         // "testLibrary": two titles part-way through, so Home has a Continue watching row
         if (i.hasExtra("testLibrary")) Prefs.setText("test_library", JSONArray()
             .put(entry("tt0903747", "series", "Breaking Bad", "tt0903747:1:2", "2026-11-30T10:00:00.000Z"))
