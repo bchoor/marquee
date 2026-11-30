@@ -79,7 +79,7 @@ pickrow() {
 # 1: A answers 503 "No playable release found": no retry, the Toast, B starts
 if want 1; then
   begin A,B,D play reset
-  if toast "unavailable, trying" 8; then seen="the Toast was read on screen"; else seen="Toast not readable by uiautomator, its log line was checked instead"; fi
+  if toast "down, trying" 8; then seen="the Toast was read on screen"; else seen="Toast not readable by uiautomator, its log line was checked instead"; fi
   waitlog "first frame: Stand-in D" 12
   flog > "$OUT/c1.log"
   n=$(reqs A)

@@ -132,7 +132,7 @@ object Play : PlaybackBus.Listener {
         val n = deadRun + 1
         deadRun = 0
         note("gave up after $n dead (last: ${s.addon.name})")
-        Toast.makeText(app, if (n == 1) "That source is unavailable, pick one" else "$n sources unavailable, pick one", Toast.LENGTH_LONG).show()
+        Toast.makeText(app, if (n == 1) "That source is down, pick one" else "$n sources down, pick one", Toast.LENGTH_LONG).show()
     }
 
     override fun onFirstFrame() {
@@ -151,17 +151,17 @@ object Play : PlaybackBus.Listener {
         val next = nextAfter(dead)
         if (next == null || deadRun >= MAX_DEAD) {
             note("gave up after $deadRun dead" + if (next == null) " (no other source)" else "")
-            Toast.makeText(app, if (deadRun == 1) "That source is unavailable, pick one" else "$deadRun sources unavailable, pick one", Toast.LENGTH_LONG).show()
+            Toast.makeText(app, if (deadRun == 1) "That source is down, pick one" else "$deadRun sources down, pick one", Toast.LENGTH_LONG).show()
             deadRun = 0
             return
         }
         note("next: ${next.addon.name} ${next.resLabel} after dead ${dead?.addon?.name}")
-        Toast.makeText(app, "${dead?.let { DeadSources.label(it) } ?: "Source"} unavailable, trying ${DeadSources.label(next)}…", Toast.LENGTH_LONG).show()
+        Toast.makeText(app, "${dead?.let { DeadSources.label(it) } ?: "Source"} down, trying ${DeadSources.label(next)}…", Toast.LENGTH_LONG).show()
         announce = "Playing ${DeadSources.label(next)}"
         scope.launch { start(app, item, playingVideo, playingLabel, next, Session.addons, positionMs, nextUp, fallback = true) }
     }
 
-    suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false, fallback: Boolean = false) {
+    suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false, fallback: Boolean = false, sameSpot: Boolean = false) {
         if (source.url.isEmpty()) { Toast.makeText(context, "This source has no link to play", Toast.LENGTH_SHORT).show(); return }
         if (!auto) autoInARow = 0
         // a fresh play (not a fallback of the last one) starts a new run of tries
@@ -196,7 +196,8 @@ object Play : PlaybackBus.Listener {
             MarqueeServer.fileKey(source.json, source.fileName)?.let { stream.put("scrubKey", it) }
             if (Regex("""^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$""").matches(videoId)) stream.put("scrubTitle", videoId)
         }
-        if (resumeMs > 30_000) stream.put("startMs", resumeMs)
+        // a fallback or a pick in the Sources panel goes on from the very spot, however early it is
+        if (resumeMs > 30_000 || (fallback || sameSpot) && resumeMs > 0) stream.put("startMs", resumeMs)
         // Settings → Audio & subtitles
         Prefs.audioLanguage?.let { stream.put("audioLanguage", it) }
         // "Find subtitles…" lists only this language
@@ -503,7 +504,7 @@ object Play : PlaybackBus.Listener {
         if (close.optBoolean("switch")) switchTo?.let { picked ->
             switchTo = null
             note("switched to ${picked.addon.name} ${picked.resLabel}")
-            scope.launch { start(app, item, playingVideo, playingLabel, picked, Session.addons, close.optLong("timeMs"), nextUp) }
+            scope.launch { start(app, item, playingVideo, playingLabel, picked, Session.addons, close.optLong("timeMs"), nextUp, sameSpot = true) }
         }
         val n = next
         if (close.optBoolean("next") && n != null) playNext(item, n, close.optBoolean("auto"))
