@@ -29,15 +29,18 @@ $A shell am start -n $HOME_ACT --es testProviders 1 --es testPick "''" >/dev/nul
 $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null; sleep 4
 echo "== start" | tee -a "$OUT/result.txt"; focused s0
 $A exec-out screencap -p > "$OUT/s0.png"
-for k in 1 2; do
-  $A shell input keyevent 22; sleep 1.2
+# Right along the buttons into the Sources panel, then on: what each Right lands on
+for k in 1 2 3 4 5 6 7 8 9 10 11; do
+  $A shell input keyevent 22; sleep 1
   echo "== after Right $k" | tee -a "$OUT/result.txt"; focused r$k
   $A exec-out screencap -p > "$OUT/r$k.png"
 done
+# Down to the next source card, then Right
 $A shell input keyevent 4; sleep 1
+echo "== Back" | tee -a "$OUT/result.txt"; focused b1
 $A shell input keyevent 20; sleep 1
-echo "== Back, Down" | tee -a "$OUT/result.txt"; focused d1
-$A shell input keyevent 22; sleep 1.2
+echo "== Down" | tee -a "$OUT/result.txt"; focused d1
+$A shell input keyevent 22; sleep 1
 echo "== Right" | tee -a "$OUT/result.txt"; focused d2
 $A exec-out screencap -p > "$OUT/d2.png"
 $A shell am force-stop $PKG; $A shell am start -n $HOME_ACT --es testProviders "''" >/dev/null
