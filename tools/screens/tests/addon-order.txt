@@ -1,4 +1,5 @@
 # Settings > Add-ons order (marquee PR #110). The stand-in add-on checks (C1 to C6) run in tools/screens/tests/addon-order.sh
+# The test reads source keys without their "@provider" part (keys carry it since #123).
 # (Test workflow); this walk shows the section on the CI emulator's own add-ons.
 # 01-addons: the Add-ons section: the lede says sources rank by resolution, then this order; each add-on that gives
 # sources has a number at the left, the others a dot
