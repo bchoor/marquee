@@ -18,7 +18,17 @@ key() { adb shell input keyevent "$1"; sleep "${2:-0.6}"; }
 adb shell am force-stop $P
 adb shell monkey -p $P -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1
 sleep 20
-key 21; key 20; key 20; key 20; key 20; key 23 10; key 23 14
+key 21; key 20; key 20; key 20; key 20; key 23 10; key 23 0
+# the collection fetches its films from the network; wait for them (debug builds log "films shown"), up to 30 s.
+# A fetch that fails shows "Couldn't load this collection's films", so open the collection once more (Back, OK):
+# an empty answer is not cached, so the second open fetches again. No films after that is a network fault, not a fold result.
+films() { for _ in $(seq 30); do adb logcat -d -s Marquee:I | grep -q "films shown" && return 0; sleep 1; done; return 1; }
+if ! films; then
+  echo "the collection's films did not load in 30 s: opening it once more"
+  key 4 3; adb logcat -c; key 23 0
+  films || { adb exec-out screencap -p > "$OUT/1-open.png"; echo "the collection's films did not load twice (network): no fold measured"; exit 1; }
+fi
+sleep 3
 adb exec-out screencap -p > "$OUT/1-open.png"
 # where the remote is once the collection opens: the focused view and the film list's focusable cards
 adb shell dumpsys activity top > "$OUT/top-open.txt"
