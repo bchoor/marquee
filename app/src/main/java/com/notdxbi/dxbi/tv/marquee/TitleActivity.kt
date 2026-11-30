@@ -232,6 +232,10 @@ open class TitleActivity : PageActivity() {
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
         // the emulator test starts a film already on My List (debug builds only)
         if (BuildConfig.DEBUG && x.getBooleanExtra("testOnList", false)) Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false)
+        // and one left part-way ("testResumeMs"), so Play shows as Resume (tools/screens/tests/resume-icon.txt)
+        if (BuildConfig.DEBUG && x.hasExtra("testResumeMs")) Play.library[item.id] = Api.libraryItem(null, item).put("removed", true).put("temp", false).also {
+            it.getJSONObject("state").put("timeOffset", x.getLongExtra("testResumeMs", 0)).put("video_id", item.id).put("duration", 8_520_000L)
+        }
         // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
         // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
         // so Back from the player looked like a restart (Bikram, 2026-11-28)
@@ -431,7 +435,7 @@ open class TitleActivity : PageActivity() {
         headLine.addView(headText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         // the collection's own buttons, as before: My List (pins the collection) and More like this
         collIcons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-        val pin = icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
+        val pin = icon(Icons.MY_LIST, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
         collIcons.addView(pin, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)))
         if (Tmdb.enabled) collIcons.addView(icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { marginStart = dp(8) })
@@ -571,7 +575,7 @@ open class TitleActivity : PageActivity() {
     private fun updatePinButton() {
         val b = pinButton ?: return
         val on = Collections.isPinned(item.id)
-        b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
+        b.setImageResource(Icons.myList(on))
         b.contentDescription = if (on) "On My List" else "My List"
     }
 
@@ -748,16 +752,16 @@ open class TitleActivity : PageActivity() {
     private fun fillIcons() {
         val list = mutableListOf<IconPill>()
         if (mode == Mode.COLLECTION) { filmIcons(list); return }
-        playButton = icon(R.drawable.ic_mq_play, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
+        playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
         if (mode == Mode.MOVIE || mode == Mode.EPISODE) list += playButton else playButton.visibility = View.GONE
         // mock 2026-11-28: Resume, restart, +, thumbs up, thumbs down, Trailer, More like this, Download
-        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_replace, "Play from the start").apply {
+        if (mode == Mode.MOVIE) list += icon(Icons.RESTART, "Play from the start").apply {
             visibility = View.GONE
             setOnClickListener { pick()?.let { startOver = true; play(it) } }
             restartButton = this
         }
-        if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
-        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_check, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
+        if (mode != Mode.EPISODE) list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        if (mode == Mode.MOVIE) list += icon(Icons.WATCHED, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
         if (mode == Mode.MOVIE || mode == Mode.SHOW) {
             list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
             list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
@@ -771,7 +775,7 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.MOVIE) {
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
-            list += icon(R.drawable.ic_mq_replace, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+            list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
         // an episode: no showlib yet, so Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
         if (mode == Mode.EPISODE) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
@@ -788,10 +792,10 @@ open class TitleActivity : PageActivity() {
      * only when part-watched), + My List, Download, Trailer, ⓘ the movie page. Hold OK opens the quick menu.
      */
     private fun filmIcons(list: MutableList<IconPill>) {
-        playButton = icon(R.drawable.ic_mq_play, "Play").apply { setOnClickListener { playFilm(fromStart = false) } }
+        playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { playFilm(fromStart = false) } }
         list += playButton
-        list += icon(R.drawable.ic_mq_replace, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
-        list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        list += icon(Icons.RESTART, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
+        list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
         list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
         list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
         // no Replace your copy here: its ↺ looked the same as From the start (mock A2 has no such button)
@@ -813,9 +817,9 @@ open class TitleActivity : PageActivity() {
         val film = films.firstOrNull { it.id == target.id } ?: return
         val started = progressMs(film.id)
         val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_trailer, "Movie page") { Session.open(this, film.item()) })
-        if (started > 30_000) entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from ${clock(started)}") { playFilm(fromStart = false) }
-        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playFilm(fromStart = true) }
-        if (!Collections.watched(film.id)) entries += QuickMenu.Entry(R.drawable.ic_mq_check, "Mark as watched") { markFilmWatched(film) }
+        if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playFilm(fromStart = false) }
+        entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playFilm(fromStart = true) }
+        if (!Collections.watched(film.id)) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as watched") { markFilmWatched(film) }
         QuickMenu.menu(this, v, entries)
     }
 
@@ -1534,9 +1538,9 @@ open class TitleActivity : PageActivity() {
         val started = progressMs(r.id)
         val entries = mutableListOf(
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
-        if (started > 30_000) entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
-        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playRow(r, fromStart = true) }
-        if (!r.done) entries += QuickMenu.Entry(R.drawable.ic_mq_check, "Mark as watched") { markWatched(r) }
+        if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
+        entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playRow(r, fromStart = true) }
+        if (!r.done) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as watched") { markWatched(r) }
         QuickMenu.menu(this, v, entries)
     }
 
@@ -1906,6 +1910,7 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.COLLECTION) {
             val at = progressMs(videoId)
             playButton.contentDescription = if (at > 30_000) "Resume" else "Play"
+            playButton.setImageResource(Icons.play(at > 30_000))
             playButton.sub = when {
                 best == null && (asking > 0 || pendingLoad) -> "Finding sources…"
                 best == null -> if (sources.isEmpty()) "No sources" else ""
@@ -1917,6 +1922,7 @@ open class TitleActivity : PageActivity() {
             return
         }
         playButton.contentDescription = if (resumeMs() > 30_000) "Resume" else "Play"
+        playButton.setImageResource(Icons.play(resumeMs() > 30_000))
         restartButton?.visibility = if (resumeMs() > 30_000) View.VISIBLE else View.GONE
         if (mode == Mode.MOVIE) { paintLibrary(); paintMeta() }
         playButton.sub = when {
@@ -2044,7 +2050,7 @@ open class TitleActivity : PageActivity() {
         val b = listButton ?: return
         // a collection: + is the chosen film's My List (the collection's pin is in the hold menu)
         val on = Play.inWatchlist(target.id)
-        b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
+        b.setImageResource(Icons.myList(on))
         b.contentDescription = if (on) "On My List" else "My List"
     }
 
