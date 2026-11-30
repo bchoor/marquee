@@ -19,9 +19,11 @@ object Live {
     /** The channel playlist: one pasted in Settings, else the build's own (none in the Play build) */
     val playlist: String get() = Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }
     const val RECENT = "Recent"
+    /** A channel shown as a card (Home's Live TV row): its id is the channel's, its poster the channel's logo */
+    const val TYPE = "live"
 
     class Copy(val url: String, val res: String, val height: Int)
-    class Channel(val id: String, val name: String, val group: String, val copies: List<Copy>, val down: Int) {
+    class Channel(val id: String, val name: String, val group: String, val copies: List<Copy>, val down: Int, val logo: String = "") {
         val best get() = copies.firstOrNull()
         /** The guide's channel id (tvg-id) */
         val tvg get() = id.substringAfter('|')
@@ -55,7 +57,7 @@ object Live {
     private val resRx = Regex("""\[(\d{3,4})p]""")
 
     fun parse(text: String) {
-        data class Entry(val id: String, val name: String, val group: String, val res: String, val height: Int, val down: Boolean, val url: String)
+        data class Entry(val id: String, val name: String, val group: String, val res: String, val height: Int, val down: Boolean, val url: String, val logo: String)
         val entries = ArrayList<Entry>()
         var info: String? = null
         for (raw in text.lineSequence()) {
@@ -70,13 +72,15 @@ object Live {
             val name = title.replace("[DOWN]", "").replace(Regex("""\[[^\]]*]"""), "").trim()
             val group = Regex("""group-title="([^"]*)"""").find(i)?.groupValues?.get(1).orEmpty().ifEmpty { "Other" }
             val id = Regex("""tvg-id="([^"]*)"""").find(i)?.groupValues?.get(1).orEmpty().ifEmpty { name.lowercase() }
-            entries += Entry(id, name, group, if (h > 0) "${h}p" else "", h, down, line)
+            val logo = Regex("""tvg-logo="([^"]*)"""").find(i)?.groupValues?.get(1).orEmpty()
+            entries += Entry(id, name, group, if (h > 0) "${h}p" else "", h, down, line, logo)
         }
         val byKey = LinkedHashMap<String, MutableList<Entry>>()
         for (e in entries) byKey.getOrPut(e.group + "|" + e.id) { ArrayList() }.add(e)
         val list = byKey.values.map { es ->
             val up = es.filter { !it.down }.sortedByDescending { it.height }
-            Channel(es[0].group + "|" + es[0].id, es[0].name, es[0].group, up.map { Copy(it.url, it.res, it.height) }, es.count { it.down })
+            Channel(es[0].group + "|" + es[0].id, es[0].name, es[0].group, up.map { Copy(it.url, it.res, it.height) }, es.count { it.down },
+                es.firstOrNull { it.logo.isNotEmpty() }?.logo.orEmpty())
         }
         val order = list.map { it.group }.distinct().sortedBy { if (it == "US News") 0 else 1 }
         channels = list
@@ -96,6 +100,22 @@ object Live {
         lastId = c.id
         val ids = listOf(c.id) + Prefs.text("live_recent").split('\n').filter { it.isNotEmpty() && it != c.id }
         Prefs.setText("live_recent", ids.take(12).joinToString("\n"))
+    }
+
+    /**
+     * Home's Live TV row: the channels watched most recently, newest first (up to 10), as cards.
+     * Reads the playlist kept on the TV when Live TV has not loaded it yet; runs off the main thread.
+     */
+    suspend fun recentCards(ctx: Context): List<Item> = offMain {
+        if (channels.isEmpty()) cache(ctx).takeIf { it.exists() }?.let { parse(it.readText()) }
+        recent().filter { it.copies.isNotEmpty() }.take(10)
+            .map { c -> Item(c.id, TYPE, c.name, c.logo, "", "", "", subtitle = c.group) }
+    }
+
+    /** Live TV full screen on this channel (a card in Home's Live TV row) */
+    fun play(ctx: Context, id: String) {
+        lastId = id
+        open(ctx)
     }
 
     /** Opens Live TV full screen on the last channel watched (or the first news channel) */
