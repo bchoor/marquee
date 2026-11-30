@@ -1,0 +1,3 @@
+# Provider on each source (marquee PR #123). The six checks (C1 to C6) run in tools/screens/tests/providers.sh (Test
+# workflow); this walk shows the cards. 01-cards (C1): each card's chip names the provider, no card names an add-on
+cards: PROVIDERS NOTEXT:swarmIO

@@ -221,36 +221,49 @@ class Source(val addon: Addon, val json: JSONObject) {
         if (first.isEmpty() || first.equals(addon.name, true)) addon.name else "${addon.name} · ${first.take(28)}"
     }
 
-    /** Where it really comes from: swarmio, or the service an add-on like aggsrc got it from */
-    val provider: String = run {
-        val service = listOf("searchsrc" to "searchsrc", "clouddl" to "clouddl", "Real-cachesvc" to "real-?cachesvc|\\[rd", "Allcachesvc" to "allcachesvc|\\[ad",
-            "premsvc" to "premsvc|\\[pm", "cachesvc-Link" to "cachesvc-?link|\\[dl", "feednet" to "feednet|dlfile")
-            .firstOrNull { Regex(it.second, RegexOption.IGNORE_CASE).containsMatchIn(name) }?.first
-        when {
-            addon.name.contains("swarmio", true) -> if (service != null && service != "searchsrc") "swarmio · $service" else "swarmio"
-            service != null -> service
-            else -> addon.name
-        }
-    }
+    /**
+     * Who serves the file (Bikram, 2026-11-30: "it's the provider really that matters, the indexing/aggregation
+     * is just a conduit"): Real-cachesvc, clouddl, searchsrc, feednet, your own server; never the add-on that found it.
+     * Read from the add-on's name line ("[C1+] swarmio", "[C2+] swarmio", "searchsrc++"), else its title
+     * (streammount names only its indexer, "dlfileHydra2", so it is feednet); an add-on that names none keeps its own name.
+     */
+    val provider: String = if (local) Emby.serverName else
+        providerIn(name) ?: providerIn(json.optString("title"), feednetOnly = true) ?: TitleActivity.short(addon.name)
 
     /** One colour per provider, so they can be told apart at a glance */
-    val providerColor: Int = when {
-        local -> Ui.ACCENT
-        provider.startsWith("swarmio") -> Ui.FROM_swarmIO
-        provider.startsWith("searchsrc") -> Ui.GO
-        provider.startsWith("clouddl") -> Ui.FROM_clouddl
-        else -> Ui.PEACH
-    }
+    val providerColor: Int = Ui.providerColor(provider)
 
-    /** What the player keeps this source's audio choice under */
-    val key: String = json.optString("infoHash").takeIf { it.isNotEmpty() }?.let { "$it/${json.optInt("fileIdx", 0)}" }
-        ?: fileName.ifEmpty { url.substringBefore('?') }
+    /** What the player keeps this source's audio choice, DOWN and WILL PLAY under: one per file and provider */
+    val key: String = (json.optString("infoHash").takeIf { it.isNotEmpty() }?.let { "$it/${json.optInt("fileIdx", 0)}" }
+        ?: fileName.ifEmpty { url.substringBefore('?') }) + "@" + provider
+
+    /**
+     * The same file from the same provider, whichever add-on found it (swarmio's and aggsrc' Real-cachesvc
+     * copy of one release): the list shows it once
+     */
+    val same: String = if (fileName.isNotEmpty()) "${fileName.trim().lowercase()}@$provider" else key
+
 
     val headers: JSONObject? = json.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
 
     init { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.note("mq.parse", System.nanoTime() - readStart) }
 
     companion object {
+        /** The providers, in the order the From filter lists them */
+        val PROVIDERS = listOf(Emby.serverName, "Real-cachesvc", "clouddl", "searchsrc", "feednet", "Allcachesvc", "premsvc", "cachesvc-Link")
+
+        /** A card's provider chip: RD and TB as swarmio tags them (Bikram, 2026-11-30; the bolt says cached), the rest spelled out */
+        fun chipLabel(provider: String): String = when (provider) { "Real-cachesvc" -> "RD"; "clouddl" -> "TB"; else -> provider.uppercase() }
+
+        /** The provider a line names: a word ("clouddl") or a cachesvc tag ("[C2+]", "[C1⚡]") */
+        fun providerIn(text: String, feednetOnly: Boolean = false): String? {
+            val all = listOf("searchsrc" to "searchsrc", "clouddl" to "clouddl|\\[tb\\b", "Real-cachesvc" to "real-?cachesvc|\\[rd\\b",
+                "Allcachesvc" to "allcachesvc|\\[ad\\b", "premsvc" to "premsvc|\\[pm\\b", "cachesvc-Link" to "cachesvc-?link|\\[dl\\b",
+                "feednet" to "feednet|dlfile")
+            return (if (feednetOnly) all.filter { it.first == "searchsrc" || it.first == "feednet" } else all)
+                .firstOrNull { Regex(it.second, RegexOption.IGNORE_CASE).containsMatchIn(text) }?.first
+        }
+
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
         /** [keep]: the source used last, never hidden by Settings > Sources, so the card Play starts (WILL PLAY) is on screen */
         fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = ""): List<Source> {

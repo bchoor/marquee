@@ -896,20 +896,7 @@ class PlayerControls(
         val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
-        val service = when {
-            host.contains("real-cachesvc") || host.contains("rdeb") -> "Real-cachesvc"
-            host.contains("allcachesvc") -> "Allcachesvc"
-            host.contains("premsvc") -> "premsvc"
-            host.contains("clouddl") -> "clouddl"
-            host.contains("searchsrc") -> "searchsrc"
-            else -> null
-        }
-        // Only the real provider, never the add-on that found it (Bikram, 2026-11-28):
-        // "swarmio · Real-cachesvc" -> "Real-cachesvc"; searchsrc, Jellyfin, ... stay as they are
-        val aggregators = setOf("swarmio", "aggsrc", "hosted", "srcaddon", "mediasrc")
-        val provider = stream.optString("provider").substringAfterLast(" · ").trim()
-            .takeUnless { it.isEmpty() || it.lowercase() in aggregators }
-        val from = provider ?: service ?: host
+        val from = statsFrom(stream)
         return StatsPanel.Column(
             "Connection", R.drawable.ic_stats,
             status, color,
@@ -988,4 +975,25 @@ class PlayerControls(
         /** How long after the last Left/Right the video seeks (Android TV and YouTube use about a second) */
         const val SCRUB_SETTLE_MS = 1000L
     }
+}
+
+/**
+ * Stats for nerds > Connection > From: the provider that serves the file (Bikram, 2026-11-28 and 2026-11-30),
+ * never the add-on that found it nor a host name. The card's provider ("clouddl" for swarmio's [C2+]) first;
+ * when it is only an add-on's name, the provider the link's host gives; else that name.
+ */
+fun statsFrom(stream: org.json.JSONObject): String {
+    val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
+    val service = when {
+        host.contains("real-cachesvc") || host.contains("rdeb") -> "Real-cachesvc"
+        host.contains("allcachesvc") -> "Allcachesvc"
+        host.contains("premsvc") -> "premsvc"
+        host.contains("clouddl") -> "clouddl"
+        host.contains("searchsrc") -> "searchsrc"
+        else -> null
+    }
+    val aggregators = setOf("swarmio", "aggsrc", "hosted", "srcaddon", "mediasrc")
+    val named = stream.optString("provider").substringAfterLast(" · ").trim()
+    val provider = named.takeUnless { it.isEmpty() || it.lowercase() in aggregators }
+    return provider ?: service ?: named.ifEmpty { host }
 }

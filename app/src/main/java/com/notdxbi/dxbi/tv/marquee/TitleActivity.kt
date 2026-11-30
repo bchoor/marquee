@@ -687,7 +687,7 @@ open class TitleActivity : PageActivity() {
                 .filter { it.isNotEmpty() }.joinToString(" · "))
         }
         val best = pick()
-        libPlays?.text = if (best == null || best.local) "" else "Plays: ${best.addon.name.uppercase()} ${best.resLabel}"
+        libPlays?.text = if (best == null || best.local) "" else "Plays: ${Source.chipLabel(best.provider)} ${best.resLabel}"
         box.visibility = if (movieLibText?.text.isNullOrEmpty() && libPlays?.text.isNullOrEmpty() && downloadNote.visibility != View.VISIBLE) View.GONE else View.VISIBLE
     }
 
@@ -1026,12 +1026,14 @@ open class TitleActivity : PageActivity() {
         sourcesList.scrollToPosition(0)
     }
 
-    /** Your copy (when Emby has it), then each add-on that answered, in the user's add-on order (in Download: where the releases come from) */
+    /**
+     * The providers of the sources listed (Bikram, 2026-11-30: the provider is what matters, not the add-on), in a
+     * fixed order: your own server, Real-cachesvc, clouddl, searchsrc, feednet, then any other. In Download: where the releases come from.
+     */
     private fun fromOptions(): List<String> {
-        // add-ons in the user's own order, never in the order they happened to answer
-        val names = if (downloading) releaseCounts.keys.toList()
-            else Session.addons.map { it.name }.filter { counts.containsKey(it) }.map { short(it) }.distinct()
-        return (if (!downloading && counts.containsKey(EMBY)) listOf(YOUR_COPY) else emptyList()) + names
+        if (downloading) return releaseCounts.keys.toList()
+        val have = sources.map { it.provider }.toSet()
+        return Source.PROVIDERS.filter { it in have } + (have - Source.PROVIDERS.toSet()).sorted()
     }
 
 
@@ -1057,7 +1059,7 @@ open class TitleActivity : PageActivity() {
     private fun matches(s: Source): Boolean {
         // a group with nothing ticked lets everything through; with ticks, only sources on a ticked chip
         fun ok(group: String, chip: String?) = pickedIn(group).let { it.isEmpty() || chip in it }
-        val from = if (s.local) YOUR_COPY else short(s.addon.name)
+        val from = if (!downloading) s.provider else if (s.local) YOUR_COPY else short(s.addon.name)
         return ok("From", from) &&
             (!downloading || ok("Type", if (movielib.kind(s) == movielib.Kind.feednet) "feednet" else "swarm")) &&
             ok("Edition", editionChip(s)) && ok("Source", originChip(s)) && ok("Resolution", resChip(s)) &&
@@ -1463,7 +1465,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** "Plays 4K DV · TrueHD · Atmos · Extended · swarmio · last used · ▶ to change": the source Resume and ↺ use */
+    /** "Plays 4K DV · TrueHD · Atmos · Extended · Real-cachesvc · last used · ▶ to change": the source Resume and ↺ use, named by its provider */
     private fun paintPlays(best: Source?) {
         if (!::playsLine.isInitialized) return
         playsBolt.visibility = if (best != null && best.instant && !best.local) View.VISIBLE else View.GONE
@@ -1473,7 +1475,7 @@ open class TitleActivity : PageActivity() {
         }
         val what = listOf(listOf(best.resLabel, best.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "),
             best.soundLabel, best.edition.lowercase().replaceFirstChar { it.uppercase() }).filter { it.isNotEmpty() }.joinToString(" · ")
-        val from = if (best.local) Emby.serverName else short(best.addon.name)
+        val from = best.provider
         val why = if (best.key == Prefs.text("last_source:$videoId")) "last used" else "best"
         playsLine.text = SpannableStringBuilder("Plays  ").apply {
             val a = length
@@ -1645,6 +1647,30 @@ open class TitleActivity : PageActivity() {
         val id = videoId
         val t = target
         showAll = false
+        // debug builds only: tools/screens/tests/providers.sh's stand-ins, one release on Real-cachesvc (from swarmio and
+        // aggsrc) and on clouddl, an searchsrc++ file, an streammount file (it names only its indexer) and, with "1", a Jellyfin copy
+        if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) {
+            val base = "http://10.0.2.2:8096"
+            fun addon(id: String, name: String) = Addon("$base/$id/manifest.json", JSONObject().put("id", "test.$id").put("name", name))
+            fun src(a: Addon, name: String, title: String, file: String, hash: Boolean = false) = Source(a, JSONObject().put("url", "$base/film.mp4")
+                .put("name", name).put("title", title).put("behaviorHints", JSONObject().put("filename", file))
+                .apply { if (hash) put("infoHash", "0123456789abcdef0123456789abcdef01234567").put("fileIdx", 0) })
+            val tor = addon("swarmio", "swarmio")
+            val uhd = "Film.2160p.WEB-DL.DV.mkv"
+            val list = listOf(
+                src(tor, "[C1+] swarmio\n4k DV", "$uhd\n💾 20 GB", uhd, hash = true),
+                src(tor, "[C2+] swarmio\n4k DV", "$uhd\n💾 20 GB", uhd, hash = true),
+                src(addon("aio", "aggsrc"), "[C1⚡] aggsrc 4K", "$uhd\n💾 20 GB", uhd),
+                src(addon("en", "searchsrc++"), "searchsrc++\n1080p", "Film.1080p.WEB.mkv\n💾 8 GB", "Film.1080p.WEB.mkv"),
+                src(addon("alt", "streammount"), "streammount FHD - Film [1080p]", "Film.1080p.BluRay.mkv\n💾 9 GB 🌐 dlfileHydra2", "Film.1080p.BluRay.mkv"),
+            ) + if (Prefs.text("test_providers") != "1") emptyList() else listOf(Source(Emby.addon, JSONObject().put("url", "$base/film.mp4")
+                .put("name", "Jellyfin").put("title", "Film.1080p.Remux.mkv").put("behaviorHints", JSONObject().put("filename", "Film.1080p.Remux.mkv"))))
+            merge(list)
+            android.util.Log.i("MarqueeProvider", "keys: ${sources.joinToString(" ") { it.key }}")
+            paintPlay()
+            if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+            return
+        }
         // debug builds only: tools/screens/tests/addon-order.sh's stand-in add-ons. aggsrc answers at once
         // (4K DV, 1080p); swarmio answers 6 s later (4K SDR), as a slow add-on higher in the order would
         if (BuildConfig.DEBUG && Prefs.on("test_addons", false)) {
@@ -1747,7 +1773,8 @@ open class TitleActivity : PageActivity() {
 
     private fun merge(got: List<Source>) = traced("mq.merge ${got.size}") {
         val best = LinkedHashMap<String, Source>()
-        for (s in sources + got) { val old = best[s.key]; if (old == null || s.score > old.score) best[s.key] = s }
+        // one card per file and provider: the same Real-cachesvc file from swarmio and aggsrc shows once
+        for (s in sources + got) { val old = best[s.same]; if (old == null || s.score > old.score) best[s.same] = s }
         sources.clear()
         sources.addAll(best.values.sortedByDescending { it.score })
         render()
@@ -1771,6 +1798,8 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun render() {
+        // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
+        if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) android.util.Log.i("MarqueeProvider", "from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
         val all = ranked().let { l -> l.filter { it.key == playing } + l.filter { it.key != playing && matches(it) } }
         // a default filter (Settings > Sources) never hides every source: it gives way
