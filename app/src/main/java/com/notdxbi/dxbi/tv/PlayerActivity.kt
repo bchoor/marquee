@@ -508,7 +508,7 @@ class PlayerActivity : AppCompatActivity() {
         val stream = JSONObject(intent.getStringExtra(EXTRA_STREAM) ?: "{}")
         currentStream = stream
         // debug builds: what Stats for nerds names as From (tools/screens/tests/providers.sh)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProvider", "stats from=${PlayerControls.statsFrom(stream)}")
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProvider", "stats from=${statsFrom(stream)}")
         // dx.bi for phones: its controls, gestures, small window and downloads (none in dx.bi TV)
         extras = Phone.player(host, stream)
         segments = stream.optJSONArray("skips")?.let { list ->
