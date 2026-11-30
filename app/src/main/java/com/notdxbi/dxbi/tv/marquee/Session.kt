@@ -145,7 +145,10 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
     }
 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
-                 val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null) : RecyclerView.ViewHolder(view)
+                 val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null) : RecyclerView.ViewHolder(view) {
+        /** A placeholder card's slow pulse, stopped when the holder shows a title again */
+        var pulse: android.animation.ObjectAnimator? = null
+    }
 
     override fun getItemCount() = items.size
     override fun getItemViewType(position: Int) = if (wide) 1 else 0
@@ -205,8 +208,29 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
 
     override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(items[position]) {
         val item = items[position]
+        holder.pulse?.cancel(); holder.pulse = null; holder.card.alpha = 1f
         holder.title.text = item.name
         holder.card.contentDescription = item.name
+        // a placeholder: an empty card of the row's shape, pulsing until its title is in (RowPlan)
+        if (item.type == RowPlan.TYPE) {
+            holder.card.contentDescription = "Loading"
+            holder.image.setImageDrawable(null)
+            (holder.card.tag as? android.widget.TextView)?.text = ""
+            holder.sub?.text = ""; holder.year?.text = ""; holder.rating?.text = ""
+            holder.bar?.layoutParams = (holder.bar?.layoutParams as? FrameLayout.LayoutParams)?.apply { width = 0 }
+            holder.pulse = android.animation.ObjectAnimator.ofFloat(holder.card, View.ALPHA, 1f, 0.55f).apply {
+                duration = 800; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+            }
+            holder.card.setOnClickListener(null)
+            holder.card.setOnLongClickListener { true }
+            holder.card.setOnKeyListener(null)
+            holder.card.setOnFocusChangeListener { v, has ->
+                v.animate().scaleX(if (has) Ui.GROW else 1f).scaleY(if (has) Ui.GROW else 1f).setDuration(120).start()
+                if (has) onFocus(item)
+            }
+            if (holder.card.hasFocus()) onFocus(item)
+            return@bound
+        }
         // a Live TV channel: its logo whole on the card, its group under its name; OK plays it
         val channel = item.type == Live.TYPE
         holder.image.scaleType = if (channel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
@@ -312,7 +336,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         val row = rows[position]
         // "Movies  4": the row's name, and how many it holds in small muted figures
         holder.title.text = android.text.SpannableStringBuilder(row.title).apply {
-            if (row.items.isNotEmpty()) {
+            if (row.items.isNotEmpty() && row.items[0].type != RowPlan.TYPE) {
                 val a = length
                 append("   ${row.items.size}")
                 setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

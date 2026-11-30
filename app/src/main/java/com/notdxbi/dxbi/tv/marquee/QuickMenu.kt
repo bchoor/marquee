@@ -34,10 +34,10 @@ object QuickMenu {
         val list = mutableListOf<Entry>()
         val collection = item.type == Collections.TYPE
         list += if (collection) Entry(R.drawable.ic_mq_play, "Play next film") { Session.open(activity, item, autoplay = true) }
-            else Entry(R.drawable.ic_mq_play, Session.playWord(item)) { play(activity, item) }
+            else Session.playWord(item).let { w -> Entry(Icons.play(w.startsWith("Resume")), w) { play(activity, item) } }
         if (!collection) list += Entry(R.drawable.ic_mq_trailer, "Trailer") { trailer(activity, item) }
         val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
-        list += Entry(if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark, "My List") { toggleList(activity, item, on) }
+        list += Entry(Icons.myList(on), "My List") { toggleList(activity, item, on) }
         if (!collection && item.id.startsWith("tt")) {
             val t = Trakt.thumb(item.id)
             list += Entry(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up, if (t == "up") "Remove thumbs up" else "Thumbs up") { Trakt.setThumb(item, if (t == "up") "" else "up") }
@@ -45,7 +45,7 @@ object QuickMenu {
         }
         if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_discover, "More like this") { moreLike(activity, item) }
         if (!collection && Play.inProgress(item.id)) {
-            list += Entry(R.drawable.ic_mq_check, "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
+            list += Entry(Icons.WATCHED, "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
             list += Entry(R.drawable.ic_mq_close, "Remove from Continue") { Play.dropProgress(item) { ok -> progressChanged(activity, ok) } }
         }
         menu(activity, anchor, list)
