@@ -53,16 +53,19 @@ for rv in root.iter("node"):
 PY
 }
 titles() { echo "$1" | cut -d'|' -f1 | tr '\n' ';'; }
+# when a dump shows no rows: how big it was and the words on it, so the run says why
+why() { [ -n "$2" ] || echo "  ($1: $(wc -c < "$WORK/$1.xml") bytes; text: $(grep -o ' text="[^"]*"' "$WORK/$1.xml" | head -12 | tr '\n' ' '))"; }
 cold() { $A shell am force-stop $PKG; sleep 1; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 
 # first opening, not timed: seeds Continue watching, My List and three channels, loads every row, keeps each page's layout
 cold --ez testLibrary true --es testLive "$BASE" --ei testSlowMs 0; sleep 14
+$A logcat -d -s MarqueePlan:I | grep MarqueePlan | sed 's/.*MarqueePlan: //'
 T1=$(date +%s)
 
 # Home with the library 5 s late
 cold --ei testSlowMs 5000; sleep 2; dump h1; H1=$(rows h1)
 sleep 10; dump h2; H2=$(rows h2)
-echo "loading:"; echo "$H1"; echo "loaded:"; echo "$H2"
+echo "loading:"; echo "$H1"; why h1 "$H1"; echo "loaded:"; echo "$H2"; why h2 "$H2"
 [ -n "$H1" ] && [ "$(titles "$H1")" = "$(titles "$H2")" ] && ok=1 || ok=0
 res C1 $ok "loading: $(titles "$H1") / loaded: $(titles "$H2")"
 r1=$(echo "$H1" | head -1); r2=$(echo "$H2" | head -1)
@@ -76,7 +79,7 @@ $A exec-out screencap -p > "$OUT/placeholders-home.png"
 # Shows with the library 5 s late
 cold --es page shows --ei testSlowMs 5000; sleep 2; dump s1; S1=$(rows s1)
 sleep 10; dump s2; S2=$(rows s2)
-echo "shows loading:"; echo "$S1"; echo "shows loaded:"; echo "$S2"
+echo "shows loading:"; echo "$S1"; why s1 "$S1"; echo "shows loaded:"; echo "$S2"; why s2 "$S2"
 [ "$(echo "$S1" | head -1 | cut -d'|' -f1)" = "Continue watching" ] && [ "$(echo "$S2" | head -1 | cut -d'|' -f1)" = "Continue watching" ] && ok=1 || ok=0
 res C4 $ok "row 0 loading: '$(echo "$S1" | head -1 | cut -d'|' -f1)' / loaded: '$(echo "$S2" | head -1 | cut -d'|' -f1)'; rows loading: $(titles "$S1")"
 

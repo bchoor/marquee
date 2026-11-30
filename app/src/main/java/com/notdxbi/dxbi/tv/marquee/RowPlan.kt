@@ -14,7 +14,10 @@ object RowPlan {
 
     class Planned(val title: String, val wide: Boolean, val kind: String, val cards: Int)
 
-    fun read(page: String): List<Planned> = try {
+    /** The page's kept layout, or its fixed top rows when none was kept yet */
+    fun read(page: String): List<Planned> = kept(page).ifEmpty { fixed(page) }
+
+    private fun kept(page: String): List<Planned> = try {
         JSONArray(Prefs.text("row_plan_$page").ifEmpty { "[]" }).objects().map {
             Planned(it.optString("t"), it.optBoolean("w"), it.optString("k"), it.optInt("n", 6))
         }.filter { it.title.isNotEmpty() }
@@ -24,6 +27,19 @@ object RowPlan {
         val a = JSONArray()
         for (r in rows) a.put(JSONObject().put("t", r.title).put("w", r.wide).put("k", r.kind).put("n", r.items.size.coerceIn(1, 8)))
         Prefs.setText("row_plan_$page", a.toString())
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueePlan", "kept $page: ${rows.joinToString(";") { it.title }}")
+    }
+
+    /**
+     * The page's layout before it was ever kept: its fixed top rows (Continue watching, Live TV on Home when a
+     * channel was watched, My List), in the order Settings puts them
+     */
+    fun fixed(page: String): List<Planned> {
+        if (page == HomeActivity.ANIME) return emptyList()
+        val cw = Planned(HomeActivity.CONTINUE, true, "", 6)
+        val live = Planned(HomeActivity.LIVE_ROW, true, Live.TYPE, 6).takeIf { page == HomeActivity.HOME && Prefs.text("live_recent").isNotBlank() }
+        val mine = Planned(HomeActivity.MY_LIST_ROW, false, "", 8)
+        return (if (Prefs.continueFirst) listOf(cw, live, mine) else listOf(mine, cw, live)).filterNotNull()
     }
 
     /** A row of placeholder cards in the shape the row had last time */
