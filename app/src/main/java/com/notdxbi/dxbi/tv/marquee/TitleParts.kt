@@ -128,7 +128,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             marqueeRepeatLimit = -1
         }
         words.addView(name, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
-        // the foot: running time, bitrate, then the add-on on the right (no release group: Bikram, 2026-11-28)
+        // the foot: running time, bitrate, then the provider on the right (no release group: Bikram, 2026-11-28)
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val runsIcon = ImageView(ctx).apply { setImageResource(R.drawable.ic_mq_timer); setColorFilter(Ui.PEACH) }
         foot.addView(runsIcon, LinearLayout.LayoutParams(ctx.dp(11), ctx.dp(11)).apply { marginEnd = ctx.dp(3) })
@@ -210,10 +210,11 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         val mbps = Source.mbps(s, runtimeMin)
         h.rate.text = if (mbps >= 1 && !compact) "%.0f Mbps".format(mbps) else ""
 
-        val addon = if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)
-        h.addon.text = addon.uppercase()
-        h.addon.background = round(Ui.addonColor(if (download) "download" else addon), 4, ctx)
-        h.card.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} $addon"
+        // the provider that serves the file, never the add-on that found it (Bikram, 2026-11-30); Download keeps where the release is listed
+        val from = if (download) (if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)) else s.provider
+        h.addon.text = from.uppercase()
+        h.addon.background = round(if (download) Ui.addonColor("download") else s.providerColor, 4, ctx)
+        h.card.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} $from"
         h.card.setOnClickListener { onPlay(s) }
     }
 }

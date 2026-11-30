@@ -115,6 +115,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testAddons": stand-in add-ons and their sources, the first answering 6 s late (tools/screens/tests/addon-order.sh);
         // starts on the default order
         if (i.hasExtra("testAddons")) { Prefs.setOn("test_addons", i.getBooleanExtra("testAddons", false)); Prefs.setText("addon_order", "") }
+        // "testProviders": stand-in sources from four add-ons and five providers (tools/screens/tests/providers.sh), "1" with
+        // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
+        if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }
+        i.getStringExtra("testDead")?.split(',')?.filter { it.isNotEmpty() }?.forEach { DeadSources.mark(it) }
+        i.getStringExtra("testPick")?.let { Prefs.setFilterPicked("From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }
         // "testSettings": opens Settings
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
