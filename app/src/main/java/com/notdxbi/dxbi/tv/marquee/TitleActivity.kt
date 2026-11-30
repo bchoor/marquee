@@ -873,7 +873,13 @@ open class TitleActivity : PageActivity() {
             layoutManager = KeylineLayout(context)
             adapter = this@TitleActivity.adapter
             sourcesList = this
-            itemAnimator = null
+            // Android's stock list animation, so a card that a late add-on moves slides to its place (Bikram,
+            // 2026-11-29); no change cross-fade, so a card whose text changes repaints in place
+            itemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
+                override fun onMoveFinished(item: RecyclerView.ViewHolder) {
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "anim move ${this@TitleActivity.adapter.items.getOrNull(item.bindingAdapterPosition)?.key}")
+                }
+            }.apply { supportsChangeAnimations = false }
             setPadding(0, dp(2), 0, dp(12))
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(20))
@@ -1603,6 +1609,20 @@ open class TitleActivity : PageActivity() {
         val id = videoId
         val t = target
         showAll = false
+        // debug builds only: tools/screens/tests/addon-order.sh's stand-in add-ons. aggsrc answers at once
+        // (4K DV, 1080p); swarmio answers 6 s later (4K SDR), as a slow add-on higher in the order would
+        if (BuildConfig.DEBUG && Prefs.on("test_addons", false)) {
+            val (tor, aio) = Session.addons
+            fun src(a: Addon, name: String, file: String) = Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$file").put("name", name).put("title", file))
+            loadJob = lifecycleScope.launch {
+                merge(listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
+                paintPlay()
+                kotlinx.coroutines.delay(6_000)
+                merge(listOf(src(tor, "swarmio 4K", "swarmio.2160p.mkv")))
+                paintPlay()
+            }
+            return
+        }
         // debug builds only (R8 drops it from the release): tools/playback/playback.sh's two test sources
         if (BuildConfig.DEBUG) Prefs.text("test_sources").takeIf { it.isNotEmpty() }?.let { base ->
             // "testOrder" (fallback.sh): one stand-in per letter, all alike so the list keeps this order; each its own add-on name for the log
@@ -1731,6 +1751,9 @@ open class TitleActivity : PageActivity() {
             all.filter { s -> (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
         val before = adapter.cards()
+        val wasWill = adapter.willPlay
+        // the card the remote is on, if it is in the list
+        val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
@@ -1742,6 +1765,18 @@ open class TitleActivity : PageActivity() {
         if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
             overlayFocused = true
             sourcesList.post { if (!sheetOpen && currentFocus.let { it == null || it === summary }) focus(sourcesZone) }
+        }
+        // a better source arrived late (an add-on higher in Settings → Add-ons answered after the list drew):
+        // the remote still on the old WILL PLAY card goes with the star to the new one; a remote that moved
+        // to another card stays on it (the card slides to its new place)
+        val will = adapter.willPlay
+        if (onCard != null && onCard == wasWill && will != null && will != wasWill) {
+            val at = shown.indexOfFirst { it.key == will }
+            if (at >= 0) sourcesList.post { itemAt(sourcesList, at) }
+        }
+        if (BuildConfig.DEBUG && ::sourcesList.isInitialized) sourcesList.post {
+            val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
+            android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will")
         }
         paintHeading()
         waiting()

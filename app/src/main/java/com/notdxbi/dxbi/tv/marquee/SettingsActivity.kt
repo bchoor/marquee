@@ -69,6 +69,8 @@ open class SettingsActivity : PageActivity() {
     /** In a chips row or an add-on line: which chip or switch the remote is on */
     private var cell = 0
     private var inRows = false
+    /** Settings → Add-ons: the add-on picked up with OK on its number, moved with Up and Down until OK or Back drops it */
+    private var moving: String? = null
     /** While a section's rows are rebuilt, focus passes through the rail for a moment: ignore that */
     private var rebuilding = false
 
@@ -103,8 +105,11 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Hide 720p when 1080p exists", "", "src_hide_720", true),
             Row.Sw("Instant sources first", "Within the same picture and sound", "src_instant_first", true),
         ) },
-        Section("Add-ons", R.drawable.ic_mq_add, "Your Stremio account's add-ons. Switches change Marquee only.") {
-            listOf<Row>(Row.Head("Add-on")) + Session.addons.map { Row.AddonLine(it) }.ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
+        Section("Add-ons", R.drawable.ic_mq_add, "Your Stremio account's add-ons. Switches change Marquee only. Sources rank by resolution, then this order: OK on a number moves it.") {
+            // the add-ons that give sources first, in their order (Settings → Add-ons order), then the rest as the account lists them
+            val ordered = Prefs.addonOrder(Session.addons)
+            listOf<Row>(Row.Head("Add-on")) + (ordered + (Session.addons - ordered.toSet())).map { Row.AddonLine(it) }
+                .ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
         },
         Section("Home & categories", R.drawable.ic_mq_home, "What you see on Home and in the side menu.") { listOf(
             Row.Head("Side menu"),
@@ -235,8 +240,8 @@ open class SettingsActivity : PageActivity() {
         }
         val options = zone("options", list) {
             step = { f, dir, _ -> stepKeys(f, dir) }
-            left = Exit.Do { toRail() }
-            back = Exit.Do { toRail() }
+            left = Exit.Do { if (!drop()) toRail() }
+            back = Exit.Do { if (!drop()) toRail() }
         }
         zones(sections, sections, options)
         show(0)
@@ -282,6 +287,7 @@ open class SettingsActivity : PageActivity() {
 
     private fun show(i: Int) {
         current = i
+        moving = null
         titleView.text = sections[i].name
         ledeView.text = sections[i].lede
         ledeView.visibility = if (sections[i].lede.isEmpty()) View.GONE else View.VISIBLE
@@ -296,6 +302,9 @@ open class SettingsActivity : PageActivity() {
         val stay = inRows && focusedIndex >= 0
         rebuilding = stay
         rows = sections[current].rows()
+        if (BuildConfig.DEBUG && rows.any { it is Row.AddonLine }) android.util.Log.i("MarqueeOrder", "rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
+            val n = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == r.addon.id }
+            "${if (n >= 0) "${n + 1}" else "·"} ${r.addon.name}${if (moving == r.addon.id) " (moving)" else ""}" })
         list.removeAllViews()
         rowViews.clear()
         if (rows.any { it is Row.AddonLine }) list.addView(addonHeader())
@@ -307,7 +316,9 @@ open class SettingsActivity : PageActivity() {
         }
         if (stay) {
             val keep = cell
-            (rowViews.getOrNull(focusedIndex) ?: rowViews.lastOrNull { it != null })?.requestFocus()
+            // an add-on being moved keeps the remote on it at its new place
+            val movedAt = moving?.let { id -> rows.indexOfFirst { it is Row.AddonLine && it.addon.id == id } }?.takeIf { it >= 0 }
+            (rowViews.getOrNull(movedAt ?: focusedIndex) ?: rowViews.lastOrNull { it != null })?.requestFocus()
             cell = keep
             inRows = true
         }
@@ -317,7 +328,8 @@ open class SettingsActivity : PageActivity() {
     private fun addonHeader(): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(dp(14), 0, dp(14), dp(6))
-        addView(label("Add-on", 11f, Ui.MUTED), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(View(context), LinearLayout.LayoutParams(dp(NUM), 1))
+        addView(label("Add-on (sources in this order)", 11f, Ui.MUTED), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(label("Home catalogs", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(label("Sources & subtitles", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
     }
@@ -392,14 +404,25 @@ open class SettingsActivity : PageActivity() {
         }
         is Row.AddonLine -> rowBox().apply {
             val a = r.addon
-            words(this, a.name, addonNote(a))
+            val rank = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == a.id }
+            val lifted = moving == a.id
+            // the number: the add-on's place in the order (only add-ons that give sources have one)
+            addView(label(if (rank >= 0) "${rank + 1}" else "·", 12f, if (lifted) Ui.BG else Ui.PEACH, bold = true).apply {
+                tag = "num"
+                gravity = Gravity.CENTER
+                background = round(if (lifted) Ui.ACCENT else Ui.BG, 12, this@SettingsActivity)
+            }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(NUM - 24) })
+            words(this, a.name, if (lifted) "▲ ▼ to move · OK to drop" else addonNote(a))
+            if (lifted) background = round(Ui.SURFACE_2, 8, this@SettingsActivity, 2, Ui.ACCENT)
             val cells = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; tag = "cells" }
             cells.addView(cellView(if (a.homeCatalogs().isEmpty()) null else Prefs.catalogsOn(a.id)), LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
             cells.addView(cellView(if (!hasSources(a)) null else Prefs.streamsOn(a.id)), LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(cells)
             setOnClickListener {
-                if (cell == 0 && a.homeCatalogs().isNotEmpty()) Prefs.setCatalogs(a.id, !Prefs.catalogsOn(a.id))
-                if (cell == 1 && hasSources(a)) Prefs.setStreams(a.id, !Prefs.streamsOn(a.id))
+                if (moving != null) { drop(); return@setOnClickListener }
+                if (cell == 0 && rank >= 0) moving = a.id
+                if (cell == 1 && a.homeCatalogs().isNotEmpty()) Prefs.setCatalogs(a.id, !Prefs.catalogsOn(a.id))
+                if (cell == 2 && hasSources(a)) Prefs.setStreams(a.id, !Prefs.streamsOn(a.id))
                 render()
             }
         }
@@ -432,13 +455,37 @@ open class SettingsActivity : PageActivity() {
         setPadding(0, dp(3), 0, dp(3))
     }
 
-    /** The remote's cell in a chips row or an add-on line gets a ring */
+    /** The remote's cell in a chips row or an add-on line gets a ring (an add-on line's number is its cell 0) */
     private fun paintCells(row: View) {
         val cells = row.findViewWithTag<LinearLayout>("cells") ?: return
+        val num = row.findViewWithTag<View>("num")
+        val first = if (num != null) 1 else 0
+        num?.foreground = if (row.isFocused && cell == 0 && moving == null) round(Color.TRANSPARENT, 12, this, 2, Color.WHITE) else null
         for (i in 0 until cells.childCount) {
             val c = cells.getChildAt(i)
-            c.foreground = if (row.isFocused && i == cell) round(Color.TRANSPARENT, 6, this, 2, Color.WHITE) else null
+            c.foreground = if (row.isFocused && i + first == cell) round(Color.TRANSPARENT, 6, this, 2, Color.WHITE) else null
         }
+    }
+
+    /** Drops the add-on being moved where it is (its order was saved at each step); false when none was */
+    private fun drop(): Boolean {
+        if (moving == null) return false
+        moving = null
+        render()
+        return true
+    }
+
+    /** Moves the picked-up add-on one place up ([by] -1) or down (+1) in the order, and saves it */
+    private fun move(by: Int) {
+        val id = moving ?: return
+        val order = Prefs.addonOrder(Session.addons).toMutableList()
+        val at = order.indexOfFirst { it.id == id }
+        val to = at + by
+        if (at < 0 || to !in order.indices) return
+        order.add(to, order.removeAt(at))
+        Prefs.setAddonOrder(order)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "order: ${order.joinToString(",") { it.id }}")
+        render()
     }
 
     // ---- Buffer memory ----
@@ -519,6 +566,14 @@ open class SettingsActivity : PageActivity() {
         val i = rowViews.indexOf(f)
         if (i < 0) return null
         val r = rows[i]
+        // an add-on picked up: Up and Down move it, Left and Right do nothing
+        if (moving != null && r is Row.AddonLine) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> move(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> move(+1)
+            }
+            return true
+        }
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> (i - 1 downTo 0).firstOrNull { rowViews[it] != null }?.let { cell = 0; rowViews[it]?.requestFocus() }
                 ?: scroll.smoothScrollTo(0, 0)
@@ -530,7 +585,7 @@ open class SettingsActivity : PageActivity() {
                     is Row.Opt -> if (by < 0 && Prefs.choice(r.key, r.default) <= 0) true else { change(r, by); false }
                     is Row.Sw -> { val want = by > 0; if (Prefs.on(r.key, r.default) != want) { Prefs.setOn(r.key, want); r.after(); render(); false } else by < 0 }
                     is Row.Chips -> { val n = cell + by; if (n in r.options.indices) { cell = n; paintCells(f); false } else n < 0 }
-                    is Row.AddonLine -> { val n = cell + by; if (n in 0..1) { cell = n; paintCells(f); false } else n < 0 }
+                    is Row.AddonLine -> { val n = cell + by; if (n in 0..2) { cell = n; paintCells(f); false } else n < 0 }
                     else -> by < 0
                 }
                 if (edge) return false
@@ -708,6 +763,8 @@ open class SettingsActivity : PageActivity() {
 
     companion object {
         private const val COL = 120
+        /** An add-on line's number column */
+        private const val NUM = 36
         val PAGE_KEYS = listOf("page_movies", "page_shows", "anime", "page_library")
     }
 }

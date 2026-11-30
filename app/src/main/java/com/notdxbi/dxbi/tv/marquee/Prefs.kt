@@ -75,6 +75,31 @@ object Prefs {
     fun setCatalogs(addonId: String, on: Boolean) = setSet("addon_no_catalogs", set("addon_no_catalogs").let { if (on) it - addonId else it + addonId })
     fun setStreams(addonId: String, on: Boolean) = setSet("addon_no_streams", set("addon_no_streams").let { if (on) it - addonId else it + addonId })
 
+    /** An add-on that answers with sources (its manifest lists "stream") */
+    fun givesSources(a: Addon) = a.manifest.optJSONArray("resources")?.let { arr ->
+        (0 until arr.length()).any { val x = arr.opt(it); (x as? String ?: (x as? org.json.JSONObject)?.optString("name")) == "stream" } } == true
+
+    /**
+     * Settings → Add-ons order (Bikram, 2026-11-29): sources rank by resolution, then this order, then picture and
+     * sound. Kept as add-on ids, one per line. Before any move: swarmio first, then the account's own order;
+     * an add-on added later goes after the ones already placed.
+     */
+    fun addonOrder(all: List<Addon>): List<Addon> {
+        val saved = text("addon_order").lines().filter { it.isNotEmpty() }
+        return all.filter { givesSources(it) && it.id != Emby.ADDON_ID }
+            .sortedBy { if (it.name.contains("swarmio", true)) 0 else 1 }
+            .sortedBy { saved.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    }
+    fun setAddonOrder(order: List<Addon>) { setText("addon_order", order.joinToString("\n") { it.id }); rankCache = null }
+
+    @Volatile private var rankCache: Pair<List<Addon>, Map<String, Int>>? = null
+    /** Where an add-on stands in [addonOrder] (0 is first); one that isn't listed goes after all of them */
+    fun addonRank(addonId: String): Int {
+        val all = Session.addons
+        val c = rankCache?.takeIf { it.first === all } ?: (all to addonOrder(all).mapIndexed { i, a -> a.id to i }.toMap()).also { rankCache = it }
+        return c.second[addonId] ?: Int.MAX_VALUE
+    }
+
     // ---- Home ----
     val HOME_ROWS = listOf(10, 20, 30, 40)
     val showAnime get() = on("anime", false)
