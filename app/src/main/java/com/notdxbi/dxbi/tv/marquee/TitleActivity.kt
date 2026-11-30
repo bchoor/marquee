@@ -1757,7 +1757,11 @@ open class TitleActivity : PageActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else Prefs.text("last_source:$videoId")).let { l ->
+    /** Over the player: the key of the source playing now (Bikram, 2026-11-30: marked PLAYING, first, never filtered out) */
+    private fun playingKey(): String? =
+        if (asOverlay && !downloading && com.notdxbi.dxbi.tv.PlaybackBus.player != null) Play.playingKey?.takeIf { k -> sources.any { it.key == k } } else null
+
+    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).let { l ->
         if (!downloading) l
         // Download (Bikram, 2026-11-27: "for download Usenet"): within a resolution, Usenet comes before any
         // torrent, cached or not; otherwise the usual order, DTS last
@@ -1767,7 +1771,8 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun render() {
-        val all = ranked().filter(::matches)
+        val playing = playingKey()
+        val all = ranked().let { l -> l.filter { it.key == playing } + l.filter { it.key != playing && matches(it) } }
         // a default filter (Settings > Sources) never hides every source: it gives way
         if (all.isEmpty() && !filtersTouched && listed().isNotEmpty() && on()) {
             givenWay = true
@@ -1784,7 +1789,7 @@ open class TitleActivity : PageActivity() {
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
-            all.filter { s -> (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
+            all.filter { s -> s.key == playing || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
         val before = adapter.cards()
         val wasWill = adapter.willPlay
@@ -1794,7 +1799,8 @@ open class TitleActivity : PageActivity() {
         adapter.more = all.size - shown.size
         adapter.download = downloading
         // WILL PLAY on the source Play starts, on every page (it was on collections only)
-        adapter.willPlay = if (!downloading) pick()?.key else null
+        adapter.willPlay = if (!downloading && playing == null) pick()?.key else null
+        adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
         adapter.show(before)
         // over the player: the remote goes to the first card once, when the sources first show
@@ -1941,6 +1947,8 @@ open class TitleActivity : PageActivity() {
         autoplay = false
         // over the player: the pick goes back to it (it plays from where the video is now)
         if (asOverlay) {
+            // the source playing now: the panel closes and the video goes on where it is
+            if (source.key == playingKey()) { finish(); return }
             if (com.notdxbi.dxbi.tv.PlaybackBus.player != null) Play.switchTo = source else Play.pickWithoutPlayer(source)
             finish()
             return

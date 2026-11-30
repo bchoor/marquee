@@ -142,6 +142,7 @@ object Play : PlaybackBus.Listener {
         deadRun = 0
         note("first frame: ${lastSource?.addon?.name}")
         lastSource?.let { DeadSources.clear(it.key) }
+        playingKey = lastSource?.key
         announce?.let { announce = null; Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
     }
 
@@ -236,6 +237,7 @@ object Play : PlaybackBus.Listener {
         playingCut = WatchState.cut(source.edition)
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false; left = false
         lastSource = source
+        playingKey = null
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
         val json = stream.toString()
@@ -258,6 +260,9 @@ object Play : PlaybackBus.Listener {
 
     /** What this episode is playing from, so the next one keeps the same add-on and resolution */
     private var lastSource: Source? = null
+    /** The source whose first picture is up (the Sources panel over the player marks it PLAYING); null while one loads */
+    var playingKey: String? = null
+        private set
     private var prefetch: Pair<String, kotlinx.coroutines.Deferred<List<Source>>>? = null
 
     private suspend fun sourcesFor(item: Item, videoId: String): List<Source> {

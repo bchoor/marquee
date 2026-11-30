@@ -15,6 +15,9 @@
 #   H 500 with an empty body   I 200 then a connection reset before any data   J a short, small film at a normal path
 #   K garbage bytes as video/mp4   L 200 and no data (dead after the debug override of 2 s)   M the film, cut after its first picture
 #  9 H      10 I      11 L (2 s, +-2 s)      12 J (by size)      13 K (the decoder)      14 M: not dead, the "stopped:" log line
+# C15, C16 (a third job: "fallback.sh 15 16"), order A, D, F:
+# 15 the "down, trying" Toast is a window on screen above the player (window manager), screenshots c15a/c15b.png
+# 16 Sources over D: D is the first card with PLAYING, A shows DOWN (last); OK on D closes the panel, D goes on (no restart)
 # The Toasts are read from the screen when uiautomator shows them; when it does not, the MarqueeFallback log
 # line made at the same place stands in, and the output says so. 5 reuses what 2 left in the dead list.
 OUT=${OUT:-playback}
@@ -79,7 +82,7 @@ pickrow() {
   for i in 1 2 3 4 5 6; do c=$(cards); [ -n "${c%% |*}" ] && break; sleep 1; done
   order=${c%% |*}; f=${c##*| }; echo "panel: $c" >> "$OUT/result.txt"
   [ "$f" = - ] && f=$(echo "$order" | cut -c1)
-  for w in $order; do l=${w%!}; [ "$l" = "$f" ] && j=$k; [ "$l" = "$1" ] && n=$k; k=$((k+1)); done
+  for w in $order; do l=${w%\*}; l=${l%!}; [ "$l" = "$f" ] && j=$k; [ "$l" = "$1" ] && n=$k; k=$((k+1)); done
   [ "$n" -ge 0 ] && [ -n "$j" ] || return 1
   for i in $(seq 1 $(( n - j ))); do $A shell input keyevent 20; sleep 0.3; done
   $A shell input keyevent 23
@@ -257,6 +260,41 @@ if want 14; then
   if flog | grep -q "first frame: Stand-in M" && flog | grep -q "stopped: .*(Stand-in M)" && ! flog | grep -qE "dead:|next:|gave up" && [ "$dead" = 0 ]; then
     pass "C14 M stopped after its first picture, not marked dead, no next source: $(flog | grep 'stopped:' | head -1 | sed 's/^[0-9.]* *[0-9]* *[0-9]* //')"
   else fail "C14 first frame: $(flog | grep -c 'first frame: Stand-in M'), stopped lines: $(flog | grep -c 'stopped:'), dead/next lines: $(flog | grep -cE 'dead:|next:'), in the dead list: $dead"; fi
+fi
+
+# 15 and 16: A dead, D plays (with F behind it)
+if want 15 || want 16; then
+  begin A,D,F play reset
+  if want 15; then
+    # the Toast's window: on screen and drawn (has a surface), with the player under it
+    tw=""
+    for i in $(seq 1 16); do
+      $A shell dumpsys window windows > "$WORK/w.txt" 2>/dev/null
+      tw=$(awk '/Window #[0-9]+ Window\{.* Toast\}/{f=1} f&&/isOnScreen=|mHasSurface=|isVisible=/{print} f&&/^  Window #/&&!/Toast/{f=0}' "$WORK/w.txt" | tr -s ' ' | tr '\n' ' ')
+      case "$tw" in *isOnScreen=true*) break;; esac
+      sleep 0.3
+    done
+    $A exec-out screencap -p > "$OUT/c15a.png"; sleep 1; $A exec-out screencap -p > "$OUT/c15b.png"
+    under=$(grep -E 'mCurrentFocus|mFocusedApp' "$WORK/w.txt" | head -2 | tr -s ' ' | tr '\n' ' ')
+    if flog | grep -q "next: Stand-in D .* after dead Stand-in A" && echo "$tw" | grep -q 'isOnScreen=true'; then pass "C15 the 'down, trying' Toast window is on screen ($tw; $under)"
+    else fail "C15 no Toast window on screen: '$tw' ($under); log: $(flog | grep -E 'next|start' | sed 's/^[0-9.]* *[0-9]* *[0-9]* //' | tr '\n' ';')"; fi
+  fi
+  waitlog "first frame: Stand-in D" 15
+  if want 16; then
+    sleep 2
+    if openpanel; then
+      for i in 1 2 3 4 5 6; do c=$(cards); case "$c" in *D*F*A*) break;; esac; sleep 1; done
+      $A exec-out screencap -p > "$OUT/c16.png"
+      starts=$(flog | grep -c "start: Stand-in")
+      if [ "${c%% |*}" = "D* F A!" ]; then pass "C16 the panel over D: D first with PLAYING, A DOWN last ($c)"
+      else fail "C16 expected 'D* F A!', got '$c'"; fi
+      # the remote is on D (the first card): OK closes the panel and D goes on, no switch and no new start
+      $A shell input keyevent 23; sleep 2
+      if top | grep -q PlayerActivity && ! top | grep -q SourcesOverlay && ! flog | grep -q "switched to" && [ "$(flog | grep -c 'start: Stand-in')" = "$starts" ]; then
+        pass "C16 OK on PLAYING closed the panel, D went on (no restart)"
+      else fail "C16 after OK on D: top='$(top)', switched lines $(flog | grep -c 'switched to'), starts $starts -> $(flog | grep -c 'start: Stand-in')"; fi
+    else fail "C16 the Sources panel did not open (top: $(top))"; fi
+  fi
 fi
 
 flog > "$OUT/fallback.log"

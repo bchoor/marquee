@@ -48,6 +48,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     var download = false
     /** A collection (mock A2): the source Resume plays carries WILL PLAY, a tag and never a ring (a ring means the remote) */
     var willPlay: String? = null
+    /** Over the player: the source playing now, first in the list with PLAYING in the WILL PLAY chip's place */
+    var playing: String? = null
     /** A collection's narrow panel (mock A2): the foot shows the running time and the add-on only, so the add-on fits */
     var compact = false
 
@@ -56,10 +58,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     override fun getItemCount() = items.size + if (more > 0) 1 else 0
 
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
-    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false)
+    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false)
 
     /** The cards as they are now: take them before a change, then give both to [show] */
-    fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key)) } +
+    fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing) } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
     /**
@@ -149,7 +151,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 
     override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int): Unit = vh.bound(
         // everything the card shows (Smooth lists check, debug builds)
-        if (position >= items.size) listOf("more", more, download) else items[position].let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key)) }) {
+        if (position >= items.size) listOf("more", more, download) else items[position].let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key), it.key == playing) }) {
         if (vh is MoreHolder) {
             vh.text.text = if (download) "More  ·  $more hidden (uncached torrents, disc images)" else "More  ·  $more other source${if (more == 1) "" else "s"}"
             vh.text.setOnClickListener { onMore() }
@@ -189,7 +191,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             if (k != Radarr.Kind.CACHED) h.tags.addView(ctx.badge(k.label, if (k == Radarr.Kind.USENET) Badge.SOLID else Badge.WARN), gap())
             if (Radarr.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
-        if (!download && s.key == willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
+        if (!download && s.key == playing) h.tags.addView(ctx.badge("PLAYING", Badge.SOLID), gap())
+        else if (!download && s.key == willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
         // a source that came back dead (a takedown, a fake): said on the card, the card dimmed, still pickable
         val dead = !download && DeadSources.isDead(s.key)
         if (dead) h.tags.addView(ctx.badge("DOWN", Badge.DOWN), gap())
