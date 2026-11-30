@@ -283,7 +283,7 @@ object Api {
     }
 
     suspend fun library(): List<JSONObject> {
-        if (preview) return TestSeed.library()
+        if (preview) { TestSeed.slow(); return TestSeed.library() }
         val key = authKey ?: throw ApiError("signed out")
         val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true))
         return (result as? JSONArray).objects()

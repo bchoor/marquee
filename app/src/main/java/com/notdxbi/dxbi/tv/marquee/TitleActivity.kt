@@ -95,7 +95,7 @@ open class TitleActivity : PageActivity() {
     private val filmMinutes = HashMap<String, Int>()
     private var rowFocus: Job? = null
     private var showMeta: JSONObject? = null
-    // ---- a collection (mock A2): rich film rows, the chosen one carrying the buttons ----
+    // ---- a collection (mock A2) or a show's season: rich rows, the chosen one carrying the buttons ----
     private lateinit var filmRows: FilmRows
     /** The chosen film's own lines, moved with it: the Plays line, the buttons, the library line */
     private lateinit var extras: LinearLayout
@@ -159,7 +159,11 @@ open class TitleActivity : PageActivity() {
     private lateinit var facts: TextView
     private lateinit var pills: PillRow
     private lateinit var rowsList: RecyclerView
-    private val rows = TitleRows(onFocus = ::rowFocused, onPick = ::rowPicked, onHold = ::rowHeld)
+    /** A show: this season's trailer, on the chosen episode's Trailer button (it was a row above episode 1) */
+    private var seasonYt: String? = null
+    private var seasonTrailerButton: IconPill? = null
+    /** A show: each episode's TMDB score, by episode id */
+    private val epScores = HashMap<String, String>()
     private lateinit var panel: LinearLayout
     private lateinit var heading: TextView
     private lateinit var headNote: TextView
@@ -188,7 +192,6 @@ open class TitleActivity : PageActivity() {
     // the zones (nav-spec.md): the left column (icons, season pills, the list) beside the panel (filter pill over the sources)
     private lateinit var iconsZone: Zone
     private var pillsZone: Zone? = null
-    private var listZone: Zone? = null
     private lateinit var filterZone: Zone
     private lateinit var sourcesZone: Zone
 
@@ -232,6 +235,17 @@ open class TitleActivity : PageActivity() {
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
         // the emulator test starts a film already on My List (debug builds only)
         if (BuildConfig.DEBUG && x.getBooleanExtra("testOnList", false)) Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false)
+        // and one left part-way ("testResumeMs"), so Play shows as Resume (tools/screens/tests/resume-icon.txt)
+        if (BuildConfig.DEBUG && x.hasExtra("testResumeMs")) Play.library[item.id] = Api.libraryItem(null, item).put("removed", true).put("temp", false).also {
+            it.getJSONObject("state").put("timeOffset", x.getLongExtra("testResumeMs", 0)).put("video_id", item.id).put("duration", 8_520_000L)
+        }
+        // and a show whose episode "testWatched" was finished, so the next one is up next (tools/screens/tests/show-episodes.txt)
+        if (BuildConfig.DEBUG) x.getStringExtra("testWatched")?.let { ep ->
+            Prefs.setSet("watched_eps", Prefs.set("watched_eps") + ep)
+            Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false).also {
+                it.getJSONObject("state").put("timeOffset", 0).put("video_id", ep).put("lastWatched", Api.now())
+            }
+        }
         // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
         // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
         // so Back from the player looked like a restart (Bikram, 2026-11-28)
@@ -330,8 +344,9 @@ open class TitleActivity : PageActivity() {
                 }
                 rowsList = scrollList(this).apply {
                     itemAnimator = null
-                    if (mode == Mode.COLLECTION) {
-                        filmRows = FilmRows(buildExtras())
+                    run {
+                        // a show's season on the collection's cards (Bikram, 2026-11-30): the chosen episode carries the buttons
+                        filmRows = FilmRows(buildExtras(), wide = mode == Mode.SHOW)
                         layoutManager = CentreLayout(context)
                         adapter = filmRows
                         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) filmRows.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
@@ -358,9 +373,6 @@ open class TitleActivity : PageActivity() {
                         addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
                             if (bottom - top != oldBottom - oldTop) v.post { (v as RecyclerView).invalidateItemDecorations() }
                         }
-                    } else {
-                        layoutManager = KeylineLayout(context)
-                        adapter = rows
                     }
                 }
                 if (mode == Mode.COLLECTION) {
@@ -375,6 +387,7 @@ open class TitleActivity : PageActivity() {
             }
         }
         val coll = mode == Mode.COLLECTION
+        val carded = coll || mode == Mode.SHOW
         page.addView(left, FrameLayout.LayoutParams(dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE)
             topMargin = dp(if (coll) Ui.LINE_TOP else Ui.TITLE_TOP)
@@ -390,8 +403,8 @@ open class TitleActivity : PageActivity() {
         buildSheet()
         declareZones()
         if (!asOverlay) playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
-        // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
-        if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+        // a collection or a show: the chosen card has the white ring while the remote is on its buttons, and sits in the middle
+        if (carded) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             val inList = now != null && inside(rowsList, now)
             if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("Marquee", "fold: focus ${now?.javaClass?.simpleName} ${(now as? TextView)?.text ?: now?.contentDescription ?: ""} inList=$inList")
             filmRows.ring(inList, rowsList)
@@ -431,7 +444,7 @@ open class TitleActivity : PageActivity() {
         headLine.addView(headText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         // the collection's own buttons, as before: My List (pins the collection) and More like this
         collIcons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-        val pin = icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
+        val pin = icon(Icons.MY_LIST, "My List").apply { setOnClickListener { Collections.togglePin(item); updatePinButton() }; pinButton = this }
         collIcons.addView(pin, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)))
         if (Tmdb.enabled) collIcons.addView(icon(R.drawable.ic_mq_like, "More like this").apply { setOnClickListener { moreLikeThis() } },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { marginStart = dp(8) })
@@ -571,7 +584,7 @@ open class TitleActivity : PageActivity() {
     private fun updatePinButton() {
         val b = pinButton ?: return
         val on = Collections.isPinned(item.id)
-        b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
+        b.setImageResource(Icons.myList(on))
         b.contentDescription = if (on) "On My List" else "My List"
     }
 
@@ -621,7 +634,7 @@ open class TitleActivity : PageActivity() {
 
     /** The chosen film's card in the middle of the list (mock A2: the films above and below fade at the edges) */
     private fun centre() {
-        if (mode != Mode.COLLECTION) return
+        if (mode != Mode.COLLECTION && mode != Mode.SHOW) return
         val pos = filmRows.items.indexOfFirst { it.id == filmRows.chosen }
         if (pos < 0) return
         val lm = rowsList.layoutManager as LinearLayoutManager
@@ -735,9 +748,9 @@ open class TitleActivity : PageActivity() {
         // a show: two lines of its description
         sdesc = label("", 11f, Ui.SDESC, lines = 2).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
         info.addView(sdesc, LinearLayout.LayoutParams(dp(SDESC_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-        icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-        fillIcons()
-        info.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        if (mode == Mode.SHOW) { collIcons = line; showIcons() } else { icons = line; fillIcons() }
+        info.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
         return row
     }
@@ -748,30 +761,31 @@ open class TitleActivity : PageActivity() {
     private fun fillIcons() {
         val list = mutableListOf<IconPill>()
         if (mode == Mode.COLLECTION) { filmIcons(list); return }
-        playButton = icon(R.drawable.ic_mq_play, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
+        if (mode == Mode.SHOW) { episodeIcons(list); return }
+        playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
         if (mode == Mode.MOVIE || mode == Mode.EPISODE) list += playButton else playButton.visibility = View.GONE
         // mock 2026-11-28: Resume, restart, +, thumbs up, thumbs down, Trailer, More like this, Download
-        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_replace, "Play from the start").apply {
+        if (mode == Mode.MOVIE) list += icon(Icons.RESTART, "Play from the start").apply {
             visibility = View.GONE
             setOnClickListener { pick()?.let { startOver = true; play(it) } }
             restartButton = this
         }
-        if (mode != Mode.EPISODE) list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
-        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_check, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
-        if (mode == Mode.MOVIE || mode == Mode.SHOW) {
+        if (mode == Mode.MOVIE) list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        if (mode == Mode.MOVIE) list += icon(Icons.WATCHED, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
+        if (mode == Mode.MOVIE) {
             list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
             list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
         }
-        if (mode == Mode.MOVIE || mode == Mode.SHOW) list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
+        if (mode == Mode.MOVIE) list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
             setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } }
             trailerButton = this
         }
-        if (mode != Mode.EPISODE && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
+        if (mode == Mode.MOVIE && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
         if (mode == Mode.MOVIE) {
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
-            list += icon(R.drawable.ic_mq_replace, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+            list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
         // an episode: no Sonarr yet, so Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
         if (mode == Mode.EPISODE) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
@@ -788,10 +802,10 @@ open class TitleActivity : PageActivity() {
      * only when part-watched), + My List, Download, Trailer, ⓘ the movie page. Hold OK opens the quick menu.
      */
     private fun filmIcons(list: MutableList<IconPill>) {
-        playButton = icon(R.drawable.ic_mq_play, "Play").apply { setOnClickListener { playFilm(fromStart = false) } }
+        playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { playFilm(fromStart = false) } }
         list += playButton
-        list += icon(R.drawable.ic_mq_replace, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
-        list += icon(R.drawable.ic_mq_add, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        list += icon(Icons.RESTART, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
+        list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
         list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
         list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
         // no Replace your copy here: its ↺ looked the same as From the start (mock A2 has no such button)
@@ -808,14 +822,66 @@ open class TitleActivity : PageActivity() {
         updateListButton()
     }
 
-    /** Hold OK on a film, as before: its page, play from where you are or from the start, Mark as watched */
+    /** A show's own buttons on its header line (as before): My List, thumbs, Trailer, More like this */
+    private fun showIcons() {
+        val list = mutableListOf<IconPill>()
+        list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
+        list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
+        list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
+        list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
+            visibility = View.GONE
+            setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } }
+            trailerButton = this
+        }
+        if (Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
+        list.forEachIndexed { i, b ->
+            collIcons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { if (i > 0) marginStart = dp(8) })
+        }
+        updateListButton()
+        paintThumbs()
+    }
+
+    /**
+     * A show's buttons on the chosen episode, the collection's card buttons (Bikram, 2026-11-30): Resume or Play,
+     * ↺ from the start (only when part-watched), the movie page's Watched chip (OK again undoes it), this season's
+     * Trailer, ⓘ the episode page. Hold OK opens the same quick menu as a film.
+     */
+    private fun episodeIcons(list: MutableList<IconPill>) {
+        playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { playFilm(fromStart = false) } }
+        list += playButton
+        list += icon(Icons.RESTART, "").apply { visibility = View.GONE; setOnClickListener { playFilm(fromStart = true) }; restartButton = this }
+        list += icon(Icons.WATCHED, "Watched").apply { setOnClickListener { toggleEpisodeWatched() }; watchedButton = this }
+        list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
+            visibility = View.GONE
+            setOnClickListener { seasonYt?.let { Play.trailer(this@TitleActivity, it, "${item.name} · Season $season") } }
+            seasonTrailerButton = this
+        }
+        list += icon(R.drawable.ic_mq_info, "Episode page").apply { setOnClickListener { openEpisodePage(videoId) } }
+        list.forEachIndexed { i, b ->
+            b.setOnLongClickListener { v -> holdMenu(v); true }
+            icons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(FILM_ICON)).apply { if (i > 0) marginStart = dp(6) })
+        }
+        paintWatched()
+    }
+
+    /** Hold OK on a film, as before: its page, play from where you are or from the start, Mark as watched (an episode: or unwatched) */
     private fun holdMenu(v: View) {
+        if (mode == Mode.SHOW) {
+            val id = videoId.takeIf { it.isNotEmpty() } ?: return
+            val started = progressMs(id)
+            val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_info, "Episode page") { openEpisodePage(id) })
+            if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playFilm(fromStart = false) }
+            entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playFilm(fromStart = true) }
+            entries += QuickMenu.Entry(Icons.WATCHED, if (WatchState.watched(id)) "Mark as unwatched" else "Mark as watched") { toggleEpisodeWatched() }
+            QuickMenu.menu(this, v, entries)
+            return
+        }
         val film = films.firstOrNull { it.id == target.id } ?: return
         val started = progressMs(film.id)
         val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_trailer, "Movie page") { Session.open(this, film.item()) })
-        if (started > 30_000) entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from ${clock(started)}") { playFilm(fromStart = false) }
-        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playFilm(fromStart = true) }
-        if (!Collections.watched(film.id)) entries += QuickMenu.Entry(R.drawable.ic_mq_check, "Mark as watched") { markFilmWatched(film) }
+        if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playFilm(fromStart = false) }
+        entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playFilm(fromStart = true) }
+        if (!Collections.watched(film.id)) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as watched") { markFilmWatched(film) }
         QuickMenu.menu(this, v, entries)
     }
 
@@ -850,6 +916,7 @@ open class TitleActivity : PageActivity() {
     private fun moveFilm(by: Int): Boolean = traced("mq.moveFilm") { stepFilm(by) }
 
     private fun stepFilm(by: Int): Boolean {
+        if (mode == Mode.SHOW) return stepEpisode(by)
         val i = films.indexOfFirst { it.id == target.id }
         val f = films.getOrNull(i + by) ?: return false
         selectFilm(f, load = false)
@@ -858,6 +925,19 @@ open class TitleActivity : PageActivity() {
         playButton.requestFocus()
         rowFocus?.cancel()
         rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); if (target.id == f.id && pendingLoad) loadSources() }
+        return true
+    }
+
+    /** The episode before or after in this season becomes the chosen one; past the season's ends, the zone's exits (▲: the season strip) */
+    private fun stepEpisode(by: Int): Boolean {
+        val mine = seasonEpisodes().map { it.optString("id") }
+        val i = mine.indexOf(videoId)
+        if (i < 0) return false
+        val id = mine.getOrNull(i + by) ?: return false
+        chooseEpisode(id, load = false)
+        playButton.requestFocus()
+        rowFocus?.cancel()
+        rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); if (videoId == id && pendingLoad) loadSources() }
         return true
     }
 
@@ -1083,7 +1163,7 @@ open class TitleActivity : PageActivity() {
         val toRight = Exit.To { rightZone() }
         val toLeftSide = Exit.Do { if (downloading) leaveDownload() else toLeft() }
         val filters = { sheet }
-        iconsZone = if (mode == Mode.COLLECTION) zone("film", rowsList) {
+        iconsZone = if (mode == Mode.COLLECTION || mode == Mode.SHOW) zone("film", rowsList) {
             // the chosen film's buttons: ◀ past the first opens the menu, ▶ past the last goes to the sources
             right = toRight
             entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
@@ -1099,11 +1179,20 @@ open class TitleActivity : PageActivity() {
         }
         stack(filterZone, sourcesZone)
         val leftZones = mutableListOf(iconsZone)
-        if (mode == Mode.SHOW) pillsZone = zone("pills", pills.view) { right = toRight }.also { leftZones += it }
-        if (mode == Mode.SHOW) listZone = zone("list", rowsList) {
-            right = toRight
-            entry = { rowView(rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: rowsList.getChildAt(0) }
-        }.also { leftZones += it }
+        if (mode == Mode.SHOW) {
+            // the show's buttons, the season strip, then the chosen episode's buttons: ▲ ▼ between them. The strip
+            // lands on the season you're in (Bikram, 2026-11-30: it went back to Season 1)
+            val show = zone("show", collIcons) { right = toRight }
+            val strip = zone("pills", pills.view) { right = toRight; entry = { pills.chosenView() } }
+            show.down = Exit.To { strip }
+            strip.up = Exit.To { show }
+            strip.down = Exit.To { iconsZone }
+            iconsZone.up = Exit.To { strip }
+            collZone = show
+            pillsZone = strip
+            leftZones += show
+            leftZones += strip
+        }
         if (mode == Mode.COLLECTION) {
             // the collection's buttons on the page line sit above the films: ▲ from the first film, ▼ back
             val z = zone("collection", collIcons) { right = toRight }
@@ -1112,8 +1201,8 @@ open class TitleActivity : PageActivity() {
             iconsZone.up = Exit.To { z }
             leftZones += z
         }
-        if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
-        val start = if (asOverlay) filterZone else listZone ?: iconsZone
+        if (mode == Mode.MOVIE || mode == Mode.EPISODE) iconsZone.down = toRight
+        val start = if (asOverlay) filterZone else iconsZone
         zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
     }
 
@@ -1132,11 +1221,9 @@ open class TitleActivity : PageActivity() {
     private fun toRight() { focus(rightZone()) }
 
     private fun toLeft() {
-        val z = lastOf(iconsZone, *listOfNotNull(pillsZone, listZone, collZone).toTypedArray()) ?: listZone ?: iconsZone
+        val z = lastOf(iconsZone, *listOfNotNull(pillsZone, collZone).toTypedArray()) ?: iconsZone
         if (!focus(z)) focus(iconsZone)
     }
-
-    private fun rowView(pos: Int): View? = if (::rowsList.isInitialized) rowsList.findViewHolderForAdapterPosition(pos)?.itemView else null
 
     private fun itemAt(list: RecyclerView, pos: Int) {
         val n = list.adapter?.itemCount ?: 0
@@ -1265,11 +1352,15 @@ open class TitleActivity : PageActivity() {
         val start = episodes.firstOrNull { it.optString("id") == videoId } ?: current ?: episodes.first()
         season = start.optInt("season")
         pills.set(seasons.map { if (it == 0) "Specials" else "Season $it" }, seasons.map { if (it == 0) "Specials" else "S$it" }, seasons.indexOf(season))
-        showSeason(season)
-        if (videoId != start.optString("id")) select(start.optString("id"))
-        // the remote starts on the episode you'd play next, unless it has already moved
-        val untouched = { currentFocus == null || inside(icons, currentFocus!!) }
-        if (untouched()) rowsList.post { if (untouched()) itemAt(rowsList, rows.items.indexOfFirst { it.id == videoId }.coerceAtLeast(0)) }
+        showSeason(season, choose = false)
+        val id = start.optString("id")
+        if (videoId != id) chooseEpisode(id) else { filmRows.choose(id, rowsList); paintWatched(); paintPlay() }
+        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "show: opened on $id, up next ${current?.optString("id")}")
+        // the episode you'd play next is chosen, in the middle, with the remote on its Resume/Play (as a collection's film)
+        jumpTo(filmRows.items.indexOfFirst { it.id == id }.coerceAtLeast(0))
+        val untouched = { currentFocus.let { it == null || inside(collIcons, it) } }
+        rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
+        rowsList.postDelayed({ currentFocus?.let { filmRows.ring(inside(rowsList, it), rowsList) } }, 300)
     }
 
     /** The episode you're on (the newest of the library's and the per-episode spots), else the first one */
@@ -1279,62 +1370,95 @@ open class TitleActivity : PageActivity() {
         val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (_: Exception) { 0L }
         val spot = WatchState.latestEpisode(item.id)
         val last = if (spot != null && spot.second > libAt) spot.first else lib
-        val at = episodes.indexOfFirst { it.optString("id") == last }
+        var at = episodes.indexOfFirst { it.optString("id") == last }
         if (at < 0) return episodes.firstOrNull { it.optInt("season") > 0 }
-        // watched and not part-way again: you're on the one after it
-        val id = episodes[at].optString("id")
-        if (WatchState.watched(id) && progressMs(id) <= 0) return episodes.getOrNull(at + 1) ?: episodes[at]
+        // watched and not part-way again: you're on the first one after it that isn't watched too (it stopped one
+        // past, so marking that one watched left it up next and its tick never showed; Bikram, 2026-11-30)
+        while (episodes[at].optString("id").let { WatchState.watched(it) && progressMs(it) <= 0 } &&
+            episodes.getOrNull(at + 1)?.optInt("season")?.let { it > 0 } == true) at++
         return episodes[at]
     }
 
-    private fun showSeason(s: Int) {
+    private fun seasonEpisodes() = episodes.filter { it.optInt("season") == season }
+
+    /**
+     * Season [s] in the list. [choose]: one of its episodes becomes the chosen card (the one you're on, else the up
+     * next one, else its first not watched), so the card with the buttons is always in the list
+     */
+    private fun showSeason(s: Int, choose: Boolean = true) {
         season = s
         pills.choose(seasons.indexOf(s))
-        val next = upNextEpisode()?.optString("id")
-        val order = episodes.map { it.optString("id") }
-        val nextAt = order.indexOf(next)
-        val list = episodes.filter { it.optInt("season") == s }.map { ep ->
-            val id = ep.optString("id")
-            val n = ep.optInt("episode")
-            // watched: everything before the episode you're on, and what you marked
-            val done = WatchState.watched(id) || (nextAt >= 0 && order.indexOf(id) in 0 until nextAt)
-            val mins = episodeMinutes(ep)
-            val left = minutesLeft(id)
-            val day = ep.optString("released").take(10)
-            // the air date, when the add-on has one (Bikram, 2026-11-28)
-            val aired = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null }
-            val shown = aired?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")).orEmpty()
-            val sub = when {
-                aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
-                else -> listOf(shown, runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        seasonYt = null
+        seasonTrailerButton?.visibility = View.GONE
+        paintEpisodes()
+        if (choose) {
+            val mine = seasonEpisodes()
+            val id = (mine.firstOrNull { it.optString("id") == videoId } ?: upNextEpisode()?.takeIf { it.optInt("season") == s }
+                ?: mine.firstOrNull { !WatchState.watched(it.optString("id")) } ?: mine.firstOrNull())?.optString("id")
+            if (id != null && id != videoId) {
+                chooseEpisode(id, load = false)
+                rowFocus?.cancel()
+                rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); if (videoId == id && pendingLoad) loadSources() }
             }
-            TitleRow(id, "E$n  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode $n" }}", sub,
-                ep.optString("thumbnail"), poster = false, progress = progressOf(id), done = done && id != next, next = id == next, json = ep,
-                desc = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty())
+            jumpTo(filmRows.items.indexOfFirst { it.id == videoId }.coerceAtLeast(0))
         }
-        rows.set(list)
-        val at = list.indexOfFirst { it.id == videoId }
-        if (at > 0) rowsList.scrollToPosition(at)
         // from TMDB in one call for the season (through the server, which caches it): each episode's score, and the
         // plot where the add-on has none (Cinemeta has none for Seinfeld)
         lifecycleScope.launch {
             val tm = try { Tmdb.season(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
             if (season != s || tm.isEmpty()) return@launch
-            val mine = episodes.filter { it.optInt("season") == s }
-            val bare = mine.filter { listOf("overview", "description").none { k -> ep(it, k) } }
-            val texts = bare.mapNotNull { e -> tm[e.optInt("episode")]?.overview?.takeIf { it.isNotEmpty() }?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
-            if (texts.isNotEmpty()) rows.describe(texts)
-            rows.score(mine.mapNotNull { e -> tm[e.optInt("episode")]?.score?.takeIf { it.isNotEmpty() }?.let { e.optString("id") to it } }.toMap())
+            for (e in episodes.filter { it.optInt("season") == s }) {
+                val t = tm[e.optInt("episode")] ?: continue
+                if (listOf("overview", "description").none { k -> ep(e, k) } && t.overview.isNotEmpty()) e.put("overview", t.overview)
+                if (t.score.isNotEmpty()) epScores[e.optString("id")] = t.score
+            }
+            paintEpisodes()
         }
-        // the season's own trailers go at the top, before episode 1 (Bikram, 2026-11-26)
+        // the season's own trailer, on the chosen episode's Trailer button (Bikram, 2026-11-26: it was a row before episode 1)
         lifecycleScope.launch {
             val yts = try { Tmdb.seasonTrailers(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyList() }
             if (season != s || yts.isEmpty()) return@launch
-            rows.addTop(yts.mapIndexed { i, yt ->
-                TitleRow("trailer:$yt", "Trailer ${i + 1}", "This season  ·  YouTube", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt)
-            })
-            if (at > 0 && !rowsList.hasFocus()) rowsList.scrollToPosition(at + yts.size)
+            seasonYt = yts.first()
+            seasonTrailerButton?.visibility = View.VISIBLE
         }
+    }
+
+    /** This season's episodes on the collection's cards: ✓ only where Trakt or this TV marked it watched */
+    private fun paintEpisodes() {
+        if (episodes.isEmpty()) return
+        filmRows.set(seasonEpisodes().map { ep ->
+            val id = ep.optString("id")
+            val n = ep.optInt("episode")
+            val day = ep.optString("released").take(10)
+            // the air date, when the add-on has one (Bikram, 2026-11-28)
+            val aired = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null }
+            val shown = aired?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")).orEmpty()
+            val coming = aired != null && aired.isAfter(java.time.LocalDate.now())
+            FilmRow(id, "E$n  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode $n" }}",
+                if (coming) "Coming $shown" else shown, ep.optString("thumbnail"),
+                imdb = "", runtime = if (coming) "" else runtimeText(episodeMinutes(ep)), ext = null, starring = "",
+                desc = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty(),
+                progress = progressOf(id), watched = watchedText(id), done = WatchState.watched(id), lib = "",
+                rt = epScores[id]?.let { "★ $it" }.orEmpty())
+        })
+    }
+
+    /** [id] becomes the chosen episode: its card grows and takes the buttons; [load] false waits to ask for its sources */
+    private fun chooseEpisode(id: String, load: Boolean = true) {
+        videoId = id
+        episodeLabel = labelFor(id)
+        startOver = false
+        filmRows.choose(id, rowsList)
+        forgetSources()
+        paintWatched()
+        if (load) loadSources() else {
+            loadJob?.cancel()
+            sources.clear(); counts.clear(); failed.clear()
+            asking = 0
+            pendingLoad = true
+            render()
+        }
+        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "show: chose $id")
     }
 
     private fun ep(e: JSONObject, k: String) = e.optString(k).trim().let { it.isNotEmpty() && it != "null" }
@@ -1510,51 +1634,6 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.COLLECTION) meta.set(listOf("", ""))
     }
 
-    // ================================================================ moving through the list
-
-    /** ▲ ▼ through the rows: the sources follow the one the remote rests on */
-    private fun rowFocused(r: TitleRow) {
-        rowFocus?.cancel()
-        if (r.trailer.isNotEmpty() || r.id == videoId) return
-        rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); select(r.id) }
-    }
-
-    /** OK on a row plays it (resuming, on the source you used last); a trailer row plays the trailer */
-    private fun rowPicked(r: TitleRow) {
-        if (r.trailer.isNotEmpty()) { Play.trailer(this, r.trailer, "${item.name} · ${r.title}"); return }
-        rowFocus?.cancel()
-        if (r.id == videoId && asking == 0 && sources.isNotEmpty()) { pick()?.let { play(it) }; return }
-        autoplay = true
-        if (r.id != videoId) select(r.id) else loadSources()
-    }
-
-    /** Hold OK on a row: its own page first, then the ways to play it */
-    private fun rowHeld(r: TitleRow, v: View) {
-        if (r.trailer.isNotEmpty()) return
-        val started = progressMs(r.id)
-        val entries = mutableListOf(
-            QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
-        if (started > 30_000) entries += QuickMenu.Entry(R.drawable.ic_mq_play, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
-        entries += QuickMenu.Entry(R.drawable.ic_mq_replace, "Play from the start") { playRow(r, fromStart = true) }
-        if (!r.done) entries += QuickMenu.Entry(R.drawable.ic_mq_check, "Mark as watched") { markWatched(r) }
-        QuickMenu.menu(this, v, entries)
-    }
-
-    private var startOver = false
-
-    private fun playRow(r: TitleRow, fromStart: Boolean) {
-        startOver = fromStart
-        rowPicked(r)
-    }
-
-    private fun openPage(r: TitleRow) {
-        if (mode == Mode.COLLECTION) { films.firstOrNull { it.id == r.id }?.let { Session.open(this, it.item()) }; return }
-        startActivity(android.content.Intent(this, TitleActivity::class.java)
-            .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
-            .putExtra("poster", item.poster).putExtra("background", item.background)
-            .putExtra("description", item.description).putExtra("videoId", r.id).putExtra("episodePage", true))
-    }
-
     private fun markFilmWatched(f: Collections.Film) {
         val film = f.item()
         val entry = Api.libraryItem(Play.library[film.id], film)
@@ -1565,32 +1644,40 @@ open class TitleActivity : PageActivity() {
         paintFilms()
     }
 
-    private fun markWatched(r: TitleRow) {
-        if (mode == Mode.COLLECTION) {
-            films.firstOrNull { it.id == r.id }?.let { markFilmWatched(it) }
-        } else {
-            WatchState.markedWatched(r.id)
-            Trakt.watched(item, r.id)
+    private var startOver = false
+
+    private fun openEpisodePage(id: String) {
+        if (id.isEmpty()) return
+        startActivity(android.content.Intent(this, TitleActivity::class.java)
+            .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
+            .putExtra("poster", item.poster).putExtra("background", item.background)
+            .putExtra("description", item.description).putExtra("videoId", id).putExtra("episodePage", true))
+    }
+
+    /** The chosen episode's Watched chip (the movie page's): marks it watched here, on Trakt and Jellyfin; OK again undoes it here and on Trakt */
+    private fun toggleEpisodeWatched() {
+        val id = videoId.takeIf { it.isNotEmpty() } ?: return
+        val was = WatchState.watched(id)
+        if (was) WatchState.unmarkedWatched(id) else {
+            WatchState.markedWatched(id)
             // the library's one spot, when it is this episode, goes too: it kept the bar and kept
             // the episode as the one you're on, so it never showed as watched
-            Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") == r.id }?.let { e ->
+            Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") == id }?.let { e ->
                 val entry = Api.libraryItem(e, item)
                 entry.getJSONObject("state").put("timeOffset", 0)
                 Play.library[item.id] = entry
                 lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
             }
-            showSeason(season)
-            paintPlay()
+            lifecycleScope.launch { Emby.markPlayed(item.type, id) }
         }
+        Trakt.watched(item, id, on = !was)
+        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "show: $id watched=${!was} trakt on=${!was} up next ${upNextEpisode()?.optString("id")}")
+        paintEpisodes(); paintWatched(); paintPlay()
     }
 
     private fun select(id: String) {
         if (mode == Mode.COLLECTION) { films.firstOrNull { it.id == id }?.let { selectFilm(it) }; return }
-        videoId = id
-        episodeLabel = labelFor(id)
-        rows.choose(id)
-        forgetSources()
-        loadSources()
+        chooseEpisode(id)
     }
 
     /** [f] becomes the chosen film: its card grows and takes the buttons; [load] false waits to ask for its sources */
@@ -1903,9 +1990,10 @@ open class TitleActivity : PageActivity() {
     private fun paintPlay() {
         val best = pick()
         val left = minutesLeft(videoId)
-        if (mode == Mode.COLLECTION) {
+        if (mode == Mode.COLLECTION || mode == Mode.SHOW) {
             val at = progressMs(videoId)
             playButton.contentDescription = if (at > 30_000) "Resume" else "Play"
+            playButton.setImageResource(Icons.play(at > 30_000))
             playButton.sub = when {
                 best == null && (asking > 0 || pendingLoad) -> "Finding sources…"
                 best == null -> if (sources.isEmpty()) "No sources" else ""
@@ -1917,6 +2005,7 @@ open class TitleActivity : PageActivity() {
             return
         }
         playButton.contentDescription = if (resumeMs() > 30_000) "Resume" else "Play"
+        playButton.setImageResource(Icons.play(resumeMs() > 30_000))
         restartButton?.visibility = if (resumeMs() > 30_000) View.VISIBLE else View.GONE
         if (mode == Mode.MOVIE) { paintLibrary(); paintMeta() }
         playButton.sub = when {
@@ -2044,7 +2133,7 @@ open class TitleActivity : PageActivity() {
         val b = listButton ?: return
         // a collection: + is the chosen film's My List (the collection's pin is in the hold menu)
         val on = Play.inWatchlist(target.id)
-        b.setImageResource(if (on) R.drawable.ic_mq_check else R.drawable.ic_mq_add)
+        b.setImageResource(Icons.myList(on))
         b.contentDescription = if (on) "On My List" else "My List"
     }
 
@@ -2068,7 +2157,7 @@ open class TitleActivity : PageActivity() {
 
     private fun paintWatched() {
         watchedButton?.apply {
-            val on = Collections.watched(item.id)
+            val on = if (mode == Mode.SHOW) videoId.isNotEmpty() && WatchState.watched(videoId) else Collections.watched(item.id)
             lit(if (on) Ui.THUMB_UP else null, Ui.BG)
             contentDescription = if (on) "Watched" else "Mark as watched"
         }
@@ -2336,7 +2425,6 @@ open class TitleActivity : PageActivity() {
     /** Starting: a spinner on the episode's picture, the moving bar over the sources and "Starting…" for their heading, until the player opens */
     private fun paintStarting() {
         if (!::heading.isInitialized) return
-        rows.starting(if (autoplay) videoId else "")
         paintHeading()
     }
 
@@ -2428,10 +2516,10 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
         // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
-        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season) }
+        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) { paintEpisodes(); paintWatched() } }
         // back from the player: the rows' progress and ticks
         when (mode) {
-            Mode.SHOW -> if (episodes.isNotEmpty()) showSeason(season)
+            Mode.SHOW -> if (episodes.isNotEmpty()) { paintEpisodes(); paintWatched() }
             Mode.COLLECTION -> if (films.isNotEmpty()) paintFilms()
             else -> paintMeta(showMeta?.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId })
         }

@@ -1,0 +1,7 @@
+# Total runtime under the player's title (marquee PR #126). The test film is 100 s, so the runtime reads "2m".
+# A video on screen makes view dumps fail (as in stats-details.txt), so there are no text checks: the reviewer
+# judges the two screenshots (ci.sh prints them as base64 in the job log).
+# 01-film (criteria 2, 3, 4): under "Stats test" the line reads 2m; bottom right is -m:ss with no total; one line
+film: PLAYSTATS PAUSE WAIT2
+# 02-episode (criteria 1, 3, 4): under "Stats test" the line reads S1 E1 · 2m; bottom right as above; one line
+episode: PLAYEP PAUSE WAIT2
