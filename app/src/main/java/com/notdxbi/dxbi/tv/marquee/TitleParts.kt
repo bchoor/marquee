@@ -219,183 +219,6 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     }
 }
 
-/** One row of a show's season or a collection's films: what it is, its picture, and how far you are */
-data class TitleRow(
-    val id: String,
-    val title: String,
-    val sub: String,
-    val thumb: String,
-    /** A film's poster (36 x 54) instead of an episode's still (96 x 54) */
-    val poster: Boolean,
-    val progress: Float = 0f,
-    val done: Boolean = false,
-    val next: Boolean = false,
-    /** A YouTube id: the row is a trailer */
-    val trailer: String = "",
-    val json: JSONObject? = null,
-    /** An episode's plot, two lines at most (Bikram, 2026-11-28) */
-    val desc: String = "",
-    /** The episode's TMDB score ("8.4"), shown at the end of its date line (Bikram, 2026-11-29) */
-    val score: String = "",
-)
-
-/**
- * The rows under a show's season pills, or a collection's header (mock: s-show, s-coll):
- *   [UP NEXT   ]  E7 · The Quiet Island                       ✓
- *   [ still ▬▬ ]  12 Mar 2024  ·  50m  ·  28m left
- *                 The plot, two lines at most…
- * Watched rows are dimmed with a green tick; the one to play next has UP NEXT on its picture; the remote's has the white ring.
- */
-class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (TitleRow) -> Unit,
-                private val onHold: (TitleRow, View) -> Unit) : RecyclerView.Adapter<TitleRows.Holder>() {
-    val items = mutableListOf<TitleRow>()
-    private var chosen = ""
-
-    fun set(list: List<TitleRow>) {
-        val before = items.toList()
-        items.clear()
-        items.addAll(list)
-        // only a row whose words or picture changed is drawn again; its add-on JSON is not shown, so it is left out
-        swapIn(before, list, TitleRow::id) { a, b -> a.copy(json = null) == b.copy(json = null) }
-    }
-
-    /** Rows that go before the rest (a season's trailers) */
-    fun addTop(list: List<TitleRow>) {
-        items.addAll(0, list)
-        notifyItemRangeInserted(0, list.size)
-    }
-
-    /** Plots that arrived later (from TMDB), by row id */
-    fun describe(texts: Map<String, String>) {
-        items.forEachIndexed { i, r ->
-            val d = texts[r.id] ?: return@forEachIndexed
-            if (r.desc.isNotEmpty()) return@forEachIndexed
-            items[i] = r.copy(desc = d)
-            notifyItemChanged(i)
-        }
-    }
-
-    /** Episode scores that arrived later (from TMDB), by row id */
-    fun score(scores: Map<String, String>) {
-        items.forEachIndexed { i, r ->
-            val sc = scores[r.id] ?: return@forEachIndexed
-            if (r.score == sc) return@forEachIndexed
-            items[i] = r.copy(score = sc)
-            notifyItemChanged(i)
-        }
-    }
-
-    /** The row whose sources are showing (no ring: rings mean the remote) */
-    fun choose(id: String) { chosen = id }
-
-    /** The row OK was pressed on, while its sources come in before the player opens: a spinner on its picture */
-    private var startingId = ""
-    fun starting(id: String) {
-        if (id == startingId) return
-        val was = startingId
-        startingId = id
-        items.forEachIndexed { i, r -> if (r.id == was || r.id == id) notifyItemChanged(i) }
-    }
-
-    class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
-                 val title: TextView, val sub: TextView, val desc: TextView, val tick: TextView, val next: TextView,
-                 val spin: android.widget.ProgressBar) : RecyclerView.ViewHolder(row)
-
-    override fun getItemCount() = items.size
-    override fun getItemViewType(position: Int) = if (items[position].poster) 1 else 0
-
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val ctx = parent.context
-        val poster = viewType == 1
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(ctx.dp(5), ctx.dp(5), ctx.dp(5), ctx.dp(5))
-            isFocusable = true
-            isClickable = true
-            background = card(ctx, round(Ui.ROW, 8, ctx), Ui.SURFACE_2, 8, 2)
-            layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = ctx.dp(6) }
-        }
-        val w = if (poster) 36 else 96
-        val thumb = FrameLayout(ctx).apply {
-            background = round(Ui.SURFACE_2, if (poster) 4 else 5, ctx)
-            clipToOutline = true
-            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        }
-        val image = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
-        // the progress bar sits inside the picture: 4 in from each side, 3 up from the bottom
-        val track = View(ctx).apply { background = round(Ui.TRACK_ON_PICTURE, 2, ctx) }
-        thumb.addView(track, FrameLayout.LayoutParams(MATCH, ctx.dp(3), Gravity.BOTTOM).apply { setMargins(ctx.dp(4), 0, ctx.dp(4), ctx.dp(3)) })
-        val bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
-        thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(4), 0, 0, ctx.dp(3)) })
-        val spin = android.widget.ProgressBar(ctx).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
-            visibility = View.GONE
-        }
-        thumb.addView(spin, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.CENTER))
-        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(w), ctx.dp(54)).apply { marginEnd = ctx.dp(10) })
-        val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val title = ctx.label("", 13f, bold = true)
-        val sub = ctx.label("", 11f, Ui.MUTED)
-        words.addView(title)
-        words.addView(sub, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
-        val desc = ctx.label("", 10.5f, Ui.MUTED, lines = 2)
-        words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
-        row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
-        row.addView(tick)
-        // UP NEXT sits on the picture's top left corner, so the plot keeps the row's full width (Bikram, 2026-11-29)
-        val next = ctx.label("UP NEXT", 8f, Ui.BG, bold = true).apply {
-            letterSpacing = 0.06f
-            background = round(Ui.ACCENT, 3, ctx)
-            setPadding(ctx.dp(4), ctx.dp(1), ctx.dp(4), ctx.dp(1))
-        }
-        thumb.addView(next, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(4), ctx.dp(4), 0, 0) })
-        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin)
-    }
-
-    override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
-        // everything the row shows (Smooth lists check, debug builds)
-        listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.id == chosen, r.id == startingId) }) {
-        val r = items[position]
-        val ctx = h.row.context
-        val trailer = r.trailer.isNotEmpty()
-        if (h.title.text.toString() != r.title) h.title.text = r.title
-        h.title.scrollOnce(h.row.hasFocus())
-        h.title.setTextColor(if (trailer) Ui.PEACH else Ui.TEXT)
-        // the date line, then the TMDB score: "TMDB" muted, the score white and bold, as on the info line
-        h.sub.text = if (r.score.isEmpty() || trailer) r.sub else SpannableStringBuilder(r.sub).apply {
-            if (isNotEmpty()) append("  ·  ")
-            append("TMDB ")
-            val a = length
-            append(r.score)
-            setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(StyleSpan(android.graphics.Typeface.BOLD), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        h.sub.visibility = if (h.sub.text.isEmpty()) View.GONE else View.VISIBLE
-        h.desc.text = r.desc
-        h.desc.visibility = if (r.desc.isEmpty()) View.GONE else View.VISIBLE
-        h.tick.visibility = if (r.done && !trailer) View.VISIBLE else View.GONE
-        h.next.visibility = if (r.next && !trailer) View.VISIBLE else View.GONE
-        h.row.alpha = if (r.done && !r.next) 0.55f else 1f
-        val w = ctx.dp(if (r.poster) 36 else 96) - ctx.dp(8)
-        val p = r.progress.coerceIn(0f, 1f)
-        val shows = p > 0f && !r.done && !trailer
-        h.track.visibility = if (shows) View.VISIBLE else View.GONE
-        h.bar.visibility = h.track.visibility
-        h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (w * p).toInt() }
-        h.spin.visibility = if (r.id == startingId && !trailer) View.VISIBLE else View.GONE
-        h.image.setImageDrawable(null)
-        r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
-        h.row.contentDescription = r.title
-        h.row.setOnFocusChangeListener { _, has -> h.title.scrollOnce(has); if (has) onFocus(r) }
-        h.row.setOnClickListener { onPick(r) }
-        h.row.setOnLongClickListener { v -> onHold(r, v); true }
-    }
-}
-
 /** Each add-on's answer for a title, kept 10 minutes: coming back to a page lists its sources at once */
 object SourceCache {
     private const val KEEP_MS = 10 * 60_000L
@@ -407,7 +230,7 @@ object SourceCache {
     @Synchronized fun drop(key: String) { map.remove(key) }
 }
 
-/** One film of a collection (mock A2): what the row shows; ratings, cast and plot come from the film's details */
+/** One film of a collection or one episode of a show's season (mock A2): what the row shows; for a film, ratings, cast and plot come from its details */
 data class FilmRow(
     val id: String,
     val title: String,
@@ -433,7 +256,8 @@ data class FilmRow(
 )
 
 /**
- * A collection's films (mock A2):
+ * A collection's films (mock A2), and a show's episodes on the same cards ([wide]: a 16:9 still for the poster,
+ * no Starring line; Bikram, 2026-11-30: one pattern for both):
  *   [poster]  The Two Towers                            IN LIBRARY
  *             2002  ·  IMDb 8.8  ·  🍅 95%  ·  Metacritic 87  ·  2h 59m  ·  EXT 3h 55m
  *             Starring Elijah Wood, Ian McKellen…           (the chosen film only)
@@ -442,7 +266,7 @@ data class FilmRow(
  * The chosen film is bigger (a 104 x 156 poster) and hosts [extras], the page's own views, so the
  * buttons are the same ones whichever film is chosen. Rows are not focusable: the remote is on the buttons.
  */
-class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>() {
+class FilmRows(private val extras: View, private val wide: Boolean = false) : RecyclerView.Adapter<FilmRows.Holder>() {
     val items = mutableListOf<FilmRow>()
     var chosen = ""
         private set
@@ -502,7 +326,7 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         }
         val image = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
-        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(SMALL_W), ctx.dp(SMALL_H)).apply { marginEnd = ctx.dp(12) })
+        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(if (wide) WIDE_SMALL_W else SMALL_W), ctx.dp(if (wide) WIDE_SMALL_H else SMALL_H)).apply { marginEnd = ctx.dp(12) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         // the title, then (on the other films) the IN LIBRARY / DOWNLOADING tag by it
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -544,8 +368,9 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         val big = r.id == chosen
         h.row.background = round(if (big) Ui.SURFACE_2 else Ui.ROW, 8, ctx, 2, if (big && ring) Color.WHITE else Color.TRANSPARENT)
         h.row.alpha = if (r.done && !big) 0.55f else 1f
-        val w = if (big) BIG_W else SMALL_W
-        h.thumb.layoutParams = (h.thumb.layoutParams as LinearLayout.LayoutParams).apply { width = ctx.dp(w); height = ctx.dp(if (big) BIG_H else SMALL_H) }
+        val w = if (wide) (if (big) WIDE_BIG_W else WIDE_SMALL_W) else if (big) BIG_W else SMALL_W
+        val tall = if (wide) (if (big) WIDE_BIG_H else WIDE_SMALL_H) else if (big) BIG_H else SMALL_H
+        h.thumb.layoutParams = (h.thumb.layoutParams as LinearLayout.LayoutParams).apply { width = ctx.dp(w); height = ctx.dp(tall) }
         // the title alone (cut short with "…"), a ✓ when watched, and the library tag; the year leads the next line
         h.title.text = SpannableStringBuilder(r.title).apply {
             if (r.done) {
@@ -591,8 +416,8 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             append(r.starring)
             setSpan(android.text.style.ForegroundColorSpan(Ui.DESC), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        // the chosen card always has its Starring line, so it doesn't grow when the cast comes in
-        h.star.visibility = if (big) View.VISIBLE else View.GONE
+        // the chosen card always has its Starring line, so it doesn't grow when the cast comes in (an episode has none)
+        h.star.visibility = if (big && !wide) View.VISIBLE else View.GONE
         h.star.skeleton(big && r.loading, 1)
         h.desc.text = r.desc
         h.desc.setLines(if (big) 3 else 2)
@@ -620,7 +445,9 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             h.image.setImageDrawable(null)
             r.poster.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
         }
-        h.row.contentDescription = r.title
+        // read by the emulator checks: which card is chosen (selected) and whether it is watched
+        h.row.contentDescription = if (r.done) "${r.title} · watched" else r.title
+        h.row.isSelected = big
         // the chosen film carries the page's buttons
         if (big) {
             (extras.parent as? ViewGroup)?.takeIf { it !== h.slot }?.removeView(extras)
@@ -635,5 +462,10 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
         const val BIG_H = 156
         /** The progress bar under the chosen film's plot (mock A2) */
         const val BAR_W = 120
+        /** A show's episodes: 16:9 stills */
+        const val WIDE_SMALL_W = 112
+        const val WIDE_SMALL_H = 63
+        const val WIDE_BIG_W = 176
+        const val WIDE_BIG_H = 99
     }
 }
