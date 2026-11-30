@@ -581,9 +581,7 @@ open class TitleActivity : PageActivity() {
 
     private fun updatePinButton() {
         val b = pinButton ?: return
-        val on = Collections.isPinned(item.id)
-        b.setImageResource(Icons.myList(on))
-        b.contentDescription = if (on) "On My List" else "My List"
+        b.show(Icons.myList(Collections.isPinned(item.id)))
     }
 
     /**
@@ -768,7 +766,7 @@ open class TitleActivity : PageActivity() {
             restartButton = this
         }
         if (mode != Mode.EPISODE) list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
-        if (mode == Mode.MOVIE) list += icon(Icons.WATCHED, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
+        if (mode == Mode.MOVIE) list += icon(Icons.watched(false).icon, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
         if (mode == Mode.MOVIE || mode == Mode.SHOW) {
             list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
             list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
@@ -826,7 +824,7 @@ open class TitleActivity : PageActivity() {
         val entries = mutableListOf(QuickMenu.Entry(R.drawable.ic_mq_trailer, "Movie page") { Session.open(this, film.item()) })
         if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playFilm(fromStart = false) }
         entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playFilm(fromStart = true) }
-        if (!Collections.watched(film.id)) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as watched") { markFilmWatched(film) }
+        if (!Collections.watched(film.id)) entries += QuickMenu.Entry(Icons.watched(false), "Mark as watched") { markFilmWatched(film) }
         QuickMenu.menu(this, v, entries)
     }
 
@@ -1547,8 +1545,8 @@ open class TitleActivity : PageActivity() {
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
         if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
         entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playRow(r, fromStart = true) }
-        if (!r.done) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as watched") { markWatched(r) }
-        else if (mode == Mode.SHOW) entries += QuickMenu.Entry(Icons.WATCHED, "Mark as unwatched") { markUnwatched(r) }
+        if (!r.done) entries += QuickMenu.Entry(Icons.watched(false), "Mark as watched") { markWatched(r) }
+        else if (mode == Mode.SHOW) entries += QuickMenu.Entry(Icons.watched(true), "Mark as unwatched") { markUnwatched(r) }
         QuickMenu.menu(this, v, entries)
     }
 
@@ -2066,9 +2064,7 @@ open class TitleActivity : PageActivity() {
     private fun updateListButton() {
         val b = listButton ?: return
         // a collection: + is the chosen film's My List (the collection's pin is in the hold menu)
-        val on = Play.inWatchlist(target.id)
-        b.setImageResource(Icons.myList(on))
-        b.contentDescription = if (on) "On My List" else "My List"
+        b.show(Icons.myList(Play.inWatchlist(target.id)))
     }
 
     /** Thumbs up green, thumbs down red, while set; OK on the lit one clears it */
@@ -2092,8 +2088,7 @@ open class TitleActivity : PageActivity() {
     private fun paintWatched() {
         watchedButton?.apply {
             val on = Collections.watched(item.id)
-            lit(if (on) Ui.THUMB_UP else null, Ui.BG)
-            contentDescription = if (on) "Watched" else "Mark as watched"
+            show(Icons.watched(on))
         }
     }
 
