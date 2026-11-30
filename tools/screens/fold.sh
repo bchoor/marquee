@@ -12,7 +12,7 @@ t0=$(date +%s)
 adb install -r "$APK" >/dev/null
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
-adb logcat -c
+adb logcat -c; adb logcat -b crash -c
 key() { adb shell input keyevent "$1"; sleep "${2:-0.6}"; }
 # Home, side menu, Collections, the first collection
 adb shell am force-stop $P
@@ -31,6 +31,9 @@ for i in 1 2 3 4 5; do
 done
 adb shell dumpsys gfxinfo $P > "$OUT/gfxinfo.txt"
 adb logcat -d -s Marquee:I | grep " fold" > "$OUT/layouts.txt"
+# a crash ends the walk early: show it
+adb logcat -d -b crash > "$OUT/crash.txt"
+[ -s "$OUT/crash.txt" ] && { echo "the app crashed:"; grep -m30 -E "FATAL|Exception|Error|at com\.notdxbi|at com\.bchoor" "$OUT/crash.txt"; }
 t1=$(date +%s)
 echo "test_s=$((t1 - t0))" >> "$OUT/times.txt"
 
