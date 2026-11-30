@@ -4,9 +4,9 @@ import org.json.JSONObject
 
 /**
  * A source, read from what its add-on says about it (name, title, file name).
- * Ranked (Bikram, 2026-11-26): 4K > 1080p > 720p, then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then
- * Torrentio first (it plays with no buffering), then bigger files first; sound (DTS last, still listed) and
- * disc > web only break ties. Cached (instant) sources come first, since the others only start a download.
+ * Ranked to play (see playOrder): 4K > 1080p > 720p, then the add-on order of Settings → Add-ons
+ * (Bikram, 2026-11-29; Torrentio first until moved), then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then the
+ * bitrate; sound (DTS last, still listed) and disc > web only break ties. Cached (instant) sources come first, since the others only start a download.
  */
 class Source(val addon: Addon, val json: JSONObject) {
     /** Debug builds: reading a source is the section "mq.parse" (tools/screens/smooth.sh) */
@@ -145,8 +145,10 @@ class Source(val addon: Addon, val json: JSONObject) {
         else -> 0
     }
 
-    /** Torrentio's debrid links start at once and don't stall, so they go first among equals */
+    /** Torrentio's debrid links start at once and don't stall: first among equals in a Download list's score */
     val torrentio: Boolean = addon.name.contains("torrentio", true)
+    /** Settings → Add-ons: this add-on's place in the order (0 first), for the play order */
+    val addonRank: Int get() = Prefs.addonRank(addon.id)
 
     /** The release group at the end of the file name: Movie.2160p.WEB-DL.DV-NASHO.mkv → NASHO */
     val group: String = Regex("""-([A-Za-z0-9]{2,15})(?:\[[^\]]*])?(?:\.(?:mkv|mp4|avi|ts|m2ts))?\s*$""", RegexOption.IGNORE_CASE)
@@ -276,7 +278,7 @@ class Source(val addon: Addon, val json: JSONObject) {
         /**
          * The order to play in (Bikram, 2026-11-28: the Sony's link holds about 100 Mbps, so 60-70 Mbps is the
          * most to prefer): cached first, then resolution; within a resolution anything over 100 Mbps goes last;
-         * then DV/HDR, Torrentio, and the bitrate: up to 70 Mbps the higher the better, 70-100 the nearer 70
+         * then the add-on order of Settings → Add-ons (Bikram, 2026-11-29), then DV/HDR, and the bitrate: up to 70 Mbps the higher the better, 70-100 the nearer 70
          * the better, unknown bitrate after those (bigger first).
          */
         private fun playOrder(runtimeMin: Int): Comparator<Source> {
@@ -286,8 +288,8 @@ class Source(val addon: Addon, val json: JSONObject) {
             return compareByDescending<Source> { head(it) }
                 .thenByDescending { it.resTier }
                 .thenBy { mbps(it, runtimeMin) > 100 }
+                .thenBy { it.addonRank }
                 .thenByDescending { it.picture }
-                .thenByDescending { it.torrentio }
                 .thenBy { band(mbps(it, runtimeMin)) }
                 .thenByDescending { mbps(it, runtimeMin).let { r -> when (band(r)) { 0 -> r; 1 -> -r; 2 -> it.sizeBytes; else -> -r } } }
                 .thenByDescending { it.sound * 5 + it.kindScore }
