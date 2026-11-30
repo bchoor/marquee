@@ -81,6 +81,8 @@ object Play : PlaybackBus.Listener {
     // ---- Dead sources: fall back on the next one ----
     /** The sources the page picked from, in the order it would play them: a dead source falls back on the next of these */
     var candidates: List<Source> = emptyList()
+    /** The length of the title being played, set by its page (0: not known): the dead-source rule's short-clip check */
+    var titleMs = 0L
     /** Picked in the Sources panel over the player: the player closes with "switch" and this one starts from the spot */
     var switchTo: Source? = null
     private var playingLabel = ""
@@ -189,7 +191,11 @@ object Play : PlaybackBus.Listener {
             .put("subtitleSearch", subtitleSearch(addons, item.type, videoId, source.fileName))
             // the last try: when it is dead too, the player holds and opens the Sources panel instead of closing
             .put("lastTry", deadRun + 1 >= MAX_DEAD || nextAfter(source) == null)
+            // how long the title is: a file far shorter than it is Real-cachesvc's failed clip (0: not known)
+            .put("titleMs", titleMs)
         source.headers?.let { stream.put("headers", it) }
+        // debug builds only (HomeActivity "testDeadAfterMs"): the first try waits that long for its first picture, a fallback the usual 20 s
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && !fallback) Prefs.text("test_dead_after").toLongOrNull()?.takeIf { it > 0 }?.let { stream.put("deadAfterMs", it) }
         // marquee-server's scrub pictures: its name for this file and the title it is (not for Emby copies,
         // which have Emby's own previews, nor for links that need extra headers the server can't send)
         if (MarqueeServer.connected && !source.local && source.headers == null) {
@@ -502,6 +508,7 @@ object Play : PlaybackBus.Listener {
         if (close.optBoolean("dead")) { fallBack(item, close.optLong("timeMs")); return }
         // any other error that closed the player says so: it never just disappears
         (if (close.isNull("error")) "" else close.optString("error")).takeIf { it.isNotEmpty() && !close.optBoolean("switch") }?.let { why ->
+            note("stopped: $why (${lastSource?.addon?.name})")
             Toast.makeText(app, "${lastSource?.let { DeadSources.label(it) } ?: "This source"} stopped: $why", Toast.LENGTH_LONG).show()
         }
         // picked in the Sources panel over the player: it starts from where the video was (progress is kept below first)
