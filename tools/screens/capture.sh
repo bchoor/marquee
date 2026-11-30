@@ -76,7 +76,7 @@ while IFS= read -r line <&3; do
   n=$((n + 1)); f=$(printf '%02d-%s' "$n" "$name")
   $A exec-out screencap -p > "$OUT/$f.png"
   # a playing video can make a dump fail ("could not get idle state"): try again
-  for try in 1 2 3; do
+  for try in 1; do
     $A shell rm -f /sdcard/ui.xml
     $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1 && break
     sleep 1
