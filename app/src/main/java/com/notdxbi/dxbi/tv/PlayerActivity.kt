@@ -411,6 +411,8 @@ class PlayerActivity : AppCompatActivity() {
     private var everReady = false
     private val torrentStatus = object : Runnable {
         override fun run() {
+            // a dead source holds the screen while the Sources panel is up: nothing is loading
+            if (deadHeld) { loading.visibility = View.GONE; handler.postDelayed(this, 700); return }
             val exo = player
             val waiting = exo == null || exo.playbackState == Player.STATE_BUFFERING || exo.playbackState == Player.STATE_IDLE
             // Any other stream: how long it has been waiting, so slow (an Easynews start) can be
@@ -584,7 +586,9 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         })
-        val dataSource = extras?.dataSource(once) ?: once
+        // a link that opens to Real-Debrid's "this file is gone" clip is a dead source: it says so (see DeadWatch)
+        val inner = extras?.dataSource(once) ?: once
+        val dataSource = androidx.media3.datasource.DataSource.Factory { DeadWatch(inner.createDataSource()) }
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
         // spinner that never ends
@@ -595,6 +599,8 @@ class PlayerActivity : AppCompatActivity() {
                     busyUntil = android.os.SystemClock.elapsedRealtime() + 20_000
                     return if (info.errorCount <= 4) 2000L shl (info.errorCount - 1) else C.TIME_UNSET
                 }
+                // a dead source (altmount's "none playable", a 404 or 410, the failed-file clip) says so at once: no retries
+                if (deadReason(info.exception) != null) return C.TIME_UNSET
                 if (code != null && code in 400..499) return C.TIME_UNSET // a refused link won't start working by waiting
                 return super.getRetryDelayMsFor(info)
             }
@@ -642,6 +648,8 @@ class PlayerActivity : AppCompatActivity() {
             window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> android.util.Log.i("MarqueeFocus", "focus " + focusName(v)) }
         controls = extras?.controls(exo, sound, zoom, accent, next != null, showClock)
             ?: PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null || isLive, ::seek, { PlaybackBus.listener?.onPartyLeave() }) { go -> if (isLive && go) goLive() else finishWith(next = go) }
+        // Sources: for a film or episode only (a trailer or a live channel has none to pick)
+        if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
             (controls as? PlayerControls)?.liveBehind = ::behindLive
             findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
@@ -758,6 +766,8 @@ class PlayerActivity : AppCompatActivity() {
                     return
                 }
                 lastError = describe(error)
+                // a dead source: no other app, no waiting; Play marks it and tries the next one
+                deadReason(error)?.let { sourceDead(it); return }
                 // A phone: a format this player can't handle may play in another app. Handed on, it
                 // closes without an error (the page would otherwise move on to another stream)
                 if (!torrent && cantHandle(error) && Phone.offerOtherApp(this@PlayerActivity, stream, lastError ?: "") { elsewhere ->
@@ -767,6 +777,10 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) { extras?.changed() }
+            override fun onRenderedFirstFrame() {
+                // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
+                if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 extras?.changed()
                 handler.removeCallbacks(screensaver)
@@ -993,8 +1007,48 @@ class PlayerActivity : AppCompatActivity() {
         if (extras?.keep(exo.currentPosition, duration, ended = false) != true) PlaybackBus.listener?.onProgress(exo.currentPosition, duration, !exo.isPlaying)
     }
 
+    // ---- Dead sources and the Sources panel ----
+    /** The Sources panel is up over the video: the video plays on behind it, and Home-style pausing is off */
+    private var overlayUp = false
+    /** The source is dead and the Sources panel decides what plays; [deadFinal]: it was the last try (Play said so already) */
+    private var deadHeld = false
+    private var deadFinal = false
+
+    private fun note(text: String) { if (BuildConfig.DEBUG) android.util.Log.i("MarqueeFallback", text) }
+
+    /** The Sources button, and a last try found dead: the title page's Sources panel opens over the video */
+    fun openSources() {
+        if (closed || overlayUp || live != null) return
+        val intent = com.notdxbi.dxbi.tv.marquee.Play.sourcesIntent(this) ?: return
+        overlayUp = true
+        note("sources panel opened")
+        startActivity(intent)
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    /**
+     * The source is dead: taken down, a fake, or Real-Debrid's failed-file clip. No waiting, no retries.
+     * It closes with the "dead" mark and Play tries the next source from this spot. The exceptions: the Sources panel
+     * is up (it decides; closing under it would start another player over it), and the last try (Play has said so:
+     * the player holds, nothing plays, and the panel opens so a source is picked).
+     */
+    private fun sourceDead(why: String) {
+        if (closed || deadHeld) return
+        val host = try { Uri.parse(playUrl).host } catch (_: Exception) { null }
+        note("dead: $why (${host ?: "?"})")
+        when {
+            overlayUp -> { deadHeld = true; deadFinal = false }
+            currentStream?.optBoolean("lastTry") == true -> {
+                deadHeld = true; deadFinal = true
+                PlaybackBus.listener?.onDeadFinal()
+                openSources()
+            }
+            else -> finishWith(error = lastError, dead = true)
+        }
+    }
+
     /** Closes the player and says how it went ([positionMs]/[durationMs]: where another app left it, instead of this one) */
-    private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false) {
+    private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         if (closed) return
         closed = true
         // playback stopped: the server pauses the scrub job, keeping its pictures; the next play resumes it
@@ -1004,7 +1058,7 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player
         val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
-        if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto)
+        if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         finish()
     }
 
@@ -1013,7 +1067,8 @@ class PlayerActivity : AppCompatActivity() {
         // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
         // the progress so far is kept
         // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
-        if (live == null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
+        // (the Sources panel over the video is not leaving: the video plays on behind it)
+        if (live == null && !overlayUp && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
         report()
     }
 
@@ -1032,6 +1087,13 @@ class PlayerActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
+        // back from the Sources panel: a pick plays from this spot; with none, a source found dead meanwhile carries on
+        if (overlayUp) {
+            overlayUp = false
+            val pick = com.notdxbi.dxbi.tv.marquee.Play.switchTo
+            if (pick != null) { note("pick from the panel, playing it from ${player?.currentPosition} ms"); finishWith(switch = true) }
+            else if (deadHeld) finishWith(error = lastError, dead = !deadFinal)
+        }
         if (liveReleased) { recreate(); return }
         val exo = player ?: return
         if (live == null) return
@@ -1315,4 +1377,46 @@ object StreamBuffer {
 
     /** Bytes held in the buffer now */
     fun usedBytes(): Long = control?.allocator?.totalBytesAllocated?.toLong() ?: 0L
+}
+
+/** Thrown when a link opens to Real-Debrid's "this file is gone" clip: the source is dead, and trying again will not change it */
+class DeadSourceException(message: String) : java.io.IOException(message)
+
+/** Real-Debrid (through Torrentio) answers a dead file with a redirect to a short clip such as /videos/failed_infringement_v2.mp4 */
+private val FAILED_CLIP = Regex("""/videos/[a-z_]+_v\d+\.mp4$""")
+
+/**
+ * Why a load error means the source is dead, or null when it may still come right (a timeout, a dropped connection:
+ * those keep their retries). Dead: the failed-file clip, any 404 or 410, and a 5xx whose body says "No playable"
+ * (altmount: "tried 3 release(s), none playable", a 503 that takes 7 to 11 s to answer).
+ */
+@OptIn(UnstableApi::class)
+internal fun deadReason(error: Throwable?): String? {
+    var t = error
+    while (t != null) {
+        if (t is DeadSourceException) return t.message
+        if (t is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+            val code = t.responseCode
+            if (code == 404 || code == 410) return "HTTP $code"
+            if (code in 500..599 && String(t.responseBody, Charsets.UTF_8).contains("No playable", ignoreCase = true)) return "HTTP $code, no playable release"
+        }
+        t = t.cause
+    }
+    return null
+}
+
+/** Opens like the data source it wraps, then turns Real-Debrid's failed-file clip (the address it ended up at) into a [DeadSourceException] */
+@OptIn(UnstableApi::class)
+private class DeadWatch(private val up: androidx.media3.datasource.DataSource) : androidx.media3.datasource.DataSource by up {
+    override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+        val length = up.open(dataSpec)
+        val final = up.uri
+        if (final != null && FAILED_CLIP.containsMatchIn(final.path.orEmpty())) {
+            val host = final.host
+            up.close()
+            throw DeadSourceException("Real-Debrid's failed-file clip (from $host)")
+        }
+        return length
+    }
+    override fun getResponseHeaders(): Map<String, List<String>> = up.responseHeaders
 }

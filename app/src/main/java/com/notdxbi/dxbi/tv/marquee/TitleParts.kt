@@ -56,10 +56,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     override fun getItemCount() = items.size + if (more > 0) 1 else 0
 
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
-    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean)
+    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false)
 
     /** The cards as they are now: take them before a change, then give both to [show] */
-    fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact) } +
+    fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key)) } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
     /** After the fields changed: only the cards whose content changed are drawn again */
@@ -146,7 +146,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 
     override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int): Unit = vh.bound(
         // everything the card shows (Smooth lists check, debug builds)
-        if (position >= items.size) listOf("more", more, download) else items[position].let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact) }) {
+        if (position >= items.size) listOf("more", more, download) else items[position].let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key)) }) {
         if (vh is MoreHolder) {
             vh.text.text = if (download) "More  ·  $more hidden (uncached torrents, disc images)" else "More  ·  $more other source${if (more == 1) "" else "s"}"
             vh.text.setOnClickListener { onMore() }
@@ -187,6 +187,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
             if (Radarr.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
         if (!download && s.key == willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
+        // a source that came back dead (a takedown, a fake): said on the card, the card dimmed, still pickable
+        val dead = !download && DeadSources.isDead(s.key)
+        if (dead) h.tags.addView(ctx.badge("DOWN", Badge.DOWN), gap())
+        h.itemView.alpha = if (dead) 0.45f else 1f
         for ((text, kind) in s.badges()) h.tags.addView(ctx.badge(text, kind), gap())
         h.size.text = if (download) listOf(s.size, Radarr.estimate(s.sizeBytes)).filter { it.isNotEmpty() }.joinToString("  ·  ") else s.size
         h.name.text = s.fileName.ifEmpty { s.name }
