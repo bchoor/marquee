@@ -71,7 +71,8 @@ o=$(ticked)
 if [ "$o" = "key=tt0068646 on=" ]; then res C3 1 "'$o'"; else res C3 0 "'$o'"; fi
 
 # C4: Newshosting ticked for the test film, which has no Newshosting source
-home --es testPick Newshosting
+# a fresh start: Home reads its test extras only when it is created
+stop; home --es testProviders 2 --es testPick Newshosting
 $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name Film >/dev/null; sleep 2
 b=$(ticked)
 tap Newshosting; sleep 1
