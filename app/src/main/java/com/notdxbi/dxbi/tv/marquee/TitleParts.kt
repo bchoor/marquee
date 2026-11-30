@@ -60,15 +60,23 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
     data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false)
 
-    /** The cards as they are now: take them before a change, then give both to [show] */
-    fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing) } +
+    /**
+     * The cards as they are drawn on screen. [show] diffs against these, never against a fresh read: DOWN is
+     * read from [DeadSources], which the player changes while this page waits behind it, so a fresh read
+     * before the change already says DOWN and the card was never redrawn (Bikram, 2026-11-30: the title page
+     * missed DOWN chips the player's panel showed)
+     */
+    private var drawn: List<Card> = emptyList()
+
+    /** The cards as they are now (fields, DOWN, PLAYING, WILL PLAY) */
+    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing) } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
     /**
      * After the fields changed: only the cards whose content changed are drawn again. A card that moves (a
      * source from an add-on that answered late goes above it) slides to its place and keeps the remote's focus.
      */
-    fun show(before: List<Card>) = swapIn(before, cards(), { it.s?.key ?: "\u0000more" }, moves = true)
+    fun show() { val now = cards(); swapIn(drawn, now, { it.s?.key ?: "\u0000more" }, moves = true); drawn = now }
     override fun getItemViewType(position: Int) = if (position >= items.size) 1 else 0
 
     private class MoreHolder(val text: TextView) : RecyclerView.ViewHolder(text)
