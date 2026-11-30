@@ -6,7 +6,7 @@ name: Fold check
 on:
   push:
     branches: ['claude/**']
-    paths: ['tools/screens/fold.sh', '.github/workflows/fold.yml', 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt']
+    paths: ['tools/screens/fold.sh', '.github/workflows/fold.yml', 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt', 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/Ui.kt']
 
 jobs:
   fold:
