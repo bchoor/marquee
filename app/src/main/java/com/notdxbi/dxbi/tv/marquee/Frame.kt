@@ -589,7 +589,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         Entry(HomeActivity.MOVIES, R.drawable.ic_mq_movie, "Movies"),
         Entry(HomeActivity.COLLECTIONS, R.drawable.ic_mq_collections, "Collections"),
         Entry(HomeActivity.ANIME, R.drawable.ic_mq_anime, "Anime"),
-        Entry(HomeActivity.MY_LIST, R.drawable.ic_mq_add, "My List"),
+        Entry(HomeActivity.MY_LIST, Icons.MY_LIST, "My List"),
         Entry("settings", R.drawable.ic_mq_settings, "Settings"),
     )
     private val items = LinkedHashMap<String, LinearLayout>()
