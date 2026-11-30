@@ -1,0 +1,3 @@
+# Title-page DOWN (marquee PR #133). C1 and C2 run in tools/screens/tests/down-sync.sh (Test workflow); this walk shows
+# the title page's cards on open: none DOWN (C1)
+cards: PROVIDERS NOTEXT:DOWN
