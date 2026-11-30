@@ -127,7 +127,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
         if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }
         i.getStringExtra("testDead")?.split(',')?.filter { it.isNotEmpty() }?.forEach { DeadSources.mark(it) }
-        i.getStringExtra("testPick")?.let { Prefs.setFilterPicked("From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }
+        // "testPickTitle": whose From filter testPick sets (the test film tt0111161 when not given)
+        i.getStringExtra("testPick")?.let { TitleFilters.set(i.getStringExtra("testPickTitle") ?: "tt0111161", "From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }
         // "testSettings": opens Settings
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
