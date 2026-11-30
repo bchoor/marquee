@@ -735,6 +735,7 @@ class PlayerActivity : AppCompatActivity() {
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
+                    if (!isLive) showRuntime(exo.duration)
                     // a file that is only a short clip of a longer title is Real-Debrid's failed-file clip, whatever its address
                     if (early()) {
                         val len = exo.duration
@@ -1376,6 +1377,17 @@ class PlayerActivity : AppCompatActivity() {
             "this ${if (extras != null) "phone" else "TV"} can't decode its video or audio format (DTS and TrueHD audio often can't play: pick a release with AAC, AC3 or DD+ audio)"
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "its file format isn't supported"
         else -> error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+    }
+
+    /** The total runtime under the name at the top: on its own for a film, after the episode for a show ("S4 E11 · The Contest · 23m") */
+    private fun showRuntime(duration: Long) {
+        if (duration == C.TIME_UNSET || duration <= 0) return
+        val line = findViewById<TextView>(R.id.top_title_episode) ?: return
+        val episode = currentStream?.optString("episode").orEmpty()
+        val min = ((duration + 30_000L) / 60_000L).coerceAtLeast(1L)
+        val runtime = if (min >= 60) (if (min % 60 == 0L) "${min / 60}h" else "${min / 60}h ${min % 60}m") else "${min}m"
+        line.text = if (episode.isEmpty()) runtime else "$episode · $runtime"
+        line.visibility = View.VISIBLE
     }
 
     private fun clock(ms: Long): String {
