@@ -45,5 +45,9 @@ total=$(grep -m1 "^Total frames rendered:" "$OUT/gfxinfo.txt")
 ok=0
 # the frame numbers are compared with main's job by hand: the emulator draws in software (swiftshader),
 # so its frames are far slower than any TV's and no fixed bar fits them
+# no data is a failure, never a pass: the walk must reach the collection and fold and open it on every move
+shut=$(grep -c "fold shut: list layouts" "$OUT/layouts.txt"); opened=$(grep -c "fold open: list layouts" "$OUT/layouts.txt")
+echo "- moves measured: $shut shut, $opened open (need 5 each)" | tee -a "$OUT/summary.md"
+[ "$shut" -ge 5 ] && [ "$opened" -ge 5 ] || { echo "no fold measured on every move: the walk did not reach the collection's films"; ok=1; }
 grep -q "during the move [1-9]" "$OUT/layouts.txt" && { echo "the list was laid out mid-move"; ok=1; }
 exit $ok
