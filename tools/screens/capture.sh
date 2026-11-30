@@ -11,6 +11,9 @@
 # TEXT:<words> / NOTEXT:<words> check that a text on screen contains / does not contain them (use _ for a space).
 # TICKS logs the ticked (selected) chips once the step is done. FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
+# OPENSHOW opens Breaking Bad's page with S3 E1 finished (debug hook testWatched), so S3 E2 is up next.
+# CHOSEN:<words> checks the chosen card (the selected row) starts with them; CHOSENWATCHED / CHOSENUNWATCHED whether it is ticked.
+# PANEL presses RIGHT along the chosen card's buttons (at most 6) until the remote leaves them; it fails if it never does.
 set -uo pipefail
 OUT=${OUT:-screens}
 STEPS=${1:-$(dirname "$0")/steps.txt}
@@ -23,7 +26,7 @@ failed=""
 while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
-  want=""; ticks=""; desc=""; fdesc=""; nodesc=""; text=""; notext=""
+  want=""; ticks=""; desc=""; fdesc=""; nodesc=""; text=""; notext=""; chosen=""; chosenw=""
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
@@ -40,6 +43,18 @@ while IFS= read -r line <&3; do
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
       OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
       OPENRESUME) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --el testResumeMs 600000 >/dev/null; sleep 6 ;;
+      OPENSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0903747 --es type series --es name "'Breaking_Bad'" --es testWatched tt0903747:3:1 >/dev/null; sleep 6 ;;
+      PANEL) left=""
+        for i in 1 2 3 4 5 6; do
+          key 22
+          $A shell uiautomator dump /sdcard/p.xml >/dev/null 2>&1
+          d=$($A shell cat /sdcard/p.xml 2>/dev/null | grep -o '<node [^>]*focused="true"[^>]*>' | head -1 | grep -o 'content-desc="[^"]*"')
+          case "$d" in 'content-desc="Play"'|'content-desc="Resume"'|'content-desc="Mark as watched"'|'content-desc="Watched"'|'content-desc="Trailer"'|'content-desc="Episode page"'|'content-desc=""') ;; *) left=1; break ;; esac
+        done
+        if [ -z "$left" ]; then failed="$failed $name"; echo "$name: PANEL: the remote never left the card's buttons"; fi ;;
+      CHOSEN:*) chosen=${k#CHOSEN:}; chosen=${chosen//_/ } ;;
+      CHOSENWATCHED) chosenw=yes ;;
+      CHOSENUNWATCHED) chosenw=no ;;
       # PROVIDERS: the title page with the stand-in sources of tests/providers.sh (debug hook testProviders)
       PROVIDERS) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProviders 2 >/dev/null; sleep 2
         $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" >/dev/null; sleep 4 ;;
@@ -93,6 +108,11 @@ while IFS= read -r line <&3; do
   if [ -n "$nodesc" ] && grep -qF "content-desc=\"$nodesc\"" "$OUT/$f.xml" 2>/dev/null; then failed="$failed $f"; echo "$f: NODESC:$nodesc is on screen"; fi
   # FOCUSDESC:<words>: the focused view has exactly that content description (icon chips have no text)
   if [ -n "$fdesc" ] && ! grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1 | grep -qF "content-desc=\"$fdesc\""; then failed="$failed $f"; echo "$f: FOCUSDESC:$fdesc failed, focused: $(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" | head -1 | grep -o 'content-desc="[^"]*"')"; fi
+  # CHOSEN / CHOSENWATCHED / CHOSENUNWATCHED: the selected card's content description (its title, then " · watched" when ticked)
+  sel=$(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o 'content-desc="[^"][^"]*"' | head -1)
+  if [ -n "$chosen" ] && ! printf '%s' "$sel" | grep -qF "content-desc=\"$chosen"; then failed="$failed $f"; echo "$f: CHOSEN:$chosen failed, chosen: ${sel:-none}"; fi
+  if [ "$chosenw" = yes ] && ! printf '%s' "$sel" | grep -qF ' · watched"'; then failed="$failed $f"; echo "$f: CHOSENWATCHED failed, chosen: ${sel:-none}"; fi
+  if [ "$chosenw" = no ] && printf '%s' "$sel" | grep -qF ' · watched"'; then failed="$failed $f"; echo "$f: CHOSENUNWATCHED failed, chosen: ${sel:-none}"; fi
   if [ -n "$want" ]; then
     got=$(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1)
     if [ "$want" = poster ]; then pat='class="android.widget.FrameLayout" package="com.bchoor.marquee" content-desc="[^"]'; else pat="text=\"$want\""; fi
