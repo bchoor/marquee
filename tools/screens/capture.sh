@@ -38,6 +38,7 @@ while IFS= read -r line <&3; do
         if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
       OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
+      OPENRESUME) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --el testResumeMs 600000 >/dev/null; sleep 6 ;;
       # PROVIDERS: the title page with the stand-in sources of tests/providers.sh (debug hook testProviders)
       PROVIDERS) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProviders 2 >/dev/null; sleep 2
         $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" >/dev/null; sleep 4 ;;

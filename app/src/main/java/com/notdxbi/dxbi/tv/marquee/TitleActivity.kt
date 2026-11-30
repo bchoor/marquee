@@ -232,6 +232,10 @@ open class TitleActivity : PageActivity() {
             x.getStringExtra("year").orEmpty(), videoId = x.getStringExtra("videoId").orEmpty())
         // the emulator test starts a film already on My List (debug builds only)
         if (BuildConfig.DEBUG && x.getBooleanExtra("testOnList", false)) Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false)
+        // and one left part-way ("testResumeMs"), so Play shows as Resume (tools/screens/tests/resume-icon.txt)
+        if (BuildConfig.DEBUG && x.hasExtra("testResumeMs")) Play.library[item.id] = Api.libraryItem(null, item).put("removed", true).put("temp", false).also {
+            it.getJSONObject("state").put("timeOffset", x.getLongExtra("testResumeMs", 0)).put("video_id", item.id).put("duration", 8_520_000L)
+        }
         // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
         // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
         // so Back from the player looked like a restart (Bikram, 2026-11-28)
