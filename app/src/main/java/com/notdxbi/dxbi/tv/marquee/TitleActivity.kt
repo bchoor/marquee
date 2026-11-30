@@ -77,8 +77,9 @@ open class TitleActivity : PageActivity() {
     private var showAll = false
     /**
      * The filter (Bikram, 2026-11-29): every chip starts unticked and you tick what you want; several can be
-     * ticked in a group (OR), and a group with none ticked shows everything. What's ticked sticks across titles
-     * (Prefs); Settings > Sources says where a group starts until it is first changed.
+     * ticked in a group (OR), and a group with none ticked shows everything. What's ticked belongs to this title
+     * only ([TitleFilters], Bikram 2026-11-30: a show's episodes share it, nothing reaches another title); a title
+     * not filtered yet starts where Settings > Sources says.
      */
     private val picked = HashMap<String, MutableSet<String>>()
     /** This page only: a stuck filter that would hide every source gives way until you change it here */
@@ -213,10 +214,13 @@ open class TitleActivity : PageActivity() {
 
     private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
+        // (Bikram, 2026-11-30: More on a show page sent the remote to the season strip): the More line goes away, so the
+        // remote first steps onto the card above it, never leaving the list, then onto the first new card once it is laid out
         val at = adapter.items.size
+        if (at > 0) sourcesList.findViewHolderForAdapterPosition(at - 1)?.itemView?.requestFocus()
         showAll = true
         render()
-        sourcesList.post { sourcesList.findViewHolderForAdapterPosition(at)?.itemView?.requestFocus() }
+        sourcesList.post { itemAt(sourcesList, at) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -998,25 +1002,27 @@ open class TitleActivity : PageActivity() {
 
     /** One group of tick chips; OK ticks one or unticks it, any number per group */
     private fun chips(group: String, options: List<String>) =
-        sheet.multi(group, options, { pickedIn(group) }) { now ->
+        // a ticked chip always shows, so it can be unticked, even when no source here has it (Bikram, 2026-11-30)
+        sheet.multi(group, options + (pickedIn(group) - options.toSet()), { pickedIn(group) }) { now ->
             // the filter had given way (nothing ticked): the other groups stay as shown here, for this page
-            if (givenWay) { groups().forEach { picked[it] = mutableSetOf() }; givenWay = false }
+            if (givenWay) { groups().forEach { picked[it] = mutableSetOf(); TitleFilters.set(filterKey(), it, emptySet()) }; givenWay = false }
             picked[group] = now.toMutableSet()
-            Prefs.setFilterPicked(group, now)
+            TitleFilters.set(filterKey(), group, now)
             refilter()
         }
 
-    /** What's ticked in a group: stuck from before, else where Settings > Sources starts it (none while it gives way) */
+    /** What's ticked in a group: as set for this title, else where Settings > Sources starts it (none while it gives way) */
     private fun pickedIn(group: String): Set<String> = if (givenWay) emptySet() else picked.getOrPut(group) {
-        Prefs.filterPicked(group) {
-            when (group) {
-                "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("4K"); "1080p" -> setOf("1080p"); else -> emptySet() }
-                "Picture" -> if ("DV" in Prefs.defaultMust) setOf("Dolby Vision") else emptySet()
-                "Sound" -> if ("Atmos" in Prefs.defaultMust) setOf("Atmos") else emptySet()
-                else -> emptySet()
-            }
-        }.toMutableSet()
+        (TitleFilters.get(filterKey(), group) ?: when (group) {
+            "Resolution" -> when (Prefs.defaultRes) { "4K" -> setOf("4K"); "1080p" -> setOf("1080p"); else -> emptySet() }
+            "Picture" -> if ("DV" in Prefs.defaultMust) setOf("Dolby Vision") else emptySet()
+            "Sound" -> if ("Atmos" in Prefs.defaultMust) setOf("Atmos") else emptySet()
+            else -> emptySet()
+        }).toMutableSet()
     }
+
+    /** Whose filter this is: the show (every episode shares it) or the film; in a collection, the chosen film */
+    private fun filterKey(): String = if (mode == Mode.COLLECTION) videoId else item.id
 
     /** A filter chip picked: the list starts again at its best (its top), not where the last list was scrolled */
     private fun refilter() {
@@ -1642,6 +1648,9 @@ open class TitleActivity : PageActivity() {
         pendingLoad = false
         sources.clear(); counts.clear(); failed.clear()
         givenWay = false
+        // another title (a collection's next film) brings its own filter; a title filtered before never gives way
+        picked.clear()
+        filtersTouched = TitleFilters.has(filterKey())
         render()
         paintStarting()
         val id = videoId
@@ -1866,6 +1875,8 @@ open class TitleActivity : PageActivity() {
             if (p.isEmpty()) null else (optionsOf(g).filter { it in p } + (p - optionsOf(g).toSet())).joinToString("/")
         }
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
+        // debug builds: whose filter and what's ticked (tools/screens/tests/title-filter.sh)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeFilter", "key=${filterKey()} on=${parts.joinToString(",")}")
         heading.text = when { !downloading -> if (autoplay) "Starting…" else "Sources"; redownload -> "Replace your copy"; else -> "Download" }
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {

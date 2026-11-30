@@ -1,0 +1,3 @@
+# Sources focus and the per-title filter (marquee PR #127). The checks (C1 to C4) run in tools/screens/tests/title-filter.sh
+# (Test workflow); this walk shows the Sources panel of the stand-in film with its filter pill. expect: the panel, pill "All"
+panel: PROVIDERS
