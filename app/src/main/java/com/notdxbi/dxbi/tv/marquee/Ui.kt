@@ -579,7 +579,7 @@ fun icon(ctx: Context, res: Int) = ContextCompat.getDrawable(ctx, res)
  * holds more than it shows. Set the adapter's new data first, then call this with the old and new lists.
  * Never tell the adapter that everything changed: that redraws every card (the Smooth lists check in CI fails it).
  */
-fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>, new: List<T>, key: (T) -> Any?, unchanged: (T, T) -> Boolean = { a, b -> a == b }) {
+fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>, new: List<T>, key: (T) -> Any?, moves: Boolean = false, unchanged: (T, T) -> Boolean = { a, b -> a == b }) {
     val was = old.toList()
     val now = new.toList()
     androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
@@ -587,7 +587,7 @@ fun <T> androidx.recyclerview.widget.RecyclerView.Adapter<*>.swapIn(old: List<T>
         override fun getNewListSize() = now.size
         override fun areItemsTheSame(a: Int, b: Int) = key(was[a]) == key(now[b])
         override fun areContentsTheSame(a: Int, b: Int) = unchanged(was[a], now[b])
-    }, false).dispatchUpdatesTo(this)
+    }, moves).dispatchUpdatesTo(this)
 }
 
 /** Debug builds: what each card holder last showed, so a redraw of the same thing is told apart (tools/screens/smooth.sh) */
