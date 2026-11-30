@@ -5,6 +5,7 @@
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
 # PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
+# PROVIDERS opens the title page with the stand-in sources of tests/providers.sh.
 # STATSBTN brings up the player controls and moves the remote to the stats button.
 # TEXT:<words> / NOTEXT:<words> check that a text on screen contains / does not contain them (use _ for a space).
 # TICKS logs the ticked (selected) chips once the step is done. FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
@@ -37,6 +38,9 @@ while IFS= read -r line <&3; do
         if [ -z "$ok" ]; then failed="$failed $name"; echo "$name: READY:$r not on screen after 15 s; on screen:"
           $A shell cat /sdcard/r.xml 2>/dev/null | grep -o 'text="[^"][^"]*"' | sort -u | head -40; fi ;;
       OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
+      # PROVIDERS: the title page with the stand-in sources of tests/providers.sh (debug hook testProviders)
+      PROVIDERS) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProviders 2 >/dev/null; sleep 2
+        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" >/dev/null; sleep 4 ;;
       PLAYSTATS)
         if [ -z "${PLAYDIR:-}" ]; then
           PLAYDIR=$(dirname "$0")/tests   # holds stats-film.mp4, a 100 s test film (no ffmpeg needed on the runner)
