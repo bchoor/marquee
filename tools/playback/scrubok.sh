@@ -38,6 +38,9 @@ diag start
 # 1: pause (the controls come up), focus the timeline, Right x2, OK
 top() { log "TOP $1: $($A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | cut -c1-140)"; }
 top beforePause
+# the debug hook leaves the Sources panel over the player: Back closes it (only while it is the top screen)
+for i in 1 2; do $A shell dumpsys activity activities | grep -m1 ResumedActivity | grep -q SourcesOverlay && { $A shell input keyevent 4; sleep 1; }; done
+top afterOverlay
 $A shell input keyevent 127; sleep 1
 top afterPause
 toline
