@@ -3,9 +3,9 @@
 type-two: START WAIT20 LEFT UP UP OK WAIT6 TYPE:du READY:Dune WAIT2
 type-three: TYPE:n NOTEXT:Searching TEXT:Dune
 type-four: TYPE:e NOTEXT:Searching TEXT:Dune
-type-settled: WAIT5 TEXT:Dune NOTEXT:Nothing_found
+type-settled: WAIT4 TEXT:Dune NOTEXT:Nothing_found
 # Backspace widens the query: the rows stay until the fetch
 backspace: DEL NOTEXT:Searching TEXT:Dune
-backspace-settled: WAIT5 TEXT:Dune
+backspace-settled: WAIT4 TEXT:Dune
 # a person's name: the person rows come in after the fetch
-person: START WAIT20 LEFT UP UP OK WAIT6 TYPE:zendaya READY:Starring NOTEXT:Nothing_found
+person: DEL DEL DEL DEL TYPE:zendaya READY:Starring NOTEXT:Nothing_found
