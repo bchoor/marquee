@@ -32,11 +32,25 @@ object WatchState {
     /** The episodes marked watched on this TV, for the current profile */
     val WATCHED get() = mine("watched_eps")
     private const val MAX = 400
-    @Volatile private var remote: Map<String, Spot> = emptyMap()
-    /** The Marquee server's spots for this profile, by "id" or "id#CUT" */
-    @Volatile private var serverCuts: Map<String, Spot> = emptyMap()
-    /** Trakt's id for each paused spot, so a watched title's spot can be taken off */
-    @Volatile private var remoteIds: Map<String, Long> = emptyMap()
+    /** What Trakt and the server said, for the profile it was read for; another profile starts empty */
+    private class Seen(val profile: String) {
+        @Volatile var remote: Map<String, Spot> = emptyMap()
+        /** The Marquee server's spots for this profile, by "id" or "id#CUT" */
+        @Volatile var serverCuts: Map<String, Spot> = emptyMap()
+        /** Trakt's id for each paused spot, so a watched title's spot can be taken off */
+        @Volatile var remoteIds: Map<String, Long> = emptyMap()
+    }
+    @Volatile private var seenHolder = Seen("")
+    private val seen: Seen get() = seenHolder.let { if (it.profile == Plugins.profile) it else Seen(Plugins.profile).also { n -> seenHolder = n } }
+    private var remote: Map<String, Spot>
+        get() = seen.remote
+        set(v) { seen.remote = v }
+    private var serverCuts: Map<String, Spot>
+        get() = seen.serverCuts
+        set(v) { seen.serverCuts = v }
+    private var remoteIds: Map<String, Long>
+        get() = seen.remoteIds
+        set(v) { seen.remoteIds = v }
     fun playbackId(id: String) = remoteIds[id]
     /** Kept across restarts, so a mark that is new on Trakt (the other TV finished it) is told apart */
     private var remoteWatched: Set<String>
@@ -137,13 +151,14 @@ object WatchState {
 
     /** Reads the profile's watch state from the Marquee server's spots and from Trakt; true when it changed what a page shows */
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
+        val mine = seen // a profile switch meanwhile must not get this profile's answers
         val fromServer = Beat.read()?.let { list ->
             val m = mutableMapOf<String, Spot>()
             list.forEach { o -> m[key(o.optString("id"), o.optString("cut"))] = Spot((o.optLong("ms").toDouble() / o.optLong("durationMs").coerceAtLeast(1)).toFloat(), o.optLong("ms"), o.optLong("durationMs"), o.optLong("at")) }
             m
         }
-        val serverChanged = fromServer != null && fromServer.mapValues { it.value.ms } != serverCuts.mapValues { it.value.ms }
-        if (fromServer != null) serverCuts = fromServer
+        val serverChanged = fromServer != null && fromServer.mapValues { it.value.ms } != mine.serverCuts.mapValues { it.value.ms }
+        if (fromServer != null) mine.serverCuts = fromServer
         val p = Trakt.progress() ?: return@withContext serverChanged
         val spots = mutableMapOf<String, Spot>()
         p.playback.forEach { (id, pct, at) -> spots.putIfAbsent(id, Spot(pct, 0, 0, at)) }
@@ -155,9 +170,9 @@ object WatchState {
             fresh.forEach { id -> if (id !in spots) localCuts(all, id).forEach { all.remove(it) } }
             Prefs.setText(KEY, all.toString())
         }
-        val changed = serverChanged || fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != remote.mapValues { it.value.pct }
-        remote = spots
-        remoteIds = p.playbackIds
+        val changed = serverChanged || fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != mine.remote.mapValues { it.value.pct }
+        mine.remote = spots
+        mine.remoteIds = p.playbackIds
         remoteWatched = w
         changed
     }
