@@ -691,7 +691,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
 }
 
 /** A plugin's menu icon: its first letter in a ring, coloured by the menu's tint like the other icons */
-private class LetterIcon(name: String, ctx: android.content.Context) : android.graphics.drawable.Drawable() {
+internal class LetterIcon(name: String, ctx: android.content.Context) : android.graphics.drawable.Drawable() {
     private val letter = name.trim().take(1).lowercase()
     private val stroke = ctx.dp(2).toFloat()
     private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = stroke; color = Color.WHITE }

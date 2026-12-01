@@ -198,7 +198,12 @@ object Api {
         if (server == null || req.url.host != server) chain.proceed(req)
         else chain.proceed(req.newBuilder().header("X-Marquee-Client", tvName).header("X-Marquee-Version", BuildConfig.VERSION_NAME)
             // Settings → Profile: the server answers Trakt and plugins for this profile (none: the main one)
-            .apply { Plugins.profile.takeIf { it.isNotEmpty() }?.let { header("X-Marquee-Profile", it) } }.build())
+            // (a call that names a profile itself keeps it: the launch picker asks for each one's avatar; "" is the main one)
+            .apply { when (val asked = req.header("X-Marquee-Profile")) {
+                null -> Plugins.profile.takeIf { it.isNotEmpty() }?.let { header("X-Marquee-Profile", it) }
+                "" -> removeHeader("X-Marquee-Profile")
+                else -> header("X-Marquee-Profile", asked)
+            } }.build())
     }
 
     private lateinit var prefs: android.content.SharedPreferences
