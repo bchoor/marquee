@@ -2,6 +2,7 @@
 # Launch profile picker (marquee PR #147), under 1 minute. No server is needed: only its address is set.
 #  P1 a TV with a second profile, opened from the TV home screen: "Who's watching?" lists Main and Living room
 #  P2 picking Living room makes it the profile: the next launch has it ticked
+#  P4 Back on the picker keeps the last-used profile (Living room, still ticked on the next launch)
 #  P3 a TV with only Main: no picker, Home opens as before
 # Prints PASS/FAIL per check.
 set -u
@@ -33,6 +34,15 @@ if waittext "Who's watching?" 15 p2; then
   tr '>' '\n' < "$WORK/u.xml" | grep -F 'text="Living room"' | grep -qF 'checked="true"' && p2=1
 fi
 res P2 $p2 "Living room is the profile after picking it"
+
+# --- P4: Back on the picker, then the next launch still has Living room
+$A shell input keyevent 4; sleep 2
+launch
+p4=0
+if waittext "Who's watching?" 15 p4; then
+  tr '>' '\n' < "$WORK/u.xml" | grep -F 'text="Living room"' | grep -qF 'checked="true"' && p4=1
+fi
+res P4 $p4 "Back keeps the last-used profile"
 $A shell input keyevent 4; sleep 1
 
 # --- P3: only Main
