@@ -16,9 +16,11 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.extractor.AvcConfig
@@ -647,10 +649,55 @@ class ScrubMaker(
 
     // ---- MP4 ----
 
+    /** How much of the film one MP4 read may ask the source for: a little over the last keyframe's size */
+    @Volatile private var window = 1L shl 20
+
+    /**
+     * Media3's MP4 reader opens the film "from here to its end", so the source would keep sending long after the
+     * keyframe is in. This asks for [window] bytes at a time instead, and for the next piece only when the reader
+     * really reads that far (a long index, a keyframe bigger than the last).
+     */
+    private val pieces = DataSource.Factory {
+        val d = reads.scrub.createDataSource()
+        object : DataSource by d {
+            private var whole: DataSpec? = null
+            private var at = 0L
+            private var asked = 0L
+            private var got = 0L
+            private fun piece(spec: DataSpec) {
+                asked = window
+                got = 0
+                d.open(spec.buildUpon().setPosition(at).setLength(asked).build())
+            }
+            override fun open(dataSpec: DataSpec): Long {
+                if (dataSpec.length != C.LENGTH_UNSET.toLong()) { whole = null; return d.open(dataSpec) }
+                whole = dataSpec
+                at = dataSpec.position
+                piece(dataSpec)
+                return C.LENGTH_UNSET.toLong()
+            }
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                val spec = whole ?: return d.read(buffer, offset, length)
+                var n = d.read(buffer, offset, length)
+                if (n == C.RESULT_END_OF_INPUT) {
+                    if (got < asked) return n // the source had less than asked: the film ends here
+                    try { d.close() } catch (_: IOException) {}
+                    try { piece(spec) } catch (e: IOException) {
+                        if (androidx.media3.datasource.DataSourceException.isCausedByPositionOutOfRange(e)) return C.RESULT_END_OF_INPUT
+                        throw e
+                    }
+                    n = d.read(buffer, offset, length)
+                }
+                if (n > 0) { at += n; got += n }
+                return n
+            }
+        }
+    }
+
     private fun mp4(): Keys {
         var ex: MediaExtractorCompat? = null
         turn {
-            val x = MediaExtractorCompat(DefaultExtractorsFactory(), reads.scrub)
+            val x = MediaExtractorCompat(DefaultExtractorsFactory(), pieces)
             try { x.setDataSource(uri, 0) } catch (e: IOException) { x.release(); throw e }
             ex = x
         }
@@ -682,6 +729,7 @@ class ScrubMaker(
                 val size = x.readSampleData(sample, 0)
                 if (size <= 0) { if (!reads.clear) throw IOException("read cut"); return null }
                 val pts = x.sampleTime
+                window = (size * 5L / 4).coerceIn(128L shl 10, 4L shl 20)
                 return Frame(sample, size, pts, pts)
             }
             override fun close() { x.release() }
