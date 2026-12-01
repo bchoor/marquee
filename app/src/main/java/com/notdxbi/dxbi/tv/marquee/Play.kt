@@ -492,7 +492,10 @@ object Play : PlaybackBus.Listener {
         val o = j.optJSONObject("item") ?: return
         val item = Item(o.optString("id"), o.optString("type"), o.optString("name"), "", "", "", "")
         val videoId = j.optString("videoId")
-        val s = WatchState.spotFor(videoId, j.optString("cut")) ?: return
+        val s = WatchState.spotFor(videoId, j.optString("cut"))
+        // debug: what the catch-up sends, for tools/screens/tests/trakt-sync.sh C1
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "catch-up: ${j.optString("profile").ifEmpty { "main" }} $videoId ms=${s?.ms ?: 0} of ${s?.durationMs ?: 0} signed in=${Trakt.signedInAs(j.optString("profile"))}")
+        if (s == null) return
         if (s.ms > 0 && s.durationMs > 0) Trakt.playing(item, videoId, s.ms, s.durationMs, "paused", j.optString("profile"))
     }
 

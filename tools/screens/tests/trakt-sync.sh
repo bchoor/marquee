@@ -34,7 +34,11 @@ log() { $A logcat -d -s MarqueeTrakt:I MarqueeProvider:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do log | grep -q -- "$1" && { log | grep -- "$1" | tail -1; return 0; }; sleep 0.5; done; return 1; }
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 launch() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $HOME_ACT >/dev/null; }
-title() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null; sleep 2; }
+# the title page over the running app (no force-stop: the hook's settings must stay written), once its sources are listed
+title() { $A logcat -c; $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null; waitlog "keys:" 5 >/dev/null; sleep 1; }
+# waits up to 4 s for the stand-in server to hold a DOWN mark for $1
+onserver() { local until=$(( $(date +%s) + 4 )); while [ "$(date +%s)" -lt "$until" ]; do
+  [ "$(curl -s http://127.0.0.1:18200/test/state | python3 -I -c "import sys, json; d = json.load(sys.stdin)['dead']; print(1 if d.get(sys.argv[1], {}).get('dead') else 0)" "$1" 2>/dev/null)" = 1 ] && { echo 1; return; }; sleep 0.3; done; echo 0; }
 # this TV's kept spot of S1 E2 for Living room: "ms durationMs"
 spot() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | python3 -I -c '
 import sys, re, html, json
@@ -50,13 +54,13 @@ for n in ET.parse(sys.argv[1]).iter("node"):
 ' "$WORK/u.xml"; }
 TRAKT=http://10.0.2.2:18300
 RD=0123456789abcdef0123456789abcdef01234567/0@Real-Debrid
-sleep 1
+sleep 0.5
 
 cap TV
 # --- TV A: Living room signed in (Account 1), plays S1 E2 from 1:01 for 10 s with no pause, then the app dies
 go --ez testNewTv true --es testServer http://10.0.2.2:18200 --es testTrakt $TRAKT --es testTraktId cid-test --es testTraktSecret sec-test \
   --es testProfiles living-room --es testProfile living-room --ez testTraktSignIn true
-waitlog "signed in:" 8 >/dev/null
+si=$(waitlog "signed in:" 8)
 go --es testPlay $TRAKT/test.mp4 --ei testEp 2 --el testFrom 61000; sleep 10
 $A shell am force-stop $PKG
 
@@ -64,12 +68,14 @@ cap C1
 # --- C1: the next launch catches Trakt up
 read ms d <<< "$(spot)"
 : > "$TL"
-launch; sleep 2.5
+launch
+until=$(( $(date +%s) + 4 )); while [ "$(date +%s)" -lt "$until" ] && ! grep -q '^POST /scrobble/pause' "$TL"; do sleep 0.3; done
+cu=$(log | grep -E 'catch-up:|sent ' | tr '\n' ' ')
 $A shell am force-stop $PKG
 p=$(grep '^POST /scrobble/pause tok-1' "$TL"); n=$(printf '%s' "$p" | grep -c .)
 got=$(printf '%s' "$p" | grep -o 'progress=[0-9.]*' | head -1 | cut -d= -f2)
 ok=$(python3 -c "print(1 if '$got' and abs(float('$got') - 100.0 * $ms / $d) <= 2 else 0)")
-[ "$n" = 1 ] && [ "$ok" = 1 ] && res C1 1 "one pause with tok-1 at ${got}%, kept spot $(( ms / 1000 )) s of $(( d / 1000 )) s" || res C1 0 "pauses: $n ($p), kept $ms of $d"
+[ "$n" = 1 ] && [ "$ok" = 1 ] && res C1 1 "one pause with tok-1 at ${got}%, kept spot $(( ms / 1000 )) s of $(( d / 1000 )) s" || res C1 0 "pauses: $n ($p), kept $ms of $d; TV A '$si'; app: $cu; Trakt got: $(tr '\n' ' ' < "$TL")"
 
 cap H1
 # --- H1: a new TV resumes from the server's heartbeat
@@ -91,23 +97,22 @@ ok=$(python3 -c "print(1 if '$pct' and '$got' and abs(float('$pct') - float('$go
 cap D1
 # --- D1: TV A marks the Real-Debrid copy DOWN; a new TV shows it DOWN
 server; sleep 0.5
-go --es testProviders 2 --es testPick "''" --es testDead "$RD"; sleep 0.5
+go --es testProviders 2 --es testPick "''" --es testDead "$RD"; rdon=$(onserver "$RD")
 go --ez testNewTv true --es testProviders 2 --es testPick "''"
 title; c=$(cards)
 keys=$(log | grep -o 'keys: .*' | tail -1)
 TB=$(echo "$keys" | tr ' ' '\n' | grep '@TorBox' | head -1); EN=$(echo "$keys" | tr ' ' '\n' | grep -i 'WEB.mkv@' | head -1)
-[ "$(echo "$c" | grep '|RD$' | grep -c '|DOWN|')" = 1 ] && res D1 1 "Real-Debrid card DOWN on the new TV" || res D1 0 "$c"
+[ "$(echo "$c" | grep '|RD$' | grep -c '|DOWN|')" = 1 ] && res D1 1 "Real-Debrid card DOWN on the new TV" || res D1 0 "RD on the server: $rdon: $c"
 
 cap D2
 # --- D2 and D3: TorBox marked DOWN with the server down; an 8-day-old Easynews mark on the server
 kill $SP 2>/dev/null
-go --es testDead "$TB"; sleep 1
+go --es testDead "$TB"
 title; c=$(cards); tbd=$(echo "$c" | grep '|TB$' | grep -c '|DOWN|')
 server; sleep 0.5
 old=$(( ($(date +%s) - 8 * 86400) * 1000 ))
 curl -s -XPOST http://127.0.0.1:18200/test/dead -d "{\"$EN\": {\"at\": $old, \"dead\": true}}" >/dev/null
-launch; sleep 2
-onserver=$(curl -s http://127.0.0.1:18200/test/state | python3 -I -c "import sys, json; d = json.load(sys.stdin)['dead']; print(1 if d.get(sys.argv[1], {}).get('dead') else 0)" "$TB")
+launch; onserver=$(onserver "$TB")
 title; c=$(cards); end=$(echo "$c" | grep '|EASYNEWS$' | grep -c '|DOWN|')
 [ "$tbd" = 1 ] && [ "$onserver" = 1 ] && res D2 1 "TorBox DOWN with the server down, on the server after the next launch" || res D2 0 "DOWN here: $tbd, on the server: $onserver ($TB)"
 [ -n "$EN" ] && [ "$end" = 0 ] && [ "$(echo "$c" | grep -c '|EASYNEWS$')" = 1 ] && res D3 1 "the 8-day-old Easynews mark is not shown" || res D3 0 "Easynews DOWN: $end ($EN): $c"
