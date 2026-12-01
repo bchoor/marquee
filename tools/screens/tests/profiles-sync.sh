@@ -83,6 +83,8 @@ sys.exit(0 if set(p) == {"", "alex", "kid"} and p["alex"].get("label") == "Alex 
 go --ez testNewTv true --es testServer $A_URL
 launch
 if waittext "Who's watching?" 15 c7 && has "Alex Two" && has Kid && ! has Temp; then res C7 1 "second clean TV lists Alex Two and Kid, not Temp"; else res C7 0 "second TV list wrong"; fi
+# a shot of the side menu with the profile entry (not a criterion)
+go --es testServer $A_URL; sleep 6; $A shell input keyevent KEYCODE_DPAD_LEFT; sleep 2; dump menu
 # A to B
 go --es testServer $B_URL
 launch; sleep 6

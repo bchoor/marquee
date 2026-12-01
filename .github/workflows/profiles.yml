@@ -41,6 +41,9 @@ jobs:
       - name: Results
         if: always()
         run: cat profiles/result.txt | tee -a "$GITHUB_STEP_SUMMARY"; ! grep -q FAIL profiles/result.txt
+      - name: Screenshots as text (the artifact host is not reachable from every reviewer)
+        if: always()
+        run: for png in profiles/c1.png profiles/c2.png profiles/c3-rename.png profiles/c4.png profiles/menu.png; do [ -f "$png" ] && { echo "--- PNG $(basename $png) ---"; base64 -w 100 "$png"; echo "--- END PNG ---"; }; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
