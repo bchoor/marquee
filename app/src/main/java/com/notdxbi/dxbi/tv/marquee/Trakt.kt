@@ -61,6 +61,8 @@ object Trakt {
 
     /** The current profile is signed in to Trakt on this TV */
     val signedIn get() = available && token(Plugins.profile) != null
+    /** Debug logs only: whether [profile] has a sign-in on this TV */
+    fun signedInAs(profile: String) = available && token(profile) != null
     /** The current profile's Trakt name; "" when it isn't signed in here */
     val userName get() = if (available) token(Plugins.profile)?.user.orEmpty() else ""
 
