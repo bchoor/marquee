@@ -23,7 +23,9 @@ WORK=$(mktemp -d)
 mkdir -p "$OUT"
 T0=$(date +%s)
 TL="$WORK/trakt.log"; SL="$WORK/server.log"; : > "$TL"; : > "$SL"
-python3 tools/screens/trakt-standin.py trakt 18300 "$TL" tools/screens/tests/stats-film.mp4 & TP=$!
+# a 100 s test video of about 2.5 MB (the player treats a smaller file as a dead source)
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=100 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 "$WORK/test.mp4"
+python3 tools/screens/trakt-standin.py trakt 18300 "$TL" "$WORK/test.mp4" & TP=$!
 python3 tools/screens/trakt-standin.py server 18200 "$SL" & SP=$!
 trap 'kill $TP $SP 2>/dev/null' EXIT
 fail=0
