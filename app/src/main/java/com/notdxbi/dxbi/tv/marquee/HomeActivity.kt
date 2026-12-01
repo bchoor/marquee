@@ -134,6 +134,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testDead")?.split(',')?.filter { it.isNotEmpty() }?.forEach { DeadSources.mark(it) }
         // "testPickTitle": whose From filter testPick sets (the test film tt0111161 when not given)
         i.getStringExtra("testPick")?.let { TitleFilters.set(i.getStringExtra("testPickTitle") ?: "tt0111161", "From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }
+        // "testPlugins": the plugins turned on, "id=Name,..." ("" none); "testProfile": this TV's profile (tools/screens/tests/plugins.sh)
+        i.getStringExtra("testPlugins")?.let { Prefs.setSet("plugins_on", it.split(',').filter { p -> p.contains('=') }.toSet()) }
+        i.getStringExtra("testProfile")?.let { Prefs.setText("profile", it) }
         // "testSettings": opens Settings
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")

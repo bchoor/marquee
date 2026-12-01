@@ -277,7 +277,7 @@ object Api {
     val preview get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && authKey == null
 
     suspend fun addons(): List<Addon> {
-        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
+        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } } + Plugins.addons()
         val key = authKey ?: throw ApiError("signed out")
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
