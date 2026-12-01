@@ -349,17 +349,17 @@ class ScrubMaker(
 
     private fun mkv(head: ByteArray): Keys {
         val e = Ebml(head)
-        if (!e.head(0) || e.id != 0x1A45DFA3 || e.size < 0) throw Cannot("not an MKV file")
-        if (!e.head((e.data + e.size).toInt()) || e.id != 0x18538067) throw Cannot("an MKV with no Segment")
+        if (!e.head(0) || e.id != 0x1A45_DFA3 || e.size < 0) throw Cannot("not an MKV file")
+        if (!e.head((e.data + e.size).toInt()) || e.id != 0x1853_8067) throw Cannot("an MKV with no Segment")
         val segData = e.data
         // SeekHead: where Info, Tracks and Cues are
         val seek = HashMap<Int, Long>()
         var inHead = true
         e.each(segData, head.size) { id, data, end ->
-            if (id == 0x1F43B675) inHead = false
+            if (id == 0x1F43_B675) inHead = false
             // (met on the way, before any SeekHead names them)
-            if (inHead && (id == 0x1549A966 || id == 0x1654AE6B || id == 0x1C53BB6B) && id !in seek) seek[id] = e.at.toLong()
-            if (inHead && id == 0x114D9B74 && end <= head.size) Ebml(head).each(data, end.toInt()) { sid, sdata, send ->
+            if (inHead && (id == 0x1549_A966 || id == 0x1654_AE6B || id == 0x1C53_BB6B) && id !in seek) seek[id] = e.at.toLong()
+            if (inHead && id == 0x114D_9B74 && end <= head.size) Ebml(head).each(data, end.toInt()) { sid, sdata, send ->
                 if (sid == 0x4DBB && send <= head.size) {
                     var kid = 0
                     var pos = -1L
@@ -373,9 +373,9 @@ class ScrubMaker(
                 }
             }
         }
-        val infoAt = seek[0x1549A966] ?: throw Cannot("an MKV with no Info")
-        val tracksAt = seek[0x1654AE6B] ?: throw Cannot("an MKV with no Tracks")
-        val cuesAt = seek[0x1C53BB6B] ?: throw Cannot("an MKV with no Cues")
+        val infoAt = seek[0x1549_A966] ?: throw Cannot("an MKV with no Info")
+        val tracksAt = seek[0x1654_AE6B] ?: throw Cannot("an MKV with no Tracks")
+        val cuesAt = seek[0x1C53_BB6B] ?: throw Cannot("an MKV with no Cues")
 
         val info = element(head, infoAt, 4 shl 10, 1 shl 20)
         var scale = 1_000_000L
@@ -577,7 +577,7 @@ class ScrubMaker(
             val from = segData + c.cluster
             var buf = fetch(from, guess + 64)
             val e = Ebml(buf)
-            if (!e.head(0) || e.id != 0x1F43B675) return null
+            if (!e.head(0) || e.id != 0x1F43_B675) return null
             var p = e.data
             while (true) {
                 if (p + 16 > buf.size) {
@@ -590,7 +590,7 @@ class ScrubMaker(
                 val x = Ebml(buf)
                 if (!x.head(p) || x.size < 0) return null
                 val total = x.data + x.size
-                if (x.id == 0x1F43B675) return null
+                if (x.id == 0x1F43_B675) return null
                 if (x.id == 0xA3 || x.id == 0xA0) {
                     val f = frameIn(buf, x.id, x.data, minOf(total, buf.size.toLong()).toInt(), total)
                     if (f != null) {
