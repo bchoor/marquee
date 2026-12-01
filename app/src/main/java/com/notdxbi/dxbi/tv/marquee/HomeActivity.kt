@@ -2,6 +2,8 @@ package com.notdxbi.dxbi.tv.marquee
 
 import android.content.Context
 import android.content.Intent
+import coil3.asDrawable
+import coil3.request.transformations
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -115,9 +117,27 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun askProfile() {
         val names = listOf("") + Plugins.profiles
         val now = names.indexOf(Plugins.profile).coerceAtLeast(0)
+        Trakt.refreshAvatars(names)
+        val size = dp(40)
+        // the stock single-choice row, with the profile's Trakt picture (a letter in a ring when it has none) before its name
+        val rows = object : android.widget.ArrayAdapter<String>(this, android.R.layout.select_dialog_singlechoice, names.map { Plugins.profileLabel(it) }) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                (super.getView(position, convertView, parent) as android.widget.TextView).also { tv ->
+                    val label = getItem(position).orEmpty()
+                    fun show(d: android.graphics.drawable.Drawable) { d.setBounds(0, 0, size, size); tv.setCompoundDrawablesRelative(d, null, tv.compoundDrawablesRelative[2], null) }
+                    tv.compoundDrawablePadding = dp(16)
+                    tv.tag = label
+                    show(LetterIcon(label, context))
+                    Trakt.avatar(names[position]).takeIf { it.isNotEmpty() }?.let { url ->
+                        coil3.SingletonImageLoader.get(context).enqueue(coil3.request.ImageRequest.Builder(context).data(url).size(size)
+                            .transformations(coil3.transform.CircleCropTransformation())
+                            .target(onSuccess = { img -> if (tv.tag == label) show(img.asDrawable(resources)) }).build())
+                    }
+                }
+        }
         android.app.AlertDialog.Builder(this)
             .setTitle("Who's watching?")
-            .setSingleChoiceItems(names.map { Plugins.profileLabel(it) }.toTypedArray(), now) { d, i ->
+            .setSingleChoiceItems(rows, now) { d, i ->
                 d.dismiss()
                 if (names[i] != Plugins.profile) { Plugins.useProfile(names[i]); Session.addons = emptyList(); recreate() }
             }

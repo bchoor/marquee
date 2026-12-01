@@ -46,6 +46,22 @@ object Trakt {
         } catch (_: Exception) { false }
     }
 
+    /** A profile's Trakt picture ("" = the main profile), as the server last said; "" when it has none */
+    fun avatar(profile: String) = Prefs.text("trakt_avatar:$profile")
+
+    /** Asks the server for each profile's Trakt picture (the launch picker shows what was kept, so it never waits) */
+    fun refreshAvatars(profiles: List<String>) {
+        if (!available) return
+        scope.launch {
+            for (p in profiles) try {
+                MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/status").header("X-Marquee-Profile", p)
+                    .cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
+                    if (r.isSuccessful) Prefs.setText("trakt_avatar:$p", JSONObject(r.body?.string().orEmpty()).optString("avatar"))
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
     /** The server's curated rows, in its order; empty without a server */
     suspend fun rows(): List<Row> = if (!available || !rowsOn) emptyList() else withContext(Dispatchers.IO) {
         scope.launch { refresh() }
