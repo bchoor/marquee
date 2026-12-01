@@ -1,0 +1,2 @@
+# Search at rest (criterion 5): the page with an empty box, to compare with the same capture from main.
+rest: START WAIT20 LEFT UP UP OK WAIT6
