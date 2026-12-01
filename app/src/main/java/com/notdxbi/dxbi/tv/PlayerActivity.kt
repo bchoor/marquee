@@ -1507,7 +1507,6 @@ internal fun deadReason(error: Throwable?): String? {
     return null
 }
 
-/** Opens like the data source it wraps, then turns Real-Debrid's failed-file clip (the address it ended up at) into a [DeadSourceException] */
 @OptIn(UnstableApi::class)
 /**
  * Media3's DASH parser reads a ContentProtection schemeIdUri "urn:uuid:<id>" and a cenc:default_KID with UUID.fromString,
@@ -1548,6 +1547,8 @@ private class DashUuidFix(
     }
 }
 
+/** Opens like the data source it wraps, then turns Real-Debrid's failed-file clip (the address it ended up at) into a [DeadSourceException] */
+@OptIn(UnstableApi::class)
 private class DeadWatch(
     private val up: androidx.media3.datasource.DataSource,
     /** The film's own address: only its file is judged by size (subtitles are small) */
