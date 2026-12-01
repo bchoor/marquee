@@ -75,10 +75,8 @@ class PlayerControls(
     var liveBehind: (() -> Long)? = null
     /** Pictures for the timeline while scrubbing (Emby's preview file), when the film has them */
     var thumbs: com.notdxbi.dxbi.tv.marquee.ScrubThumbs? = null
-    /** marquee-server making this stream's pictures: the stats line follows it */
-    var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
     /** How far this TV is with its own scrub pictures (ScrubMaker), for the stats line */
-    var makerProgress: (() -> com.notdxbi.dxbi.tv.marquee.ServerScrub.Progress)? = null
+    var makerProgress: (() -> com.notdxbi.dxbi.tv.marquee.ScrubMaker.Progress)? = null
     /** True while the timeline is being moved (a spot chosen, not yet played) */
     val scrubbing get() = scrubTo != null
     /** Called when the timeline starts being moved */
@@ -419,10 +417,10 @@ class PlayerControls(
         if (lp.width != bw || lp.height != bh) { lp.width = bw; lp.height = bh; scrubPic.layoutParams = lp }
     }
 
-    /** The stats line for scrub pictures: where they come from and how far the server is */
-    /** Previews row: "818 frames", "340 frames (40%)" while the server is still making them, or "Not available" */
+    /** The stats line for scrub pictures: where they come from and how far this TV is */
+    /** Previews row: "818 frames", "340 frames (40%)" while this TV is still making them, or "Not available" */
     private fun previewsText(): String {
-        val p = serverScrub?.progress ?: makerProgress?.invoke()
+        val p = makerProgress?.invoke()
         val shown = thumbs?.count?.takeIf { it > 0 }
         return when {
             p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"

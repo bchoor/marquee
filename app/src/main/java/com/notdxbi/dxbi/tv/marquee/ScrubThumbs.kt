@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
  * Pictures for the timeline while scrubbing (Netflix-style), read once when playback starts and kept in memory only.
  * - Jellyfin: the film's trickplay tiles (grids of small pictures, made by our Fast Trickplay plugin), a few downloads
  *   from our own server; each picture is cut out of its tile when it's shown.
- * - marquee-server streams: BIF too, see [ServerScrub].
+ * - films from a link: BIF too, made on this TV or held by a Marquee server, see [ScrubMaker].
  */
 class ScrubThumbs private constructor(
     /** Each picture's time in the film, in ms, ascending */

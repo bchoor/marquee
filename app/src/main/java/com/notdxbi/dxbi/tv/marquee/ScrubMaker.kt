@@ -46,7 +46,7 @@ import kotlin.concurrent.thread
  *
  * MKV: the Cues say where each keyframe's block is, down to the byte. MP4: Media3's own reader, whose index
  * knows every keyframe. Anything else, a codec other than HEVC or H.264, or a TV with no decoder to spare:
- * [onCannot] (the server makes them, as before). The film's address is never logged.
+ * [onCannot]: the film has no scrub pictures. The server is never asked to make them. The film's address is never logged.
  */
 @OptIn(UnstableApi::class)
 class ScrubMaker(
@@ -61,7 +61,12 @@ class ScrubMaker(
     private val onPictures: (ScrubThumbs) -> Unit,
     private val onCannot: () -> Unit,
 ) {
-    @Volatile var progress = ServerScrub.Progress()
+    /** How far the set is; [final] once the every-10-seconds set is in */
+    data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null) {
+        val percent get() = if (total > 0) (done * 100 / total).coerceIn(0, 99) else 0
+    }
+
+    @Volatile var progress = Progress()
         private set
     @Volatile private var stopped = false
     private var worker: Thread? = null
@@ -136,18 +141,16 @@ class ScrubMaker(
     private fun run() {
         var waited = 0
         while (lengthMs() <= 0 && waited < 15_000) { Thread.sleep(500); waited += 500; if (stopped) return }
-        // the server may have them already: this title at this length, made by any TV or by the server
+        // the server may have them already: this title at this length, sent in by any TV
         if (key.isNotEmpty() && MarqueeServer.connected) {
             val had = try { askServer() } catch (_: Exception) { null }
             val pictures = had?.bytes?.let { ScrubThumbs.parse(it) }
             if (pictures != null) onPictures(pictures)
             if (pictures != null && had?.final == true) {
                 log("reuse: the server had ${pictures.count} pictures, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens")
-                progress = ServerScrub.Progress(final = true)
+                progress = Progress(final = true)
                 return
             }
-            // a server that started making them itself (it had this film's address from before) is told to stop: this TV reads the film
-            if (had != null && had.making) try { MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/scrub/$key").delete().build()).execute().close() } catch (_: Exception) {}
         }
         val length = lengthMs()
         if (length <= 0) throw Cannot("no length")
@@ -194,7 +197,7 @@ class ScrubMaker(
             onPictures(ScrubThumbs.of(LongArray(have.size) { have[it] * UNIT_MS }, Array(have.size) { pics[have[it]]!! }, "This TV"))
             log("pictures ${have.size}/$n${if (final) " final" else ""}, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens, keyframes $keyBytes bytes, index $indexBytes bytes")
         }
-        progress = ServerScrub.Progress(0, n)
+        progress = Progress(0, n)
         for ((step, i) in order.withIndex()) {
             if (stopped) throw Stop()
             val ms = i * UNIT_MS
@@ -221,11 +224,11 @@ class ScrubMaker(
             pics[i] = picture
             done++
             val coarseDone = step + 1 >= coarse.size
-            progress = ServerScrub.Progress(done, n, coarse = coarseDone)
+            progress = Progress(done, n, coarse = coarseDone)
             if (step + 1 == coarse.size || (coarseDone && (step + 1 - coarse.size) % 30 == 0)) publish(false)
         }
         publish(true)
-        progress = ServerScrub.Progress(final = true)
+        progress = Progress(final = true)
         if (key.isNotEmpty() && MarqueeServer.connected) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
             try { log("upload: ${sendToServer(bif, length)}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
         }
@@ -240,15 +243,14 @@ class ScrubMaker(
         return u.build()
     }
 
-    private class Had(val bytes: ByteArray?, val final: Boolean, val making: Boolean)
+    private class Had(val bytes: ByteArray?, val final: Boolean)
 
     /** The server's set for this file or title; null when it has none. It is not asked to make one (make=0). */
     private fun askServer(): Had? {
         val u = serverUrl(lengthMs())?.newBuilder()?.addQueryParameter("partial", "1")?.addQueryParameter("make", "0")?.build() ?: return null
         MarqueeServer.http.newCall(Request.Builder().url(u).build()).execute().use { r ->
             return when (r.code) {
-                200 -> (r.header("X-Scrub-Final") != "0").let { Had(r.body?.bytes(), it, !it) }
-                202 -> Had(null, false, true)
+                200 -> Had(r.body?.bytes(), r.header("X-Scrub-Final") != "0")
                 else -> null
             }
         }

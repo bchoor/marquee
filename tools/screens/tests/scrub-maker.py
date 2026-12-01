@@ -146,7 +146,7 @@ class Marquee(Quiet):
     def do_GET(self):
         k = self.key()
         b = bifs.get(k) if k else None
-        note(what='server', method='GET', path=self.path.split('?')[0], has_url='url=' in self.path, found=b is not None)
+        note(what='server', method='GET', path=self.path.split('?')[0], has_url='url=' in self.path, make0='make=0' in self.path, found=b is not None)
         if b is None:
             return self.answer(404, b'{"error":"unknown file; send url"}')
         self.answer(200, b, [('X-Scrub-Final', '1'), ('Content-Type', 'application/octet-stream')])

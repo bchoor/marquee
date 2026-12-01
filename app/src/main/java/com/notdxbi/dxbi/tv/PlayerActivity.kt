@@ -379,9 +379,7 @@ class PlayerActivity : AppCompatActivity() {
     private var player: ExoPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
-    /** marquee-server's scrub pictures for this stream (null for Jellyfin/Emby films and without a server) */
-    private var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
-    /** The film's length once the player knows it, for [serverScrub] (read off the main thread) */
+    /** The film's length once the player knows it, for [maker] (read off the main thread) */
     @Volatile private var lengthNow = 0L
     /** A film played from a link: the one reader every read of it goes through, and the scrub pictures made on this TV */
     private var reads: com.notdxbi.dxbi.tv.marquee.SourceReads? = null
@@ -619,12 +617,23 @@ class PlayerActivity : AppCompatActivity() {
         // a DASH manifest whose ContentProtection names its scheme by a UUID without dashes (Hulu's) is mended before parsing
         val dashUri = if (stream.optString("manifestType") == "dash") Uri.parse(url) else Uri.EMPTY
         val dataSource = androidx.media3.datasource.DataSource.Factory { DashUuidFix(DeadWatch(inner.createDataSource(), mainUri) { early() }, dashUri) }
-        // A film played from a link (not live, not our library, not a torrent or a stream in pieces): this TV makes its
-        // scrub pictures itself, reading the film on a second connection that always gives way to playback (SourceReads)
+        // A film played from a link: this TV makes its scrub pictures itself, reading the film on a second connection that
+        // always gives way to playback (SourceReads). Not made: live TV, and our library's films (they have their own
+        // pictures); a stream that is not one file cannot be read that way. Each film not made says why in the log.
         val film = Uri.parse(url)
         val path = film.path.orEmpty().lowercase()
-        if (!isLive && extras == null && !torrent && stream.optString("manifestType").isEmpty() && stream.optString("audioUrl").isEmpty() && !com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) &&
-            (film.scheme == "http" || film.scheme == "https") && !path.endsWith(".m3u8") && !path.endsWith(".mpd")) {
+        val noMaker = when {
+            isLive -> "live TV"
+            com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) -> "a library film, it has its own pictures"
+            extras != null -> "played by another player"
+            torrent -> "a torrent read by this TV, not a link"
+            film.scheme != "http" && film.scheme != "https" -> "not an http link"
+            stream.optString("manifestType").isNotEmpty() || path.endsWith(".m3u8") || path.endsWith(".mpd") -> "a stream in pieces (HLS or DASH), not one file"
+            stream.optString("audioUrl").isNotEmpty() -> "sound and picture in separate files"
+            else -> null
+        }
+        if (noMaker != null) android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "skipped: $noMaker")
+        else {
             // its own calls, so cutting them never touches playback's
             val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
@@ -702,26 +711,18 @@ class PlayerActivity : AppCompatActivity() {
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
         }
         // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
-        // Streams, when marquee-server is connected: its pictures, one a minute first, then every 10 s
+        // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
         if (!isLive) (controls as? PlayerControls)?.let { c ->
             val scrubKey = stream.optString("scrubKey")
-            // the server makes them, as before, for a film this TV cannot make them for
-            fun fromServer() {
-                if (closed || scrubKey.isEmpty()) return
-                serverScrub = com.notdxbi.dxbi.tv.marquee.ServerScrub(scrubKey, url, stream.optString("scrubTitle"),
-                    { lengthNow }) { t -> runOnUiThread { c.thumbs = t } }
-                    .also { c.serverScrub = it; it.start(lifecycleScope) }
-            }
             val r = reads
             if (r != null) {
                 maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
-                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { runOnUiThread { c.makerProgress = null; fromServer() } })
+                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { runOnUiThread { c.makerProgress = null } })
                     .also { m -> c.makerProgress = { m.progress }; m.start() }
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
-            } else if (!com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) && scrubKey.isNotEmpty()) fromServer()
-            else lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            } else lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
         }
         PlaybackBus.player = this
         extras?.started(exo, controls)
@@ -1201,8 +1202,6 @@ class PlayerActivity : AppCompatActivity() {
     private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         if (closed) return
         closed = true
-        // playback stopped: the server pauses the scrub job, keeping its pictures; the next play resumes it
-        serverScrub?.pause()
         maker?.stop()
         reads?.close()
         handler.removeCallbacksAndMessages(null)
