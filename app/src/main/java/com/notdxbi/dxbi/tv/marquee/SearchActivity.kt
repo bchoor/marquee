@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -13,7 +14,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
@@ -82,6 +82,8 @@ class SearchActivity : PageActivity() {
             // TV keyboards ignore the implicit one a plain EditText sends)
             @Suppress("DEPRECATION")
             setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
+            // ▼ always leaves the box for the first result row (Bikram, 2026-12-01)
+            setOnKeyListener { _, k, e -> k == KeyEvent.KEYCODE_DPAD_DOWN && e.action == KeyEvent.ACTION_DOWN && list.getChildAt(0)?.requestFocus() == true }
         }
         // stock look: no tint, no own box or ring around it (Bikram, 2026-11-28)
         count = label("", 11f, Ui.MUTED)
@@ -113,11 +115,8 @@ class SearchActivity : PageActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
-                job?.cancel()
-                val q = s?.toString().orEmpty()
-                // a new query: the old results go at once, so nothing stale is ever on screen (Bikram, 2026-11-28)
-                if (q.trim() != shownQuery) clearResults(if (q.trim().length >= 2) "Searching…" else "")
-                job = lifecycleScope.launch { delay(600); search(q) }
+                // search runs only on OK / the keyboard's Search key (Bikram, 2026-12-01); a cleared box clears results
+                if (s.isNullOrBlank()) { job?.cancel(); clearResults("") }
             }
         })
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
