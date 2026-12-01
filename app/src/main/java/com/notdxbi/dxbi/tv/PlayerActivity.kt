@@ -359,6 +359,7 @@ class PlayerActivity : AppCompatActivity() {
         return "Receiving %.1f MB/s · %.1f of %.1f s ready".format(rate / 1_000_000, ready, need)
     }
     private var player: ExoPlayer? = null
+    private var probe: android.content.BroadcastReceiver? = null
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
     /** marquee-server's scrub pictures for this stream (null for Jellyfin/Emby films and without a server) */
@@ -635,6 +636,10 @@ class PlayerActivity : AppCompatActivity() {
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .build()
         player = exo
+        // test builds only (see ScrubProbe): adb starts the measurement while this film plays
+        if (!isLive) probe = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, i: Intent?) { player?.let { com.notdxbi.dxbi.tv.marquee.ScrubProbe.start(it, dataSource, mainUri) } }
+        }.also { androidx.core.content.ContextCompat.registerReceiver(this, it, android.content.IntentFilter(com.notdxbi.dxbi.tv.marquee.ScrubProbe.ACTION), androidx.core.content.ContextCompat.RECEIVER_EXPORTED) }
         playerView.player = exo
         subSource = dataSource
         overlay?.release()
@@ -1283,6 +1288,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        probe?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        probe = null
         if (!closed) finishWith()
         handler.removeCallbacksAndMessages(null)
         if (PlaybackBus.player === this) PlaybackBus.player = null
