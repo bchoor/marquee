@@ -638,7 +638,7 @@ class PlayerActivity : AppCompatActivity() {
         player = exo
         // test builds only (see ScrubProbe): adb starts the measurement while this film plays
         if (!isLive) probe = object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: android.content.Context?, i: Intent?) { player?.let { com.notdxbi.dxbi.tv.marquee.ScrubProbe.start(it, dataSource, mainUri) } }
+            override fun onReceive(c: android.content.Context?, i: android.content.Intent?) { player?.let { com.notdxbi.dxbi.tv.marquee.ScrubProbe.start(it, dataSource, mainUri) } }
         }.also { androidx.core.content.ContextCompat.registerReceiver(this, it, android.content.IntentFilter(com.notdxbi.dxbi.tv.marquee.ScrubProbe.ACTION), androidx.core.content.ContextCompat.RECEIVER_EXPORTED) }
         playerView.player = exo
         subSource = dataSource
