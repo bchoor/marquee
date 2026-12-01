@@ -33,8 +33,10 @@ $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
   --es stream "'{\"url\":\"http://10.0.2.2:8096/big.mp4\",\"title\":\"Buffer test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-buffer\",\"scrubTitle\":\"Buffer test\"}'" >/dev/null
 sleep 2
 cpu > "$OUT/buffer-speed-cpu0.txt"
+$A shell dumpsys gfxinfo $P reset >/dev/null
 sleep 30
 cpu > "$OUT/buffer-speed-cpu1.txt"
+$A shell dumpsys gfxinfo $P > "$OUT/buffer-speed-gfx.txt"
 $A logcat -d -s ScrubMaker:I AndroidRuntime:E > "$OUT/buffer-speed-log.txt"
 $A shell am force-stop $P
 python3 - "$OUT" <<'PY' | tee "$OUT/buffer-speed-result.txt"
@@ -65,6 +67,10 @@ a, b = ticks('cpu0'), ticks('cpu1')
 used = sorted(((b[k] - a.get(k, 0), k[1]) for k in b), reverse=True)
 total = sum(u for u, n in used)
 print('app CPU over 30 s: %d ticks (1 tick = 10 ms); busiest threads: %s' % (total, ', '.join('%s %d' % (n, u) for u, n in used[:8])))
+gfx = open(out + '/buffer-speed-gfx.txt', errors='replace').read()
+tf = re.search(r'Total frames rendered: (\d+)', gfx); jf = re.search(r'Janky frames: (\d+)', gfx)
+print('UI frames drawn in 30 s: %s, janky %s; RenderThread ticks per UI frame %.2f' % (tf.group(1) if tf else '?', jf.group(1) if jf else '?',
+      (dict((n, u) for u, n in used).get('RenderThread', 0) / max(1, int(tf.group(1)))) if tf else 0))
 print('maker said: ' + ' | '.join(l.split(': ', 1)[-1].strip() for l in open(out + '/buffer-speed-log.txt') if 'ScrubMaker' in l)[:600])
 PY
 echo "test took $(( $(date +%s) - T0 )) s in all"
