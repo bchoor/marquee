@@ -118,6 +118,18 @@ object Plugins {
      */
     val profile: String get() = Prefs.text("profile")
 
+    /** The other profiles used on this TV (Main is always there): the launch picker lists them */
+    val profiles: List<String> get() = Prefs.set("profiles").filter { it.isNotEmpty() }.sorted()
+
+    /** Sets this TV's profile; a named one is remembered for the launch picker */
+    fun useProfile(name: String) {
+        Prefs.setText("profile", name)
+        if (name.isNotEmpty()) Prefs.setSet("profiles", Prefs.set("profiles") + name)
+    }
+
+    /** How a profile name reads on screen: "living-room" is "Living room" */
+    fun profileLabel(name: String) = if (name.isEmpty()) "Main" else name.replace('-', ' ').replaceFirstChar { it.uppercase() }
+
     /** A name the server takes: lower case letters, digits and dashes, up to 32 */
     fun profileName(typed: String): String =
         typed.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(32).let { if (it == "main") "" else it }

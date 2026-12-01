@@ -707,7 +707,7 @@ open class SettingsActivity : PageActivity() {
 
     private fun setProfile(name: String) {
         if (name == Plugins.profile) return
-        Prefs.setText("profile", name)
+        Plugins.useProfile(name)
         Session.addons = emptyList()
         Toast.makeText(this, "Profile: ${name.ifEmpty { "Main" }}", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch { Trakt.refresh(); loadPlugins(); render() }

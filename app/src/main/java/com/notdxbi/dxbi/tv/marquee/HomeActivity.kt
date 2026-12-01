@@ -104,9 +104,24 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
+        // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
+        if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN && MarqueeServer.connected && Plugins.profiles.isNotEmpty()) askProfile()
         if (savedInstanceState == null) fromHomeScreen(intent)
         // launched from the TV's home screen after the app died mid-video: straight back into that video
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
+    }
+
+    /** "Who's watching?": the stock list dialog; a different profile reloads Home for it */
+    private fun askProfile() {
+        val names = listOf("") + Plugins.profiles
+        val now = names.indexOf(Plugins.profile).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Who's watching?")
+            .setSingleChoiceItems(names.map { Plugins.profileLabel(it) }.toTypedArray(), now) { d, i ->
+                d.dismiss()
+                if (names[i] != Plugins.profile) { Plugins.useProfile(names[i]); Session.addons = emptyList(); recreate() }
+            }
+            .show()
     }
 
     /**
@@ -137,6 +152,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testPlugins": the plugins turned on, "id=Name,..." ("" none); "testProfile": this TV's profile (tools/screens/tests/plugins.sh)
         i.getStringExtra("testPlugins")?.let { Prefs.setSet("plugins_on", it.split(',').filter { p -> p.contains('=') }.toSet()) }
         i.getStringExtra("testProfile")?.let { Prefs.setText("profile", it) }
+        // "testProfiles": the other profiles saved on this TV, "a,b" ("" none) (tools/screens/tests/profile-picker.sh)
+        i.getStringExtra("testProfiles")?.let { Prefs.setSet("profiles", it.split(',').filter { p -> p.isNotEmpty() }.toSet()) }
         // "testSettings": opens Settings
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
