@@ -3,6 +3,7 @@
 #  P1 a TV with a second profile, opened from the TV home screen: "Who's watching?" lists Main and Living room
 #  P2 picking Living room makes it the profile: the next launch has it ticked
 #  P4 Back on the picker keeps the last-used profile (Living room, still ticked on the next launch)
+#  P5 the main profile named "Owner" shows as Owner in the picker
 #  P3 a TV with only Main: no picker, Home opens as before
 # Prints PASS/FAIL per check.
 set -u
@@ -45,9 +46,17 @@ fi
 res P4 $p4 "Back keeps the last-used profile"
 $A shell input keyevent 4; sleep 1
 
+# --- P5: the main profile has a name
+$A shell am force-stop $PKG
+$A shell am start -n $HOME_ACT --es testMainName Owner >/dev/null; sleep 3
+launch
+if waittext "Who's watching?" 15 p5 && grep -qF 'text="Owner"' "$WORK/u.xml" && ! grep -qF 'text="Main"' "$WORK/u.xml"; then p5=1; else p5=0; fi
+res P5 $p5 "the main profile shows by its name"
+$A shell input keyevent 4; sleep 1
+
 # --- P3: only Main
 $A shell am force-stop $PKG
-$A shell am start -n $HOME_ACT --es testProfile "''" --es testProfiles "''" >/dev/null; sleep 3
+$A shell am start -n $HOME_ACT --es testProfile "''" --es testProfiles "''" --es testMainName "''" >/dev/null; sleep 3
 launch
 sleep 6; dump p3
 if grep -qF "Who's watching?" "$WORK/u.xml"; then p3=0; else p3=1; fi
