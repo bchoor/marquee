@@ -608,7 +608,9 @@ class PlayerActivity : AppCompatActivity() {
         val inner = extras?.dataSource(once) ?: once
         // a stream that names its manifest type (a plugin's DASH or HLS) opens with a small manifest: never judged by size
         val mainUri = if (stream.optString("manifestType").isNotEmpty()) Uri.EMPTY else Uri.parse(url)
-        val dataSource = androidx.media3.datasource.DataSource.Factory { DeadWatch(inner.createDataSource(), mainUri) { early() } }
+        // a DASH manifest whose ContentProtection names its scheme by a UUID without dashes (Hulu's) is mended before parsing
+        val dashUri = if (stream.optString("manifestType") == "dash") Uri.parse(url) else Uri.EMPTY
+        val dataSource = androidx.media3.datasource.DataSource.Factory { DashUuidFix(DeadWatch(inner.createDataSource(), mainUri) { early() }, dashUri) }
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
         // spinner that never ends
@@ -1504,6 +1506,44 @@ internal fun deadReason(error: Throwable?): String? {
 
 /** Opens like the data source it wraps, then turns Real-Debrid's failed-file clip (the address it ended up at) into a [DeadSourceException] */
 @OptIn(UnstableApi::class)
+/**
+ * Media3's DASH parser reads a ContentProtection schemeIdUri "urn:uuid:<id>" with UUID.fromString, which refuses an id
+ * written without dashes, and the whole manifest fails. Only the manifest itself ([manifest]) is read whole and mended.
+ */
+private class DashUuidFix(
+    private val up: androidx.media3.datasource.DataSource,
+    private val manifest: Uri,
+) : androidx.media3.datasource.DataSource by up {
+    private var body: ByteArray? = null
+    private var at = 0
+    private var uri: Uri? = null
+    override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+        if (manifest == Uri.EMPTY || dataSpec.uri != manifest) { body = null; return up.open(dataSpec) }
+        up.open(dataSpec)
+        uri = up.uri
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        try {
+            while (true) { val n = up.read(buf, 0, buf.size); if (n == C.RESULT_END_OF_INPUT) break; out.write(buf, 0, n) }
+        } finally { up.close() }
+        val text = out.toString("UTF-8").replace(UUID_NO_DASHES) { m -> "urn:uuid:" + m.groupValues.drop(1).joinToString("-") }
+        body = text.toByteArray(Charsets.UTF_8); at = 0
+        return body!!.size.toLong()
+    }
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val b = body ?: return up.read(buffer, offset, length)
+        if (at >= b.size) return C.RESULT_END_OF_INPUT
+        val n = minOf(length, b.size - at)
+        System.arraycopy(b, at, buffer, offset, n); at += n
+        return n
+    }
+    override fun getUri(): Uri? = if (body != null) uri else up.uri
+    override fun close() { if (body != null) { body = null; at = 0 } else up.close() }
+    private companion object {
+        val UUID_NO_DASHES = Regex("""urn:uuid:([0-9a-fA-F]{8})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{12})(?![0-9a-fA-F-])""")
+    }
+}
+
 private class DeadWatch(
     private val up: androidx.media3.datasource.DataSource,
     /** The film's own address: only its file is judged by size (subtitles are small) */
