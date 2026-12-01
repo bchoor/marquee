@@ -232,7 +232,8 @@ class PlayerControls(
                 KeyEvent.KEYCODE_DPAD_RIGHT -> +1
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     if (scrubTo == null) return@setOnKeyListener false
-                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); paint(); poke() }
+                    // OK commits the seek and plays on, even when the scrub started from pause
+                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); exo.play(); paint(); poke() }
                     return@setOnKeyListener true
                 }
                 else -> return@setOnKeyListener false
@@ -306,7 +307,7 @@ class PlayerControls(
         exo.seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
     }
-    private val settle = Runnable { commitScrub(); paint() }
+    private val settle = Runnable { commitScrub(); exo.play(); paint() }
 
     private var lastPicture: android.graphics.Bitmap? = null
 
