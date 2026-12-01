@@ -121,19 +121,14 @@ object ProfileUi {
     }
 
     private fun rename(act: AppCompatActivity, name: String, done: () -> Unit) {
-        val f = field(act, if (name.isEmpty()) Plugins.mainName else name, if (name.isEmpty()) "Name (empty: Main)" else "Name (letters, digits and dashes)")
+        val f = field(act, if (name.isEmpty()) Plugins.mainName else Plugins.profileLabel(name), if (name.isEmpty()) "Name (empty: Main)" else "Name")
         AlertDialog.Builder(act).setTitle("Rename").setView(box(act, f))
             .setPositiveButton("Save") { _, _ ->
                 if (name.isEmpty()) Plugins.mainName = f.text.toString()
                 else {
-                    val n = Plugins.profileName(f.text.toString())
-                    if (n.isEmpty() || (n != name && n in Plugins.profiles)) Toast.makeText(act, "Pick a name that isn't taken", Toast.LENGTH_SHORT).show()
-                    else if (n != name) {
-                        Prefs.moveProfile(name, n)
-                        Prefs.setSet("profiles", Prefs.set("profiles") - name + n)
-                        if (Plugins.profile == name) Prefs.setText("profile", n)
-                        Household.changed()
-                    }
+                    // only the shown name changes: the key stays, so Trakt, spots and settings stay with it
+                    val l = f.text.toString().trim().take(32)
+                    if (l.isNotEmpty() && l != Plugins.profileLabel(name)) { Prefs.setText("profile_label:$name", l); Household.changed() }
                 }
                 manage(act, done)
             }
@@ -145,7 +140,7 @@ object ProfileUi {
             .setMessage("Its Trakt sign-in on this TV goes too. Other TVs drop it on their next sync.")
             .setPositiveButton("Remove") { _, _ ->
                 Trakt.signOut(name)
-                Prefs.moveProfile(name, "")
+                Prefs.moveProfile(name, ""); Prefs.setText("profile_label:$name", "")
                 Prefs.setSet("profiles", Prefs.set("profiles") - name)
                 if (Plugins.profile == name) { Prefs.setText("profile", ""); Session.addons = emptyList() }
                 Household.changed()

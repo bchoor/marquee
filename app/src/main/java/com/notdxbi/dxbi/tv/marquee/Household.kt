@@ -30,7 +30,7 @@ object Household {
         .put("traktClientSecret", Prefs.text("trakt_client_secret"))
         .put("mainName", Prefs.text("profile_main_name"))
         .put("profiles", JSONArray().apply {
-            (listOf("") + Plugins.profiles).forEach { p -> put(JSONObject().put("name", p).put("avatar", Prefs.text("trakt_avatar:$p"))) }
+            (listOf("") + Plugins.profiles).forEach { p -> put(JSONObject().put("name", p).put("avatar", Prefs.text("trakt_avatar:$p")).put("label", Prefs.text("profile_label:$p"))) }
         })
         .put("updatedAt", at)
 
@@ -83,6 +83,7 @@ object Household {
                     val o = a.optJSONObject(i) ?: continue
                     val n = o.optString("name")
                     if (n.isNotEmpty()) names += n
+                    if (n.isNotEmpty()) Prefs.setText("profile_label:$n", o.optString("label"))
                     // a profile with no picture on the server keeps the one this TV has
                     o.optString("avatar").takeIf { it.startsWith("http") }?.let { Prefs.setText("trakt_avatar:$n", it) }
                 }
