@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -13,7 +14,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
@@ -82,6 +82,8 @@ class SearchActivity : PageActivity() {
             // TV keyboards ignore the implicit one a plain EditText sends)
             @Suppress("DEPRECATION")
             setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
+            // ▼ always leaves the box for the first result row (Bikram, 2026-12-01)
+            setOnKeyListener { _, k, e -> k == KeyEvent.KEYCODE_DPAD_DOWN && e.action == KeyEvent.ACTION_DOWN && results.entry()?.requestFocus() == true }
         }
         // stock look: no tint, no own box or ring around it (Bikram, 2026-11-28)
         count = label("", 11f, Ui.MUTED)
@@ -116,11 +118,11 @@ class SearchActivity : PageActivity() {
                 job?.cancel()
                 val q = s?.toString().orEmpty()
                 // a new query: the rows on screen are narrowed in place to the titles that still match, never blanked;
-                // the fetch swaps the fresh answer in (Bikram, 2026-12-01). Under 2 letters there is no search: clear.
+                // OK fetches the fresh answer (Bikram, 2026-12-01). Under 2 letters there is no search: clear.
                 if (q.trim() != shownQuery) {
                     if (q.trim().length >= 2) narrow(q) else clearResults("")
                 }
-                job = lifecycleScope.launch { delay(600); search(q) }
+                // the fetch runs only on OK / the keyboard's Search key (Bikram, 2026-12-01)
             }
         })
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()

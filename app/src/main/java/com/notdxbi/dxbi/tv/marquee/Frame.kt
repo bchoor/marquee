@@ -575,10 +575,11 @@ abstract class PageActivity : AppCompatActivity() {
 
 /**
  * The side menu: icons on every page; ◀ at the left edge opens it with names. The current area is gold.
- * Search, Discover, Home, Live TV, Shows, Movies, Collections, My List, Settings.
+ * Search, Discover, Home, Live TV, Shows, Movies, Collections, My List, each plugin turned on in Settings
+ * (its first letter in a ring), Settings.
  */
 class SideMenu(private val act: PageActivity, private var here: String, private val pick: (String) -> Unit) {
-    class Entry(val key: String, val icon: Int, val name: String)
+    class Entry(val key: String, val icon: Int, val name: String, val drawable: android.graphics.drawable.Drawable? = null)
 
     private val entries = listOf(
         Entry("search", R.drawable.ic_mq_search, "Search"),
@@ -590,6 +591,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         Entry(HomeActivity.COLLECTIONS, R.drawable.ic_mq_collections, "Collections"),
         Entry(HomeActivity.ANIME, R.drawable.ic_mq_anime, "Anime"),
         Entry(HomeActivity.MY_LIST, Icons.MY_LIST, "My List"),
+    ) + Plugins.on.map { (id, name) -> Entry(Plugins.PAGE + id, 0, name, LetterIcon(name, act)) } + listOf(
         Entry("settings", R.drawable.ic_mq_settings, "Settings"),
     )
     private val items = LinkedHashMap<String, LinearLayout>()
@@ -618,7 +620,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
                     addState(intArrayOf(android.R.attr.state_focused), round(Ui.MENU_FOCUS, 6, act))
                     addState(intArrayOf(), round(Color.TRANSPARENT, 6, act))
                 }
-                addView(ImageView(act).apply { setImageResource(e.icon) }, LinearLayout.LayoutParams(act.dp(24), act.dp(24)))
+                addView(ImageView(act).apply { if (e.drawable != null) setImageDrawable(e.drawable) else setImageResource(e.icon) }, LinearLayout.LayoutParams(act.dp(24), act.dp(24)))
                 addView(act.label(e.name, 17f, bold = true).apply { visibility = View.GONE; isDuplicateParentStateEnabled = true },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = act.dp(12) })
                 setOnClickListener { pick(e.key) }
@@ -686,6 +688,32 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         }
         return true
     }
+}
+
+/** A plugin's menu icon: its first letter in a ring, coloured by the menu's tint like the other icons */
+internal class LetterIcon(name: String, ctx: android.content.Context) : android.graphics.drawable.Drawable() {
+    private val letter = name.trim().take(1).lowercase()
+    private val stroke = ctx.dp(2).toFloat()
+    private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = stroke; color = Color.WHITE }
+    private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textAlign = android.graphics.Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+    override fun draw(c: android.graphics.Canvas) {
+        val b = bounds
+        val r = minOf(b.width(), b.height()) / 2f - stroke
+        c.drawCircle(b.exactCenterX(), b.exactCenterY(), r, ring)
+        text.textSize = r * 1.15f
+        c.drawText(letter, b.exactCenterX(), b.exactCenterY() - (text.descent() + text.ascent()) / 2, text)
+    }
+    // the menu paints its icons with imageTintList (gold for the current page)
+    private var tint: ColorStateList? = null
+    override fun setTintList(t: ColorStateList?) { tint = t; paintTint(); invalidateSelf() }
+    override fun isStateful() = tint?.isStateful == true
+    override fun onStateChange(state: IntArray): Boolean { paintTint(); return true }
+    private fun paintTint() { val c = tint?.getColorForState(state, Color.WHITE) ?: Color.WHITE; ring.color = c; text.color = c }
+    override fun setAlpha(alpha: Int) { ring.alpha = alpha; text.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { ring.colorFilter = cf; text.colorFilter = cf }
+    @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
 
 /**

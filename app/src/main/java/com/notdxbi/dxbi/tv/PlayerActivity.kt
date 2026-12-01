@@ -60,6 +60,24 @@ import java.util.concurrent.TimeUnit
 class PlayerActivity : AppCompatActivity() {
     private var playUrl = ""
     private val subConfigs = mutableListOf<MediaItem.SubtitleConfiguration>()
+    private var drm: MediaItem.DrmConfiguration? = null
+    private var mime: String? = null
+
+    /** "drm": {"type": "widevine", "licenseUrl", "licenseHeaders": {}} from a plugin stream, or null */
+    private fun drmOf(stream: JSONObject): MediaItem.DrmConfiguration? {
+        val d = stream.optJSONObject("drm") ?: return null
+        if (d.optString("type") != "widevine") return null
+        val license = d.optString("licenseUrl").ifEmpty { return null }
+        val headers = mutableMapOf<String, String>()
+        d.optJSONObject("licenseHeaders")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
+        return MediaItem.DrmConfiguration.Builder(androidx.media3.common.C.WIDEVINE_UUID)
+            .setLicenseUri(license)
+            .setLicenseRequestHeaders(headers)
+            // a DRM session (so a secure decoder) from the first frame: Hulu opens with a clear 5 s bumper period
+            // before the encrypted episode, and switching the decoder to secure at that boundary stalls on the Cube
+            .setForceSessionsForAudioAndVideoTracks(true)
+            .build()
+    }
     private val subSeen = mutableSetOf<String>()
     private var subSearch: org.json.JSONArray? = null
     private var separateAudio = false
@@ -167,7 +185,7 @@ class PlayerActivity : AppCompatActivity() {
                 .setLabel("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang)} · ${sub.addon}")
                 .build()
             val at = exo.currentPosition
-            exo.setMediaItem(MediaItem.Builder().setUri(Uri.parse(playUrl)).setSubtitleConfigurations(subConfigs.toList()).build(), at)
+            exo.setMediaItem(MediaItem.Builder().setUri(Uri.parse(playUrl)).setMimeType(mime).setDrmConfiguration(drm).setSubtitleConfigurations(subConfigs.toList()).build(), at)
             exo.prepare()
         }
         pendingSub = subIds[sub.url]
@@ -596,13 +614,17 @@ class PlayerActivity : AppCompatActivity() {
         val once = androidx.media3.datasource.ResolvingDataSource.Factory(com.notdxbi.dxbi.tv.marquee.YtChunks(online), resolver)
         // a link that opens to Real-Debrid's "this file is gone" clip is a dead source: it says so (see DeadWatch)
         val inner = extras?.dataSource(once) ?: once
-        val mainUri = Uri.parse(url)
-        val dataSource = androidx.media3.datasource.DataSource.Factory { DeadWatch(inner.createDataSource(), mainUri) { early() } }
+        // a stream that names its manifest type (a plugin's DASH or HLS) opens with a small manifest: never judged by size
+        val mainUri = if (stream.optString("manifestType").isNotEmpty()) Uri.EMPTY else Uri.parse(url)
+        // a DASH manifest whose ContentProtection names its scheme by a UUID without dashes (Hulu's) is mended before parsing
+        val dashUri = if (stream.optString("manifestType") == "dash") Uri.parse(url) else Uri.EMPTY
+        val dataSource = androidx.media3.datasource.DataSource.Factory { DashUuidFix(DeadWatch(inner.createDataSource(), mainUri) { early() }, dashUri) }
         // A film played from a link (not live, not our library, not a torrent or a stream in pieces): this TV makes its
         // scrub pictures itself, reading the film on a second connection that always gives way to playback (SourceReads)
-        val path = mainUri.path.orEmpty().lowercase()
-        if (!isLive && extras == null && !torrent && stream.optString("audioUrl").isEmpty() && !com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) &&
-            (mainUri.scheme == "http" || mainUri.scheme == "https") && !path.endsWith(".m3u8") && !path.endsWith(".mpd")) {
+        val film = Uri.parse(url)
+        val path = film.path.orEmpty().lowercase()
+        if (!isLive && extras == null && !torrent && stream.optString("manifestType").isEmpty() && stream.optString("audioUrl").isEmpty() && !com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) &&
+            (film.scheme == "http" || film.scheme == "https") && !path.endsWith(".m3u8") && !path.endsWith(".mpd")) {
             // its own calls, so cutting them never touches playback's
             val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
@@ -692,7 +714,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             val r = reads
             if (r != null) {
-                maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, mainUri, scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
+                maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { runOnUiThread { c.makerProgress = null; fromServer() } })
                     .also { m -> c.makerProgress = { m.progress }; m.start() }
                 // the first press on the timeline: a seek is coming, playback gets the line now
@@ -742,8 +764,14 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
+        // a plugin stream (marquee-server docs/plugins.md) may be DASH with a Widevine licence URL;
+        // the TV's own Widevine decrypts it
+        drm = drmOf(stream)
+        mime = if (stream.optString("manifestType") == "dash") androidx.media3.common.MimeTypes.APPLICATION_MPD else null
         val item = MediaItem.Builder()
             .setUri(Uri.parse(url))
+            .setMimeType(mime)
+            .setDrmConfiguration(drm)
             .setSubtitleConfigurations(subtitles)
             .build()
         // kept for "Find more subtitles", which adds to the list and reloads the video where it is
@@ -1548,6 +1576,46 @@ internal fun deadReason(error: Throwable?): String? {
         t = t.cause
     }
     return null
+}
+
+@OptIn(UnstableApi::class)
+/**
+ * Media3's DASH parser reads a ContentProtection schemeIdUri "urn:uuid:<id>" and a cenc:default_KID with UUID.fromString,
+ * which refuses an id written without dashes (Hulu writes its key ids so), and the whole manifest fails. Only the manifest itself ([manifest]) is read whole and mended.
+ */
+private class DashUuidFix(
+    private val up: androidx.media3.datasource.DataSource,
+    private val manifest: Uri,
+) : androidx.media3.datasource.DataSource by up {
+    private var body: ByteArray? = null
+    private var at = 0
+    private var uri: Uri? = null
+    override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+        if (manifest == Uri.EMPTY || dataSpec.uri != manifest) { body = null; return up.open(dataSpec) }
+        up.open(dataSpec)
+        uri = up.uri
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        try {
+            while (true) { val n = up.read(buf, 0, buf.size); if (n == C.RESULT_END_OF_INPUT) break; out.write(buf, 0, n) }
+        } finally { up.close() }
+        val text = out.toString("UTF-8").replace(UUID_NO_DASHES) { m -> m.groupValues[1] + m.groupValues.subList(2, 7).joinToString("-") + m.groupValues[7] }
+        body = text.toByteArray(Charsets.UTF_8); at = 0
+        return body!!.size.toLong()
+    }
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val b = body ?: return up.read(buffer, offset, length)
+        if (at >= b.size) return C.RESULT_END_OF_INPUT
+        val n = minOf(length, b.size - at)
+        System.arraycopy(b, at, buffer, offset, n); at += n
+        return n
+    }
+    override fun getUri(): Uri? = if (body != null) uri else up.uri
+    override fun close() { if (body != null) { body = null; at = 0 } else up.close() }
+    private companion object {
+        /** A scheme "urn:uuid:<32 hex>" or a key id cenc:default_KID="<32 hex>" (Hulu's), each read by UUID.fromString */
+        val UUID_NO_DASHES = Regex("""(urn:uuid:|default_KID=")([0-9a-fA-F]{8})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{12})(?![0-9a-fA-F-])(")?""", RegexOption.IGNORE_CASE)
+    }
 }
 
 /** Opens like the data source it wraps, then turns Real-Debrid's failed-file clip (the address it ended up at) into a [DeadSourceException] */

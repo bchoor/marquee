@@ -25,6 +25,8 @@ object Prefs {
     fun set(key: String): Set<String> = if (ready) p.getStringSet(key, emptySet()).orEmpty() else emptySet()
     fun setSet(key: String, v: Set<String>) = p.edit().putStringSet(key, v).apply()
     fun has(key: String) = ready && p.contains(key)
+    /** Removes every setting whose name [match]es (a debug test's new-TV reset), written at once: the test may stop the app next */
+    fun removeWhere(match: (String) -> Boolean) = p.edit().apply { p.all.keys.filter(match).forEach { remove(it) } }.commit()
 
     // ---- Playback ----
     val LOAD_AHEAD = listOf(15, 30, 45, 60)

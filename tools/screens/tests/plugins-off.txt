@@ -1,0 +1,3 @@
+# Server plugins, criterion 10 (marquee PR #147): with no plugin turned on, Home and the side menu are as before
+# (the screenshots are compared with main's); no plugin entry in the menu
+menu: START READY:Popular_Movies LEFT READY:Settings NOTEXT:Example

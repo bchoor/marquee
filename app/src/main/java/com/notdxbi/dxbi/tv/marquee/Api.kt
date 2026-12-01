@@ -164,6 +164,8 @@ object Api {
             url.host == "api.themoviedb.org" -> 6 * 3600
             path.contains("/stream/") || path.contains("/subtitles/") -> -1
             url.host.endsWith("trakt.tv") || url.host == "api.strem.io" || url.host.endsWith("stremio.com") -> -1
+            // a plugin's rows and episodes change daily (the server keeps its own short cache)
+            path.contains("/plugins/") && path.contains("/stremio/") -> -1
             path.contains("/meta/") && path.endsWith(".json") -> 24 * 3600
             path.contains("/catalog/") && path.endsWith(".json") -> 3600
             else -> 0
@@ -187,13 +189,21 @@ object Api {
 
     /**
      * Calls to marquee-server say which TV and which build they come from (X-Marquee-Client,
-     * X-Marquee-Version), so the server's TV list and usage meter name each TV. No other host gets them.
+     * X-Marquee-Version), so the server's TV list and usage meter name each TV, and which app profile is on
+     * (X-Marquee-Profile). No other host gets them.
      */
     private val ours = okhttp3.Interceptor { chain ->
         val req = chain.request()
         val server = MarqueeServer.address.takeIf { it.isNotEmpty() }?.let { MarqueeServer.normal(it).toHttpUrlOrNull()?.host }
         if (server == null || req.url.host != server) chain.proceed(req)
-        else chain.proceed(req.newBuilder().header("X-Marquee-Client", tvName).header("X-Marquee-Version", BuildConfig.VERSION_NAME).build())
+        else chain.proceed(req.newBuilder().header("X-Marquee-Client", tvName).header("X-Marquee-Version", BuildConfig.VERSION_NAME)
+            // Settings → Profile: the server answers Trakt and plugins for this profile (none: the main one)
+            // (a call that names a profile itself keeps it: the launch picker asks for each one's avatar; "" is the main one)
+            .apply { when (val asked = req.header("X-Marquee-Profile")) {
+                null -> Plugins.profile.takeIf { it.isNotEmpty() }?.let { header("X-Marquee-Profile", it) }
+                "" -> removeHeader("X-Marquee-Profile")
+                else -> header("X-Marquee-Profile", asked)
+            } }.build())
     }
 
     private lateinit var prefs: android.content.SharedPreferences
@@ -272,14 +282,14 @@ object Api {
     val preview get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && authKey == null
 
     suspend fun addons(): List<Addon> {
-        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
+        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } } + Plugins.addons()
         val key = authKey ?: throw ApiError("signed out")
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
             val url = a.optString("transportUrl")
             val manifest = a.optJSONObject("manifest") ?: return@mapNotNull null
             if (url.startsWith("http")) Addon(url, manifest) else null
-        }
+        } + Plugins.addons()
     }
 
     suspend fun library(): List<JSONObject> {
@@ -291,6 +301,8 @@ object Api {
 
     suspend fun libraryPut(item: JSONObject) {
         val key = authKey ?: return
+        // a Marquee server plugin's title never goes to the Stremio account
+        if (Plugins.ownsId(item.optString("_id"))) return
         post("datastorePut", JSONObject().put("authKey", key).put("collection", "libraryItem").put("changes", JSONArray().put(item)))
     }
 
