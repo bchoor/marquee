@@ -683,24 +683,30 @@ open class SettingsActivity : PageActivity() {
     /** Settings → Account & app → Profile: which profile this TV is (only with plugins on the server, or a profile already set) */
     private fun profileRows(): List<Row> {
         if (plugins.isEmpty() && Plugins.profile.isEmpty()) return emptyList()
-        return listOf(Row.Action("Profile", "This TV's profile: its own Trakt account and plugin rows", Plugins.profile.ifEmpty { "Main" }) { askProfile() })
+        return listOf(Row.Action("Profile", "This TV's profile: its own Trakt account and plugin rows", Plugins.profileLabel(Plugins.profile)) { askProfile() })
     }
 
     private fun askProfile() {
-        val input = EditText(this).apply {
-            setText(Plugins.profile)
-            hint = "Main"
+        fun field(value: String, hintText: String) = EditText(this).apply {
+            setText(value)
+            hint = hintText
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_DONE
+            imeOptions = EditorInfo.IME_ACTION_NEXT
             isSingleLine = true
         }
-        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        val main = field(Plugins.mainName, "Main user's name")
+        val input = field(Plugins.profile, "This TV's user (empty: the main user)").apply { imeOptions = EditorInfo.IME_ACTION_DONE }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(main); addView(input)
+        }
         AlertDialog.Builder(this)
             .setTitle("Profile")
             .setMessage("A name for this TV's profile (letters, digits and dashes). Leave it empty for the main profile. Each profile has its own Trakt account and plugin rows.")
             .setView(box)
-            .setPositiveButton("Save") { _, _ -> setProfile(Plugins.profileName(input.text.toString())) }
-            .setNeutralButton("Main") { _, _ -> setProfile("") }
+            .setPositiveButton("Save") { _, _ -> Plugins.mainName = main.text.toString(); setProfile(Plugins.profileName(input.text.toString())); render() }
+            .setNeutralButton("Main") { _, _ -> Plugins.mainName = main.text.toString(); setProfile(""); render() }
             .setNegativeButton("Cancel", null)
             .show()
     }
@@ -709,7 +715,7 @@ open class SettingsActivity : PageActivity() {
         if (name == Plugins.profile) return
         Plugins.useProfile(name)
         Session.addons = emptyList()
-        Toast.makeText(this, "Profile: ${name.ifEmpty { "Main" }}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Profile: ${Plugins.profileLabel(name)}", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch { Trakt.refresh(); loadPlugins(); render() }
         render()
     }

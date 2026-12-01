@@ -154,6 +154,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testProfile")?.let { Prefs.setText("profile", it) }
         // "testProfiles": the other profiles saved on this TV, "a,b" ("" none) (tools/screens/tests/profile-picker.sh)
         i.getStringExtra("testProfiles")?.let { Prefs.setSet("profiles", it.split(',').filter { p -> p.isNotEmpty() }.toSet()) }
+        // "testMainName": the main profile's name on screen ("" shows Main)
+        i.getStringExtra("testMainName")?.let { Plugins.mainName = it }
         // "testSettings": opens Settings
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")

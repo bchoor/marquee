@@ -128,7 +128,12 @@ object Plugins {
     }
 
     /** How a profile name reads on screen: "living-room" is "Living room" */
-    fun profileLabel(name: String) = if (name.isEmpty()) "Main" else name.replace('-', ' ').replaceFirstChar { it.uppercase() }
+    fun profileLabel(name: String) = if (name.isEmpty()) mainName.ifEmpty { "Main" } else name.replace('-', ' ').replaceFirstChar { it.uppercase() }
+
+    /** The main profile's name on screen (Settings → Profile); "" shows "Main" */
+    var mainName: String
+        get() = Prefs.text("profile_main_name").trim()
+        set(v) = Prefs.setText("profile_main_name", v.trim().take(32))
 
     /** A name the server takes: lower case letters, digits and dashes, up to 32 */
     fun profileName(typed: String): String =
