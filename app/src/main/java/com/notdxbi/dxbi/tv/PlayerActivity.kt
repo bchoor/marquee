@@ -73,6 +73,9 @@ class PlayerActivity : AppCompatActivity() {
         return MediaItem.DrmConfiguration.Builder(androidx.media3.common.C.WIDEVINE_UUID)
             .setLicenseUri(license)
             .setLicenseRequestHeaders(headers)
+            // a DRM session (so a secure decoder) from the first frame: Hulu opens with a clear 5 s bumper period
+            // before the encrypted episode, and switching the decoder to secure at that boundary stalls on the Cube
+            .setForceSessionsForAudioAndVideoTracks(true)
             .build()
     }
     private val subSeen = mutableSetOf<String>()
