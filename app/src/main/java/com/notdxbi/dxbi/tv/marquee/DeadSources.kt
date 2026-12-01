@@ -1,5 +1,14 @@
 package com.notdxbi.dxbi.tv.marquee
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 /**
@@ -27,12 +36,63 @@ object DeadSources {
     @Synchronized fun isDead(key: String): Boolean = map()[key]?.let { System.currentTimeMillis() - it < KEEP_MS } == true
 
     @Synchronized fun mark(key: String) {
-        map()[key] = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        map()[key] = now
         save()
+        send(JSONObject().put(key, JSONObject().put("at", now).put("dead", true)))
     }
 
     @Synchronized fun clear(key: String) {
-        if (map().remove(key) != null) save()
+        if (map().remove(key) != null) {
+            save()
+            send(JSONObject().put(key, JSONObject().put("at", System.currentTimeMillis()).put("dead", false)))
+        }
+    }
+
+    // ---- Shared by every TV through the Marquee server (GET/POST /dead-sources), per source, not per profile ----
+
+    private val JSON = "application/json".toMediaType()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun send(marks: JSONObject) {
+        if (!MarqueeServer.connected || marks.length() == 0) return
+        val body = JSONObject().put("marks", marks).toString()
+        scope.launch {
+            try { MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/dead-sources").post(body.toRequestBody(JSON)).build()).execute().close() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Takes the server's marks (the newer mark or clear wins) and sends it the marks it lacks, such as
+     * those made while it was down; true when a source's mark changed here. Without a server, or with it
+     * down, this TV's own marks stand.
+     */
+    suspend fun pull(): Boolean = withContext(Dispatchers.IO) {
+        if (!MarqueeServer.connected) return@withContext false
+        val theirs = try {
+            MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/dead-sources")
+                .cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
+                if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optJSONObject("marks")
+            }
+        } catch (_: Exception) { null } ?: return@withContext false
+        val now = System.currentTimeMillis()
+        val missing = JSONObject()
+        val changed = synchronized(this@DeadSources) {
+            val mine = map()
+            val before = mine.keys.toSet()
+            for (k in theirs.keys()) {
+                val o = theirs.optJSONObject(k) ?: continue
+                val at = o.optLong("at")
+                val local = mine[k]
+                if (o.optBoolean("dead")) { if (now - at < KEEP_MS && (local == null || local < at)) mine[k] = at }
+                else if (local != null && local < at) mine.remove(k)
+            }
+            for ((k, at) in mine) if ((theirs.optJSONObject(k)?.optLong("at") ?: 0L) < at) missing.put(k, JSONObject().put("at", at).put("dead", true))
+            save()
+            before != mine.keys
+        }
+        send(missing)
+        changed
     }
 
     /** Debug test hook (HomeActivity "testReset"): forget every dead source */

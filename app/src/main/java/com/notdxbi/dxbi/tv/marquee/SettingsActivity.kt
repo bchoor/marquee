@@ -184,14 +184,11 @@ open class SettingsActivity : PageActivity() {
         ) },
         Section("Trakt & TMDB", R.drawable.ic_mq_discover, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
-            if (!Trakt.available) Row.Info("Trakt account", "Add your Marquee server first: it holds the Trakt account for every TV") { "Not set up" }
-            // a profile other than the main one has its own Trakt account, signed in from here
-            else if (Plugins.profile.isNotEmpty()) Row.Action("Trakt account", "Profile ${Plugins.profile}'s own account, on your Marquee server · " +
-                Trakt.userName.ifEmpty { "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign in again") { traktSignIn() }
-            else Row.Info("Trakt account", "On your Marquee server · Watchlist, your Trakt lists, Recommended and Trending on Home") {
-                Trakt.userName.ifEmpty { "Not signed in on the server" }
-            },
-            if (Trakt.available) Row.Sw("Show Trakt rows on Home", "The rows your Marquee server builds from Trakt", "trakt_rows", true) else null,
+            Row.Action("Trakt app", if (Trakt.available) masked(Trakt.clientId, "") else "Not set up · add your own Trakt app's Client ID and secret", if (Trakt.available) "Change" else "Set up") { traktApp() },
+            // each profile signs in to its own Trakt account, once on each TV
+            if (Trakt.available) Row.Action("Trakt account", "${Plugins.profileLabel(Plugins.profile)}'s account on this TV · " +
+                Trakt.userName.ifEmpty { "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign out") { if (Trakt.userName.isEmpty()) traktSignIn() else { Trakt.signOut(); render() } } else null,
+            if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Watchlist, Recommended and Trending from your Trakt account", "trakt_rows", true) else null,
             Row.Head("TMDB"),
             Row.Action("TMDB key", health("tmdb_key") { Tmdb.test(it) } ?: masked(Prefs.text("tmdb_key"), "Free at themoviedb.org > Settings > API · paste it from the Google TV app"), "Paste") {
                 pasteKey("TMDB key", "tmdb_key", "Your TMDB API Key (32 characters) or API Read Access Token. Paste it with the Google TV app's keyboard on your phone. Marquee tests it before saving it.") { k -> Tmdb.test(k) }
@@ -212,7 +209,7 @@ open class SettingsActivity : PageActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
-        lifecycleScope.launch { if (Trakt.refresh()) render() }
+        lifecycleScope.launch { val shared = Household.pull(); if (Trakt.refresh() || shared) render() }
         lifecycleScope.launch { loadPlugins() }
         // a browse page: the side menu's icons on the left, Settings' own sections beside them (mock: Settings is reached from the menu, Back opens it)
         val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(Ui.RAIL), 0, 0, 0) }
@@ -308,6 +305,9 @@ open class SettingsActivity : PageActivity() {
         val stay = inRows && focusedIndex >= 0
         rebuilding = stay
         rows = sections[current].rows()
+        // debug: what the Trakt rows say and which users this TV knows, for tools/screens/tests/trakt-app.sh
+        if (BuildConfig.DEBUG) sections.firstOrNull { it.name == "Trakt & TMDB" }?.let { s -> android.util.Log.i("MarqueeTrakt", "settings: " +
+            s.rows().filter { it.title.startsWith("Trakt") }.joinToString(" | ") { "${it.title}=${it.desc}" } + " | profiles=" + (listOf("") + Plugins.profiles).joinToString(",") { Plugins.profileLabel(it) }) }
         if (BuildConfig.DEBUG && rows.any { it is Row.AddonLine }) android.util.Log.i("MarqueeOrder", "rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
             val n = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == r.addon.id }
             "${if (n >= 0) "${n + 1}" else "·"} ${r.addon.name}${if (moving == r.addon.id) " (moving)" else ""}" })
@@ -721,10 +721,40 @@ open class SettingsActivity : PageActivity() {
     }
 
     private fun traktSignIn() = lifecycleScope.launch {
-        val (code, url) = Trakt.startSignIn() ?: run {
-            Toast.makeText(this@SettingsActivity, "Your Marquee server couldn't start a Trakt sign-in", Toast.LENGTH_LONG).show(); return@launch
+        val c = Trakt.startSignIn() ?: run {
+            Toast.makeText(this@SettingsActivity, "Trakt didn't give a sign-in code. Check the Trakt app's Client ID.", Toast.LENGTH_LONG).show(); return@launch
         }
-        codeDialog("Sign in to Trakt", code, url, 5) { Trakt.refresh(); if (Trakt.userName.isNotEmpty()) "done" else "pending" }
+        codeDialog("Sign in to Trakt", c.user, c.url, c.intervalS) { Trakt.pollSignIn(c) }
+    }
+
+    /** The household's own Trakt app (Marquee ships none): its Client ID and secret, typed or pasted once */
+    private fun traktApp() {
+        fun field(value: String, hintText: String) = EditText(this).apply {
+            setText(value)
+            hint = hintText
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_NEXT
+            isSingleLine = true
+        }
+        val id = field(Prefs.text("trakt_client_id"), "Client ID")
+        val secret = field(Prefs.text("trakt_client_secret"), "Client secret").apply { imeOptions = EditorInfo.IME_ACTION_DONE }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(id); addView(secret)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Trakt app")
+            .setMessage("Set up your Trakt app once: on trakt.tv/oauth/applications choose New application, give it any name and the redirect URI urn:ietf:wg:oauth:2.0:oob, then paste its Client ID and Client secret here." +
+                if (MarqueeServer.connected) " Your Marquee server passes them on to your other TVs." else "")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                fun clean(e: EditText) = e.text.toString().replace(Regex("""\s"""), "")
+                Trakt.setApp(clean(id), clean(secret))
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun pluginSignIn(p: Plugins.Info) = lifecycleScope.launch {
