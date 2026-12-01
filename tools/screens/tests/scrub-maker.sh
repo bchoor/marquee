@@ -114,7 +114,8 @@ echo "play 4: an MKV the maker cannot do, the Marquee server has no pictures for
 play 4 other.mkv ',"scrubKey":"fn-other","scrubTitle":"Other codec"'
 until_log "ScrubMaker: (cannot|failed)" 15
 sleep 1
-$A shell dumpsys media_session | grep -m1 'state=PlaybackState' > "$OUT/scrub-maker-play4-state.txt"
+# is it playing: the app's sound track is started (dumpsys audio), and the first Right lands off a whole second
+$A shell dumpsys audio | grep -c 'state:started' > "$OUT/scrub-maker-play4-state.txt"
 key 22; sleep 0.4; key 22; sleep 0.4
 $A exec-out screencap -p > "$OUT/scrub-maker-nopicture.png"
 lg > "$OUT/scrub-maker-play4.txt"
@@ -228,10 +229,11 @@ card3 = sum(1 for t, tag, x in p3 if tag == 'MarqueeScrub' and x.startswith('pic
 check('A7', card3 > 0, 'scrub-maker-card.png taken with the card showing a picture (%d shown); compare it with the before run' % card3)
 
 # D1: every request the Marquee server got, all plays
-reqs = [e for e in server if e['what'] == 'server']
+# only the scrub routes count: the app's other calls to the server (/events, /server.json) are not about pictures
+reqs = [e for e in server if e['what'] == 'server' and e['path'].startswith('/scrub/')]
 gets = [e for e in reqs if e['method'] == 'GET']
 bad = [e for e in reqs if e['method'] not in ('GET', 'PUT') or (e['method'] == 'GET' and (e['has_url'] or not e.get('make0')))]
-check('D1', bool(gets) and not bad, '%d GET (all with make=0, none with the film address: %s), %d PUT, %d DELETE, %d other' % (
+check('D1', bool(gets) and not bad, '/scrub/ routes: %d GET (all with make=0, none with the film address: %s), %d PUT, %d DELETE, %d other' % (
     len(gets), 'yes' if not [e for e in gets if e['has_url'] or not e.get('make0')] else 'NO',
     sum(1 for e in reqs if e['method'] == 'PUT'), sum(1 for e in reqs if e['method'] == 'DELETE'),
     sum(1 for e in reqs if e['method'] not in ('GET', 'PUT', 'DELETE'))))
@@ -241,13 +243,15 @@ cannot = next((x for t, tag, x in p4 if tag == 'ScrubMaker' and (x.startswith('c
 heads = sum(1 for t, tag, x in p4 if tag == 'MarqueeScrub' and x.startswith('head'))
 shown = sum(1 for t, tag, x in p4 if tag == 'MarqueeScrub' and x.startswith('picture at'))
 crash4 = [x for t, tag, x in p4 if tag == 'AndroidRuntime']
-state = open(out + '/scrub-maker-play4-state.txt').read()
-playing = 'state=3' in state or 'state=PLAYING' in state
-r4 = [e for e in during(4) if e['what'] == 'server']
+state = open(out + '/scrub-maker-play4-state.txt').read().strip()
+head1 = next((int(x.split()[1]) for t, tag, x in p4 if tag == 'MarqueeScrub' and x.startswith('head')), 0)
+# a film stuck at its start puts the first Right on a whole step; a playing one lands wherever it had got to
+playing = (state.isdigit() and int(state) > 0) or head1 % 1000 != 0
+r4 = [e for e in during(4) if e['what'] == 'server' and e['path'].startswith('/scrub/')]
 only = len(r4) == 1 and r4[0]['method'] == 'GET' and r4[0].get('make0') and not r4[0]['has_url'] and not r4[0]['found']
 check('D2', bool(cannot) and playing and heads > 0 and shown == 0 and not crash4 and only,
       'the maker said "%s"; playing: %s; the card came up %d times with %d pictures; the server got %s' % (
-          cannot or 'nothing', 'yes' if playing else 'no (%s)' % state.strip()[:60], heads, shown,
+          cannot or 'nothing', 'yes (%s sound tracks started, first Right from %d ms)' % (state or '?', head1) if playing else 'no (%s sound tracks started, first Right to %d ms)' % (state or '?', head1), heads, shown,
           ', '.join('%s %s%s' % (e['method'], e['path'], ' make=0' if e.get('make0') else '') for e in r4) or 'nothing'))
 sys.exit(1 if fail else 0)
 PY
