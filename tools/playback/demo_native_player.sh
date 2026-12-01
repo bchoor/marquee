@@ -94,19 +94,18 @@ shot 01-overlay
 
 # 2. Scrub right across tangerine timeline with floating BIF preview card
 key KEYCODE_DPAD_UP
-sleep 0.5
+sleep 0.4
 key KEYCODE_DPAD_RIGHT
-sleep 0.5
+sleep 0.4
 key KEYCODE_DPAD_RIGHT
-sleep 0.5
+sleep 0.4
 key KEYCODE_DPAD_RIGHT
-sleep 0.5
+sleep 0.4
 key KEYCODE_DPAD_RIGHT
-sleep 0.6
+sleep 0.3
 shot 02-scrub-preview
-# Commit scrub immediately via OK
-key KEYCODE_DPAD_CENTER
-sleep 1.2
+# Let 1s settle debounce commit the seek cleanly while staying playing
+sleep 1.4
 
 # 3. Walk bottom dock icons left-to-right showing white pill focus + centered hint
 key KEYCODE_DPAD_DOWN

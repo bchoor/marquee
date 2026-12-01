@@ -140,6 +140,7 @@ class PlayerOverlay(
 
     // Right-edge sheet drawer (Subtitles / Audio / Picture / Speed)
     private var sheetView: LinearLayout? = null
+    private var sheetRows: List<View> = emptyList()
     private var sheetReturnFocus: View? = null
 
     // Top 4-column Nerd Stats panel
@@ -545,12 +546,18 @@ class PlayerOverlay(
 
         // 1. Right-edge picker sheet owns D-pad when open
         sheetView?.let { sheet ->
-            if (action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE)) {
-                closeSheet()
-                return true
-            }
-            if (action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                return true // trap horizontal focus inside the sheet
+            if (action == KeyEvent.ACTION_DOWN) {
+                when (code) {
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                        closeSheet()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> return true
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        moveSheetFocus(if (code == KeyEvent.KEYCODE_DPAD_UP) -1 else +1)
+                        return true
+                    }
+                }
             }
             return false
         }
@@ -856,6 +863,13 @@ class PlayerOverlay(
 
     private data class SheetOption(val title: String, val detail: String? = null, val selected: Boolean = false, val action: () -> Unit)
 
+    private fun moveSheetFocus(delta: Int) {
+        if (sheetRows.isEmpty()) return
+        val cur = sheetRows.indexOfFirst { it.hasFocus() }
+        val next = if (cur < 0) 0 else (cur + delta).coerceIn(0, sheetRows.lastIndex)
+        sheetRows[next].requestFocus()
+    }
+
     private fun openSheet(header: String, anchor: View, options: List<SheetOption>) {
         closeSheet(restoreFocus = false)
         sheetReturnFocus = anchor
@@ -863,7 +877,7 @@ class PlayerOverlay(
 
         val panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = round(Ui.SHEET, 16, ctx, stroke = 1, strokeColor = Ui.FILL_FOCUSED)
+            background = round(Ui.SHEET_PANEL, 16, ctx, stroke = 1, strokeColor = Ui.FILL_FOCUSED)
             setPadding(dp(20), dp(20), dp(20), dp(18))
         }
 
@@ -878,6 +892,7 @@ class PlayerOverlay(
 
         val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false }
         val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val rows = mutableListOf<View>()
         var initialFocus: View? = null
 
         options.forEach { opt ->
@@ -927,7 +942,8 @@ class PlayerOverlay(
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(4)
             })
-            if (opt.selected || initialFocus == null) initialFocus = row
+            rows += row
+            if (initialFocus == null && opt.selected) initialFocus = row
         }
 
         scroll.addView(list)
@@ -938,12 +954,14 @@ class PlayerOverlay(
         }
         root.addView(panel, lp)
         sheetView = panel
-        initialFocus?.requestFocus()
+        sheetRows = rows
+        (initialFocus ?: rows.firstOrNull())?.requestFocus()
     }
 
     fun closeSheet(restoreFocus: Boolean = true) {
         sheetView?.let { root.removeView(it) }
         sheetView = null
+        sheetRows = emptyList()
         if (restoreFocus) {
             sheetReturnFocus?.requestFocus()
             resetAutoHide()
