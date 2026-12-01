@@ -80,7 +80,7 @@ type Options struct {
 	TVs      *tvs.Book
 	Grabs    *Grabs // who asked for each download
 
-	Plugins *plugins.Host // nil when MARQUEE_PLUGINS is unset
+	Plugins *plugins.Host // always set; with no plugins every route answers 404
 
 	Shared *shared.Store // what the TVs share: Trakt app keys and profiles, DOWN marks, spots
 }
@@ -157,8 +157,17 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /admin/settings", s.adminSettings)
 	mux.HandleFunc("PUT /admin/settings/{id}", s.adminSave)
 	mux.HandleFunc("POST /admin/settings/{id}/test", s.adminTest)
+	mux.HandleFunc("GET /admin/plugins", s.adminPlugins)
+	mux.HandleFunc("POST /admin/plugins/check", s.adminPluginCheck)
+	mux.HandleFunc("POST /admin/plugins/install", s.adminPluginInstall)
+	mux.HandleFunc("POST /admin/plugins/{id}/check", s.adminPluginUpdateCheck)
+	mux.HandleFunc("POST /admin/plugins/{id}/rollback", s.adminPluginRollback)
+	mux.HandleFunc("PUT /admin/plugins/{id}/enabled", s.adminPluginEnabled)
+	mux.HandleFunc("DELETE /admin/plugins/{id}", s.adminPluginRemove)
+	mux.HandleFunc("GET /admin/plugins/{id}/secrets", s.adminPluginSecrets)
+	mux.HandleFunc("PUT /admin/plugins/{id}/secrets/{name}", s.adminPluginSecretSet)
 
-	return cors(s.auth(s.named(mux)))
+	return cors(s.auth(noSandboxedAdmin(s.named(mux))))
 }
 
 // named puts the request's client name (X-Marquee-Client, else its address)
@@ -370,6 +379,23 @@ func cors(next http.Handler) http.Handler {
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Marquee-Client, X-Marquee-Version, X-Marquee-Profile")
 			h.Set("Access-Control-Max-Age", "86400")
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// noSandboxedAdmin refuses /admin/ calls from an opaque origin ("Origin:
+// null"): plugin pages are served sandboxed, so a plugin's page cannot drive
+// the admin routes even when it can see the token in its own /k/ URL.
+func noSandboxedAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if _, rest, ok := strings.Cut(strings.TrimPrefix(p, "/k/"), "/"); ok && strings.HasPrefix(p, "/k/") {
+			p = "/" + rest
+		}
+		if strings.HasPrefix(p, "/admin/") && r.Header.Get("Origin") == "null" {
+			writeJSON(w, http.StatusForbidden, "no-store", map[string]string{"error": "admin routes refuse sandboxed pages"})
 			return
 		}
 		next.ServeHTTP(w, r)
