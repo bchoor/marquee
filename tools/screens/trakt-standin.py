@@ -60,7 +60,7 @@ class H(BaseHTTPRequestHandler):
         p = u.path
         b = self.body() if self.command in ("POST", "PUT") else {}
         tok = self.note(b)
-        (self.trakt if mode == "trakt" else self.server)(p, parse_qs(u.query), tok, b)
+        (self.trakt if mode == "trakt" else self.marquee)(p, parse_qs(u.query), tok, b)
 
     def trakt(self, p, q, tok, b):
         n = tok.replace("tok-", "")
@@ -104,7 +104,7 @@ class H(BaseHTTPRequestHandler):
         if self.command == "GET": return self.send(200, [])
         return self.send(201, {})
 
-    def server(self, p, q, tok, b):
+    def marquee(self, p, q, tok, b):
         if p == "/server.json": return self.send(200, {"name": "marquee-server", "features": {"scrub": True}})
         if p == "/household":
             if self.command == "PUT":
