@@ -16,8 +16,10 @@ import (
 	"github.com/bchoor/marquee-server/internal/library"
 	"github.com/bchoor/marquee-server/internal/mediaserver"
 	"github.com/bchoor/marquee-server/internal/meta"
+	"github.com/bchoor/marquee-server/internal/plugins"
 	"github.com/bchoor/marquee-server/internal/movielib"
 	"github.com/bchoor/marquee-server/internal/settings"
+	"github.com/bchoor/marquee-server/internal/shared"
 	"github.com/bchoor/marquee-server/internal/trakt"
 	"github.com/bchoor/marquee-server/internal/tvs"
 	"github.com/bchoor/marquee-server/internal/usage"
@@ -68,11 +70,17 @@ type Options struct {
 	TMDB    *meta.TMDB
 	Ratings *meta.Ratings
 	Trakt   *trakt.Trakt
-	movielib  *movielib.Client
+	// TraktProfiles holds the other profiles' Trakt accounts (nil without Trakt keys)
+	TraktProfiles *trakt.Profiles
+	movielib        *movielib.Client
 
 	Settings *settings.Store // values set on the admin page
 	TVs      *tvs.Book
 	Grabs    *Grabs // who asked for each download
+
+	Plugins *plugins.Host // nil when MARQUEE_PLUGINS is unset
+
+	Shared *shared.Store // what the TVs share: Trakt app keys and profiles, DOWN marks, spots
 }
 
 var fileKeyRE = regexp.MustCompile(`^(bt|fn|jf|em)-[A-Za-z0-9_-]{1,96}$`)
@@ -124,6 +132,17 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("POST /trakt/playing", s.traktPlaying)
 	mux.HandleFunc("GET /trakt/ratings", s.traktRatings)
 	mux.HandleFunc("POST /trakt/ratings", s.traktRate)
+
+	mux.HandleFunc("GET /household", s.household)
+	mux.HandleFunc("PUT /household", s.householdPut)
+	mux.HandleFunc("GET /dead-sources", s.deadSources)
+	mux.HandleFunc("POST /dead-sources", s.deadSourcesAdd)
+	mux.HandleFunc("GET /spots", s.spots)
+	mux.HandleFunc("POST /spots", s.spotsSet)
+
+	mux.HandleFunc("GET /plugins", s.pluginList)
+	mux.HandleFunc("/plugins/{id}/{op}", s.pluginCall)
+	mux.HandleFunc("/plugins/{id}/{op}/{rest...}", s.pluginCall)
 
 	mux.HandleFunc("GET /usage", s.usage)
 	mux.HandleFunc("GET /admin/overview", s.adminOverview)
@@ -327,7 +346,7 @@ func cors(next http.Handler) http.Handler {
 		h.Set("Access-Control-Expose-Headers", "Retry-After, X-Scrub-Final, X-Server-Error, X-Server-Cache, ETag")
 		if r.Method == http.MethodOptions {
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Marquee-Client, X-Marquee-Version")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Marquee-Client, X-Marquee-Version, X-Marquee-Profile")
 			h.Set("Access-Control-Max-Age", "86400")
 			w.WriteHeader(http.StatusNoContent)
 			return
