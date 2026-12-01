@@ -17,7 +17,7 @@ import http.server
 
 FILMS, BIFS, LOG = sys.argv[1], sys.argv[2], open(sys.argv[3], 'a')
 FIRST_BYTE_S = 0.3
-BYTES_PER_S = 4 << 20
+BYTES_PER_S = int(os.environ.get('SOURCE_BYTES_PER_S', 4 << 20))
 lock = threading.Lock()
 open_now = 0
 conn_ids = iter(range(1, 1 << 30))
@@ -129,6 +129,8 @@ class Source(Quiet):
                         sock.sendall(chunk)
                         sent += len(chunk)
                         left -= len(chunk)
+                        if sent % (4 << 20) < len(chunk):
+                            note(what='sent', conn=self.conn, file=os.path.basename(path), sent=sent)
                         if not wait(sock, len(chunk) / BYTES_PER_S):
                             raise ConnectionResetError()
             except OSError:
