@@ -19,9 +19,9 @@ $A install -r "$APK" >/dev/null
 $A shell settings put global window_animation_scale 0
 $A shell settings put global transition_animation_scale 0
 log() { echo "$*" | tee -a "$OUT/result.txt"; }
-# "playing" = the picture changes over 2 s (the test film counts on screen); "paused" = two identical screenshots
+# "playing" = the picture changes in both 1.2 s steps of three screenshots (the test film counts on screen); a one-off change, like the controls hiding, is not playing
 shot() { $A exec-out screencap -p | md5sum | cut -c1-12; }
-state() { local a b; a=$(shot); sleep 2; b=$(shot); if [ "$a" != "$b" ]; then echo "PLAYING"; else echo "PAUSED"; fi; }
+state() { local a b c; a=$(shot); sleep 1.2; b=$(shot); sleep 1.2; c=$(shot); if [ "$a" != "$b" ] && [ "$b" != "$c" ]; then echo "PLAYING"; else echo "PAUSED"; fi; }
 seeks() { $A logcat -d -s MarqueeScrub | grep -c " seek "; }
 URL="http://10.0.2.2:8096/test.mp4"
 $A shell am force-stop $P
