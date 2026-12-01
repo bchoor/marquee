@@ -128,7 +128,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                     tv.compoundDrawablePadding = dp(16)
                     tv.tag = label
                     show(LetterIcon(label, context))
-                    Trakt.avatar(names[position]).takeIf { it.isNotEmpty() }?.let { url ->
+                    val url = Trakt.avatar(names[position])
+                    // debug: what the row shows, for tools/screens/tests/profile-picker.sh
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
+                    url.takeIf { it.isNotEmpty() }?.let { url ->
                         coil3.SingletonImageLoader.get(context).enqueue(coil3.request.ImageRequest.Builder(context).data(url).size(size)
                             .transformations(coil3.transform.CircleCropTransformation())
                             .target(onSuccess = { img -> if (tv.tag == label) show(img.asDrawable(resources)) }).build())
