@@ -66,7 +66,8 @@ object ProfileUi {
     }
 
     /** Manage profiles: the list, then Add; [done] runs when it closes, for the screen to repaint */
-    fun manage(act: AppCompatActivity, done: () -> Unit = {}) {
+    fun manage(act: AppCompatActivity, done0: () -> Unit = {}) {
+        val done = { (act as? PageActivity)?.refreshMenu(); done0() }
         val names = listOf("") + Plugins.profiles
         Trakt.refreshAvatars(names)
         AlertDialog.Builder(act)

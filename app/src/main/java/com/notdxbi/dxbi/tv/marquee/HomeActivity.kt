@@ -110,6 +110,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
+            refreshMenu()
             launch { DeadSources.pull() }
             if (Plugins.profiles.isNotEmpty()) askProfile()
         }

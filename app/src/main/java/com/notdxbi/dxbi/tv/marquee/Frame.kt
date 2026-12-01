@@ -374,6 +374,9 @@ abstract class PageActivity : AppCompatActivity() {
 
     val sheetOpen get() = sheet != null
 
+    /** The menu's entries again (the profile entry appears or changes with the household) */
+    fun refreshMenu() { if (::menu.isInitialized) menu.shown() }
+
     fun openMenu() {
         capture()
         menuOpen = true
