@@ -38,6 +38,7 @@ diag() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >
 diag start
 # 1: pause (the controls come up), focus the timeline, Right x2, OK
 top() { log "TOP $1: $($A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | cut -c1-140)"; }
+$A logcat -d | grep -E "dead:|MarqueeFallback" | tail -5 | while read -r l; do log "DEAD $l"; done
 top beforePause
 # the debug hook leaves the Sources panel over the player: Back closes it (only while it is the top screen)
 for i in 1 2; do $A shell dumpsys activity activities | grep -m1 ResumedActivity | grep -q SourcesOverlay && { $A shell input keyevent 4; sleep 1; }; done
