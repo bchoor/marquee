@@ -76,6 +76,9 @@ object Household {
             if (theirs > 0) { apply(remote); return@withContext true }
             return@withContext false
         }
+        // a TV with nothing of its own (new, or only stamped by a refresh) takes the server's copy, whatever the times say
+        val empty = Plugins.profiles.isEmpty() && Plugins.mainName.isEmpty() && Prefs.text("trakt_client_id").isEmpty()
+        if (empty && theirs > 0) { apply(remote); return@withContext true }
         if (theirs < at) { push(); return@withContext false }
         if (theirs == at) return@withContext false
         apply(remote)
