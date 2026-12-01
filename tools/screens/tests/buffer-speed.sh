@@ -12,7 +12,7 @@ WORK=$(mktemp -d)
 mkdir -p "$WORK/films" "$WORK/bifs" "$OUT"
 T0=$(date +%s)
 ffmpeg -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24:duration=90,noise=alls=60:allf=t" -f lavfi -i "sine=frequency=440:duration=90" \
-  -c:v libx264 -preset ultrafast -g 48 -keyint_min 48 -qp 6 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "$WORK/films/big.mp4" </dev/null
+  -c:v libx264 -preset ultrafast -g 48 -keyint_min 48 -qp 16 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "$WORK/films/big.mp4" </dev/null
 SIZE=$(stat -c %s "$WORK/films/big.mp4")
 echo "film: $SIZE bytes for 90 s = $(( SIZE / 90 / 1048576 )) MB/s, made in $(( $(date +%s) - T0 )) s"
 SLOG="$OUT/buffer-speed-server.log"; : > "$SLOG"
