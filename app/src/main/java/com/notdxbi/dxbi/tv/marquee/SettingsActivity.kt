@@ -169,6 +169,7 @@ open class SettingsActivity : PageActivity() {
                     if (MarqueeServer.has("movielib")) "On" else "Off · set up movielib on the server's Settings page"
                 },
             )),
+            *pluginRows().toTypedArray(),
             Row.Head("Live TV"),
             Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }.ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
                 pasteKey("Channel playlist", "live_playlist", "The address of an M3U channel playlist (http or https). Live TV lists its channels.") { u ->
@@ -184,6 +185,9 @@ open class SettingsActivity : PageActivity() {
         Section("Trakt & TMDB", R.drawable.ic_mq_discover, "What to watch next: your Trakt lists, and TMDB's browsing rows.") { listOfNotNull(
             Row.Head("Trakt"),
             if (!Trakt.available) Row.Info("Trakt account", "Add your Marquee server first: it holds the Trakt account for every TV") { "Not set up" }
+            // a profile other than the main one has its own Trakt account, signed in from here
+            else if (Plugins.profile.isNotEmpty()) Row.Action("Trakt account", "Profile ${Plugins.profile}'s own account, on your Marquee server · " +
+                Trakt.userName.ifEmpty { "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign in again") { traktSignIn() }
             else Row.Info("Trakt account", "On your Marquee server · Watchlist, your Trakt lists, Recommended and Trending on Home") {
                 Trakt.userName.ifEmpty { "Not signed in on the server" }
             },
@@ -197,6 +201,7 @@ open class SettingsActivity : PageActivity() {
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
             if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: sign in to use your add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
             else Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
+            *profileRows().toTypedArray(),
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Soon("Send log", "For a bug report: coming in a later release"),
@@ -208,6 +213,7 @@ open class SettingsActivity : PageActivity() {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
         lifecycleScope.launch { if (Trakt.refresh()) render() }
+        lifecycleScope.launch { loadPlugins() }
         // a browse page: the side menu's icons on the left, Settings' own sections beside them (mock: Settings is reached from the menu, Back opens it)
         val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(Ui.RAIL), 0, 0, 0) }
         rail = LinearLayout(this).apply {
@@ -636,6 +642,113 @@ open class SettingsActivity : PageActivity() {
                 is Omdb.Test.Unreachable -> Toast.makeText(this@SettingsActivity, "Couldn't reach OMDb (${r.why}). Nothing was saved.", Toast.LENGTH_LONG).show()
             }
             render()
+        }
+    }
+
+    // ---- Plugins and profiles (shown only when the Marquee server has plugins: otherwise Settings is as before) ----
+    /** The server's plugins, and whether each turned-on one is signed in */
+    private var plugins: List<Plugins.Info> = emptyList()
+    private val pluginSigned = HashMap<String, Pair<Boolean, String>>()
+
+    private suspend fun loadPlugins() {
+        plugins = Plugins.list()
+        for (p in plugins) if (Plugins.isOn(p.id) && p.signIn) pluginSigned[p.id] = Plugins.signedIn(p.id)
+        if (plugins.isNotEmpty() || Plugins.profile.isNotEmpty()) render()
+    }
+
+    /** Settings → Local library → Plugins: each plugin on or off, and its sign-in */
+    private fun pluginRows(): List<Row> {
+        if (plugins.isEmpty()) return emptyList()
+        val out = mutableListOf<Row>(Row.Head("Plugins"))
+        for (p in plugins) {
+            val on = Plugins.isOn(p.id)
+            val state = when {
+                !p.up -> "Not answering on the server"
+                !on -> "Off · its rows get their own page in the side menu"
+                !p.signIn -> "On · its page is in the side menu"
+                else -> pluginSigned[p.id]?.let { (yes, who) -> if (yes) "On · signed in" + (if (who.isNotEmpty()) " as $who" else "") else "On · not signed in" } ?: "On · checking…"
+            }
+            out += Row.Action(p.name, state, if (on) "Turn off" else "Turn on") {
+                Plugins.setOn(p.id, p.name, !on)
+                Session.addons = emptyList() // Home asks for the add-ons again, with this plugin or without it
+                if (!on && p.signIn) lifecycleScope.launch { pluginSigned[p.id] = Plugins.signedIn(p.id); render() }
+                render()
+            }
+            if (on && p.signIn && pluginSigned[p.id]?.first == false)
+                out += Row.Action("Sign in to ${p.name}", "Shows a code to enter on ${p.name}'s activation page, on your phone", "Sign in") { pluginSignIn(p) }
+        }
+        return out
+    }
+
+    /** Settings → Account & app → Profile: which profile this TV is (only with plugins on the server, or a profile already set) */
+    private fun profileRows(): List<Row> {
+        if (plugins.isEmpty() && Plugins.profile.isEmpty()) return emptyList()
+        return listOf(Row.Action("Profile", "This TV's profile: its own Trakt account and plugin rows", Plugins.profile.ifEmpty { "Main" }) { askProfile() })
+    }
+
+    private fun askProfile() {
+        val input = EditText(this).apply {
+            setText(Plugins.profile)
+            hint = "Main"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        AlertDialog.Builder(this)
+            .setTitle("Profile")
+            .setMessage("A name for this TV's profile (letters, digits and dashes). Leave it empty for the main profile. Each profile has its own Trakt account and plugin rows.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ -> setProfile(Plugins.profileName(input.text.toString())) }
+            .setNeutralButton("Main") { _, _ -> setProfile("") }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun setProfile(name: String) {
+        if (name == Plugins.profile) return
+        Prefs.setText("profile", name)
+        Session.addons = emptyList()
+        Toast.makeText(this, "Profile: ${name.ifEmpty { "Main" }}", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch { Trakt.refresh(); loadPlugins(); render() }
+        render()
+    }
+
+    private fun traktSignIn() = lifecycleScope.launch {
+        val (code, url) = Trakt.startSignIn() ?: run {
+            Toast.makeText(this@SettingsActivity, "Your Marquee server couldn't start a Trakt sign-in", Toast.LENGTH_LONG).show(); return@launch
+        }
+        codeDialog("Sign in to Trakt", code, url, 5) { Trakt.refresh(); if (Trakt.userName.isNotEmpty()) "done" else "pending" }
+    }
+
+    private fun pluginSignIn(p: Plugins.Info) = lifecycleScope.launch {
+        val c = Plugins.signInStart(p.id) ?: run {
+            Toast.makeText(this@SettingsActivity, "${p.name} didn't give a sign-in code", Toast.LENGTH_LONG).show(); return@launch
+        }
+        codeDialog("Sign in to ${p.name}", c.code, c.url, c.intervalS) {
+            Plugins.signInPoll(p.id).also { if (it == "done") pluginSigned[p.id] = Plugins.signedIn(p.id) }
+        }
+    }
+
+    /** A device code to enter on a phone; [poll] says "pending", "done" or anything else (stop) every [everyS] seconds */
+    private fun codeDialog(title: String, code: String, url: String, everyS: Int, poll: suspend () -> String) {
+        var job: Job? = null
+        val d = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage("On your phone, open\n$url\nand enter\n\n$code")
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { job?.cancel() }
+            .show()
+        job = lifecycleScope.launch {
+            repeat(120) {
+                delay(everyS * 1000L)
+                when (poll()) {
+                    "pending" -> {}
+                    "done" -> { d.dismiss(); Toast.makeText(this@SettingsActivity, "Signed in", Toast.LENGTH_SHORT).show(); render(); return@launch }
+                    else -> { d.dismiss(); Toast.makeText(this@SettingsActivity, "The code ran out. Try again.", Toast.LENGTH_LONG).show(); return@launch }
+                }
+            }
+            d.dismiss()
         }
     }
 

@@ -54,7 +54,10 @@ class Source(val addon: Addon, val json: JSONObject) {
     /** A file on Bikram's own Emby server: always ready to play */
     val local: Boolean = addon.id == Emby.ADDON_ID
 
-    val instant: Boolean = local || run {
+    /** A Marquee server plugin's stream (a streaming service): always ready to play */
+    val plugin: Boolean = Plugins.owns(addon)
+
+    val instant: Boolean = local || plugin || run {
         val first = name.lines().firstOrNull().orEmpty()
         val bracket = Regex("""^\s*\[([^\]]+)]""").find(first)?.groupValues?.get(1)
         (bracket != null && Regex("""\+|⚡|instant|cached""", RegexOption.IGNORE_CASE).containsMatchIn(bracket)) ||

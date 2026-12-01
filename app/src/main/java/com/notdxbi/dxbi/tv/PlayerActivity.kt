@@ -60,6 +60,21 @@ import java.util.concurrent.TimeUnit
 class PlayerActivity : AppCompatActivity() {
     private var playUrl = ""
     private val subConfigs = mutableListOf<MediaItem.SubtitleConfiguration>()
+    private var drm: MediaItem.DrmConfiguration? = null
+    private var mime: String? = null
+
+    /** "drm": {"type": "widevine", "licenseUrl", "licenseHeaders": {}} from a plugin stream, or null */
+    private fun drmOf(stream: JSONObject): MediaItem.DrmConfiguration? {
+        val d = stream.optJSONObject("drm") ?: return null
+        if (d.optString("type") != "widevine") return null
+        val license = d.optString("licenseUrl").ifEmpty { return null }
+        val headers = mutableMapOf<String, String>()
+        d.optJSONObject("licenseHeaders")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
+        return MediaItem.DrmConfiguration.Builder(androidx.media3.common.C.WIDEVINE_UUID)
+            .setLicenseUri(license)
+            .setLicenseRequestHeaders(headers)
+            .build()
+    }
     private val subSeen = mutableSetOf<String>()
     private var subSearch: org.json.JSONArray? = null
     private var separateAudio = false
@@ -167,7 +182,7 @@ class PlayerActivity : AppCompatActivity() {
                 .setLabel("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang)} · ${sub.addon}")
                 .build()
             val at = exo.currentPosition
-            exo.setMediaItem(MediaItem.Builder().setUri(Uri.parse(playUrl)).setSubtitleConfigurations(subConfigs.toList()).build(), at)
+            exo.setMediaItem(MediaItem.Builder().setUri(Uri.parse(playUrl)).setMimeType(mime).setDrmConfiguration(drm).setSubtitleConfigurations(subConfigs.toList()).build(), at)
             exo.prepare()
         }
         pendingSub = subIds[sub.url]
@@ -713,8 +728,14 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
+        // a plugin stream (marquee-server docs/plugins.md) may be DASH with a Widevine licence URL;
+        // the TV's own Widevine decrypts it
+        drm = drmOf(stream)
+        mime = if (stream.optString("manifestType") == "dash") androidx.media3.common.MimeTypes.APPLICATION_MPD else null
         val item = MediaItem.Builder()
             .setUri(Uri.parse(url))
+            .setMimeType(mime)
+            .setDrmConfiguration(drm)
             .setSubtitleConfigurations(subtitles)
             .build()
         // kept for "Find more subtitles", which adds to the list and reloads the video where it is

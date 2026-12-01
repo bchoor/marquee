@@ -82,6 +82,8 @@ object WatchState {
     /** The player stopped: keep where (or that it finished), here and on Trakt */
     fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean, report: String? = "stopped", cut: String = "") {
         if (videoId.isEmpty() || durationMs <= 0) return
+        // a plugin's episode: the plugin keeps its own Up next (Trakt has no ids for it)
+        if (Plugins.ownsId(videoId) && (done || report == "stopped")) Plugins.progress(videoId, if (done) durationMs else ms, durationMs)
         val all = local()
         if (done) localCuts(all, videoId).forEach { all.remove(it) } else all.put(key(videoId, cut), JSONObject().put("p", ms.toDouble() / durationMs).put("ms", ms).put("d", durationMs).put("at", System.currentTimeMillis()))
         // the oldest go first once there are many

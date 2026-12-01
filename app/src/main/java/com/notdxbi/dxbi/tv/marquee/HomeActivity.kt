@@ -33,7 +33,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
-        else -> { remember(it); Session.open(this, it) }
+        // a plugin's Up next card plays its episode
+        else -> { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
     } })
 
     /** The card that opened a title (its row's name and the title), so coming back puts the remote on it again */
@@ -176,6 +177,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override fun showArea(key: String): Boolean {
         when (key) {
             HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST -> showPage(key)
+            in Plugins.on.map { Plugins.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
             "live" -> if (overLive) backToLive() else return false
             // over Live TV, Settings is see-through too, so the channel keeps playing (Bikram, 2026-11-26)
@@ -198,7 +200,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
-    private fun catalogSettings() = "${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.signedIn && Trakt.rowsOn}|${Prefs.on("tmdb_rows", true)}"
+    private fun catalogSettings() = "${Plugins.on}|${Plugins.profile}|${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.signedIn && Trakt.rowsOn}|${Prefs.on("tmdb_rows", true)}"
 
     private fun showPage(p: String) {
         page = p
@@ -239,14 +241,16 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** The rows a page shows, from what has loaded so far */
     private fun rowsFor(page: String): List<Row> = watchedHidden(when (page) {
-            HOME -> allRows.filter { showAnime || it.kind != ANIME }
+            HOME -> allRows.filter { (showAnime || it.kind != ANIME) && !it.kind.startsWith(Plugins.PAGE) }
             MY_LIST -> allRows.filter { it.title == MY_LIST_ROW } + pinnedRow()
             COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
             ANIME -> allRows.filter { it.kind == ANIME }
+            // a plugin's own page: its rows only
+            in Plugins.on.map { Plugins.PAGE + it.first } -> allRows.filter { it.kind == page }
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
-                allRows.filter { it.kind != ANIME }.mapNotNull { r ->
+                allRows.filter { it.kind != ANIME && !it.kind.startsWith(Plugins.PAGE) }.mapNotNull { r ->
                     r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
                 }
             }
@@ -362,6 +366,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             placeLibraryRows()
             refocusOpened()
             lifecycleScope.launch { refreshLibrary(); refreshLive(); refreshKeepGoing() }
+            if (Plugins.on.isNotEmpty()) lifecycleScope.launch { loadPlugins(Session.addons) }
         }
         // the Marquee server says when its Trakt rows change; reopening the stream also catches up on what was missed
         // reads what the server offers (downloads, ratings) before a title page asks
@@ -415,7 +420,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             val tmdb = withTimeoutOrNull(25_000) { try { Tmdb.rows() } catch (_: Exception) { null } }.orEmpty()
             if (tmdb.isNotEmpty()) addFront(tmdb)
         }
-        val catalogs = addons.filter { Prefs.catalogsOn(it.id) }.flatMap { it.homeCatalogs() }
+        // Settings → Plugins: each turned-on plugin's rows, for its own page
+        launch { loadPlugins(addons) }
+        val catalogs = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }.take(Prefs.homeRows)
         // every catalog is asked at once; rows still appear in the add-ons' order
         val asked = catalogs.map { c ->
@@ -443,6 +450,40 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
         splash?.done()
+    }
+
+    /**
+     * The rows of each turned-on plugin (Up next, its shows), for its page in the side menu; never on Home.
+     * Asked again each time Home comes back, so Up next moves on after an episode.
+     */
+    private suspend fun loadPlugins(addons: List<Addon>) {
+        for (a in addons.filter { Plugins.owns(it) }) {
+            val kind = Plugins.PAGE + Plugins.pluginOf(a)
+            val got = a.homeCatalogs().mapNotNull { c ->
+                val items = withTimeoutOrNull(20_000) {
+                    try { Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects().map(::pluginCard) } } catch (_: Exception) { null }
+                } ?: return@mapNotNull null
+                // an episode row (Up next) is wide, with the episode's picture
+                Row(c.name, items.map { it.first }, wide = items.isNotEmpty() && items.all { it.second }, kind = kind)
+            }
+            val at = allRows.indexOfFirst { it.kind == kind }
+            allRows.removeAll { it.kind == kind }
+            allRows.addAll(if (at < 0) allRows.size else at.coerceAtMost(allRows.size), got.filter { it.items.isNotEmpty() })
+            render()
+        }
+    }
+
+    /** A plugin's card, and whether it is an episode (landscape): "S2 E964  ·  Dec 1" under the show's name */
+    private fun pluginCard(m: JSONObject): Pair<Item, Boolean> {
+        val episode = m.optString("posterShape") == "landscape"
+        val item = Item.from(m)
+        if (!episode) return item to false
+        val video = m.optJSONObject("behaviorHints")?.optString("defaultVideoId").orEmpty()
+        val label = Regex("""^S\d+ E\d+""").find(item.description)?.value.orEmpty()
+        val day = try {
+            java.time.LocalDate.parse(item.year.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
+        } catch (_: Exception) { "" }
+        return item.copy(videoId = video, subtitle = label, year = day) to true
     }
 
     /** Rows that go above the add-ons' rows: Emby, Trakt and TMDB, each set after the ones already placed */
