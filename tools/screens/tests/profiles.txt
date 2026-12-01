@@ -1,0 +1,5 @@
+# Profiles (PR #161): the side menu's profile entry, the picker, Manage profiles. No server: this TV only.
+menu: PROFILES LEFT WAIT1 TEXT:Bikram
+picker: OK READY:Who's_watching? TEXT:Mom TEXT:Manage_profiles
+switch: DOWN OK WAIT3 LEFT WAIT1 TEXT:Mom
+again: OK READY:Who's_watching? DOWN DOWN DOWN OK READY:Manage_profiles TEXT:Add_profile
