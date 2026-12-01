@@ -62,12 +62,16 @@ object Trakt {
     /** The current profile is signed in to Trakt on this TV */
     val signedIn get() = available && token(Plugins.profile) != null
     /** Debug logs only: whether [profile] has a sign-in on this TV */
+    /** [profile]'s Trakt name; "" when it isn't signed in here */
+    fun userOf(profile: String) = if (available) token(profile)?.user.orEmpty() else ""
     fun signedInAs(profile: String) = available && token(profile) != null
     /** The current profile's Trakt name; "" when it isn't signed in here */
     val userName get() = if (available) token(Plugins.profile)?.user.orEmpty() else ""
 
     /** A profile's Trakt picture ("" = the main profile); "" when none is known */
     fun avatar(profile: String) = Prefs.text("trakt_avatar:$profile")
+    /** A profile disconnected from Trakt loses its picture too (the household learns it) */
+    fun avatarGone(profile: String) { if (avatar(profile).isNotEmpty()) { Prefs.setText("trakt_avatar:$profile", ""); Household.changed() } }
 
     private fun fromOAuth(o: JSONObject, user: String = ""): Token? {
         val access = o.optString("access_token").takeIf { it.isNotEmpty() } ?: return null
@@ -130,8 +134,7 @@ object Trakt {
     }
 
     /** One check of a sign-in: "pending", "done", or "stop" (refused, expired or cancelled on trakt.tv) */
-    suspend fun pollSignIn(c: Code): String = withContext(Dispatchers.IO) {
-        val profile = Plugins.profile
+    suspend fun pollSignIn(c: Code, profile: String = Plugins.profile): String = withContext(Dispatchers.IO) {
         try {
             val a = send("POST", "/oauth/device/token", JSONObject().put("code", c.device).put("client_id", clientId).put("client_secret", clientSecret))
             when (a.code) {
@@ -148,8 +151,7 @@ object Trakt {
     }
 
     /** Forgets the current profile's sign-in on this TV */
-    fun signOut() {
-        val p = Plugins.profile
+    fun signOut(p: String = Plugins.profile) {
         val t = token(p) ?: return
         keep(p, null)
         scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).put("client_id", clientId).put("client_secret", clientSecret)) } catch (_: Exception) {} }

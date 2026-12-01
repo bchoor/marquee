@@ -30,7 +30,7 @@ object Household {
         .put("traktClientSecret", Prefs.text("trakt_client_secret"))
         .put("mainName", Prefs.text("profile_main_name"))
         .put("profiles", JSONArray().apply {
-            (listOf("") + Plugins.profiles).forEach { p -> put(JSONObject().put("name", p).put("avatar", Prefs.text("trakt_avatar:$p"))) }
+            (listOf("") + Plugins.profiles).forEach { p -> put(JSONObject().put("name", p).put("avatar", Prefs.text("trakt_avatar:$p")).put("label", Prefs.text("profile_label:$p"))) }
         })
         .put("updatedAt", at)
 
@@ -41,8 +41,11 @@ object Household {
         push()
     }
 
+    /** The server this TV's copy was last matched with: a different server is read first and never written over */
+    private fun matched() = Prefs.text("household_server") == MarqueeServer.normal(MarqueeServer.address)
+
     private fun push() {
-        if (!MarqueeServer.connected) return
+        if (!MarqueeServer.connected || !matched()) return
         val body = doc().toString()
         scope.launch {
             try {
@@ -51,7 +54,7 @@ object Household {
         }
     }
 
-    /** Reads the server's copy; true when it changed this TV's. A TV with the newer copy sends it instead */
+    /** Reads the server's copy and takes it; true when that changed this TV's own */
     suspend fun pull(): Boolean = withContext(Dispatchers.IO) {
         if (!MarqueeServer.connected) return@withContext false
         val remote = try {
@@ -64,11 +67,20 @@ object Household {
                 }
             }
         } catch (_: Exception) { null } ?: return@withContext false
-        val theirs = remote.optLong("updatedAt")
-        if (theirs < at) { push(); return@withContext false }
-        if (theirs == at) return@withContext false
+        // the server is the source of truth: this TV takes its copy on every pull, and writes only after a user edit
+        val cur = MarqueeServer.normal(MarqueeServer.address)
+        Prefs.setText("household_server", cur)
+        if (remote.optLong("updatedAt") == 0L) {
+            // no household on the server yet: this TV may send its own once
+            if (Plugins.profiles.isNotEmpty() || Plugins.mainName.isNotEmpty() || Prefs.text("trakt_client_id").isNotEmpty()) {
+                if (at == 0L) Prefs.setText("household_at", System.currentTimeMillis().toString())
+                push()
+            }
+            return@withContext false
+        }
+        val before = doc().apply { remove("updatedAt") }.toString()
         apply(remote)
-        true
+        before != doc().apply { remove("updatedAt") }.toString()
     }
 
     private fun apply(d: JSONObject) {
@@ -83,11 +95,13 @@ object Household {
                     val o = a.optJSONObject(i) ?: continue
                     val n = o.optString("name")
                     if (n.isNotEmpty()) names += n
+                    if (n.isNotEmpty() && o.has("label")) Prefs.setText("profile_label:$n", o.optString("label"))
                     // a profile with no picture on the server keeps the one this TV has
                     o.optString("avatar").takeIf { it.startsWith("http") }?.let { Prefs.setText("trakt_avatar:$n", it) }
                 }
             }
             Prefs.setSet("profiles", names)
+            if (Plugins.profile.isNotEmpty() && Plugins.profile !in names) { Prefs.setText("profile", ""); Session.addons = emptyList() }
             Prefs.setText("household_at", d.optLong("updatedAt").toString())
         } finally { applying = false }
     }
