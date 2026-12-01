@@ -24,10 +24,12 @@ state() { local a b; a=$(shot); sleep 2; b=$(shot); if [ "$a" != "$b" ]; then ec
 seeks() { $A logcat -d -s MarqueeScrub | grep -c " seek "; }
 URL="http://10.0.2.2:8096/test.mp4"
 $A shell am force-stop $P
-$A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub OK test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+$A logcat -c
+# the debug hook plays a film from 5 s through Play.start, the way the app does
+$A shell am start -n $P/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testMovie tt0111161 --es testMovieUrl "$URL" --el testFrom 5000 >/dev/null
 sleep 7
 # what is on screen (diagnostics for the log): ids, text and focus of the nodes
-diag() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; echo "DIAG $1: playing=$(state) nodes: $($A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -oE '(resource-id|text|focused)="[^"]+"' | grep -v '=\"false' | grep -E 'id/|focused="true"' | sed 's#com.bchoor.marquee:id/##' | tr '\n' ' ' | cut -c1-600)"; $A logcat -d -s MarqueeScrub AndroidRuntime:E ExoPlayerImplInternal:E | tail -3; }
+diag() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; echo "DIAG $1: playing=$(state) nodes: $($A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -oE '(resource-id|text|focused)="[^"]+"' | grep -v '=\"false' | grep -E 'id/|focused="true"' | sed 's#com.bchoor.marquee:id/##' | tr '\n' ' ' | cut -c1-600)"; $A logcat -d -s MarqueeScrub AndroidRuntime:E ExoPlayerImplInternal:E | tail -3; $A logcat -d | grep -E "FATAL|PlayerActivity" | tail -3; }
 diag start
 # 1: pause, wait for the controls to hide, Right x2 (the first brings up the timeline), OK
 $A shell input keyevent 127; sleep 1
