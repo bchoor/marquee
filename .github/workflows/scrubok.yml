@@ -25,7 +25,7 @@ jobs:
           cache: gradle
       - name: Drop the fix (before)
         if: ${{ github.event.inputs.before == '1' }}
-        run: sed -i 's/commitScrub(); exo.play(); paint()/commitScrub(); paint()/' app/src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt && git diff --stat
+        run: sed -i 's/commitScrub(); exo.play(); paint()/commitScrub(); paint()/g' app/src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt && git diff --stat
       - name: Debug APK
         run: |
           s=$(date +%s); ./gradlew assembleFullDebug --no-daemon -q; echo "build_s=$(( $(date +%s) - s ))" >> times.txt
