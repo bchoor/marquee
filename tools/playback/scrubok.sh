@@ -23,7 +23,8 @@ shot() { $A exec-out screencap -p | md5sum | cut -c1-12; }
 state() { local a b; a=$(shot); sleep 2; b=$(shot); if [ "$a" != "$b" ]; then echo "PLAYING"; else echo "PAUSED"; fi; }
 focused() { $A shell dumpsys activity top | grep -E 'app:id/' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'id/[a-z_]+' | head -1; }
 # Up moves the focus from the buttons to the timeline (the line); logged so the log shows where the keys went
-toline() { for i in 1 2 3 4; do [ "$(focused)" = id/seek_line ] && break; $A shell input keyevent 19; sleep 0.4; done; echo "focus: $(focused)" >> "$OUT/focus.txt"; }
+toline() { for i in 1 2 3 4; do [ "$(focused)" = id/seek_line ] && break; $A shell input keyevent 19; sleep 0.4; done; log "focus: $(focused)"; }
+raw() { $A shell dumpsys activity top | grep -E "app:id/" | sed "s/^ *//" | cut -c1-110 | head -${1:-14} | while read -r l; do log "RAW $l"; done; }
 seeks() { $A logcat -d -s MarqueeScrub | grep -c " seek "; }
 URL="http://10.0.2.2:8096/test.mp4"
 $A shell am force-stop $P
@@ -38,6 +39,7 @@ diag start
 $A shell input keyevent 127; sleep 1
 toline
 $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4
+raw 14
 diag afterRights
 before=$(seeks)
 $A shell input keyevent 23; sleep 1.5
