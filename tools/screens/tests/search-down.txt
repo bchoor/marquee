@@ -1,0 +1,5 @@
+# Search: Down from the box (keyboard closed) goes into the results, and the rows below can be reached.
+# search results for "dune"; remote on the box; Down must land on a poster, a second Down on the next row.
+down: START WAIT20 LEFT UP UP OK WAIT6 TYPE:dune READY:Dune WAIT4 DOWN WAIT1 FOCUS:poster
+down-row2: DOWN WAIT1 TEXT:Collections
+down-row2-focus: FOCUS:poster
