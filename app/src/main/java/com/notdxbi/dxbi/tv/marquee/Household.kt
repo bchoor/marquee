@@ -54,7 +54,7 @@ object Household {
         }
     }
 
-    /** Reads the server's copy; true when it changed this TV's. A TV with the newer copy sends it instead */
+    /** Reads the server's copy and takes it; true when that changed this TV's own */
     suspend fun pull(): Boolean = withContext(Dispatchers.IO) {
         if (!MarqueeServer.connected) return@withContext false
         val remote = try {
@@ -67,22 +67,20 @@ object Household {
                 }
             }
         } catch (_: Exception) { null } ?: return@withContext false
-        val theirs = remote.optLong("updatedAt")
+        // the server is the source of truth: this TV takes its copy on every pull, and writes only after a user edit
         val cur = MarqueeServer.normal(MarqueeServer.address)
-        val was = Prefs.text("household_server")
-        if (was != cur) Prefs.setText("household_server", cur)
-        if (was.isNotEmpty() && was != cur) {
-            // another server than this TV's copy came from: take its copy (whatever the times say), keep this TV's own when it has none
-            if (theirs > 0) { apply(remote); return@withContext true }
+        Prefs.setText("household_server", cur)
+        if (remote.optLong("updatedAt") == 0L) {
+            // no household on the server yet: this TV may send its own once
+            if (Plugins.profiles.isNotEmpty() || Plugins.mainName.isNotEmpty() || Prefs.text("trakt_client_id").isNotEmpty()) {
+                if (at == 0L) Prefs.setText("household_at", System.currentTimeMillis().toString())
+                push()
+            }
             return@withContext false
         }
-        // a TV with nothing of its own (new, or only stamped by a refresh) takes the server's copy, whatever the times say
-        val empty = Plugins.profiles.isEmpty() && Plugins.mainName.isEmpty() && Prefs.text("trakt_client_id").isEmpty()
-        if (empty && theirs > 0) { apply(remote); return@withContext true }
-        if (theirs < at) { push(); return@withContext false }
-        if (theirs == at) return@withContext false
+        val before = doc().apply { remove("updatedAt") }.toString()
         apply(remote)
-        true
+        before != doc().apply { remove("updatedAt") }.toString()
     }
 
     private fun apply(d: JSONObject) {
