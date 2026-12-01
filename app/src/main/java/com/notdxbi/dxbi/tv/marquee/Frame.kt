@@ -1,5 +1,7 @@
 package com.notdxbi.dxbi.tv.marquee
 
+import coil3.asDrawable
+import coil3.request.transformations
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -418,6 +420,7 @@ abstract class PageActivity : AppCompatActivity() {
     protected fun go(key: String) {
         if (showArea(key)) return
         when (key) {
+            "profile" -> { ProfileUi.picker(this); return }
             "search" -> startActivity(Intent(this, SearchActivity::class.java))
             "discover" -> startActivity(Intent(this, DiscoverActivity::class.java))
             "live" -> { Live.open(this); return }
@@ -582,6 +585,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
     class Entry(val key: String, val icon: Int, val name: String, val drawable: android.graphics.drawable.Drawable? = null)
 
     private val entries = listOf(
+        Entry("profile", 0, Plugins.profileLabel(Plugins.profile), LetterIcon(Plugins.profileLabel(Plugins.profile), act)),
         Entry("search", R.drawable.ic_mq_search, "Search"),
         Entry("discover", R.drawable.ic_mq_discover, "Discover"),
         Entry(HomeActivity.HOME, R.drawable.ic_mq_home, "Home"),
@@ -630,6 +634,16 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         }
         shown()
         paint()
+        avatar()
+    }
+
+    /** The active profile's Trakt picture in place of its letter ring */
+    private fun avatar() {
+        val url = Trakt.avatar(Plugins.profile).takeIf { it.isNotEmpty() } ?: return
+        val img = items["profile"]?.getChildAt(0) as? ImageView ?: return
+        coil3.SingletonImageLoader.get(act).enqueue(coil3.request.ImageRequest.Builder(act).data(url).size(act.dp(24))
+            .transformations(coil3.transform.CircleCropTransformation())
+            .target(onSuccess = { i -> img.setImageDrawable(i.asDrawable(act.resources)); img.imageTintList = null }).build())
     }
 
     private fun shutBackground() = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.MENU_SHUT, Color.TRANSPARENT))
@@ -638,6 +652,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
     /** The menu's pages, as chosen in Settings (Shows, Movies, Collections, Anime, My List) */
     fun shown() {
         val prefs = act.getSharedPreferences("marquee", android.content.Context.MODE_PRIVATE)
+        items["profile"]?.visibility = if (Plugins.profiles.isNotEmpty()) View.VISIBLE else View.GONE
         for ((key, on) in listOf(HomeActivity.MOVIES to Prefs.showMovies, HomeActivity.COLLECTIONS to Prefs.showMovies, HomeActivity.SHOWS to Prefs.showShows,
             HomeActivity.ANIME to prefs.getBoolean("anime", false), HomeActivity.MY_LIST to Prefs.showLibrary))
             items[key]?.visibility = if (on) View.VISIBLE else View.GONE
@@ -652,7 +667,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
     private fun paint() {
         for ((key, item) in items) {
             val gold = key == here
-            (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.WARN else Color.WHITE)
+            if (!(key == "profile" && Trakt.avatar(Plugins.profile).isNotEmpty())) (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.WARN else Color.WHITE)
             (item.getChildAt(1) as TextView).setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                 intArrayOf(Color.WHITE, if (gold) Ui.WARN else Ui.MUTED)))
         }

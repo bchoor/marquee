@@ -88,6 +88,7 @@ object Household {
                 }
             }
             Prefs.setSet("profiles", names)
+            if (Plugins.profile.isNotEmpty() && Plugins.profile !in names) Prefs.setText("profile", "")
             Prefs.setText("household_at", d.optLong("updatedAt").toString())
         } finally { applying = false }
     }

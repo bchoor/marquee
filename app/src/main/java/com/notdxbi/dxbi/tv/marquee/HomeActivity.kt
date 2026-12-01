@@ -119,39 +119,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
     }
 
-    /** "Who's watching?": the stock list dialog; a different profile reloads Home for it */
-    private fun askProfile() {
-        val names = listOf("") + Plugins.profiles
-        val now = names.indexOf(Plugins.profile).coerceAtLeast(0)
-        Trakt.refreshAvatars(names)
-        val size = dp(40)
-        // the stock single-choice row, with the profile's Trakt picture (a letter in a ring when it has none) before its name
-        val rows = object : android.widget.ArrayAdapter<String>(this, android.R.layout.select_dialog_singlechoice, names.map { Plugins.profileLabel(it) }) {
-            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
-                (super.getView(position, convertView, parent) as android.widget.TextView).also { tv ->
-                    val label = getItem(position).orEmpty()
-                    fun show(d: android.graphics.drawable.Drawable) { d.setBounds(0, 0, size, size); tv.setCompoundDrawablesRelative(d, null, tv.compoundDrawablesRelative[2], null) }
-                    tv.compoundDrawablePadding = dp(16)
-                    tv.tag = label
-                    show(LetterIcon(label, context))
-                    val url = Trakt.avatar(names[position])
-                    // debug: what the row shows, for tools/screens/tests/profile-picker.sh
-                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
-                    url.takeIf { it.isNotEmpty() }?.let { url ->
-                        coil3.SingletonImageLoader.get(context).enqueue(coil3.request.ImageRequest.Builder(context).data(url).size(size)
-                            .transformations(coil3.transform.CircleCropTransformation())
-                            .target(onSuccess = { img -> if (tv.tag == label) show(img.asDrawable(resources)) }).build())
-                    }
-                }
-        }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Who's watching?")
-            .setSingleChoiceItems(rows, now) { d, i ->
-                d.dismiss()
-                if (names[i] != Plugins.profile) { Plugins.useProfile(names[i]); Session.addons = emptyList(); recreate() }
-            }
-            .show()
-    }
+    private fun askProfile() = ProfileUi.picker(this)
 
     /**
      * Debug builds only, for tools/screens/playback.sh on the emulator: "testPlay" (a video URL) plays it
