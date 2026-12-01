@@ -232,7 +232,8 @@ class PlayerControls(
                 KeyEvent.KEYCODE_DPAD_RIGHT -> +1
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     if (scrubTo == null) return@setOnKeyListener false
-                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); paint(); poke() }
+                    // OK commits the seek and plays on, even when the scrub started from pause
+                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); exo.play(); paint(); poke() }
                     return@setOnKeyListener true
                 }
                 else -> return@setOnKeyListener false
