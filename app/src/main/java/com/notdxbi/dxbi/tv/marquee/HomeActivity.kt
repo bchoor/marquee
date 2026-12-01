@@ -131,7 +131,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         TestSeed.apply(this, i)
         // "testNewTv": this TV forgets the household's Trakt app, profiles, sign-ins and DOWN marks, as a new TV (keeps the server address)
         if (i.getBooleanExtra("testNewTv", false)) Prefs.removeWhere { k -> k in setOf("trakt_client_id", "trakt_client_secret", "profile_main_name", "profiles",
-            "household_at", "profile", "trakt_queue", "dead_sources", "interrupted_play") || k.startsWith("watch_spots") || k.startsWith("watched_eps") || k.startsWith("thumbs") || k.startsWith("trakt_token:") || k.startsWith("trakt_avatar:") || k.startsWith("trakt_watched") }
+            "household_at", "household_server", "profile", "trakt_queue", "dead_sources", "interrupted_play") || k.startsWith("watch_spots") || k.startsWith("watched_eps") || k.startsWith("thumbs") || k.startsWith("trakt_token:") || k.startsWith("trakt_avatar:") || k.startsWith("profile_label:") || k.startsWith("trakt_watched") }
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
         // "testTrakt": a stand-in Trakt API (tools/screens/tests/trakt-app.sh); "testTraktId"/"testTraktSecret": the Trakt app's keys,
