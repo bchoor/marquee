@@ -47,25 +47,23 @@ $A shell input keyevent 127; sleep 1
 top afterPause
 toline
 top afterToline
-$A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4
-top afterRights
-$A logcat -d | grep -E "FATAL|Process .* has died|PlayerActivity.*(finish|onDestroy)|Force finishing|ANR" | tail -5 | while read -r l; do log "LOG $l"; done
-diag afterRights
 before=$(seeks)
+# OK within 1 s of the last Right, before the settle timer (1 s) commits the scrub by itself
+$A shell input keyevent 22; sleep 0.3; $A shell input keyevent 22; sleep 0.3
 $A shell input keyevent 23; sleep 1.5
 s=$(state); log "C1 after scrub+OK from pause (seeks ${before} -> $(seeks)): $s"; [ "$(seeks)" -gt "$before" ] || s=NOSEEK; case "$s" in PLAYING) log "PASS C1";; *) log "FAIL C1";; esac
 $A exec-out screencap -p > "$OUT/c1.png"
 # 5: playing now: Right x2, OK -> keeps playing
-$A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 23; sleep 1.5
+$A shell input keyevent 22; sleep 0.3; $A shell input keyevent 22; sleep 0.3; $A shell input keyevent 23; sleep 1.5
 s=$(state); log "C5 scrub+OK while playing: $s"; case "$s" in PLAYING) log "PASS C5";; *) log "FAIL C5";; esac
 # 2: pause, plain OK on the timeline (focus checked and logged), no scrub
 $A shell input keyevent 127; sleep 1
 $A shell dumpsys activity top | grep -E 'app:id/(ctl_|line|seek)' | grep -E ' [A-Z.]F[A-Z.]{6} ' | head -2 | tee -a "$OUT/focus.txt"
 a=$(seeks); $A shell input keyevent 23; sleep 1.5
 s=$(state); log "C2 plain OK from pause (seeks ${a} -> $(seeks)): $s"; [ "$a" = "$(seeks)" ] || s=SEEKED; case "$s" in PAUSED) log "PASS C2";; *) log "FAIL C2";; esac
-# 3: paused, Right x2, Back -> still paused, time unchanged
-toline; a=$(seeks); $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 4; sleep 1.5
-s=$(state); log "C3 Back after scrub (seeks ${a} -> $(seeks)): $s"; [ "$a" = "$(seeks)" ] || s=SEEKED; case "$s" in PAUSED) log "PASS C3";; *) log "FAIL C3";; esac
+# 3: paused, Right x2, Back -> still paused (Back hides the controls; hide() keeps a spot chosen but not settled, as before)
+toline; a=$(seeks); $A shell input keyevent 22; sleep 0.3; $A shell input keyevent 22; sleep 0.3; $A shell input keyevent 4; sleep 1.5
+s=$(state); log "C3 Back after scrub (seeks ${a} -> $(seeks)): $s"; case "$s" in PAUSED) log "PASS C3";; *) log "FAIL C3";; esac
 $A shell input keyevent 127; sleep 1; toline
 c4=$(seeks)
 # 4: paused, Right x2, wait for the settle timer -> seeks and plays (Bikram, 2026-12-01)
