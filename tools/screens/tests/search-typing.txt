@@ -1,0 +1,6 @@
+# Search: typing a letter never blanks the results (criteria 1-4). Results for "du" are showing; each next letter
+# narrows them in place: no "Searching…" state, rows still on screen. After the fetch the fresh answer is there.
+type-two: START WAIT20 UP UP OK WAIT6 TYPE:du READY:Dune WAIT2
+type-three: TYPE:n NOTEXT:Searching TEXT:Dune
+type-four: TYPE:e NOTEXT:Searching TEXT:Dune
+type-settled: WAIT8 TEXT:Dune NOTEXT:Nothing_found
