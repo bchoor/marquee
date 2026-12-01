@@ -247,7 +247,7 @@ object Play : PlaybackBus.Listener {
         // kept until the player closes or is left on purpose: if the app dies first (a crash, a kill, an
         // install over it), the next launch reopens this video at its spot (Bikram, 2026-11-29)
         armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
-            .put("label", episodeLabel).put("cut", playingCut).toString()
+            .put("label", episodeLabel).put("cut", playingCut).put("profile", Plugins.profile).toString()
         Prefs.setText(INTERRUPTED, armed)
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
@@ -480,6 +480,22 @@ object Play : PlaybackBus.Listener {
      * On launch: the video that was playing when the app died (a crash, a kill, an install over it) opens again,
      * on the same source, at the spot kept for it. Nothing after a normal close or after Home / TV off.
      */
+    /**
+     * On launch after the app died mid-video: Trakt never heard the pause, so its spot is sent now, as a pause
+     * for the profile that was watching, from the spot this TV last kept. Once per interruption.
+     */
+    fun catchUp() {
+        val saved = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() } ?: return
+        val j = try { JSONObject(saved) } catch (_: Exception) { return }
+        if (j.optBoolean("caughtUp")) return
+        Prefs.setText(INTERRUPTED, j.put("caughtUp", true).toString())
+        val o = j.optJSONObject("item") ?: return
+        val item = Item(o.optString("id"), o.optString("type"), o.optString("name"), "", "", "", "")
+        val videoId = j.optString("videoId")
+        val s = WatchState.spotFor(videoId, j.optString("cut")) ?: return
+        if (s.ms > 0 && s.durationMs > 0) Trakt.playing(item, videoId, s.ms, s.durationMs, "paused", j.optString("profile"))
+    }
+
     fun resumeInterrupted(context: android.content.Context): Boolean {
         val saved = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() } ?: return false
         Prefs.setText(INTERRUPTED, "")
@@ -500,8 +516,9 @@ object Play : PlaybackBus.Listener {
         next = null; nextUp = null; lastSource = null; prefetch = null
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
         val json = stream.toString()
-        armed = saved; left = false
-        Prefs.setText(INTERRUPTED, saved)
+        // armed again for a later crash (its catch-up is due again then)
+        armed = JSONObject(saved).apply { remove("caughtUp") }.toString(); left = false
+        Prefs.setText(INTERRUPTED, armed)
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

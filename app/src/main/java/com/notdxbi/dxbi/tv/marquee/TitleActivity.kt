@@ -226,6 +226,8 @@ open class TitleActivity : PageActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (BuildConfig.DEBUG) { MainWatch.watch(15_000); MainWatch.frames(window, 15_000); android.util.Log.i("Marquee", "page created at ${android.os.SystemClock.uptimeMillis()}") }
+        // DOWN marks other TVs made (through the Marquee server) before the sources are ranked
+        lifecycleScope.launch { if (DeadSources.pull()) render() }
         val x = intent
         item = Item(x.getStringExtra("id").orEmpty(), x.getStringExtra("type").orEmpty(), x.getStringExtra("name").orEmpty(),
             x.getStringExtra("poster").orEmpty(), x.getStringExtra("background").orEmpty(), x.getStringExtra("description").orEmpty(),
@@ -238,7 +240,7 @@ open class TitleActivity : PageActivity() {
         }
         // and a show whose episode "testWatched" was finished, so the next one is up next (tools/screens/tests/show-episodes.txt)
         if (BuildConfig.DEBUG) x.getStringExtra("testWatched")?.let { ep ->
-            Prefs.setSet("watched_eps", Prefs.set("watched_eps") + ep)
+            Prefs.setSet(WatchState.WATCHED, Prefs.set(WatchState.WATCHED) + ep)
             Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false).also {
                 it.getJSONObject("state").put("timeOffset", 0).put("video_id", ep).put("lastWatched", Api.now())
             }

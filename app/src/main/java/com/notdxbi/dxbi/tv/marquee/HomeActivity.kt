@@ -64,7 +64,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val allRows = mutableListOf<Row>()
     /** The Trakt rows on Home, as the Marquee server last sent them */
     private var traktTitles = listOf<String>()
-    private var serverEvents: kotlinx.coroutines.Job? = null
+    private var loadedOnce = false
     private var page = HOME
     private var loaded = false
     /** Set by the first key pressed on Home: until then the remote stays on the first row's first card as rows load in */
@@ -107,7 +107,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
-        if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN && MarqueeServer.connected && Plugins.profiles.isNotEmpty()) askProfile()
+        // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
+        if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
+            withTimeoutOrNull(3_000) { Household.pull() }
+            launch { DeadSources.pull() }
+            if (Plugins.profiles.isNotEmpty()) askProfile()
+        }
+        if (savedInstanceState == null) Play.catchUp()
         if (savedInstanceState == null) fromHomeScreen(intent)
         // launched from the TV's home screen after the app died mid-video: straight back into that video
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
@@ -155,8 +161,28 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun testHook(i: Intent) {
         // "testLibrary", "testLive": a Continue watching row and recently watched channels (tools/screens/tests/home-live.sh)
         TestSeed.apply(this, i)
+        // "testNewTv": this TV forgets the household's Trakt app, profiles, sign-ins and DOWN marks, as a new TV (keeps the server address)
+        if (i.getBooleanExtra("testNewTv", false)) Prefs.removeWhere { k -> k in setOf("trakt_client_id", "trakt_client_secret", "profile_main_name", "profiles",
+            "household_at", "profile", "trakt_queue", "dead_sources", "interrupted_play") || k.startsWith("watch_spots") || k.startsWith("watched_eps") || k.startsWith("thumbs") || k.startsWith("trakt_token:") || k.startsWith("trakt_avatar:") || k.startsWith("trakt_watched") }
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
+        // "testTrakt": a stand-in Trakt API (tools/screens/tests/trakt-app.sh); "testTraktId"/"testTraktSecret": the Trakt app's keys,
+        // which a debug build can take over adb (a release build takes them only in Settings)
+        i.getStringExtra("testTrakt")?.let { Prefs.setText("test_trakt_api", it) }
+        if (i.hasExtra("testTraktId")) Trakt.setApp(i.getStringExtra("testTraktId").orEmpty(), i.getStringExtra("testTraktSecret").orEmpty())
+        // "testTraktSignIn": the current profile signs in by device code (the stand-in takes the code at once)
+        if (i.getBooleanExtra("testTraktSignIn", false)) lifecycleScope.launch {
+            val c = Trakt.startSignIn() ?: run { android.util.Log.i("MarqueeTrakt", "sign-in: no code"); return@launch }
+            repeat(10) { kotlinx.coroutines.delay(c.intervalS * 1000L); if (Trakt.pollSignIn(c) == "done") { android.util.Log.i("MarqueeTrakt", "signed in: ${Plugins.profileLabel(Plugins.profile)} as ${Trakt.userName}"); return@launch } }
+        }
+        // "testMark": a film marked watched, put on the watchlist and given thumbs up, as the current profile (trakt-app.sh T7)
+        if (i.hasExtra("testMark")) Item("tt0111161", "movie", "Test film", "", "", "", "").let { f -> Trakt.watched(f, f.id); Trakt.setWatchlist(f, true); Trakt.setThumb(f, "up") }
+        // "testResumeAt": reads the watch state again, then logs where that episode would resume for the current profile (trakt-sync.sh H1, H2)
+        i.getStringExtra("testResumeAt")?.let { vid -> lifecycleScope.launch {
+            WatchState.refresh()
+            val s = WatchState.spotFor(vid, "")
+            android.util.Log.i("MarqueeTrakt", "resume ${Plugins.profileLabel(Plugins.profile)} $vid ms=${s?.ms ?: 0} pct=${s?.let { "%.2f".format(it.pct * 100) } ?: "0"}")
+        } }
         // "testSources": a base URL whose test.mp4 the title page offers as two test sources
         i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it); Prefs.setText("test_order", i.getStringExtra("testOrder").orEmpty()) }
         // "testReset": no dead sources and no remembered source (tools/playback/fallback.sh starts each case clean)
@@ -178,7 +204,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testProfiles": the other profiles saved on this TV, "a,b" ("" none) (tools/screens/tests/profile-picker.sh)
         i.getStringExtra("testProfiles")?.let { Prefs.setSet("profiles", it.split(',').filter { p -> p.isNotEmpty() }.toSet()) }
         // "testMainName": the main profile's name on screen ("" shows Main)
-        i.getStringExtra("testMainName")?.let { Plugins.mainName = it }
+        i.getStringExtra("testMainName")?.let { Prefs.setText("profile_main_name", it) }
         // "testSettings": opens Settings
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
@@ -245,7 +271,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
-    private fun catalogSettings() = "${Plugins.on}|${Plugins.profile}|${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.signedIn && Trakt.rowsOn}|${Prefs.on("tmdb_rows", true)}"
+    private fun catalogSettings() = "${Plugins.on}|${Plugins.profile}|${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.available && Trakt.rowsOn}|${Trakt.signedIn}|${Prefs.on("tmdb_rows", true)}"
 
     private fun showPage(p: String) {
         page = p
@@ -413,14 +439,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             lifecycleScope.launch { refreshLibrary(); refreshLive(); refreshKeepGoing() }
             if (Plugins.on.isNotEmpty()) lifecycleScope.launch { loadPlugins(Session.addons) }
         }
-        // the Marquee server says when its Trakt rows change; reopening the stream also catches up on what was missed
         // reads what the server offers (downloads, ratings) before a title page asks
         MarqueeServer.has("radarr")
-        if (MarqueeServer.connected && serverEvents == null) serverEvents = MarqueeServer.events(lifecycleScope) { e ->
-            if (e == "trakt.rows" || e == "connected") refreshTrakt()
-            // the watch state (bars, watched marks) changed on Trakt, maybe from the other TV
-            if (e == "trakt.progress" || e == "connected") lifecycleScope.launch { WatchState.refresh() }
-        }
+        // back on Home: Trakt's rows and watch state again (another TV may have changed them); keys and profiles from the server
+        if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull() } }
+        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }
+        loadedOnce = true
         // a page picked from Live TV's side menu opens once Live has closed
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
     }
@@ -457,9 +481,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             addFront(got)
         }
         // Trakt (your watchlist, picks for you), then TMDB's browsing rows: after Continue watching and My List
-        if (Trakt.signedIn && Trakt.rowsOn || Tmdb.enabled && Prefs.on("tmdb_rows", true)) launch {
+        if (Trakt.available && Trakt.rowsOn || Tmdb.enabled && Prefs.on("tmdb_rows", true)) launch {
             val trakt = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } }.orEmpty()
             traktTitles = trakt.map { it.title }
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "home rows: " + trakt.joinToString(" | ") { "${it.title}:${it.items.firstOrNull()?.name}" })
             if (trakt.isNotEmpty()) addFront(trakt)
             if (!Prefs.on("tmdb_rows", true)) return@launch
             val tmdb = withTimeoutOrNull(25_000) { try { Tmdb.rows() } catch (_: Exception) { null } }.orEmpty()
@@ -533,9 +558,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Rows that go above the add-ons' rows: Emby, Trakt and TMDB, each set after the ones already placed */
     private val frontTitles = mutableSetOf<String>()
-    /** The server said its Trakt rows changed (or the event stream reopened): swap in the new ones where the old ones were */
+    /** Back on Home: Trakt's rows again, swapped in where the old ones were */
     private fun refreshTrakt() = lifecycleScope.launch {
-        if (!loaded || !Trakt.signedIn || !Trakt.rowsOn) return@launch
+        if (!loaded || !Trakt.available || !Trakt.rowsOn) return@launch
         val got = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } } ?: return@launch
         fun sig(list: List<Row>) = list.joinToString("|") { r -> r.title + ":" + r.items.joinToString(",") { it.id } }
         val current = allRows.filter { it.title in traktTitles }
@@ -552,8 +577,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     override fun onPause() {
         super.onPause()
-        serverEvents?.cancel()
-        serverEvents = null
     }
 
     private fun addFront(got: List<Row>) {

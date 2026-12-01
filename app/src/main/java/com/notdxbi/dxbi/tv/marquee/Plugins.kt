@@ -124,7 +124,7 @@ object Plugins {
     /** Sets this TV's profile; a named one is remembered for the launch picker */
     fun useProfile(name: String) {
         Prefs.setText("profile", name)
-        if (name.isNotEmpty()) Prefs.setSet("profiles", Prefs.set("profiles") + name)
+        if (name.isNotEmpty() && name !in Prefs.set("profiles")) { Prefs.setSet("profiles", Prefs.set("profiles") + name); Household.changed() }
     }
 
     /** How a profile name reads on screen: "living-room" is "Living room" */
@@ -133,7 +133,7 @@ object Plugins {
     /** The main profile's name on screen (Settings → Profile); "" shows "Main" */
     var mainName: String
         get() = Prefs.text("profile_main_name").trim()
-        set(v) = Prefs.setText("profile_main_name", v.trim().take(32))
+        set(v) { val n = v.trim().take(32); if (n != mainName) { Prefs.setText("profile_main_name", n); Household.changed() } }
 
     /** A name the server takes: lower case letters, digits and dashes, up to 32 */
     fun profileName(typed: String): String =
