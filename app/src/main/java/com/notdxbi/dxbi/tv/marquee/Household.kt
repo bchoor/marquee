@@ -41,8 +41,11 @@ object Household {
         push()
     }
 
+    /** The server this TV's copy was last matched with: a different server is read first and never written over */
+    private fun matched() = Prefs.text("household_server") == MarqueeServer.normal(MarqueeServer.address)
+
     private fun push() {
-        if (!MarqueeServer.connected) return
+        if (!MarqueeServer.connected || !matched()) return
         val body = doc().toString()
         scope.launch {
             try {
@@ -65,6 +68,12 @@ object Household {
             }
         } catch (_: Exception) { null } ?: return@withContext false
         val theirs = remote.optLong("updatedAt")
+        if (!matched()) {
+            // a new server: take its copy (whatever the times say) and keep this TV's own when it has none
+            Prefs.setText("household_server", MarqueeServer.normal(MarqueeServer.address))
+            if (theirs > 0) { apply(remote); return@withContext true }
+            return@withContext false
+        }
         if (theirs < at) { push(); return@withContext false }
         if (theirs == at) return@withContext false
         apply(remote)
