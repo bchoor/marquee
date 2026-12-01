@@ -307,7 +307,7 @@ class PlayerControls(
         exo.seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
     }
-    private val settle = Runnable { commitScrub(); paint() }
+    private val settle = Runnable { commitScrub(); exo.play(); paint() }
 
     private var lastPicture: android.graphics.Bitmap? = null
 
