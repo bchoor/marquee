@@ -8,4 +8,6 @@ type-settled: WAIT4 TEXT:Dune NOTEXT:Nothing_found
 backspace: DEL NOTEXT:Searching TEXT:Dune
 backspace-settled: WAIT4 TEXT:Dune
 # a person's name: the person rows come in after the fetch
-person: DEL DEL DEL DEL TYPE:zendaya READY:Starring NOTEXT:Nothing_found
+person: DEL DEL DEL DEL TYPE:zendaya READY:results WAIT5
+# the person rows sit under the title rows: walk down to them
+person-rows: ESC DOWN DOWN DOWN DOWN WAIT1 TEXT:Starring
