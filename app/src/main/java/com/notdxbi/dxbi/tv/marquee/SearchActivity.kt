@@ -211,9 +211,11 @@ class SearchActivity : PageActivity() {
         val fresh = mutableListOf<Row>()
         // rows from the last query stay on screen until the whole answer is in; then one swap
         val held = rows.rows.isNotEmpty() && q.length >= 2
+        // a title called what you typed AND a person called it: that title leads, the person's rows follow it
+        var personAhead = false
         fun show(done: Boolean) {
             if (held && !done) return
-            val next = ranked(fresh, q)
+            val next = ranked(fresh, q, personAhead)
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
@@ -272,6 +274,7 @@ class SearchActivity : PageActivity() {
         // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
         val titled = fresh.filter { it.kind != "collections" }
         val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
+        android.util.Log.i("Marquee", "search \"$q\": rows=${fresh.map { "${it.title}:${it.items.size}" }} people=${who?.rows?.size} strong=${who?.strong} exact=$exact held=$held")
         if (who != null && who.strong && !exact && rows.isNotEmpty()) {
             val matches = titled.flatMap { it.items }.distinctBy { it.id }
             // the person's rows, then the word matches, then any collections
@@ -281,11 +284,14 @@ class SearchActivity : PageActivity() {
             if (matches.isNotEmpty()) fresh.add(Row("Titles matching “$q”", matches))
             fresh.addAll(others)
             found = fresh.sumOf { it.items.size }
-        } else if (!exact) {
-            // a loose name match ("300" finds André 3000) only when no title is called what you typed
+        } else if (!exact || who?.strong == true) {
+            // a loose name match ("300" finds André 3000) only when no title is called what you typed; a strong match
+            // (the typed words are nearly the person's whole name) always shows, a same-named title only leads it
+            personAhead = exact
             for (r in rows) { fresh.add(r); found += r.items.size }
         }
         show(true)
+        android.util.Log.i("Marquee", "search \"$q\": shown=${this.rows.rows.map { "${it.title}:${it.items.size}" }} found=$found")
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
         if (!pick) { last = Kept(q, fresh.toList(), count.text.toString()); prefs.edit().putString("last_search", q).apply() }
     }
@@ -294,7 +300,7 @@ class SearchActivity : PageActivity() {
      * Row order: the row holding the title you typed exactly first (the film "300"), then Movies,
      * Shows and other titles, then Collections, then a person's rows. Collections never lead.
      */
-    private fun ranked(rows: List<Row>, q: String): List<Row> {
+    private fun ranked(rows: List<Row>, q: String, personAhead: Boolean = false): List<Row> {
         val n = norm(q)
         fun exact(r: Row) = r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n }
         val person = rows.filter { it.title.contains(" · ") }
@@ -303,7 +309,7 @@ class SearchActivity : PageActivity() {
             when {
                 exact(r) -> 0
                 r.kind == "collections" -> 3
-                r in person -> 4
+                r in person -> if (personAhead) 2 else 4
                 r.title == "Movies" -> 1
                 else -> 2
             }
