@@ -61,7 +61,8 @@ class ScrubMaker(
     private val lengthMs: () -> Long,
     private val positionMs: () -> Long,
     private val onPictures: (ScrubThumbs) -> Unit,
-    private val onCannot: () -> Unit,
+    /** No pictures will come: why, in a few words for the stats line */
+    private val onCannot: (String) -> Unit,
 ) {
     /** How far the set is; [final] once the every-10-seconds set is in */
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null) {
@@ -96,9 +97,9 @@ class ScrubMaker(
         worker = thread(name = "ScrubMaker") {
             try { run() } catch (_: Stop) {} catch (_: InterruptedException) {} catch (e: Cannot) {
                 log("cannot: ${e.message}")
-                if (!stopped) onCannot()
+                if (!stopped) onCannot(e.message.orEmpty())
             } catch (t: Throwable) {
-                if (!stopped) { log("failed: ${t.javaClass.simpleName}"); onCannot() }
+                if (!stopped) { log("failed: ${t.javaClass.simpleName}"); onCannot(t.javaClass.simpleName) }
             }
         }
     }

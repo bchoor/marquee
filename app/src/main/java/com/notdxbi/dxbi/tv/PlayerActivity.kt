@@ -717,12 +717,15 @@ class PlayerActivity : AppCompatActivity() {
             val r = reads
             if (r != null) {
                 maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
-                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { runOnUiThread { c.makerProgress = null } })
+                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = "Failed: $why" } })
                     .also { m -> c.makerProgress = { m.progress }; m.start() }
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
-            } else lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            } else {
+                noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: ${c.previewsText()}") }
+                lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            }
         }
         PlaybackBus.player = this
         extras?.started(exo, controls)
@@ -1169,6 +1172,9 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun gateReads(exo: ExoPlayer, r: com.notdxbi.dxbi.tv.marquee.SourceReads, c: PlayerControls) {
         var full = 0
+        var waitTicks = 0
+        var rowKind = ""
+        val digits = Regex("\\d+")
         val tick = object : Runnable {
             override fun run() {
                 if (closed) return
@@ -1186,6 +1192,13 @@ class PlayerActivity : AppCompatActivity() {
                     ahead < target / 2 && !toEnd && (cap <= 0 || used < cap / 2) -> "buffer low, $ahead ms"
                     else -> null
                 }
+                // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
+                val row = c.previewsText()
+                val kind = row.replace(digits, "#")
+                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: $row") }
+                // the maker's wait is never silent: how far the buffer is when it starts waiting, then every 15 s
+                if (!r.clear && exo.playbackState == Player.STATE_READY && !c.scrubbing && waitTicks++ % 60 == 0)
+                    android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "waiting: buffer $ahead ms of $target, memory $used of $cap bytes")
                 if (why != null) { full = 0; r.hold(why) }
                 else if (!r.clear) {
                     val capFull = cap > 0 && used >= cap / 10 * 9

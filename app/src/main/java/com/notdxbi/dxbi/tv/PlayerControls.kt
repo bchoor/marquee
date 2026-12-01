@@ -77,6 +77,8 @@ class PlayerControls(
     var thumbs: com.notdxbi.dxbi.tv.marquee.ScrubThumbs? = null
     /** How far this TV is with its own scrub pictures (ScrubMaker), for the stats line */
     var makerProgress: (() -> com.notdxbi.dxbi.tv.marquee.ScrubMaker.Progress)? = null
+    /** Why this TV makes no scrub pictures for this film ("Not made: live TV", "Failed: no length"), for the stats line */
+    var makerNote: String? = null
     /** True while the timeline is being moved (a spot chosen, not yet played) */
     val scrubbing get() = scrubTo != null
     /** Called when the timeline starts being moved */
@@ -418,13 +420,18 @@ class PlayerControls(
     }
 
     /** The stats line for scrub pictures: where they come from and how far this TV is */
-    /** Previews row: "818 frames", "340 frames (40%)" while this TV is still making them, or "Not available" */
-    private fun previewsText(): String {
+    /**
+     * Previews row: "818 frames", "340 frames (40%)" while this TV is still making them, "Waiting for buffer" while its
+     * maker waits for playback to have enough, why it makes none ("Not made: …", "Failed: …"), or "Not available"
+     */
+    fun previewsText(): String {
         val p = makerProgress?.invoke()
         val shown = thumbs?.count?.takeIf { it > 0 }
         return when {
             p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"
             shown != null -> "$shown frames"
+            makerNote != null -> makerNote!!
+            p != null && !p.final -> "Waiting for buffer"
             else -> "Not available"
         }
     }
