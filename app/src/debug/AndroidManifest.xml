@@ -11,5 +11,9 @@
             android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
             android:exported="true"
             tools:replace="android:exported" />
+        <activity
+            android:name="com.bchoor.marquee.player.WatchActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
     </application>
 </manifest>
