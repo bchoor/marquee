@@ -36,6 +36,7 @@ adb logcat -d -s AndroidRuntime:E Marquee:* > screens/logcat.txt || true
 # the crashes as text in the job log, so a run can be read without the artifact
 echo '--- crash buffer ---'; adb logcat -d -b crash | head -60 || true
 echo '--- AndroidRuntime FATAL ---'; grep -A12 FATAL screens/logcat.txt | head -60 || true
+echo '--- Marquee search log ---'; grep -E 'search "|people "' screens/logcat.txt | head -20 || true
 echo '--- end ---'
 # the stats-details and runtime screenshots as base64 text in the job log, for a reviewer who cannot download the artifact
 for png in screens/stats-details/*.png screens/runtime/*.png screens/search-rest/*.png; do
