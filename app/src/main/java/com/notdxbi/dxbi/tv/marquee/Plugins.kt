@@ -128,7 +128,7 @@ object Plugins {
     }
 
     /** How a profile name reads on screen: "living-room" is "Living room" */
-    fun profileLabel(name: String) = if (name.isEmpty()) mainName.ifEmpty { "Main" } else name.replace('-', ' ').replaceFirstChar { it.uppercase() }
+    fun profileLabel(name: String) = if (name.isEmpty()) mainName.ifEmpty { "Main" } else Prefs.text("profile_label:$name").ifEmpty { null } ?: name.replace('-', ' ').replaceFirstChar { it.uppercase() }
 
     /** The main profile's name on screen (Settings → Profile); "" shows "Main" */
     var mainName: String

@@ -1,0 +1,3 @@
+# Profiles (PR #161): with another profile on this TV, the side menu opens with the active profile's entry on top.
+# The picker, Manage profiles, sync and the server move are checked by tools/screens/tests/profiles-sync.sh (Profiles workflow).
+menu: PROFILES READY:Popular_Movies LEFT READY:Bikram

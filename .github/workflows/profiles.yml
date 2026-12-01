@@ -1,0 +1,51 @@
+name: Profiles
+
+# Profile management checks (tools/screens/tests/profiles-sync.sh) on an Android TV emulator against stand-in servers only.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/screens/tests/profiles-sync.sh'
+      - 'tools/screens/trakt-standin.py'
+      - '.github/workflows/profiles.yml'
+      - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/ProfileUi.kt'
+      - 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/Household.kt'
+
+jobs:
+  profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Debug APK
+        run: ./gradlew assembleFullDebug --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Profiles on an Android TV emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk && timeout 120 bash tools/screens/tests/profiles-sync.sh </dev/null; echo "exit=$?"
+      - name: Results
+        if: always()
+        run: cat profiles/result.txt | tee -a "$GITHUB_STEP_SUMMARY"; ! grep -q FAIL profiles/result.txt
+      - name: Screenshots as text (the artifact host is not reachable from every reviewer)
+        if: always()
+        run: for png in profiles/c1.png profiles/c2.png profiles/c3-rename.png profiles/c4.png profiles/menu.png; do [ -f "$png" ] && { echo "--- PNG $(basename $png) ---"; base64 -w 100 "$png"; echo "--- END PNG ---"; }; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profiles
+          path: profiles/
