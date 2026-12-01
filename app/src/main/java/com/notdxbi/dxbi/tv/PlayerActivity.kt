@@ -606,7 +606,8 @@ class PlayerActivity : AppCompatActivity() {
         })
         // a link that opens to Real-cachesvc's "this file is gone" clip is a dead source: it says so (see DeadWatch)
         val inner = extras?.dataSource(once) ?: once
-        val mainUri = Uri.parse(url)
+        // a stream that names its manifest type (a plugin's DASH or HLS) opens with a small manifest: never judged by size
+        val mainUri = if (stream.optString("manifestType").isNotEmpty()) Uri.EMPTY else Uri.parse(url)
         val dataSource = androidx.media3.datasource.DataSource.Factory { DeadWatch(inner.createDataSource(), mainUri) { early() } }
         // A host that answers 429 (too many requests: Real-cachesvc when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
