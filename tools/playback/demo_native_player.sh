@@ -83,8 +83,9 @@ REC_PID=$!
 sleep 1
 
 STREAM_JSON='{"url":"http://127.0.0.1:18099/film.mp4","title":"Dune: Part Two","badgeLine":"4K DV · Dolby Digital 5.1","localCopy":true,"provider":"Jellyfin","clock":true,"startMs":15000,"bifUrl":"http://127.0.0.1:18099/preview.bif"}'
-adb shell am start -n com.bchoor.marquee/com.bchoor.marquee.player.WatchActivity --es stream "$STREAM_JSON"
-sleep 3
+adb shell "am start -n com.bchoor.marquee/com.bchoor.marquee.player.WatchActivity --es stream '$STREAM_JSON'"
+sleep 4
+adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | grep -q "WatchActivity" || { echo "ERROR: WatchActivity not in foreground!"; adb logcat -d | tail -n 60; exit 1; }
 
 # 1. Reveal borderless v3 overlay
 key KEYCODE_DPAD_UP
