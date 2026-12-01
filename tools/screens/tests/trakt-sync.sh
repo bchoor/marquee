@@ -61,6 +61,9 @@ for n in ET.parse(sys.argv[1]).iter("node"):
 ' "$WORK/u.xml"; }
 TRAKT=http://10.0.2.2:18300
 RD=0123456789abcdef0123456789abcdef01234567/0@Real-Debrid
+# the stand-ins TorBox copy and Easynews file, keyed as Rank.kt keys a source (file or hash, then provider)
+TB=0123456789abcdef0123456789abcdef01234567/0@TorBox
+EN=Film.1080p.WEB.mkv@Easynews
 sleep 0.5
 
 cap TV 14
@@ -102,27 +105,27 @@ pct=$(echo "$r" | grep -o 'pct=[0-9.]*' | cut -d= -f2)
 ok=$(python3 -c "print(1 if '$pct' and '$got' and abs(float('$pct') - float('$got')) <= 0.1 else 0)")
 [ "$ok" = 1 ] && res H2 1 "resumes at Trakt's ${pct}%" || res H2 0 "'$r', Trakt has ${got}%"
 
-cap D1 6
-# --- D1: the Real-Debrid copy TV A marked DOWN shows DOWN on a new TV
+cap D1 7
+# --- D1 and D3: the Real-Debrid copy TV A marked DOWN shows DOWN on a new TV; an 8-day-old Easynews mark the
+# server holds is not shown
 server; rdon=$(onserver "$RD")
+old=$(( ($(date +%s) - 8 * 86400) * 1000 ))
+curl -s -XPOST http://127.0.0.1:18200/test/dead -d "{\"$EN\": {\"at\": $old, \"dead\": true}}" >/dev/null
 go --ez testNewTv true --es testProviders 2 --es testPick "''"
 title; c=$(cards)
-keys=$(log | grep -o 'keys: .*' | tail -1)
-TB=$(echo "$keys" | tr ' ' '\n' | grep '@TorBox' | head -1); EN=$(echo "$keys" | tr ' ' '\n' | grep -i 'WEB.mkv@' | head -1)
 [ "$(echo "$c" | grep '|RD$' | grep -c '|DOWN|')" = 1 ] && res D1 1 "Real-Debrid card DOWN on the new TV" || res D1 0 "RD on the server: $rdon: $c"
+end=$(echo "$c" | grep '|EASYNEWS$' | grep -c '|DOWN|')
+# the planted mark must name the app's own key for that card, or "not shown" would prove nothing
+haskey=$(log | grep -o 'keys: .*' | tail -1 | tr ' ' '\n' | grep -cxF "$EN")
+[ "$haskey" = 1 ] && [ "$end" = 0 ] && [ "$(echo "$c" | grep -c '|EASYNEWS$')" = 1 ] && res D3 1 "the 8-day-old Easynews mark is not shown" || res D3 0 "Easynews DOWN: $end, key in the app: $haskey: $c"
 
-cap D2 12
-# --- D2 and D3: TorBox marked DOWN with the server down; an 8-day-old Easynews mark on the server
+cap D2 10
+# --- D2: TorBox marked DOWN with the server down shows DOWN here, and reaches the server on the next launch
 kill $SP 2>/dev/null
 go --es testDead "$TB"
 title; c=$(cards); tbd=$(echo "$c" | grep '|TB$' | grep -c '|DOWN|')
-server; sleep 0.5
-old=$(( ($(date +%s) - 8 * 86400) * 1000 ))
-curl -s -XPOST http://127.0.0.1:18200/test/dead -d "{\"$EN\": {\"at\": $old, \"dead\": true}}" >/dev/null
-launch; onserver=$(onserver "$TB")
-title; c=$(cards); end=$(echo "$c" | grep '|EASYNEWS$' | grep -c '|DOWN|')
-[ "$tbd" = 1 ] && [ "$onserver" = 1 ] && res D2 1 "TorBox DOWN with the server down, on the server after the next launch" || res D2 0 "DOWN here: $tbd, on the server: $onserver ($TB)"
-[ -n "$EN" ] && [ "$end" = 0 ] && [ "$(echo "$c" | grep -c '|EASYNEWS$')" = 1 ] && res D3 1 "the 8-day-old Easynews mark is not shown" || res D3 0 "Easynews DOWN: $end ($EN): $c"
+server; launch; onserver=$(onserver "$TB")
+[ "$tbd" = 1 ] && [ "$onserver" = 1 ] && res D2 1 "TorBox DOWN with the server down, on the server after the next launch" || res D2 0 "DOWN here: $tbd, on the server: $onserver"
 
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail
