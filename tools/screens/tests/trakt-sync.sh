@@ -12,6 +12,12 @@
 # Prints PASS/FAIL per check.
 set -u
 OUT=${OUT:-screens}
+# hard cap: the whole script runs under timeout and is killed at 45 s; a kill counts as FAIL
+if [ -z "${CAPPED:-}" ]; then
+  mkdir -p "$OUT"; CAPPED=1 timeout -k 2 45s bash "$0" "$@"; r=$?
+  [ "$r" = 124 ] || [ "$r" = 137 ] && { echo "FAIL time: killed at the 45 s cap" | tee -a "$OUT/result.txt"; exit 1; }
+  exit $r
+fi
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
 HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
@@ -26,9 +32,10 @@ python3 tools/screens/trakt-standin.py trakt 18300 "$TL" "$WORK/test.mp4" & TP=$
 server() { python3 tools/screens/trakt-standin.py server 18200 "$SL" & SP=$!; }
 server
 trap 'kill $TP $SP 2>/dev/null' EXIT
+trap 'exit 1' TERM
 fail=0
-# stops before a step that would start past the approved 45 s
-cap() { [ $(( $(date +%s) - T0 )) -lt 45 ] || { echo "FAIL time: 45 s used before $1" | tee -a "$OUT/result.txt"; exit 1; }; }
+# stops before a step that could end past the approved 45 s ($2: the step's longest run, in s)
+cap() { [ $(( $(date +%s) - T0 + $2 )) -le 45 ] || { echo "FAIL time: $1 could end past 45 s ($(( $(date +%s) - T0 )) s used, up to $2 s more)" | tee -a "$OUT/result.txt"; exit 1; }; }
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
 log() { $A logcat -d -s MarqueeTrakt:I MarqueeProvider:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do log | grep -q -- "$1" && { log | grep -- "$1" | tail -1; return 0; }; sleep 0.5; done; return 1; }
@@ -56,7 +63,7 @@ TRAKT=http://10.0.2.2:18300
 RD=0123456789abcdef0123456789abcdef01234567/0@Real-cachesvc
 sleep 0.5
 
-cap TV
+cap TV 14
 # --- TV A: Living room signed in (Account 1), plays S1 E2 from 1:01 for 10 s with no pause, then the app dies
 go --ez testNewTv true --es testServer http://10.0.2.2:18200 --es testTrakt $TRAKT --es testTraktId cid-test --es testTraktSecret sec-test \
   --es testProfiles living-room --es testProfile living-room --ez testTraktSignIn true
@@ -64,7 +71,7 @@ si=$(waitlog "signed in:" 8)
 go --es testPlay $TRAKT/test.mp4 --ei testEp 2 --el testFrom 61000; sleep 10
 $A shell am force-stop $PKG
 
-cap C1
+cap C1 6
 # --- C1: the next launch catches Trakt up
 read ms d <<< "$(spot)"
 : > "$TL"
@@ -77,14 +84,14 @@ got=$(printf '%s' "$p" | grep -o 'progress=[0-9.]*' | head -1 | cut -d= -f2)
 ok=$(python3 -c "print(1 if '$got' and abs(float('$got') - 100.0 * $ms / $d) <= 2 else 0)")
 [ "$n" = 1 ] && [ "$ok" = 1 ] && res C1 1 "one pause with tok-1 at ${got}%, kept spot $(( ms / 1000 )) s of $(( d / 1000 )) s" || res C1 0 "pauses: $n ($p), kept $ms of $d; TV A '$si'; app: $cu; Trakt got: $(tr '\n' ' ' < "$TL")"
 
-cap H1
+cap H1 6
 # --- H1: a new TV resumes from the server's heartbeat
 read ms d <<< "$(spot)"
 go --ez testNewTv true --es testProfile living-room --es testResumeAt tt0903747:1:2; r=$(waitlog "resume " 6)
 b=$(echo "$r" | grep -o 'ms=[0-9]*' | cut -d= -f2)
 [ -n "$b" ] && [ "$b" -gt 0 ] && [ $(( b > ms ? b - ms : ms - b )) -le 5000 ] && res H1 1 "resumes at $(( b / 1000 )) s, TV A was at $(( ms / 1000 )) s" || res H1 0 "'$r', TV A at $ms"
 
-cap H2
+cap H2 9
 # --- H2: the server down, Trakt's spot
 kill $SP 2>/dev/null
 curl -s -XPOST http://127.0.0.1:18300/test/next-account -d '{"n":1}' >/dev/null
@@ -94,7 +101,7 @@ pct=$(echo "$r" | grep -o 'pct=[0-9.]*' | cut -d= -f2)
 ok=$(python3 -c "print(1 if '$pct' and '$got' and abs(float('$pct') - float('$got')) <= 0.1 else 0)")
 [ "$ok" = 1 ] && res H2 1 "resumes at Trakt's ${pct}%" || res H2 0 "'$r', Trakt has ${got}%"
 
-cap D1
+cap D1 8
 # --- D1: TV A marks the Real-cachesvc copy DOWN; a new TV shows it DOWN
 server; sleep 0.5
 go --es testProviders 2 --es testPick "''" --es testDead "$RD"; rdon=$(onserver "$RD")
@@ -104,7 +111,7 @@ keys=$(log | grep -o 'keys: .*' | tail -1)
 TB=$(echo "$keys" | tr ' ' '\n' | grep '@clouddl' | head -1); EN=$(echo "$keys" | tr ' ' '\n' | grep -i 'WEB.mkv@' | head -1)
 [ "$(echo "$c" | grep '|RD$' | grep -c '|DOWN|')" = 1 ] && res D1 1 "Real-cachesvc card DOWN on the new TV" || res D1 0 "RD on the server: $rdon: $c"
 
-cap D2
+cap D2 12
 # --- D2 and D3: clouddl marked DOWN with the server down; an 8-day-old searchsrc mark on the server
 kill $SP 2>/dev/null
 go --es testDead "$TB"
