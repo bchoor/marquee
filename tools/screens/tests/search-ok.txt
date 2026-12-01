@@ -1,0 +1,4 @@
+# Search: typing does not fetch (criterion 1), the keyboard Search key does, and Down from the box reaches the results (criterion 2).
+type: START WAIT20 LEFT UP UP OK WAIT6 DEL DEL DEL DEL DEL DEL DEL DEL DEL DEL TYPE:dune WAIT4 NOTEXT:Dune
+ok: ENTER READY:Dune
+down: ESC WAIT2 DOWN WAIT1 FOCUS:poster
