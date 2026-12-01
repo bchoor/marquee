@@ -11,7 +11,7 @@ P=com.bchoor.marquee
 mkdir -p "$OUT"; t0=$(date +%s)
 WORK=$(mktemp -d)
 mkdir -p "$WORK/emby/Videos/scrubtest"
-ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=180 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 "$WORK/emby/Videos/scrubtest/stream.mp4"
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=180 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 "$WORK/test.mp4"
 python3 -m http.server 8096 --directory "$WORK" </dev/null >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
@@ -27,7 +27,7 @@ focused() { $A shell dumpsys activity top | grep -E 'app:id/' | grep -E ' [A-Z.]
 toline() { for i in 1 2 3 4; do [ "$(focused)" = id/seek_line ] && break; $A shell input keyevent 19; sleep 0.4; done; log "focus: $(focused)"; }
 raw() { $A shell dumpsys activity top | grep -E "app:id/" | sed "s/^ *//" | cut -c1-110 | head -${1:-14} | while read -r l; do log "RAW $l"; done; }
 seeks() { $A logcat -d -s MarqueeScrub | grep -c " seek "; }
-URL="http://10.0.2.2:8096/emby/Videos/scrubtest/stream.mp4?Static=true&api_key=test"
+URL="http://10.0.2.2:8096/test.mp4"
 $A shell am force-stop $P
 $A logcat -c
 # the debug hook that tools/playback/playback.sh uses plays the film as an episode, from 5 s, through Play.start
