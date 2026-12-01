@@ -1,5 +1,4 @@
-# Search: a person's name shows the person rows (Starring, Supporting) after the fetch. Debug builds answer TMDB from a sample (app/src/debug/assets/preview/tmdb-person.json).
-person: START WAIT20 LEFT UP UP OK WAIT6 TYPE:zendaya READY:results WAIT3 ESC WAIT1 TEXT:ZZZ_row_list_top
-person-d1: DOWN WAIT1 DOWN WAIT1 TEXT:ZZZ_after_two_down
-person-d2: DOWN WAIT1 DOWN WAIT1 TEXT:ZZZ_after_four_down
-person-d3: DOWN WAIT1 DOWN WAIT1 TEXT:Starring
+# Search: a person's name shows the person rows even when a title is called the same (criteria 1 and 2). Debug builds answer TMDB from
+# app/src/debug/assets/preview/tmdb-person.json. "zendaya": the title called zendaya leads, then Movies, then Zendaya's rows, then Collections.
+person: START WAIT20 LEFT UP UP OK WAIT6 TYPE:zendaya READY:results WAIT3 ESC WAIT1
+person-rows: DOWN WAIT1 DOWN WAIT1 DOWN WAIT1 DOWN WAIT1 TEXT:Starring
