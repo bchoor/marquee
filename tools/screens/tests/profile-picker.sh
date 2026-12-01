@@ -4,6 +4,7 @@
 #  P2 picking Living room makes it the profile: the next launch has it ticked
 #  P4 Back on the picker keeps the last-used profile (Living room, still ticked on the next launch)
 #  P5 the main profile named "Owner" shows as Owner in the picker
+#  P7 a profile with no Trakt picture shows the letter ring (the app's debug log says which it drew)
 #  P3 a TV with only Main: no picker, Home opens as before
 # Prints PASS/FAIL per check.
 set -u
@@ -23,9 +24,13 @@ launch() { $A shell am force-stop $PKG; $A shell am start -a android.intent.acti
 # --- P1: one other profile saved
 $A shell am force-stop $PKG
 $A shell am start -n $HOME_ACT --es testServer http://10.0.2.2:18200 --es testProfile "''" --es testProfiles living-room >/dev/null; sleep 3
+$A logcat -c
 launch
 if waittext "Who's watching?" 15 p1 && grep -qF 'text="Main"' "$WORK/u.xml" && grep -qF 'text="Living room"' "$WORK/u.xml"; then p1=1; else p1=0; fi
 res P1 $p1 "picker lists Main and Living room"
+# no server answers here, so neither profile has a Trakt picture: both rows draw the letter ring
+if $A logcat -d -s MarqueeProfile:I | grep -qF "avatar Living room: letter"; then p7=1; else p7=0; fi
+res P7 $p7 "no Trakt picture: the letter ring"
 
 # --- P2: pick Living room (down once from Main), then the next launch has it ticked
 $A shell input keyevent 20; sleep 1; $A shell input keyevent 23; sleep 3
