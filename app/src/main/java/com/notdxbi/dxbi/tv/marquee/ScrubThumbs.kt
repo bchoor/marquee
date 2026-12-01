@@ -146,6 +146,28 @@ class ScrubThumbs private constructor(
             }
         }
 
+        /** Pictures made on this TV ([ScrubMaker]): [jpegs]\[i] is shown from [times]\[i] ms */
+        fun of(times: LongArray, jpegs: Array<ByteArray>, from: String): ScrubThumbs =
+            ScrubThumbs(times, from) { n -> BitmapFactory.decodeByteArray(jpegs[n], 0, jpegs[n].size) }
+
+        /**
+         * The BIF file for [pics] (picture i at i x [unitMs]), laid out as marquee-server writes it: a spot with no
+         * picture repeats the one before it. Null when there is no picture at all.
+         */
+        fun bif(pics: Array<ByteArray?>, unitMs: Int): ByteArray? {
+            var last = pics.firstOrNull { it != null } ?: return null
+            val filled = Array(pics.size) { i -> pics[i]?.also { last = it } ?: last }
+            val n = filled.size
+            val out = java.nio.ByteBuffer.allocate(64 + 8 * (n + 1) + filled.sumOf { it.size }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            out.put(byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A)).putInt(0).putInt(n).putInt(unitMs)
+            out.position(64)
+            var at = 64 + 8 * (n + 1)
+            for (i in 0 until n) { out.putInt(i).putInt(at); at += filled[i].size }
+            out.putInt(-1).putInt(at)
+            for (p in filled) out.put(p)
+            return out.array()
+        }
+
         private fun u32(b: ByteArray, at: Int): Long =
             (b[at].toLong() and 0xFF) or ((b[at + 1].toLong() and 0xFF) shl 8) or
                 ((b[at + 2].toLong() and 0xFF) shl 16) or ((b[at + 3].toLong() and 0xFF) shl 24)

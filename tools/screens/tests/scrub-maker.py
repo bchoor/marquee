@@ -1,0 +1,179 @@
+# Stand-ins for tools/screens/tests/scrub-maker.sh, both in this one process:
+#  - the source of a film (port 8096): serves files from a folder with byte ranges, slowly (a wait before the
+#    first byte, then a capped rate), and notes every connection opening and closing and every request
+#  - a Marquee server (port 8097): keeps the scrub pictures (BIF) sent with PUT /scrub/<key>.bif, serves them
+#    back on GET, answers 404 for a key it has none for, and notes every request
+# Usage: scrub-maker.py <folder with the films> <folder of BIFs it starts with> <log file>
+# The log is one JSON object a line: {"t": seconds, "what": ..., ...}.
+import json
+import os
+import select
+import socket
+import socketserver
+import sys
+import threading
+import time
+import http.server
+
+FILMS, BIFS, LOG = sys.argv[1], sys.argv[2], open(sys.argv[3], 'a')
+FIRST_BYTE_S = 0.3
+BYTES_PER_S = 4 << 20
+lock = threading.Lock()
+open_now = 0
+conn_ids = iter(range(1, 1 << 30))
+bifs = {n[:-4]: open(os.path.join(BIFS, n), 'rb').read() for n in os.listdir(BIFS) if n.endswith('.bif')}
+
+
+def note(**kw):
+    with lock:
+        LOG.write(json.dumps(dict(t=round(time.time(), 3), **kw)) + '\n')
+        LOG.flush()
+
+
+def gone(sock):
+    """True when the other side has closed the connection"""
+    r, _, _ = select.select([sock], [], [], 0)
+    if not r:
+        return False
+    try:
+        return sock.recv(1, socket.MSG_PEEK) == b''
+    except OSError:
+        return True
+
+
+def wait(sock, seconds):
+    """Waits, looking every 10 ms whether the other side closed; False when it did"""
+    until = time.time() + seconds
+    while True:
+        if gone(sock):
+            return False
+        left = until - time.time()
+        if left <= 0:
+            return True
+        time.sleep(min(0.01, left))
+
+
+class Quiet(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, *a):
+        pass
+
+    def answer(self, code, body=b'', headers=()):
+        self.send_response(code)
+        for k, v in headers:
+            self.send_header(k, v)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class Source(Quiet):
+    def setup(self):
+        global open_now
+        super().setup()
+        with lock:
+            open_now += 1
+            self.conn, n = next(conn_ids), open_now
+        note(what='open', conn=self.conn, open=n)
+
+    def finish(self):
+        global open_now
+        with lock:
+            open_now -= 1
+            n = open_now
+        note(what='close', conn=self.conn, open=n)
+        try:
+            super().finish()
+        except OSError:
+            pass
+
+    def do_GET(self):
+        path = os.path.join(FILMS, os.path.basename(self.path.split('?')[0]))
+        if not os.path.isfile(path):
+            return self.answer(404)
+        size = os.path.getsize(path)
+        rng = self.headers.get('Range', '')
+        start, end = 0, size - 1
+        if rng.startswith('bytes='):
+            a, _, b = rng[6:].partition('-')
+            start = int(a or 0)
+            end = min(int(b), size - 1) if b else size - 1
+        if start >= size:
+            return self.answer(416, headers=[('Content-Range', 'bytes */%d' % size)])
+        note(what='get', conn=self.conn, file=os.path.basename(path), start=start, bounded=bool(rng) and not rng.endswith('-'), length=end - start + 1)
+        sock = self.connection
+        sent = 0
+        if wait(sock, FIRST_BYTE_S):
+            self.send_response(206 if rng else 200)
+            self.send_header('Accept-Ranges', 'bytes')
+            if rng:
+                self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
+            self.send_header('Content-Length', str(end - start + 1))
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.end_headers()
+            try:
+                with open(path, 'rb') as f:
+                    f.seek(start)
+                    left = end - start + 1
+                    while left > 0:
+                        chunk = f.read(min(64 << 10, left))
+                        if not chunk:
+                            break
+                        # (a full socket means the player has enough: wait for room, still watching for a close)
+                        while True:
+                            if gone(sock):
+                                raise ConnectionResetError()
+                            if select.select([], [sock], [], 0.01)[1]:
+                                break
+                        sock.sendall(chunk)
+                        sent += len(chunk)
+                        left -= len(chunk)
+                        if not wait(sock, len(chunk) / BYTES_PER_S):
+                            raise ConnectionResetError()
+            except OSError:
+                self.close_connection = True
+        else:
+            self.close_connection = True
+        note(what='done', conn=self.conn, start=start, sent=sent, whole=sent == end - start + 1)
+
+
+class Marquee(Quiet):
+    def key(self):
+        p = self.path.split('?')[0]
+        return p[len('/scrub/'):].removesuffix('.bif') if p.startswith('/scrub/') else None
+
+    def do_GET(self):
+        k = self.key()
+        b = bifs.get(k) if k else None
+        note(what='server', method='GET', path=self.path.split('?')[0], has_url='url=' in self.path, found=b is not None)
+        if b is None:
+            return self.answer(404, b'{"error":"unknown file; send url"}')
+        self.answer(200, b, [('X-Scrub-Final', '1'), ('Content-Type', 'application/octet-stream')])
+
+    def do_PUT(self):
+        body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        k = self.key()
+        magic = body[:8] == b'\x89BIF\r\n\x1a\n'
+        count = int.from_bytes(body[12:16], 'little') if magic else -1
+        note(what='server', method='PUT', path=self.path.split('?')[0], bytes=len(body), magic=magic, count=count)
+        if k and magic:
+            bifs[k] = body
+        self.answer(200 if k and magic else 400, b'{}')
+
+    def do_DELETE(self):
+        note(what='server', method='DELETE', path=self.path.split('?')[0])
+        self.answer(200, b'{}')
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        self.answer(200, b'{}')
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+threading.Thread(target=Server(('0.0.0.0', 8097), Marquee).serve_forever, daemon=True).start()
+Server(('0.0.0.0', 8096), Source).serve_forever()

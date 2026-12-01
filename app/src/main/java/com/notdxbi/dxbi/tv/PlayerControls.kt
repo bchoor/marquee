@@ -77,6 +77,12 @@ class PlayerControls(
     var thumbs: com.notdxbi.dxbi.tv.marquee.ScrubThumbs? = null
     /** marquee-server making this stream's pictures: the stats line follows it */
     var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
+    /** How far this TV is with its own scrub pictures (ScrubMaker), for the stats line */
+    var makerProgress: (() -> com.notdxbi.dxbi.tv.marquee.ServerScrub.Progress)? = null
+    /** True while the timeline is being moved (a spot chosen, not yet played) */
+    val scrubbing get() = scrubTo != null
+    /** Called when the timeline starts being moved */
+    var onScrub: (() -> Unit)? = null
     // the card above the timeline while scrubbing: the picture at the head's time (just the time when there's no picture)
     private val scrubLane: View = activity.findViewById(R.id.scrub_lane)
     private val scrubCard: View = activity.findViewById(R.id.scrub_card)
@@ -247,6 +253,7 @@ class PlayerControls(
                     val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                     var target = ((scrubTo ?: exo.currentPosition) + direction * step).coerceAtLeast(0L)
                     if (duration != null) target = target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
+                    if (scrubTo == null) onScrub?.invoke()
                     scrubTo = target
                     android.util.Log.i("MarqueeScrub", "head $target")
                 }
@@ -415,7 +422,7 @@ class PlayerControls(
     /** The stats line for scrub pictures: where they come from and how far the server is */
     /** Previews row: "818 frames", "340 frames (40%)" while the server is still making them, or "Not available" */
     private fun previewsText(): String {
-        val p = serverScrub?.progress
+        val p = serverScrub?.progress ?: makerProgress?.invoke()
         val shown = thumbs?.count?.takeIf { it > 0 }
         return when {
             p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"
