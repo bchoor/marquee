@@ -83,7 +83,7 @@ class SearchActivity : PageActivity() {
             @Suppress("DEPRECATION")
             setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
             // ▼ always leaves the box for the first result row (Bikram, 2026-12-01)
-            setOnKeyListener { _, k, e -> k == KeyEvent.KEYCODE_DPAD_DOWN && e.action == KeyEvent.ACTION_DOWN && list.getChildAt(0)?.requestFocus() == true }
+            setOnKeyListener { _, k, e -> k == KeyEvent.KEYCODE_DPAD_DOWN && e.action == KeyEvent.ACTION_DOWN && results.entry()?.requestFocus() == true }
         }
         // stock look: no tint, no own box or ring around it (Bikram, 2026-11-28)
         count = label("", 11f, Ui.MUTED)
