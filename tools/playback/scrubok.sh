@@ -21,6 +21,9 @@ log() { echo "$*" | tee -a "$OUT/result.txt"; }
 # "playing" = the picture changes over 2 s (the test film counts on screen); "paused" = two identical screenshots
 shot() { $A exec-out screencap -p | md5sum | cut -c1-12; }
 state() { local a b; a=$(shot); sleep 2; b=$(shot); if [ "$a" != "$b" ]; then echo "PLAYING"; else echo "PAUSED"; fi; }
+focused() { $A shell dumpsys activity top | grep -E 'app:id/' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'id/[a-z_]+' | head -1; }
+# Up moves the focus from the buttons to the timeline (the line); logged so the log shows where the keys went
+toline() { for i in 1 2 3 4; do [ "$(focused)" = id/seek_line ] && break; $A shell input keyevent 19; sleep 0.4; done; echo "focus: $(focused)" >> "$OUT/focus.txt"; }
 seeks() { $A logcat -d -s MarqueeScrub | grep -c " seek "; }
 URL="http://10.0.2.2:8096/test.mp4"
 $A shell am force-stop $P
@@ -31,14 +34,14 @@ sleep 7
 # what is on screen (diagnostics for the log): ids, text and focus of the nodes
 diag() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; echo "DIAG $1: playing=$(state) nodes: $($A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -oE '(resource-id|text|focused)="[^"]+"' | grep -v '=\"false' | grep -E 'id/|focused="true"' | sed 's#com.bchoor.marquee:id/##' | tr '\n' ' ' | cut -c1-600)"; $A logcat -d -s MarqueeScrub AndroidRuntime:E ExoPlayerImplInternal:E | tail -3; $A logcat -d | grep -E "FATAL|PlayerActivity" | tail -3; }
 diag start
-# 1: pause, wait for the controls to hide, Right x2 (the first brings up the timeline), OK
+# 1: pause (the controls come up), focus the timeline, Right x2, OK
 $A shell input keyevent 127; sleep 1
-for i in $(seq 1 6); do $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null | grep -q 'id/controls"' || break; sleep 1; done
+toline
 $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4
 diag afterRights
 before=$(seeks)
 $A shell input keyevent 23; sleep 1.5
-s=$(state); log "C1 after scrub+OK from pause (seeks so far ${before}): $s"; case "$s" in PLAYING) log "PASS C1";; *) log "FAIL C1";; esac
+s=$(state); log "C1 after scrub+OK from pause (seeks ${before} -> $(seeks)): $s"; [ "$(seeks)" -gt "$before" ] || s=NOSEEK; case "$s" in PLAYING) log "PASS C1";; *) log "FAIL C1";; esac
 $A exec-out screencap -p > "$OUT/c1.png"
 # 5: playing now: Right x2, OK -> keeps playing
 $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 23; sleep 1.5
@@ -49,11 +52,12 @@ $A shell dumpsys activity top | grep -E 'app:id/(ctl_|line|seek)' | grep -E ' [A
 a=$(seeks); $A shell input keyevent 23; sleep 1.5
 s=$(state); log "C2 plain OK from pause (seeks ${a} -> $(seeks)): $s"; [ "$a" = "$(seeks)" ] || s=SEEKED; case "$s" in PAUSED) log "PASS C2";; *) log "FAIL C2";; esac
 # 3: paused, Right x2, Back -> still paused, time unchanged
-a=$(seeks); $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 4; sleep 1.5
+toline; a=$(seeks); $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 4; sleep 1.5
 s=$(state); log "C3 Back after scrub (seeks ${a} -> $(seeks)): $s"; [ "$a" = "$(seeks)" ] || s=SEEKED; case "$s" in PAUSED) log "PASS C3";; *) log "FAIL C3";; esac
-$A shell input keyevent 127; sleep 1
+$A shell input keyevent 127; sleep 1; toline
+c4=$(seeks)
 # 4: paused, Right x2, wait for the settle timer -> seeks and plays (Bikram, 2026-12-01)
 $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 3
-s=$(state); log "C4 settle timer from pause: $s"; case "$s" in PLAYING) log "PASS C4";; *) log "FAIL C4";; esac
+s=$(state); log "C4 settle timer from pause (seeks ${c4} -> $(seeks)): $s"; [ "$(seeks)" -gt "$c4" ] || s=NOSEEK; case "$s" in PLAYING) log "PASS C4";; *) log "FAIL C4";; esac
 $A logcat -d -s MarqueeScrub AndroidRuntime:E > "$OUT/logcat.txt" || true
 log "test_s=$(( $(date +%s) - t0 ))"
