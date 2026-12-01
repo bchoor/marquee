@@ -1507,8 +1507,8 @@ internal fun deadReason(error: Throwable?): String? {
 /** Opens like the data source it wraps, then turns Real-cachesvc's failed-file clip (the address it ended up at) into a [DeadSourceException] */
 @OptIn(UnstableApi::class)
 /**
- * Media3's DASH parser reads a ContentProtection schemeIdUri "urn:uuid:<id>" with UUID.fromString, which refuses an id
- * written without dashes, and the whole manifest fails. Only the manifest itself ([manifest]) is read whole and mended.
+ * Media3's DASH parser reads a ContentProtection schemeIdUri "urn:uuid:<id>" and a cenc:default_KID with UUID.fromString,
+ * which refuses an id written without dashes (Hulu writes its key ids so), and the whole manifest fails. Only the manifest itself ([manifest]) is read whole and mended.
  */
 private class DashUuidFix(
     private val up: androidx.media3.datasource.DataSource,
@@ -1526,7 +1526,7 @@ private class DashUuidFix(
         try {
             while (true) { val n = up.read(buf, 0, buf.size); if (n == C.RESULT_END_OF_INPUT) break; out.write(buf, 0, n) }
         } finally { up.close() }
-        val text = out.toString("UTF-8").replace(UUID_NO_DASHES) { m -> "urn:uuid:" + m.groupValues.drop(1).joinToString("-") }
+        val text = out.toString("UTF-8").replace(UUID_NO_DASHES) { m -> m.groupValues[1] + m.groupValues.subList(2, 7).joinToString("-") + m.groupValues[7] }
         body = text.toByteArray(Charsets.UTF_8); at = 0
         return body!!.size.toLong()
     }
@@ -1540,7 +1540,8 @@ private class DashUuidFix(
     override fun getUri(): Uri? = if (body != null) uri else up.uri
     override fun close() { if (body != null) { body = null; at = 0 } else up.close() }
     private companion object {
-        val UUID_NO_DASHES = Regex("""urn:uuid:([0-9a-fA-F]{8})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{12})(?![0-9a-fA-F-])""")
+        /** A scheme "urn:uuid:<32 hex>" or a key id cenc:default_KID="<32 hex>" (Hulu's), each read by UUID.fromString */
+        val UUID_NO_DASHES = Regex("""(urn:uuid:|default_KID=")([0-9a-fA-F]{8})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{4})([0-9a-fA-F]{12})(?![0-9a-fA-F-])(")?""", RegexOption.IGNORE_CASE)
     }
 }
 
