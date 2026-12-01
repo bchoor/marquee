@@ -1,6 +1,11 @@
-# Search: typing a letter never blanks the results (criteria 1-4). Results for "du" are showing; each next letter
-# narrows them in place: no "Searching…" state, rows still on screen. After the fetch the fresh answer is there.
+# Search: typing a letter never blanks the results (criteria 1-4), Backspace keeps the rows, a person still gets person rows (6).
+# Results for "du" are showing; each next letter narrows them in place: no "Searching…" state, rows still on screen.
 type-two: START WAIT20 UP UP OK WAIT6 TYPE:du READY:Dune WAIT2
 type-three: TYPE:n NOTEXT:Searching TEXT:Dune
 type-four: TYPE:e NOTEXT:Searching TEXT:Dune
-type-settled: WAIT8 TEXT:Dune NOTEXT:Nothing_found
+type-settled: WAIT5 TEXT:Dune NOTEXT:Nothing_found
+# Backspace widens the query: the rows stay until the fetch
+backspace: DEL NOTEXT:Searching TEXT:Dune
+backspace-settled: WAIT5 TEXT:Dune
+# a person's name: the person rows come in after the fetch
+person: START WAIT20 UP UP OK WAIT6 TYPE:zendaya READY:Starring NOTEXT:Nothing_found
