@@ -26,10 +26,14 @@ URL="http://10.0.2.2:8096/test.mp4"
 $A shell am force-stop $P
 $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub OK test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
 sleep 7
+# what is on screen (diagnostics for the log): ids, text and focus of the nodes
+diag() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; echo "DIAG $1: playing=$(state) nodes: $($A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -oE '(resource-id|text|focused)="[^"]+"' | grep -v '=\"false' | grep -E 'id/|focused="true"' | sed 's#com.bchoor.marquee:id/##' | tr '\n' ' ' | cut -c1-600)"; $A logcat -d -s MarqueeScrub AndroidRuntime:E ExoPlayerImplInternal:E | tail -3; }
+diag start
 # 1: pause, wait for the controls to hide, Right x2 (the first brings up the timeline), OK
 $A shell input keyevent 127; sleep 1
 for i in $(seq 1 6); do $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null | grep -q 'id/controls"' || break; sleep 1; done
 $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4
+diag afterRights
 before=$(seeks)
 $A shell input keyevent 23; sleep 1.5
 s=$(state); log "C1 after scrub+OK from pause (seeks so far ${before}): $s"; case "$s" in PLAYING) log "PASS C1";; *) log "FAIL C1";; esac
