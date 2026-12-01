@@ -30,8 +30,9 @@ seeks() { $A logcat -d -s MarqueeScrub | grep -c " seek "; }
 URL="http://10.0.2.2:8096/emby/Videos/scrubtest/stream.mp4?Static=true&api_key=test"
 $A shell am force-stop $P
 $A logcat -c
-$A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub OK test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
-sleep 12
+# the debug hook that tools/playback/playback.sh uses plays the film as an episode, from 5 s, through Play.start
+$A shell am start -n $P/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testPlay "$URL" --ei testEp 1 --el testFrom 5000 >/dev/null
+sleep 9
 # what is on screen (diagnostics for the log): ids, text and focus of the nodes
 diag() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; echo "DIAG $1: playing=$(state) nodes: $($A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -oE '(resource-id|text|focused)="[^"]+"' | grep -v '=\"false' | grep -E 'id/|focused="true"' | sed 's#com.bchoor.marquee:id/##' | tr '\n' ' ' | cut -c1-600)"; $A logcat -d -s MarqueeScrub AndroidRuntime:E ExoPlayerImplInternal:E | tail -3; $A logcat -d | grep -E "FATAL|PlayerActivity" | tail -3; }
 diag start
