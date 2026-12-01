@@ -639,7 +639,10 @@ class PlayerActivity : AppCompatActivity() {
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
                 .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
                 .setDefaultRequestProperties(headers)
-            reads = com.notdxbi.dxbi.tv.marquee.SourceReads(dataSource, androidx.media3.datasource.ResolvingDataSource.Factory(scrubOnline, resolver)) { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll() }
+            reads = com.notdxbi.dxbi.tv.marquee.SourceReads(dataSource, androidx.media3.datasource.ResolvingDataSource.Factory(scrubOnline, resolver),
+                // a hold cancels the read in flight but keeps the connection: a new TLS handshake costs this TV's CPU
+                cut = { scrubHttp.dispatcher.cancelAll() },
+                shut = { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll(); scrubHttp.dispatcher.executorService.shutdown() })
         }
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
@@ -1202,7 +1205,8 @@ class PlayerActivity : AppCompatActivity() {
                 if (why != null) { full = 0; r.hold(why) }
                 else if (!r.clear) {
                     val capFull = cap > 0 && used >= cap / 10 * 9
-                    full = if (ahead >= target - 1000 || toEnd || capFull) full + 1 else 0
+                    // full = the player has stopped loading (its buffer is at its limit), not just near it
+                    full = if (!exo.isLoading && (ahead >= target - 1000 || toEnd || capFull)) full + 1 else 0
                     if (full >= 2) r.free(if (toEnd) "buffered to the end" else if (ahead >= target - 1000) "buffer $ahead ms of $target" else "buffer $ahead ms, memory cap full")
                 }
                 handler.postDelayed(this, 250)

@@ -65,7 +65,7 @@ class ScrubMaker(
     private val onCannot: (String) -> Unit,
 ) {
     /** How far the set is; [final] once the every-10-seconds set is in */
-    data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null) {
+    data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false) {
         val percent get() = if (total > 0) (done * 100 / total).coerceIn(0, 99) else 0
     }
 
@@ -95,6 +95,8 @@ class ScrubMaker(
 
     fun start() {
         worker = thread(name = "ScrubMaker") {
+            // below playback's threads: on a slow TV the maker only gets CPU that playback leaves
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             try { run() } catch (_: Stop) {} catch (_: InterruptedException) {} catch (e: Cannot) {
                 log("cannot: ${e.message}")
                 if (!stopped) onCannot(e.message.orEmpty())
@@ -142,8 +144,9 @@ class ScrubMaker(
     }
 
     private fun run() {
-        var waited = 0
-        while (lengthMs() <= 0 && waited < 15_000) { Thread.sleep(500); waited += 500; if (stopped) return }
+        // nothing at all until playback's buffer is full: the server ask too
+        if (stopped || !reads.await()) return
+        while (lengthMs() <= 0) { Thread.sleep(500); if (stopped) return }
         // the server may have them already: this title at this length, sent in by any TV
         if (key.isNotEmpty() && MarqueeServer.connected) {
             val had = try { askServer() } catch (_: Exception) { null }
@@ -157,6 +160,7 @@ class ScrubMaker(
         }
         val length = lengthMs()
         if (length <= 0) throw Cannot("no length")
+        progress = Progress(reading = true)
         val head = turn { fetch(0, HEAD) }
         val keys: Keys = when {
             head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte() -> mkv(head)
@@ -217,7 +221,6 @@ class ScrubMaker(
                         if (bitmap != null) {
                             jpeg.reset()
                             bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg)
-                            bitmap.recycle()
                             picture = jpeg.toByteArray()
                             made[frame.id] = picture
                         }
@@ -235,7 +238,7 @@ class ScrubMaker(
         // a set with holes (reads or pictures that failed) stays on this TV: the server would hand it to every TV as the full set
         val real = pics.count { it != null }
         if (real * 100 < n * 95) log("upload skipped: $real of $n pictures made")
-        else if (key.isNotEmpty() && MarqueeServer.connected) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
+        else if (key.isNotEmpty() && MarqueeServer.connected && reads.await()) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
             try { log("upload: ${sendToServer(bif, length)}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
         }
     }
@@ -720,15 +723,16 @@ class ScrubMaker(
             override val hdr = pq
             override fun id(ms: Long) = -1L
             override fun read(ms: Long): Frame? {
+                val holdsBefore = reads.holds.get()
                 x.seekTo(ms * 1000, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
                 // (the reader swallows a failed read and says "no sample": a read that playback cut is tried again)
                 val need = x.sampleSize
                 if (stopped) throw Stop()
-                if (need < 0) { if (!reads.clear || reads.noRanges) throw IOException("read cut"); return null }
+                if (need < 0) { if (!reads.clear || reads.holds.get() != holdsBefore || reads.noRanges) throw IOException("read cut"); return null }
                 if (need > sample.capacity()) return null
                 sample.clear()
                 val size = x.readSampleData(sample, 0)
-                if (size <= 0) { if (!reads.clear) throw IOException("read cut"); return null }
+                if (size <= 0) { if (!reads.clear || reads.holds.get() != holdsBefore) throw IOException("read cut"); return null }
                 val pts = x.sampleTime
                 window = (size * 5L / 4).coerceIn(128L shl 10, 4L shl 20)
                 return Frame(sample, size, pts, pts)
@@ -746,7 +750,9 @@ class ScrubMaker(
             !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
         }
         fun software(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")
-        for (info in all.sortedBy { software(it.name) }) {
+        // hardware only: a software decoder would take this TV's CPU from playback
+        format.setInteger(MediaFormat.KEY_PRIORITY, 1)
+        for (info in all.filterNot { software(it.name) }) {
             var c: MediaCodec? = null
             try {
                 c = MediaCodec.createByCodecName(info.name)
@@ -783,7 +789,7 @@ class ScrubMaker(
             val show = info.size > 0 && got == null
             if (show) gl.expect()
             c.releaseOutputBuffer(out, show)
-            if (show && gl.await(2_000)) got = gl.grab()
+            if (show) { if (gl.await(2_000)) got = gl.grab() else gl.drop() }
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
         c.flush()
@@ -797,12 +803,15 @@ class ScrubMaker(
         private val pbuffer: android.opengl.EGLSurface
         private val texture: Int
         private val program: Int
-        private val frames = HandlerThread("ScrubMakerFrames").apply { start() }
+        /** Started last in init, so a GL setup that fails leaves no thread behind */
+        private val frames: HandlerThread
         private val lock = Object()
         private var ready = false
         private val st: SurfaceTexture
         val surface: Surface
         private val matrix = FloatArray(16)
+        /** The one bitmap every picture is read into (the caller encodes it before the next) */
+        private val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         private val pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
         // x, y, u, v: v flipped so the rows read back top first
         private val quad = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
@@ -829,9 +838,14 @@ class ScrubMaker(
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
             // both shaders are built, so a TV that cannot compile the HDR one says so on any film
-            val plain = link(PLAIN)
+            val plain = try { link(PLAIN) } catch (e: Throwable) {
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                EGL14.eglDestroySurface(display, pbuffer); EGL14.eglDestroyContext(display, context)
+                throw e
+            }
             val toned = try { link(TONED) } catch (e: IllegalStateException) { Log.i(SourceReads.TAG, "no HDR shader: ${e.message}"); 0 }
             program = if (hdr && toned != 0) toned else plain
+            frames = HandlerThread("ScrubMakerFrames").apply { start() }
             st = SurfaceTexture(texture)
             st.setOnFrameAvailableListener({ synchronized(lock) { ready = true; lock.notifyAll() } }, Handler(frames.looper))
             surface = Surface(st)
@@ -860,6 +874,9 @@ class ScrubMaker(
         }
 
         fun expect() { synchronized(lock) { ready = false } }
+
+        /** A frame that came too late: latched and thrown away, so the next spot never shows it */
+        fun drop() { try { st.updateTexImage() } catch (_: Throwable) {} }
 
         fun await(ms: Long): Boolean {
             val until = SystemClock.elapsedRealtime() + ms
@@ -894,7 +911,8 @@ class ScrubMaker(
             pixels.position(0)
             GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
             pixels.position(0)
-            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(pixels) }
+            out.copyPixelsFromBuffer(pixels)
+            return out
         }
 
         fun release() {

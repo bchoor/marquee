@@ -431,6 +431,7 @@ class PlayerControls(
             p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"
             shown != null -> "$shown frames"
             makerNote != null -> makerNote!!
+            p != null && !p.final && p.reading -> "Reading the film's index"
             p != null && !p.final -> "Waiting for buffer"
             else -> "Not available"
         }

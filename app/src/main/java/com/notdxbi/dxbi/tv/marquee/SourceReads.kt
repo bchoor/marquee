@@ -26,6 +26,8 @@ class SourceReads(
     scrubUp: DataSource.Factory,
     /** Cuts the maker's read in flight (cancels its calls, closes its idle connection); safe from any thread */
     private val cut: () -> Unit,
+    /** Ends the maker's connections for good (the player closed) */
+    private val shut: () -> Unit = {},
 ) {
     @Volatile var clear = false
         private set
@@ -36,6 +38,9 @@ class SourceReads(
     /** Bytes the maker read, and how many times it opened the source */
     val scrubBytes = AtomicLong()
     val scrubOpens = AtomicInteger()
+
+    /** Counts every hold: a read that began before a hold and ended after it is a cut read, even if the line is clear again */
+    val holds = AtomicInteger()
 
     /** The source answered a range request with the whole file: no pictures can be made from it */
     @Volatile var noRanges = false
@@ -48,6 +53,7 @@ class SourceReads(
     fun hold(why: String) {
         if (!clear) return
         clear = false
+        holds.incrementAndGet()
         heldAt = SystemClock.elapsedRealtime()
         Log.i(TAG, "held: $why")
         cut()
@@ -64,6 +70,7 @@ class SourceReads(
         closed = true
         clear = false
         cut()
+        shut()
         synchronized(lock) { lock.notifyAll() }
     }
 
@@ -84,6 +91,8 @@ class SourceReads(
                 // (for the emulator test: `setprop log.tag.ScrubMaker DEBUG`; where in the file, never its address)
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "read ${dataSpec.position}+${dataSpec.length}")
                 val length = try { d.open(dataSpec) } catch (e: IOException) { if (!clear) throw held(); throw e }
+                // a hold that came while the request was being made: the answer is dropped at once
+                if (!clear) { try { d.close() } catch (_: IOException) {}; throw held() }
                 // a server that ignores Range sends the whole file from its start: reading a spot would read everything before it
                 if (dataSpec.position > 0 && d.responseHeaders.keys.none { it.equals("Content-Range", ignoreCase = true) }) {
                     noRanges = true
