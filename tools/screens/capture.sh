@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.0.2.10:5555) through steps.txt and saves,
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
-# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU ESC (hides the keyboard) ENTER (the keyboard search key)
+# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU DEL (Backspace) ESC (hides the keyboard) ENTER (the keyboard search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
 # PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
@@ -82,6 +82,7 @@ while IFS= read -r line <&3; do
       DESC:*) desc=${k#DESC:}; desc=${desc//_/ } ;;
       FOCUS:*) want=${k#FOCUS:}; want=${want//_/ } ;;
       TICKS) ticks=1 ;;
+      DEL) $A shell input keyevent 67; sleep 0.3 ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
       START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
