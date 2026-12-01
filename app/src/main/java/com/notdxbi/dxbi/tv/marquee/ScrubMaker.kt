@@ -96,7 +96,7 @@ class ScrubMaker(
                 log("cannot: ${e.message}")
                 if (!stopped) onCannot()
             } catch (t: Throwable) {
-                if (!stopped) { log("failed: $t"); onCannot() }
+                if (!stopped) { log("failed: ${t.javaClass.simpleName}"); onCannot() }
             }
         }
     }
@@ -229,7 +229,10 @@ class ScrubMaker(
         }
         publish(true)
         progress = Progress(final = true)
-        if (key.isNotEmpty() && MarqueeServer.connected) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
+        // a set with holes (reads or pictures that failed) stays on this TV: the server would hand it to every TV as the full set
+        val real = pics.count { it != null }
+        if (real * 100 < n * 95) log("upload skipped: $real of $n pictures made")
+        else if (key.isNotEmpty() && MarqueeServer.connected) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
             try { log("upload: ${sendToServer(bif, length)}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
         }
     }
@@ -445,7 +448,7 @@ class ScrubMaker(
             else -> throw Cannot("the codec $codecId")
         }
 
-        val cuesRaw = element(head, cuesAt, 256 shl 10, 64 shl 20)
+        val cuesRaw = element(head, cuesAt, 256 shl 10, 16 shl 20)
         val cues = ArrayList<Cue>()
         Ebml(cuesRaw).let { x ->
             x.head(0)
@@ -725,6 +728,7 @@ class ScrubMaker(
         var got: Bitmap? = null
         val until = SystemClock.elapsedRealtime() + 5_000
         while (SystemClock.elapsedRealtime() < until) {
+            if (stopped) throw Stop() // the film is ending: the decoder goes back at once, the next film may need it
             val out = c.dequeueOutputBuffer(info, 100_000)
             if (out < 0) continue
             val show = info.size > 0 && got == null
