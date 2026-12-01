@@ -72,6 +72,19 @@ object Trakt {
         year = m.optString("year"),
     )
 
+    /**
+     * Starts the server's Trakt sign-in for this TV's profile (Settings → Profile): the code and the page to
+     * enter it on. The server waits for it by itself; [refresh] shows when it went through.
+     */
+    suspend fun startSignIn(): Pair<String, String>? = if (!available) null else withContext(Dispatchers.IO) {
+        try {
+            MarqueeServer.http.newCall(Request.Builder().url("$base/trakt/signin").post("{}".toRequestBody(JSON)).build()).execute().use { r ->
+                if (!r.isSuccessful) return@use null
+                JSONObject(r.body?.string().orEmpty()).let { it.optString("userCode") to it.optString("verificationUrl") }.takeIf { it.first.isNotEmpty() }
+            }
+        } catch (_: Exception) { null }
+    }
+
     private fun post(path: String, body: JSONObject) {
         if (!available) return
         scope.launch {

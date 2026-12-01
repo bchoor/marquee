@@ -195,6 +195,9 @@ object Play : PlaybackBus.Listener {
             // how long the title is: a file far shorter than it is Real-Debrid's failed clip (0: not known)
             .put("titleMs", titleMs)
         source.headers?.let { stream.put("headers", it) }
+        // a plugin's stream: DASH, and the licence URL the TV's own Widevine asks (marquee-server docs/plugins.md)
+        source.json.optString("manifestType").ifEmpty { null }?.let { stream.put("manifestType", it) }
+        source.json.optJSONObject("drm")?.let { stream.put("drm", it) }
         // debug builds only (HomeActivity "testDeadAfterMs"): the first try waits that long for its first picture, a fallback the usual 20 s
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && !fallback) Prefs.text("test_dead_after").toLongOrNull()?.takeIf { it > 0 }?.let { stream.put("deadAfterMs", it) }
         // marquee-server's scrub pictures: its name for this file and the title it is (not for Emby copies,
@@ -452,6 +455,8 @@ object Play : PlaybackBus.Listener {
         val report = when { pauseSent -> "paused"; !paused && now - sentAt >= 10_000 -> "playing"; else -> null }
         if (report != null) sentAt = now
         WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, report = report, cut = playingCut)
+        // a plugin's title stays out of the Stremio library (the plugin keeps its own Up next)
+        if (Plugins.ownsId(item.id)) return
         val entry = Api.libraryItem(library[item.id], item).put("removed", false)
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
