@@ -56,7 +56,7 @@ if waittext "Add profile" 8 c2; then res C2 1 "Manage profiles opened"; else res
 tap "Add profile"; sleep 1; $A shell input text kid; sleep 1; tap "Add"
 waittext "Kid" 6 c3-add || true
 # rename alex
-tap "Alex"; tap "Rename"; sleep 1; sleep 1; $A shell input keyevent KEYCODE_MOVE_END KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL
+tap "Alex"; tap "Rename"; sleep 1; 
 $A shell input text Alex%sTwo; sleep 1; tap "Save"
 waittext "Alex Two" 6 c3-rename || true
 # remove temp

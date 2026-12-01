@@ -100,7 +100,7 @@ object ProfileUi {
     private fun field(act: AppCompatActivity, value: String, hint: String) = EditText(act).apply {
         setText(value); this.hint = hint
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        imeOptions = EditorInfo.IME_ACTION_DONE; isSingleLine = true
+        imeOptions = EditorInfo.IME_ACTION_DONE; isSingleLine = true; setSelectAllOnFocus(true)
     }
 
     private fun box(act: AppCompatActivity, f: EditText) = LinearLayout(act).apply {
