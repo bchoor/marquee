@@ -110,6 +110,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
+            refreshMenu()
             launch { DeadSources.pull() }
             if (Plugins.profiles.isNotEmpty()) askProfile()
         }
@@ -119,39 +120,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
     }
 
-    /** "Who's watching?": the stock list dialog; a different profile reloads Home for it */
-    private fun askProfile() {
-        val names = listOf("") + Plugins.profiles
-        val now = names.indexOf(Plugins.profile).coerceAtLeast(0)
-        Trakt.refreshAvatars(names)
-        val size = dp(40)
-        // the stock single-choice row, with the profile's Trakt picture (a letter in a ring when it has none) before its name
-        val rows = object : android.widget.ArrayAdapter<String>(this, android.R.layout.select_dialog_singlechoice, names.map { Plugins.profileLabel(it) }) {
-            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
-                (super.getView(position, convertView, parent) as android.widget.TextView).also { tv ->
-                    val label = getItem(position).orEmpty()
-                    fun show(d: android.graphics.drawable.Drawable) { d.setBounds(0, 0, size, size); tv.setCompoundDrawablesRelative(d, null, tv.compoundDrawablesRelative[2], null) }
-                    tv.compoundDrawablePadding = dp(16)
-                    tv.tag = label
-                    show(LetterIcon(label, context))
-                    val url = Trakt.avatar(names[position])
-                    // debug: what the row shows, for tools/screens/tests/profile-picker.sh
-                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
-                    url.takeIf { it.isNotEmpty() }?.let { url ->
-                        coil3.SingletonImageLoader.get(context).enqueue(coil3.request.ImageRequest.Builder(context).data(url).size(size)
-                            .transformations(coil3.transform.CircleCropTransformation())
-                            .target(onSuccess = { img -> if (tv.tag == label) show(img.asDrawable(resources)) }).build())
-                    }
-                }
-        }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Who's watching?")
-            .setSingleChoiceItems(rows, now) { d, i ->
-                d.dismiss()
-                if (names[i] != Plugins.profile) { Plugins.useProfile(names[i]); Session.addons = emptyList(); recreate() }
-            }
-            .show()
-    }
+    private fun askProfile() = ProfileUi.picker(this)
 
     /**
      * Debug builds only, for tools/screens/playback.sh on the emulator: "testPlay" (a video URL) plays it
@@ -163,7 +132,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         TestSeed.apply(this, i)
         // "testNewTv": this TV forgets the household's Trakt app, profiles, sign-ins and DOWN marks, as a new TV (keeps the server address)
         if (i.getBooleanExtra("testNewTv", false)) Prefs.removeWhere { k -> k in setOf("trakt_client_id", "trakt_client_secret", "profile_main_name", "profiles",
-            "household_at", "profile", "trakt_queue", "dead_sources", "interrupted_play") || k.startsWith("watch_spots") || k.startsWith("watched_eps") || k.startsWith("thumbs") || k.startsWith("trakt_token:") || k.startsWith("trakt_avatar:") || k.startsWith("trakt_watched") }
+            "household_at", "household_server", "profile", "trakt_queue", "dead_sources", "interrupted_play") || k.startsWith("watch_spots") || k.startsWith("watched_eps") || k.startsWith("thumbs") || k.startsWith("trakt_token:") || k.startsWith("trakt_avatar:") || k.startsWith("profile_label:") || k.startsWith("trakt_watched") }
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
         // "testTrakt": a stand-in Trakt API (tools/screens/tests/trakt-app.sh); "testTraktId"/"testTraktSecret": the Trakt app's keys,

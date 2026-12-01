@@ -84,6 +84,7 @@ while IFS= read -r line <&3; do
       TICKS) ticks=1 ;;
       DEL) $A shell input keyevent 67; sleep 0.3 ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
+      PROFILES) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProfile "''" --es testProfiles mom --es testMainName Bikram >/dev/null; sleep 6 ;;
       START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
     esac
