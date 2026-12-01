@@ -15,7 +15,7 @@ TITLE_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
 fail=0
-res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
+res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
 texts() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/plugins-$1.xml"; $A exec-out screencap -p > "$OUT/plugins-$1.png"; grep -o ' text="[^"]*"' "$WORK/u.xml"; }
 # waits up to $2 s for a text on screen
 waittext() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do texts "$3" | grep -qF "$1" && return 0; sleep 1; done; return 1; }
@@ -64,5 +64,7 @@ while [ "$(date +%s)" -lt "$until" ]; do
 done
 $A exec-out screencap -p > "$OUT/plugins-c6-play.png"
 res C6b $played "the clear episode's first frame (MarqueeFallback log)"
+# on a failure, what the app said (the run's log is all a reviewer gets)
+[ $played = 1 ] || { $A logcat -d -s MarqueeFallback:I MarqueeWatchNext:I MarqueeProvider:I AndroidRuntime:E ExoPlayerImplInternal:E | tail -30; texts c6-fail | head -20; }
 echo "total $(( $(date +%s) - T0 )) s"
 exit $fail
