@@ -1,0 +1,3 @@
+# (Search remembers the last query, so the box is emptied first.) Search: Down from the box with the keyboard closed goes into the results (criterion 4), and a search with no person shows no person rows (criterion 3).
+down: START WAIT20 LEFT UP UP OK WAIT6 DEL DEL DEL DEL DEL DEL DEL DEL DEL DEL TYPE:dune READY:Dune WAIT4 NOTEXT:Starring NOTEXT:Supporting
+down-1: ESC WAIT2 DOWN WAIT1 FOCUS:poster
