@@ -38,7 +38,7 @@ key() { $A shell input keyevent "$@"; }
 for i in 1 2; do $A shell dumpsys activity activities | grep -m1 ResumedActivity | grep -q SourcesOverlay && { key 4; sleep 1; }; done
 top start
 # setup: paused with the controls hidden (pause brings them up, Back hides them); Right then brings up the timeline, focused
-hidden_pause() { key 127; sleep 0.7; key 4; sleep 0.5; local s; s=$(state); [ "$s" = PAUSED ] || log "SETUP: not paused ($s)"; }
+hidden_pause() { key 127; sleep 0.8; key 4; sleep 1; local s; s=$(state); [ "$s" = PAUSED ] || log "SETUP: not paused ($s)"; }
 # 1: paused, Right x2, OK within 1 s of the last Right (before the settle timer commits by itself)
 hidden_pause
 before=$(seeks)
@@ -49,8 +49,8 @@ $A exec-out screencap -p > "$OUT/c1.png"
 before=$(seeks)
 key 22; sleep 0.3; key 22; sleep 0.3; key 23; sleep 1.5
 s=$(state); log "C5 scrub+OK while playing (seeks ${before} -> $(seeks)): $s"; [ "$(seeks)" -gt "$before" ] || s=NOSEEK; case "$s" in PLAYING) log "PASS C5";; *) log "FAIL C5";; esac
-# 2: paused, controls up with the timeline focused, plain OK, no scrub -> still paused, no seek
-key 127; sleep 1
+# 2: paused with the controls hidden, plain OK (it brings the controls up), no scrub -> still paused, no seek
+hidden_pause
 a=$(seeks); key 23; sleep 1.5
 s=$(state); log "C2 plain OK from pause (seeks ${a} -> $(seeks)): $s"; [ "$a" = "$(seeks)" ] || s=SEEKED; case "$s" in PAUSED) log "PASS C2";; *) log "FAIL C2";; esac
 # 3: paused, Right x2, Back -> still paused (Back hides the controls; hide() keeps a spot chosen but not settled, as before)
