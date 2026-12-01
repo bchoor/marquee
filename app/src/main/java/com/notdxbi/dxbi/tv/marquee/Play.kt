@@ -247,7 +247,7 @@ object Play : PlaybackBus.Listener {
         // kept until the player closes or is left on purpose: if the app dies first (a crash, a kill, an
         // install over it), the next launch reopens this video at its spot (Bikram, 2026-11-29)
         armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
-            .put("label", episodeLabel).put("cut", playingCut).put("profile", Plugins.profile).toString()
+            .put("label", episodeLabel).put("cut", playingCut).put("profile", Plugins.profile).put("pid", android.os.Process.myPid()).toString()
         Prefs.setText(INTERRUPTED, armed)
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
@@ -485,18 +485,26 @@ object Play : PlaybackBus.Listener {
      * for the profile that was watching, from the spot this TV last kept. Once per interruption.
      */
     fun catchUp() {
-        val saved = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() } ?: return
-        val j = try { JSONObject(saved) } catch (_: Exception) { return }
-        if (j.optBoolean("caughtUp")) return
-        Prefs.setText(INTERRUPTED, j.put("caughtUp", true).toString())
-        val o = j.optJSONObject("item") ?: return
+        val j = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() }?.let { try { JSONObject(it) } catch (_: Exception) { null } }
+        // only a play from an earlier run of the app: Home opening again while this run plays is no crash
+        val skip = when {
+            j == null -> "nothing kept"
+            j.optBoolean("caughtUp") -> "already sent"
+            j.optInt("pid") == android.os.Process.myPid() -> "this run's own play"
+            else -> null
+        }
+        // debug: what the catch-up does, for tools/screens/tests/trakt-sync.sh C1
+        fun note(m: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "catch-up: $m") }
+        if (j == null || skip != null) { note(skip.orEmpty()); return }
+        val o = j.optJSONObject("item") ?: return note("no title")
         val item = Item(o.optString("id"), o.optString("type"), o.optString("name"), "", "", "", "")
         val videoId = j.optString("videoId")
-        val s = WatchState.spotFor(videoId, j.optString("cut"))
-        // debug: what the catch-up sends, for tools/screens/tests/trakt-sync.sh C1
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "catch-up: ${j.optString("profile").ifEmpty { "main" }} $videoId ms=${s?.ms ?: 0} of ${s?.durationMs ?: 0} signed in=${Trakt.signedInAs(j.optString("profile"))}")
+        val profile = j.optString("profile")
+        val s = WatchState.spotFor(videoId, j.optString("cut"))?.takeIf { it.ms > 0 && it.durationMs > 0 }
+        note("${profile.ifEmpty { "main" }} $videoId ms=${s?.ms ?: 0} of ${s?.durationMs ?: 0} signed in=${Trakt.signedInAs(profile)}")
         if (s == null) return
-        if (s.ms > 0 && s.durationMs > 0) Trakt.playing(item, videoId, s.ms, s.durationMs, "paused", j.optString("profile"))
+        Prefs.setText(INTERRUPTED, j.put("caughtUp", true).toString())
+        Trakt.playing(item, videoId, s.ms, s.durationMs, "paused", profile)
     }
 
     fun resumeInterrupted(context: android.content.Context): Boolean {
@@ -520,7 +528,7 @@ object Play : PlaybackBus.Listener {
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
         val json = stream.toString()
         // armed again for a later crash (its catch-up is due again then)
-        armed = JSONObject(saved).apply { remove("caughtUp") }.toString(); left = false
+        armed = JSONObject(saved).apply { remove("caughtUp"); put("pid", android.os.Process.myPid()) }.toString(); left = false
         Prefs.setText(INTERRUPTED, armed)
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)

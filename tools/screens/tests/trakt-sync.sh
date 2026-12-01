@@ -64,11 +64,12 @@ RD=0123456789abcdef0123456789abcdef01234567/0@Real-cachesvc
 sleep 0.5
 
 cap TV 14
-# --- TV A: Living room signed in (Account 1), plays S1 E2 from 1:01 for 10 s with no pause, then the app dies
+# --- TV A, one launch: Living room signs in (Account 1) and marks the Real-cachesvc copy DOWN (for D1), then plays S1 E2
+# from 1:01 for about 10 s with no pause, then the app dies
 go --ez testNewTv true --es testServer http://10.0.2.2:18200 --es testTrakt $TRAKT --es testTraktId cid-test --es testTraktSecret sec-test \
-  --es testProfiles living-room --es testProfile living-room --ez testTraktSignIn true
-si=$(waitlog "signed in:" 8)
-go --es testPlay $TRAKT/test.mp4 --ei testEp 2 --el testFrom 61000; sleep 10
+  --es testProfiles living-room --es testProfile living-room --ez testTraktSignIn true --es testProviders 2 --es testDead "$RD" \
+  --es testPlay $TRAKT/test.mp4 --ei testEp 2 --el testFrom 61000
+sleep 12; si=$(log | grep "signed in:" | tail -1)
 $A shell am force-stop $PKG
 
 cap C1 6
@@ -101,10 +102,9 @@ pct=$(echo "$r" | grep -o 'pct=[0-9.]*' | cut -d= -f2)
 ok=$(python3 -c "print(1 if '$pct' and '$got' and abs(float('$pct') - float('$got')) <= 0.1 else 0)")
 [ "$ok" = 1 ] && res H2 1 "resumes at Trakt's ${pct}%" || res H2 0 "'$r', Trakt has ${got}%"
 
-cap D1 8
-# --- D1: TV A marks the Real-cachesvc copy DOWN; a new TV shows it DOWN
-server; sleep 0.5
-go --es testProviders 2 --es testPick "''" --es testDead "$RD"; rdon=$(onserver "$RD")
+cap D1 6
+# --- D1: the Real-cachesvc copy TV A marked DOWN shows DOWN on a new TV
+server; rdon=$(onserver "$RD")
 go --ez testNewTv true --es testProviders 2 --es testPick "''"
 title; c=$(cards)
 keys=$(log | grep -o 'keys: .*' | tail -1)
