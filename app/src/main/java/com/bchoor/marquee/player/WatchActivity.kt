@@ -131,7 +131,6 @@ class WatchActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        enterFullscreen()
 
         val raw = intent.getStringExtra(EXTRA_STREAM).orEmpty()
         streamJson = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
@@ -153,6 +152,7 @@ class WatchActivity : AppCompatActivity() {
         }
         root.addView(playerView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        enterFullscreen()
         styleSubtitles(playerView.subtitleView)
 
         Bitrates.reset()
