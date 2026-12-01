@@ -36,10 +36,15 @@ sleep 7
 diag() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; echo "DIAG $1: playing=$(state) nodes: $($A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -oE '(resource-id|text|focused)="[^"]+"' | grep -v '=\"false' | grep -E 'id/|focused="true"' | sed 's#com.bchoor.marquee:id/##' | tr '\n' ' ' | cut -c1-600)"; $A logcat -d -s MarqueeScrub AndroidRuntime:E ExoPlayerImplInternal:E | tail -3; $A logcat -d | grep -E "FATAL|PlayerActivity" | tail -3; }
 diag start
 # 1: pause (the controls come up), focus the timeline, Right x2, OK
+top() { log "TOP $1: $($A shell dumpsys activity activities | grep -m1 -E "ResumedActivity" | cut -c1-140)"; }
+top beforePause
 $A shell input keyevent 127; sleep 1
+top afterPause
 toline
+top afterToline
 $A shell input keyevent 22; sleep 0.4; $A shell input keyevent 22; sleep 0.4
-raw 14
+top afterRights
+$A logcat -d | grep -E "FATAL|Process .* has died|PlayerActivity.*(finish|onDestroy)|Force finishing|ANR" | tail -5 | while read -r l; do log "LOG $l"; done
 diag afterRights
 before=$(seeks)
 $A shell input keyevent 23; sleep 1.5
