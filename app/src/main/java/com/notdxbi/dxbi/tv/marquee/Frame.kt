@@ -496,7 +496,7 @@ abstract class PageActivity : AppCompatActivity() {
     private fun legacyHold() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && debugProp("legacyhold") == "1"
 
     private var holdReceiver: android.content.BroadcastReceiver? = null
-    override fun onStart() { super.onStart(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold() }
+    override fun onStart() { super.onStart(); if (::menu.isInitialized) menu.shown(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold() }
     override fun onStop() { holdReceiver?.let { unregisterReceiver(it) }; holdReceiver = null; super.onStop() }
 
     private fun registerHold() {
@@ -652,7 +652,14 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
     /** The menu's pages, as chosen in Settings (Shows, Movies, Collections, Anime, My List) */
     fun shown() {
         val prefs = act.getSharedPreferences("marquee", android.content.Context.MODE_PRIVATE)
-        items["profile"]?.visibility = if (Plugins.profiles.isNotEmpty()) View.VISIBLE else View.GONE
+        items["profile"]?.let { item ->
+            item.visibility = if (Plugins.profiles.isNotEmpty()) View.VISIBLE else View.GONE
+            val label = Plugins.profileLabel(Plugins.profile)
+            item.contentDescription = label
+            (item.getChildAt(1) as TextView).text = label
+            if (Trakt.avatar(Plugins.profile).isEmpty()) (item.getChildAt(0) as ImageView).setImageDrawable(LetterIcon(label, act))
+            else avatar()
+        }
         for ((key, on) in listOf(HomeActivity.MOVIES to Prefs.showMovies, HomeActivity.COLLECTIONS to Prefs.showMovies, HomeActivity.SHOWS to Prefs.showShows,
             HomeActivity.ANIME to prefs.getBoolean("anime", false), HomeActivity.MY_LIST to Prefs.showLibrary))
             items[key]?.visibility = if (on) View.VISIBLE else View.GONE
