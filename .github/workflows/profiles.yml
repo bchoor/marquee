@@ -40,7 +40,7 @@ jobs:
           script: adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk && timeout 120 bash tools/screens/tests/profiles-sync.sh </dev/null; echo "exit=$?"
       - name: Results
         if: always()
-        run: cat profiles/result.txt | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cat profiles/result.txt | tee -a "$GITHUB_STEP_SUMMARY"; ! grep -q FAIL profiles/result.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
