@@ -99,6 +99,9 @@ object Tmdb {
             // films and shows alike (the same sample), so Discover's count shows both kinds were asked for
             path.startsWith("/discover/") || path.contains("/recommendations") || path.contains("/similar") -> sample
             // a show's id and one season's episodes (the card check's episode scores)
+            // a person: one name search answer and their credits (the Search screen's person rows)
+            path.startsWith("/search/person") -> Api.previewAsset("tmdb-person.json")?.optJSONObject("search")
+            path.matches(Regex("^/person/\\d+/combined_credits$")) -> Api.previewAsset("tmdb-person.json")?.optJSONObject("credits")
             path.startsWith("/find/") -> JSONObject().put("tv_results", org.json.JSONArray().put(JSONObject().put("id", 1396)))
             Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
             else -> null

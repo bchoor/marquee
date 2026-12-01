@@ -1,0 +1,2 @@
+# Search: a person's name shows the person rows (Starring, Supporting) after the fetch. Debug builds answer TMDB from tools' sample (app/src/debug/assets/preview/tmdb-person.json).
+person: START WAIT20 LEFT UP UP OK WAIT6 TYPE:zendaya READY:Starring WAIT3 TEXT:Starring
