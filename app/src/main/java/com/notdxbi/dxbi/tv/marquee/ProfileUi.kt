@@ -94,6 +94,7 @@ object ProfileUi {
                 }
             }
             .setNegativeButton("Back") { _, _ -> manage(act, done) }
+            .setOnCancelListener { manage(act, done) }
             .show()
     }
 
@@ -117,7 +118,7 @@ object ProfileUi {
                 else { Prefs.setSet("profiles", Prefs.set("profiles") + n); Household.changed() }
                 manage(act, done)
             }
-            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.show()
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
     }
 
     private fun rename(act: AppCompatActivity, name: String, done: () -> Unit) {
@@ -132,7 +133,7 @@ object ProfileUi {
                 }
                 manage(act, done)
             }
-            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.show()
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
     }
 
     private fun remove(act: AppCompatActivity, name: String, done: () -> Unit) {
@@ -146,7 +147,7 @@ object ProfileUi {
                 Household.changed()
                 manage(act, done)
             }
-            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.show()
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
     }
 
     /** Trakt's device-code sign-in for [name]: a code to enter on a phone, checked until it is entered */

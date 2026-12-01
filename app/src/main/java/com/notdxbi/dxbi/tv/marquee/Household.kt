@@ -42,7 +42,7 @@ object Household {
     }
 
     /** The server this TV's copy was last matched with: a different server is read first and never written over */
-    private fun matched() = Prefs.text("household_server") == MarqueeServer.normal(MarqueeServer.address)
+    private fun matched() = Prefs.text("household_server").let { it.isEmpty() || it == MarqueeServer.normal(MarqueeServer.address) }
 
     private fun push() {
         if (!MarqueeServer.connected || !matched()) return
@@ -68,9 +68,11 @@ object Household {
             }
         } catch (_: Exception) { null } ?: return@withContext false
         val theirs = remote.optLong("updatedAt")
-        if (!matched()) {
-            // a new server: take its copy (whatever the times say) and keep this TV's own when it has none
-            Prefs.setText("household_server", MarqueeServer.normal(MarqueeServer.address))
+        val cur = MarqueeServer.normal(MarqueeServer.address)
+        val was = Prefs.text("household_server")
+        if (was != cur) Prefs.setText("household_server", cur)
+        if (was.isNotEmpty() && was != cur) {
+            // another server than this TV's copy came from: take its copy (whatever the times say), keep this TV's own when it has none
             if (theirs > 0) { apply(remote); return@withContext true }
             return@withContext false
         }
@@ -92,13 +94,13 @@ object Household {
                     val o = a.optJSONObject(i) ?: continue
                     val n = o.optString("name")
                     if (n.isNotEmpty()) names += n
-                    if (n.isNotEmpty()) Prefs.setText("profile_label:$n", o.optString("label"))
+                    if (n.isNotEmpty() && o.has("label")) Prefs.setText("profile_label:$n", o.optString("label"))
                     // a profile with no picture on the server keeps the one this TV has
                     o.optString("avatar").takeIf { it.startsWith("http") }?.let { Prefs.setText("trakt_avatar:$n", it) }
                 }
             }
             Prefs.setSet("profiles", names)
-            if (Plugins.profile.isNotEmpty() && Plugins.profile !in names) Prefs.setText("profile", "")
+            if (Plugins.profile.isNotEmpty() && Plugins.profile !in names) { Prefs.setText("profile", ""); Session.addons = emptyList() }
             Prefs.setText("household_at", d.optLong("updatedAt").toString())
         } finally { applying = false }
     }
