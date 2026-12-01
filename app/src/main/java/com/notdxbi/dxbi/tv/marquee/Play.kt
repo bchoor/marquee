@@ -195,6 +195,9 @@ object Play : PlaybackBus.Listener {
             // how long the title is: a file far shorter than it is Real-Debrid's failed clip (0: not known)
             .put("titleMs", titleMs)
         source.headers?.let { stream.put("headers", it) }
+        // a plugin's stream: DASH, and the licence URL the TV's own Widevine asks (marquee-server docs/plugins.md)
+        source.json.optString("manifestType").ifEmpty { null }?.let { stream.put("manifestType", it) }
+        source.json.optJSONObject("drm")?.let { stream.put("drm", it) }
         // debug builds only (HomeActivity "testDeadAfterMs"): the first try waits that long for its first picture, a fallback the usual 20 s
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && !fallback) Prefs.text("test_dead_after").toLongOrNull()?.takeIf { it > 0 }?.let { stream.put("deadAfterMs", it) }
         // marquee-server's scrub pictures: its name for this file and the title it is (not for Emby copies,
@@ -244,7 +247,7 @@ object Play : PlaybackBus.Listener {
         // kept until the player closes or is left on purpose: if the app dies first (a crash, a kill, an
         // install over it), the next launch reopens this video at its spot (Bikram, 2026-11-29)
         armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
-            .put("label", episodeLabel).put("cut", playingCut).toString()
+            .put("label", episodeLabel).put("cut", playingCut).put("profile", Plugins.profile).put("pid", android.os.Process.myPid()).toString()
         Prefs.setText(INTERRUPTED, armed)
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
@@ -452,6 +455,8 @@ object Play : PlaybackBus.Listener {
         val report = when { pauseSent -> "paused"; !paused && now - sentAt >= 10_000 -> "playing"; else -> null }
         if (report != null) sentAt = now
         WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, report = report, cut = playingCut)
+        // a plugin's title stays out of the Stremio library (the plugin keeps its own Up next)
+        if (Plugins.ownsId(item.id)) return
         val entry = Api.libraryItem(library[item.id], item).put("removed", false)
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
@@ -475,6 +480,33 @@ object Play : PlaybackBus.Listener {
      * On launch: the video that was playing when the app died (a crash, a kill, an install over it) opens again,
      * on the same source, at the spot kept for it. Nothing after a normal close or after Home / TV off.
      */
+    /**
+     * On launch after the app died mid-video: Trakt never heard the pause, so its spot is sent now, as a pause
+     * for the profile that was watching, from the spot this TV last kept. Once per interruption.
+     */
+    fun catchUp() {
+        val j = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() }?.let { try { JSONObject(it) } catch (_: Exception) { null } }
+        // only a play from an earlier run of the app: Home opening again while this run plays is no crash
+        val skip = when {
+            j == null -> "nothing kept"
+            j.optBoolean("caughtUp") -> "already sent"
+            j.optInt("pid") == android.os.Process.myPid() -> "this run's own play"
+            else -> null
+        }
+        // debug: what the catch-up does, for tools/screens/tests/trakt-sync.sh C1
+        fun note(m: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "catch-up: $m") }
+        if (j == null || skip != null) { note(skip.orEmpty()); return }
+        val o = j.optJSONObject("item") ?: return note("no title")
+        val item = Item(o.optString("id"), o.optString("type"), o.optString("name"), "", "", "", "")
+        val videoId = j.optString("videoId")
+        val profile = j.optString("profile")
+        val s = WatchState.spotFor(videoId, j.optString("cut"))?.takeIf { it.ms > 0 && it.durationMs > 0 }
+        note("${profile.ifEmpty { "main" }} $videoId ms=${s?.ms ?: 0} of ${s?.durationMs ?: 0} signed in=${Trakt.signedInAs(profile)}")
+        if (s == null) return
+        Prefs.setText(INTERRUPTED, j.put("caughtUp", true).toString())
+        Trakt.playing(item, videoId, s.ms, s.durationMs, "paused", profile)
+    }
+
     fun resumeInterrupted(context: android.content.Context): Boolean {
         val saved = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() } ?: return false
         Prefs.setText(INTERRUPTED, "")
@@ -495,8 +527,9 @@ object Play : PlaybackBus.Listener {
         next = null; nextUp = null; lastSource = null; prefetch = null
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false
         val json = stream.toString()
-        armed = saved; left = false
-        Prefs.setText(INTERRUPTED, saved)
+        // armed again for a later crash (its catch-up is due again then)
+        armed = JSONObject(saved).apply { remove("caughtUp"); put("pid", android.os.Process.myPid()) }.toString(); left = false
+        Prefs.setText(INTERRUPTED, armed)
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
