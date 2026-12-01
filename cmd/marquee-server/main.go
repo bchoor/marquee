@@ -16,9 +16,11 @@ import (
 	"github.com/bchoor/marquee-server/internal/httpapi"
 	"github.com/bchoor/marquee-server/internal/mediaserver"
 	"github.com/bchoor/marquee-server/internal/meta"
+	"github.com/bchoor/marquee-server/internal/plugins"
 	"github.com/bchoor/marquee-server/internal/radarr"
 	"github.com/bchoor/marquee-server/internal/scrub"
 	"github.com/bchoor/marquee-server/internal/settings"
+	"github.com/bchoor/marquee-server/internal/shared"
 	"github.com/bchoor/marquee-server/internal/trakt"
 	"github.com/bchoor/marquee-server/internal/tvs"
 	"github.com/bchoor/marquee-server/internal/usage"
@@ -69,6 +71,13 @@ func main() {
 		go tr.Playing(ctx)
 	}
 
+	pluginList, err := plugins.Parse(cfg.Plugins)
+	if err != nil {
+		log.Error("MARQUEE_PLUGINS", "err", err) // the good entries still load
+	}
+	ext := plugins.New(pluginList, cfg.PluginToken, log)
+	go ext.Watch(ctx)
+
 	var scrubber httpapi.Scrubber
 	if cfg.ScrubEnabled && probe.FFmpeg != "" {
 		s, err := scrub.New(ctx, cfg, probe, lib, log)
@@ -90,12 +99,16 @@ func main() {
 			TMDB:    tmdb,
 			Ratings: ratings,
 			Trakt:   tr,
-			Radarr:  radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
-			Scrub:   scrubber,
+
+			TraktProfiles: trakt.NewProfiles(ctx, cfg.TraktClientID, cfg.TraktClientSecret, cfg.Data, config.Version, log),
+			Radarr:        radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
+			Scrub:         scrubber,
 
 			Settings: st,
 			TVs:      tvs.Open(cfg.Data),
 			Grabs:    httpapi.OpenGrabs(cfg.Data),
+			Plugins:  ext,
+			Shared:   shared.Open(cfg.Data),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

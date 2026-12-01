@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// What the TVs are playing, the way Emby does it (Bikram, 2026-11-29: "server-led, like Emby"): each TV
+// What the TVs are playing, the way Emby does it ("server-led, like Emby", 2026-11-29): each TV
 // reports here every 10 s while it plays and at once on a pause or a stop; the server keeps the latest spot
 // of each film or episode and tells Trakt on a pause or a stop. A TV that goes quiet while playing (the app
 // crashed, the TV was switched off) is treated as paused after quietAfter, so its spot still reaches Trakt.
@@ -41,7 +41,7 @@ type playingState struct {
 }
 
 // CutSpot is where a film or episode was left in one cut (Extended, Director's Cut…; "" = plain or
-// Theatrical), as the TVs reported it, so every TV resumes each cut at its own spot (Bikram, 2026-11-29).
+// Theatrical), as the TVs reported it, so every TV resumes each cut at its own spot (2026-11-29).
 type CutSpot struct {
 	ID         string    `json:"id"`
 	Cut        string    `json:"cut"`
@@ -52,7 +52,14 @@ type CutSpot struct {
 
 const maxCuts = 2000
 
-func (t *Trakt) cutsFile() string { return filepath.Join(filepath.Dir(t.file), "spots.json") }
+// cutsFile is spots.json for the main account and spots-<profile>.json for a profile's.
+func (t *Trakt) cutsFile() string {
+	name := "spots.json"
+	if p, ok := strings.CutPrefix(filepath.Base(t.file), "profile-"); ok {
+		name = "spots-" + p
+	}
+	return filepath.Join(filepath.Dir(t.file), name)
+}
 
 // loadCuts reads the kept spots once (caller holds p.mu).
 func (t *Trakt) loadCuts() {
