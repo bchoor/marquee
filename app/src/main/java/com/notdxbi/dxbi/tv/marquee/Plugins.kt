@@ -64,7 +64,7 @@ object Plugins {
     /** The turned-on plugins as add-ons, after the account's own; a plugin that is down is left out */
     suspend fun addons(): List<Addon> = on.mapNotNull { (id, _) ->
         val url = "$base/plugins/$id/stremio/manifest.json"
-        try { Addon(url, Api.get(url, 10_000)) } catch (_: Exception) { null }
+        try { Api.read(url, 10_000) { Addon(url, it) } } catch (_: Exception) { null }
     }
 
     // ---- Sign-in (device code) ----
