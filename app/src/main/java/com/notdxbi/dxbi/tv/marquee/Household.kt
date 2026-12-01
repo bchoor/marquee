@@ -42,7 +42,7 @@ object Household {
     }
 
     /** The server this TV's copy was last matched with: a different server is read first and never written over */
-    private fun matched() = Prefs.text("household_server").let { it.isEmpty() || it == MarqueeServer.normal(MarqueeServer.address) }
+    private fun matched() = Prefs.text("household_server") == MarqueeServer.normal(MarqueeServer.address)
 
     private fun push() {
         if (!MarqueeServer.connected || !matched()) return
