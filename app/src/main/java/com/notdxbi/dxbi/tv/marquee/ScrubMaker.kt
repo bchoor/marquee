@@ -35,6 +35,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.concurrent.thread
 
 /**
@@ -100,6 +103,8 @@ class ScrubMaker(
         fun id(ms: Long): Long
         /** The keyframe at or before [ms]; null when the film has none there */
         fun read(ms: Long): Frame?
+        /** How many keyframes may be read at once (an MP4's one extractor reads one at a time) */
+        val inFlight: Int get() = 1
         fun close() {}
     }
 
@@ -121,6 +126,25 @@ class ScrubMaker(
     fun stop() {
         stopped = true
         worker?.interrupt()
+    }
+
+    /**
+     * One keyframe, read while the maker has the line; [aimedAt] is the hold count the order was aimed at. Playback
+     * taking the line back (a hold) ends it at once with [Reaim]: the maker waits, then aims again
+     */
+    private fun readKey(keys: Keys, ms: Long, aimedAt: Int): Frame? {
+        var tries = 0
+        while (true) {
+            if (stopped) throw Stop()
+            if (!reads.clear || reads.holds.get() != aimedAt) throw Reaim()
+            try { return keys.read(ms) } catch (_: SourceReads.Held) { throw Reaim() } catch (e: IOException) {
+                if (stopped) throw Stop()
+                if (reads.noRanges) throw Cannot("the source does not serve ranges")
+                if (!reads.clear || reads.holds.get() != aimedAt) throw Reaim()
+                if (++tries >= 3) throw e
+                Thread.sleep(1_000L * tries)
+            }
+        }
     }
 
     /** Playback had the line while a picture waited: the order is aimed again before it is read */
@@ -268,16 +292,25 @@ class ScrubMaker(
             sentAt = SystemClock.elapsedRealtime()
         }
         progress = Progress(done, n)
+        val pool = Executors.newFixedThreadPool(PARALLEL_READS) { r -> Thread(r, "scrub-read").apply { isDaemon = true } }
         var finished = false
         try {
             var order = emptyList<Int>()
             var at = 0
             var aimedAt = -1
+            // the keyframes being read ahead, by spot: only while the maker has the line, none once playback takes it back
+            val ahead = LinkedHashMap<Int, Future<Frame?>>()
+            fun drop() {
+                ahead.values.forEach { it.cancel(true) }
+                ahead.clear()
+            }
             while (true) {
                 if (stopped) throw Stop()
+                // playback has the line: nothing more is read until it gives it back
+                if (!reads.clear) { drop(); log("reads: 0 in flight"); if (!reads.await()) throw Stop() }
                 // aimed once the maker may read again, from where the film is then
-                if (!reads.clear && !reads.await()) throw Stop()
                 if (reads.holds.get() != aimedAt) {
+                    drop()
                     aimedAt = reads.holds.get()
                     val pos = positionMs()
                     order = aim((pos / UNIT_MS).toInt().coerceIn(0, n - 1)); at = 0
@@ -290,7 +323,27 @@ class ScrubMaker(
                 val known = keys.id(ms)
                 var picture = if (known >= 0) made[known] else null
                 if (picture == null) {
-                    val frame = try { turn(aimedAt) { keys.read(ms) } } catch (_: Reaim) { continue } catch (e: IOException) { log("picture $i skipped: ${e.javaClass.simpleName}"); null }
+                    // this spot and the next ones in the order, each read on its own (the decoder takes them in order)
+                    val was = ahead.size
+                    var k = at
+                    while (ahead.size < keys.inFlight && k < order.size) {
+                        val spot = order[k++]
+                        if (tried[spot] || ahead.containsKey(spot)) continue
+                        val id = keys.id(spot * UNIT_MS)
+                        if (id >= 0 && made.containsKey(id)) continue
+                        val aim = aimedAt
+                        ahead[spot] = pool.submit(java.util.concurrent.Callable<Frame?> { readKey(keys, spot * UNIT_MS, aim) })
+                    }
+                    if (was == 0 && ahead.size > 1) log("reads: ${ahead.size} in flight")
+                    val job = ahead.remove(i) ?: pool.submit(java.util.concurrent.Callable<Frame?> { readKey(keys, ms, aimedAt) })
+                    val frame = try { job.get() } catch (e: ExecutionException) {
+                        when (val c = e.cause) {
+                            is Reaim -> { drop(); continue }
+                            is Stop, is Cannot -> throw c
+                            is IOException -> { log("picture $i skipped: ${c.javaClass.simpleName}"); null }
+                            else -> throw c ?: e
+                        }
+                    }
                     if (frame != null) {
                         picture = made[frame.id]
                         if (picture == null) {
@@ -319,6 +372,7 @@ class ScrubMaker(
             }
             finished = true
         } finally {
+            pool.shutdownNow()
             // closed or failed part way: what was made is kept on the server for the next play
             if (!finished) sendPart("close")
         }
@@ -629,11 +683,13 @@ class ScrubMaker(
         private val nal: Int,
         private val cues: List<Cue>,
     ) : Keys {
+        /** Each read opens its own range of the file: several run at once while the maker has the line */
+        override val inFlight get() = PARALLEL_READS
         /** How big keyframe blocks have been: the next read asks for a little more than that */
-        private var sizes = 0L
-        private var count = 0
+        @Volatile private var sizes = 0L
+        @Volatile private var count = 0
         /** How long the cluster's own header was last time: where the search for the block starts */
-        private var lastSkip = 7
+        @Volatile private var lastSkip = 7
 
         private fun at(ms: Long): Int {
             var lo = 0
@@ -1146,6 +1202,8 @@ class ScrubMaker(
         private const val UNIT_MS = 10_000L
         private const val COARSE_MS = 60_000L
         private const val DV = "video/dolby-vision"
+        /** Keyframes read at once while the maker has the line (paused, or playback's buffer full); one decoder takes them */
+        private const val PARALLEL_READS = 4
         /** "made spot <n>" for each picture: debug builds, or log.tag.ScrubMaker DEBUG */
         private val DEBUG_SPOTS get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG || Log.isLoggable(SourceReads.TAG, Log.DEBUG)
         /** How often the pictures made so far go to the server */

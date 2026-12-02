@@ -9,6 +9,8 @@
 #      "Partial | <n>/37 · <p>%" row, with no pause
 #   R1 then a seek to about 5:00 and a second pause: "aim: <s>" near 300 s within 2 s, the next picture made is the
 #      nearest 1-minute spot not made yet, and no spot is made twice in the play ("made spot <n>", debug builds)
+#   V1 while paused "reads: 4 in flight" (MKV: several keyframes read at once); within 0.5 s of each "held:",
+#      "reads: 0 in flight"
 # Plays 1 and 2 read the source at 50 KB/s (the film is 39 KB/s), so the buffer never fills in the test; play 3 at full speed.
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -18,7 +20,7 @@ WORK=$(mktemp -d)
 mkdir -p "$WORK/films" "$WORK/bifs" "$OUT"
 T0=$(date +%s)
 ffmpeg -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=10:duration=360" -f lavfi -i "sine=frequency=440:duration=360" \
-  -c:v libx264 -preset ultrafast -g 20 -keyint_min 20 -qp 24 -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart "$WORK/films/film.mp4" </dev/null
+  -c:v libx264 -preset ultrafast -g 20 -keyint_min 20 -qp 24 -pix_fmt yuv420p -c:a aac -b:a 64k "$WORK/films/film.mkv" </dev/null
 echo 50000 > "$WORK/rate"
 SLOG="$OUT/scrub-pause-server.log"; : > "$SLOG"
 SOURCE_RATE_FILE="$WORK/rate" python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$SLOG" </dev/null >/dev/null 2>&1 &
@@ -49,7 +51,7 @@ until_count() {
 play() { # <key>
   $A shell am force-stop $P; $A logcat -c
   $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
-    --es stream "'{\"url\":\"http://10.0.2.2:8096/film.mp4\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"$1\",\"scrubTitle\":\"tt0000003\"}'" >/dev/null
+    --es stream "'{\"url\":\"http://10.0.2.2:8096/film.mkv\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"$1\",\"scrubTitle\":\"tt0000003\"}'" >/dev/null
 }
 # the time on the TV when a key is pressed (the log's clock)
 key() { $A shell "date +%s.%N; input keyevent $1" | head -1 >> "$WORK/keys"; }
@@ -98,7 +100,7 @@ def check(name, ok, text):
     fail = fail or not ok
 a = said('a')
 for t, x in a:
-    if x.startswith(('scrubbing rows:', 'free:', 'held:', 'cut ', 'aim:', 'made spot', 'CRASH')): print('  a %.2f %s' % (t - (keys[0] if keys else 0), x))
+    if x.startswith(('scrubbing rows:', 'free:', 'held:', 'cut ', 'aim:', 'made spot', 'reads:', 'CRASH')): print('  a %.2f %s' % (t - (keys[0] if keys else 0), x))
 paused, resumed = (keys + [0, 0])[:2]
 free = next((t for t, x in a if x == 'free: paused' and t >= paused), None)
 rowsp = [x for t, x in a if paused <= t < resumed and re.fullmatch(r'scrubbing rows: Partial \| \d+/37 · \d+%', x)]
@@ -134,6 +136,11 @@ if aims:
           '"aim: %d s" %.2f s after the second pause, next picture spot %s (nearest 1-minute spot not made: %d), spots made %s' % (s2, t2 - pause2, nxt, want, nums))
 else:
     check('R1', False, 'no "aim:" after the second pause; spots made %s' % nums)
+# V1: several reads at once while paused, none within 0.5 s of each hold
+four = [t for t, x in a if x == 'reads: 4 in flight' and paused <= t < resumed]
+holds = [t for t, x in a if x.startswith('held: ') and t >= paused]
+late = [round(h - paused, 2) for h in holds if not any(h <= t <= h + 0.5 for t, x in a if x == 'reads: 0 in flight')]
+check('V1', bool(four) and bool(holds) and not late, '"reads: 4 in flight" while paused: %s, holds %d, holds with no "reads: 0 in flight" within 0.5 s: %s' % ('yes' if four else 'no', len(holds), late or 'none'))
 check('P3', fb is not None and pb is not None and not any(x == 'free: paused' for t, x in b), '%s, then row %s' % ('"free: buffer"' if fb else 'no "free: buffer"', pb[len('scrubbing rows: '):] if pb else 'never'))
 sys.exit(1 if fail else 0)
 PY
