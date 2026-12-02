@@ -32,7 +32,7 @@ def toprow(xml):
     box = lambda d: [int(v) for v in re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', d).groups()]
     cls = lambda d: re.search(r' class="([^"]*)"', d).group(1)
     fx1, fy1, fx2, fy2 = box(f)
-    peers = [box(d)[1] for d in nd if cls(d) == cls(f) and box(d)[0] == fx1 and box(d)[2] == fx2]
+    peers = [box(d)[1] for d in nd if cls(d) == cls(f) and box(d)[0] == fx1 and box(d)[2] == fx2 and box(d)[3] - box(d)[1] == fy2 - fy1]
     desc = re.search(r'content-desc="([^"]*)"', f)
     print('TOPROW: focused %r at y=%d, rows on screen start at %s' % (desc.group(1) if desc else '', fy1, sorted(peers)))
     return len(peers) >= 2 and fy1 == min(peers) and desc is not None and '·' in desc.group(1)
