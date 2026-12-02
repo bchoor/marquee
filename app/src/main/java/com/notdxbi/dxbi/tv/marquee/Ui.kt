@@ -398,8 +398,16 @@ fun <T : View> T.clipsOwnEdges(): T = apply {
     if (this is ViewGroup) { clipChildren = false; clipToPadding = false }
 }
 
-/** A sideways row of chips or pills; [edge] is the fade and the room kept for the focused one */
-fun hScroll(ctx: Context, content: View, edge: Int = 24) = android.widget.HorizontalScrollView(ctx).apply {
+/**
+ * A sideways row of chips or pills; [edge] is the fade and the room kept for the focused one.
+ * The fade covers the whole edge, padding included: Android draws a fading edge inside the padding by default,
+ * which left the padding strip past it unfaded (a chip cut off at the scroller's edge).
+ */
+fun hScroll(ctx: Context, content: View, edge: Int = 24): android.widget.HorizontalScrollView = object : android.widget.HorizontalScrollView(ctx) {
+    override fun isPaddingOffsetRequired() = true
+    override fun getLeftPaddingOffset() = -paddingLeft
+    override fun getRightPaddingOffset() = paddingRight
+}.apply {
     isHorizontalScrollBarEnabled = false
     clipToPadding = false
     isHorizontalFadingEdgeEnabled = true
