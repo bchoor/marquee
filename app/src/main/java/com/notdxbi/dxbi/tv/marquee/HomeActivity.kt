@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.notdxbi.dxbi.tv.BuildConfig
 import org.json.JSONObject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -74,8 +75,17 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var splash: Splash? = null
     private val bornAt = android.os.SystemClock.uptimeMillis()
 
-    /** The splash is the page's cover: it takes every key while it shows (never longer than 8 s) */
-    override fun covered() = splash?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
+    /** The splash is the page's cover: it takes every key while it shows (never longer than 8 s), bar the profile cards on it */
+    override fun covered() = cards == null && splash?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
+    /** The profile cards along the bottom of the splash, while they show */
+    private var cards: View? = null
+    /** Profile cards are on their way (the splash holds for them) */
+    private var cardsPlanned = false
+    /** The profile Home's rows were loaded for */
+    private var loadedFor = ""
+    private var loadJob: Job? = null
+    private var shownNames = listOf<String>()
+    private fun cardNames() = (listOf("") + Plugins.profiles).map { Plugins.profileLabel(it) }
     private val prefs by lazy { getSharedPreferences("marquee", MODE_PRIVATE) }
     /** Anime rows and the Anime page; off unless turned on in Settings */
     private val showAnime: Boolean get() = prefs.getBoolean("anime", false)
@@ -102,6 +112,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             // Home was hidden under the splash, so the remote lands once it shows
             // (it was hidden, so no row could take the remote before; rows inserted meanwhile can have moved it)
             it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
+            // opened from the TV's home screen with more than one profile: who's watching, as cards along the splash's bottom
+            if (intent.action == Intent.ACTION_MAIN && Plugins.profiles.isNotEmpty()) planCards(it)
             it.start()
         }
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
@@ -112,7 +124,16 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             withTimeoutOrNull(3_000) { Household.pull() }
             refreshMenu()
             launch { DeadSources.pull() }
-            if (Plugins.profiles.isNotEmpty()) askProfile()
+            if (Plugins.profiles.isEmpty()) return@launch
+            val s = splash?.takeIf { it.view.isAttachedToWindow }
+            when {
+                // the household's profiles may have changed meanwhile: the cards show them
+                cards != null -> if (cardNames() != shownNames) showCards() else {}
+                cardsPlanned -> {}
+                // a new TV that learned its profiles from the server: cards too, if the splash is still up
+                s != null && planCards(s) -> {}
+                else -> askProfile()
+            }
         }
         if (savedInstanceState == null) Play.catchUp()
         if (savedInstanceState == null) fromHomeScreen(intent)
@@ -121,6 +142,69 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
 
     private fun askProfile() = ProfileUi.picker(this)
+
+    /** The splash holds for the profile cards, which show once its falling piece has gone; false if it is already fading */
+    private fun planCards(s: Splash): Boolean {
+        if (!s.hold()) return false
+        cardsPlanned = true
+        s.onCardsTime = { showCards() }
+        return true
+    }
+
+    /** The profile cards in the band under the splash's lockup (again after Manage profiles, or new profiles from the server) */
+    private fun showCards() {
+        val s = splash ?: return
+        if (isFinishing || !s.view.isAttachedToWindow) return
+        cards?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val w = s.view.width.toFloat()
+        val h = s.view.height.toFloat()
+        val top = s.lockupBottom(w, h) + dp(16) // below MARQUEE even as its letters rise in from under it
+        val row = ProfileUi.splashCards(this, Plugins.profile, { pickProfile(it) }) { ProfileUi.manage(this) { if (cards != null) showCards() } }
+        val band = FrameLayout(this).apply {
+            setBackgroundColor(Ui.BG)
+            addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
+        }
+        val holder = FrameLayout(this).apply {
+            addView(band, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (h - top).toInt(), android.view.Gravity.BOTTOM))
+        }
+        overlay(holder)
+        cards = holder
+        shownNames = cardNames()
+        s.showCards(top)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "cards t=${s.elapsed()} top=${top.toInt()} names=${shownNames.joinToString(",")}")
+    }
+
+    /** A card picked (Back: the last profile): the cards leave and the splash goes on; another profile reloads Home under it */
+    private fun pickProfile(name: String) {
+        val s = splash ?: return
+        val v = cards ?: return
+        cards = null
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "picked ${Plugins.profileLabel(name)} t=${s.elapsed()}")
+        if (name != Plugins.profile) Plugins.useProfile(name)
+        if (name != loadedFor) { s.reloading(); reloadForProfile() }
+        s.release { (v.parent as? ViewGroup)?.removeView(v) }
+    }
+
+    /** Home's rows again, for the profile just picked (still hidden under the splash) */
+    private fun reloadForProfile() {
+        loadJob?.cancel()
+        Session.addons = emptyList()
+        allRows.clear(); traktTitles = listOf(); frontTitles.clear(); liveCards = emptyList(); libraryRead = false
+        settled = false; userMoved = false; collectionRows.clear(); candidates = emptyList()
+        render()
+        refreshMenu()
+        startLoad()
+        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }
+    }
+
+    /** Loads every row; once all are in, each page's layout is kept (a load cut short by a profile change keeps nothing) */
+    private fun startLoad() {
+        loadedFor = Plugins.profile
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "home rows for ${Plugins.profileLabel(loadedFor)}")
+        val job = loadAll()
+        loadJob = job
+        lifecycleScope.launch { job.join(); if (loadJob === job && !job.isCancelled) settle() }
+    }
 
     /**
      * Debug builds only, for tools/screens/playback.sh on the emulator: "testPlay" (a video URL) plays it
@@ -398,7 +482,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // the Play build opens signed out: Stremio add-ons are optional there
         if (Api.authKey == null && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
-        if (!loaded) { loaded = true; val job = loadAll(); lifecycleScope.launch { job.join(); settle() } } else {
+        if (!loaded) { loaded = true; startLoad() } else {
             menu.shown()
             if (!menu.visible(page)) page = HOME
             menu.mark(page)
@@ -602,6 +686,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // the profile cards take the remote: Left, Right and OK move between and pick them, Back keeps the last profile
+        if (cards != null) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) pickProfile(Plugins.profile); return true }
+            window.superDispatchKeyEvent(event)
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN && !covered()) userMoved = true
         return super.dispatchKeyEvent(event)
     }
