@@ -35,7 +35,11 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         val bar: Bar? = null,
         val rows: List<Pair<String, String?>> = emptyList(),
         val raw: List<String> = emptyList(),
+        /** A titled group of rows under the column's own rows */
+        val section: Section? = null,
     )
+    /** "── Thumbnail Scrubbing ──" and its rows */
+    data class Section(val title: String, val rows: List<Pair<String, String?>>)
 
     private val wide = ctx.resources.configuration.screenWidthDp >= 720
     private val head: Typeface = ResourcesCompat.getFont(ctx, R.font.space_grotesk_bold) ?: Typeface.DEFAULT_BOLD
@@ -161,7 +165,22 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
             cell.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         }
         c.bar?.let { bar(cell, it) }
-        c.rows.filter { !it.second.isNullOrEmpty() }.forEach { (k, v) ->
+        rows(cell, c.rows)
+        c.section?.let { sec ->
+            // the title, then a hairline to the column's edge
+            cell.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(text(sec.title, 11f, Ui.MUTED, medium))
+                addView(View(ctx).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(0, dp(1), 1f).apply { marginStart = dp(8) })
+                setPadding(0, dp(8), 0, dp(2))
+            })
+            rows(cell, sec.rows)
+        }
+    }
+
+    private fun rows(cell: LinearLayout, rows: List<Pair<String, String?>>) {
+        rows.filter { !it.second.isNullOrEmpty() }.forEach { (k, v) ->
             cell.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(text(k, 13f, Ui.MUTED), LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT))

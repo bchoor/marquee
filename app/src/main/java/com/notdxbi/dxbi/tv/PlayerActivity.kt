@@ -720,13 +720,15 @@ class PlayerActivity : AppCompatActivity() {
             val r = reads
             if (r != null) {
                 maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
-                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = "Failed: $why" } })
+                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
+                    // debug builds: the emulator tests shorten how often the pictures made so far go to the server
+                    stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: com.notdxbi.dxbi.tv.marquee.ScrubMaker.PART_EVERY_MS)
                     .also { m -> c.makerProgress = { m.progress }; m.start() }
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
             } else {
-                noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: ${c.previewsText()}") }
+                noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}") }
                 lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
             }
         }
@@ -1204,9 +1206,9 @@ class PlayerActivity : AppCompatActivity() {
                     else -> null
                 }
                 // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
-                val row = c.previewsText()
+                val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
                 val kind = row.replace(digits, "#")
-                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: $row") }
+                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: $row") }
                 // the maker's wait is never silent: how far the buffer is when it starts waiting, then every 15 s
                 if (!r.clear && exo.playbackState == Player.STATE_READY && !c.scrubbing && waitTicks++ % 60 == 0)
                     android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "waiting: buffer $ahead ms of $target, memory $used of $cap bytes")
