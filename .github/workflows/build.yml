@@ -3,7 +3,8 @@ name: Build
 # Builds Marquee's signed APKs, one per processor, kept as the run's artifact "marquee":
 #   marquee-arm32.apk  32-bit ARM (armeabi-v7a): the Bravia, the Fire TV Cube and most TVs
 #   marquee-arm64.apk  64-bit ARM (arm64-v8a)
-# and the Google Play build (the "play" flavour, see app/build.gradle.kts) as the artifact "marquee-play":
+# and, when the run is started by hand with "play" ticked, the Google Play build (the "play" flavour, see
+# app/build.gradle.kts) as the artifact "marquee-play":
 #   marquee-play.aab        the app bundle to upload to Play Console
 #   marquee-play-arm32.apk  the same build as an APK, to try on a TV before uploading
 # Pushing a tag vX.Y.Z (matching version.txt) also publishes the GitHub release, with
@@ -23,6 +24,10 @@ on:
         description: "Publish v<version.txt> from this commit (main only)"
         type: boolean
         default: false
+      play:
+        description: "Also build the Google Play bundle (marquee-play)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,6 +38,7 @@ jobs:
     env:
       HAS_KEY: ${{ secrets.DXBI_TV_KEYSTORE_B64 != '' }}
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/main') }}
+      PLAY: ${{ inputs.play == true }}
     steps:
       - name: Signing key needed
         if: env.HAS_KEY != 'true'
@@ -73,14 +79,20 @@ jobs:
       # GitHub's Ubuntu runners come with the Android SDK (ANDROID_HOME); Gradle fetches what's missing
       - name: Build
         run: |
-          # full: the GitHub release APKs; play: the Google Play app bundle, plus its 32-bit APK to try on a TV
-          ./gradlew assembleFullRelease assemblePlayRelease bundlePlayRelease --no-daemon
+          # full: the GitHub release APKs; play (only when ticked): the Google Play app bundle, plus its 32-bit APK to try on a TV
+          files="marquee-arm32.apk marquee-arm64.apk"
+          if [ "$PLAY" = true ]; then
+            ./gradlew assembleFullRelease assemblePlayRelease bundlePlayRelease --no-daemon
+            cp app/build/outputs/apk/play/release/app-play-armeabi-v7a-release.apk marquee-play-arm32.apk
+            cp app/build/outputs/bundle/playRelease/app-play-release.aab marquee-play.aab
+            files="$files marquee-play-arm32.apk marquee-play.aab"
+          else
+            ./gradlew assembleFullRelease --no-daemon
+          fi
           cp app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk marquee-arm32.apk
           cp app/build/outputs/apk/full/release/app-full-arm64-v8a-release.apk marquee-arm64.apk
-          cp app/build/outputs/apk/play/release/app-play-armeabi-v7a-release.apk marquee-play-arm32.apk
-          cp app/build/outputs/bundle/playRelease/app-play-release.aab marquee-play.aab
           { echo "| File | bytes |"; echo "|---|---|"
-            for f in marquee-arm32.apk marquee-arm64.apk marquee-play-arm32.apk marquee-play.aab; do echo "| $f | $(stat -c %s "$f") |"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+            for f in $files; do echo "| $f | $(stat -c %s "$f") |"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           DXBI_TV_KEYSTORE: ${{ runner.temp }}/marquee.jks
           DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
@@ -97,6 +109,7 @@ jobs:
 
       # Google Play wants every 64-bit native library aligned to 16 KB pages (Android 15 devices)
       - name: Play bundle's native libraries are 16 KB aligned
+        if: env.PLAY == 'true'
         run: |
           mkdir -p aab && unzip -q -o marquee-play.aab 'base/lib/arm64-v8a/*' -d aab
           python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
@@ -113,6 +126,7 @@ jobs:
           PY
 
       - uses: actions/upload-artifact@v4
+        if: env.PLAY == 'true'
         with:
           name: marquee-play
           path: |

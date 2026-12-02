@@ -161,6 +161,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testAddons": stand-in add-ons and their sources, the first answering 6 s late (tools/screens/tests/addon-order.sh);
         // starts on the default order
         if (i.hasExtra("testAddons")) { Prefs.setOn("test_addons", i.getBooleanExtra("testAddons", false)); Prefs.setText("addon_order", "") }
+        // "testAddonsEmpty": aggsrc' stand-in answers with no sources (tools/screens/tests/autoplay-first.sh)
+        if (i.hasExtra("testAddonsEmpty")) Prefs.setOn("test_addons_empty", i.getBooleanExtra("testAddonsEmpty", false))
         // "testProviders": stand-in sources from four add-ons and five providers (tools/screens/tests/providers.sh), "1" with
         // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
         if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }

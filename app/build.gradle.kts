@@ -112,6 +112,12 @@ android {
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
+
+    // release builds skip the lint check that runs before packaging (about 65 s per flavour on the Build
+    // runner, measured 2026-12-02); lint still runs on its own with ./gradlew lint
+    lint {
+        checkReleaseBuilds = false
+    }
 }
 
 dependencies {
