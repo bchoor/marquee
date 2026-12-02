@@ -1,0 +1,10 @@
+{
+ "_note": "Debug sample for tools/screens/tests/season-focus.txt: season trailers by season number (YouTube ids)",
+ "1": [
+  {"site": "YouTube", "type": "Trailer", "key": "dQw4w9WgXcQ", "published_at": "2021-01-01T00:00:00.000Z"}
+ ],
+ "2": [
+  {"site": "YouTube", "type": "Trailer", "key": "jNQXAC9IVRw", "published_at": "2022-01-01T00:00:00.000Z"},
+  {"site": "YouTube", "type": "Teaser", "key": "9bZkp7q19f0", "published_at": "2022-02-01T00:00:00.000Z"}
+ ]
+}
