@@ -37,11 +37,6 @@ on:
 permissions:
   contents: write
 
-# runs for the same event and ref queue one after another; none is cancelled
-concurrency:
-  group: build-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   apk:
     runs-on: ubuntu-latest
