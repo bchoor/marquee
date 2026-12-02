@@ -780,10 +780,12 @@ class PlayerControls(
     private fun mbps(bits: Int) = "%.1f Mbps".format(bits / 1_000_000f)
     private fun trim(v: Float, unit: String) = "%.3f".format(v).trimEnd('0').trimEnd('.') + " $unit"
 
+    private fun scrubbingSection() = scrubbingRows().let { (status, progress) -> StatsPanel.Section("Thumbnail Scrubbing", listOf("Status" to status, "Progress" to progress)) }
+
     private fun pictureColumn(): StatsPanel.Column {
         val video = exo.videoFormat
         val raw = mutableListOf<String>()
-        if (video == null) return StatsPanel.Column("Picture", R.drawable.ic_picture, "Waiting for video")
+        if (video == null) return StatsPanel.Column("Picture", R.drawable.ic_picture, "Waiting for video", section = scrubbingSection())
         val c = video.colorInfo
         val dv = video.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || video.codecs?.startsWith("dv") == true
         val profile = video.codecs?.let { Regex("""dv\w{2}\.(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
@@ -836,6 +838,8 @@ class PlayerControls(
                 "Frames" to counters?.droppedBufferCount?.let { if (it == 0) "none dropped" else "$it dropped" },
                 "TV mode" to tvMode,
             ),
+            // the scrub pictures sit under the picture they are made from
+            section = scrubbingSection(),
             raw = raw,
         )
     }
@@ -937,7 +941,6 @@ class PlayerControls(
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
                 "From" to from,
             ),
-            section = scrubbingRows().let { (status, progress) -> StatsPanel.Section("Thumbnail Scrubbing", listOf("Status" to status, "Progress" to progress)) },
             raw = listOfNotNull(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,
