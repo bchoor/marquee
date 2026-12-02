@@ -225,6 +225,9 @@ class SearchActivity : PageActivity() {
             rows.rows.clear()
             rows.rows.addAll(next)
             rows.swapIn(before, next, Row::title)
+            // a new answer starts at its first row: the list otherwise keeps the old answer's scroll, and a row
+            // put in above it sits off screen, where Down from the box cannot reach it
+            if (list.focusedChild == null) list.scrollToPosition(0)
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
