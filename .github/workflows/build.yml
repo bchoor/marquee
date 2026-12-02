@@ -16,13 +16,13 @@ name: Build
 #   DXBI_TV_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
 # Without them the job stops before building: a differently signed APK can't install over Marquee.
 #
-# Every pull request and every merge to main is built too (artifact "marquee"), so a signed APK is
-# ready before anyone asks for it: installing on a TV is then only the download and adb install.
+# Every merge to main is built too (artifact "marquee"), so a signed APK is ready before anyone asks
+# for it: installing on a TV is then only the download and adb install. Pull requests are not built
+# here: only main and release builds go on the TVs.
 on:
   push:
     tags: ["v*"]
     branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       release:
@@ -37,10 +37,10 @@ on:
 permissions:
   contents: write
 
-# a newer push to a pull request replaces its older build; main, tags and runs started by hand never cancel
+# runs for the same event and ref queue one after another; none is cancelled
 concurrency:
   group: build-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   apk:
