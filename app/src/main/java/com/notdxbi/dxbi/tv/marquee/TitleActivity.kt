@@ -1739,6 +1739,9 @@ open class TitleActivity : PageActivity() {
         asking = askers.size + if (emby) 1 else 0
         paintHeading()
         paintPlay()
+        // when each add-on answered, from the ask: names and counts only, never a URL (adb logcat -s MarqueeSources)
+        val askedAt = android.os.SystemClock.uptimeMillis()
+        fun took(name: String, what: String) = android.util.Log.i("MarqueeSources", "$name: $what in ${android.os.SystemClock.uptimeMillis() - askedAt} ms")
         loadJob = lifecycleScope.launch {
             // Bikram's own Emby copies, matched by IMDb id, listed with the add-ons' sources
             val embyJob = if (!emby) null else launch {
@@ -1749,6 +1752,7 @@ open class TitleActivity : PageActivity() {
                 if (got == null && EMBY !in failed) failed[EMBY] = "timed out"
                 if (got != null) SourceCache.put(embyKey, got)
                 asking--
+                took(EMBY, "${got?.size ?: failed[EMBY]}")
                 if (!got.isNullOrEmpty()) counts[EMBY] = got.size
                 merge(got.orEmpty())
             }
@@ -1757,6 +1761,7 @@ open class TitleActivity : PageActivity() {
                     var http = "ok"
                     val cacheKey = "${a.id}|${t.type}|$id"
                     SourceCache.get(cacheKey)?.let { hit ->
+                        took(a.name, "${hit.size} cached")
                         asking--
                         if (hit.isNotEmpty()) counts[a.name] = hit.size
                         merge(hit)
@@ -1777,6 +1782,7 @@ open class TitleActivity : PageActivity() {
                         // Easynews searches by words: drop another film that merely ends in this title
                         .filterNot { it.provider.startsWith("Easynews") && it.otherFilm(t.name) }
                     asking--
+                    took(a.name, if (got == null) http else "${playable.size} of ${got.size}")
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
                     val local = android.net.Uri.parse(a.base).host.let { it == "127.0.0.1" || it == "localhost" }
                     if (got == null && !local) failed[a.name] = http
@@ -1792,6 +1798,7 @@ open class TitleActivity : PageActivity() {
                 // (Play pressed while the sources came in has already started it: never a second player on top)
                 if (autoplay) {
                     autoplay = false
+                    took("autoplay", "pick with ${asking} still asking")
                     val p = pick()
                     if (p != null) play(p) else android.widget.Toast.makeText(this@TitleActivity, "No sources to play", android.widget.Toast.LENGTH_SHORT).show()
                 }
