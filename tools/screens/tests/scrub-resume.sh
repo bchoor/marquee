@@ -4,8 +4,9 @@
 #   C1 play 1 is closed part way: within 5 s the server holds a part set with every picture the app had made
 #   C2 while making, the pictures made so far go to the server on the timer (the test shortens it to 3 s with the
 #      debug-only scrubPartMs), and never when no new picture was made since the last send
-#   C3 play 2, fresh app data (another TV): the part set is loaded and shown before the maker's first read of the film,
-#      and only the missing spots are decoded (decoded = spots - loaded)
+#   C3 play 2, fresh app data (another TV): the part set is loaded and shown within 5 s of the play starting, before
+#      playback's buffer is full, the stats row says "<n>% (waiting for buffer to fill)", and only the missing spots
+#      are decoded (decoded = spots - loaded). The source is slowed to 60 KB/s so the buffer takes a few seconds.
 #   C4 play 2 finishes: one full PUT, after which the server serves the full set and no part set
 #   C6 play 3, no Marquee server: no request reaches the server, and no part set is sent or asked for
 OUT=${OUT:-screens}
@@ -18,7 +19,7 @@ T0=$(date +%s)
 ffmpeg -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=10:duration=360" -f lavfi -i "sine=frequency=440:duration=360" \
   -c:v libx264 -preset ultrafast -g 20 -keyint_min 20 -qp 24 -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart "$WORK/films/film.mp4" </dev/null
 SLOG="$OUT/scrub-resume-server.log"; : > "$SLOG"
-python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$SLOG" </dev/null >/dev/null 2>&1 &
+SOURCE_BYTES_PER_S=60000 python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$SLOG" </dev/null >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 echo "film ready in $(( $(date +%s) - T0 )) s"
@@ -41,6 +42,7 @@ play() {
   fi
   $A shell am force-stop $P; $A logcat -c
   echo "{\"t\": $(date +%s.%3N), \"what\": \"play\", \"n\": $1}" >> "$SLOG"
+  $A shell date +%s.%N > "$OUT/scrub-resume-start$1.txt"
   $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
     --es stream "'{\"url\":\"http://10.0.2.2:8096/film.mp4\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-resume\",\"scrubTitle\":\"tt0000001\"$3}'" >/dev/null
 }
@@ -123,17 +125,21 @@ check('C2', len(timer) >= 1 and all(b > a for a, b in zip(counts, counts[1:])),
       '%d timed sends before the close; part PUTs carried %s pictures (each more than the last)' % (len(timer), counts))
 RES = re.compile(r'resumed: (\d+) of (\d+) pictures')
 res = next(((t, RES.search(x)) for t, tag, x in p2 if RES.search(x)), None)
-# the maker starts on the film with its first read of it: the "Reading the film's index" step
-free = next((t for t, tag, x in p2 if "Reading the film's index" in x or x.startswith(('mp4:', 'mkv:', 'index:'))), None)
+# playback's buffer is full when the gate first lets the maker read the film
+free = next((t for t, tag, x in p2 if x.startswith('free:')), None)
+start2 = float(open(out + '/scrub-resume-start2.txt').read().strip())
+row = next((x for t, tag, x in p2 if x.startswith('previews row: ') and 'waiting for buffer to fill' in x), None)
 MADE = re.compile(r'made (\d+) pictures, (\d+) came from an earlier play')
 made = next((MADE.search(x) for t, tag, x in p2 if MADE.search(x)), None)
 final = next((PICS.search(x) for t, tag, x in reversed(p2) if 'final' in x and PICS.search(x)), None)
 got = [e for e in s2 if e['method'] == 'GET' and e.get('part')]
 spots = int(final.group(2)) if final else 0
 rm = res[1] if res else None
-check('C3', bool(rm and got and int(rm.group(1)) == got[0]['pictures'] and int(rm.group(1)) > 0 and free is not None and res[0] <= free
-                 and made and int(made.group(1)) == spots - int(made.group(2)) and int(made.group(2)) == int(rm.group(1))),
-      ('loaded %s of %s (server sent %s) %s the maker started; ' % (res[1].group(1), res[1].group(2), got[0]['pictures'] if got else '-', 'before' if free is not None and res[0] <= free else 'NOT before') if res else 'nothing loaded; ')
+check('C3', bool(rm and got and int(rm.group(1)) == got[0]['pictures'] and int(rm.group(1)) > 0 and free is not None and res[0] < free
+                 and res[0] - start2 <= 5 and row and made and int(made.group(1)) == spots - int(made.group(2)) and int(made.group(2)) == int(rm.group(1))),
+      ('loaded %s of %s (server sent %s) %.1f s after the play started, %s the buffer was full (%s); row "%s"; ' % (
+          rm.group(1), rm.group(2), got[0]['pictures'] if got else '-', res[0] - start2,
+          'before' if free is not None and res[0] < free else 'NOT before', '%.1f s' % (free - start2) if free else 'never', row[len('previews row: '):] if row else 'none') if res else 'nothing loaded; ')
       + ('decoded %s, loaded %s, spots %d' % (made.group(1), made.group(2), spots) if made else 'no "made" line'))
 full = [e for e in s2 if e['method'] == 'PUT' and not e.get('part')]
 ap = open(out + '/scrub-resume-after-part.txt').read().strip()

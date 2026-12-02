@@ -428,6 +428,8 @@ class PlayerControls(
         val p = makerProgress?.invoke()
         val shown = thumbs?.count?.takeIf { it > 0 }
         return when {
+            // pictures an earlier play made, shown at once; making the rest waits for playback's buffer
+            p != null && p.waiting && p.total > 0 -> "${p.percent}% (waiting for buffer to fill)"
             p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"
             shown != null -> "$shown frames"
             makerNote != null -> makerNote!!

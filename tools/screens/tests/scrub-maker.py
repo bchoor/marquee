@@ -188,6 +188,8 @@ class Marquee(Quiet):
         if k and magic:
             bifs[k] = body
             parts.pop(k, None)
+            if os.environ.get('SAVE_PUTS'):
+                open(os.path.join(os.environ['SAVE_PUTS'], k + '.bif'), 'wb').write(body)
         self.answer(200 if k and magic else 400, b'{}')
 
     def do_DELETE(self):

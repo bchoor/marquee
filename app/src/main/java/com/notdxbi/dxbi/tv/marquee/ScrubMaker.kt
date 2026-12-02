@@ -3,6 +3,7 @@ package com.notdxbi.dxbi.tv.marquee
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.net.Uri
@@ -69,7 +70,9 @@ class ScrubMaker(
     private val partEveryMs: Long = PART_EVERY_MS,
 ) {
     /** How far the set is; [final] once the every-10-seconds set is in */
-    data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false) {
+    data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false,
+                        /** Pictures shown from the server, and the rest waiting for playback's buffer to fill */
+                        val waiting: Boolean = false) {
         val percent get() = if (total > 0) (done * 100 / total).coerceIn(0, 99) else 0
     }
 
@@ -87,7 +90,9 @@ class ScrubMaker(
     /** A film's keyframes */
     private interface Keys {
         val format: MediaFormat
-        val hdr: Boolean
+        /** The film's transfer as its container says (MediaFormat.COLOR_TRANSFER_*; 0 when it says none). The
+         *  decoder's own word, from the stream itself, wins once the first picture is out ([GlOut.follow]) */
+        val transfer: Int
         /** What names the keyframe at or before [ms], when that's known without reading (-1 when not) */
         fun id(ms: Long): Long
         /** The keyframe at or before [ms]; null when the film has none there */
@@ -168,6 +173,7 @@ class ScrubMaker(
             if (start != null) {
                 val n = start.count { it != null }
                 showSpots(start)
+                progress = Progress(n, start.size, waiting = true)
                 log("resumed: $n of ${start.size} pictures from the server")
             }
         }
@@ -190,7 +196,7 @@ class ScrubMaker(
             val w = keys.format.getInteger(MediaFormat.KEY_WIDTH)
             val h = keys.format.getInteger(MediaFormat.KEY_HEIGHT)
             if (w <= 0 || h <= 0) throw Cannot("no picture size")
-            gl = GlOut(WIDTH, (((WIDTH.toLong() * h / w).toInt() + 1) and 1.inv()).coerceAtLeast(2), keys.hdr)
+            gl = GlOut(WIDTH, (((WIDTH.toLong() * h / w).toInt() + 1) and 1.inv()).coerceAtLeast(2), keys.transfer)
             codec = decoder(keys.format, gl.surface) ?: throw Cannot("no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
             make(keys, codec, gl, length, indexBytes, start)
         } finally {
@@ -467,7 +473,8 @@ class ScrubMaker(
         var codecId = ""
         var w = 0
         var h = 0
-        var pq = false
+        var transfer = 0
+        var dvProfile = -1
         var packed = false
         var codecPrivate: ByteArray? = null
         Ebml(tracks).let { x ->
@@ -479,7 +486,8 @@ class ScrubMaker(
                     var cid = ""
                     var tw = 0
                     var th = 0
-                    var tpq = false
+                    var ttransfer = 0
+                    var tdv = -1
                     var tpacked = false
                     var tprivate: ByteArray? = null
                     Ebml(tracks).each(data, end.toInt()) { fid, fdata, fend ->
@@ -490,16 +498,35 @@ class ScrubMaker(
                             0x86 -> if (fend - fdata <= 64) cid = String(tracks, fdata, (fend - fdata).toInt(), Charsets.ISO_8859_1)
                             0x63A2 -> tprivate = tracks.copyOfRange(fdata, fend.toInt())
                             0x6D80 -> tpacked = true
+                            // BlockAdditionMapping: a Dolby Vision configuration record (dvcC / dvvC) names the profile
+                            0x41E4 -> {
+                                var type = 0L
+                                var extra: ByteArray? = null
+                                y.each(fdata, fend.toInt()) { bid, bdata, bend ->
+                                    when (bid) {
+                                        0x41E7 -> type = Ebml(tracks).uint(bdata, bend)
+                                        0x41ED -> extra = tracks.copyOfRange(bdata, bend.toInt())
+                                    }
+                                }
+                                val e = extra
+                                if ((type == 0x64766343L || type == 0x64767643L) && e != null && e.size > 2) tdv = (e[2].toInt() and 0xFE) shr 1
+                            }
                             0xE0 -> y.each(fdata, fend.toInt()) { vid, vdata, vend ->
                                 when (vid) {
                                     0xB0 -> tw = Ebml(tracks).uint(vdata, vend).toInt()
                                     0xBA -> th = Ebml(tracks).uint(vdata, vend).toInt()
-                                    0x55B0 -> Ebml(tracks).each(vdata, vend.toInt()) { cidd, cdata, cend -> if (cidd == 0x55BA && Ebml(tracks).uint(cdata, cend) == 16L) tpq = true }
+                                    0x55B0 -> Ebml(tracks).each(vdata, vend.toInt()) { cidd, cdata, cend ->
+                                        if (cidd == 0x55BA) ttransfer = when (Ebml(tracks).uint(cdata, cend)) {
+                                            16L -> MediaFormat.COLOR_TRANSFER_ST2084
+                                            18L -> MediaFormat.COLOR_TRANSFER_HLG
+                                            else -> 0
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    if (kind == 1L) { video = num; codecId = cid; w = tw; h = th; pq = tpq; packed = tpacked; codecPrivate = tprivate }
+                    if (kind == 1L) { video = num; codecId = cid; w = tw; h = th; transfer = ttransfer; dvProfile = tdv; packed = tpacked; codecPrivate = tprivate }
                 }
             }
         }
@@ -557,13 +584,15 @@ class ScrubMaker(
         }
         if (cues.isEmpty()) throw Cannot("an MKV with no video cues")
         cues.sortBy { it.ms }
-        log("mkv: $codecId ${w}x$h pq=$pq, ${cues.size} cues, ${cues.count { it.rel >= 0 }} with a block position")
-        return MkvKeys(format, pq, segData.toLong(), video, nal, cues)
+        log("mkv: $codecId ${w}x$h transfer=$transfer${if (dvProfile >= 0) " dolby vision $dvProfile" else ""}, ${cues.size} cues, ${cues.count { it.rel >= 0 }} with a block position")
+        // profile 5 has no picture an ordinary decoder can colour right (its colours are Dolby's own): none rather than wrong ones
+        if (dvProfile == 5) throw Cannot("Dolby Vision profile 5")
+        return MkvKeys(format, transfer, segData.toLong(), video, nal, cues)
     }
 
     private inner class MkvKeys(
         override val format: MediaFormat,
-        override val hdr: Boolean,
+        override val transfer: Int,
         private val segData: Long,
         private val video: Long,
         private val nal: Int,
@@ -781,16 +810,21 @@ class ScrubMaker(
         if (track < 0) { x.release(); throw Cannot("an MP4 with no video track") }
         val made = x.getTrackFormat(track)
         val mime = made.getString(MediaFormat.KEY_MIME).orEmpty()
-        // a Dolby Vision track is decoded as the HEVC it carries
-        if (mime == "video/dolby-vision") made.setString(MediaFormat.KEY_MIME, "video/hevc")
+        // a Dolby Vision track is decoded as the HEVC it carries; profile 5 has no picture an ordinary decoder can colour right
+        if (mime == "video/dolby-vision") {
+            if (made.containsKey(MediaFormat.KEY_PROFILE) && made.getInteger(MediaFormat.KEY_PROFILE) == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn) {
+                x.release(); throw Cannot("Dolby Vision profile 5")
+            }
+            made.setString(MediaFormat.KEY_MIME, "video/hevc")
+        }
         else if (mime != "video/hevc" && mime != "video/avc") { x.release(); throw Cannot("the codec $mime") }
         x.selectTrack(track)
-        val pq = made.containsKey(MediaFormat.KEY_COLOR_TRANSFER) && made.getInteger(MediaFormat.KEY_COLOR_TRANSFER) == MediaFormat.COLOR_TRANSFER_ST2084
-        log("mp4: $mime ${made.getInteger(MediaFormat.KEY_WIDTH)}x${made.getInteger(MediaFormat.KEY_HEIGHT)} pq=$pq")
+        val transfer = if (made.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) made.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else 0
+        log("mp4: $mime ${made.getInteger(MediaFormat.KEY_WIDTH)}x${made.getInteger(MediaFormat.KEY_HEIGHT)} transfer=$transfer")
         val sample = ByteBuffer.allocateDirect(MAX_BLOCK)
         return object : Keys {
             override val format = made
-            override val hdr = pq
+            override val transfer = transfer
             override fun id(ms: Long) = -1L
             override fun read(ms: Long): Frame? {
                 val holdsBefore = reads.holds.get()
@@ -857,6 +891,7 @@ class ScrubMaker(
         while (SystemClock.elapsedRealtime() < until) {
             if (stopped) throw Stop() // the film is ending: the decoder goes back at once, the next film may need it
             val out = c.dequeueOutputBuffer(info, 100_000)
+            if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { gl.follow(c.outputFormat); continue }
             if (out < 0) continue
             val show = info.size > 0 && got == null
             if (show) gl.expect()
@@ -869,12 +904,15 @@ class ScrubMaker(
     }
 
     /** An off-screen GL surface the decoder draws into, scaled by the GPU to [w] x [h] and read back as a bitmap */
-    private class GlOut(val w: Int, val h: Int, private val hdr: Boolean) {
+    private class GlOut(val w: Int, val h: Int, private var transfer: Int) {
         private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         private val context: android.opengl.EGLContext
         private val pbuffer: android.opengl.EGLSurface
         private val texture: Int
-        private val program: Int
+        private var program = 0
+        private var plain = 0
+        private var toned = 0
+        private var hlg = 0
         /** Started last in init, so a GL setup that fails leaves no thread behind */
         private val frames: HandlerThread
         private val lock = Object()
@@ -915,8 +953,10 @@ class ScrubMaker(
                 EGL14.eglDestroySurface(display, pbuffer); EGL14.eglDestroyContext(display, context)
                 throw e
             }
-            val toned = try { link(TONED) } catch (e: IllegalStateException) { Log.i(SourceReads.TAG, "no HDR shader: ${e.message}"); 0 }
-            program = if (hdr && toned != 0) toned else plain
+            this.plain = plain
+            toned = try { link(TONED) } catch (e: IllegalStateException) { Log.i(SourceReads.TAG, "no HDR shader: ${e.message}"); 0 }
+            hlg = try { link(HLG) } catch (e: IllegalStateException) { Log.i(SourceReads.TAG, "no HLG shader: ${e.message}"); 0 }
+            pick("container")
             frames = HandlerThread("ScrubMakerFrames").apply { start() }
             st = SurfaceTexture(texture)
             st.setOnFrameAvailableListener({ synchronized(lock) { ready = true; lock.notifyAll() } }, Handler(frames.looper))
@@ -943,6 +983,25 @@ class ScrubMaker(
             GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
             check(ok[0] == GLES20.GL_TRUE) { "GL shader: " + GLES20.glGetShaderInfoLog(s) }
             return s
+        }
+
+        /** The shader for [transfer]: PQ (HDR10, Dolby Vision 8.1) and HLG are toned to an ordinary picture */
+        private fun pick(from: String) {
+            program = when {
+                transfer == MediaFormat.COLOR_TRANSFER_ST2084 && toned != 0 -> toned
+                transfer == MediaFormat.COLOR_TRANSFER_HLG && hlg != 0 -> hlg
+                else -> plain
+            }
+            Log.i(SourceReads.TAG, "colour: transfer $transfer from the $from, shader ${when (program) { toned -> "pq"; hlg -> "hlg"; else -> "plain" }}")
+        }
+
+        /** The decoder's own output format: its transfer (read from the stream itself) wins over the container's */
+        fun follow(format: MediaFormat) {
+            if (!format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) return
+            val t = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER)
+            if (t == transfer || t == 0) return
+            transfer = t
+            pick("decoder")
         }
 
         fun expect() { synchronized(lock) { ready = false } }
@@ -998,16 +1057,33 @@ class ScrubMaker(
         private companion object {
             const val HEAD = "#extension GL_OES_EGL_image_external : require\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 vTex; uniform samplerExternalOES sTex;\n"
             const val PLAIN = HEAD + "void main() { gl_FragColor = texture2D(sTex, vTex); }"
-            // HDR10 (PQ, BT.2020) to an ordinary picture: PQ to light (1.0 = 100 nits), BT.2020 to BT.709, highlights
-            // rolled off towards 1000 nits, then the usual gamma
-            const val TONED = HEAD +
+            // Light (1.0 = 100 nits, BT.2020) to an ordinary picture: BT.2020 to BT.709, then the brightest channel
+            // rolled off from 0.3 towards 1000 nits (the Moebius curve, as ffmpeg's tonemap=mobius), the colour kept,
+            // then the usual gamma
+            const val TONE = "vec4 tone(vec3 l) {\n" +
+                "  l = max(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * l, 0.0);\n" +
+                "  float s = max(max(l.r, l.g), max(l.b, 1e-6));\n" +
+                "  float m = s <= 0.3 ? s : 1.054445 * (s - 0.085353) / (s + 0.454444);\n" +
+                "  return vec4(pow(clamp(l * (m / s), 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);\n" +
+                "}\n"
+            // HDR10 and Dolby Vision 8.1 (PQ): PQ to light
+            const val TONED = HEAD + TONE +
                 "void main() {\n" +
                 "  vec3 e = clamp(texture2D(sTex, vTex).rgb, 0.0, 1.0);\n" +
                 "  vec3 p = pow(e, vec3(1.0 / 78.84375));\n" +
-                "  vec3 l = pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), vec3(1.0 / 0.1593017578125)) * 100.0;\n" +
-                "  l = max(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * l, 0.0);\n" +
-                "  l = l * (1.0 + l / 100.0) / (1.0 + l);\n" +
-                "  gl_FragColor = vec4(pow(clamp(l, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);\n" +
+                "  gl_FragColor = tone(pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), vec3(1.0 / 0.1593017578125)) * 100.0);\n" +
+                "}"
+            // HLG: to scene light, then the display light of a 1000-nit screen (system gamma 1.2)
+            const val HLG = HEAD + TONE +
+                "vec3 scene(vec3 e) {\n" +
+                "  vec3 lo = e * e / 3.0;\n" +
+                "  vec3 hi = (exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;\n" +
+                "  return mix(lo, hi, step(0.5, e));\n" +
+                "}\n" +
+                "void main() {\n" +
+                "  vec3 s = scene(clamp(texture2D(sTex, vTex).rgb, 0.0, 1.0));\n" +
+                "  float y = max(dot(s, vec3(0.2627, 0.6780, 0.0593)), 1e-6);\n" +
+                "  gl_FragColor = tone(s * pow(y, 0.2) * 10.0);\n" +
                 "}"
         }
     }
