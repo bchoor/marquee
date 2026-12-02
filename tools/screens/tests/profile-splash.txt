@@ -1,0 +1,3 @@
+# Profile cards on the splash (PR #172): opened from the TV home screen with two profiles, the cards hold along the splash's bottom.
+# Every agreed criterion (C1-C9) is checked by tools/screens/tests/profile-splash.sh (Test workflow, before = main).
+splash-cards: PROFILES SPLASHCARDS TEXT:Manage_profiles
