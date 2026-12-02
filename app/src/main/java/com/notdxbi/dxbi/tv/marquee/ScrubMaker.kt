@@ -35,6 +35,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.concurrent.thread
 
 /**
@@ -78,6 +81,9 @@ class ScrubMaker(
 
     @Volatile var progress = Progress()
         private set
+
+    /** [progress] as the stats show it: while playback has the line back, making waits for its buffer */
+    val shown: Progress get() = progress.let { if (!it.final && !it.waiting && it.total > 0 && !reads.clear) it.copy(waiting = true, reading = false) else it }
     @Volatile private var stopped = false
     private var worker: Thread? = null
 
@@ -97,6 +103,8 @@ class ScrubMaker(
         fun id(ms: Long): Long
         /** The keyframe at or before [ms]; null when the film has none there */
         fun read(ms: Long): Frame?
+        /** How many keyframes may be read at once (an MP4's one extractor reads one at a time) */
+        val inFlight: Int get() = 1
         fun close() {}
     }
 
@@ -120,11 +128,37 @@ class ScrubMaker(
         worker?.interrupt()
     }
 
-    /** Runs [block] while the maker may read; a read cut by playback waits its turn and runs again */
-    private fun <T> turn(block: () -> T): T {
+    /**
+     * One keyframe, read while the maker has the line; [aimedAt] is the hold count the order was aimed at. Playback
+     * taking the line back (a hold) ends it at once with [Reaim]: the maker waits, then aims again
+     */
+    private fun readKey(keys: Keys, ms: Long, aimedAt: Int): Frame? {
+        var tries = 0
+        while (true) {
+            if (stopped) throw Stop()
+            if (!reads.clear || reads.holds.get() != aimedAt) throw Reaim()
+            try { return keys.read(ms) } catch (_: SourceReads.Held) { throw Reaim() } catch (e: IOException) {
+                if (stopped) throw Stop()
+                if (reads.noRanges) throw Cannot("the source does not serve ranges")
+                if (!reads.clear || reads.holds.get() != aimedAt) throw Reaim()
+                if (++tries >= 3) throw e
+                Thread.sleep(1_000L * tries)
+            }
+        }
+    }
+
+    /** Playback had the line while a picture waited: the order is aimed again before it is read */
+    private class Reaim : Exception()
+
+    /**
+     * Runs [block] while the maker may read; a read cut by playback waits its turn and runs again. With [aimedAt] (the
+     * hold count the order was aimed at), a hold since then throws [Reaim] instead of running it again
+     */
+    private fun <T> turn(aimedAt: Int = -1, block: () -> T): T {
         var tries = 0
         while (true) {
             if (stopped || !reads.await()) throw Stop()
+            if (aimedAt >= 0 && reads.holds.get() != aimedAt) throw Reaim()
             try { return block() } catch (e: SourceReads.Held) {
                 log("cut ${e.afterMs} ms after playback asked")
             } catch (e: IOException) {
@@ -200,7 +234,9 @@ class ScrubMaker(
             val h = keys.format.getInteger(MediaFormat.KEY_HEIGHT)
             if (w <= 0 || h <= 0) throw Cannot("no picture size")
             gl = GlOut(WIDTH, (((WIDTH.toLong() * h / w).toInt() + 1) and 1.inv()).coerceAtLeast(2), keys.transfer)
-            codec = decoder(keys.format, gl.surface) ?: throw Cannot("no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
+            codec = decoder(keys.format, gl.surface) ?: throw Cannot(
+                if (keys.format.getString(MediaFormat.KEY_MIME) == DV) "Dolby Vision profile 5, the TV's decoder is busy with playback"
+                else "no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
             make(keys, codec, gl, length, indexBytes, start)
         } finally {
             try { codec?.stop() } catch (_: Throwable) {}
@@ -222,14 +258,13 @@ class ScrubMaker(
         val pics = arrayOfNulls<ByteArray>(n)
         start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
         val made = HashMap<Long, ByteArray>()
-        val now = (positionMs() / UNIT_MS).toInt().coerceIn(0, n - 1)
         val each = (COARSE_MS / UNIT_MS).toInt()
-        // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round
-        val coarse = (0 until n step each).sortedBy { kotlin.math.abs(it - now) }
-        // spots an earlier play already made are not made again
-        val order = (coarse + (0 until n).map { (now + it) % n }.filter { it % each != 0 }).filter { pics[it] == null }
-        val loaded = n - order.size
-        val coarseLeft = coarse.count { pics[it] == null }
+        // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round.
+        // Aimed again each time making goes on after playback had the line (a pause, a seek, a stall)
+        fun aim(now: Int) = (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
+        // a spot is tried once: made, or skipped when it cannot be; spots an earlier play made are not made again
+        val tried = BooleanArray(n) { pics[it] != null }
+        val loaded = tried.count { it }
         var done = loaded
         var decodes = 0
         var keyBytes = 0L
@@ -257,15 +292,58 @@ class ScrubMaker(
             sentAt = SystemClock.elapsedRealtime()
         }
         progress = Progress(done, n)
+        val pool = Executors.newFixedThreadPool(PARALLEL_READS) { r -> Thread(r, "scrub-read").apply { isDaemon = true } }
         var finished = false
         try {
-            for ((step, i) in order.withIndex()) {
+            var order = emptyList<Int>()
+            var at = 0
+            var aimedAt = -1
+            // the keyframes being read ahead, by spot: only while the maker has the line, none once playback takes it back
+            val ahead = LinkedHashMap<Int, Future<Frame?>>()
+            fun drop() {
+                ahead.values.forEach { it.cancel(true) }
+                ahead.clear()
+            }
+            while (true) {
                 if (stopped) throw Stop()
+                // playback has the line: nothing more is read until it gives it back
+                if (!reads.clear) { drop(); log("reads: 0 in flight"); if (!reads.await()) throw Stop() }
+                // aimed once the maker may read again, from where the film is then
+                if (reads.holds.get() != aimedAt) {
+                    drop()
+                    aimedAt = reads.holds.get()
+                    val pos = positionMs()
+                    order = aim((pos / UNIT_MS).toInt().coerceIn(0, n - 1)); at = 0
+                    log("aim: ${pos / 1000} s")
+                }
+                while (at < order.size && tried[order[at]]) at++
+                if (at >= order.size) break
+                val i = order[at]
                 val ms = i * UNIT_MS
                 val known = keys.id(ms)
                 var picture = if (known >= 0) made[known] else null
                 if (picture == null) {
-                    val frame = try { turn { keys.read(ms) } } catch (e: IOException) { log("picture $i skipped: ${e.javaClass.simpleName}"); null }
+                    // this spot and the next ones in the order, each read on its own (the decoder takes them in order)
+                    val was = ahead.size
+                    var k = at
+                    while (ahead.size < keys.inFlight && k < order.size) {
+                        val spot = order[k++]
+                        if (tried[spot] || ahead.containsKey(spot)) continue
+                        val id = keys.id(spot * UNIT_MS)
+                        if (id >= 0 && made.containsKey(id)) continue
+                        val aim = aimedAt
+                        ahead[spot] = pool.submit(java.util.concurrent.Callable<Frame?> { readKey(keys, spot * UNIT_MS, aim) })
+                    }
+                    if (was == 0 && ahead.size > 1) log("reads: ${ahead.size} in flight")
+                    val job = ahead.remove(i) ?: pool.submit(java.util.concurrent.Callable<Frame?> { readKey(keys, ms, aimedAt) })
+                    val frame = try { job.get() } catch (e: ExecutionException) {
+                        when (val c = e.cause) {
+                            is Reaim -> { drop(); continue }
+                            is Stop, is Cannot -> throw c
+                            is IOException -> { log("picture $i skipped: ${c.javaClass.simpleName}"); null }
+                            else -> throw c ?: e
+                        }
+                    }
                     if (frame != null) {
                         picture = made[frame.id]
                         if (picture == null) {
@@ -283,8 +361,10 @@ class ScrubMaker(
                     }
                 }
                 pics[i] = picture
+                tried[i] = true
                 done++
-                val coarseDone = step + 1 >= coarseLeft
+                if (picture != null && DEBUG_SPOTS) Log.d(SourceReads.TAG, "made spot $i")
+                val coarseDone = (0 until n step each).all { tried[it] }
                 progress = Progress(done, n, coarse = coarseDone)
                 // each picture shows on the timeline as soon as it is made
                 if (picture != null) publish(false)
@@ -292,6 +372,7 @@ class ScrubMaker(
             }
             finished = true
         } finally {
+            pool.shutdownNow()
             // closed or failed part way: what was made is kept on the server for the next play
             if (!finished) sendPart("close")
         }
@@ -588,8 +669,9 @@ class ScrubMaker(
         if (cues.isEmpty()) throw Cannot("an MKV with no video cues")
         cues.sortBy { it.ms }
         log("mkv: $codecId ${w}x$h transfer=$transfer${if (dvProfile >= 0) " dolby vision $dvProfile" else ""}, ${cues.size} cues, ${cues.count { it.rel >= 0 }} with a block position")
-        // profile 5 has no picture an ordinary decoder can colour right (its colours are Dolby's own): none rather than wrong ones
-        if (dvProfile == 5) throw Cannot("Dolby Vision profile 5")
+        // profile 5 has no picture an ordinary decoder can colour right (its colours are Dolby's own): only the TV's
+        // Dolby Vision decoder can make it, if playback leaves one free
+        if (dvProfile == 5) dv5(format)
         return MkvKeys(format, transfer, segData.toLong(), video, nal, cues)
     }
 
@@ -601,11 +683,13 @@ class ScrubMaker(
         private val nal: Int,
         private val cues: List<Cue>,
     ) : Keys {
+        /** Each read opens its own range of the file: several run at once while the maker has the line */
+        override val inFlight get() = PARALLEL_READS
         /** How big keyframe blocks have been: the next read asks for a little more than that */
-        private var sizes = 0L
-        private var count = 0
+        @Volatile private var sizes = 0L
+        @Volatile private var count = 0
         /** How long the cluster's own header was last time: where the search for the block starts */
-        private var lastSkip = 7
+        @Volatile private var lastSkip = 7
 
         private fun at(ms: Long): Int {
             var lo = 0
@@ -816,9 +900,8 @@ class ScrubMaker(
         // a Dolby Vision track is decoded as the HEVC it carries; profile 5 has no picture an ordinary decoder can colour right
         if (mime == "video/dolby-vision") {
             if (made.containsKey(MediaFormat.KEY_PROFILE) && made.getInteger(MediaFormat.KEY_PROFILE) == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn) {
-                x.release(); throw Cannot("Dolby Vision profile 5")
-            }
-            made.setString(MediaFormat.KEY_MIME, "video/hevc")
+                if (dvDecoders().isEmpty()) { x.release(); throw Cannot("Dolby Vision profile 5") }
+            } else made.setString(MediaFormat.KEY_MIME, "video/hevc")
         }
         else if (mime != "video/hevc" && mime != "video/avc") { x.release(); throw Cannot("the codec $mime") }
         x.selectTrack(track)
@@ -848,6 +931,19 @@ class ScrubMaker(
         }
     }
 
+    /** The TV's Dolby Vision decoders that read profile 5 (none on most TVs and on the emulator) */
+    private fun dvDecoders() = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+        !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(DV, ignoreCase = true) } &&
+            try { info.getCapabilitiesForType(DV).profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn } } catch (_: Exception) { false }
+    }
+
+    /** A profile 5 HEVC track as the Dolby Vision decoder takes it; no Dolby Vision decoder at all: no pictures */
+    private fun dv5(format: MediaFormat) {
+        if (dvDecoders().isEmpty()) throw Cannot("Dolby Vision profile 5")
+        format.setString(MediaFormat.KEY_MIME, DV)
+        format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn)
+    }
+
     /** A four-letter code as the number MKV stores it ("dvcC") */
     private fun fourcc(s: String): Long = s.fold(0L) { n, ch -> (n shl 8) or ch.code.toLong() }
 
@@ -856,7 +952,8 @@ class ScrubMaker(
     /** A decoder for [format] drawing into [surface]: the TV's hardware ones first, each tried in turn (the film itself holds one) */
     private fun decoder(format: MediaFormat, surface: Surface): MediaCodec? {
         val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-        val all = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+        // Dolby Vision profile 5: one try of the decoders that read it (the TV may have only one, held by playback)
+        val all = if (mime == DV) dvDecoders() else MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
             !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
         }
         fun software(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")
@@ -870,10 +967,11 @@ class ScrubMaker(
                 c = MediaCodec.createByCodecName(info.name)
                 c.configure(format, surface, null, 0)
                 c.start()
-                log("decoder: ${info.name}")
+                log(if (mime == DV) "dv decoder: opened ${info.name}" else "decoder: ${info.name}")
                 return c
             } catch (e: Throwable) {
-                log("decoder ${info.name} refused: ${e.javaClass.simpleName}")
+                log(if (mime == DV) "dv decoder: refused ${info.name} ${e.javaClass.simpleName}${(e as? MediaCodec.CodecException)?.let { " ${it.errorCode}" } ?: ""}"
+                    else "decoder ${info.name} refused: ${e.javaClass.simpleName}")
                 try { c?.release() } catch (_: Throwable) {}
             }
         }
@@ -1103,6 +1201,11 @@ class ScrubMaker(
         private const val WIDTH = 320
         private const val UNIT_MS = 10_000L
         private const val COARSE_MS = 60_000L
+        private const val DV = "video/dolby-vision"
+        /** Keyframes read at once while the maker has the line (paused, or playback's buffer full); one decoder takes them */
+        private const val PARALLEL_READS = 4
+        /** "made spot <n>" for each picture: debug builds, or log.tag.ScrubMaker DEBUG */
+        private val DEBUG_SPOTS get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG || Log.isLoggable(SourceReads.TAG, Log.DEBUG)
         /** How often the pictures made so far go to the server */
         const val PART_EVERY_MS = 60_000L
     }
