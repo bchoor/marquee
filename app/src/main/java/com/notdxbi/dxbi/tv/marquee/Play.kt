@@ -175,8 +175,12 @@ object Play : PlaybackBus.Listener {
         // Resume picks this source again next time (a newer pick replaces it)
         Prefs.setText("last_source:$videoId", source.key)
         // no add-on subtitles up front (Bikram, 2026-11-27): the file's own tracks play, and the subtitle
-        // menu's "Find subtitles…" asks the add-ons (OpenSubtitles) only when he wants one
+        // menu's "Find subtitles…" asks the add-ons (OpenSubtitles) only when he wants one. A stream's own
+        // subtitle files (a plugin's, marquee-server docs/plugins.md) are its tracks, like a file's, so they come along
         val subtitles = JSONArray()
+        source.json.optJSONArray("subtitles")?.let { own ->
+            for (i in 0 until own.length()) own.optJSONObject(i)?.takeIf { it.optString("url").isNotEmpty() }?.let { subtitles.put(JSONObject(it.toString())) }
+        }
         val stream = JSONObject()
             .put("url", source.url)
             .put("title", item.name)
