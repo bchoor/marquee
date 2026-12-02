@@ -55,7 +55,7 @@ seed "''" living-room
 main
 # the keys go from the TV itself the moment the cards are in (a round trip through adb lands too late for the 1.3 s window)
 # (the TV's own log stream, read line by line: no polling)
-$A shell "timeout 12 sh -c 'logcat -s MarqueeProfile:I | while read l; do case \"\$l\" in *cards*) input keyevent 22 23; exit;; esac; done'" &
+timeout 15 $A shell "logcat -s MarqueeProfile:I -e 'cards t=' -m 1 >/dev/null; input keyevent 22 23" &
 KEYS=$!
 sleep 0.9; $A exec-out screencap -p > "$OUT/splash-t1.png"
 sleep 2.8; $A exec-out screencap -p > "$OUT/splash-t39.png"
