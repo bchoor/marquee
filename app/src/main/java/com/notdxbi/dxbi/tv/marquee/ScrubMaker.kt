@@ -222,7 +222,7 @@ class ScrubMaker(
             val range = header("Content-Range")
             val boundary = Regex("boundary=(?:\"([^\"]+)\"|([^;\\s]+))", RegexOption.IGNORE_CASE).find(type)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
             got = when {
-                type.startsWith("multipart/byteranges", ignoreCase = true) && boundary != null -> parts(body(d, want + (64 shl 10)), boundary)
+                type.startsWith("multipart/byteranges", ignoreCase = true) && boundary != null -> parts(body(d, (want + (64 shl 10)).toInt()), boundary)
                 range != null -> {
                     // one range back: the server joined them, or answered only the first
                     val m = Regex("bytes\\s+(\\d+)-(\\d+)/").find(range)
