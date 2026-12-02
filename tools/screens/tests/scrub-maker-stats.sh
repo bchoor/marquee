@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stats > Connection > Thumbnail Scrubbing: its Status and Progress rows, read from the log (tag ScrubMaker logs
 # "scrubbing rows: <Status> | <Progress>" each time their wording changes). Four plays of stand-in films:
-#   S1 no server, nothing yet:      "Not available | 0/37 frames · 0% · waiting for buffer", before any picture is made
+#   S1 no server, nothing yet:      "Not available | 0/37 frames · 0% · waiting for buffer"
 #   S2 saved part, buffer filling:  "Partial | 20/37 frames · 54% · waiting for buffer", before playback's buffer is full
 #   S3 making:                      "Partial | <n>/37 frames · <p>%"
 #   S4 complete:                    "Active | 37/37 frames · 100%"
@@ -63,6 +63,9 @@ play() { # <file> <key> <what to wait for> <seconds> <log name>
 }
 # no server yet: S1 then S3, S5, S6
 play film.mp4 fn-stats-a "scrubbing rows: Partial \| [0-9]+/[0-9]+ frames · [0-9]+%$|ScrubMaker: (cannot|failed)" 25 a
+# the stats panel open on this build, for the before/after comparison (the "before" job runs main's app)
+printf 'stats-panel: STATSBTN OK WAIT2\n' > "$WORK/stats.txt"
+OUT="$OUT/stats-panel" bash "$HERE/../capture.sh" "$WORK/stats.txt" >/dev/null 2>&1; ls "$OUT/stats-panel" 2>/dev/null | tr '\n' ' '; echo
 play film.m3u8 fn-hls "scrubbing rows: Not available \| Not made" 8 hls
 play old.mp4 fn-old "scrubbing rows: .*Failed" 20 old
 # with the server, the source slowed so the buffer takes a while: S2 then S4
@@ -93,10 +96,7 @@ def rows_of(lines): return [x[len('scrubbing rows: '):] for x in lines if x.star
 for n in ('a', 'hls', 'old', 'b'):
     print('play %s rows: %s' % (n, ' > '.join(rows_of(said(n))) or 'none'))
 a = rows_of(said('a'))
-# (before the film's length is known, for the first second or so, the row reads "Waiting for buffer")
-s1 = 'Not available | 0/37 frames · 0% · waiting for buffer'
-first_made = next((i for i, r in enumerate(a) if r.startswith('Partial')), len(a))
-check('S1', s1 in a[:first_made], 'rows before making: ' + (' > '.join(a[:first_made]) or 'none'))
+check('S1', bool(a) and a[0] == 'Not available | 0/37 frames · 0% · waiting for buffer', 'first row: ' + (a[0] if a else 'none'))
 mk = next((r for r in a if re.fullmatch(r'Partial \| \d+/37 frames · \d+%', r)), None)
 check('S3', mk is not None, 'row while making: ' + (mk or 'never'))
 b = said('b'); rb = rows_of(b)

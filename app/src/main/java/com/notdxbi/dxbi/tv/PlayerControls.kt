@@ -441,7 +441,8 @@ class PlayerControls(
             makerNote != null -> makerNote
             p != null && total != null -> "$have/$total frames · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
             p != null && p.reading -> "Reading the film's index"
-            p != null && !p.final -> "Waiting for buffer"
+            // before the film's length is known: the same shape, with no total yet
+            p != null && !p.final -> "0 frames · 0% · waiting for buffer"
             else -> null
         }
         return status to progress
