@@ -35,9 +35,6 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import kotlin.concurrent.thread
 
 /**
@@ -103,8 +100,8 @@ class ScrubMaker(
         fun id(ms: Long): Long
         /** The keyframe at or before [ms]; null when the film has none there */
         fun read(ms: Long): Frame?
-        /** How many keyframes may be read at once (an MP4's one extractor reads one at a time) */
-        val inFlight: Int get() = 1
+        /** The spots read after the next one, in order: an MKV fetches their keyframes in the same request */
+        fun plan(next: List<Long>) {}
         fun close() {}
     }
 
@@ -137,12 +134,14 @@ class ScrubMaker(
         while (true) {
             if (stopped) throw Stop()
             if (!reads.clear || reads.holds.get() != aimedAt) throw Reaim()
-            try { return keys.read(ms) } catch (_: SourceReads.Held) { throw Reaim() } catch (e: IOException) {
+            try { return keys.read(ms) } catch (_: SourceReads.Held) { throw Reaim() } catch (_: SourceReads.Refused) { throw Stop() } catch (e: IOException) {
                 if (stopped) throw Stop()
                 if (reads.noRanges) throw Cannot("the source does not serve ranges")
                 if (!reads.clear || reads.holds.get() != aimedAt) throw Reaim()
                 if (++tries >= 3) throw e
-                Thread.sleep(1_000L * tries)
+                // the wait ends the moment playback takes the line back
+                val until = SystemClock.elapsedRealtime() + 1_000L * tries
+                while (SystemClock.elapsedRealtime() < until) { if (!reads.clear) throw Reaim(); Thread.sleep(100) }
             }
         }
     }
@@ -161,7 +160,7 @@ class ScrubMaker(
             if (aimedAt >= 0 && reads.holds.get() != aimedAt) throw Reaim()
             try { return block() } catch (e: SourceReads.Held) {
                 log("cut ${e.afterMs} ms after playback asked")
-            } catch (e: IOException) {
+            } catch (_: SourceReads.Refused) { throw Stop() } catch (e: IOException) {
                 if (stopped) throw Stop()
                 if (reads.noRanges) throw Cannot("the source does not serve ranges")
                 if (!reads.clear) continue
@@ -171,7 +170,15 @@ class ScrubMaker(
         }
     }
 
+    /**
+     * [length] bytes of the film from [position]: from what the last request for several pictures brought when it holds
+     * that place (as much of it as that brought; the caller asks again for the rest), otherwise in a request of its own
+     */
     private fun fetch(position: Long, length: Int): ByteArray {
+        got.firstOrNull { position >= it.first && position < it.first + it.second.size }?.let { (at, b) ->
+            val from = (position - at).toInt()
+            return b.copyOfRange(from, minOf(b.size, from + length))
+        }
         val d = reads.scrub.createDataSource()
         try {
             d.open(DataSpec.Builder().setUri(uri).setPosition(position).setLength(length.toLong()).build())
@@ -184,6 +191,101 @@ class ScrubMaker(
             }
             return if (n == length) out else out.copyOf(n)
         } finally { try { d.close() } catch (_: Exception) {} }
+    }
+
+    /** What the last request for several pictures brought: (where in the film, the bytes) */
+    private var got: List<Pair<Long, ByteArray>> = emptyList()
+    /** The source answers several ranges with the whole file or the first range only: one range a request from now on */
+    private var oneRange = false
+
+    /**
+     * Several keyframes in one request (Range: bytes=a-b,c-d,...), so one connection brings several pictures per request
+     * and the source sees few requests. A source that answers with the whole file is closed at once, unread, and from
+     * then on each keyframe is asked for alone.
+     */
+    private fun fetchMany(ranges: List<Pair<Long, Int>>) {
+        if (oneRange || ranges.size < 2) return
+        // ranges that touch or overlap are asked as one
+        val merged = ArrayList<LongArray>()
+        for ((a, n) in ranges.sortedBy { it.first }) {
+            val last = merged.lastOrNull()
+            if (last != null && a <= last[1] + 1) last[1] = maxOf(last[1], a + n - 1) else merged += longArrayOf(a, a + n - 1)
+        }
+        if (merged.size < 2) return
+        val want = merged.sumOf { it[1] - it[0] + 1 }
+        val d = reads.scrub.createDataSource()
+        try {
+            d.open(DataSpec.Builder().setUri(uri)
+                .setHttpRequestHeaders(mapOf("Range" to "bytes=" + merged.joinToString(",") { "${it[0]}-${it[1]}" })).build())
+            fun header(name: String) = d.responseHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+            val type = header("Content-Type").orEmpty()
+            val range = header("Content-Range")
+            val boundary = Regex("boundary=(?:\"([^\"]+)\"|([^;\\s]+))", RegexOption.IGNORE_CASE).find(type)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+            got = when {
+                type.startsWith("multipart/byteranges", ignoreCase = true) && boundary != null -> parts(body(d, want + (64 shl 10)), boundary)
+                range != null -> {
+                    // one range back: the server joined them, or answered only the first
+                    val m = Regex("bytes\\s+(\\d+)-(\\d+)/").find(range)
+                    val one = m?.let { listOf(it.groupValues[1].toLong() to body(d, (it.groupValues[2].toLong() - it.groupValues[1].toLong() + 1).toInt())) }.orEmpty()
+                    if (one.isEmpty() || one[0].first > merged[0][0] || one[0].first + one[0].second.size <= merged.last()[0]) {
+                        oneRange = true
+                        log("several ranges: the source answers one, a request per picture from now on")
+                    }
+                    one
+                }
+                else -> {
+                    oneRange = true
+                    log("several ranges: the source answers with the whole file, a request per picture from now on")
+                    emptyList()
+                }
+            }
+        } finally { try { d.close() } catch (_: Exception) {} }
+    }
+
+    /** Reads the answer to its end, at most [max] bytes (more is not what was asked for: none of it is kept) */
+    private fun body(d: androidx.media3.datasource.DataSource, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 shl 10)
+        while (true) {
+            val r = d.read(buf, 0, buf.size)
+            if (r < 0) break
+            out.write(buf, 0, r)
+            if (out.size() > max) { oneRange = true; return ByteArray(0) }
+        }
+        return out.toByteArray()
+    }
+
+    /** The parts of a multipart/byteranges answer: (where in the film, the bytes) */
+    private fun parts(body: ByteArray, boundary: String): List<Pair<Long, ByteArray>> {
+        val marker = "--$boundary".toByteArray(Charsets.ISO_8859_1)
+        val gap = "\r\n\r\n".toByteArray(Charsets.ISO_8859_1)
+        val out = ArrayList<Pair<Long, ByteArray>>()
+        var p = find(body, marker, 0)
+        while (p >= 0) {
+            p += marker.size
+            if (p + 1 < body.size && body[p] == '-'.code.toByte() && body[p + 1] == '-'.code.toByte()) break
+            val headEnd = find(body, gap, p)
+            if (headEnd < 0) break
+            val m = Regex("content-range:\\s*bytes\\s+(\\d+)-(\\d+)/", RegexOption.IGNORE_CASE).find(String(body, p, headEnd - p, Charsets.ISO_8859_1)) ?: break
+            val a = m.groupValues[1].toLong()
+            val start = headEnd + gap.size
+            val end = start + (m.groupValues[2].toLong() - a + 1).toInt()
+            if (end > body.size) break
+            out += a to body.copyOfRange(start, end)
+            p = find(body, marker, end)
+        }
+        return out
+    }
+
+    private fun find(b: ByteArray, what: ByteArray, from: Int): Int {
+        var i = from
+        while (i <= b.size - what.size) {
+            var k = 0
+            while (k < what.size && b[i + k] == what[k]) k++
+            if (k == what.size) return i
+            i++
+        }
+        return -1
     }
 
     private val server get() = key.isNotEmpty() && MarqueeServer.connected
@@ -292,25 +394,19 @@ class ScrubMaker(
             sentAt = SystemClock.elapsedRealtime()
         }
         progress = Progress(done, n)
-        val pool = Executors.newFixedThreadPool(PARALLEL_READS) { r -> Thread(r, "scrub-read").apply { isDaemon = true } }
         var finished = false
         try {
             var order = emptyList<Int>()
             var at = 0
             var aimedAt = -1
-            // the keyframes being read ahead, by spot: only while the maker has the line, none once playback takes it back
-            val ahead = LinkedHashMap<Int, Future<Frame?>>()
-            fun drop() {
-                ahead.values.forEach { it.cancel(true) }
-                ahead.clear()
-            }
+            // one read at a time, on one connection (Bikram, 2026-12-02: four at once got the home refused by a CDN)
+            var reading = false
             while (true) {
                 if (stopped) throw Stop()
                 // playback has the line: nothing more is read until it gives it back
-                if (!reads.clear) { drop(); log("reads: 0 in flight"); if (!reads.await()) throw Stop() }
+                if (!reads.clear) { reading = false; log("reads: 0 in flight"); if (!reads.await()) throw Stop() }
                 // aimed once the maker may read again, from where the film is then
                 if (reads.holds.get() != aimedAt) {
-                    drop()
                     aimedAt = reads.holds.get()
                     val pos = positionMs()
                     order = aim((pos / UNIT_MS).toInt().coerceIn(0, n - 1)); at = 0
@@ -323,26 +419,21 @@ class ScrubMaker(
                 val known = keys.id(ms)
                 var picture = if (known >= 0) made[known] else null
                 if (picture == null) {
-                    // this spot and the next ones in the order, each read on its own (the decoder takes them in order)
-                    val was = ahead.size
-                    var k = at
-                    while (ahead.size < keys.inFlight && k < order.size) {
+                    // the next spots in the order that still need a keyframe: their keyframes come in the same request
+                    val next = ArrayList<Long>()
+                    val ids = HashSet<Long>().apply { add(known) }
+                    var k = at + 1
+                    while (next.size < BATCH - 1 && k < order.size) {
                         val spot = order[k++]
-                        if (tried[spot] || ahead.containsKey(spot)) continue
+                        if (tried[spot]) continue
                         val id = keys.id(spot * UNIT_MS)
-                        if (id >= 0 && made.containsKey(id)) continue
-                        val aim = aimedAt
-                        ahead[spot] = pool.submit(java.util.concurrent.Callable<Frame?> { readKey(keys, spot * UNIT_MS, aim) })
+                        if (id >= 0 && (made.containsKey(id) || !ids.add(id))) continue
+                        next += spot * UNIT_MS
                     }
-                    if (was == 0 && ahead.size > 1) log("reads: ${ahead.size} in flight")
-                    val job = ahead.remove(i) ?: pool.submit(java.util.concurrent.Callable<Frame?> { readKey(keys, ms, aimedAt) })
-                    val frame = try { job.get() } catch (e: ExecutionException) {
-                        when (val c = e.cause) {
-                            is Reaim -> { drop(); continue }
-                            is Stop, is Cannot -> throw c
-                            is IOException -> { log("picture $i skipped: ${c.javaClass.simpleName}"); null }
-                            else -> throw c ?: e
-                        }
+                    keys.plan(next)
+                    if (!reading) { reading = true; log("reads: 1 in flight") }
+                    val frame = try { readKey(keys, ms, aimedAt) } catch (_: Reaim) { continue } catch (e: IOException) {
+                        log("picture $i skipped: ${e.javaClass.simpleName}"); null
                     }
                     if (frame != null) {
                         picture = made[frame.id]
@@ -372,7 +463,6 @@ class ScrubMaker(
             }
             finished = true
         } finally {
-            pool.shutdownNow()
             // closed or failed part way: what was made is kept on the server for the next play
             if (!finished) sendPart("close")
         }
@@ -683,13 +773,15 @@ class ScrubMaker(
         private val nal: Int,
         private val cues: List<Cue>,
     ) : Keys {
-        /** Each read opens its own range of the file: several run at once while the maker has the line */
-        override val inFlight get() = PARALLEL_READS
         /** How big keyframe blocks have been: the next read asks for a little more than that */
-        @Volatile private var sizes = 0L
-        @Volatile private var count = 0
+        private var sizes = 0L
+        private var count = 0
         /** How long the cluster's own header was last time: where the search for the block starts */
-        @Volatile private var lastSkip = 7
+        private var lastSkip = 7
+        /** The spots read after this one ([plan]) */
+        private var next: List<Long> = emptyList()
+
+        override fun plan(next: List<Long>) { this.next = next }
 
         private fun at(ms: Long): Int {
             var lo = 0
@@ -707,6 +799,11 @@ class ScrubMaker(
             val i = at(ms)
             val c = cues[i]
             val guess = if (count == 0) FIRST_BLOCK else (sizes / count * 5 / 4).toInt().coerceIn(8 shl 10, 1 shl 20)
+            // this keyframe and the next ones in one request, unless the last one brought it already
+            if (c.rel >= 0 && got.none { start(c) >= it.first && start(c) < it.first + it.second.size }) {
+                val batch = (listOf(c) + next.map { cues[at(it)] }).filter { it.rel >= 0 }.distinctBy { start(it) }.take(BATCH)
+                fetchMany(batch.map { start(it) to guess + 8 })
+            }
             val block = (if (c.rel >= 0) byPosition(c, guess) else null) ?: fromClusterStart(c, guess) ?: return null
             sizes += block.size
             count++
@@ -719,8 +816,10 @@ class ScrubMaker(
          * after the cluster's 4-byte ID and a size of 1 to 8 bytes, so the block starts 5 to 12 bytes past the cluster's
          * start plus rel. One read covers all eight; the right one is a block of the video track holding whole NAL units.
          */
+        private fun start(c: Cue) = segData + c.cluster + 5 + c.rel
+
         private fun byPosition(c: Cue, guess: Int): ByteArray? {
-            val from = segData + c.cluster + 5 + c.rel
+            val from = start(c)
             var buf = fetch(from, guess + 8)
             for (skip in listOf(lastSkip) + (0..7).filter { it != lastSkip }) {
                 val e = Ebml(buf)
@@ -1203,7 +1302,8 @@ class ScrubMaker(
         private const val COARSE_MS = 60_000L
         private const val DV = "video/dolby-vision"
         /** Keyframes read at once while the maker has the line (paused, or playback's buffer full); one decoder takes them */
-        private const val PARALLEL_READS = 4
+        /** Keyframes asked for in one request: several pictures a request, few requests */
+        private const val BATCH = 4
         /** "made spot <n>" for each picture: debug builds, or log.tag.ScrubMaker DEBUG */
         private val DEBUG_SPOTS get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG || Log.isLoggable(SourceReads.TAG, Log.DEBUG)
         /** How often the pictures made so far go to the server */
