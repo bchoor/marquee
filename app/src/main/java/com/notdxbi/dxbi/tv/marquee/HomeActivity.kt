@@ -170,6 +170,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         overlay(holder)
         cards = holder
         blockBehind(holder, true)
+        // the remote is on the profile in use from the very first key (a key pressed at once must never reach hidden Home)
+        val start = (0 until row.childCount).map { row.getChildAt(it) }.firstOrNull { it.tag == Plugins.profile } ?: row.getChildAt(0)
+        if (!start.requestFocus()) currentFocus?.clearFocus()
         shownNames = cardNames()
         s.showCards(top)
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "cards t=${s.elapsed()} top=${top.toInt()} names=${shownNames.joinToString(",")}")
