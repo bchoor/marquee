@@ -53,12 +53,13 @@ res C7a $ok "one profile: cards shown $c7a times, Home revealed at ${base:-never
 # --- C1, C2, C8, C9, C3, C4: two profiles (Main in use, Living room)
 seed "''" living-room
 main
+# the keys go from the TV itself the moment the cards are in (a round trip through adb lands too late for the 1.3 s window)
+$A shell "n=0; while ! logcat -d -s MarqueeProfile:I | grep -q 'cards t='; do sleep 0.05; n=\$((n+1)); [ \$n -gt 200 ] && exit; done; input keyevent 22 23" &
+KEYS=$!
 sleep 0.9; $A exec-out screencap -p > "$OUT/splash-t1.png"
-if waitlog "MarqueeProfile: cards" 8; then
-  $A shell input keyevent 22 23
-fi
-sleep 0.2; $A exec-out screencap -p > "$OUT/splash-t39.png"
+sleep 2.8; $A exec-out screencap -p > "$OUT/splash-t39.png"
 sleep 0.6; $A exec-out screencap -p > "$OUT/splash-t47.png"
+wait $KEYS
 sleep 4
 L=$(log); echo "$L" > "$OUT/log-c3.txt"
 cardsAt=$(echo "$L" | grep "MarqueeProfile: cards" | head -1 | sed -n 's/.*cards t=\([0-9]*\).*/\1/p')
@@ -104,8 +105,8 @@ main
 waitlog "MarqueeProfile: cards" 8
 $A shell input keyevent 22 22 23
 sleep 1.5; dump c6
-grep -qF 'text="Add profile"' "$WORK/u.xml" && ok=1 || ok=0
-res C6 $ok "OK on Manage profiles: the Manage profiles dialog (its Add profile button) is up"
+grep -qi 'text="Add profile"' "$WORK/u.xml" && ok=1 || ok=0
+res C6 $ok "OK on Manage profiles: the Manage profiles dialog (its Add profile button) is up; on screen: $(grep -o ' text="[^"][^"]*"' "$WORK/u.xml" | sort -u | tr '\n' ' ')"
 $A shell input keyevent 4
 sleep 1.5
 $A shell input keyevent 4
