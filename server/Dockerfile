@@ -16,7 +16,7 @@ RUN go mod download
 COPY . .
 ARG VERSION=0.1.0
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-    -ldflags "-s -w -X github.com/bchoor/marquee-server/internal/config.Version=${VERSION}" \
+    -ldflags "-s -w -X github.com/bchoor/marquee/server/internal/config.Version=${VERSION}" \
     -o /out/marquee-server ./cmd/marquee-server
 
 FROM debian:bookworm-slim

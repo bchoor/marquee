@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/bchoor/marquee-server/internal/plugins"
+	"github.com/bchoor/marquee/server/internal/plugins"
 )
 
 // Extension host routes (internal/plugins, docs/plugins.md). Not to be confused

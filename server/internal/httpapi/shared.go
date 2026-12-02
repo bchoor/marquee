@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/bchoor/marquee-server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/shared"
 )
 
 // household serves GET /household: what every TV shares (the Trakt app's keys,

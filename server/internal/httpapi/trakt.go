@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/bchoor/marquee-server/internal/trakt"
+	"github.com/bchoor/marquee/server/internal/trakt"
 )
 
 // The /trakt routes serve the server's one Trakt account. The app never

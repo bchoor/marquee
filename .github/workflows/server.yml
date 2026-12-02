@@ -1,10 +1,17 @@
-name: image
+name: server
+
+# marquee-server (server/): vet, build, and publish the Docker image.
+# main -> :latest and :sha-*; tag server-vX.Y.Z -> :X.Y.Z (and the binary reports X.Y.Z).
+# App releases keep their own v* tags and the Build workflow.
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["server-v*"]
+    paths: ["server/**", ".github/workflows/server.yml"]
   pull_request:
+    paths: ["server/**", ".github/workflows/server.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,12 +20,16 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
 
       - name: vet and build
         run: go vet ./... && go build ./...
@@ -39,16 +50,23 @@ jobs:
           tags: |
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
-            type=ref,event=tag
+            type=match,pattern=server-v(.*),group=1
+
+      - id: version
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/server-v*) echo "v=${GITHUB_REF#refs/tags/server-v}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "v=0.1.0" >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - uses: docker/build-push-action@v6
         with:
-          context: .
+          context: server
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ github.ref_type == 'tag' && github.ref_name || '0.1.0' }}
+            VERSION=${{ steps.version.outputs.v }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

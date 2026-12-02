@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bchoor/marquee-server/internal/usage"
+	"github.com/bchoor/marquee/server/internal/usage"
 )
 
 // events is a server-sent event stream, so a TV hears about changes instead

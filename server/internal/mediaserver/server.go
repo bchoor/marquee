@@ -23,7 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bchoor/marquee-server/internal/config"
+	"github.com/bchoor/marquee/server/internal/config"
 )
 
 // Kind names a server flavour.

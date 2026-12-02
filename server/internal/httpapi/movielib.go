@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bchoor/marquee-server/internal/movielib"
-	"github.com/bchoor/marquee-server/internal/usage"
+	"github.com/bchoor/marquee/server/internal/movielib"
+	"github.com/bchoor/marquee/server/internal/usage"
 )
 
 // movielibReleases: GET /movielib/releases?tmdb=<id>. Adds the film to movielib

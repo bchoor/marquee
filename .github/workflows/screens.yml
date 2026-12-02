@@ -25,6 +25,8 @@ on:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
+      - "server/**"
+      - ".github/workflows/server.yml"
 
 jobs:
   screens:

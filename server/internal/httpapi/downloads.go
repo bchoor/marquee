@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bchoor/marquee-server/internal/usage"
+	"github.com/bchoor/marquee/server/internal/usage"
 )
 
 // Grabs remembers who asked for each film's download (the TV or the admin
