@@ -6,7 +6,7 @@
 #      debug-only scrubPartMs), and never when no new picture was made since the last send
 #   C3 play 2, fresh app data (another TV): the part set is loaded and shown within 5 s of the play starting, before
 #      playback's buffer is full, the stats row says "<n>% (waiting for buffer to fill)", and only the missing spots
-#      are decoded (decoded = spots - loaded). The source is slowed to 120 KB/s (the film is 39 KB/s) so the buffer takes about 15 s to fill.
+#      are decoded (decoded = spots - loaded). The source is slowed to 120 KB/s (the film is 39 KB/s) so the buffer takes about 15 s to fill (plays 1 and 2; play 3 runs at full speed).
 #   C4 play 2 finishes: one full PUT, after which the server serves the full set and no part set
 #   C6 play 3, no Marquee server: no request reaches the server, and no part set is sent or asked for
 OUT=${OUT:-screens}
@@ -19,7 +19,8 @@ T0=$(date +%s)
 ffmpeg -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=10:duration=360" -f lavfi -i "sine=frequency=440:duration=360" \
   -c:v libx264 -preset ultrafast -g 20 -keyint_min 20 -qp 24 -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart "$WORK/films/film.mp4" </dev/null
 SLOG="$OUT/scrub-resume-server.log"; : > "$SLOG"
-SOURCE_BYTES_PER_S=120000 python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$SLOG" </dev/null >/dev/null 2>&1 &
+echo 120000 > "$WORK/rate"
+SOURCE_RATE_FILE="$WORK/rate" python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$SLOG" </dev/null >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 echo "film ready in $(( $(date +%s) - T0 )) s"
@@ -75,6 +76,7 @@ echo "play 2 took $(( $(date +%s) - T2 )) s"
 
 T3=$(date +%s)
 echo "play 3: no server"
+echo 4194304 > "$WORK/rate"  # play 3 only needs a picture made: full speed
 play 3 "" ''
 until_log "ScrubMaker: pictures [1-9]" 30
 sleep 3

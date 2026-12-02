@@ -19,6 +19,15 @@ import http.server
 FILMS, BIFS, LOG = sys.argv[1], sys.argv[2], open(sys.argv[3], 'a')
 FIRST_BYTE_S = 0.3
 BYTES_PER_S = int(os.environ.get('SOURCE_BYTES_PER_S', 4 << 20))
+# a test may change the source speed between plays by writing bytes per second to this file
+RATE_FILE = os.environ.get('SOURCE_RATE_FILE', '')
+
+
+def rate():
+    try:
+        return int(open(RATE_FILE).read().strip()) if RATE_FILE else BYTES_PER_S
+    except (OSError, ValueError):
+        return BYTES_PER_S
 lock = threading.Lock()
 open_now = 0
 conn_ids = iter(range(1, 1 << 30))
@@ -132,7 +141,7 @@ class Source(Quiet):
                         left -= len(chunk)
                         if sent % (4 << 20) < len(chunk):
                             note(what='sent', conn=self.conn, file=os.path.basename(path), sent=sent)
-                        if not wait(sock, len(chunk) / BYTES_PER_S):
+                        if not wait(sock, len(chunk) / rate()):
                             raise ConnectionResetError()
             except OSError:
                 self.close_connection = True
