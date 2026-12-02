@@ -4,7 +4,7 @@
 // Build: GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o example.wasm ./examples/plugin-example
 package main
 
-import "github.com/bchoor/marquee-server/sdk/plugin"
+import "github.com/bchoor/marquee/server/sdk/plugin"
 
 var mux = newMux()
 

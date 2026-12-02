@@ -11,17 +11,17 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bchoor/marquee-server/internal/config"
-	"github.com/bchoor/marquee-server/internal/library"
-	"github.com/bchoor/marquee-server/internal/mediaserver"
-	"github.com/bchoor/marquee-server/internal/meta"
-	"github.com/bchoor/marquee-server/internal/plugins"
-	"github.com/bchoor/marquee-server/internal/radarr"
-	"github.com/bchoor/marquee-server/internal/settings"
-	"github.com/bchoor/marquee-server/internal/shared"
-	"github.com/bchoor/marquee-server/internal/trakt"
-	"github.com/bchoor/marquee-server/internal/tvs"
-	"github.com/bchoor/marquee-server/internal/usage"
+	"github.com/bchoor/marquee/server/internal/config"
+	"github.com/bchoor/marquee/server/internal/library"
+	"github.com/bchoor/marquee/server/internal/mediaserver"
+	"github.com/bchoor/marquee/server/internal/meta"
+	"github.com/bchoor/marquee/server/internal/plugins"
+	"github.com/bchoor/marquee/server/internal/radarr"
+	"github.com/bchoor/marquee/server/internal/settings"
+	"github.com/bchoor/marquee/server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/trakt"
+	"github.com/bchoor/marquee/server/internal/tvs"
+	"github.com/bchoor/marquee/server/internal/usage"
 )
 
 // Scrubber is the seam between this package and internal/scrub, which keeps and serves

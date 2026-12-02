@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bchoor/marquee-server/internal/config"
-	"github.com/bchoor/marquee-server/internal/settings"
-	"github.com/bchoor/marquee-server/internal/usage"
+	"github.com/bchoor/marquee/server/internal/config"
+	"github.com/bchoor/marquee/server/internal/settings"
+	"github.com/bchoor/marquee/server/internal/usage"
 )
 
 // The /admin routes serve the admin page's Overview, Scrub pictures, TVs and

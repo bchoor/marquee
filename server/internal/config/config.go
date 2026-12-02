@@ -8,7 +8,7 @@ import (
 )
 
 // Version is the server version; the image build may override it with
-// -ldflags "-X github.com/bchoor/marquee-server/internal/config.Version=...".
+// -ldflags "-X github.com/bchoor/marquee/server/internal/config.Version=...".
 var Version = "0.1.0"
 
 // tags arrive as vX.Y.Z; /server.json reports X.Y.Z.

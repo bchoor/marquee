@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bchoor/marquee-server/internal/radarr"
-	"github.com/bchoor/marquee-server/internal/usage"
+	"github.com/bchoor/marquee/server/internal/radarr"
+	"github.com/bchoor/marquee/server/internal/usage"
 )
 
 // radarrReleases: GET /radarr/releases?tmdb=<id>. Adds the film to Radarr

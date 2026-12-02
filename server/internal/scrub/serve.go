@@ -14,9 +14,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bchoor/marquee-server/internal/config"
-	"github.com/bchoor/marquee-server/internal/httpapi"
-	"github.com/bchoor/marquee-server/internal/mediaserver"
+	"github.com/bchoor/marquee/server/internal/config"
+	"github.com/bchoor/marquee/server/internal/httpapi"
+	"github.com/bchoor/marquee/server/internal/mediaserver"
 )
 
 // libraryWidth is the picture width asked of a media server for its own pictures.

@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bchoor/marquee-server/internal/usage"
+	"github.com/bchoor/marquee/server/internal/usage"
 )
 
 const (

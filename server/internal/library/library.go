@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bchoor/marquee-server/internal/mediaserver"
+	"github.com/bchoor/marquee/server/internal/mediaserver"
 )
 
 // Handler answers the library routes. Construct it only when a media server is
