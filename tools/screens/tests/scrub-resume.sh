@@ -47,7 +47,7 @@ play() {
 
 T1=$(date +%s)
 echo "play 1: server, closed part way"
-play 1 server ',\"scrubPartMs\":3000'
+play 1 server ',"scrubPartMs":3000'
 if ! until_log "ScrubMaker: part sent \(minute\)" 40; then
   lg > "$OUT/scrub-resume-play1.txt"
   for c in C1 C2 C3 C4 C6; do echo "FAIL $c: no part set was sent in play 1"; done | tee "$OUT/scrub-resume-result.txt"
