@@ -127,7 +127,7 @@ while IFS= read -r line <&3; do
   if [ -n "$edge" ]; then python3 "$(dirname "$0")/check.py" edge "$OUT/$f.xml" "$OUT/$f.raw" || { failed="$failed $f"; echo "$f: EDGE failed"; }; rm -f "$OUT/$f.raw"; fi
   if [ -n "$topis" ]; then
     got=""; top=""; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-      top=$($A shell dumpsys activity top | grep -m1 "ACTIVITY ")
+      top=$($A shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity")
       if printf '%s' "$top" | grep -q "$topis"; then got=1; break; fi
       sleep 0.5
     done
