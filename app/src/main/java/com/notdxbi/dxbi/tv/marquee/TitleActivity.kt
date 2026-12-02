@@ -90,6 +90,8 @@ open class TitleActivity : PageActivity() {
     // ---- the list (a show's episodes, a collection's films) ----
     private var episodes: List<JSONObject> = emptyList()
     private var seasons: List<Int> = emptyList()
+    /** Each season's trailers (YouTube ids), seasons without one left out; the "Trailers" chip lists them all */
+    private var trailers: List<Pair<Int, List<String>>> = emptyList()
     private var season = 1
     private var films: List<Collections.Film> = emptyList()
     private val filmMinutes = HashMap<String, Int>()
@@ -1125,6 +1127,11 @@ open class TitleActivity : PageActivity() {
             leftZones += z
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
+        // ▼ from the season chips is Android's own pick, the row nearest below the chip, not the list's remembered spot
+        pillsZone?.down = Exit.Do {
+            val near = currentFocus?.focusSearch(View.FOCUS_DOWN)?.takeIf { listZone?.contains(it) == true } ?: rowsList.getChildAt(0)
+            near?.requestFocus(View.FOCUS_DOWN)
+        }
         val start = if (asOverlay) filterZone else listZone ?: iconsZone
         zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
     }
@@ -1276,8 +1283,10 @@ open class TitleActivity : PageActivity() {
         val current = upNextEpisode()
         val start = episodes.firstOrNull { it.optString("id") == videoId } ?: current ?: episodes.first()
         season = start.optInt("season")
-        pills.set(seasons.map { if (it == 0) "Specials" else "Season $it" }, seasons.map { if (it == 0) "Specials" else "S$it" }, seasons.indexOf(season))
+        trailers = emptyList()
+        paintPills()
         showSeason(season)
+        loadSeasonTrailers()
         if (videoId != start.optString("id")) select(start.optString("id"))
         // the remote starts on the episode you'd play next, unless it has already moved
         val untouched = { currentFocus == null || inside(icons, currentFocus!!) }
@@ -1300,9 +1309,37 @@ open class TitleActivity : PageActivity() {
         return episodes[at]
     }
 
+    private fun paintPills() {
+        pills.set(seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "Season $it" },
+            seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "S$it" }, seasons.indexOf(season))
+    }
+
+    /** Every season's trailers, fetched off the main thread: the "Trailers" chip joins the strip once any season has one */
+    private fun loadSeasonTrailers() {
+        val mine = seasons
+        val imdb = item.id.substringBefore(':')
+        lifecycleScope.launch {
+            val found = mine.filter { it > 0 }.map { n -> async { n to (try { Tmdb.seasonTrailers(imdb, n) } catch (_: Exception) { emptyList() }) } }
+                .awaitAll().filter { it.second.isNotEmpty() }
+            if (found.isEmpty() || seasons !== mine) return@launch
+            trailers = found
+            seasons = mine + TRAILERS
+            val had = pills.view.hasFocus()
+            paintPills()
+            if (had) pills.chosenView()?.requestFocus()
+        }
+    }
+
     private fun showSeason(s: Int) {
         season = s
         pills.choose(seasons.indexOf(s))
+        if (s == TRAILERS) {
+            // every season's trailers in season order, the same rows as an episode's (Bikram, 2026-12-02)
+            rows.set(trailers.flatMap { (n, ids) ->
+                ids.mapIndexed { i, yt -> TitleRow("trailer:$n:$yt", "Season $n · Trailer ${i + 1}", "YouTube", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) }
+            })
+            return
+        }
         val next = upNextEpisode()?.optString("id")
         val list = episodes.filter { it.optInt("season") == s }.map { ep ->
             val id = ep.optString("id")
@@ -1336,15 +1373,6 @@ open class TitleActivity : PageActivity() {
             val texts = bare.mapNotNull { e -> tm[e.optInt("episode")]?.overview?.takeIf { it.isNotEmpty() }?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
             if (texts.isNotEmpty()) rows.describe(texts)
             rows.score(mine.mapNotNull { e -> tm[e.optInt("episode")]?.score?.takeIf { it.isNotEmpty() }?.let { e.optString("id") to it } }.toMap())
-        }
-        // the season's own trailers go at the top, before episode 1 (Bikram, 2026-11-26)
-        lifecycleScope.launch {
-            val yts = try { Tmdb.seasonTrailers(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyList() }
-            if (season != s || yts.isEmpty()) return@launch
-            rows.addTop(yts.mapIndexed { i, yt ->
-                TitleRow("trailer:$yt", "Trailer ${i + 1}", "This season  ·  YouTube", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt)
-            })
-            if (at > 0 && !rowsList.hasFocus()) rowsList.scrollToPosition(at + yts.size)
         }
     }
 
@@ -2478,6 +2506,8 @@ open class TitleActivity : PageActivity() {
     }
 
     companion object {
+        /** The "season" the Trailers chip stands for */
+        private const val TRAILERS = -1
         private const val GAP = 10
         private const val LOGO_W = 300
         private const val LOGO_H = 52
