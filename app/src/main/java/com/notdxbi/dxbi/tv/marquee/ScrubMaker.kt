@@ -509,7 +509,7 @@ class ScrubMaker(
                                     }
                                 }
                                 val e = extra
-                                if ((type == 0x64766343L || type == 0x64767643L) && e != null && e.size > 2) tdv = (e[2].toInt() and 0xFE) shr 1
+                                if ((type == fourcc("dvcC") || type == fourcc("dvvC")) && e != null && e.size > 2) tdv = (e[2].toInt() and 0xFE) shr 1
                             }
                             0xE0 -> y.each(fdata, fend.toInt()) { vid, vdata, vend ->
                                 when (vid) {
@@ -844,6 +844,9 @@ class ScrubMaker(
             override fun close() { x.release() }
         }
     }
+
+    /** A four-letter code as the number MKV stores it ("dvcC") */
+    private fun fourcc(s: String): Long = s.fold(0L) { n, ch -> (n shl 8) or ch.code.toLong() }
 
     // ---- decoding ----
 
