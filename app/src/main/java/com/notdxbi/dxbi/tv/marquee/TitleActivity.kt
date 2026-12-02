@@ -1128,9 +1128,11 @@ open class TitleActivity : PageActivity() {
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
         // ▼ from the season chips is Android's own pick, the row nearest below the chip, not the list's remembered spot
-        pillsZone?.down = Exit.Do {
-            val near = currentFocus?.focusSearch(View.FOCUS_DOWN)?.takeIf { listZone?.contains(it) == true } ?: rowsList.getChildAt(0)
-            near?.requestFocus(View.FOCUS_DOWN)
+        // (a held ▼ still stops at the chips, as at every zone's edge)
+        listZone?.let { lz ->
+            val upNext = lz.entry
+            lz.entry = { currentFocus?.takeIf { pills.contains(it) }?.focusSearch(View.FOCUS_DOWN)?.takeIf { lz.contains(it) } ?: upNext() }
+            pillsZone?.down = Exit.To { lz.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
         }
         val start = if (asOverlay) filterZone else listZone ?: iconsZone
         zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
