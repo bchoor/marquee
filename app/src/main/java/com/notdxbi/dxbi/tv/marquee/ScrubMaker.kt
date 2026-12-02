@@ -78,6 +78,9 @@ class ScrubMaker(
 
     @Volatile var progress = Progress()
         private set
+
+    /** [progress] as the stats show it: while playback has the line back, making waits for its buffer */
+    val shown: Progress get() = progress.let { if (!it.final && !it.waiting && it.total > 0 && !reads.clear) it.copy(waiting = true, reading = false) else it }
     @Volatile private var stopped = false
     private var worker: Thread? = null
 

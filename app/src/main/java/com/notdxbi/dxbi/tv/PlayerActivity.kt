@@ -723,7 +723,7 @@ class PlayerActivity : AppCompatActivity() {
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: com.notdxbi.dxbi.tv.marquee.ScrubMaker.PART_EVERY_MS)
-                    .also { m -> c.makerProgress = { m.progress }; m.start() }
+                    .also { m -> c.makerProgress = { m.shown }; m.start() }
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
@@ -1181,13 +1181,16 @@ class PlayerActivity : AppCompatActivity() {
      * Says when scrub pictures may read the film ([SourceReads]), four times a second. Playback needs the line while it
      * is not ready (starting, a seek, a stall), while the timeline is being moved, and while less than half of what the
      * buffer can hold is in it. The line is given back only once the buffer is full again (Load ahead less a second, or
-     * the memory cap, or the film's end), seen twice running.
+     * the memory cap, or the film's end), seen twice running. While the film is paused the line is the maker's whatever the
+     * buffer holds (a stream too big to fill the buffer still gets its pictures); playing again takes it back at once
+     * unless the buffer is full.
      */
     private fun gateReads(exo: ExoPlayer, r: com.notdxbi.dxbi.tv.marquee.SourceReads, c: PlayerControls) {
         var full = 0
         var waitTicks = 0
         var rowKind = ""
         val digits = Regex("\\d+")
+        var byPause = false
         val tick = object : Runnable {
             override fun run() {
                 if (closed) return
@@ -1207,12 +1210,16 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
                 val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
-                val kind = row.replace(digits, "#")
+                // while making waits, a changed count is logged too (none should be made then)
+                val kind = if (row.endsWith("waiting for buffer")) row else row.replace(digits, "#")
                 if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: $row") }
                 // the maker's wait is never silent: how far the buffer is when it starts waiting, then every 15 s
                 if (!r.clear && exo.playbackState == Player.STATE_READY && !c.scrubbing && waitTicks++ % 60 == 0)
                     android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "waiting: buffer $ahead ms of $target, memory $used of $cap bytes")
-                if (why != null) { full = 0; r.hold(why) }
+                val paused = !exo.playWhenReady && exo.playbackState == Player.STATE_READY && !c.scrubbing
+                if (paused) { full = 0; if (!r.clear) { r.free("paused"); byPause = true } }
+                else if (why != null) { full = 0; byPause = false; r.hold(why) }
+                else if (byPause && r.clear && !toEnd && ahead < target - 1000) { full = 0; byPause = false; r.hold("playing again, buffer $ahead ms of $target") }
                 else if (!r.clear) {
                     val capFull = cap > 0 && used >= cap / 10 * 9
                     // full = the player has stopped loading (its buffer is at its limit), not just near it
