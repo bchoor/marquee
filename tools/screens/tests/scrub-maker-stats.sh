@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stats > Connection > Thumbnail Scrubbing: its Status and Progress rows, read from the log (tag ScrubMaker logs
 # "scrubbing rows: <Status> | <Progress>" each time their wording changes). Four plays of stand-in films:
-#   S1 no server, nothing yet:      "Not available | 0/37 frames · 0% · waiting for buffer"
+#   S1 no server, nothing yet:      "Not available | 0/37 frames · 0% · waiting for buffer", before any picture is made
 #   S2 saved part, buffer filling:  "Partial | 20/37 frames · 54% · waiting for buffer", before playback's buffer is full
 #   S3 making:                      "Partial | <n>/37 frames · <p>%"
 #   S4 complete:                    "Active | 37/37 frames · 100%"
@@ -93,7 +93,10 @@ def rows_of(lines): return [x[len('scrubbing rows: '):] for x in lines if x.star
 for n in ('a', 'hls', 'old', 'b'):
     print('play %s rows: %s' % (n, ' > '.join(rows_of(said(n))) or 'none'))
 a = rows_of(said('a'))
-check('S1', bool(a) and a[0] == 'Not available | 0/37 frames · 0% · waiting for buffer', 'first row: ' + (a[0] if a else 'none'))
+# (before the film's length is known, for the first second or so, the row reads "Waiting for buffer")
+s1 = 'Not available | 0/37 frames · 0% · waiting for buffer'
+first_made = next((i for i, r in enumerate(a) if r.startswith('Partial')), len(a))
+check('S1', s1 in a[:first_made], 'rows before making: ' + (' > '.join(a[:first_made]) or 'none'))
 mk = next((r for r in a if re.fullmatch(r'Partial \| \d+/37 frames · \d+%', r)), None)
 check('S3', mk is not None, 'row while making: ' + (mk or 'never'))
 b = said('b'); rb = rows_of(b)
