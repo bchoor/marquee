@@ -1,0 +1,3 @@
+# Nerd stats > Connection: the "Previews" row became the sub-section "Thumbnail Scrubbing" with Status and Progress
+# (Bikram, 2026-12-02). One screenshot, stats open, details closed, to compare with main: nothing else on the panel moves.
+closed: PLAYSTATS STATSBTN OK WAIT3

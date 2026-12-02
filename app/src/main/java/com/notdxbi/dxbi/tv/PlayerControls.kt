@@ -419,22 +419,33 @@ class PlayerControls(
         if (lp.width != bw || lp.height != bh) { lp.width = bw; lp.height = bh; scrubPic.layoutParams = lp }
     }
 
-    /** The stats line for scrub pictures: where they come from and how far this TV is */
     /**
-     * Previews row: "818 frames", "340 frames (40%)" while this TV is still making them, "Waiting for buffer" while its
-     * maker waits for playback to have enough, why it makes none ("Not made: …", "Failed: …"), or "Not available"
+     * Stats > Connection > Thumbnail Scrubbing (Bikram, 2026-12-02). Status is what scrubbing can use now: "Not available"
+     * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 frames · 32%", with
+     * "· waiting for buffer" while making waits for playback, or why none are made ("Not made: …", "Failed: …").
      */
-    fun previewsText(): String {
+    fun scrubbingRows(): Pair<String, String?> {
         val p = makerProgress?.invoke()
-        val shown = thumbs?.count?.takeIf { it > 0 }
-        return when {
-            p != null && p.problem == null && !p.final && p.total > 0 -> "${maxOf(p.done, shown ?: 0)} frames (${p.percent}%)"
-            shown != null -> "$shown frames"
-            makerNote != null -> makerNote!!
-            p != null && !p.final && p.reading -> "Reading the film's index"
-            p != null && !p.final -> "Waiting for buffer"
-            else -> "Not available"
+        val shown = thumbs?.count ?: 0
+        val total = p?.total?.takeIf { it > 0 }
+        val have = maxOf(p?.done ?: 0, shown)
+        // every frame ready: the maker finished, or a whole set came from the server or the library with no maker at work
+        val complete = shown > 0 && (p?.final == true || (total != null && have >= total) || (makerProgress == null && makerNote == null))
+        val status = when {
+            have == 0 -> "Not available"
+            complete -> "Active"
+            else -> "Partial"
         }
+        val progress = when {
+            complete -> "$shown/$shown frames · 100%"
+            makerNote != null -> makerNote
+            p != null && total != null -> "$have/$total frames · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
+            p != null && p.reading -> "Reading the film's index"
+            // before the film's length is known: the same shape, with no total yet
+            p != null && !p.final -> "0 frames · 0% · waiting for buffer"
+            else -> null
+        }
+        return status to progress
     }
 
     private fun time(ms: Long): String {
@@ -925,8 +936,8 @@ class PlayerControls(
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
                 "From" to from,
-                "Previews" to previewsText(),
             ),
+            section = scrubbingRows().let { (status, progress) -> StatsPanel.Section("Thumbnail Scrubbing", listOf("Status" to status, "Progress" to progress)) },
             raw = listOfNotNull(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,
