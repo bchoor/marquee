@@ -123,11 +123,18 @@ class ScrubMaker(
         worker?.interrupt()
     }
 
-    /** Runs [block] while the maker may read; a read cut by playback waits its turn and runs again */
-    private fun <T> turn(block: () -> T): T {
+    /** Playback had the line while a picture waited: the order is aimed again before it is read */
+    private class Reaim : Exception()
+
+    /**
+     * Runs [block] while the maker may read; a read cut by playback waits its turn and runs again. With [aimedAt] (the
+     * hold count the order was aimed at), a hold since then throws [Reaim] instead of running it again
+     */
+    private fun <T> turn(aimedAt: Int = -1, block: () -> T): T {
         var tries = 0
         while (true) {
             if (stopped || !reads.await()) throw Stop()
+            if (aimedAt >= 0 && reads.holds.get() != aimedAt) throw Reaim()
             try { return block() } catch (e: SourceReads.Held) {
                 log("cut ${e.afterMs} ms after playback asked")
             } catch (e: IOException) {
@@ -227,14 +234,13 @@ class ScrubMaker(
         val pics = arrayOfNulls<ByteArray>(n)
         start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
         val made = HashMap<Long, ByteArray>()
-        val now = (positionMs() / UNIT_MS).toInt().coerceIn(0, n - 1)
         val each = (COARSE_MS / UNIT_MS).toInt()
-        // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round
-        val coarse = (0 until n step each).sortedBy { kotlin.math.abs(it - now) }
-        // spots an earlier play already made are not made again
-        val order = (coarse + (0 until n).map { (now + it) % n }.filter { it % each != 0 }).filter { pics[it] == null }
-        val loaded = n - order.size
-        val coarseLeft = coarse.count { pics[it] == null }
+        // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round.
+        // Aimed again each time making goes on after playback had the line (a pause, a seek, a stall)
+        fun aim(now: Int) = (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
+        // a spot is tried once: made, or skipped when it cannot be; spots an earlier play made are not made again
+        val tried = BooleanArray(n) { pics[it] != null }
+        val loaded = tried.count { it }
         var done = loaded
         var decodes = 0
         var keyBytes = 0L
@@ -264,13 +270,27 @@ class ScrubMaker(
         progress = Progress(done, n)
         var finished = false
         try {
-            for ((step, i) in order.withIndex()) {
+            var order = emptyList<Int>()
+            var at = 0
+            var aimedAt = -1
+            while (true) {
                 if (stopped) throw Stop()
+                // aimed once the maker may read again, from where the film is then
+                if (!reads.clear && !reads.await()) throw Stop()
+                if (reads.holds.get() != aimedAt) {
+                    aimedAt = reads.holds.get()
+                    val pos = positionMs()
+                    order = aim((pos / UNIT_MS).toInt().coerceIn(0, n - 1)); at = 0
+                    log("aim: ${pos / 1000} s")
+                }
+                while (at < order.size && tried[order[at]]) at++
+                if (at >= order.size) break
+                val i = order[at]
                 val ms = i * UNIT_MS
                 val known = keys.id(ms)
                 var picture = if (known >= 0) made[known] else null
                 if (picture == null) {
-                    val frame = try { turn { keys.read(ms) } } catch (e: IOException) { log("picture $i skipped: ${e.javaClass.simpleName}"); null }
+                    val frame = try { turn(aimedAt) { keys.read(ms) } } catch (_: Reaim) { continue } catch (e: IOException) { log("picture $i skipped: ${e.javaClass.simpleName}"); null }
                     if (frame != null) {
                         picture = made[frame.id]
                         if (picture == null) {
@@ -288,8 +308,10 @@ class ScrubMaker(
                     }
                 }
                 pics[i] = picture
+                tried[i] = true
                 done++
-                val coarseDone = step + 1 >= coarseLeft
+                if (picture != null && DEBUG_SPOTS) Log.d(SourceReads.TAG, "made spot $i")
+                val coarseDone = (0 until n step each).all { tried[it] }
                 progress = Progress(done, n, coarse = coarseDone)
                 // each picture shows on the timeline as soon as it is made
                 if (picture != null) publish(false)
@@ -1124,6 +1146,8 @@ class ScrubMaker(
         private const val UNIT_MS = 10_000L
         private const val COARSE_MS = 60_000L
         private const val DV = "video/dolby-vision"
+        /** "made spot <n>" for each picture: debug builds, or log.tag.ScrubMaker DEBUG */
+        private val DEBUG_SPOTS get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG || Log.isLoggable(SourceReads.TAG, Log.DEBUG)
         /** How often the pictures made so far go to the server */
         const val PART_EVERY_MS = 60_000L
     }

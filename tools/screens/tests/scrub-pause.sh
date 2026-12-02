@@ -7,6 +7,8 @@
 #      picture from 1 s after the hold to 5 s after it, and playback does not stall (no "held: not ready") in that time
 #   P3 a stream that fills its buffer (full speed) still makes pictures while playing: "free: buffer ..." then a
 #      "Partial | <n>/37 frames · <p>%" row, with no pause
+#   R1 then a seek to about 5:00 and a second pause: "aim: <s>" near 300 s within 2 s, the next picture made is the
+#      nearest 1-minute spot not made yet, and no spot is made twice in the play ("made spot <n>", debug builds)
 # Plays 1 and 2 read the source at 50 KB/s (the film is 39 KB/s), so the buffer never fills in the test; play 3 at full speed.
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -51,7 +53,12 @@ until_log "ScrubMaker: free: paused" 4
 sleep 5
 key 85   # play again
 until_log "ScrubMaker: held: " 4
-sleep 6.5
+sleep 5.5
+key "90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90"   # 30 x 10 s on
+sleep 3
+key 85   # pause again
+until_log "ScrubMaker: made spot" 8
+sleep 1
 lg > "$OUT/scrub-pause-a.txt"
 cp "$WORK/keys" "$OUT/scrub-pause-keys.txt"
 echo "play 2: full speed, no pause"
@@ -81,7 +88,7 @@ def check(name, ok, text):
     fail = fail or not ok
 a = said('a')
 for t, x in a:
-    if x.startswith(('scrubbing rows:', 'free:', 'held:', 'cut ', 'CRASH')): print('  a %.2f %s' % (t - (keys[0] if keys else 0), x))
+    if x.startswith(('scrubbing rows:', 'free:', 'held:', 'cut ', 'aim:', 'made spot', 'CRASH')): print('  a %.2f %s' % (t - (keys[0] if keys else 0), x))
 paused, resumed = (keys + [0, 0])[:2]
 free = next((t for t, x in a if x == 'free: paused' and t >= paused), None)
 rowsp = [x for t, x in a if paused <= t < resumed and re.fullmatch(r'scrubbing rows: Partial \| \d+/37 frames · \d+%', x)]
@@ -103,6 +110,20 @@ else:
 b = said('b')
 fb = next((t for t, x in b if x.startswith('free: buffer')), None)
 pb = next((x for t, x in b if re.fullmatch(r'scrubbing rows: Partial \| \d+/37 frames · \d+%', x)), None)
+# R1: the aim taken at the second pause, the next picture made after it, no spot made twice
+pause2 = keys[3] if len(keys) > 3 else 0
+aims = [(t, int(x.split()[1])) for t, x in a if x.startswith('aim: ') and t >= pause2]
+spots = [(t, int(x.split()[2])) for t, x in a if x.startswith('made spot ')]
+nums = [n for t, n in spots]
+if aims:
+    t2, s2 = aims[0]
+    before = set(n for t, n in spots if t < t2)
+    want = min((sp for sp in range(0, 37, 6) if sp not in before), key=lambda sp: abs(sp - s2 // 10))
+    nxt = next((n for t, n in spots if t >= t2), None)
+    check('R1', t2 - pause2 <= 2 and 280 <= s2 <= 340 and nxt == want and len(nums) == len(set(nums)),
+          '"aim: %d s" %.2f s after the second pause, next picture spot %s (nearest 1-minute spot not made: %d), spots made %s' % (s2, t2 - pause2, nxt, want, nums))
+else:
+    check('R1', False, 'no "aim:" after the second pause; spots made %s' % nums)
 check('P3', fb is not None and pb is not None and not any(x == 'free: paused' for t, x in b), '%s, then row %s' % ('"free: buffer"' if fb else 'no "free: buffer"', pb[len('scrubbing rows: '):] if pb else 'never'))
 sys.exit(1 if fail else 0)
 PY
