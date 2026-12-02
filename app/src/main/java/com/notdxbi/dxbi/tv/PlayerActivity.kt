@@ -384,6 +384,9 @@ class PlayerActivity : AppCompatActivity() {
     /** A film played from a link: the one reader every read of it goes through, and the scrub pictures made on this TV */
     private var reads: com.notdxbi.dxbi.tv.marquee.SourceReads? = null
     private var maker: com.notdxbi.dxbi.tv.marquee.ScrubMaker? = null
+    /** A stream that says how to get its scrub pictures ([com.notdxbi.dxbi.tv.marquee.ScrubImages]), and whether playback has room for them now */
+    private var images: com.notdxbi.dxbi.tv.marquee.ScrubImages? = null
+    @Volatile private var roomNow = false
     @Volatile private var positionNow = 0L
     private var lastError: String? = null
     private var subsPicked = false
@@ -624,6 +627,7 @@ class PlayerActivity : AppCompatActivity() {
         val path = film.path.orEmpty().lowercase()
         val noMaker = when {
             isLive -> "live TV"
+            stream.optJSONObject("scrub") != null -> "the stream says how to get its pictures"
             com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) -> "a library film, it has its own pictures"
             extras != null -> "played by another player"
             torrent -> "a torrent read by this TV, not a link"
@@ -718,6 +722,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!isLive) (controls as? PlayerControls)?.let { c ->
             val scrubKey = stream.optString("scrubKey")
             val r = reads
+            val hint = stream.optJSONObject("scrub")
             if (r != null) {
                 maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
@@ -727,6 +732,21 @@ class PlayerActivity : AppCompatActivity() {
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
+            } else if (hint != null && extras == null) {
+                // the stream says how to get its pictures (a stream this TV cannot read, marquee-server docs/plugins.md)
+                val (m, why) = com.notdxbi.dxbi.tv.marquee.ScrubImages.of(hint, scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow }, { roomNow },
+                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = "Failed: $why" } },
+                    stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: com.notdxbi.dxbi.tv.marquee.ScrubMaker.PART_EVERY_MS)
+                if (m == null) {
+                    android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "skipped: $why")
+                    c.makerNote = "Not made: $why"
+                    android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}")
+                } else {
+                    images = m
+                    c.makerProgress = { m.progress }
+                    m.start()
+                    gateImages(exo, c)
+                }
             } else {
                 noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}") }
                 lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
@@ -1183,6 +1203,30 @@ class PlayerActivity : AppCompatActivity() {
      * buffer can hold is in it. The line is given back only once the buffer is full again (Load ahead less a second, or
      * the memory cap, or the film's end), seen twice running.
      */
+    /**
+     * For [images]: pictures are fetched only while playback is ready with buffer to spare (half its target ahead, or to
+     * the end), and never while the timeline is being moved. Also keeps [positionNow] for the order pictures come in.
+     */
+    private fun gateImages(exo: ExoPlayer, c: PlayerControls) {
+        var rowKind = ""
+        val digits = Regex("\\d+")
+        val tick = object : Runnable {
+            override fun run() {
+                if (closed) return
+                positionNow = exo.currentPosition
+                val length = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+                val toEnd = length > 0 && exo.bufferedPosition >= length - 1000
+                roomNow = exo.playbackState == Player.STATE_READY && !c.scrubbing && (toEnd || exo.totalBufferedDuration >= StreamBuffer.maxMs / 2)
+                // what the stats line says about the pictures, in the log each time its wording changes (as for ScrubMaker)
+                val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
+                val kind = row.replace(digits, "#")
+                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: $row") }
+                handler.postDelayed(this, 500)
+            }
+        }
+        handler.post(tick)
+    }
+
     private fun gateReads(exo: ExoPlayer, r: com.notdxbi.dxbi.tv.marquee.SourceReads, c: PlayerControls) {
         var full = 0
         var waitTicks = 0
@@ -1230,6 +1274,7 @@ class PlayerActivity : AppCompatActivity() {
         if (closed) return
         closed = true
         maker?.stop()
+        images?.stop()
         reads?.close()
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
