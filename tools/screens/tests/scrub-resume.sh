@@ -4,7 +4,7 @@
 #   C1 play 1 is closed part way: within 5 s the server holds a part set with every picture the app had made
 #   C2 while making, the pictures made so far go to the server on the timer (the test shortens it to 3 s with the
 #      debug-only scrubPartMs), and never when no new picture was made since the last send
-#   C3 play 2, fresh app data (another TV): the part set is loaded and shown before the maker starts on the film,
+#   C3 play 2, fresh app data (another TV): the part set is loaded and shown before the maker's first read of the film,
 #      and only the missing spots are decoded (decoded = spots - loaded)
 #   C4 play 2 finishes: one full PUT, after which the server serves the full set and no part set
 #   C6 play 3, no Marquee server: no request reaches the server, and no part set is sent or asked for
@@ -55,8 +55,8 @@ if ! until_log "ScrubMaker: part sent \(minute\)" 40; then
   echo "test took $(( $(date +%s) - T0 )) s in all"; exit 1
 fi
 until_log "ScrubMaker: pictures (1[2-9]|2[0-9])/" 20
-$A shell input keyevent 4
 echo "{\"t\": $(date +%s.%3N), \"what\": \"closed\"}" >> "$SLOG"
+$A shell input keyevent 4
 until_log "ScrubMaker: part sent \(close\)" 5
 sleep 1
 lg > "$OUT/scrub-resume-play1.txt"
@@ -123,15 +123,17 @@ check('C2', len(timer) >= 1 and all(b > a for a, b in zip(counts, counts[1:])),
       '%d timed sends before the close; part PUTs carried %s pictures (each more than the last)' % (len(timer), counts))
 RES = re.compile(r'resumed: (\d+) of (\d+) pictures')
 res = next(((t, RES.search(x)) for t, tag, x in p2 if RES.search(x)), None)
-free = next((t for t, tag, x in p2 if x.startswith('free:')), None)
+# the maker starts on the film with its first read of it: the "Reading the film's index" step
+free = next((t for t, tag, x in p2 if "Reading the film's index" in x or x.startswith(('mp4:', 'mkv:', 'index:'))), None)
 MADE = re.compile(r'made (\d+) pictures, (\d+) came from an earlier play')
 made = next((MADE.search(x) for t, tag, x in p2 if MADE.search(x)), None)
 final = next((PICS.search(x) for t, tag, x in reversed(p2) if 'final' in x and PICS.search(x)), None)
 got = [e for e in s2 if e['method'] == 'GET' and e.get('part')]
 spots = int(final.group(2)) if final else 0
-check('C3', bool(res and got and int(res.group(1)) == got[0]['pictures'] and int(res.group(1)) > 0 and (free is None or res[0] <= free)
-                 and made and int(made.group(1)) == spots - int(made.group(2)) and int(made.group(2)) == int(res.group(1))),
-      ('loaded %s of %s (server sent %s) %s the maker started; ' % (res[1].group(1), res[1].group(2), got[0]['pictures'] if got else '-', 'before' if free is None or res[0] <= free else 'AFTER') if res else 'nothing loaded; ')
+rm = res[1] if res else None
+check('C3', bool(rm and got and int(rm.group(1)) == got[0]['pictures'] and int(rm.group(1)) > 0 and free is not None and res[0] <= free
+                 and made and int(made.group(1)) == spots - int(made.group(2)) and int(made.group(2)) == int(rm.group(1))),
+      ('loaded %s of %s (server sent %s) %s the maker started; ' % (res[1].group(1), res[1].group(2), got[0]['pictures'] if got else '-', 'before' if free is not None and res[0] <= free else 'NOT before') if res else 'nothing loaded; ')
       + ('decoded %s, loaded %s, spots %d' % (made.group(1), made.group(2), spots) if made else 'no "made" line'))
 full = [e for e in s2 if e['method'] == 'PUT' and not e.get('part')]
 ap = open(out + '/scrub-resume-after-part.txt').read().strip()
