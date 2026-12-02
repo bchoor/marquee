@@ -203,7 +203,9 @@ class ScrubMaker(
             val h = keys.format.getInteger(MediaFormat.KEY_HEIGHT)
             if (w <= 0 || h <= 0) throw Cannot("no picture size")
             gl = GlOut(WIDTH, (((WIDTH.toLong() * h / w).toInt() + 1) and 1.inv()).coerceAtLeast(2), keys.transfer)
-            codec = decoder(keys.format, gl.surface) ?: throw Cannot("no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
+            codec = decoder(keys.format, gl.surface) ?: throw Cannot(
+                if (keys.format.getString(MediaFormat.KEY_MIME) == DV) "Dolby Vision profile 5, the TV's decoder is busy with playback"
+                else "no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
             make(keys, codec, gl, length, indexBytes, start)
         } finally {
             try { codec?.stop() } catch (_: Throwable) {}
@@ -591,8 +593,9 @@ class ScrubMaker(
         if (cues.isEmpty()) throw Cannot("an MKV with no video cues")
         cues.sortBy { it.ms }
         log("mkv: $codecId ${w}x$h transfer=$transfer${if (dvProfile >= 0) " dolby vision $dvProfile" else ""}, ${cues.size} cues, ${cues.count { it.rel >= 0 }} with a block position")
-        // profile 5 has no picture an ordinary decoder can colour right (its colours are Dolby's own): none rather than wrong ones
-        if (dvProfile == 5) throw Cannot("Dolby Vision profile 5")
+        // profile 5 has no picture an ordinary decoder can colour right (its colours are Dolby's own): only the TV's
+        // Dolby Vision decoder can make it, if playback leaves one free
+        if (dvProfile == 5) dv5(format)
         return MkvKeys(format, transfer, segData.toLong(), video, nal, cues)
     }
 
@@ -819,9 +822,8 @@ class ScrubMaker(
         // a Dolby Vision track is decoded as the HEVC it carries; profile 5 has no picture an ordinary decoder can colour right
         if (mime == "video/dolby-vision") {
             if (made.containsKey(MediaFormat.KEY_PROFILE) && made.getInteger(MediaFormat.KEY_PROFILE) == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn) {
-                x.release(); throw Cannot("Dolby Vision profile 5")
-            }
-            made.setString(MediaFormat.KEY_MIME, "video/hevc")
+                if (dvDecoders().isEmpty()) { x.release(); throw Cannot("Dolby Vision profile 5") }
+            } else made.setString(MediaFormat.KEY_MIME, "video/hevc")
         }
         else if (mime != "video/hevc" && mime != "video/avc") { x.release(); throw Cannot("the codec $mime") }
         x.selectTrack(track)
@@ -851,6 +853,19 @@ class ScrubMaker(
         }
     }
 
+    /** The TV's Dolby Vision decoders that read profile 5 (none on most TVs and on the emulator) */
+    private fun dvDecoders() = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+        !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(DV, ignoreCase = true) } &&
+            try { info.getCapabilitiesForType(DV).profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn } } catch (_: Exception) { false }
+    }
+
+    /** A profile 5 HEVC track as the Dolby Vision decoder takes it; no Dolby Vision decoder at all: no pictures */
+    private fun dv5(format: MediaFormat) {
+        if (dvDecoders().isEmpty()) throw Cannot("Dolby Vision profile 5")
+        format.setString(MediaFormat.KEY_MIME, DV)
+        format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn)
+    }
+
     /** A four-letter code as the number MKV stores it ("dvcC") */
     private fun fourcc(s: String): Long = s.fold(0L) { n, ch -> (n shl 8) or ch.code.toLong() }
 
@@ -859,7 +874,8 @@ class ScrubMaker(
     /** A decoder for [format] drawing into [surface]: the TV's hardware ones first, each tried in turn (the film itself holds one) */
     private fun decoder(format: MediaFormat, surface: Surface): MediaCodec? {
         val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-        val all = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+        // Dolby Vision profile 5: one try of the decoders that read it (the TV may have only one, held by playback)
+        val all = if (mime == DV) dvDecoders() else MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
             !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
         }
         fun software(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")
@@ -873,10 +889,11 @@ class ScrubMaker(
                 c = MediaCodec.createByCodecName(info.name)
                 c.configure(format, surface, null, 0)
                 c.start()
-                log("decoder: ${info.name}")
+                log(if (mime == DV) "dv decoder: opened ${info.name}" else "decoder: ${info.name}")
                 return c
             } catch (e: Throwable) {
-                log("decoder ${info.name} refused: ${e.javaClass.simpleName}")
+                log(if (mime == DV) "dv decoder: refused ${info.name} ${e.javaClass.simpleName}${(e as? MediaCodec.CodecException)?.let { " ${it.errorCode}" } ?: ""}"
+                    else "decoder ${info.name} refused: ${e.javaClass.simpleName}")
                 try { c?.release() } catch (_: Throwable) {}
             }
         }
@@ -1106,6 +1123,7 @@ class ScrubMaker(
         private const val WIDTH = 320
         private const val UNIT_MS = 10_000L
         private const val COARSE_MS = 60_000L
+        private const val DV = "video/dolby-vision"
         /** How often the pictures made so far go to the server */
         const val PART_EVERY_MS = 60_000L
     }
