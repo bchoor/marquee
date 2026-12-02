@@ -71,7 +71,7 @@ class ScrubMaker(
 ) {
     /** How far the set is; [final] once the every-10-seconds set is in */
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false,
-                        /** Pictures shown from the server, and the rest waiting for playback's buffer to fill */
+                        /** Making waits for playback's buffer to fill (pictures from the server may already be shown) */
                         val waiting: Boolean = false) {
         val percent get() = if (total > 0) (done * 100 / total).coerceIn(0, 99) else 0
     }
@@ -156,6 +156,9 @@ class ScrubMaker(
 
     private fun run() {
         while (lengthMs() <= 0) { Thread.sleep(500); if (stopped) return }
+        // how many spots the film has is known from its length: the stats show "0/<spots> frames" while waiting
+        val spots = (lengthMs() / UNIT_MS).toInt() + 1
+        progress = Progress(total = spots, waiting = true)
         // the server may have them already: this title at this length, sent in by any TV. It is our own server on
         // the home network, not the film's source, so this is asked while playback fills its buffer
         var start: Array<ByteArray?>? = null
@@ -181,7 +184,7 @@ class ScrubMaker(
         if (stopped || !reads.await()) return
         val length = lengthMs()
         if (length <= 0) throw Cannot("no length")
-        progress = Progress(reading = true)
+        progress = Progress(progress.done, progress.total, reading = true)
         val head = turn { fetch(0, HEAD) }
         val keys: Keys = when {
             head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte() -> mkv(head)

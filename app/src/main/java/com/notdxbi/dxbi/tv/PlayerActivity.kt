@@ -728,7 +728,7 @@ class PlayerActivity : AppCompatActivity() {
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
             } else {
-                noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: ${c.previewsText()}") }
+                noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}") }
                 lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
             }
         }
@@ -1206,9 +1206,9 @@ class PlayerActivity : AppCompatActivity() {
                     else -> null
                 }
                 // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
-                val row = c.previewsText()
+                val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
                 val kind = row.replace(digits, "#")
-                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: $row") }
+                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: $row") }
                 // the maker's wait is never silent: how far the buffer is when it starts waiting, then every 15 s
                 if (!r.clear && exo.playbackState == Player.STATE_READY && !c.scrubbing && waitTicks++ % 60 == 0)
                     android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "waiting: buffer $ahead ms of $target, memory $used of $cap bytes")

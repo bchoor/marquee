@@ -5,7 +5,7 @@
 #   C2 while making, the pictures made so far go to the server on the timer (the test shortens it to 3 s with the
 #      debug-only scrubPartMs), and never when no new picture was made since the last send
 #   C3 play 2, fresh app data (another TV): the part set is loaded and shown within 5 s of the play starting, before
-#      playback's buffer is full, the stats row says "<n>% (waiting for buffer to fill)", and only the missing spots
+#      playback's buffer is full, the stats say "Partial | <n>/<total> frames · <p>% · waiting for buffer", and only the missing spots
 #      are decoded (decoded = spots - loaded). The source is slowed to 120 KB/s (the film is 39 KB/s) so the buffer takes about 15 s to fill (plays 1 and 2; play 3 runs at full speed).
 #   C4 play 2 finishes: one full PUT, after which the server serves the full set and no part set
 #   C6 play 3, no Marquee server: no request reaches the server, and no part set is sent or asked for
@@ -130,7 +130,7 @@ res = next(((t, RES.search(x)) for t, tag, x in p2 if RES.search(x)), None)
 # playback's buffer is full when the gate first lets the maker read the film
 free = next((t for t, tag, x in p2 if x.startswith('free:')), None)
 start2 = float(open(out + '/scrub-resume-start2.txt').read().strip())
-row = next((x for t, tag, x in p2 if x.startswith('previews row: ') and 'waiting for buffer to fill' in x), None)
+row = next((x for t, tag, x in p2 if x.startswith('scrubbing rows: Partial') and 'waiting for buffer' in x), None)
 MADE = re.compile(r'made (\d+) pictures, (\d+) came from an earlier play')
 made = next((MADE.search(x) for t, tag, x in p2 if MADE.search(x)), None)
 final = next((PICS.search(x) for t, tag, x in reversed(p2) if 'final' in x and PICS.search(x)), None)
@@ -141,7 +141,7 @@ check('C3', bool(rm and got and int(rm.group(1)) == got[0]['pictures'] and int(r
                  and res[0] - start2 <= 5 and row and made and int(made.group(1)) == spots - int(made.group(2)) and int(made.group(2)) == int(rm.group(1))),
       ('loaded %s of %s (server sent %s) %.1f s after the play started, %s the buffer was full (%s); row "%s"; ' % (
           rm.group(1), rm.group(2), got[0]['pictures'] if got else '-', res[0] - start2,
-          'before' if free is not None and res[0] < free else 'NOT before', '%.1f s' % (free - start2) if free else 'never', row[len('previews row: '):] if row else 'none') if res else 'nothing loaded; ')
+          'before' if free is not None and res[0] < free else 'NOT before', '%.1f s' % (free - start2) if free else 'never', row[len('scrubbing rows: '):] if row else 'none') if res else 'nothing loaded; ')
       + ('decoded %s, loaded %s, spots %d' % (made.group(1), made.group(2), spots) if made else 'no "made" line'))
 full = [e for e in s2 if e['method'] == 'PUT' and not e.get('part')]
 ap = open(out + '/scrub-resume-after-part.txt').read().strip()
