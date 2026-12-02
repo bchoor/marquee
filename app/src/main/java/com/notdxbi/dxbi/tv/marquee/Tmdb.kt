@@ -102,6 +102,9 @@ object Tmdb {
             // a person: one name search answer and their credits (the Search screen's person rows)
             path.startsWith("/search/person") -> Api.previewAsset("tmdb-person.json")?.optJSONObject("search")
             path.matches(Regex("^/person/\\d+/combined_credits$")) -> Api.previewAsset("tmdb-person.json")?.optJSONObject("credits")
+            // a season's trailers (debug sample: two seasons have some, one with a teaser)
+            Regex("^/tv/\\d+/season/\\d+/videos$").matches(path.substringBefore('?')) ->
+                Api.previewAsset("tmdb-videos.json")?.optJSONArray(path.substringBefore('?').split('/')[4])?.let { JSONObject().put("results", it) }
             path.startsWith("/find/") -> JSONObject().put("tv_results", org.json.JSONArray().put(JSONObject().put("id", 1396)))
             Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
             else -> null

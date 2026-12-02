@@ -1,0 +1,17 @@
+# Season focus, Trailers chip, chip-end shading (Bikram, 2026-12-02), criteria C1-C5. Foundation (4 seasons) and The Simpsons (35).
+# Debug stand-in trailers (tmdb-videos.json): season 1 has one, season 2 a trailer and a teaser.
+# C2: the strip reads Season 1..4 then Trailers, left to right
+open: OPENSERIES:tt0804484 READY:Season_4 WAIT3 ORDER:Season_1,Season_2,Season_3,Season_4,Trailers
+# on E9 of season 1, up to the Season 1 chip
+e9: DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN UP UP UP UP UP UP UPTO:Season_1
+# C4: Season 2 lists only episodes: the first row is E1 and up from it is the chip (a trailer row above it would take the remote)
+s2: RIGHT DOWN TEXT:E1__· UP FOCUS:Season_2 NOTEXT:Trailer_
+# C1: back to Season 1, down: the row nearest below the chip, the top visible one, never a trailer
+c1: LEFT DOWN TOPROW NOTEXT:Trailer_
+# C3: the Trailers chip lists every season's trailers in season order
+trailers: OPENSERIES:tt0804484 READY:Season_4 WAIT3 UP RIGHT RIGHT RIGHT RIGHT TEXT:Season_1_·_Trailer_1
+trailers-s2: TEXT:Season_2_·_Trailer_2
+# C3: OK on a trailer plays it (the player opens)
+play: DOWN OK TOPIS:PlayerActivity\|TrailerActivity
+# C5: 35 seasons overflow the strip: its right edge fades out, padding strip included
+edge: OPENSERIES:tt0096697 READY:S1 WAIT3 EDGE
