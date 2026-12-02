@@ -15,9 +15,14 @@ name: Build
 #   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
 #   DXBI_TV_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
 # Without them the job stops before building: a differently signed APK can't install over Marquee.
+#
+# Every merge to main is built too (artifact "marquee"), so a signed APK is ready before anyone asks
+# for it: installing on a TV is then only the download and adb install. Pull requests are not built
+# here: only main and release builds go on the TVs.
 on:
   push:
     tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
     inputs:
       release:
