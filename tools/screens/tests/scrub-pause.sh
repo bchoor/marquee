@@ -37,6 +37,15 @@ until_log() {
   done
   echo "  \"$1\" not seen in $2 s"; return 1
 }
+# waits until the log holds at least <n> lines matching <pattern>: until_count <pattern> <n> <seconds>
+until_count() {
+  local s; s=$(date +%s%3N)
+  while [ $(( $(date +%s%3N) - s )) -lt $(( $3 * 1000 )) ]; do
+    if [ "$(lg | grep -Ec "$1")" -ge "$2" ]; then echo "  $2 x \"$1\" after $(( $(date +%s%3N) - s )) ms"; return 0; fi
+    sleep 0.3
+  done
+  echo "  $2 x \"$1\" not seen in $3 s"; return 1
+}
 play() { # <key>
   $A shell am force-stop $P; $A logcat -c
   $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
@@ -50,15 +59,16 @@ until_log "ScrubMaker: waiting: buffer" 20
 sleep 1
 key 85   # pause
 until_log "ScrubMaker: free: paused" 4
-sleep 5
+until_count "ScrubMaker: made spot" 2 15   # the film's index is read first (slowly here), then pictures
 key 85   # play again
 until_log "ScrubMaker: held: " 4
 sleep 5.5
 key "90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90"   # 30 x 10 s on
 sleep 3
+had=$(lg | grep -Ec "ScrubMaker: made spot")
 key 85   # pause again
-until_log "ScrubMaker: made spot" 8
-sleep 1
+until_count "ScrubMaker: made spot" $(( had + 1 )) 10
+sleep 0.5
 lg > "$OUT/scrub-pause-a.txt"
 cp "$WORK/keys" "$OUT/scrub-pause-keys.txt"
 echo "play 2: full speed, no pause"
