@@ -198,11 +198,16 @@ class ScrubMaker(
         var done = 0
         var keyBytes = 0L
         val jpeg = ByteArrayOutputStream(32 shl 10)
+        var logged = 0
         fun publish(final: Boolean) {
             val have = (0 until n).filter { pics[it] != null }
             if (have.isEmpty()) return
             onPictures(ScrubThumbs.of(LongArray(have.size) { have[it] * UNIT_MS }, Array(have.size) { pics[have[it]]!! }, "This TV"))
-            log("pictures ${have.size}/$n${if (final) " final" else ""}, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens, keyframes $keyBytes bytes, index $indexBytes bytes")
+            // the count goes to the log at the first picture, every 10 after it, and at the end
+            if (final || logged == 0 || have.size - logged >= 10) {
+                logged = have.size
+                log("pictures ${have.size}/$n${if (final) " final" else ""}, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens, keyframes $keyBytes bytes, index $indexBytes bytes")
+            }
         }
         progress = Progress(0, n)
         for ((step, i) in order.withIndex()) {
@@ -231,7 +236,8 @@ class ScrubMaker(
             done++
             val coarseDone = step + 1 >= coarse.size
             progress = Progress(done, n, coarse = coarseDone)
-            if (step + 1 == coarse.size || (coarseDone && (step + 1 - coarse.size) % 30 == 0)) publish(false)
+            // each picture shows on the timeline as soon as it is made
+            if (picture != null) publish(false)
         }
         publish(true)
         progress = Progress(final = true)
