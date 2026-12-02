@@ -22,7 +22,21 @@ ffmpeg -loglevel error -f lavfi -i "$SRC" -vf "zscale=tin=bt709:min=bt709:pin=bt
 ffmpeg -loglevel error -f lavfi -i "$SRC" -vf "zscale=tin=bt709:min=bt709:pin=bt709:rin=tv:t=arib-std-b67:m=bt2020nc:p=bt2020:r=tv:npl=100,format=yuv420p" $X265 \
   -x265-params "keyint=20:min-keyint=20:log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc" "$WORK/films/hlg.mkv" </dev/null &
 wait
-for f in sdr pq hlg; do [ -s "$WORK/films/$f.mkv" ] || echo "film $f.mkv was not made"; done
+# ffmpeg also writes the colour into the MKV's Colour element: turn it into a Void element of the same size, so only
+# the HEVC stream (its VUI) says what the colour is
+for f in sdr pq hlg; do
+  [ -s "$WORK/films/$f.mkv" ] || { echo "film $f.mkv was not made"; continue; }
+  python3 - "$WORK/films/$f.mkv" <<'STRIP'
+import sys
+p = sys.argv[1]; b = bytearray(open(p, 'rb').read())
+i = b.find(b'\x55\xb0', 0, 8192)
+if i >= 0 and b[i + 2] & 0x80:
+    n = b[i + 2] & 0x7f
+    b[i:i + 3] = bytes([0xEC, 0x40 | (n >> 8), n & 0xff])
+    open(p, 'wb').write(b)
+print('%s: Colour element %s' % (p.rsplit('/', 1)[-1], 'made void' if i >= 0 else 'not there'))
+STRIP
+done
 # the references: the frame at 20 s, 320 wide, as the app's pictures
 ffmpeg -loglevel error -ss 20 -i "$WORK/films/sdr.mkv" -frames:v 1 -vf "scale=320:-2" -pix_fmt rgb24 -f rawvideo "$WORK/ref/sdr.rgb" </dev/null
 for f in pq:smpte2084 hlg:arib-std-b67; do
