@@ -19,7 +19,7 @@ HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
 fail=0
-res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
+res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/splash-$1.xml"; $A exec-out screencap -p > "$OUT/splash-$1.png"; }
 log() { $A logcat -d -s MarqueeProfile:I MarqueeSplash:I 2>/dev/null; }
 # waits up to $2 s for a log line matching $1

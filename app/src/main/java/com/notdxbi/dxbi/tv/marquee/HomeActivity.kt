@@ -689,8 +689,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // the profile cards take the remote: Left, Right and OK move between and pick them, Back keeps the last profile
         if (cards != null) {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) pickProfile(Plugins.profile); return true }
-            window.superDispatchKeyEvent(event)
-            return true
+            // unhandled (Left, Right): the window moves the focus between the cards
+            return window.superDispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN && !covered()) userMoved = true
         return super.dispatchKeyEvent(event)
