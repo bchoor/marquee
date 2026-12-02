@@ -168,6 +168,41 @@ class ScrubThumbs private constructor(
             return out.array()
         }
 
+        /**
+         * The pictures made so far, as marquee-server keeps them (`.part.bif`): one entry per spot (picture i at
+         * i x [unitMs]), an empty entry for a spot not made yet. Null when there is no picture at all.
+         */
+        fun partBif(pics: Array<ByteArray?>, unitMs: Int): ByteArray? {
+            if (pics.none { it != null }) return null
+            val n = pics.size
+            val out = java.nio.ByteBuffer.allocate(64 + 8 * (n + 1) + pics.sumOf { it?.size ?: 0 }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            out.put(byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A)).putInt(0).putInt(n).putInt(unitMs)
+            out.position(64)
+            var at = 64 + 8 * (n + 1)
+            for (i in 0 until n) { out.putInt(i).putInt(at); at += pics[i]?.size ?: 0 }
+            out.putInt(-1).putInt(at)
+            for (p in pics) if (p != null) out.put(p)
+            return out.array()
+        }
+
+        /** Each spot's JPEG of a part set ([partBif]) laid onto [n] spots of [unitMs]; null when it is not one */
+        fun spots(b: ByteArray, n: Int, unitMs: Long): Array<ByteArray?>? {
+            val magic = byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A)
+            if (b.size < 72 || !b.copyOfRange(0, 8).contentEquals(magic)) return null
+            val count = u32(b, 12).toInt()
+            val unit = u32(b, 16).takeIf { it > 0 } ?: 1000L
+            if (count <= 0 || 64 + (count + 1) * 8 > b.size) return null
+            val out = arrayOfNulls<ByteArray>(n)
+            for (e in 0 until count) {
+                val start = u32(b, 64 + e * 8 + 4).toInt()
+                val end = u32(b, 64 + (e + 1) * 8 + 4).toInt()
+                if (end <= start || start < 0 || end > b.size) continue
+                val i = (u32(b, 64 + e * 8) * unit / unitMs).toInt()
+                if (i in 0 until n) out[i] = b.copyOfRange(start, end)
+            }
+            return out
+        }
+
         private fun u32(b: ByteArray, at: Int): Long =
             (b[at].toLong() and 0xFF) or ((b[at + 1].toLong() and 0xFF) shl 8) or
                 ((b[at + 2].toLong() and 0xFF) shl 16) or ((b[at + 3].toLong() and 0xFF) shl 24)

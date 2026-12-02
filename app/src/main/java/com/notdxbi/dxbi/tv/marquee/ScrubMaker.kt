@@ -45,6 +45,8 @@ import kotlin.concurrent.thread
  *
  * With a Marquee server: it is asked first, and a set it already has for this title and length is used as it
  * is (nothing is read or made); a set made here is sent to it when complete, so the next TV gets it at once.
+ * The pictures made so far go to it too (a part set), about once a minute and when the film closes, so none are
+ * lost: the next play of the film, on any TV, starts from them and makes only the spots they lack.
  *
  * MKV: the Cues say where each keyframe's block is, down to the byte. MP4: Media3's own reader, whose index
  * knows every keyframe. Anything else, a codec other than HEVC or H.264, or a TV with no decoder to spare:
@@ -63,6 +65,8 @@ class ScrubMaker(
     private val onPictures: (ScrubThumbs) -> Unit,
     /** No pictures will come: why, in a few words for the stats line */
     private val onCannot: (String) -> Unit,
+    /** How often the pictures made so far go to the server ([PART_EVERY_MS]; the emulator tests shorten it) */
+    private val partEveryMs: Long = PART_EVERY_MS,
 ) {
     /** How far the set is; [final] once the every-10-seconds set is in */
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false) {
@@ -143,12 +147,14 @@ class ScrubMaker(
         } finally { try { d.close() } catch (_: Exception) {} }
     }
 
+    private val server get() = key.isNotEmpty() && MarqueeServer.connected
+
     private fun run() {
-        // nothing at all until playback's buffer is full: the server ask too
-        if (stopped || !reads.await()) return
         while (lengthMs() <= 0) { Thread.sleep(500); if (stopped) return }
-        // the server may have them already: this title at this length, sent in by any TV
-        if (key.isNotEmpty() && MarqueeServer.connected) {
+        // the server may have them already: this title at this length, sent in by any TV. It is our own server on
+        // the home network, not the film's source, so this is asked while playback fills its buffer
+        var start: Array<ByteArray?>? = null
+        if (server) {
             val had = try { askServer() } catch (_: Exception) { null }
             val pictures = had?.bytes?.let { ScrubThumbs.parse(it) }
             if (pictures != null) onPictures(pictures)
@@ -157,7 +163,16 @@ class ScrubMaker(
                 progress = Progress(final = true)
                 return
             }
+            // the pictures an earlier play made before it was closed
+            start = try { askPart() } catch (_: Exception) { null }
+            if (start != null) {
+                val n = start.count { it != null }
+                showSpots(start)
+                log("resumed: $n of ${start.size} pictures from the server")
+            }
         }
+        // nothing read from the film until playback's buffer is full
+        if (stopped || !reads.await()) return
         val length = lengthMs()
         if (length <= 0) throw Cannot("no length")
         progress = Progress(reading = true)
@@ -177,7 +192,7 @@ class ScrubMaker(
             if (w <= 0 || h <= 0) throw Cannot("no picture size")
             gl = GlOut(WIDTH, (((WIDTH.toLong() * h / w).toInt() + 1) and 1.inv()).coerceAtLeast(2), keys.hdr)
             codec = decoder(keys.format, gl.surface) ?: throw Cannot("no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
-            make(keys, codec, gl, length, indexBytes)
+            make(keys, codec, gl, length, indexBytes, start)
         } finally {
             try { codec?.stop() } catch (_: Throwable) {}
             try { codec?.release() } catch (_: Throwable) {}
@@ -186,64 +201,97 @@ class ScrubMaker(
         }
     }
 
-    private fun make(keys: Keys, codec: MediaCodec, gl: GlOut, length: Long, indexBytes: Long) {
+    /** Puts [pics] (one per 10 s spot, null where there is none) on the timeline */
+    private fun showSpots(pics: Array<ByteArray?>) {
+        val have = pics.indices.filter { pics[it] != null }
+        if (have.isEmpty()) return
+        onPictures(ScrubThumbs.of(LongArray(have.size) { have[it] * UNIT_MS }, Array(have.size) { pics[have[it]]!! }, "This TV"))
+    }
+
+    private fun make(keys: Keys, codec: MediaCodec, gl: GlOut, length: Long, indexBytes: Long, start: Array<ByteArray?>?) {
         val n = (length / UNIT_MS).toInt() + 1
         val pics = arrayOfNulls<ByteArray>(n)
+        start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
         val made = HashMap<Long, ByteArray>()
         val now = (positionMs() / UNIT_MS).toInt().coerceIn(0, n - 1)
         val each = (COARSE_MS / UNIT_MS).toInt()
         // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round
         val coarse = (0 until n step each).sortedBy { kotlin.math.abs(it - now) }
-        val order = coarse + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
-        var done = 0
+        // spots an earlier play already made are not made again
+        val order = (coarse + (0 until n).map { (now + it) % n }.filter { it % each != 0 }).filter { pics[it] == null }
+        val loaded = n - order.size
+        val coarseLeft = coarse.count { pics[it] == null }
+        var done = loaded
+        var decodes = 0
         var keyBytes = 0L
         val jpeg = ByteArrayOutputStream(32 shl 10)
         var logged = 0
         fun publish(final: Boolean) {
-            val have = (0 until n).filter { pics[it] != null }
-            if (have.isEmpty()) return
-            onPictures(ScrubThumbs.of(LongArray(have.size) { have[it] * UNIT_MS }, Array(have.size) { pics[have[it]]!! }, "This TV"))
+            val have = (0 until n).count { pics[it] != null }
+            if (have == 0) return
+            showSpots(pics)
             // the count goes to the log at the first picture, every 10 after it, and at the end
-            if (final || logged == 0 || have.size - logged >= 10) {
-                logged = have.size
-                log("pictures ${have.size}/$n${if (final) " final" else ""}, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens, keyframes $keyBytes bytes, index $indexBytes bytes")
+            if (final || logged == 0 || have - logged >= 10) {
+                logged = have
+                log("pictures $have/$n${if (final) " final" else ""}, decoded $decodes, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens, keyframes $keyBytes bytes, index $indexBytes bytes")
             }
         }
-        progress = Progress(0, n)
-        for ((step, i) in order.withIndex()) {
-            if (stopped) throw Stop()
-            val ms = i * UNIT_MS
-            val known = keys.id(ms)
-            var picture = if (known >= 0) made[known] else null
-            if (picture == null) {
-                val frame = try { turn { keys.read(ms) } } catch (e: IOException) { log("picture $i skipped: ${e.javaClass.simpleName}"); null }
-                if (frame != null) {
-                    picture = made[frame.id]
-                    if (picture == null) {
-                        keyBytes += frame.size
-                        frame.bytes.position(0).limit(frame.size)
-                        val bitmap = decodeOne(codec, frame, gl)
-                        if (bitmap != null) {
-                            jpeg.reset()
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg)
-                            picture = jpeg.toByteArray()
-                            made[frame.id] = picture
+        // the pictures made so far go to the server about once a minute, and when the film closes
+        var sent = pics.count { it != null }
+        var sentAt = SystemClock.elapsedRealtime()
+        fun sendPart(why: String) {
+            val have = pics.count { it != null }
+            if (!server || have <= sent) return
+            val bif = ScrubThumbs.partBif(pics, UNIT_MS.toInt()) ?: return
+            Thread.interrupted() // a close interrupts this thread; the send still goes
+            try { log("part sent ($why): ${putPart(bif, length)}, $have of $n pictures, ${bif.size} bytes"); sent = have } catch (e: Exception) { log("part send failed: ${e.javaClass.simpleName}") }
+            sentAt = SystemClock.elapsedRealtime()
+        }
+        progress = Progress(done, n)
+        var finished = false
+        try {
+            for ((step, i) in order.withIndex()) {
+                if (stopped) throw Stop()
+                val ms = i * UNIT_MS
+                val known = keys.id(ms)
+                var picture = if (known >= 0) made[known] else null
+                if (picture == null) {
+                    val frame = try { turn { keys.read(ms) } } catch (e: IOException) { log("picture $i skipped: ${e.javaClass.simpleName}"); null }
+                    if (frame != null) {
+                        picture = made[frame.id]
+                        if (picture == null) {
+                            keyBytes += frame.size
+                            frame.bytes.position(0).limit(frame.size)
+                            decodes++
+                            val bitmap = decodeOne(codec, frame, gl)
+                            if (bitmap != null) {
+                                jpeg.reset()
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg)
+                                picture = jpeg.toByteArray()
+                                made[frame.id] = picture
+                            }
                         }
                     }
                 }
+                pics[i] = picture
+                done++
+                val coarseDone = step + 1 >= coarseLeft
+                progress = Progress(done, n, coarse = coarseDone)
+                // each picture shows on the timeline as soon as it is made
+                if (picture != null) publish(false)
+                if (SystemClock.elapsedRealtime() - sentAt >= partEveryMs) sendPart("minute")
             }
-            pics[i] = picture
-            done++
-            val coarseDone = step + 1 >= coarse.size
-            progress = Progress(done, n, coarse = coarseDone)
-            // each picture shows on the timeline as soon as it is made
-            if (picture != null) publish(false)
+            finished = true
+        } finally {
+            // closed or failed part way: what was made is kept on the server for the next play
+            if (!finished) sendPart("close")
         }
         publish(true)
+        if (loaded > 0) log("made $decodes pictures, $loaded came from an earlier play")
         progress = Progress(final = true)
         // a set with holes (reads or pictures that failed) stays on this TV: the server would hand it to every TV as the full set
         val real = pics.count { it != null }
-        if (real * 100 < n * 95) log("upload skipped: $real of $n pictures made")
+        if (real * 100 < n * 95) { log("upload skipped: $real of $n pictures made"); sendPart("holes") }
         else if (key.isNotEmpty() && MarqueeServer.connected && reads.await()) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
             try { log("upload: ${sendToServer(bif, length)}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
         }
@@ -251,8 +299,8 @@ class ScrubMaker(
 
     // ---- the server ----
 
-    private fun serverUrl(length: Long): okhttp3.HttpUrl? {
-        val u = (MarqueeServer.normal(MarqueeServer.address) + "/scrub/$key.bif").toHttpUrlOrNull()?.newBuilder() ?: return null
+    private fun serverUrl(length: Long, ext: String = ".bif"): okhttp3.HttpUrl? {
+        val u = (MarqueeServer.normal(MarqueeServer.address) + "/scrub/$key$ext").toHttpUrlOrNull()?.newBuilder() ?: return null
         if (title.isNotEmpty()) u.addQueryParameter("title", title)
         if (length > 0) u.addQueryParameter("durationMs", length.toString())
         return u.build()
@@ -269,6 +317,22 @@ class ScrubMaker(
                 else -> null
             }
         }
+    }
+
+    /** The pictures an earlier play made (one per spot, null where none); null when the server has none */
+    private fun askPart(): Array<ByteArray?>? {
+        val length = lengthMs()
+        val u = serverUrl(length, ".part.bif") ?: return null
+        MarqueeServer.http.newCall(Request.Builder().url(u).build()).execute().use { r ->
+            if (r.code != 200) return null
+            val b = r.body?.bytes() ?: return null
+            return ScrubThumbs.spots(b, (length / UNIT_MS).toInt() + 1, UNIT_MS)
+        }
+    }
+
+    private fun putPart(bif: ByteArray, length: Long): Int {
+        val u = serverUrl(length, ".part.bif") ?: return -1
+        MarqueeServer.http.newCall(Request.Builder().url(u).put(bif.toRequestBody("application/octet-stream".toMediaType())).build()).execute().use { return it.code }
     }
 
     private fun sendToServer(bif: ByteArray, length: Long): Int {
@@ -756,9 +820,11 @@ class ScrubMaker(
             !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
         }
         fun software(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")
-        // hardware only: a software decoder would take this TV's CPU from playback
+        // hardware only: a software decoder would take this TV's CPU from playback. Debug builds (the emulator
+        // tests, which have no hardware decoder to spare) may fall back to software after the hardware ones
         format.setInteger(MediaFormat.KEY_PRIORITY, 1)
-        for (info in all.filterNot { software(it.name) }) {
+        val allowed = if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) all.sortedBy { software(it.name) } else all.filterNot { software(it.name) }
+        for (info in allowed) {
             var c: MediaCodec? = null
             try {
                 c = MediaCodec.createByCodecName(info.name)
@@ -946,14 +1012,16 @@ class ScrubMaker(
         }
     }
 
-    private companion object {
+    companion object {
         /** The first read of a film: enough for an MKV's SeekHead, Info and Tracks, or to tell an MP4 */
-        const val HEAD = 16 shl 10
+        private const val HEAD = 16 shl 10
         /** The first keyframe read, before any size is known */
-        const val FIRST_BLOCK = 32 shl 10
-        const val MAX_BLOCK = 8 shl 20
-        const val WIDTH = 320
-        const val UNIT_MS = 10_000L
-        const val COARSE_MS = 60_000L
+        private const val FIRST_BLOCK = 32 shl 10
+        private const val MAX_BLOCK = 8 shl 20
+        private const val WIDTH = 320
+        private const val UNIT_MS = 10_000L
+        private const val COARSE_MS = 60_000L
+        /** How often the pictures made so far go to the server */
+        const val PART_EVERY_MS = 60_000L
     }
 }

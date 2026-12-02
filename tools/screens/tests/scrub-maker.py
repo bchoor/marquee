@@ -2,7 +2,8 @@
 #  - the source of a film (port 8096): serves files from a folder with byte ranges, slowly (a wait before the
 #    first byte, then a capped rate), and notes every connection opening and closing and every request
 #  - a Marquee server (port 8097): keeps the scrub pictures (BIF) sent with PUT /scrub/<key>.bif, serves them
-#    back on GET, answers 404 for a key it has none for, and notes every request
+#    back on GET, answers 404 for a key it has none for, and notes every request. Part sets (/scrub/<key>.part.bif:
+#    the pictures made so far) are kept apart, never served as the full set, and dropped when it arrives
 # Usage: scrub-maker.py <folder with the films> <folder of BIFs it starts with> <log file>
 # The log is one JSON object a line: {"t": seconds, "what": ..., ...}.
 import json
@@ -140,6 +141,16 @@ class Source(Quiet):
         note(what='done', conn=self.conn, start=start, sent=sent, whole=sent == end - start + 1)
 
 
+parts = {}
+
+
+def spots(body):
+    """(spots, spots with a picture) of a BIF: an empty entry is a spot without one"""
+    n = int.from_bytes(body[12:16], 'little')
+    offs = [int.from_bytes(body[64 + 8 * i + 4:64 + 8 * i + 8], 'little') for i in range(n + 1)]
+    return n, sum(1 for i in range(n) if offs[i + 1] > offs[i])
+
+
 class Marquee(Quiet):
     def key(self):
         p = self.path.split('?')[0]
@@ -147,6 +158,14 @@ class Marquee(Quiet):
 
     def do_GET(self):
         k = self.key()
+        if k and k.endswith('.part'):
+            # the pictures a client made so far, as marquee-server keeps them (never once the full set is in)
+            k = k[:-5]
+            b = parts.get(k) if k not in bifs else None
+            note(what='server', method='GET', path=self.path.split('?')[0], part=True, found=b is not None, pictures=spots(b)[1] if b else 0)
+            if b is None:
+                return self.answer(404, b'{"error":"no part set"}')
+            return self.answer(200, b, [('Content-Type', 'application/octet-stream')])
         b = bifs.get(k) if k else None
         note(what='server', method='GET', path=self.path.split('?')[0], has_url='url=' in self.path, make0='make=0' in self.path, found=b is not None)
         if b is None:
@@ -158,9 +177,17 @@ class Marquee(Quiet):
         k = self.key()
         magic = body[:8] == b'\x89BIF\r\n\x1a\n'
         count = int.from_bytes(body[12:16], 'little') if magic else -1
+        if k and k.endswith('.part'):
+            k = k[:-5]
+            n, have = spots(body) if magic else (-1, -1)
+            note(what='server', method='PUT', path=self.path.split('?')[0], part=True, bytes=len(body), magic=magic, count=n, pictures=have)
+            if magic and k not in bifs:
+                parts[k] = body
+            return self.answer(200 if magic else 400, b'{}')
         note(what='server', method='PUT', path=self.path.split('?')[0], bytes=len(body), magic=magic, count=count)
         if k and magic:
             bifs[k] = body
+            parts.pop(k, None)
         self.answer(200 if k and magic else 400, b'{}')
 
     def do_DELETE(self):
