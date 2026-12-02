@@ -99,9 +99,9 @@ docker build -t marquee-server .
 
 ## Licence
 
-marquee-server is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+marquee-server is part of Marquee and is under the [GNU Affero General Public License v3.0 or later](../LICENSE).
 
-- Anyone may use, copy, change and share it for any noncommercial purpose: personal use, hobby projects, study, research, and use by charities, schools and public bodies.
-- Commercial use is not allowed without a separate licence from the author.
-- Versions published before this change stay available under Apache-2.0.
-- Third-party parts keep their own licences: see [NOTICE.md](NOTICE.md).
+- Anyone may use, change and share it, including commercially.
+- Anyone who runs a changed version for others over a network must offer them its source.
+- Earlier versions stay available under the licence they were published with (Apache-2.0, then PolyForm Noncommercial 1.0.0).
+- Third-party parts keep their own licences: see [NOTICE.md](../NOTICE.md).
