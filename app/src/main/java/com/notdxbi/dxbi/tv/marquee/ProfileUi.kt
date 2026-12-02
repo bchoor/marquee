@@ -93,6 +93,8 @@ object ProfileUi {
                 LinearLayout.LayoutParams(dp(120), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
             contentDescription = name
             focusGrow()
+            // the remote is on a card from the start, even if the TV is still in touch mode
+            isFocusableInTouchMode = true
             setOnClickListener { onOk() }
         }
         for (n in names) {

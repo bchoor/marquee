@@ -54,7 +54,8 @@ res C7a $ok "one profile: cards shown $c7a times, Home revealed at ${base:-never
 seed "''" living-room
 main
 # the keys go from the TV itself the moment the cards are in (a round trip through adb lands too late for the 1.3 s window)
-$A shell "n=0; while ! logcat -d -s MarqueeProfile:I | grep -q 'cards t='; do sleep 0.05; n=\$((n+1)); [ \$n -gt 200 ] && exit; done; input keyevent 22 23" &
+# (the TV's own log stream, read line by line: no polling)
+$A shell "timeout 12 sh -c 'logcat -s MarqueeProfile:I | while read l; do case \"\$l\" in *cards*) input keyevent 22 23; exit;; esac; done'" &
 KEYS=$!
 sleep 0.9; $A exec-out screencap -p > "$OUT/splash-t1.png"
 sleep 2.8; $A exec-out screencap -p > "$OUT/splash-t39.png"
