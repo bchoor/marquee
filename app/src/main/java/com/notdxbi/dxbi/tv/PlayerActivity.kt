@@ -379,10 +379,12 @@ class PlayerActivity : AppCompatActivity() {
     private var player: ExoPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
-    /** marquee-server's scrub pictures for this stream (null for Jellyfin/Emby films and without a server) */
-    private var serverScrub: com.notdxbi.dxbi.tv.marquee.ServerScrub? = null
-    /** The film's length once the player knows it, for [serverScrub] (read off the main thread) */
+    /** The film's length once the player knows it, for [maker] (read off the main thread) */
     @Volatile private var lengthNow = 0L
+    /** A film played from a link: the one reader every read of it goes through, and the scrub pictures made on this TV */
+    private var reads: com.notdxbi.dxbi.tv.marquee.SourceReads? = null
+    private var maker: com.notdxbi.dxbi.tv.marquee.ScrubMaker? = null
+    @Volatile private var positionNow = 0L
     private var lastError: String? = null
     private var subsPicked = false
     private var currentStream: JSONObject? = null
@@ -590,7 +592,7 @@ class PlayerActivity : AppCompatActivity() {
         // once, and the player reads the file's own address from then on.
         val resolved = java.util.concurrent.ConcurrentHashMap<String, Uri>()
         val addonHeaders = headers.toMap()
-        val once = androidx.media3.datasource.ResolvingDataSource.Factory(com.notdxbi.dxbi.tv.marquee.YtChunks(online), object : androidx.media3.datasource.ResolvingDataSource.Resolver {
+        val resolver = object : androidx.media3.datasource.ResolvingDataSource.Resolver {
             override fun resolveDataSpec(spec: androidx.media3.datasource.DataSpec): androidx.media3.datasource.DataSpec {
                 val key = spec.uri.toString()
                 if (!key.contains("/resolve/")) return spec
@@ -606,7 +608,8 @@ class PlayerActivity : AppCompatActivity() {
                     return if (r.isSuccessful) spec.withUri(final) else spec
                 }
             }
-        })
+        }
+        val once = androidx.media3.datasource.ResolvingDataSource.Factory(com.notdxbi.dxbi.tv.marquee.YtChunks(online), resolver)
         // a link that opens to Real-cachesvc's "this file is gone" clip is a dead source: it says so (see DeadWatch)
         val inner = extras?.dataSource(once) ?: once
         // a stream that names its manifest type (a plugin's DASH or HLS) opens with a small manifest: never judged by size
@@ -614,6 +617,33 @@ class PlayerActivity : AppCompatActivity() {
         // a DASH manifest whose ContentProtection names its scheme by a UUID without dashes (Hulu's) is mended before parsing
         val dashUri = if (stream.optString("manifestType") == "dash") Uri.parse(url) else Uri.EMPTY
         val dataSource = androidx.media3.datasource.DataSource.Factory { DashUuidFix(DeadWatch(inner.createDataSource(), mainUri) { early() }, dashUri) }
+        // A film played from a link: this TV makes its scrub pictures itself, reading the film on a second connection that
+        // always gives way to playback (SourceReads). Not made: live TV, and our library's films (they have their own
+        // pictures); a stream that is not one file cannot be read that way. Each film not made says why in the log.
+        val film = Uri.parse(url)
+        val path = film.path.orEmpty().lowercase()
+        val noMaker = when {
+            isLive -> "live TV"
+            com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) -> "a library film, it has its own pictures"
+            extras != null -> "played by another player"
+            swarm -> "a swarm read by this TV, not a link"
+            film.scheme != "http" && film.scheme != "https" -> "not an http link"
+            stream.optString("manifestType").isNotEmpty() || path.endsWith(".m3u8") || path.endsWith(".mpd") -> "a stream in pieces (HLS or DASH), not one file"
+            stream.optString("audioUrl").isNotEmpty() -> "sound and picture in separate files"
+            else -> null
+        }
+        if (noMaker != null) android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "skipped: $noMaker")
+        else {
+            // its own calls, so cutting them never touches playback's
+            val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
+            val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
+                .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
+                .setDefaultRequestProperties(headers)
+            reads = com.notdxbi.dxbi.tv.marquee.SourceReads(dataSource, androidx.media3.datasource.ResolvingDataSource.Factory(scrubOnline, resolver),
+                // a hold cancels the read in flight but keeps the connection: a new TLS handshake costs this TV's CPU
+                cut = { scrubHttp.dispatcher.cancelAll() },
+                shut = { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll(); scrubHttp.dispatcher.executorService.shutdown() })
+        }
         // A host that answers 429 (too many requests: Real-cachesvc when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
         // spinner that never ends
@@ -684,14 +714,21 @@ class PlayerActivity : AppCompatActivity() {
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
         }
         // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
-        // Streams, when marquee-server is connected: its pictures, one a minute first, then every 10 s
+        // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
         if (!isLive) (controls as? PlayerControls)?.let { c ->
             val scrubKey = stream.optString("scrubKey")
-            if (!com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) && scrubKey.isNotEmpty()) {
-                serverScrub = com.notdxbi.dxbi.tv.marquee.ServerScrub(scrubKey, url, stream.optString("scrubTitle"),
-                    { lengthNow }) { t -> runOnUiThread { c.thumbs = t } }
-                    .also { c.serverScrub = it; it.start(lifecycleScope) }
-            } else lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            val r = reads
+            if (r != null) {
+                maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
+                    { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = "Failed: $why" } })
+                    .also { m -> c.makerProgress = { m.progress }; m.start() }
+                // the first press on the timeline: a seek is coming, playback gets the line now
+                c.onScrub = { r.hold("the timeline is being moved") }
+                gateReads(exo, r, c)
+            } else {
+                noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: ${c.previewsText()}") }
+                lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            }
         }
         PlaybackBus.player = this
         extras?.started(exo, controls)
@@ -833,6 +870,8 @@ class PlayerActivity : AppCompatActivity() {
             // a seek before the first picture starts the wait again
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && early()) armDeadWatch()
+                // the film was moved: playback needs the line at once
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) reads?.hold("seek")
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) { extras?.changed() }
@@ -1136,12 +1175,60 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Says when scrub pictures may read the film ([SourceReads]), four times a second. Playback needs the line while it
+     * is not ready (starting, a seek, a stall), while the timeline is being moved, and while less than half of what the
+     * buffer can hold is in it. The line is given back only once the buffer is full again (Load ahead less a second, or
+     * the memory cap, or the film's end), seen twice running.
+     */
+    private fun gateReads(exo: ExoPlayer, r: com.notdxbi.dxbi.tv.marquee.SourceReads, c: PlayerControls) {
+        var full = 0
+        var waitTicks = 0
+        var rowKind = ""
+        val digits = Regex("\\d+")
+        val tick = object : Runnable {
+            override fun run() {
+                if (closed) return
+                positionNow = exo.currentPosition
+                val ahead = exo.totalBufferedDuration
+                val target = StreamBuffer.maxMs
+                val length = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+                val toEnd = length > 0 && exo.bufferedPosition >= length - 1000
+                // a big film fills the memory cap before it reaches Load ahead: full is then what the cap holds
+                val used = StreamBuffer.usedBytes()
+                val cap = StreamBuffer.capBytes.toLong()
+                val why = when {
+                    exo.playbackState != Player.STATE_READY -> "not ready"
+                    c.scrubbing -> "the timeline is being moved"
+                    ahead < target / 2 && !toEnd && (cap <= 0 || used < cap / 2) -> "buffer low, $ahead ms"
+                    else -> null
+                }
+                // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
+                val row = c.previewsText()
+                val kind = row.replace(digits, "#")
+                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "previews row: $row") }
+                // the maker's wait is never silent: how far the buffer is when it starts waiting, then every 15 s
+                if (!r.clear && exo.playbackState == Player.STATE_READY && !c.scrubbing && waitTicks++ % 60 == 0)
+                    android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "waiting: buffer $ahead ms of $target, memory $used of $cap bytes")
+                if (why != null) { full = 0; r.hold(why) }
+                else if (!r.clear) {
+                    val capFull = cap > 0 && used >= cap / 10 * 9
+                    // full = the player has stopped loading (its buffer is at its limit), not just near it
+                    full = if (!exo.isLoading && (ahead >= target - 1000 || toEnd || capFull)) full + 1 else 0
+                    if (full >= 2) r.free(if (toEnd) "buffered to the end" else if (ahead >= target - 1000) "buffer $ahead ms of $target" else "buffer $ahead ms, memory cap full")
+                }
+                handler.postDelayed(this, 250)
+            }
+        }
+        handler.post(tick)
+    }
+
     /** Closes the player and says how it went ([positionMs]/[durationMs]: where another app left it, instead of this one) */
     private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         if (closed) return
         closed = true
-        // playback stopped: the server pauses the scrub job, keeping its pictures; the next play resumes it
-        serverScrub?.pause()
+        maker?.stop()
+        reads?.close()
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
         val exo = player

@@ -1,0 +1,3 @@
+# Scrub pictures made on the TV (the checks A1 to A7, D1 and D2 run in tools/screens/tests/scrub-maker.sh, Test workflow).
+# This walk is the player on a film played from a link, with the maker at work: the screen as before (A7).
+player: PLAYSTATS
