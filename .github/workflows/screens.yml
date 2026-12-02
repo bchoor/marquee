@@ -27,6 +27,10 @@ on:
       - "docs/**"
       - "server/**"
       - ".github/workflows/server.yml"
+      - "LICENSE"
+      - "LICENSES/**"
+      - "REUSE.toml"
+      - "site/**"
 
 jobs:
   screens:
