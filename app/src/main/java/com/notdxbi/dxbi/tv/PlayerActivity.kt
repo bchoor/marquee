@@ -760,6 +760,14 @@ class PlayerActivity : AppCompatActivity() {
                 factory.createMediaSource(item), factory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))), startMs)
         } else if (!isLive) exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
+            // one line per play when the first subtitle words reach the screen (no text, no address): screenshots
+            // of a protected stream are black, so this is how a check can see subtitles showed
+            private var cuesSeen = false
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                if (cuesSeen || cueGroup.cues.isEmpty()) return
+                cuesSeen = true
+                android.util.Log.i("MarqueeSubs", "first subtitle cue shown: ${cueGroup.cues.size} line(s)")
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
                     if (!isLive) showRuntime(exo.duration)
