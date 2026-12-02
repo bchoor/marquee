@@ -196,6 +196,8 @@ class Splash(private val activity: Activity) {
             holder.setFormat(PixelFormat.TRANSLUCENT)
             holder.addCallback(this)
             isClickable = true
+            // clickable alone makes a view focusable (API 26+): the splash never takes the remote from the profile cards
+            isFocusable = false
         }
 
         fun begin() { postDelayed({ this@Splash.done() }, 10_000) } // never stuck on the splash

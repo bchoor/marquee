@@ -169,6 +169,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         overlay(holder)
         cards = holder
+        blockBehind(holder, true)
         shownNames = cardNames()
         s.showCards(top)
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "cards t=${s.elapsed()} top=${top.toInt()} names=${shownNames.joinToString(",")}")
@@ -179,10 +180,24 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val s = splash ?: return
         val v = cards ?: return
         cards = null
+        blockBehind(v, false)
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "picked ${Plugins.profileLabel(name)} t=${s.elapsed()}")
         if (name != Plugins.profile) Plugins.useProfile(name)
         if (name != loadedFor) { s.reloading(); reloadForProfile() }
         s.release { (v.parent as? ViewGroup)?.removeView(v) }
+    }
+
+    /** While the cards are up, nothing in hidden Home can take the remote from them (a hidden row's card still can) */
+    private val blocked = HashMap<ViewGroup, Int>()
+    private fun blockBehind(cardsView: View, block: Boolean) {
+        if (!block) { for ((g, was) in blocked) g.descendantFocusability = was; blocked.clear(); return }
+        val parent = cardsView.parent as? ViewGroup ?: return
+        for (i in 0 until parent.childCount) {
+            val c = parent.getChildAt(i) as? ViewGroup ?: continue
+            if (c === cardsView || c in blocked) continue
+            blocked[c] = c.descendantFocusability
+            c.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
     }
 
     /** Home's rows again, for the profile just picked (still hidden under the splash) */
@@ -681,8 +696,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      */
     private fun landFirst() {
         if (rows.rows.isNotEmpty()) splash?.done()
-        if (userMoved || rows.rows.isEmpty()) return
-        rowsView.postDelayed({ if (!userMoved) focusRow(0) }, 150)
+        // never while the profile cards are up: Home's rows are hidden, but a card in them can still take the remote
+        if (userMoved || rows.rows.isEmpty() || cards != null) return
+        rowsView.postDelayed({ if (!userMoved && cards == null) focusRow(0) }, 150)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
