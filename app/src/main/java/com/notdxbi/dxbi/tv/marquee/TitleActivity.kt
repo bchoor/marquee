@@ -1707,11 +1707,16 @@ open class TitleActivity : PageActivity() {
             val (tor, aio) = Session.addons
             fun src(a: Addon, name: String, file: String) = Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$file").put("name", name).put("title", file))
             loadJob = lifecycleScope.launch {
-                merge(listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
+                // testAddonsEmpty (autoplay-first.sh): AIOStreams answers with nothing, so autoplay waits for Torrentio
+                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
+                android.util.Log.i("MarqueeOrder", "answered aio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
+                playFirstAnswer()
                 kotlinx.coroutines.delay(6_000)
                 merge(listOf(src(tor, "Torrentio 4K", "torrentio.2160p.mkv")))
+                android.util.Log.i("MarqueeOrder", "answered torrentio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
+                playFirstAnswer()
             }
             return
         }
@@ -1751,6 +1756,7 @@ open class TitleActivity : PageActivity() {
                 asking--
                 if (!got.isNullOrEmpty()) counts[EMBY] = got.size
                 merge(got.orEmpty())
+                playFirstAnswer()
             }
             val jobs = listOfNotNull(embyJob) + askers.map { a ->
                 launch {
@@ -1760,6 +1766,7 @@ open class TitleActivity : PageActivity() {
                         asking--
                         if (hit.isNotEmpty()) counts[a.name] = hit.size
                         merge(hit)
+                        playFirstAnswer()
                         return@launch
                     }
                     suspend fun ask() = withTimeoutOrNull(30_000) {
@@ -1783,11 +1790,13 @@ open class TitleActivity : PageActivity() {
                     if (playable.isNotEmpty()) counts[a.name] = playable.size
                     if (got != null) SourceCache.put(cacheKey, playable)
                     merge(playable)
+                    playFirstAnswer()
                 }
             }
             // a film Emby doesn't have can be downloaded through Radarr: the ⬇ button shows once Emby has answered
             if (mode == Mode.MOVIE || mode == Mode.COLLECTION) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
+                // the first add-on with sources has started it already (playFirstAnswer); this is for none having any
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 // (Play pressed while the sources came in has already started it: never a second player on top)
                 if (autoplay) {
@@ -2004,6 +2013,17 @@ open class TitleActivity : PageActivity() {
         // the source you used last for this film or episode, whenever it's still offered, else the best
         // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
         return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k && !DeadSources.isDead(k) } } ?: best
+    }
+
+    /**
+     * Autoplay starts as soon as one add-on answers with sources (Bikram, 2026-12-02): the best of what has come
+     * in, without waiting for slower add-ons. Their sources still fill the panel behind the player.
+     */
+    private fun playFirstAnswer() {
+        if (!autoplay || sources.isEmpty()) return
+        val p = pick() ?: return
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "autoplay ${p.key} of ${sources.size}")
+        play(p)
     }
 
     private fun play(source: Source) {
