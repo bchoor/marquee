@@ -82,8 +82,6 @@ class SearchActivity : PageActivity() {
             // TV keyboards ignore the implicit one a plain EditText sends)
             @Suppress("DEPRECATION")
             setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
-            // ▼ always leaves the box for the first result row (Bikram, 2026-12-01)
-            setOnKeyListener { _, k, e -> k == KeyEvent.KEYCODE_DPAD_DOWN && e.action == KeyEvent.ACTION_DOWN && results.entry()?.requestFocus() == true }
         }
         // stock look: no tint, no own box or ring around it (Bikram, 2026-11-28)
         count = label("", 11f, Ui.MUTED)
@@ -97,6 +95,11 @@ class SearchActivity : PageActivity() {
         val lineZone = zone("line", line.view) { entry = { box } }
         results = rowsZone("results", list)
         stack(lineZone, results)
+        // ▼ from the search line goes to the results on screen now: Android's own pick, never a spot remembered from
+        // earlier results (the frame takes ▼ before the box sees it, so a key listener on the box never ran)
+        val firstOnScreen = results.entry
+        results.entry = { currentFocus?.takeIf { lineZone.contains(it) }?.focusSearch(View.FOCUS_DOWN)?.takeIf { results.contains(it) } ?: firstOnScreen() }
+        lineZone.down = Exit.To { results.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
         zones(lineZone, lineZone, results)
 
         // the last search is still there when you come back to Search (Bikram, 2026-11-28)
