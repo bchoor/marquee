@@ -421,7 +421,7 @@ class PlayerControls(
 
     /**
      * Stats > Connection > Thumbnail Scrubbing (Bikram, 2026-12-02). Status is what scrubbing can use now: "Not available"
-     * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 frames · 32%", with
+     * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 · 32%", with
      * "· waiting for buffer" while making waits for playback, or why none are made ("Not made: …", "Failed: …").
      */
     fun scrubbingRows(): Pair<String, String?> {
@@ -437,12 +437,12 @@ class PlayerControls(
             else -> "Partial"
         }
         val progress = when {
-            complete -> "$shown/$shown frames · 100%"
+            complete -> "$shown/$shown · 100%"
             makerNote != null -> makerNote
-            p != null && total != null -> "$have/$total frames · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
+            p != null && total != null -> "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
             p != null && p.reading -> "Reading the film's index"
             // before the film's length is known: the same shape, with no total yet
-            p != null && !p.final -> "0 frames · 0% · waiting for buffer"
+            p != null && !p.final -> "0 · 0% · waiting for buffer"
             else -> null
         }
         return status to progress

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Scrub pictures made while paused, for a stream too big to fill playback's buffer. One 6 min film (320x180, a keyframe
 # every 2 s, 37 spots), no Marquee server, read from the app's log (tag ScrubMaker):
-#   P1 paused: "free: paused" within 2 s of the pause, the stats row "Partial | <n>/37 frames · <p>%" (no waiting) while
+#   P1 paused: "free: paused" within 2 s of the pause, the stats row "Partial | <n>/37 · <p>%" (no waiting) while
 #      paused, and more than one picture made by the time play resumes
 #   P2 playing again with the buffer not full: "held:" within 2 s, the row ends "· waiting for buffer" again, no new
 #      picture from 1 s after the hold to 5 s after it, and playback does not stall (no "held: not ready") in that time
 #   P3 a stream that fills its buffer (full speed) still makes pictures while playing: "free: buffer ..." then a
-#      "Partial | <n>/37 frames · <p>%" row, with no pause
+#      "Partial | <n>/37 · <p>%" row, with no pause
 #   R1 then a seek to about 5:00 and a second pause: "aim: <s>" near 300 s within 2 s, the next picture made is the
 #      nearest 1-minute spot not made yet, and no spot is made twice in the play ("made spot <n>", debug builds)
 # Plays 1 and 2 read the source at 50 KB/s (the film is 39 KB/s), so the buffer never fills in the test; play 3 at full speed.
@@ -64,7 +64,7 @@ cp "$WORK/keys" "$OUT/scrub-pause-keys.txt"
 echo "play 2: full speed, no pause"
 echo 100000000 > "$WORK/rate"
 play fn-pause-b
-until_log "scrubbing rows: Partial \| [0-9]+/37 frames · [0-9]+%$" 30
+until_log "scrubbing rows: Partial \| [0-9]+/37 · [0-9]+%$" 30
 lg > "$OUT/scrub-pause-b.txt"
 $A shell am force-stop $P
 echo "plays took $(( $(date +%s) - T1 )) s"
@@ -91,7 +91,7 @@ for t, x in a:
     if x.startswith(('scrubbing rows:', 'free:', 'held:', 'cut ', 'aim:', 'made spot', 'CRASH')): print('  a %.2f %s' % (t - (keys[0] if keys else 0), x))
 paused, resumed = (keys + [0, 0])[:2]
 free = next((t for t, x in a if x == 'free: paused' and t >= paused), None)
-rowsp = [x for t, x in a if paused <= t < resumed and re.fullmatch(r'scrubbing rows: Partial \| \d+/37 frames · \d+%', x)]
+rowsp = [x for t, x in a if paused <= t < resumed and re.fullmatch(r'scrubbing rows: Partial \| \d+/37 · \d+%', x)]
 held = next(((t, x) for t, x in a if x.startswith('held: ') and t >= resumed), None)
 atresume = next((x for t, x in a if t >= resumed and x.endswith('waiting for buffer') and x.startswith('scrubbing rows: Partial')), None)
 n_resume = int(re.search(r'\| (\d+)/', atresume).group(1)) if atresume else 0
@@ -109,7 +109,7 @@ else:
     check('P2', False, 'no "held:" after play resumed')
 b = said('b')
 fb = next((t for t, x in b if x.startswith('free: buffer')), None)
-pb = next((x for t, x in b if re.fullmatch(r'scrubbing rows: Partial \| \d+/37 frames · \d+%', x)), None)
+pb = next((x for t, x in b if re.fullmatch(r'scrubbing rows: Partial \| \d+/37 · \d+%', x)), None)
 # R1: the aim taken at the second pause, the next picture made after it, no spot made twice
 pause2 = keys[3] if len(keys) > 3 else 0
 aims = [(t, int(x.split()[1])) for t, x in a if x.startswith('aim: ') and t >= pause2]
