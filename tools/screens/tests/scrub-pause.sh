@@ -62,6 +62,7 @@ sleep 1
 key 85   # pause
 until_log "ScrubMaker: free: paused" 4
 until_count "ScrubMaker: made spot" 2 15   # the film's index is read first (slowly here), then pictures
+until_log "scrubbing rows: Partial \| [0-9]+/37 · [0-9]+%$" 3   # the stats row catches up (it is read every tick)
 key 85   # play again
 until_log "ScrubMaker: held: " 4
 sleep 5.5
