@@ -347,7 +347,7 @@ open class SettingsActivity : PageActivity() {
             addState(intArrayOf(), round(Ui.SURFACE, 8, this@SettingsActivity))
         }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) }
-        setOnFocusChangeListener { v, has -> if (has) { inRows = true; } }
+        setOnFocusChangeListener { v, has -> if (has) { inRows = true; (v.parent as? ViewGroup)?.let { p -> paneSeen("settings", v, p.indexOfChild(v), p.childCount) } } }
     }
 
     private fun words(box: LinearLayout, title: String, desc: String, dim: Boolean = false) {
