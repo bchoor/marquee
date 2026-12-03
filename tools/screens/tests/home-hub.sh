@@ -14,6 +14,7 @@
 #  C7    a Nuvio profile without Trakt: My List is its Nuvio list; add and remove reach Nuvio for that profile
 #  C8    the Stremio profile: My List is the Stremio library's
 #  C10   Settings has no "Rows on Home" or "Browse rows on Home"
+#  C20   Continue watching is the first row on Shows (shows only) and on Movies (films only), bars as on Home
 #  C19   a spot kept on a Nuvio profile goes to its Nuvio progress too (Nuvio's keys); a finished one is deleted there
 #  C16   Continue watching (and each bar's value) comes from the profile's own account: a Nuvio profile's Nuvio progress (a title past 90% left
 #        out), the Stremio profile's Stremio library
@@ -43,7 +44,9 @@ titles() { printf '%s' "$1" | tr '|' '\n' | sed 's/^ *//; s/:.*//' | paste -sd'|
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 
-curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/hub >/dev/null
+# the stand-ins must be listening before their test switches are set
+n=0; until curl -s -o /dev/null http://127.0.0.1:$PORT/.well-known/nuvio && curl -s -o /dev/null http://127.0.0.1:$TPORT/users/settings || [ $n -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+[ "$(curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/hub)" = '{"hub": true}' ] || echo "setup: the stand-in's hub data is off"
 # --- setup: Nuvio by TV code (as nuvio-account.sh C1: the code shows, then the stand-in approves it), then the Stremio
 # account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for profile A
 go --es testNuvio $B/.well-known/nuvio --es testProfile "''" --es testProfiles "''" --ez testNuvioLogin true
@@ -60,7 +63,7 @@ waitlog "signed in:" 10 || echo "setup: no Trakt sign-in"
 
 # --- C1/C2: Home
 go
-h=$(waitpage home "Trending:" 15); sleep 1.5; h=$(pageline home)
+h=$(waitpage home "Trending:" 15); waitpage home "Continue watching:Nuvio" 6 >/dev/null; sleep 1; h=$(pageline home)
 echo "home: $h" >> "$OUT/result.txt"
 # what the app and the stand-ins saw on that launch, for a reviewer when C1 fails
 diag() { echo "--- diag $1"; $A logcat -d | grep -E "Marquee|AndroidRuntime|Exception" | grep -vE "MainWatch|MarqueeFocus" | tail -25; grep -E "rpc/|/addon/|/api/|/jf/" "$WORK/nuvio.log" | tail -25; }
@@ -68,7 +71,7 @@ diag() { echo "--- diag $1"; $A logcat -d | grep -E "Marquee|AndroidRuntime|Exce
 t=$(titles "$h")
 res C1 $([ "$t" = "Continue watching | Live TV | My List | Recently added | Recommended | Trending" ] && echo 1 || echo 0) "Home rows: $t"
 cw() { printf '%s' "$1" | tr '|' '\n' | grep 'Continue watching:' | sed 's/^ *Continue watching://; s/ *$//'; }
-res C16a $([ "$(cw "$h")" = "Nuvio Progress Show@25" ] && echo 1 || echo 0) "a Nuvio profile's Continue watching is its Nuvio progress, the finished film left out, bar at 900000/3600000 ms = 25%: $(cw "$h")"
+res C16a $([ "$(cw "$h")" = "Nuvio Progress Show@25,Profile A Progress Film@50" ] && echo 1 || echo 0) "a Nuvio profile's Continue watching is its Nuvio progress, the finished film left out, bars 900000/3600000 = 25% and 2400000/4800000 = 50%: $(cw "$h")"
 ml() { printf '%s' "$1" | tr '|' '\n' | grep 'My List:' | sed 's/^ *My List://; s/ *$//'; }
 res C2 $([ "$(ml "$h")" = "Profile A List Film,Watchlist acct-1" ] && echo 1 || echo 0) "My List = Nuvio list + Trakt watchlist, the title on both once: $(ml "$h")"
 res C18 $(ml "$h" | tr ',' '\n' | grep -qx "Watchlist acct-1" && echo 1 || echo 0) "the Trakt-only title is in My List"
@@ -124,12 +127,18 @@ res C9 $([ "$b1" = "back: page=hub focus=Netflix" ] && [ "$b2" = "back: page=hub
 
 # --- C5: Movies
 go --es page movies
-mv=$(waitpage movies "Popular" 12)
+mv=$(waitpage movies "Popular" 12); waitpage movies "Continue watching:Profile" 4 >/dev/null; mv=$(pageline movies)
 res C5 $(printf '%s' "$mv" | grep -q Popular && ! printf '%s' "$mv" | grep -qE "Netflix|HBO" && echo 1 || echo 0) "Movies rows: $(titles "$mv")"
+
+# --- C20: Continue watching first on Shows and on Movies, each with only its own type, bars as on Home
+mvc=$(printf '%s' "$mv" | sed 's/ |.*//')
+go --es page shows
+shw=$(waitpage shows "Continue watching:" 12); sleep 1; shw=$(pageline shows); shc=$(printf '%s' "$shw" | sed 's/ |.*//')
+res C20 $([ "$shc" = "Continue watching:Nuvio Progress Show@25" ] && [ "$mvc" = "Continue watching:Profile A Progress Film@50" ] && echo 1 || echo 0) "Shows' first row: $shc; Movies' first row: $mvc"
 
 # --- C7: profile B (Nuvio, no Trakt): its Nuvio list; add and remove reach Nuvio for that profile
 go --es testProfile bea
-mh=$(waitpage home "My List:" 15); sleep 1.5; mh=$(pageline home)
+mh=$(waitpage home "My List:Profile B" 15); waitpage home "Continue watching:Profile" 5 >/dev/null; sleep 1; mh=$(pageline home)
 printf '%s' "$mh" | grep -q "My List:" || { echo "profile B home: $mh"; diag C7; }
 go --es testListAdd tt0068646 --es testListRemove tt0120737
 waitlog "my list remove tt0120737" 6
@@ -143,7 +152,7 @@ res C16b $([ "$(cw "$mh")" = "Profile B Progress Film@37" ] && echo 1 || echo 0)
 
 # --- C8: the Stremio profile
 go --es testProfile stremio
-sh=$(waitpage home "My List:" 15); sleep 1.5; sh=$(pageline home)
+sh=$(waitpage home "My List:Stremio" 15); waitpage home "Continue watching:Breaking" 5 >/dev/null; sleep 1; sh=$(pageline home)
 res C8 $(printf '%s' "$sh" | grep -qF "My List:Stremio List Film" && echo 1 || echo 0) "Stremio's My List: $(printf '%s' "$sh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//')"
 res C16c $([ "$(cw "$sh")" = "Breaking Bad@20" ] && echo 1 || echo 0) "the Stremio profile's Continue watching (Stremio library, 600000/3000000 ms = 20%): $(cw "$sh")"
 

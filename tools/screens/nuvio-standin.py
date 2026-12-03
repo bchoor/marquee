@@ -37,15 +37,16 @@ LIB = {1: [{"content_id": "tt0167260", "content_type": "movie", "name": "Profile
        2: [{"content_id": "tt0120737", "content_type": "movie", "name": "Profile B List Film", "poster": BASE + "/img/p.png", "added_at": 1}]}
 libcalls = []
 CATALOGS = [("movie", "nfx", "Netflix"), ("series", "nfx", "Netflix"), ("movie", "hbm", "HBO Max"), ("movie", "pop", "Popular")]
-# each profile's watch progress (sync_pull_watch_progress, ms): profile 1 part-way through a show and done with a film
+# each profile's watch progress (sync_pull_watch_progress, ms): profile 1 part-way through a show and a film, done with a film
 # (past 90%, so not Continue watching), profile 2 part-way through a film
 PROGRESS = {
     1: [{"content_id": "tt0944947", "content_type": "series", "video_id": "tt0944947:2:3", "season": 2, "episode": 3, "position": 900000, "duration": 3600000, "last_watched": 1764800000000, "progress_key": "tt0944947_s2e3"},
         {"content_id": "tt0944947", "content_type": "series", "video_id": "tt0944947:1:1", "season": 1, "episode": 1, "position": 1200000, "duration": 3600000, "last_watched": 1764700000000, "progress_key": "tt0944947_s1e1"},
-        {"content_id": "tt0816692", "content_type": "movie", "video_id": "tt0816692", "position": 9500000, "duration": 10000000, "last_watched": 1764750000000, "progress_key": "tt0816692"}],
+        {"content_id": "tt0816692", "content_type": "movie", "video_id": "tt0816692", "position": 9500000, "duration": 10000000, "last_watched": 1764750000000, "progress_key": "tt0816692"},
+        {"content_id": "tt0110912", "content_type": "movie", "video_id": "tt0110912", "position": 2400000, "duration": 4800000, "last_watched": 1764600000000, "progress_key": "tt0110912"}],
     2: [{"content_id": "tt0114709", "content_type": "movie", "video_id": "tt0114709", "position": 1800000, "duration": 4800000, "last_watched": 1764800000000, "progress_key": "tt0114709"}],
 }
-META = {"tt0944947": "Nuvio Progress Show", "tt0816692": "Nuvio Finished Film", "tt0114709": "Profile B Progress Film"}
+META = {"tt0944947": "Nuvio Progress Show", "tt0110912": "Profile A Progress Film", "tt0816692": "Nuvio Finished Film", "tt0114709": "Profile B Progress Film"}
 IDS = {"movie/nfx": "tt1000001", "series/nfx": "tt1000002", "movie/hbm": "tt1000003", "movie/pop": "tt1000004"}
 ADDONS = {
     1: [("cinemeta", "Stand-in Cinemeta", 0, True), ("alpha", "Alpha", 1, True), ("off", "Switched off", 2, False)],
