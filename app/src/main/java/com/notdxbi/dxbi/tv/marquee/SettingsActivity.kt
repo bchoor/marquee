@@ -122,15 +122,9 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Hide what I've watched", "In catalog rows (not in My List)", "hide_watched", false),
             Row.Soon("Play the trailer in the banner", "Coming in a later release"),
         ) },
-        Section("Ratings", R.drawable.ic_mq_bookmark, "Scores under posters and on the title page.") { listOf(
+        Section("Ratings", R.drawable.ic_mq_bookmark, "The IMDb score under posters and on the title page.") { listOf(
             Row.Head("Show"),
             Row.Sw("IMDb", "From Cinemeta, no key needed", "r_imdb", true),
-            Row.Sw("Rotten Tomatoes", "Critics score, from OMDb", "r_rt", true),
-            Row.Sw("Metacritic", "From OMDb, same key", "r_mc", true),
-            Row.Opt("Under posters show", "", "r_under", listOf("IMDb", "Rotten Tomatoes"), 0),
-            Row.Head("OMDb key"),
-            Row.Action("Key", if (MarqueeServer.has("omdb")) "Your Marquee server has one: this key is only used without it" else "Free at omdbapi.com · stored on this TV only", "Enter key") { askKey(it) },
-            Row.Opt("Keep scores for", "Saves lookups: most rows reuse the cache", "r_cache", Prefs.CACHE_DAYS.map { if (it == 1) "1 day" else "$it days" }, 1),
         ) },
         Section("Audio & subtitles", R.drawable.ic_mq_tv, "Defaults for every title. The player's menu changes them for one film.") { listOf(
             Row.Head("Audio"),
@@ -403,7 +397,7 @@ open class SettingsActivity : PageActivity() {
             addView(label(r.value(), 13f, Ui.MUTED, bold = true))
         }
         is Row.Action -> rowBox().apply {
-            words(this, r.title, if (r.title == "Key") keyNote() else r.desc)
+            words(this, r.title, r.desc)
             addView(valueText(r.button, Ui.ACCENT))
             setOnClickListener { r.run(r) }
         }
@@ -605,49 +599,6 @@ open class SettingsActivity : PageActivity() {
     }
 
     // ---- Actions ----
-    private fun keyNote(): String {
-        val k = Prefs.omdbKey
-        val test = Prefs.text("omdb_test")
-        return if (k.isEmpty()) "Free at omdbapi.com · stored on this TV only" else "${k.take(2)}••••${k.takeLast(2)} · ${test.ifEmpty { "saved" }}"
-    }
-
-    private fun askKey(row: Row) {
-        val input = EditText(this).apply {
-            setText(Prefs.omdbKey)
-            hint = "OMDb API key (8 letters and digits)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            isSingleLine = true
-        }
-        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
-        AlertDialog.Builder(this)
-            .setTitle("OMDb key")
-            .setMessage("Get a free key at omdbapi.com/apikey.aspx (it comes by email), then type it here. Marquee tests it with one lookup before saving it.")
-            .setView(box)
-            .setPositiveButton("Save") { _, _ -> testKey(input.text.toString().trim()) }
-            .setNeutralButton("Remove") { _, _ -> Prefs.omdbKey = ""; Prefs.setText("omdb_test", ""); Omdb.clear(this); render() }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun testKey(key: String) {
-        if (key.isEmpty()) return
-        Toast.makeText(this, "Testing the key…", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            when (val r = Omdb.test(key)) {
-                is Omdb.Test.Works -> {
-                    Prefs.omdbKey = key
-                    val note = "Key works" + (r.rt?.let { " · Rotten Tomatoes $it" } ?: "")
-                    Prefs.setText("omdb_test", note)
-                    Toast.makeText(this@SettingsActivity, note, Toast.LENGTH_LONG).show()
-                }
-                is Omdb.Test.Rejected -> Toast.makeText(this@SettingsActivity, "OMDb rejected this key (${r.why}). Nothing was saved.", Toast.LENGTH_LONG).show()
-                is Omdb.Test.Unreachable -> Toast.makeText(this@SettingsActivity, "Couldn't reach OMDb (${r.why}). Nothing was saved.", Toast.LENGTH_LONG).show()
-            }
-            render()
-        }
-    }
-
     // ---- Plugins and profiles (shown only when the Marquee server has plugins: otherwise Settings is as before) ----
     /** The server's plugins, and whether each turned-on one is signed in */
     private var plugins: List<Plugins.Info> = emptyList()

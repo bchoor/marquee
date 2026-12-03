@@ -41,7 +41,7 @@ class DetailsBand(private val act: AppCompatActivity, hint: String) {
         job?.cancel()
         title.setTextColor(Ui.TEXT)
         title.text = item.name
-        facts.text = line(item.year, "", item.rating, emptyList(), Omdb.labels(item.id))
+        facts.text = line(item.year, "", item.rating, emptyList())
         plot.text = item.description
         cast.text = ""
         job = act.lifecycleScope.launch {
@@ -54,18 +54,16 @@ class DetailsBand(private val act: AppCompatActivity, hint: String) {
                     m.optString("runtime").takeIf { it != "null" }.orEmpty(),
                     m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating,
                     m.optJSONArray("genres").strings().take(3),
-                    Omdb.labels(item.id),
                 )
             }
             paint()
-            Omdb.fetch(item.id) { if (shown == item.id) paint() }
             m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
             val names = m.optJSONArray("cast").strings().take(4).joinToString(", ")
             cast.text = if (names.isEmpty()) "" else "Cast  ·  $names"
         }
     }
 
-    private fun line(year: String, runtime: String, rating: String, genres: List<String>, scores: List<String>) =
-        (listOf(year, runtime, rating.takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "★ $it" }.orEmpty()) + scores + genres)
+    private fun line(year: String, runtime: String, rating: String, genres: List<String>) =
+        (listOf(year, runtime, rating.takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "★ $it" }.orEmpty()) + genres)
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
 }
