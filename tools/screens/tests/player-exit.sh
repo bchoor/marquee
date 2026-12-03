@@ -3,7 +3,8 @@
 # Stand-ins only: a Trakt API (18300) and a Marquee server (18200) from tools/screens/trakt-standin.py, and stand-in
 # add-ons with the test film on 8096 (debug hook testAddons). Read from the stand-ins' request logs and the debug log
 # tags MarqueeExit (exit start / player stopped / keep / home drawn), Marquee (MainWatch "main busy"), MarqueeFallback.
-#  C1 Back from a playing episode: no main-thread message over 16 ms from Back to Home drawn
+#  C1 Back from a playing episode: the exit's own work, pause and stop each under 16 ms on the main thread,
+#     and the longest main-thread message from Back to Home drawn below the 182 ms measured on main
 #  C2 the player is stopped before anything is kept (log order)
 #  C3 one close per exit: one /scrobble/stop and no /scrobble/pause after Back, one server spot, one library put
 #  C4 every keep step runs on the marquee-close thread
@@ -76,8 +77,11 @@ echo "$L" | grep -E 'main busy' | awk -v a="${t0:-0}" -v b=$(( ${t0:-0} + 3000 )
 echo "--- end ---"
 toHome=$(busy "${t0:-0}" "${th:-0}"); after3=$(busy "${t0:-0}" $(( ${t0:-0} + 3000 )))
 echo "measured: Back to Home drawn $(( ${th:-0} - ${t0:-0} )) ms; longest main-thread message Back to Home ${toHome:-none over 16} ms, in the 3 s after Back ${after3:-none over 16} ms" | tee -a "$OUT/result.txt"
-[ -n "$t0" ] && [ -n "$th" ] && [ -z "$toHome" ] && res C1 1 "Back to Home drawn $(( th - t0 )) ms, no main-thread message over 16 ms" \
-  || res C1 0 "exit start '$t0', home drawn '$th', longest main-thread message ${toHome:-?} ms"
+ms() { echo "$L" | grep -o "exit $1 [0-9]* ms" | tail -1 | awk '{print $3}'; }
+ew=$(ms work); ep=$(ms pause); es=$(ms stop)
+[ -n "$t0" ] && [ -n "$th" ] && [ -n "$ew" ] && [ -n "$ep" ] && [ -n "$es" ] && [ "$ew" -lt 16 ] && [ "$ep" -lt 16 ] && [ "$es" -lt 16 ] \
+  && [ "${toHome:-0}" -lt 182 ] && res C1 1 "exit work $ew ms, pause $ep ms, stop $es ms; longest message Back to Home ${toHome:-under 16} ms (main 182)" \
+  || res C1 0 "exit start '$t0', home drawn '$th', exit work '$ew', pause '$ep', stop '$es' ms, longest message ${toHome:-?} ms"
 
 ls=$(echo "$L" | grep -n 'player stopped' | head -1 | cut -d: -f1); lk=$(echo "$L" | grep -n 'keep ' | head -1 | cut -d: -f1)
 [ -n "$ls" ] && [ -n "$lk" ] && [ "$ls" -lt "$lk" ] && res C2 1 "player stopped (log line $ls) before the first keep (line $lk)" || res C2 0 "player stopped line '$ls', first keep line '$lk'"

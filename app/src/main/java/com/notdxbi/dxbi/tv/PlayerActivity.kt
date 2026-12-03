@@ -1239,7 +1239,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         if (closed) return
         closed = true
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit start at ${android.os.SystemClock.uptimeMillis()}")
+        val exitAt = android.os.SystemClock.uptimeMillis()
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit start at $exitAt")
         val exo = player
         val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
@@ -1260,10 +1261,15 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.release()
         if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         finish()
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit work ${android.os.SystemClock.uptimeMillis() - exitAt} ms")
     }
 
     override fun onPause() {
+        val t = android.os.SystemClock.uptimeMillis()
         super.onPause()
+        try { paused() } finally { if (closed && BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit pause ${android.os.SystemClock.uptimeMillis() - t} ms") }
+    }
+    private fun paused() {
         // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
         // the progress so far is kept
         // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
@@ -1281,7 +1287,11 @@ class PlayerActivity : AppCompatActivity() {
      */
     private var liveLeft = false
     override fun onStop() {
+        val t = android.os.SystemClock.uptimeMillis()
         super.onStop()
+        try { stopped() } finally { if (closed && BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit stop ${android.os.SystemClock.uptimeMillis() - t} ms") }
+    }
+    private fun stopped() {
         if (live != null) { player?.pause(); liveLeft = true }
         // Home or TV off is leaving, not an interruption: Marquee won't reopen this video by itself
         if (!isChangingConfigurations && !closed) PlaybackBus.left()
