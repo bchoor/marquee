@@ -17,7 +17,8 @@ res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | 
 log() { $A logcat -d -s MarqueeVoice:I MarqueeSplash:I 2>/dev/null; }
 waitlog() { local n=0; while [ $n -lt $(( $2 * 5 )) ]; do log | grep -q "$1" && return 0; sleep 0.2; n=$((n + 1)); done; return 1; }
 top() { $A shell dumpsys activity activities 2>/dev/null | grep -m1 -E "topResumedActivity|mResumedActivity" | sed 's/.*\///; s/[ }].*//'; }
-searches() { $A shell dumpsys activity activities 2>/dev/null | grep -E "\* Hist|ActivityRecord" | grep "$PKG" | grep -c "SearchActivity"; }
+# distinct SearchActivity records (dumpsys names each record on several lines, so count unique ids)
+searches() { $A shell dumpsys activity activities 2>/dev/null | grep -o "ActivityRecord{[0-9a-f]* u0 $PKG/[A-Za-z0-9.]*SearchActivity" | sort -u | wc -l | tr -d ' '; }
 boxtext() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"
   python3 - "$WORK/u.xml" <<'PY'
 import re, sys
