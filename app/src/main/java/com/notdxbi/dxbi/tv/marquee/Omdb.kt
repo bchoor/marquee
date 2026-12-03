@@ -112,9 +112,9 @@ object Omdb {
         object Stop : Answer() // no scores, or the server's daily stop: don't ask anywhere today
     }
 
-    /** The server first; the TV's own key only when the server can't answer */
+    /** The TV's own key (typed or built in) first; the server only for a build without one */
     private fun lookup(tt: String): Scores? {
-        if (MarqueeServer.connected) when (val a = fromServer(tt)) {
+        if (Prefs.omdbKey.isEmpty() && MarqueeServer.connected) when (val a = fromServer(tt)) {
             is Answer.Got -> return a.s
             Answer.Stop -> return null
             Answer.Ask -> {}

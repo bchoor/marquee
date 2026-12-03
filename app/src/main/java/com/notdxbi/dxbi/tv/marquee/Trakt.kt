@@ -34,8 +34,8 @@ object Trakt {
     private val api get() = Prefs.text("test_trakt_api").ifEmpty { "https://api.trakt.tv" }
     private val site get() = Prefs.text("test_trakt_api").ifEmpty { "https://trakt.tv" }
 
-    val clientId get() = Prefs.text("trakt_client_id").trim()
-    private val clientSecret get() = Prefs.text("trakt_client_secret").trim()
+    val clientId get() = Prefs.text("trakt_client_id").trim().ifEmpty { Keys.traktId }
+    private val clientSecret get() = Prefs.text("trakt_client_secret").trim().ifEmpty { Keys.traktSecret }
     /** The Trakt app is set up on this TV: without it Marquee never calls Trakt */
     val available get() = clientId.isNotEmpty() && clientSecret.isNotEmpty()
     val rowsOn get() = Prefs.on("trakt_rows", true)

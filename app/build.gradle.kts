@@ -13,6 +13,14 @@ val keystoreProps = Properties().apply {
 }
 fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
 
+// Service keys baked in at build from CI secrets (MARQUEE_TMDB_KEY, MARQUEE_OMDB_KEY, MARQUEE_TRAKT_ID,
+// MARQUEE_TRAKT_SECRET), stored masked as numbers so they are not a plain string in the APK (Keys.kt unmasks)
+val keyMask = intArrayOf(0x5A, 0x13, 0xC7, 0x2E, 0x91, 0x6B, 0x3D, 0xE4)
+fun maskedKey(env: String): String {
+    val v = (System.getenv(env) ?: keystoreProps.getProperty(env) ?: "").trim().toByteArray()
+    return "new int[]{" + v.mapIndexed { i, b -> (b.toInt() and 0xFF) xor keyMask[i % keyMask.size] }.joinToString(",") + "}"
+}
+
 // The version is version.txt (MAJOR.MINOR.PATCH), the same as the release tag (v0.1.0). The version code
 // starts above every build made in the dx.bi fork (2.38.5 = 23805), so a release installs over those
 val marqueeVersion = rootProject.file("version.txt").readText().trim()
@@ -35,6 +43,12 @@ android {
         versionName = marqueeVersion
     }
     buildFeatures { buildConfig = true }
+    defaultConfig {
+        buildConfigField("int[]", "K_TMDB", maskedKey("MARQUEE_TMDB_KEY"))
+        buildConfigField("int[]", "K_OMDB", maskedKey("MARQUEE_OMDB_KEY"))
+        buildConfigField("int[]", "K_TRAKT_ID", maskedKey("MARQUEE_TRAKT_ID"))
+        buildConfigField("int[]", "K_TRAKT_SECRET", maskedKey("MARQUEE_TRAKT_SECRET"))
+    }
 
     // Two builds of the same app (same id and key, so either installs over the other):
     //   full  everything, for our own TVs and the GitHub releases

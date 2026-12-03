@@ -124,7 +124,7 @@ object Prefs {
     /** 0 IMDb, 1 Rotten Tomatoes, 2 both */
     val underPosters get() = choice("r_under", 0)
     var omdbKey: String
-        get() = text("omdb_key")
+        get() = text("omdb_key").ifEmpty { Keys.omdb }
         set(v) = setText("omdb_key", v)
     val cacheDays get() = CACHE_DAYS[choice("r_cache", 1).coerceIn(0, 2)]
 
