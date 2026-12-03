@@ -36,8 +36,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
-        // a Hub tile: that service's page
-        HUB_TYPE -> { openedTile = it.id; showPage(SERVICE + it.id) }
         // a plugin's Up next card plays its episode
         else -> { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
     } })
@@ -68,8 +66,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The Trakt rows on Home, as the Marquee server last sent them */
     private var traktTitles = listOf<String>()
     private var lastLogged = ""
-    /** The Hub tile that opened the service page shown, so Back lands on it again */
-    private var openedTile = ""
     private var loadedOnce = false
     private var page = HOME
     private var loaded = false
@@ -338,7 +334,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The menu's pages switch in place here; Search keeps the page it came from; over Live TV, Live TV returns to the channel */
     override fun showArea(key: String): Boolean {
         when (key) {
-            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, HUB -> showPage(key)
+            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST -> showPage(key)
             in Plugins.on.map { Plugins.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
             "live" -> if (overLive) backToLive() else return false
@@ -350,20 +346,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
 
     /**
-     * Over Live TV, Back from the open menu returns to the channel (instead of asking to exit). On a service's page
-     * Back goes to Hub, on that service's tile; Back on Hub opens the menu, as on every page (no loop).
+     * Over Live TV, Back from the open menu returns to the channel (instead of asking to exit).
      */
     override fun back() {
         if (overLive && menu.isOpen) { backToLive(); return }
-        if (!menu.isOpen && page.startsWith(SERVICE)) {
-            val tile = page.removePrefix(SERVICE)
-            showPage(HUB)
-            rowsView.post {
-                rows.rows.firstOrNull()?.items?.indexOfFirst { it.id == tile }?.takeIf { it >= 0 }?.let { focusCard(0, it) }
-                if (BuildConfig.DEBUG) rowsView.postDelayed({ android.util.Log.i("MarqueeHome", "back: page=$page focus=${currentFocus?.contentDescription}") }, 300)
-            }
-            return
-        }
         super.back()
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeHome", "back: page=$page menu open=${menu.isOpen}")
     }
@@ -400,7 +386,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 MY_LIST -> "My List is empty. Hold OK on any title, then My List."
                 COLLECTIONS -> "Couldn't load collections. Open the page again to retry."
                 ANIME -> "None of your add-ons has anime catalogs"
-                HUB -> "No services yet. Add an add-on with Netflix, Disney+ or other service catalogs."
                 else -> "Nothing here yet"
             }
         }
@@ -415,7 +400,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         rows.swapIn(before, shown, Row::title)
         if (shown.isNotEmpty()) status.visibility = View.GONE
         // debug: the page's rows and each one's first title, for tools/screens/tests/home-hub.sh
-        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.kind == HUB || r.title == MY_LIST_ROW) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
+        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.title == MY_LIST_ROW) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
             if (sig != lastLogged) { lastLogged = sig; android.util.Log.i("MarqueeHome", "page $sig") } }
         // until the first key the remote stays on the top row's first card, placeholder or not
         if (!userMoved && shown.isNotEmpty()) landFirst()
@@ -429,47 +414,18 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
             page == ANIME -> allRows.filter { it.kind == ANIME }
-            page == HUB -> hubTiles().takeIf { it.isNotEmpty() }?.let { listOf(Row(HUB_ROW, it, wide = true, kind = HUB)) }.orEmpty()
-            // a service's page: its plugin's rows (Up next) first, then every catalog of that service
-            page.startsWith(SERVICE) -> page.removePrefix(SERVICE).let { name ->
-                allRows.filter { it.kind.startsWith(Plugins.PAGE) && Services.same(pluginName(it.kind), name) } + allRows.filter { it.kind == SERVICE + name }
-            }
-            // a plugin's own page (opened from an older link): its rows only
+            // a plugin's own page (Hulu): its rows only
             page in Plugins.on.map { Plugins.PAGE + it.first } -> allRows.filter { it.kind == page }
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
-                allRows.filter { it.kind != ANIME && !it.kind.startsWith(Plugins.PAGE) && !it.kind.startsWith(SERVICE) }.mapNotNull { r ->
+                allRows.filter { it.kind != ANIME && !it.kind.startsWith(Plugins.PAGE) }.mapNotNull { r ->
                     r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
                 }
             }
         })
 
-    /** The side menu's entry for a page: a service's page is in Hub */
-    private fun menuKey(p: String) = if (p.startsWith(SERVICE)) HUB else p
+    private fun menuKey(p: String) = p
 
-    private fun pluginName(kind: String) = Plugins.on.firstOrNull { Plugins.PAGE + it.first == kind }?.second.orEmpty()
-
-    /**
-     * Hub's tiles: each service the add-ons have catalogs for, in the add-ons' order, then each turned-on plugin
-     * that is not one of them (a plugin named like a service joins that service's tile). A tile is the service's
-     * name and what its page holds (as sketched, no picture).
-     */
-    private fun hubTiles(): List<Item> {
-        val names = mutableListOf<String>()
-        for (r in allRows) {
-            val n = when {
-                r.kind.startsWith(SERVICE) -> r.kind.removePrefix(SERVICE)
-                r.kind.startsWith(Plugins.PAGE) -> pluginName(r.kind).let { p -> names.firstOrNull { Services.same(it, p) } ?: Services.of(p) ?: p }
-                else -> continue
-            }
-            if (n.isNotEmpty() && names.none { it.equals(n, ignoreCase = true) }) names += n
-        }
-        return names.map { n ->
-            val rs = rowsFor(SERVICE + n)
-            Item(n, HUB_TYPE, n, "", "", "Open to see what's on $n.", "",
-                subtitle = rs.joinToString("  ·  ") { it.title.removePrefix("$n ") })
-        }
-    }
 
     // ---- Rows in their final order from the first frame (Bikram, 2026-11-30: nothing pops in above, the remote never jumps) ----
     /** False while Home's rows are still coming in: rows of the page's last layout that are not in yet show as placeholders */
@@ -512,7 +468,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!Prefs.hideWatched) return list
         fun watched(id: String) = Play.library[id]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
         return list.mapNotNull { r ->
-            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW || r.kind == HUB) r
+            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW) r
             else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
         }
     }
@@ -643,9 +599,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             withTimeoutOrNull(20_000) { Play.refreshList() }
             placeLibraryRows()
         }
-        // Settings → Plugins: each turned-on plugin's rows, for its service's page in Hub
+        // Settings → Plugins: each turned-on plugin's rows, for its own page
         launch { loadPlugins(addons) }
-        // every service catalog (for Hub), and up to 20 others (for Movies and Shows)
+        // every service catalog (Netflix, HBO Max…) and up to 20 others, for Movies and Shows
         val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
         val others = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
@@ -665,9 +621,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         for ((c, answer) in asked) {
             val items = answer.await() ?: continue
             if (items.isEmpty()) continue
-            val service = Services.of(c.name)
             val kind = when {
-                service != null -> SERVICE + service
                 c.type == "anime" || c.addon.name.contains("anime", ignoreCase = true) -> ANIME
                 else -> c.type
             }
@@ -833,11 +787,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val MY_LIST = "mylist"
         const val COLLECTIONS = "collections"
         const val KEEP_GOING = "Keep going"
-        /** Hub: a tile per streaming service; a service's own page is SERVICE + its name */
-        const val HUB = "hub"
-        const val SERVICE = "service:"
-        const val HUB_TYPE = "hub"
-        const val HUB_ROW = "Your services"
         /** Add-on catalogs that aren't a service's, loaded for Movies and Shows */
         private const val OTHER_CATALOGS = 20
         /** Home's rows, in order (Bikram, 2026-12-03) */

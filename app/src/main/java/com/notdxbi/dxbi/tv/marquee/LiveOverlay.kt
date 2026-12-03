@@ -474,7 +474,6 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         Triple("movies", R.drawable.ic_mq_movie, "Movies").takeIf { Prefs.showMovies },
         Triple("collections", R.drawable.ic_mq_collections, "Collections").takeIf { Prefs.showMovies },
         Triple("mylist", Icons.MY_LIST, "My List").takeIf { Prefs.showLibrary },
-        Triple(HomeActivity.HUB, R.drawable.ic_mq_hub, "Hub"),
         Triple("settings", R.drawable.ic_mq_settings, "Settings"),
     )
 

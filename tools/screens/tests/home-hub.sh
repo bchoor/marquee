@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A cleaner Home with one My List, and a Hub page for the streaming services (criteria: marquee/home-hub/criteria.md).
+# A cleaner Home with one My List; no Hub page (removed, Bikram 2026-12-03) (criteria: marquee/home-hub/criteria.md).
 # Stand-ins only: tools/screens/nuvio-standin.py (two Nuvio profiles, the stand-in keys "ann" and "bea" (from main), a Stremio API, a Jellyfin under /jf,
 # a Marquee server with the "hulu" plugin, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
 # and tools/screens/trakt-standin.py (a Trakt API). Never the live services.
@@ -7,10 +7,10 @@
 #  C2    a Nuvio profile with Trakt: My List is its Nuvio list combined with its Trakt watchlist, each title once
 #  C18   a title only on the Trakt watchlist (saved outside Marquee) is in that My List
 #  C6    with Trakt signed in, a save goes to Nuvio and Trakt, and a removal leaves both
-#  C3    the side menu has Hub and no plugin entry
-#  C4    Hub shows a tile per service (Netflix, HBO Max, Hulu); OK on Netflix opens a page with only Netflix rows
-#  C9    Back on that page returns to Hub with the Netflix tile focused; Back again opens the menu
-#  C5    a catalog that is no service's (Popular) is on Movies; service catalogs are not
+#  H1    the side menu has no Hub entry; the Hulu plugin has its own entry again
+#  H2    the Hulu entry's page shows the plugin's Up next row
+#  H3    Movies has the service catalogs (Netflix, HBO Max) and the others (Popular); Shows has Netflix's shows
+#  H4    an old link to the Hub page opens Home, never a Hub page
 #  C7    a Nuvio profile without Trakt: My List is its Nuvio list; add and remove reach Nuvio for that profile
 #  C8    the Stremio profile: My List is the Stremio library's
 #  C10   Settings has no "Rows on Home" or "Browse rows on Home"
@@ -76,12 +76,12 @@ ml() { printf '%s' "$1" | tr '|' '\n' | grep 'My List:' | sed 's/^ *My List://; 
 res C2 $([ "$(ml "$h")" = "Profile A List Film,Watchlist acct-1" ] && echo 1 || echo 0) "My List = Nuvio list + Trakt watchlist, the title on both once: $(ml "$h")"
 res C18 $(ml "$h" | tr ',' '\n' | grep -qx "Watchlist acct-1" && echo 1 || echo 0) "the Trakt-only title is in My List"
 
-# --- C3: the side menu
-$A shell input keyevent 21; sleep 1; dump c3-menu
+# --- H1: the side menu
+$A shell input keyevent 21; sleep 1; dump h1-menu
 m=$(grep -o ' text="[^"]*"' "$WORK/u.xml" | sed 's/ text="//; s/"$//' | grep -v '^$' | paste -sd'|')
 hub=$(printf '%s' "$m" | tr '|' '\n' | grep -qx Hub && echo 1 || echo 0)
 plug=$(printf '%s' "$m" | tr '|' '\n' | grep -qx Hulu && echo 1 || echo 0)
-res C3 $([ $hub = 1 ] && [ $plug = 0 ] && echo 1 || echo 0) "menu has Hub=$hub, a Hulu entry=$plug ($m)"
+res H1 $([ $hub = 0 ] && [ $plug = 1 ] && echo 1 || echo 0) "menu has Hub=$hub, a Hulu entry=$plug ($m)"
 
 # --- C6: a save and a removal with Trakt signed in reach both lists
 go --es testListAdd tt0068646 --es testListRemove tt0111161
@@ -101,34 +101,22 @@ waitlog "nuvio progress tt0114709" 6
 c19=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/library | python3 -I -c 'import sys, json; print(";".join(c for c in json.load(sys.stdin)["calls"] if c.startswith("progress")))')
 res C19 $([ "$c19" = "progress 1 tt0944947_s2e4 1200000/3600000;progress-delete 1 tt0114709" ] && echo 1 || echo 0) "Nuvio got: $c19"
 
-# --- C4: Hub, then Netflix
+# --- H2: the Hulu plugin's own page
+go --es page plugin:hulu
+hp=$(waitpage plugin:hulu "Up next" 12)
+res H2 $(printf '%s' "$hp" | grep -q "Up next:Hulu Show" && echo 1 || echo 0) "Hulu page rows: $hp"
+
+# --- H4: an old link to the Hub page
 go --es page hub
-hb=$(waitpage hub "Your services:" 15); sleep 1; hb=$(pageline hub)
-tiles=$(printf '%s' "$hb" | sed 's/^Your services://')
-dump c4-hub
-have=1; for s in Netflix "HBO Max" Hulu; do printf ',%s,' "$tiles" | grep -qF ",$s," || have=0; done
-idx=$(printf '%s' "$tiles" | tr ',' '\n' | grep -nx Netflix | cut -d: -f1)
-for _ in $(seq 2 "${idx:-1}"); do $A shell input keyevent 22; sleep 0.3; done
-$A shell input keyevent 23
-sp=$(waitpage service:Netflix ":" 10); sleep 1; sp=$(pageline service:Netflix)
-dump c4-netflix
-st=$(titles "$sp")
-only=$( [ -n "$sp" ] && ! printf '%s' "$sp" | grep -qE "HBO|Popular|Hulu" && printf '%s' "$sp" | grep -q Netflix && echo 1 || echo 0)
-res C4 $([ $have = 1 ] && [ $only = 1 ] && echo 1 || echo 0) "Hub tiles: $tiles; Netflix page rows: $st ($sp)"
+sleep 3
+res H4 $(log | grep -qF "page hub:" && echo 0 || echo 1) "pages drawn: $(log | grep -o 'page [a-z:]*:' | sort -u | paste -sd' ')"
 
-# --- C9: Back to Hub on the Netflix tile, Back again opens the menu
-$A shell input keyevent 4
-waitlog "back: page=hub focus=" 4
-b1=$(log | grep -o "back: page=hub focus=.*" | tail -1)
-$A shell input keyevent 4
-waitlog "menu open=true" 3
-b2=$(log | grep -o "back: page=[a-z:A-Z]* menu open=.*" | tail -1)
-res C9 $([ "$b1" = "back: page=hub focus=Netflix" ] && [ "$b2" = "back: page=hub menu open=true" ] && echo 1 || echo 0) "$b1; $b2"
-
-# --- C5: Movies
+# --- H3: Movies and Shows carry every catalog
 go --es page movies
-mv=$(waitpage movies "Popular" 12); waitpage movies "Continue watching:Profile" 4 >/dev/null; mv=$(pageline movies)
-res C5 $(printf '%s' "$mv" | grep -q Popular && ! printf '%s' "$mv" | grep -qE "Netflix|HBO" && echo 1 || echo 0) "Movies rows: $(titles "$mv")"
+mv=$(waitpage movies "Popular" 12); waitpage movies "Continue watching:Profile" 4 >/dev/null; waitpage movies "HBO" 4 >/dev/null; mv=$(pageline movies)
+go --es page shows
+sh=$(waitpage shows "Netflix" 12)
+res H3 $(printf '%s' "$mv" | grep -q "Popular" && printf '%s' "$mv" | grep -q "Netflix" && printf '%s' "$mv" | grep -q "HBO Max" && printf '%s' "$sh" | grep -q "Netflix" && echo 1 || echo 0) "Movies rows: $(titles "$mv"); Shows rows: $(titles "$sh")"
 
 # --- C20: Continue watching first on Shows and on Movies, each with only its own type, bars as on Home
 mvc=$(printf '%s' "$mv" | sed 's/ |.*//')

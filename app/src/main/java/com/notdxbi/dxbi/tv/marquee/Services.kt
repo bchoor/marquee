@@ -1,9 +1,9 @@
 package com.notdxbi.dxbi.tv.marquee
 
 /**
- * Hub (Bikram, 2026-12-03): the streaming services the add-ons have catalogs for, each with its own page. A catalog
- * belongs to a service when its name starts with one of the service's names ("Netflix", "HBO Max"…); the rest stay
- * on Movies and Shows.
+ * The streaming services the add-ons have catalogs for: every service catalog is loaded for Movies and Shows (the
+ * Hub page was removed, Bikram 2026-12-03). A catalog belongs to a service when its name starts with one of the
+ * service's names ("Netflix", "HBO Max"…).
  */
 object Services {
     /** The name shown, then the other names add-ons give it */
@@ -29,7 +29,4 @@ object Services {
             names.any { a -> val w = a.lowercase(); n == w || n.startsWith("$w ") || n.startsWith("$w:") || n.startsWith("$w -") }
         }?.first()
     }
-
-    /** The same service under another name: a plugin named "Hulu" joins Hulu's page */
-    fun same(a: String, b: String) = (of(a) ?: a).equals(of(b) ?: b, ignoreCase = true)
 }
