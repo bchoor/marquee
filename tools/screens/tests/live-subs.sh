@@ -38,7 +38,7 @@ one() { # $1 criterion, $2 channel number, $3 what its track is
   $A shell am force-stop $PKG
   $A shell "run-as $PKG rm -f files/live-playlist.m3u"
   $A logcat -c
-  $A shell am start -n $HOME_ACT --es testLive "$BASE" --es testLiveFile "c{n}.m3u8" --es testLiveLast "US News|c$2" --ez testLiveOpen true >/dev/null
+  $A shell am start -n $HOME_ACT --es testLive "$BASE" --es testLiveFile "c{n}.m3u8" --es testLiveLast "'US News|c$2'" --ez testLiveOpen true >/dev/null
   if ! waitlog "live first frame" 12; then res "$1" 0 "channel $2 drew no first frame: $(elog | tr '\n' ';')"; return; fi
   waitlog "first subtitle cue shown" 10
   $A exec-out screencap -p > "$OUT/$1-channel$2.png"
