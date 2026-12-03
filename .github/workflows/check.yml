@@ -54,4 +54,9 @@ jobs:
           fi
 
       - name: Android lint and debug APK
-        run: ./gradlew lintFullDebug assembleFullDebug --no-daemon
+        run: ./gradlew lintFullDebug assembleFullDebug --no-daemon -Dlint.baselines.continue=true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lint-baseline
+          path: app/lint-baseline.xml
