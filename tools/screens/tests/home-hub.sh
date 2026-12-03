@@ -60,6 +60,9 @@ waitlog "signed in:" 10 || echo "setup: no Trakt sign-in"
 go
 h=$(waitpage home "Trending:" 15); sleep 1.5; h=$(pageline home)
 echo "home: $h" >> "$OUT/result.txt"
+# what the app and the stand-ins saw on that launch, for a reviewer when C1 fails
+diag() { echo "--- diag $1"; $A logcat -d | grep -E "Marquee|AndroidRuntime|Exception" | grep -vE "MainWatch|MarqueeFocus" | tail -25; grep -E "rpc/|/addon/|/api/|/jf/" "$WORK/nuvio.log" | tail -25; }
+[ "$(titles "$h")" = "Continue watching | Live TV | My List | Recently added | Recommended | Trending" ] || diag C1
 t=$(titles "$h")
 res C1 $([ "$t" = "Continue watching | Live TV | My List | Recently added | Recommended | Trending" ] && echo 1 || echo 0) "Home rows: $t"
 cw() { printf '%s' "$1" | tr '|' '\n' | grep 'Continue watching:' | sed 's/^ *Continue watching://; s/ *$//'; }
