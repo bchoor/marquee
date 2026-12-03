@@ -14,6 +14,7 @@
 #  C8  Down: buttons Recent, Favorites, TV guide, Clear; 8 cards; Right x7 moves the strip so the focused card is shown
 #  C9  Favorites button shows the favourites in the same row
 #  C10 Clear asks; Yes empties Recent
+#  C15 OK while watching shows the player controls (Bikram's card: Live adopts film keys)
 #  C12 player menu in Live TV: a LIVE button, no -10 s / +10 s
 #  C14 Info in Live TV: the overlay shows the channel and its programme
 #  C18 player buttons are 40 dp (Bikram's card: smaller)
@@ -134,8 +135,9 @@ tap Yes; sleep 0.8
 rc=$(prefs | grep -o 'name="live_recent">[^<]*' | sed 's/.*>//')
 [ $asked = 1 ] && [ -z "$rc" ] && elog | grep -q "recent cleared" && res C10 1 "asked, Yes cleared the recent channels" || res C10 0 "asked=$asked recent='$rc'"
 
-# C12 / C14: the player menu (OK on nothing: Back closes the row, then Down, Down)
-key 4; sleep 0.4; key 20; sleep 0.6; key 20; sleep 1; dump c12-controls
+# C15 / C12 / C14: OK while watching brings up the player controls, as with films (Back closes the row first)
+key 4; sleep 0.6; key 23; sleep 1; dump c12-controls
+grep -q 'content-desc="Play or pause"' "$WORK/u.xml" && res C15 1 "OK while watching: the player controls" || res C15 0 "no controls after OK: $(texts | head -5 | tr '\n' '|')"
 d=$(grep -c 'Back 10 seconds\|Forward 10 seconds' "$WORK/u.xml")
 has LIVE && [ "$d" = 0 ] && res C12 1 "LIVE button, no -10 s / +10 s" || res C12 0 "LIVE=$(has LIVE && echo yes || echo no), 10 s buttons $d"
 # C18: buttons 40 dp (Play or pause, Info)

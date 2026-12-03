@@ -17,7 +17,7 @@ import coil3.load
 
 /**
  * Live TV's own layers over the full-screen channel, worked with TiviMate's keys:
- * OK = info banner, Left = channel list (Left again = groups), Up = previous channel,
+ * OK = the player controls (as with films), Left = channel list (Left again = groups), Up = previous channel,
  * Down = recent channels (Down again = the player menu), Right = the side panel, Channel +/- = next/previous.
  * Everything is see-through: the channel keeps playing full screen behind it.
  */
@@ -249,7 +249,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val chDown = code == KeyEvent.KEYCODE_CHANNEL_DOWN || code == KeyEvent.KEYCODE_PAGE_DOWN
         when (s) {
             S.NONE, S.BANNER -> when {
-                ok -> { if (repeat == 0) { if (s == S.BANNER) close() else showBanner() } }
+                // OK brings up the player controls, as with films (Bikram's card 2026-12-03: "Live adopts film keys");
+                // what's on is the controls' Info button
+                ok -> { if (repeat == 0) { close(); host.showMenu() } }
                 code == KeyEvent.KEYCODE_DPAD_LEFT -> openList()
                 code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (repeat == 0) { sideIdx = sideItems().indexOfFirst { it.go != null }.coerceAtLeast(0); s = S.SIDE; render() } }
                 code == KeyEvent.KEYCODE_DPAD_UP -> { if (repeat == 0) previous?.let { tune(it) } }
