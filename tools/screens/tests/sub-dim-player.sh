@@ -8,6 +8,8 @@
 #  C5 SDR film with a subtitle on: no Appearance section, factor 1.0
 #  C6 the Settings switch is not changed by the player row
 # Read from the debug log tags MarqueeSubs, MarqueeFocus and MarqueeSettings.
+# The HDR film is 8-bit HEVC with PQ in its SPS: the emulator draws no picture from 10-bit HEVC, so the
+# player found that film dead and opened Sources (Mac mini run, 2026-12-03 2:52 PM PT).
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -17,7 +19,7 @@ WORK=$(mktemp -d)
 mkdir -p "$OUT"
 T0=$(date +%s)
 { printf '1\n00:00:00,000 --> 00:00:40,000\nTEST SUBTITLE\n\n'; } > "$WORK/s.srt"
-ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -i "$WORK/s.srt" -map 0:v -map 1:s -c:v libx265 -preset ultrafast -b:v 1M -pix_fmt yuv420p10le -tag:v hvc1 \
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -i "$WORK/s.srt" -map 0:v -map 1:s -c:v libx265 -preset ultrafast -b:v 1M -pix_fmt yuv420p -tag:v hvc1 \
   -x265-params "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error" -c:s mov_text -metadata:s:s:0 language=eng -disposition:s:0 default -movflags +faststart "$WORK/hdr.mp4"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -i "$WORK/s.srt" -map 0:v -map 1:s -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 \
   -c:s mov_text -metadata:s:s:0 language=eng -disposition:s:0 default -movflags +faststart "$WORK/sdr.mp4"
@@ -35,9 +37,11 @@ play() { # $1 film id, $2 hdr|sdr: until the video's HDR is known
   $A shell am start -n $HOME_ACT --es testMovie "$1" --es testMovieUrl "http://10.0.2.2:8096/$2.mp4" >/dev/null
   local until=$(( $(date +%s) + 20 )); while [ "$(date +%s)" -lt "$until" ]; do lg | grep -q '^video hdr=' && { sleep 1; break; }; sleep 0.5; done; }
 subsPanel() { # controls up, Right to Subtitles, OK
-  key 20; sleep 0.5; key 20; sleep 0.8
+  # (a 10-bit HEVC film decodes in software on the emulator, so the controls can take a few seconds to come up)
   local i=0
-  until lg | grep -q "focus ctl_subtitles"; do i=$((i+1)); [ $i -gt 12 ] && return 1; key 22; done
+  until lg | grep -q "focus ctl_"; do i=$((i+1)); [ $i -gt 10 ] && { lg | grep -E '^(focus|key)' | tail -6 >> "$OUT/focus.txt"; return 1; }; key 20; sleep 0.8; done
+  i=0
+  until lg | grep -q "focus ctl_subtitles"; do i=$((i+1)); [ $i -gt 12 ] && { lg | grep -E '^(focus|key)' | tail -6 >> "$OUT/focus.txt"; return 1; }; key 22; done
   key 23; sleep 0.8
   # no subtitle on yet: pick the file's English track, close and open the panel again
   if ! panel | grep -q 'Timing'; then key 20; key 23; sleep 0.5; key 4; sleep 0.5; key 23; sleep 0.8; fi
@@ -77,6 +81,7 @@ play tt0137523 hdr; c2=$(dim); subsPanel; pc=$(panel)
 [ "$g" = "Dim on HDR and Dolby Vision=on" ] && res C6 1 "Settings was off after the player picks (OK turned it on)" || res C6 0 "Settings after OK: '$g'"
 case "$d1|$c2|$pc" in "factor=1.0|factor=0.58|"*"|✓  Enable dimming|"*) res C2 1 "Settings off: $d1 no tick; on: $c2 ticked";; *) res C2 0 "off '$d1' '$p1'; on '$c2' '$pc'";; esac
 
+[ -f "$OUT/focus.txt" ] && sed 's/^/focus log: /' "$OUT/focus.txt"
 $A shell am force-stop $PKG
 echo "test took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail
