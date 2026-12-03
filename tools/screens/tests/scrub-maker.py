@@ -8,6 +8,7 @@
 # Several ranges in one request (bytes=a-b,c-d) are answered as multipart/byteranges. Options (environment):
 #  SOURCE_SHARED=1     the rate is shared by all connections (the home line), not given to each
 #  REFUSE_NAME, REFUSE_AFTER  bounded requests for that file after the REFUSE_AFTER-th are answered 429
+#  WHOLE_NAME          several ranges asked of that file are answered with the whole file (200), as some hosts do
 # The log is one JSON object a line: {"t": seconds, "what": ..., ...}.
 import json
 import os
@@ -28,6 +29,7 @@ RATE_FILE = os.environ.get('SOURCE_RATE_FILE', '')
 
 SHARED = os.environ.get('SOURCE_SHARED') == '1'
 REFUSE_NAME = os.environ.get('REFUSE_NAME', '')
+WHOLE_NAME = os.environ.get('WHOLE_NAME', '')
 REFUSE_AFTER = int(os.environ.get('REFUSE_AFTER', '0') or 0)
 bounded_seen = {}
 pace_lock = threading.Lock()
@@ -147,6 +149,9 @@ class Source(Quiet):
         sock = self.connection
         sent = 0
         multi = None
+        whole = len(ranges) > 1 and name == WHOLE_NAME
+        if whole:
+            rng, ranges, start, end = '', [], 0, size - 1
         if len(ranges) > 1:
             boundary = 'SCRUBTESTBOUNDARY'
             with open(path, 'rb') as f:
@@ -193,7 +198,7 @@ class Source(Quiet):
                 self.close_connection = True
         else:
             self.close_connection = True
-        note(what='done', conn=self.conn, start=start, sent=sent, whole=sent == end - start + 1)
+        note(what='done', conn=self.conn, start=start, sent=sent, whole=sent == end - start + 1, file=name, answered_whole=whole)
 
 
 parts = {}

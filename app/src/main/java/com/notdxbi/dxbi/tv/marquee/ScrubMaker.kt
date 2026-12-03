@@ -235,6 +235,8 @@ class ScrubMaker(
                 }
                 else -> {
                     oneRange = true
+                    // closed unread: a close would read on to the end of the file first
+                    reads.abandon()
                     log("several ranges: the source answers with the whole file, a request per picture from now on")
                     emptyList()
                 }
