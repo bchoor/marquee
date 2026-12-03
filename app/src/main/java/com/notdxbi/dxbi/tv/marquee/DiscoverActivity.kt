@@ -430,7 +430,7 @@ class DiscoverActivity : PageActivity() {
             Studio("Netflix", listOf(213), listOf(178464)),
             Studio("HBO", listOf(49, 3186), listOf(7429, 3268)),
             Studio("Disney+", listOf(2739), listOf()),
-            Studio("Hulu", listOf(453), listOf(15365)),
+            Studio("Hulu", listOf(453), listOf()),
             Studio("Prime Video", listOf(1024), listOf(20580)),
             Studio("Apple TV+", listOf(2552), listOf(194232)),
             Studio("Paramount+", listOf(4330), listOf()),
