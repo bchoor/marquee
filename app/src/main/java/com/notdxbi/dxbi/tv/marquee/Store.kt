@@ -45,8 +45,10 @@ object Store {
     private val cards = ConcurrentHashMap<String, Pair<Long, String>>()
     /** Dead sources by source key: when marked */
     private val dead = ConcurrentHashMap<String, Long>()
+    /** Live TV subtitles by channel id: on or off as last picked (Bikram, 2026-12-03: off unless turned on for that channel) */
+    private val liveSubs = ConcurrentHashMap<String, Boolean>()
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "marquee.db", null, 1) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "marquee.db", null, 2) {
         init { setWriteAheadLoggingEnabled(false) }
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE spots (profile TEXT NOT NULL, key TEXT NOT NULL, p REAL NOT NULL, ms INTEGER NOT NULL, d INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (profile, key))")
@@ -54,8 +56,11 @@ object Store {
             db.execSQL("CREATE TABLE trakt_queue (n INTEGER PRIMARY KEY, job TEXT NOT NULL)")
             db.execSQL("CREATE TABLE watch_next (title TEXT PRIMARY KEY, program INTEGER NOT NULL, video TEXT NOT NULL)")
             db.execSQL("CREATE TABLE dead_sources (key TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+            onUpgrade(db, 1, 2)
         }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) db.execSQL("CREATE TABLE live_subs (channel TEXT PRIMARY KEY, shown INTEGER NOT NULL)")
+        }
     }
 
     /** Opens the database, moves an older build's lists in, and reads every row into memory, all on the writer thread */
@@ -116,6 +121,9 @@ object Store {
         }
         d.rawQuery("SELECT key, at FROM dead_sources", null).use { c ->
             while (c.moveToNext()) dead[c.getString(0)] = c.getLong(1)
+        }
+        d.rawQuery("SELECT channel, shown FROM live_subs", null).use { c ->
+            while (c.moveToNext()) liveSubs[c.getString(0)] = c.getInt(1) != 0
         }
         if (BuildConfig.DEBUG) android.util.Log.i(TAG, "loaded spots ${spots.values.sumOf { it.size }}, marks ${marks.values.sumOf { it.size }}, " +
             "queue ${queue.size}, cards ${cards.size}, dead ${dead.size}")
@@ -233,6 +241,16 @@ object Store {
     // ---- Dead sources ----
 
     fun dead(): Map<String, Long> { loaded(); return dead }
+
+    /** Whether this Live TV channel starts with subtitles: only when they were turned on for it */
+    fun liveSubs(channel: String): Boolean { loaded(); return liveSubs[channel] == true }
+
+    /** Subtitles turned on or off on this Live TV channel, from the player's Subtitles menu */
+    fun setLiveSubs(channel: String, shown: Boolean) {
+        loaded()
+        if (liveSubs.put(channel, shown) == shown) return
+        write("live subs $channel $shown") { d -> d.insertWithOnConflict("live_subs", null, ContentValues().apply { put("channel", channel); put("shown", if (shown) 1 else 0) }, SQLiteDatabase.CONFLICT_REPLACE) }
+    }
 
     fun putDead(key: String, at: Long) {
         loaded()
