@@ -3,12 +3,21 @@
 # (tools/screens/nuvio-standin.py: profiles Bikram, Mom, Kids; Kids locked with PIN 1234; never the live Nuvio).
 #  C1 TV code sign-in: the code shows, and once approved the TV is signed in with the account's profiles
 #  C2 email sign-in: a wrong password is refused (app still running), the right one signs in
-#  C3 the splash cards are the account's profiles, same names, count and order, each with its picture
-#     (Kids has none: its letter); Kids asks for its PIN, a wrong PIN is refused, the right one opens it
 #  C4 each profile gets its own add-ons in the account's order (Kids shares Bikram's; switched-off ones left out)
 #  C5 signing out of Nuvio brings back the Stremio add-ons and this TV's own profiles
 #  C6 a restarted app keeps the Nuvio session (token refresh, no new sign-in)
-#  C7 screenshots of the sign-in screens and the splash cards (the splash before/after is profile-splash.txt)
+#  C7 screenshots of the sign-in screens
+# Nuvio's startup and profile selection (the approved mockup):
+#  D1 opened from the TV home screen: MARQUEE, "Who's watching?", "Select a profile to continue", round avatars in the
+#     account's order with names (pictures; Kids its letter), a gold star and PRIMARY on Bikram, "Hold to manage profile",
+#     the remote on the profile in use
+#  D2 the focused avatar grows and gets its ring; the background tint follows the focused profile's colour
+#  D3 Kids asks for its PIN on Nuvio's PIN screen (texts verbatim); 0000 shows "Current PIN is incorrect." and clears
+#     the boxes; Back returns to the avatars; 1234 continues
+#  D4 after the pick: MARQUEE and a spinner on the profile's colour until Home's first row is in; Kids' add-ons load
+#  D5 the old cards and their "Manage profiles" card are gone; without a Nuvio account this TV's own profiles use
+#     the same screen and holding OK opens Manage profiles
+#  D6 screenshots of the three screens and of Home after them
 # Prints PASS/FAIL per check.
 set -u
 OUT=${OUT:-nuvio}
@@ -52,30 +61,54 @@ approve true
 waitlog "signed in as test@example.com profiles=Bikram,Mom,Kids" 12 && in=1 || in=0
 res C1 $([ $code = 1 ] && [ $in = 1 ] && echo 1 || echo 0) "code shown=$code, signed in with Bikram,Mom,Kids=$in ($(log | grep -m1 'signed in as' | sed 's/.*MarqueeNuvio: //'))"
 
-# --- C3 + C4: the splash cards, pictures, PIN; Kids' add-ons are Bikram's
+# --- D1-D4 + C4: Who's watching?, the PIN, loading; Kids' add-ons are Bikram's
 main
 waitlog "cards t=" 12 || true
-sleep 0.5; dump c3-cards
-order=$(python3 -I -c '
-import re, sys
+sleep 0.8; dump d1-who
+who() { python3 -I -c '
+import sys, re
 x = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
-cards = []
+cards, texts, focused = [], set(), ""
 for m in re.finditer(r"<node [^>]*>", x):
-    n = m.group(0); d = re.search(r"content-desc=\"([^\"]*)\"", n)
-    if not d or d.group(1) not in ("Bikram", "Mom", "Kids", "Manage profiles"): continue
+    n = m.group(0)
+    t = re.search(r" text=\"([^\"]*)\"", n); texts.add(t.group(1) if t else "")
+    d = re.search(r"content-desc=\"([^\"]*)\"", n)
+    if not d or d.group(1) not in ("Bikram", "Mom", "Kids", "Main", "Manage profiles"): continue
     b = re.search(r"bounds=\"\[(\d+),", n); cards.append((int(b.group(1)), d.group(1)))
-print(",".join(c[1] for c in sorted(set(cards))))' "$WORK/u.xml")
+    if "focused=\"true\"" in n: focused = d.group(1)
+need = ["MARQUEE", "Who&apos;s watching?", "Select a profile to continue", "Hold to manage profile", "PRIMARY", "★"]
+miss = [w.replace("&apos;", "\x27") for w in need if w not in texts]
+print(",".join(c[1] for c in sorted(set(cards))) + "|" + focused + "|" + ";".join(miss))' "$WORK/u.xml"; }
+w=$(who); order=${w%%|*}; rest=${w#*|}; foc=${rest%%|*}; miss=${rest#*|}
 pics=$(log | grep -o "avatar [A-Za-z]*: [a-z]*" | sort -u | tr '\n' ';')
 echo "$pics" | grep -q "avatar Bikram: picture" && echo "$pics" | grep -q "avatar Mom: picture" && echo "$pics" | grep -q "avatar Kids: letter" && p=1 || p=0
-res C3a $([ "$order" = "Bikram,Mom,Kids,Manage profiles" ] && [ $p = 1 ] && echo 1 || echo 0) "cards: $order; $pics"
-$A shell input keyevent 22 22 23
-waittext "Kids: enter PIN" 6 c3-pin && ask=1 || ask=0
-$A shell input text 0000; $A shell input keyevent 66
+res D1 $([ "$order" = "Bikram,Mom,Kids" ] && [ "$foc" = Bikram ] && [ -z "$miss" ] && [ $p = 1 ] && echo 1 || echo 0) "avatars: $order; remote on '$foc'; texts missing: '${miss}'; $pics"
+waitlog "focus Bikram scale=1.04 ring=true tint=#1E88E5" 3 && f1=1 || f1=0
+$A shell input keyevent 22
+waitlog "focus Mom scale=1.04 ring=true tint=#E53935" 3 && f2=1 || f2=0
+sleep 0.3; dump d2-focus-mom
+res D2 $([ $f1 = 1 ] && [ $f2 = 1 ] && echo 1 || echo 0) "Bikram focused: grown+ring, tint #1E88E5=$f1; Right: Mom grown+ring, tint #E53935=$f2"
+$A shell input keyevent 22 23
+waittext "Enter your PIN to access Kids." 6 d3-pin && ask=1 || ask=0
+t3=1; for s3 in "Use your remote or keyboard to enter 4 digits." "Forgot PIN? Reset it from your Nuvio account on nuvio website." "Press back to cancel"; do has "$s3" || t3=0; done
+$A shell input keyevent 7 7 7 7
 waitlog "pin Kids: Wrong PIN" 6 && wrong=1 || wrong=0
-$A shell input text 1234; $A shell input keyevent 66
+sleep 0.4; dump d3-wrong
+has "Current PIN is incorrect." && red=1 || red=0
+grep -q "text=\"•\"" "$WORK/u.xml" && clear=0 || clear=1
+$A shell input keyevent 4
+waittext "Select a profile to continue" 4 && sleep 0.4 && dump && back=$( [ "$(who | cut -d'|' -f2)" = Kids ] && echo 1 || echo 0 ) || back=0
+$A shell input keyevent 23
+waittext "Enter your PIN to access Kids." 4 || true
+$A shell input keyevent 8 9 10 11
 waitlog "pin Kids: ok" 6 && right=1 || right=0
-sleep 0.5
-res C3b $([ $ask = 1 ] && [ $wrong = 1 ] && [ $right = 1 ] && [ "$(pref profile)" = kids ] && echo 1 || echo 0) "PIN asked=$ask, 0000 refused=$wrong, 1234 opened=$right, profile now '$(pref profile)'"
+res D3 $([ $ask = 1 ] && [ $t3 = 1 ] && [ $wrong = 1 ] && [ $red = 1 ] && [ $clear = 1 ] && [ $back = 1 ] && [ $right = 1 ] && echo 1 || echo 0) "PIN screen=$ask, texts verbatim=$t3, 0000 refused=$wrong with 'Current PIN is incorrect.'=$red, boxes cleared=$clear, Back to avatars on Kids=$back, 1234 continued=$right"
+waitlog "loading Kids tint=#43A047" 3 && tint=1 || tint=0
+dump d4-loading
+has "MARQUEE" && grep -q "android.widget.ProgressBar" "$WORK/u.xml" && spin=1 || spin=0
+waitlog "reveal t=" 12 && rev=1 || rev=0
+sleep 1; dump d6-home
+res D4 $([ $tint = 1 ] && [ $spin = 1 ] && [ $rev = 1 ] && [ "$(pref profile)" = kids ] && echo 1 || echo 0) "loading on Kids' green=$tint, MARQUEE+spinner=$spin, Home revealed=$rev ($(log | grep -m1 'reveal t=' | sed 's/.*MarqueeSplash: //')), profile now '$(pref profile)'"
 waitlog "addons Kids:" 12 && k=$(log | grep "addons Kids:" | tail -1 | sed 's/.*addons Kids: //') || k=none
 go --es testProfile mom
 waitlog "addons Mom:" 12 && m=$(log | grep "addons Mom:" | tail -1 | sed 's/.*addons Mom: //') || m=none
@@ -92,6 +125,17 @@ res C6 $([ "$b" = "Stand-in Cinemeta,Alpha" ] && [ "$refresh" -ge 1 ] && [ "$aga
 go --es testProfile mom --ez testNuvioSignOut true
 waitlog "addons stremio:" 12 && s=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || s=none
 res C5 $([ "$s" != none ] && [ -z "$(pref nuvio_refresh)" ] && [ -z "$(pref profile)" ] && ! log | grep -q "addons Mom:" && echo 1 || echo 0) "signed out: Stremio add-ons back ($s), profile back to main '$(pref profile)'"
+
+# --- D5: no old cards; this TV's own profiles (no Nuvio account) on the same screen, holding OK opens Manage profiles
+oldcards=$(grep -c "content-desc=\"Manage profiles\"" "$OUT/d1-who.xml")
+go --es testProfiles mom --es testMainName Bikram
+sleep 1; main
+waitlog "cards t=" 8 || true
+sleep 0.8; dump d5-local
+lw=$(who); lorder=${lw%%|*}
+$A shell input keyevent --longpress 23
+waittext "Manage profiles" 5 d5-manage && man=1 || man=0
+res D5 $([ "$oldcards" = 0 ] && [ "$lorder" = "Bikram,Mom" ] && [ $man = 1 ] && echo 1 || echo 0) "old Manage profiles card on the Nuvio screen: $oldcards; local profiles: $lorder; hold OK opened Manage profiles=$man"
 
 # --- C2: email sign-in, a wrong password then the right one (the TV code is never approved here)
 approve false
@@ -111,7 +155,8 @@ waitlog "signed in as test@example.com" 8 && yes=1 || yes=0
 log > "$OUT/c2-log.txt"; cp "$SLOG" "$OUT/c2-standin.txt"
 res C2 $([ $no = 1 ] && [ $alive = 1 ] && [ $yes = 1 ] && echo 1 || echo 0) "wrong password refused=$no (app running=$alive), right password signed in=$yes"
 
-# --- C7: screens kept for the reviewer
-ls "$OUT"/*.png >/dev/null 2>&1 && res C7 1 "screens saved: $(cd "$OUT" && ls *.png | tr '\n' ' ')" || res C7 0 "no screens saved"
+# --- C7 + D6: screens kept for the reviewer
+ls "$OUT"/c1-code.png "$OUT"/c2-dialog.png >/dev/null 2>&1 && res C7 1 "sign-in screens saved" || res C7 0 "sign-in screens missing"
+ls "$OUT"/d1-who.png "$OUT"/d3-pin.png "$OUT"/d3-wrong.png "$OUT"/d4-loading.png "$OUT"/d6-home.png >/dev/null 2>&1 && res D6 1 "screens saved: $(cd "$OUT" && ls d*.png | tr '\n' ' ')" || res D6 0 "start screens missing"
 echo "TOTAL $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail

@@ -1,0 +1,3 @@
+# Nuvio's startup and profile selection (Who's watching?, PIN, loading): opened from the TV home screen with two profiles.
+# Every agreed criterion (D1-D6) is checked by tools/screens/tests/nuvio-account.sh (Test workflow, before = main).
+whos-watching: PROFILES WHOSWATCHING TEXT:Select_a_profile_to_continue
