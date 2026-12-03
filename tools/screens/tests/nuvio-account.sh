@@ -101,11 +101,13 @@ $A shell input keyevent 4
 waittext "Select a profile to continue" 4 && sleep 0.4 && dump && back=$( [ "$(who | cut -d'|' -f2)" = Kids ] && echo 1 || echo 0 ) || back=0
 $A shell input keyevent 23
 waittext "Enter your PIN to access Kids." 4 || true
+curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/slow >/dev/null
 $A shell input keyevent 8 9 10 11
 waitlog "pin Kids: ok" 6 && right=1 || right=0
 res D3 $([ $ask = 1 ] && [ $t3 = 1 ] && [ $wrong = 1 ] && [ $red = 1 ] && [ $clear = 1 ] && [ $back = 1 ] && [ $right = 1 ] && echo 1 || echo 0) "PIN screen=$ask, texts verbatim=$t3, 0000 refused=$wrong with 'Current PIN is incorrect.'=$red, boxes cleared=$clear, Back to avatars on Kids=$back, 1234 continued=$right"
-$A exec-out screencap -p > "$OUT/d4-loading.png"
 waitlog "loading Kids tint=#43A047" 3 && tint=1 || tint=0
+$A exec-out screencap -p > "$OUT/d4-loading.png"
+curl -s -X POST -d '{"on": false}' http://127.0.0.1:$PORT/test/slow >/dev/null
 log | grep -q "loading Kids .*shown=true word=MARQUEE spinner=true" && spin=1 || spin=0
 waitlog "reveal t=" 12 && rev=1 || rev=0
 # the gate leaves only after the loading screen showed, once Home's first row is in

@@ -8,7 +8,7 @@ Serves what Marquee calls: the discovery file, TV code sign-in (approved on a po
 PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests. Tokens last 1 s, so a
 restarted app must refresh. Every request is logged as "METHOD PATH" (grant type included).
 """
-import json, sys, threading
+import json, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -17,6 +17,7 @@ BASE = "http://10.0.2.2:%d" % port
 lock = threading.Lock()
 polls = [0]
 approve = [False]  # POST /test/approve {"on": true}: the TV code is approved on its next poll (else it stays pending)
+slow = [False]  # POST /test/slow {"on": true}: add-on manifests answer after 3 s (the loading screen holds for a screenshot)
 PROFILES = [
     {"profile_index": 1, "name": "Bikram", "avatar_color_hex": "#1E88E5", "avatar_url": BASE + "/img/bikram.png", "uses_primary_addons": False},
     {"profile_index": 2, "name": "Mom", "avatar_color_hex": "#E53935", "avatar_id": "cat-1", "uses_primary_addons": False},
@@ -66,6 +67,7 @@ class H(BaseHTTPRequestHandler):
             rows = [{"url": "%s/addon/%s/manifest.json" % (BASE, i), "name": n, "sort_order": o, "enabled": e} for i, n, o, e in ADDONS.get(pid, [])]
             return self.send(200, sorted(rows, key=lambda r: r["sort_order"]))
         if u.path.startswith("/addon/"):
+            if slow[0]: time.sleep(3)
             i = u.path.split("/")[2]
             name = {a[0]: a[1] for v in ADDONS.values() for a in v}.get(i, i)
             return self.send(200, {"id": "standin." + i, "name": name, "version": "1.0.0", "resources": ["stream"], "types": ["movie", "series"], "catalogs": []})
@@ -75,6 +77,9 @@ class H(BaseHTTPRequestHandler):
         self.note()
         u = urlparse(self.path)
         b = self.body()
+        if u.path == "/test/slow":
+            slow[0] = bool(b.get("on"))
+            return self.send(200, {"slow": slow[0]})
         if u.path == "/test/approve":
             approve[0] = bool(b.get("on"))
             return self.send(200, {"approve": approve[0]})
