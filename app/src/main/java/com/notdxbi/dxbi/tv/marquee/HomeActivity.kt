@@ -232,6 +232,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun testHook(i: Intent) {
         // "testLibrary", "testLive": a Continue watching row and recently watched channels (tools/screens/tests/home-live.sh)
         TestSeed.apply(this, i)
+        // "testLiveOpen": opens Live TV on the seeded playlist (tools/screens/tests/live-unload.sh)
+        if (i.getBooleanExtra("testLiveOpen", false)) Live.open(this)
         // "testNewTv": this TV forgets the household's Trakt app, profiles, sign-ins and DOWN marks, as a new TV (keeps the server address)
         if (i.getBooleanExtra("testNewTv", false)) Store.clearForNewTv()
         if (i.getBooleanExtra("testNewTv", false)) Prefs.removeWhere { k -> k in setOf("trakt_client_id", "trakt_client_secret", "profile_main_name", "profiles",

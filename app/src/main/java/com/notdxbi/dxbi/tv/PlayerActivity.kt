@@ -884,6 +884,7 @@ class PlayerActivity : AppCompatActivity() {
                 firstPicture()
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
                 if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
+                if (isLive && BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live first frame at ${android.os.SystemClock.uptimeMillis()}")
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 extras?.changed()
@@ -898,6 +899,7 @@ class PlayerActivity : AppCompatActivity() {
             playerView.setKeepContentOnPlayerReset(true)
             live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
                 override fun play(url: String, title: String) {
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live tune $title at ${android.os.SystemClock.uptimeMillis()}")
                     findViewById<TextView>(R.id.top_title_name)?.text = title
                     // A fresh decoder for every channel: the TV's decoder, reused across a change of
                     // resolution (SD to HD), kept the old picture frozen while the new sound played.
@@ -1314,6 +1316,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null) return
         if (liveLeft) {
             liveLeft = false
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live resumed at live")
             if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
             exo.seekToDefaultPosition()
             exo.play()
@@ -1344,6 +1347,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun unloadLive() {
         if (live == null || liveReleased) return
         liveReleased = true
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live unload at ${android.os.SystemClock.uptimeMillis()}")
         val exo = player ?: return
         player = null
         exo.stop()
