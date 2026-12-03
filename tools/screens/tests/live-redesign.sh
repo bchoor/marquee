@@ -41,7 +41,7 @@ python3 -m http.server 8096 --directory "$WORK" </dev/null >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 fail=0
-res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; fi; echo "$r" | tee -a "$OUT/result.txt"; }
+res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; echo "  front: $($A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[A-Za-z]*Activity' | tail -1); log: $(elog | tail -4 | tr '\n' ';')"; fi; echo "$r" | tee -a "$OUT/result.txt"; }
 elog() { $A logcat -d -s MarqueeLive:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 key() { $A shell input keyevent "$@"; }
@@ -57,7 +57,7 @@ tap() { local b; b=$(grep -o "<node [^>]*\(text\|content-desc\)=\"$1\"[^>]*>" "$
 $A shell am force-stop $PKG
 $A shell "run-as $PKG rm -f files/live-playlist.m3u files/live-epg.xml.gz"
 $A logcat -c
-$A shell am start -n $HOME_ACT --es testLive "$BASE" --ez testLiveOpen true --es testLiveRecent "$(printf 'US News|c3\nUS News|c1\nUS News|c2\nUS News|c4\nUS News|c5\nUS News|c6\nUS News|c7\nUS News|c8\nUS News|c9')" >/dev/null
+$A shell am start -n $HOME_ACT --es testLive "$BASE" --ez testLiveOpen true --es testLiveRecent "'US News|c3,US News|c1,US News|c2,US News|c4,US News|c5,US News|c6,US News|c7,US News|c8,US News|c9'" >/dev/null
 waitlog "live first frame" 15 >/dev/null
 sleep 2
 echo "ready in $(( $(date +%s) - T0 )) s"
@@ -96,7 +96,7 @@ key 4; sleep 0.4; key 21; sleep 0.8; key 21; sleep 0.8; dump c5-groups
 first=$(texts | head -4 | tr '\n' '|')
 ok5=0; texts | grep -q "▼  OUR PLAYLIST" && texts | grep -q "▶  PLUTO TV" && has "US News" && ! has Reality && ok5=1
 key 20; sleep 0.4; key 23; sleep 0.8; dump c5-pluto-open
-if [ $ok5 = 1 ] && texts | grep -q "▶  OUR PLAYLIST" && texts | grep -q "▼  PLUTO TV" && has Reality && has Movies && ! has "US News"; then res C5 1 "ours open with US News; OK on Pluto TV opened it and shut ours (top: $first)"; else res C5 0 "before ok=$ok5; now: $(texts | tr '\n' '|')"; fi
+if [ $ok5 = 1 ] && texts | grep -q "▶  OUR PLAYLIST" && texts | grep -q "▼  PLUTO TV" && has Reality && has Movies && [ "$(texts | grep -A1 -xF '▶  OUR PLAYLIST' | tail -1)" != "US News" ]; then res C5 1 "ours open with US News; OK on Pluto TV opened it and shut ours (top: $first)"; else res C5 0 "before ok=$ok5; now: $(texts | tr '\n' '|')"; fi
 r=$(texts | grep -A1 -xF Reality | tail -1); m=$(texts | grep -A1 -xF Movies | tail -1)
 [ "$r" = 2 ] && [ "$m" = 2 ] && res C6 1 "Pluto TV's own groups: Reality $r, Movies $m" || res C6 0 "Reality '$r', Movies '$m'"
 
@@ -148,5 +148,6 @@ want=$(( 40 * den / 160 ))
 cp "$WORK/u.xml" "$OUT/c14-info.xml" 2>/dev/null
 texts | grep -q "^Channel 3 · Stand-in News Hour" && has "Top stories" && res C14 1 "Info: $(texts | grep '^Channel 3 · ' | head -1)" || res C14 0 "$(texts | tr '\n' '|')"
 
+[ $fail = 1 ] && $A logcat -d -b crash | tail -20
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail

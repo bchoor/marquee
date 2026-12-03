@@ -44,7 +44,7 @@ object TestSeed {
             // recent channels, newest first, into the app's store
             Store.clearLiveRecent()
             val now = System.currentTimeMillis()
-            (i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2").split('\n').filter { it.isNotEmpty() }
+            (i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2").split('\n', ',').filter { it.isNotEmpty() }
                 .forEachIndexed { n, id -> Store.putLiveRecent(id, now - n) }
             i.getStringExtra("testLiveLast")?.let { Live.lastId = it }
         }
