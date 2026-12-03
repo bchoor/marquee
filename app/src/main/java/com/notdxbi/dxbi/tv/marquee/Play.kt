@@ -213,11 +213,14 @@ object Play : PlaybackBus.Listener {
         // a plugin's stream: DASH, and the licence URL the TV's own Widevine asks (marquee-server docs/plugins.md)
         source.json.optString("manifestType").ifEmpty { null }?.let { stream.put("manifestType", it) }
         source.json.optJSONObject("drm")?.let { stream.put("drm", it) }
+        // how to get scrub pictures for a stream this TV cannot read itself (marquee-server docs/plugins.md, ScrubImages)
+        source.json.optJSONObject("scrub")?.let { stream.put("scrub", it) }
         // debug builds only (HomeActivity "testDeadAfterMs"): the first try waits that long for its first picture, a fallback the usual 20 s
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && !fallback) Prefs.text("test_dead_after").toLongOrNull()?.takeIf { it > 0 }?.let { stream.put("deadAfterMs", it) }
         // marquee-server's scrub pictures: its name for this file and the title it is (not for Emby copies,
         // which have Emby's own previews, nor for links that need extra headers the server can't send)
-        if (MarqueeServer.connected && !source.local && source.headers == null) {
+        // (a stream with its own pictures' link is fine with headers: the server only keeps what this TV sends it)
+        if (MarqueeServer.connected && !source.local && (source.headers == null || source.json.has("scrub"))) {
             MarqueeServer.fileKey(source.json, source.fileName)?.let { stream.put("scrubKey", it) }
             if (Regex("""^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$""").matches(videoId)) stream.put("scrubTitle", videoId)
         }
