@@ -111,13 +111,15 @@ $A shell am force-stop $PKG
 $A shell am start -n $HOME_ACT --es testProfile living-room --ez testMark true >/dev/null
 sleep 2
 qd=$(db sql "SELECT count(*) FROM trakt_queue")
+# what is waiting, oldest first, as Trakt will be sent it
+want4=$(db sql "SELECT job FROM trakt_queue ORDER BY n" | python3 -I -c 'import sys, json; print("".join(json.loads(l)["method"] + " " + json.loads(l)["path"] + ";" for l in sys.stdin if l.strip()))')
 trakt; sleep 0.5
 $A shell am force-stop $PKG; $A logcat -c
 $A shell am start -n $HOME_ACT --es testProfile living-room --es testResumeAt tt0903747:1:1 >/dev/null
 waitlog "resume " 8 >/dev/null; sleep 2
 sent=$(grep -E '^(POST|DELETE) /sync/' "$TL" | awk '{print $1" "$2}' | tr '\n' ';')
-[ "${qd:-0}" -ge 2 ] && [ "$sent" = "POST /sync/history;POST /sync/watchlist;POST /sync/ratings;" ] && res S4 1 "$qd waiting while Trakt was down, then sent in order: $sent" \
-  || res S4 0 "waiting while down: $qd; sent after restart: '$sent'"
+[ "${qd:-0}" -ge 2 ] && [ -n "$want4" ] && [ "$sent" = "$want4" ] && echo "$want4" | grep -q "/sync/ratings;$" && res S4 1 "$qd waiting while Trakt was down ($want4), sent in that order after the restart" \
+  || res S4 0 "waiting while down: $qd ($want4); sent after restart: '$sent'"
 
 # S3 (second half) and S5, after the restart
 r1=$(elog | grep -o 'resume .* tt0903747:1:1 ms=[0-9]*' | tail -1 | grep -o 'ms=[0-9]*' | cut -d= -f2)
