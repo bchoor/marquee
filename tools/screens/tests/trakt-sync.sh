@@ -47,11 +47,7 @@ title() { $A logcat -c; $A shell am start -n $TITLE_ACT --es id tt0111161 --es t
 onserver() { local until=$(( $(date +%s) + 4 )); while [ "$(date +%s)" -lt "$until" ]; do
   [ "$(curl -s http://127.0.0.1:18200/test/state | python3 -I -c "import sys, json; d = json.load(sys.stdin)['dead']; print(1 if d.get(sys.argv[1], {}).get('dead') else 0)" "$1" 2>/dev/null)" = 1 ] && { echo 1; return; }; sleep 0.3; done; echo 0; }
 # this TV's kept spot of S1 E2 for Living room: "ms durationMs"
-spot() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | python3 -I -c '
-import sys, re, html, json
-m = re.search(r"name=\"watch_spots:living-room\">([^<]*)<", sys.stdin.read())
-s = json.loads(html.unescape(m.group(1))).get("tt0903747:1:2") if m else None
-print(s["ms"], s["d"]) if s else print(0, 1)'; }
+spot() { $A exec-out run-as $PKG cat databases/marquee.db > "$OUT/marquee.db" 2>/dev/null; python3 -I tools/screens/store.py "$OUT/marquee.db" spot living-room tt0903747:1:2; }
 cards() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A pull /sdcard/u.xml "$WORK/u.xml" >/dev/null 2>&1
   python3 -I -c '
 import re, sys, xml.etree.ElementTree as ET

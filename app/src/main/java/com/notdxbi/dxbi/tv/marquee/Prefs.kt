@@ -24,9 +24,10 @@ object Prefs {
     fun setText(key: String, v: String) = p.edit().putString(key, v).apply()
     fun set(key: String): Set<String> = if (ready) p.getStringSet(key, emptySet()).orEmpty() else emptySet()
     fun setSet(key: String, v: Set<String>) = p.edit().putStringSet(key, v).apply()
-    private val profileKeys = listOf("watch_spots:", "watched_eps:", "trakt_watched:", "thumbs:", "trakt_token:", "trakt_avatar:", "profile_label:")
+    private val profileKeys = listOf("thumbs:", "trakt_token:", "trakt_avatar:", "profile_label:")
     /** A profile renamed or removed: every setting kept under ":old" moves to ":new" (new empty: it goes) */
-    fun moveProfile(old: String, new: String) = p.edit().apply {
+    fun moveProfile(old: String, new: String) { Store.moveProfile(old, new); moveKeys(old, new) }
+    private fun moveKeys(old: String, new: String) = p.edit().apply {
         for ((k, v) in p.all.toMap()) if (profileKeys.any { k == it + old }) {
             remove(k)
             if (new.isEmpty()) continue
@@ -35,6 +36,8 @@ object Prefs {
         }
     }.apply()
     fun has(key: String) = ready && p.contains(key)
+    /** The names of the settings that [match] */
+    fun keysWhere(match: (String) -> Boolean): Set<String> = if (ready) p.all.keys.filter(match).toSet() else emptySet()
     /** Removes every setting whose name [match]es (a debug test's new-TV reset), written at once: the test may stop the app next */
     fun removeWhere(match: (String) -> Boolean) = p.edit().apply { p.all.keys.filter(match).forEach { remove(it) } }.commit()
 

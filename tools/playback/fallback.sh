@@ -195,7 +195,7 @@ if want 6; then
   begin E,F play reset
   waitlog "first frame: Stand-in E" 25
   sleep 1
-  dead=$($A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | grep 'dead_sources' | grep -c 'standin.E')
+  dead=$($A exec-out run-as $PKG cat databases/marquee.db > "$OUT/marquee.db" 2>/dev/null; python3 -I tools/screens/store.py "$OUT/marquee.db" dead standin.E)
   if flog | grep -q "first frame: Stand-in E" && ! flog | grep -q "dead:" && [ "$dead" = 0 ]; then pass "C6 E played after its 6 s, not marked dead"
   else fail "C6 E first frame: $(flog | grep -c 'first frame: Stand-in E'), dead lines: $(flog | grep -c 'dead:'), in the dead list: $dead"; fi
 fi
@@ -256,7 +256,7 @@ if want 14; then
   begin M,F play reset
   waitlog "first frame: Stand-in M" 15
   waitlog "stopped:" 40
-  dead=$($A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | grep 'dead_sources' | grep -c 'standin.M')
+  dead=$($A exec-out run-as $PKG cat databases/marquee.db > "$OUT/marquee.db" 2>/dev/null; python3 -I tools/screens/store.py "$OUT/marquee.db" dead standin.M)
   if flog | grep -q "first frame: Stand-in M" && flog | grep -q "stopped: .*(Stand-in M)" && ! flog | grep -qE "dead:|next:|gave up" && [ "$dead" = 0 ]; then
     pass "C14 M stopped after its first picture, not marked dead, no next source: $(flog | grep 'stopped:' | head -1 | sed 's/^[0-9.]* *[0-9]* *[0-9]* //')"
   else fail "C14 first frame: $(flog | grep -c 'first frame: Stand-in M'), stopped lines: $(flog | grep -c 'stopped:'), dead/next lines: $(flog | grep -cE 'dead:|next:'), in the dead list: $dead"; fi

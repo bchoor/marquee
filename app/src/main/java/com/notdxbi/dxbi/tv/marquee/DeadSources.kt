@@ -17,7 +17,6 @@ import org.json.JSONObject
  * it stays pickable by hand: a takedown can be undone, and a source that plays is cleared again.
  */
 object DeadSources {
-    private const val PREF = "dead_sources"
     private const val KEEP_MS = 7L * 24 * 60 * 60 * 1000
     private var known: MutableMap<String, Long>? = null
 
@@ -25,10 +24,10 @@ object DeadSources {
         known?.let { return it }
         val now = System.currentTimeMillis()
         val loaded = HashMap<String, Long>()
-        try {
-            val j = JSONObject(Prefs.text(PREF).ifEmpty { "{}" })
-            for (k in j.keys()) { val at = j.optLong(k); if (now - at < KEEP_MS) loaded[k] = at }
-        } catch (_: Exception) { }
+        val old = ArrayList<String>()
+        for ((k, at) in Store.dead()) if (now - at < KEEP_MS) loaded[k] = at else old += k
+        // marks older than a week go from the database too
+        Store.removeDead(old)
         known = loaded
         return loaded
     }
@@ -38,13 +37,13 @@ object DeadSources {
     @Synchronized fun mark(key: String) {
         val now = System.currentTimeMillis()
         map()[key] = now
-        save()
+        Store.putDead(key, now)
         send(JSONObject().put(key, JSONObject().put("at", now).put("dead", true)))
     }
 
     @Synchronized fun clear(key: String) {
         if (map().remove(key) != null) {
-            save()
+            Store.removeDead(listOf(key))
             send(JSONObject().put(key, JSONObject().put("at", System.currentTimeMillis()).put("dead", false)))
         }
     }
@@ -79,7 +78,7 @@ object DeadSources {
         val missing = JSONObject()
         val changed = synchronized(this@DeadSources) {
             val mine = map()
-            val before = mine.keys.toSet()
+            val before = HashMap(mine)
             for (k in theirs.keys()) {
                 val o = theirs.optJSONObject(k) ?: continue
                 val at = o.optLong("at")
@@ -88,21 +87,17 @@ object DeadSources {
                 else if (local != null && local < at) mine.remove(k)
             }
             for ((k, at) in mine) if ((theirs.optJSONObject(k)?.optLong("at") ?: 0L) < at) missing.put(k, JSONObject().put("at", at).put("dead", true))
-            save()
-            before != mine.keys
+            // only the marks that changed are written
+            mine.forEach { (k, at) -> if (before[k] != at) Store.putDead(k, at) }
+            Store.removeDead(before.keys - mine.keys)
+            before.keys != mine.keys
         }
         send(missing)
         changed
     }
 
     /** Debug test hook (HomeActivity "testReset"): forget every dead source */
-    @Synchronized fun reset() { known = HashMap(); save() }
-
-    private fun save() {
-        val j = JSONObject()
-        for ((k, at) in map()) j.put(k, at)
-        Prefs.setText(PREF, j.toString())
-    }
+    @Synchronized fun reset() { known = HashMap(); Store.clearDead() }
 
     /** How a source is named in a Toast: "4K DV · GLHF" (resolution and picture, then its release group, else its add-on) */
     fun label(s: Source): String {

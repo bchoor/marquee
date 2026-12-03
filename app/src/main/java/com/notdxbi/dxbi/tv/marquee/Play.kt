@@ -29,6 +29,7 @@ class MarqueeApp : Application() {
         Api.init(this)
         Play.init(this)
         Prefs.init(this)
+        Store.init(this)
         Omdb.init(this)
         Tmdb.init(this)
         DoneWatch.init(this)
