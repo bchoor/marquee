@@ -78,7 +78,8 @@ echo "--- end ---"
 toHome=$(busy "${t0:-0}" "${th:-0}"); after3=$(busy "${t0:-0}" $(( ${t0:-0} + 3000 )))
 echo "measured: Back to Home drawn $(( ${th:-0} - ${t0:-0} )) ms; longest main-thread message Back to Home ${toHome:-none over 16} ms, in the 3 s after Back ${after3:-none over 16} ms" | tee -a "$OUT/result.txt"
 ms() { echo "$L" | grep -o "exit $1 [0-9]* ms" | tail -1 | awk '{print $3}'; }
-ew=$(ms work); ep=$(ms pause); es=$(ms stop)
+ew=$(ms work); ep=$(ms pause); es=$(ms stop); ef=$(echo "$L" | grep -o 'then finish() [0-9]* ms' | tail -1 | awk '{print $3}')
+echo "Marquee's own exit work ${ew:-?} ms, then Android's finish() ${ef:-?} ms" | tee -a "$OUT/result.txt"
 [ -n "$t0" ] && [ -n "$th" ] && [ -n "$ew" ] && [ -n "$ep" ] && [ -n "$es" ] && [ "$ew" -lt 16 ] && [ "$ep" -lt 16 ] && [ "$es" -lt 16 ] \
   && [ "${toHome:-0}" -lt 182 ] && res C1 1 "exit work $ew ms, pause $ep ms, stop $es ms; longest message Back to Home ${toHome:-under 16} ms (main 182)" \
   || res C1 0 "exit start '$t0', home drawn '$th', exit work '$ew', pause '$ep', stop '$es' ms, longest message ${toHome:-?} ms"

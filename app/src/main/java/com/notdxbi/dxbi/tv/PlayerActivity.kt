@@ -1260,8 +1260,9 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
         if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
+        val finishAt = android.os.SystemClock.uptimeMillis()
         finish()
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit work ${android.os.SystemClock.uptimeMillis() - exitAt} ms")
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit work ${finishAt - exitAt} ms, then finish() ${android.os.SystemClock.uptimeMillis() - finishAt} ms")
     }
 
     override fun onPause() {
