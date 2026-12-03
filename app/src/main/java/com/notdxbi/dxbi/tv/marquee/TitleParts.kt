@@ -429,8 +429,6 @@ data class FilmRow(
     /** Its details aren't in yet: skeleton bars where they go, so the card keeps its size when they come */
     val loading: Boolean = false,
     /** "🍅 94%" and "Metacritic 92" as Settings shows them, or "" */
-    val rt: String = "",
-    val mc: String = "",
 )
 
 /**
@@ -564,9 +562,9 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             if (lp.width != w) { lp.width = w; lp.weight = if (big) 1f else 0f; h.title.layoutParams = lp }
         }
         h.title.scrollOnce(big)
-        // the ratings line: the year, IMDb, RT and Metacritic (the server's OMDb), the running time, then EXT
+        // the ratings line: the year, IMDb, the running time, then EXT
         // only when a source says Extended
-        h.meta.set(listOf(r.year, r.rt, r.mc, r.runtime), lead = false)
+        h.meta.set(listOf(r.year, r.runtime), lead = false)
         // IMDb as the mock's yellow chip and its score, just after the year
         r.imdb.takeIf { it.isNotEmpty() }?.let { score ->
             val at = if (r.year.isNotEmpty()) 1 else 0
