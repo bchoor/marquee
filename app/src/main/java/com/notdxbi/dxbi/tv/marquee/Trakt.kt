@@ -245,7 +245,7 @@ object Trakt {
                 a == null || a.code < 300 || (a.code in 400..499 && a.code != 401 && a.code != 408 && a.code != 429)
             } catch (_: Exception) { false }
             if (!ok) return@withLock
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "sent ${job.optString("path")} as ${profile.ifEmpty { "main" }}")
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "sent row $n ${job.optString("path")} as ${profile.ifEmpty { "main" }}: ${job.optJSONObject("body")?.toString()?.take(120)}")
             Store.queueDone(n)
         }
     }
