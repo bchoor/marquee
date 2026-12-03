@@ -60,7 +60,7 @@ sleep 1; dump c2-signed-in
 tok=$(pref emby_token)
 res C2 $([ $qc = 1 ] && [ "$tok" = tok-qc ] && has "Signed in as home" && echo 1 || echo 0) "Quick Connect sign-in=$qc, token=$tok, Settings says Signed in as home=$(has 'Signed in as home' && echo yes || echo no)"
 
-# --- C5: the sign-in went to the Nuvio profile (Bikram = profile 1)
+# --- C5: the sign-in went to the Nuvio profile in use (the first, index 1)
 waitlog "pushed jellyfin to profile 1" 6
 s=$(sync)
 got=$(field "$s" '[(x["provider_id"], x["address"], x["token"], x["user_name"]) for x in d["servers"]["1"]]')
