@@ -25,7 +25,9 @@
             android:layout_height="130dp"
             android:background="@drawable/title_scrim" />
 
+        <!-- the soft dark fade under the controls; it grows with them when Info opens (PlayerControls) -->
         <View
+            android:id="@+id/controls_scrim"
             android:layout_width="match_parent"
             android:layout_height="240dp"
             android:layout_gravity="bottom"

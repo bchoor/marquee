@@ -80,6 +80,21 @@ class PlayerControls(
     class Info(val poster: String, val title: String, val line: String, val desc: String, val people: String, val logo: Boolean = false)
     var info: (suspend () -> Info?)? = null
     private val infoBox: View = activity.findViewById(R.id.info_box)
+
+    init {
+        // the dark fade reaches past the top of the controls, so the Info text sits on it, not on bright video;
+        // it stays a gradient with no edge (Bikram, 2026-12-03: "slightly darkened… a darkened gradient")
+        val scrim = activity.findViewById<View>(R.id.controls_scrim)
+        val base = (240 * activity.resources.displayMetrics.density).toInt()
+        val past = (120 * activity.resources.displayMetrics.density).toInt()
+        activity.findViewById<View>(R.id.controls_bottom).addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+            val want = maxOf(base, bottom - top + past)
+            if (scrim.layoutParams.height != want) scrim.post {
+                scrim.layoutParams = scrim.layoutParams.apply { height = want }
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "scrim ${want}px for controls ${bottom - top}px")
+            }
+        }
+    }
     private var infoJob: kotlinx.coroutines.Job? = null
 
     /** Info: the controls grow upward with what's playing (poster, date, rating, description, starring); again shuts it */
@@ -335,6 +350,7 @@ class PlayerControls(
             setOnClickListener { action(it) }
             setOnFocusChangeListener { view, has ->
                 if (has) lastFocus = view
+                if (has && com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueePane", "button ${view.contentDescription}")
                 // (each icon's name shows while it has focus)
                 activity.findViewById<TextView>(R.id.ctl_hint)?.takeIf { it.tag != "plain" }?.apply {
                     text = if (has) view.contentDescription else ""
@@ -583,6 +599,7 @@ class PlayerControls(
         isFocusable = true
         setOnFocusChangeListener { view, has ->
             (view as TextView).setTextColor(if (has) Color.BLACK else if (on) Color.WHITE else Color.argb(204, 255, 255, 255))
+            if (has) com.notdxbi.dxbi.tv.marquee.paneSeen("player", view, panelRows.indexOfChild(view), panelRows.childCount)
         }
         setOnClickListener {
             action()
