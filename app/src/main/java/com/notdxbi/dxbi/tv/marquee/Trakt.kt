@@ -58,9 +58,12 @@ object Trakt {
     private fun token(profile: String): Token? = Prefs.text(tokenKey(profile)).takeIf { it.isNotEmpty() }?.let {
         try { JSONObject(it).let { o -> Token(o.getString("access"), o.optString("refresh"), o.optLong("expires"), o.optString("user")) } } catch (_: Exception) { null }
     }
-    private fun keep(profile: String, t: Token?) = Prefs.setText(tokenKey(profile), t?.let {
-        JSONObject().put("access", it.access).put("refresh", it.refresh).put("expires", it.expires).put("user", it.user).toString()
-    }.orEmpty())
+    /** A new token is on disk before the call returns (always off the main thread), so a sign-in survives the app
+     *  being stopped right after it; a sign-out (main thread) is written in the background */
+    private fun keep(profile: String, t: Token?) {
+        val v = t?.let { JSONObject().put("access", it.access).put("refresh", it.refresh).put("expires", it.expires).put("user", it.user).toString() }.orEmpty()
+        if (t != null) Prefs.setTextNow(tokenKey(profile), v) else Prefs.setText(tokenKey(profile), v)
+    }
 
     /** The current profile is signed in to Trakt on this TV */
     val signedIn get() = available && token(Plugins.profile) != null
@@ -188,27 +191,46 @@ object Trakt {
 
     // ---- Home rows ----
 
-    private class Spec(val title: String, val kind: String, val paths: List<Pair<String, String>>, val public: Boolean = false)
-
-    /** The current profile's rows, in order: Watchlist, Recommended Movies and Shows, Trending Movies and Shows */
+    /** Home's Trakt rows (Bikram, 2026-12-03: one row each): Recommended (signed in) and Trending, movies and shows mixed */
     suspend fun rows(): List<Row> = if (!available || !rowsOn) emptyList() else withContext(Dispatchers.IO) {
         flush()
         val specs = buildList {
-            if (signedIn) {
-                add(Spec("Trakt Watchlist", "trakt", listOf("/sync/watchlist/movies?sort=added" to "movie", "/sync/watchlist/shows?sort=added" to "series")))
-                add(Spec("Recommended Movies", "movie", listOf("/recommendations/movies?limit=30&ignore_collected=true&ignore_watchlisted=true" to "movie")))
-                add(Spec("Recommended Shows", "series", listOf("/recommendations/shows?limit=30&ignore_collected=true&ignore_watchlisted=true" to "series")))
-            }
-            add(Spec("Trending Movies", "movie", listOf("/movies/trending?limit=30" to "movie"), public = true))
-            add(Spec("Trending Shows", "series", listOf("/shows/trending?limit=30" to "series"), public = true))
+            if (signedIn) add(Triple(RECOMMENDED, false, listOf("/recommendations/movies?limit=20&ignore_collected=true&ignore_watchlisted=true" to "movie",
+                "/recommendations/shows?limit=20&ignore_collected=true&ignore_watchlisted=true" to "series")))
+            add(Triple(TRENDING, true, listOf("/movies/trending?limit=20" to "movie", "/shows/trending?limit=20" to "series")))
         }
         coroutineScope {
-            specs.map { s -> async {
-                val items = s.paths.flatMap { (path, type) -> list(path, type, s.public) }.distinctBy { it.id }
-                if (items.isEmpty()) null else Row(s.title, items, kind = s.kind)
+            specs.map { (title, public, paths) -> async {
+                val lists = paths.map { (path, type) -> async { list(path, type, public) } }.awaitAll()
+                val items = mix(lists).distinctBy { it.id }
+                if (items.isEmpty()) null else Row(title, items, kind = "trakt")
             } }.awaitAll().filterNotNull()
         }
     }
+
+    /** The profile's watchlist (My List when signed in to Trakt), newest first; null when Trakt didn't answer */
+    suspend fun watchlist(): List<Item>? = if (!signedIn) null else withContext(Dispatchers.IO) {
+        flush()
+        val a = try { user("GET", "/sync/watchlist") } catch (_: Exception) { null } ?: return@withContext null
+        if (a.code != 200) return@withContext null
+        val arr = try { JSONArray(a.body) } catch (_: Exception) { return@withContext null }
+        (0 until arr.length()).mapNotNull { i ->
+            val e = arr.optJSONObject(i) ?: return@mapNotNull null
+            val type = when (e.optString("type")) { "movie" -> "movie"; "show" -> "series"; else -> return@mapNotNull null }
+            val m = e.optJSONObject(if (type == "movie") "movie" else "show") ?: return@mapNotNull null
+            card(m, type)?.let { it to e.optString("listed_at") }
+        }.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /** Movies and shows taken in turn, so one row shows both */
+    private fun mix(lists: List<List<Item>>): List<Item> {
+        val out = mutableListOf<Item>()
+        for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { out += it }
+        return out
+    }
+
+    const val RECOMMENDED = "Recommended"
+    const val TRENDING = "Trending"
 
     private suspend fun list(path: String, type: String, public: Boolean): List<Item> {
         val a = try { if (public) send("GET", path) else user("GET", path) } catch (_: Exception) { null } ?: return emptyList()
@@ -217,13 +239,17 @@ object Trakt {
         val key = if (type == "series") "show" else "movie"
         return (0 until arr.length()).mapNotNull { i ->
             val e = arr.optJSONObject(i) ?: return@mapNotNull null
-            val m = e.optJSONObject(key) ?: e
-            val tt = m.optJSONObject("ids")?.optString("imdb").orEmpty()
-            if (!tt.startsWith("tt")) return@mapNotNull null
-            Item(id = tt, type = type, name = m.optString("title"), poster = "https://images.metahub.space/poster/medium/$tt/img",
-                background = "https://images.metahub.space/background/medium/$tt/img", description = m.optString("overview").takeIf { it != "null" }.orEmpty(),
-                year = m.optInt("year").takeIf { it > 0 }?.toString().orEmpty())
+            card(e.optJSONObject(key) ?: e, type)
         }.take(40)
+    }
+
+    /** A Trakt film or show as a card (IMDb id, Metahub art); null without an IMDb id */
+    private fun card(m: JSONObject, type: String): Item? {
+        val tt = m.optJSONObject("ids")?.optString("imdb").orEmpty()
+        if (!tt.startsWith("tt")) return null
+        return Item(id = tt, type = type, name = m.optString("title"), poster = "https://images.metahub.space/poster/medium/$tt/img",
+            background = "https://images.metahub.space/background/medium/$tt/img", description = m.optString("overview").takeIf { it != "null" }.orEmpty(),
+            year = m.optInt("year").takeIf { it > 0 }?.toString().orEmpty())
     }
 
     // ---- Changes sent to Trakt, kept until Trakt takes them ----

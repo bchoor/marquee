@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Profiles come only from accounts (no profiles kept on the TV); Who's watching? on every launch with Manage profiles.
 # The agreed checks, under 2 minutes, stand-ins only
-# (tools/screens/nuvio-standin.py: Nuvio profiles Bikram, Mom, Kids, Kids PIN 1234, plus a stand-in Stremio API with
+# (tools/screens/nuvio-standin.py: Nuvio profiles Ann, Bea, Kids, Kids PIN 1234, plus a stand-in Stremio API with
 # the add-on Gamma; tools/screens/trakt-standin.py server: a Marquee server's /household). Never the live services.
 #  P1 signed out, a launch opens "Sign in to Nuvio" with "Use a Stremio account", which opens the Stremio sign-in
-#  P2 Nuvio only: Who's watching? shows exactly Bikram, Mom, Kids (pictures; Kids locked), no "Hold to manage profile",
+#  P2 Nuvio only: Who's watching? shows exactly Ann, Bea, Kids (pictures; Kids locked), no "Hold to manage profile",
 #     holding OK opens nothing
 #  P3 Nuvio and Stremio: the Nuvio profiles plus one Stremio card, each with its account under the name; Stremio loads
 #     the Stremio account's add-ons (Gamma), a Nuvio profile its own
@@ -71,13 +71,13 @@ waittext "Select a profile to continue" 4 || true
 # holding OK on Kids: no manager, and not taken as OK (that would open Kids' PIN screen)
 $A shell input keyevent --longpress 23; sleep 1; dump p2-hold
 held=$( log | grep -q "manage rows:" || has "Rename" || has "Enter your PIN" && echo 0 || echo 1 )
-echo "$pics" | grep -q "avatar Bikram: picture" && echo "$pics" | grep -q "avatar Kids: letter" && p=1 || p=0
-res P2 $([ "$c2" = "Bikram/Nuvio,Mom/Nuvio,Kids/Nuvio" ] && [ $nohint = 1 ] && [ $held = 1 ] && [ $lock = 1 ] && [ $p = 1 ] && echo 1 || echo 0) "cards: $c2; no hold hint=$nohint; hold OK opened nothing=$held; Kids asks its PIN=$lock; $pics"
+echo "$pics" | grep -q "avatar Ann: picture" && echo "$pics" | grep -q "avatar Kids: letter" && p=1 || p=0
+res P2 $([ "$c2" = "Ann/Nuvio,Bea/Nuvio,Kids/Nuvio" ] && [ $nohint = 1 ] && [ $held = 1 ] && [ $lock = 1 ] && [ $p = 1 ] && echo 1 || echo 0) "cards: $c2; no hold hint=$nohint; hold OK opened nothing=$held; Kids asks its PIN=$lock; $pics"
 guest2=$(echo "$c2" | grep -qi guest && echo 1 || echo 0)
 
 # --- P5: the side menu's Who's watching? (Nuvio signed in) and Settings
-go --es testProfile mom
-waitlog "addons Mom:" 12 || true
+go --es testProfile bea
+waitlog "addons Bea:" 12 || true
 sleep 1; $A shell input keyevent 21; sleep 1; $A shell input keyevent 19 19 19 19 19 19; sleep 0.4; $A shell input keyevent 23
 waittext "Who's watching?" 5 p5-menu-picker && menu=1 || menu=0
 guest5=$(has "guest" && echo 1 || echo 0)
@@ -101,7 +101,7 @@ pushed=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/profiles)
 kept=$(printf '%s' "$pushed" | python3 -I -c '
 import sys, json
 p = json.load(sys.stdin)["pushed"]
-want = [(1, "Bikram", "#1E88E5"), (2, "Mom", "#E53935"), (3, "Kids", "#43A047")]
+want = [(1, "Ann", "#1E88E5"), (2, "Bea", "#E53935"), (3, "Kids", "#43A047")]
 got = [(x["profile_index"], x["name"], x["avatar_color_hex"]) for x in p[:3]]
 print(1 if got == want and len(p) == 4 and p[3]["name"] == "Test" else 0)')
 waittext "Close" 4 || true
@@ -109,12 +109,12 @@ tap "Close"
 waitlog "Test/Nuvio" 6 && t7=1 || t7=0
 dump p7-who
 c7=$(cards)
-res P7 $([ "$rows7" = "Nuvio account · test@example.com | Stremio account · Sign in | Bikram · Nuvio profile | Mom · Nuvio profile | Kids · Nuvio profile" ] && [ $kept = 1 ] && [ $t7 = 1 ] && echo 1 || echo 0) "manage rows: $rows7; sent to Nuvio: three kept + Test=$kept; cards after: $c7"
+res P7 $([ "$rows7" = "Nuvio account · test@example.com | Stremio account · Sign in | Ann · Nuvio profile | Bea · Nuvio profile | Kids · Nuvio profile" ] && [ $kept = 1 ] && [ $t7 = 1 ] && echo 1 || echo 0) "manage rows: $rows7; sent to Nuvio: three kept + Test=$kept; cards after: $c7"
 curl -s -X POST -d '{"reset": true}' http://127.0.0.1:$PORT/test/profiles >/dev/null
 
 # --- P3: Nuvio and Stremio together
 go --es testStremio $STREMIO --es testProfile "''"
-waitlog "addons Bikram:" 12 && b3=$(log | grep "addons Bikram:" | tail -1 | sed 's/.*addons Bikram: //') || b3=none
+waitlog "addons Ann:" 12 && b3=$(log | grep "addons Ann:" | tail -1 | sed 's/.*addons Ann: //') || b3=none
 main
 waitlog "cards t=" 12 || true
 sleep 0.8; dump p3-who
@@ -122,7 +122,7 @@ c3=$(cards)
 tags=$(grep -o 'text="\(Nuvio\|Stremio\)"' "$WORK/u.xml" | sort | uniq -c | tr -s ' ' | tr '\n' ';')
 $A shell input keyevent 22 22 22 23
 waitlog "addons stremio:" 12 && s3=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || s3=none
-res P3 $([ "$c3" = "Bikram/Nuvio,Mom/Nuvio,Kids/Nuvio,Stremio/Stremio" ] && [ "$s3" = Gamma ] && [ "$b3" = "Stand-in Cinemeta,Alpha" ] && echo "$tags" | grep -q '3 text="Nuvio"' && echo "$tags" | grep -q '2 text="Stremio"' && echo 1 || echo 0) "cards: $c3; account labels: $tags; Stremio picked: $s3; Bikram: $b3"
+res P3 $([ "$c3" = "Ann/Nuvio,Bea/Nuvio,Kids/Nuvio,Stremio/Stremio" ] && [ "$s3" = Gamma ] && [ "$b3" = "Stand-in Cinemeta,Alpha" ] && echo "$tags" | grep -q '3 text="Nuvio"' && echo "$tags" | grep -q '2 text="Stremio"' && echo 1 || echo 0) "cards: $c3; account labels: $tags; Stremio picked: $s3; Ann: $b3"
 
 # --- P4: Stremio only
 go --es testNuvio $DISC

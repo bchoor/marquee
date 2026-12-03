@@ -53,7 +53,7 @@ pushed=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/profiles)
 kept=$(printf '%s' "$pushed" | python3 -I -c '
 import sys, json
 p = json.load(sys.stdin)["pushed"]
-want = [(1, "Bikram", "#1E88E5"), (2, "Mom", "#E53935"), (3, "Kids", "#43A047")]
+want = [(1, "Ann", "#1E88E5"), (2, "Bea", "#E53935"), (3, "Kids", "#43A047")]
 got = [(x["profile_index"], x["name"], x["avatar_color_hex"]) for x in p[:3]]
 print(1 if got == want and len(p) == 4 and p[3]["name"] == "Test" else 0)')
 waittext "Close" 4 || true
@@ -61,7 +61,7 @@ tap "Close"
 waitlog "Test/Nuvio" 6 && t7=1 || t7=0
 dump p7-who
 c7=$(cards)
-res P7 $([ "$rows7" = "Nuvio account · test@example.com | Stremio account · Sign in | Bikram · Nuvio profile | Mom · Nuvio profile | Kids · Nuvio profile" ] && [ $kept = 1 ] && [ $t7 = 1 ] && echo 1 || echo 0) "manage rows: $rows7; sent to Nuvio: three kept + Test=$kept; cards after: $c7"
+res P7 $([ "$rows7" = "Nuvio account · test@example.com | Stremio account · Sign in | Ann · Nuvio profile | Bea · Nuvio profile | Kids · Nuvio profile" ] && [ $kept = 1 ] && [ $t7 = 1 ] && echo 1 || echo 0) "manage rows: $rows7; sent to Nuvio: three kept + Test=$kept; cards after: $c7"
 curl -s -X POST -d '{"reset": true}' http://127.0.0.1:$PORT/test/profiles >/dev/null
 
 echo "TOTAL $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"

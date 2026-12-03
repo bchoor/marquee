@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Nuvio account sign-in beside Stremio (step 1), the agreed checks, under 2 minutes, a stand-in Nuvio only
-# (tools/screens/nuvio-standin.py: profiles Bikram, Mom, Kids; Kids locked with PIN 1234; never the live Nuvio).
+# (tools/screens/nuvio-standin.py: profiles Ann, Bea, Kids; Kids locked with PIN 1234; never the live Nuvio).
 #  C1 TV code sign-in: the code shows, and once approved the TV is signed in with the account's profiles
 #  C2 email sign-in: a wrong password is refused (app still running), the right one signs in
-#  C4 each profile gets its own add-ons in the account's order (Kids shares Bikram's; switched-off ones left out)
+#  C4 each profile gets its own add-ons in the account's order (Kids shares Ann's; switched-off ones left out)
 #  C5 signing out of Nuvio brings back the Stremio add-ons
 #  C6 a restarted app keeps the Nuvio session (token refresh, no new sign-in)
 #  C7 screenshots of the sign-in screens
 # Nuvio's startup and profile selection (the approved mockup):
 #  D1 opened from the TV home screen: MARQUEE, "Who's watching?", "Select a profile to continue", round avatars in the
-#     account's order with names (pictures; Kids its letter), a gold star and PRIMARY on Bikram,
+#     account's order with names (pictures; Kids its letter), a gold star and PRIMARY on Ann,
 #     the remote on the profile in use
 #  D2 the focused avatar grows and gets its ring; the background tint follows the focused profile's colour
 #  D3 Kids asks for its PIN on Nuvio's PIN screen (texts verbatim); 0000 shows "Current PIN is incorrect." and clears
@@ -57,10 +57,10 @@ go --es testNuvio $DISC --es testProfile "''" --es testProfiles "''" --ez testNu
 waittext "WXYZ-7890" 12 c1-code && code=1 || code=0
 approve() { curl -s -X POST -d "{\"on\": $1}" http://127.0.0.1:$PORT/test/approve >/dev/null; }
 approve true
-waitlog "signed in as test@example.com profiles=Bikram,Mom,Kids" 12 && in=1 || in=0
-res C1 $([ $code = 1 ] && [ $in = 1 ] && echo 1 || echo 0) "code shown=$code, signed in with Bikram,Mom,Kids=$in ($(log | grep -m1 'signed in as' | sed 's/.*MarqueeNuvio: //'))"
+waitlog "signed in as test@example.com profiles=Ann,Bea,Kids" 12 && in=1 || in=0
+res C1 $([ $code = 1 ] && [ $in = 1 ] && echo 1 || echo 0) "code shown=$code, signed in with Ann,Bea,Kids=$in ($(log | grep -m1 'signed in as' | sed 's/.*MarqueeNuvio: //'))"
 
-# --- D1-D4 + C4: Who's watching?, the PIN, loading; Kids' add-ons are Bikram's
+# --- D1-D4 + C4: Who's watching?, the PIN, loading; Kids' add-ons are Ann's
 main
 waitlog "cards t=" 12 || true
 sleep 0.8; dump d1-who
@@ -72,7 +72,7 @@ for m in re.finditer(r"<node [^>]*>", x):
     n = m.group(0)
     t = re.search(r" text=\"([^\"]*)\"", n); texts.add(t.group(1) if t else "")
     d = re.search(r"content-desc=\"([^\"]*)\"", n)
-    if not d or d.group(1) not in ("Bikram", "Mom", "Kids", "Main", "Manage profiles"): continue
+    if not d or d.group(1) not in ("Ann", "Bea", "Kids", "Main", "Manage profiles"): continue
     b = re.search(r"bounds=\"\[(\d+),", n); cards.append((int(b.group(1)), d.group(1)))
     if "focused=\"true\"" in n: focused = d.group(1)
 texts = {t.replace("&apos;", "\x27") for t in texts}
@@ -81,13 +81,13 @@ miss = [w for w in need if w not in texts]
 print(",".join(c[1] for c in sorted(set(cards))) + "|" + focused + "|" + ";".join(miss))' "$WORK/u.xml"; }
 w=$(who); order=${w%%|*}; rest=${w#*|}; foc=${rest%%|*}; miss=${rest#*|}
 pics=$(log | grep -o "avatar [A-Za-z]*: [a-z]*" | sort -u | tr '\n' ';')
-echo "$pics" | grep -q "avatar Bikram: picture" && echo "$pics" | grep -q "avatar Mom: picture" && echo "$pics" | grep -q "avatar Kids: letter" && p=1 || p=0
-res D1 $([ "$order" = "Bikram,Mom,Kids" ] && [ "$foc" = Bikram ] && [ -z "$miss" ] && [ $p = 1 ] && echo 1 || echo 0) "avatars: $order; remote on '$foc'; texts missing: '${miss}'; $pics"
-waitlog "focus Bikram scale=1.04 ring=true tint=#1E88E5" 3 && f1=1 || f1=0
+echo "$pics" | grep -q "avatar Ann: picture" && echo "$pics" | grep -q "avatar Bea: picture" && echo "$pics" | grep -q "avatar Kids: letter" && p=1 || p=0
+res D1 $([ "$order" = "Ann,Bea,Kids" ] && [ "$foc" = Ann ] && [ -z "$miss" ] && [ $p = 1 ] && echo 1 || echo 0) "avatars: $order; remote on '$foc'; texts missing: '${miss}'; $pics"
+waitlog "focus Ann scale=1.04 ring=true tint=#1E88E5" 3 && f1=1 || f1=0
 $A shell input keyevent 22
-waitlog "focus Mom scale=1.04 ring=true tint=#E53935" 3 && f2=1 || f2=0
-sleep 0.3; dump d2-focus-mom
-res D2 $([ $f1 = 1 ] && [ $f2 = 1 ] && echo 1 || echo 0) "Bikram focused: grown+ring, tint #1E88E5=$f1; Right: Mom grown+ring, tint #E53935=$f2"
+waitlog "focus Bea scale=1.04 ring=true tint=#E53935" 3 && f2=1 || f2=0
+sleep 0.3; dump d2-focus-bea
+res D2 $([ $f1 = 1 ] && [ $f2 = 1 ] && echo 1 || echo 0) "Ann focused: grown+ring, tint #1E88E5=$f1; Right: Bea grown+ring, tint #E53935=$f2"
 $A shell input keyevent 22 23
 waittext "Enter your PIN to access Kids." 6 d3-pin && ask=1 || ask=0
 t3=1; for s3 in "Use your remote or keyboard to enter 4 digits." "Forgot PIN? Reset it from your Nuvio account on nuvio website." "Press back to cancel"; do has "$s3" || t3=0; done
@@ -115,21 +115,21 @@ lt=$(log | grep -m1 "loading Kids" | sed -n "s/.* t=\([0-9]*\).*/\1/p"); rt=$(lo
 sleep 1; dump d6-home
 res D4 $([ $tint = 1 ] && [ $spin = 1 ] && [ $rev = 1 ] && [ "$(pref profile)" = kids ] && echo 1 || echo 0) "loading on Kids' green=$tint, MARQUEE+spinner=$spin, Home revealed=$rev ($(log | grep -m1 'reveal t=' | sed 's/.*MarqueeSplash: //')), profile now '$(pref profile)'"
 waitlog "addons Kids:" 12 && k=$(log | grep "addons Kids:" | tail -1 | sed 's/.*addons Kids: //') || k=none
-go --es testProfile mom
-waitlog "addons Mom:" 12 && m=$(log | grep "addons Mom:" | tail -1 | sed 's/.*addons Mom: //') || m=none
-res C4 $([ "$k" = "Stand-in Cinemeta,Alpha" ] && [ "$m" = "Beta,Stand-in Cinemeta" ] && echo 1 || echo 0) "Kids (shares Bikram's): $k; Mom: $m"
+go --es testProfile bea
+waitlog "addons Bea:" 12 && m=$(log | grep "addons Bea:" | tail -1 | sed 's/.*addons Bea: //') || m=none
+res C4 $([ "$k" = "Stand-in Cinemeta,Alpha" ] && [ "$m" = "Beta,Stand-in Cinemeta" ] && echo 1 || echo 0) "Kids (shares Ann's): $k; Bea: $m"
 
 # --- C6: restarted, the session holds by refresh alone
 : > "$SLOG"
 go --es testProfile "''"
-waitlog "addons Bikram:" 12 && b=$(log | grep "addons Bikram:" | tail -1 | sed 's/.*addons Bikram: //') || b=none
+waitlog "addons Ann:" 12 && b=$(log | grep "addons Ann:" | tail -1 | sed 's/.*addons Ann: //') || b=none
 refresh=$(grep -c "grant_type=refresh_token" "$SLOG"); again=$(grep -cE "grant_type=password|start_device_login|tv-logins-exchange" "$SLOG")
 res C6 $([ "$b" = "Stand-in Cinemeta,Alpha" ] && [ "$refresh" -ge 1 ] && [ "$again" = 0 ] && echo 1 || echo 0) "after restart: add-ons $b, refreshes $refresh, new sign-ins $again"
 
 # --- C5: sign out of Nuvio: the Stremio add-ons (the debug build's preview set)
-go --es testProfile mom --ez testNuvioSignOut true
+go --es testProfile bea --ez testNuvioSignOut true
 waitlog "addons stremio:" 12 && s=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || s=none
-res C5 $([ "$s" != none ] && [ -z "$(pref nuvio_refresh)" ] && [ -z "$(pref profile)" ] && ! log | grep -q "addons Mom:" && echo 1 || echo 0) "signed out: Stremio add-ons back ($s), profile back to main '$(pref profile)'"
+res C5 $([ "$s" != none ] && [ -z "$(pref nuvio_refresh)" ] && [ -z "$(pref profile)" ] && ! log | grep -q "addons Bea:" && echo 1 || echo 0) "signed out: Stremio add-ons back ($s), profile back to main '$(pref profile)'"
 
 # --- C2: email sign-in, a wrong password then the right one (the TV code is never approved here)
 approve false
