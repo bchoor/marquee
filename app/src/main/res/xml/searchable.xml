@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Marquee's searchable configuration (AndroidManifest.xml, SearchActivity) -->
+<searchable xmlns:android="http://schemas.android.com/apk/res/android"
+    android:label="@string/marquee_name" />
