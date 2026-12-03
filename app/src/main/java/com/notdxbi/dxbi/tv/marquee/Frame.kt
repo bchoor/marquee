@@ -423,6 +423,7 @@ abstract class PageActivity : AppCompatActivity() {
     protected fun go(key: String) {
         if (showArea(key)) return
         when (key) {
+            // the profile name: the launch screen's Who's watching?
             "profile" -> { ProfileUi.picker(this); return }
             "search" -> startActivity(Intent(this, SearchActivity::class.java))
             "discover" -> startActivity(Intent(this, DiscoverActivity::class.java))
@@ -458,6 +459,7 @@ abstract class PageActivity : AppCompatActivity() {
         if (exitNote.visibility == View.VISIBLE) {
             // a clean close: the next launch starts fresh
             finishAffinity()
+            finishAndRemoveTask()
             exitNote.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
             return
         }
