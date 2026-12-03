@@ -664,7 +664,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
     fun shown() {
         val prefs = act.getSharedPreferences("marquee", android.content.Context.MODE_PRIVATE)
         items["profile"]?.let { item ->
-            item.visibility = if (Plugins.profiles.isNotEmpty()) View.VISIBLE else View.GONE
+            item.visibility = if (Api.signedIn) View.VISIBLE else View.GONE
             val label = Plugins.profileLabel(Plugins.profile)
             item.contentDescription = label
             (item.getChildAt(1) as TextView).text = label
