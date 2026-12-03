@@ -120,17 +120,23 @@ object Nuvio {
     private suspend fun rpc(name: String, params: JSONObject = JSONObject()) = authed("/rest/v1/rpc/$name", params)
 
     // ---- Sign in ----
+    /**
+     * The page a phone approves the code on: Nuvio's own account serves it at nuvio.tv (its API host has no such page,
+     * api.nuvio.tv/link is a 404); a self-hosted Nuvio serves it beside its backend, as Nuvio's app does (ServerDiscovery)
+     */
+    private fun web(page: String) = if (DISCOVERY == OFFICIAL) "https://nuvio.tv/$page" else "$backend/$page"
+
     /** A code to approve on a phone (the QR leads there signed in, or the user types the short code) */
     suspend fun startTvLogin(nonce: String): DeviceCode = withContext(Dispatchers.IO) {
         discover()
-        val params = JSONObject().put("p_device_nonce", nonce).put("p_redirect_base_url", "$backend/link")
+        val params = JSONObject().put("p_device_nonce", nonce).put("p_redirect_base_url", web("link"))
             .put("p_device_type", "tv").put("p_device_name", Api.tvName)
         val (code, text) = call("/rest/v1/rpc/start_device_login_session", params, null)
         if (code !in 200..299) {
             // an older backend has only the first TV sign-in call (Nuvio's own fallback, AuthManager.startDeviceLoginSession)
             if (!message(text).lowercase().contains("could not find the function")) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
             val (c2, t2) = call("/rest/v1/rpc/start_tv_login_session", JSONObject().put("p_device_nonce", nonce)
-                .put("p_redirect_base_url", "$backend/tv-login").put("p_device_name", Api.tvName), null)
+                .put("p_redirect_base_url", web("tv-login")).put("p_device_name", Api.tvName), null)
             if (c2 !in 200..299) throw ApiError(message(t2).ifEmpty { "Nuvio answered $c2" })
             val o = JSONArray(t2).optJSONObject(0) ?: throw ApiError("Nuvio gave no code")
             return@withContext DeviceCode(o.optString("code"), o.optString("code"), o.optString("web_url"), o.optString("web_url"),
