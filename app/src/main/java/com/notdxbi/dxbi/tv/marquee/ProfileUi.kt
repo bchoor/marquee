@@ -2,14 +2,10 @@ package com.notdxbi.dxbi.tv.marquee
 
 import android.app.AlertDialog
 import android.text.InputType
-import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.ArrayAdapter
 import android.content.Intent
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -19,41 +15,15 @@ import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.launch
 
 /**
- * Profiles on screen, all stock dialogs: "Who's watching?" (the side menu's profile), a Nuvio profile's PIN, and
+ * Profiles on screen: Who's watching? is the launch screen's (StartGate); stock dialogs for a Nuvio profile's PIN and
  * Manage profiles (from Who's watching?): the accounts, and the Nuvio account's profiles (add, rename, remove).
  * Profiles come only from the signed-in accounts: a change is made on the account, never kept on the TV alone.
  */
 object ProfileUi {
-    /** "Who's watching?": the stock list; a different profile reloads the screen for it */
+    /** Who's watching?: Home starts over on the launch screen's picker, as when the app starts */
     fun picker(act: AppCompatActivity) {
-        val names = listOf("") + Plugins.profiles
-        val now = names.indexOf(Plugins.profile).coerceAtLeast(0)
-        Trakt.refreshAvatars(names)
-        AlertDialog.Builder(act)
-            .setTitle("Who's watching?")
-            .setSingleChoiceItems(rows(act, names), now) { d, i ->
-                d.dismiss()
-                if (names[i] != Plugins.profile) unlock(act, names[i]) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
-            }
-            .setNeutralButton("Manage profiles") { _, _ -> manage(act) { act.recreate() } }
-            .show()
-    }
-
-    /** One stock row per profile with its picture (a letter in a ring when it has none) and its account */
-    private fun rows(act: AppCompatActivity, names: List<String>): ArrayAdapter<String> {
-        val size = (40 * act.resources.displayMetrics.density).toInt()
-        val pad = (16 * act.resources.displayMetrics.density).toInt()
-        val text = names.map { Plugins.profileLabel(it) + " · " + Plugins.accountLabel(it) }
-        return object : ArrayAdapter<String>(act, android.R.layout.select_dialog_singlechoice, text) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-                (super.getView(position, convertView, parent) as TextView).also { tv ->
-                    val label = Plugins.profileLabel(names[position])
-                    fun show(d: android.graphics.drawable.Drawable) { d.setBounds(0, 0, size, size); tv.setCompoundDrawablesRelative(d, null, tv.compoundDrawablesRelative[2], null) }
-                    tv.compoundDrawablePadding = pad
-                    tv.tag = label
-                    avatar(act, names[position], size, { tv.tag == label }) { show(it) }
-                }
-        }
+        act.startActivity(Intent(act, HomeActivity::class.java).setAction(Intent.ACTION_MAIN)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 
     /**
