@@ -36,7 +36,7 @@ object Session {
     /** The account's add-ons, fetched again when the app was restarted on a later screen */
     suspend fun ensureAddons(): List<Addon> {
         if (addons.isEmpty()) addons = try { Api.addons() } catch (_: Exception) { emptyList() }
-        if (Play.library.isEmpty()) try { Play.library = Api.library().associateBy { it.optString("_id") }.toMutableMap() } catch (_: Exception) { }
+        if (Play.library.isEmpty()) try { Play.library = Play.readLibrary().associateBy { it.optString("_id") }.toMutableMap() } catch (_: Exception) { }
         return addons
     }
 

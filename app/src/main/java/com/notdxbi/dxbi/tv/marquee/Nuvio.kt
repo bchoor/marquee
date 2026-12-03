@@ -337,6 +337,37 @@ object Nuvio {
         else rpc("sync_delete_library_items", params.put("p_keys", JSONArray().put(JSONObject().put("content_id", item.id).put("content_type", type))))
     }
 
+    /**
+     * The profile's progress as Nuvio keeps it (sync_pull_watch_progress: position and duration in ms, last_watched in
+     * epoch ms), shaped as Stremio library entries so Continue watching reads it as it reads the Stremio library
+     * (Bikram, 2026-12-03: Continue watching from the profile's own account). One entry per title, its latest play;
+     * a title past 90% is left out, as Nuvio does. Names and posters come from the add-ons' details.
+     */
+    suspend fun progress(key: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        val rows = JSONArray(rpc("sync_pull_watch_progress", JSONObject().put("p_profile_id", profileId(key))))
+        val latest = mutableMapOf<String, JSONObject>()
+        for (i in 0 until rows.length()) {
+            val o = rows.optJSONObject(i) ?: continue
+            val id = o.optString("content_id").takeIf { it.isNotEmpty() && it != "null" } ?: continue
+            if (o.optLong("last_watched") > (latest[id]?.optLong("last_watched") ?: -1)) latest[id] = o
+        }
+        val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        val open = latest.values.filter { o -> val d = o.optLong("duration"); o.optLong("position") > 0 && d > 0 && o.optLong("position") < d * 0.9 }
+            .sortedByDescending { it.optLong("last_watched") }.take(20)
+        coroutineScope {
+            open.map { o -> async {
+                val type = if (o.optString("content_type") == "movie") "movie" else "series"
+                val m = Session.meta(type, o.optString("content_id"))
+                JSONObject().put("_id", o.optString("content_id")).put("type", type)
+                    .put("name", m?.optString("name").orEmpty()).put("poster", m?.optString("poster").orEmpty())
+                    .put("removed", false).put("temp", true).put("_mtime", iso.format(java.util.Date(o.optLong("last_watched"))))
+                    .put("state", JSONObject().put("timeOffset", o.optLong("position")).put("duration", o.optLong("duration"))
+                        .put("lastWatched", iso.format(java.util.Date(o.optLong("last_watched"))))
+                        .put("video_id", o.optString("video_id").takeIf { it != "null" }.orEmpty()))
+            } }.awaitAll()
+        }
+    }
+
     /** "2026-12-03T05:40:00.123+00:00" to millis (Android 7 has no java.time) */
     private fun parseTime(s: String): Long = try {
         val t = s.replace(Regex("""\.\d+"""), "").replace(Regex("""Z$"""), "+00:00").replace(Regex("""([+-]\d\d):(\d\d)$"""), "$1$2")

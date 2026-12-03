@@ -396,7 +396,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         rows.swapIn(before, shown, Row::title)
         if (shown.isNotEmpty()) status.visibility = View.GONE
         // debug: the page's rows and each one's first title, for tools/screens/tests/home-hub.sh
-        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.kind == HUB) r.items.joinToString(",") { it.name } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
+        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.kind == HUB || r.title == CONTINUE) r.items.joinToString(",") { it.name } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
             if (sig != lastLogged) { lastLogged = sig; android.util.Log.i("MarqueeHome", "page $sig") } }
         // until the first key the remote stays on the top row's first card, placeholder or not
         if (!userMoved && shown.isNotEmpty()) landFirst()
@@ -734,7 +734,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var libraryRead = false
 
     private suspend fun refreshLibrary() {
-        val lib = try { Api.library() } catch (_: Exception) { libraryRead = true; placeLibraryRows(); return }
+        val lib = try { Play.readLibrary() } catch (_: Exception) { libraryRead = true; placeLibraryRows(); return }
         Play.library = lib.associateBy { it.optString("_id") }.toMutableMap()
         libraryRead = true
         placeLibraryRows()

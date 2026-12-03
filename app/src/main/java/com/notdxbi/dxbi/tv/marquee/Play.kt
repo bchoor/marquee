@@ -401,6 +401,19 @@ object Play : PlaybackBus.Listener {
         else -> "stremio"
     }
 
+    /**
+     * The library Continue watching reads, from the profile's own account (Bikram, 2026-12-03): a Nuvio profile's
+     * progress from Nuvio, else the Stremio library. Empty while a read is already under way (title details asked for
+     * during the read come back here through Session.ensureAddons).
+     */
+    suspend fun readLibrary(): List<JSONObject> {
+        if (!Nuvio.signedIn || Plugins.isStremio(Plugins.profile)) return Api.library()
+        if (readingNuvio) return emptyList()
+        readingNuvio = true
+        try { return Nuvio.progress(Plugins.profile) } finally { readingNuvio = false }
+    }
+    @Volatile private var readingNuvio = false
+
     /** Reads My List again from its source (Trakt or Nuvio); the Stremio library is read with the library itself */
     suspend fun refreshList() {
         list = when (listSource) {
