@@ -133,7 +133,7 @@ res C5 $(printf '%s' "$mv" | grep -q Popular && ! printf '%s' "$mv" | grep -qE "
 # --- C20: Continue watching first on Shows and on Movies, each with only its own type, bars as on Home
 mvc=$(printf '%s' "$mv" | sed 's/ |.*//')
 go --es page shows
-shw=$(waitpage shows "Continue watching:" 12); sleep 1; shw=$(pageline shows); shc=$(printf '%s' "$shw" | sed 's/ |.*//')
+shw=$(waitpage shows "Continue watching:Nuvio" 12); sleep 1; shw=$(pageline shows); shc=$(printf '%s' "$shw" | sed 's/ |.*//')
 res C20 $([ "$shc" = "Continue watching:Nuvio Progress Show@25" ] && [ "$mvc" = "Continue watching:Profile A Progress Film@50" ] && echo 1 || echo 0) "Shows' first row: $shc; Movies' first row: $mvc"
 
 # --- C7: profile B (Nuvio, no Trakt): its Nuvio list; add and remove reach Nuvio for that profile
