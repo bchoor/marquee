@@ -96,6 +96,7 @@ class NuvioLoginActivity : AppCompatActivity() {
             .setPositiveButton("Sign in", null).setNegativeButton("Cancel", null).create()
         d.setOnShowListener {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "email sign-in tried (email ${mail.text.length} chars, password ${pass.text.length})")
                 if (mail.text.isBlank() || pass.text.isEmpty()) return@setOnClickListener
                 lifecycleScope.launch {
                     try {
