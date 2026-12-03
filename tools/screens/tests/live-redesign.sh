@@ -45,7 +45,7 @@ res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fa
 elog() { $A logcat -d -s MarqueeLive:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 key() { $A shell input keyevent "$@"; }
-dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }
+dump() { $A shell rm -f /sdcard/u.xml; local m; m=$($A shell uiautomator dump /sdcard/u.xml 2>&1); echo "$m" | grep -q 'dumped to' || echo "  dump $1: $m"; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }
 # the texts on screen, one a line
 texts() { grep -o 'text="[^"]*"' "$WORK/u.xml" | sed 's/^text="//; s/"$//' | grep -v '^$'; }
 has() { texts | grep -qxF -- "$1"; }

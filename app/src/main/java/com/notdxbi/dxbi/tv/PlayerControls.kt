@@ -361,6 +361,7 @@ class PlayerControls(
     }
 
     override fun showInfo() {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "controls with info")
         show()
         if (infoBox.visibility != View.VISIBLE) toggleInfo()
     }
