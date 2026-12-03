@@ -8,6 +8,7 @@ import org.json.JSONObject
  * What a Nuvio account carries to every TV signed in to it, beside profiles and add-ons:
  *  - the profile's Jellyfin sign-in, kept in the profile's media servers exactly as Nuvio's own app keeps them
  *    (sync_pull_media_servers / sync_push_media_servers, provider "jellyfin"), so Nuvio's app sees it too;
+ *    a profile with none of its own uses the first profile's;
  *  - the Marquee server's address, kept under "marquee" in the first profile's TV settings (sync_*_profile_settings_blob,
  *    platform "tv"; Nuvio's app reads only that blob's "features", and Marquee sends the blob back whole).
  * Nothing is sent for a Stremio profile or without a Nuvio account.
@@ -26,16 +27,17 @@ object NuvioSync {
     }
 
     /**
-     * Brings this TV in line with the account for the profile in use: its Jellyfin sign-in (a profile without one
-     * signs out a sign-in that came from another profile; a sign-in made on this TV stays) and the Marquee server's
-     * address. True when something changed.
+     * Brings this TV in line with the account for the profile in use: its Jellyfin sign-in, else the first profile's
+     * (with neither, a sign-in that came from the account is signed out; one made on this TV stays), and the Marquee
+     * server's address. True when something changed.
      */
     suspend fun pull(key: String = Plugins.profile): Boolean {
         val i = index(key) ?: return false
         var changed = false
-        val list = servers(i)
-        val jf = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+        fun jellyfin(list: JSONArray) = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
             .firstOrNull { it.optString("provider_id") == JELLYFIN && it.optBoolean("enabled", true) && it.optString("token").isNotEmpty() && !Emby.declined(it) }
+        // a profile without its own Jellyfin uses the first profile's: one sign-in covers every profile on the account
+        val jf = jellyfin(servers(i)) ?: if (i != MAIN) jellyfin(servers(MAIN)) else null
         when {
             jf != null && !Emby.same(jf) -> { Emby.useSynced(jf, key); changed = true }
             jf != null -> {}
