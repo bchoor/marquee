@@ -136,9 +136,6 @@ object Live {
             .put("accent", "#FF8A3D")
             .put("clock", true)
             .put("plain", true)
-        // Subtitles: on wherever the channel has them, in Settings' language; off only when Settings → Subtitles is Off
-        stream.put("subtitleWant", Prefs.subtitleLanguage)
-        if (Prefs.subtitles == 0) stream.put("subsOff", true) else stream.put("subtitleLanguage", Prefs.subtitleLanguage)
         // A channel already playing is brought back as it is (its buffer kept), never tuned again
         if (PlayerActivity.liveOpen) { ctx.startActivity(Intent(ctx, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); return }
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, stream.toString()))
