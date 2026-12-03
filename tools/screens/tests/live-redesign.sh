@@ -131,7 +131,7 @@ echo "$L" | grep -q 'cards 1 ' && has "Channel 3 ★" && res C9 1 "Favorites in 
 # C10: back to Recent, Up, Right x3 to Clear, OK, Yes
 key 19; sleep 0.3; key 21; sleep 0.2; key 23; sleep 0.5; key 19; sleep 0.3; key 22 22 22; sleep 0.3; key 23; sleep 1; dump c10-ask
 asked=0; has "Clear recent channels?" && asked=1
-tap YES; sleep 0.8
+key 22 22; sleep 0.3; key 23; sleep 0.8   # YES (right of NO) with the remote, as on the TV (a tap would leave touch mode on)
 rc=$(sql "SELECT channel FROM live_recent")
 [ $asked = 1 ] && [ -z "$rc" ] && elog | grep -q "recent cleared" && res C10 1 "asked, Yes cleared the recent channels" || res C10 0 "asked=$asked recent='$rc'"
 
