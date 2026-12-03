@@ -34,7 +34,7 @@ object ProfileUi {
             .setTitle("Who's watching?")
             .setSingleChoiceItems(rows(act, names, false), now) { d, i ->
                 d.dismiss()
-                if (names[i] != Plugins.profile) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
+                if (names[i] != Plugins.profile) unlock(act, names[i]) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
             }
             .setNeutralButton("Manage profiles") { _, _ -> manage(act) { act.recreate() } }
             .show()
@@ -57,64 +57,51 @@ object ProfileUi {
         }
     }
 
+    /**
+     * A Nuvio profile locked with a PIN asks for it (a stock dialog, digits only) before [open] runs; Nuvio checks it.
+     * Any other profile opens at once.
+     */
+    fun unlock(act: AppCompatActivity, name: String, open: () -> Unit) {
+        if (!Nuvio.locked(name)) { open(); return }
+        val field = EditText(act).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val box = android.widget.FrameLayout(act).apply { val p = act.dp(24); setPadding(p, act.dp(8), p, 0); addView(field) }
+        val d = AlertDialog.Builder(act)
+            .setTitle("${Plugins.profileLabel(name)}: enter PIN")
+            .setView(box)
+            .setPositiveButton("Open", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        fun check() {
+            val pin = field.text.toString()
+            if (pin.isEmpty()) return
+            act.lifecycleScope.launch {
+                val wrong = try { Nuvio.checkPin(name, pin) } catch (e: Exception) { "Couldn't check the PIN (${e.message})" }
+                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "pin ${Plugins.profileLabel(name)}: ${wrong ?: "ok"}")
+                if (wrong == null) { d.dismiss(); open() }
+                else { field.text.clear(); Toast.makeText(act, wrong, Toast.LENGTH_SHORT).show() }
+            }
+        }
+        d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { check() }; field.requestFocus() }
+        field.setOnEditorActionListener { _, _, _ -> check(); true }
+        d.show()
+    }
+
     /** A profile's picture: the letter in a ring at once, then its Trakt picture (round) when it has one and [still] holds */
-    private fun avatar(act: AppCompatActivity, name: String, size: Int, still: () -> Boolean, show: (android.graphics.drawable.Drawable) -> Unit) {
+    fun avatar(act: AppCompatActivity, name: String, size: Int, still: () -> Boolean, show: (android.graphics.drawable.Drawable) -> Unit) {
         val label = Plugins.profileLabel(name)
         show(LetterIcon(label, act))
-        val url = Trakt.avatar(name)
+        // a Nuvio account's profile shows its Nuvio picture; else its Trakt one
+        val url = Nuvio.avatar(name).ifEmpty { Trakt.avatar(name) }
         // debug: what the card or row shows, for tools/screens/tests/profile-picker.sh and profile-splash.sh
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
         if (url.isEmpty()) return
         coil3.SingletonImageLoader.get(act).enqueue(coil3.request.ImageRequest.Builder(act).data(url).size(size)
             .transformations(coil3.transform.CircleCropTransformation())
             .target(onSuccess = { img -> if (still()) show(img.asDrawable(act.resources)) }).build())
-    }
-
-    /**
-     * The profile cards along the bottom of the splash (Bikram, 2026-12-02): one card per profile, its picture
-     * (or letter) and name, then Manage profiles. The remote starts on [current]; OK on a card calls [pick].
-     */
-    fun splashCards(act: AppCompatActivity, current: String, pick: (String) -> Unit, manage: () -> Unit): LinearLayout = LinearLayout(act).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = android.view.Gravity.CENTER
-        val names = listOf("") + Plugins.profiles
-        Trakt.refreshAvatars(names)
-        val size = act.dp(72)
-        fun card(name: String, face: View, onOk: () -> Unit) = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = android.view.Gravity.CENTER_HORIZONTAL
-            setPadding(dp(12), dp(14), dp(12), dp(12))
-            background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 12, act, 2, android.graphics.Color.WHITE))
-                addState(intArrayOf(), round(Ui.SURFACE, 12, act))
-            }
-            addView(face, LinearLayout.LayoutParams(size, size))
-            addView(act.label(name, 16f, bold = true).apply { gravity = android.view.Gravity.CENTER },
-                LinearLayout.LayoutParams(dp(120), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-            contentDescription = name
-            focusGrow()
-            // the remote is on a card from the start, even if the TV is still in touch mode
-            isFocusableInTouchMode = true
-            setOnClickListener { onOk() }
-        }
-        for (n in names) {
-            val face = android.widget.ImageView(act)
-            val label = Plugins.profileLabel(n)
-            avatar(act, n, size, { true }) { face.setImageDrawable(it) }
-            val c = card(label, face) { pick(n) }
-            c.tag = n
-            addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(12) })
-        }
-        val gear = android.widget.ImageView(act).apply {
-            setImageDrawable(icon(act, com.notdxbi.dxbi.tv.R.drawable.ic_mq_settings))
-            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            imageTintList = android.content.res.ColorStateList.valueOf(Ui.TEXT)
-        }
-        addView(card("Manage profiles", gear) { manage() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(12) })
-        // the remote starts on the profile in use
-        val start = (0 until childCount).map { getChildAt(it) }.firstOrNull { it.tag == current } ?: getChildAt(0)
-        post { start.requestFocus() }
     }
 
     /** Manage profiles: the list, then Add; [done] runs when it closes, for the screen to repaint */

@@ -72,15 +72,15 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var userMoved = false
     /** Home's Live TV row: the channels watched most recently (none over Live TV, whose own Down strip has them) */
     private var liveCards: List<Item> = emptyList()
-    private var splash: Splash? = null
+    private var gate: StartGate? = null
     private val bornAt = android.os.SystemClock.uptimeMillis()
 
-    /** The splash is the page's cover: it takes every key while it shows (never longer than 8 s), bar the profile cards on it */
-    override fun covered() = cards == null && splash?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
-    /** The profile cards along the bottom of the splash, while they show */
-    private var cards: View? = null
-    /** Profile cards are on their way (the splash holds for them) */
-    private var cardsPlanned = false
+    /** The start gate is the page's cover: it takes every key while it loads (never longer than 8 s), bar Who's watching and the PIN on it */
+    override fun covered() = !choosing && gate?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
+    /** Who's watching? (or a profile's PIN) is up on the start gate */
+    private val choosing get() = gate?.let { it.pickerShown || it.pinShown } == true
+    /** A profile was picked on the start gate */
+    private var picked = false
     /** The profile Home's rows were loaded for */
     private var loadedFor = ""
     private var loadJob: Job? = null
@@ -104,35 +104,38 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         setFrame(browseLayout(null, hero, body))
         zones(rowsZone)
-        // the animated splash covers Home until its first row is in
+        // the start gate (Nuvio's startup: Who's watching?, then MARQUEE and a spinner) covers Home until its first row is in
         // (debug: "testSplash" shows it in the signed-out preview too, as on the TV)
-        if (savedInstanceState == null && (Api.authKey != null || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) splash = Splash(this).also {
+        if (savedInstanceState == null && (Api.signedIn || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) gate = StartGate(this).also {
             overlay(it.view)
             it.hideBehind()
-            // Home was hidden under the splash, so the remote lands once it shows
+            // Home was hidden under the gate, so the remote lands once it shows
             // (it was hidden, so no row could take the remote before; rows inserted meanwhile can have moved it)
             it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
-            // opened from the TV's home screen with more than one profile: who's watching, as cards along the splash's bottom
-            if (intent.action == Intent.ACTION_MAIN && Plugins.profiles.isNotEmpty()) planCards(it)
             it.start()
         }
+        // opened from the TV's home screen with more than one profile: Who's watching? first
+        if (gate != null && intent.action == Intent.ACTION_MAIN && Plugins.profiles.isNotEmpty()) showPicker()
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
         // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
+            // a Nuvio account's profiles (names, pictures, PIN locks) as the account has them now
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
             refreshMenu()
             launch { DeadSources.pull() }
             if (Plugins.profiles.isEmpty()) return@launch
-            val s = splash?.takeIf { it.view.isAttachedToWindow }
+            val g = gate?.takeIf { it.open } // (may run before the gate is first drawn)
             when {
-                // the household's profiles may have changed meanwhile: the cards show them
-                cards != null -> if (cardNames() != shownNames) showCards() else {}
-                cardsPlanned -> {}
-                // a new TV that learned its profiles from the server: cards too, if the splash is still up
-                s != null && planCards(s) -> {}
-                else -> askProfile()
+                g == null -> askProfile()
+                g.pinShown -> {}
+                // the household's profiles may have changed meanwhile: Who's watching? shows them
+                g.pickerShown -> if (cardNames() != shownNames) showPicker() else {}
+                picked -> {}
+                // a new TV that learned its profiles from the server: Who's watching? too, while the gate is up
+                else -> showPicker()
             }
         }
         if (savedInstanceState == null) Play.catchUp()
@@ -143,67 +146,46 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     private fun askProfile() = ProfileUi.picker(this)
 
-    /** The splash holds for the profile cards, which show once its falling piece has gone; false if it is already fading */
-    private fun planCards(s: Splash): Boolean {
-        if (!s.hold()) return false
-        cardsPlanned = true
-        s.onCardsTime = { showCards() }
-        return true
+    /** Who's watching? on the start gate (again after Manage profiles, or new profiles from the server) */
+    private fun showPicker() {
+        val g = gate ?: return
+        if (isFinishing || !g.open || picked) return
+        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile, { n -> pickProfile(n) }) { manageProfiles() }
+        blockBehind(g.view, true)
     }
 
-    /** The profile cards in the band under the splash's lockup (again after Manage profiles, or new profiles from the server) */
-    private fun showCards() {
-        val s = splash ?: return
-        if (isFinishing || !s.view.isAttachedToWindow) return
-        cards?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        val w = s.view.width.toFloat()
-        val h = s.view.height.toFloat()
-        val top = s.lockupBottom(w, h) + dp(16) // below MARQUEE even as its letters rise in from under it
-        val row = ProfileUi.splashCards(this, Plugins.profile, { pickProfile(it) }) { ProfileUi.manage(this) { if (cards != null) showCards() } }
-        val band = FrameLayout(this).apply {
-            setBackgroundColor(Ui.BG)
-            addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
-        }
-        val holder = FrameLayout(this).apply {
-            addView(band, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (h - top).toInt(), android.view.Gravity.BOTTOM))
-        }
-        overlay(holder)
-        cards = holder
-        blockBehind(holder, true)
-        // the remote is on the profile in use from the very first key (a key pressed at once must never reach hidden Home)
-        val start = (0 until row.childCount).map { row.getChildAt(it) }.firstOrNull { it.tag == Plugins.profile } ?: row.getChildAt(0)
-        if (!start.requestFocus()) currentFocus?.clearFocus()
-        shownNames = cardNames()
-        s.showCards(top)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "cards t=${s.elapsed()} top=${top.toInt()} names=${shownNames.joinToString(",")}")
+    /** Holding OK on a profile: Marquee's own Manage profiles (a Nuvio account's profiles are managed on the account) */
+    private fun manageProfiles() {
+        if (Nuvio.signedIn) return
+        ProfileUi.manage(this) { if (gate?.pickerShown == true) showPicker() }
     }
 
-    /** A card picked (Back: the last profile): the cards leave and the splash goes on; another profile reloads Home under it */
+    /** A profile picked (Back: the last profile): the gate loads in its colour; another profile reloads Home under it */
     private fun pickProfile(name: String) {
-        val s = splash ?: return
-        val v = cards ?: return
-        cards = null
-        blockBehind(v, false)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "picked ${Plugins.profileLabel(name)} t=${s.elapsed()}")
+        val g = gate ?: return
+        if (picked) return
+        picked = true
+        blockBehind(g.view, false)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "picked ${Plugins.profileLabel(name)} t=${g.elapsed()}")
         if (name != Plugins.profile) Plugins.useProfile(name)
-        if (name != loadedFor) { s.reloading(); reloadForProfile() }
-        s.release { (v.parent as? ViewGroup)?.removeView(v) }
+        if (name != loadedFor) { g.reloading(); reloadForProfile() }
+        g.release(name)
     }
 
-    /** While the cards are up, nothing in hidden Home can take the remote from them (a hidden row's card still can) */
+    /** While Who's watching? is up, nothing in hidden Home can take the remote from it */
     private val blocked = HashMap<ViewGroup, Int>()
-    private fun blockBehind(cardsView: View, block: Boolean) {
+    private fun blockBehind(cover: View, block: Boolean) {
         if (!block) { for ((g, was) in blocked) g.descendantFocusability = was; blocked.clear(); return }
-        val parent = cardsView.parent as? ViewGroup ?: return
+        val parent = cover.parent as? ViewGroup ?: return
         for (i in 0 until parent.childCount) {
             val c = parent.getChildAt(i) as? ViewGroup ?: continue
-            if (c === cardsView || c in blocked) continue
+            if (c === cover || c in blocked) continue
             blocked[c] = c.descendantFocusability
             c.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
     }
 
-    /** Home's rows again, for the profile just picked (still hidden under the splash) */
+    /** Home's rows again, for the profile just picked (still hidden under the start gate) */
     private fun reloadForProfile() {
         loadJob?.cancel()
         Session.addons = emptyList()
@@ -278,6 +260,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testProfiles")?.let { Prefs.setSet("profiles", it.split(',').filter { p -> p.isNotEmpty() }.toSet()) }
         // "testMainName": the main profile's name on screen ("" shows Main)
         i.getStringExtra("testMainName")?.let { Prefs.setText("profile_main_name", it) }
+        // "testNuvio": a stand-in Nuvio discovery file ("" Nuvio's own), forgetting any Nuvio sign-in first; "testNuvioLogin": opens the Nuvio sign-in;
+        // "testNuvioSignOut": signs this TV out of Nuvio as Settings does (tools/screens/tests/nuvio-account.sh)
+        i.getStringExtra("testNuvio")?.let { Nuvio.signOut(); Prefs.setText("nuvio_backend", ""); Prefs.setText("nuvio_anon", ""); Prefs.setText("test_nuvio", it) }
+        if (i.hasExtra("testNuvioSignOut")) Nuvio.signOut()
+        if (i.hasExtra("testNuvioLogin")) startActivity(Intent(this, NuvioLoginActivity::class.java))
         // "testSettings": opens Settings
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
@@ -502,7 +489,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // debug builds: when Home's next frame is drawn, back from the player (tools/screens/tests/player-exit.sh C1)
         if (BuildConfig.DEBUG) android.view.Choreographer.getInstance().postFrameCallback { android.util.Log.i("MarqueeExit", "home drawn at ${android.os.SystemClock.uptimeMillis()}") }
         // the Play build opens signed out: Stremio add-ons are optional there
-        if (Api.authKey == null && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
+        if (!Api.signedIn && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
         if (!loaded) { loaded = true; startLoad() } else {
             menu.shown()
@@ -534,12 +521,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         status.text = "Loading your catalogs…"
         // the page's rows as placeholders from the first frame, before anything has answered
         render()
-        val addons = if (BuildConfig.PLAY && Api.authKey == null) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
-            if (Api.authKey == null && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
+        val addons = if (BuildConfig.PLAY && !Api.signedIn) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
+            if (!Api.signedIn && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
             else {
-                if (Api.authKey == null) { signIn(); return@launch }
-                status.text = "Couldn't reach Stremio (${e.message}). Open Home again to retry."
-                splash?.done()
+                if (!Api.signedIn) { signIn(); return@launch }
+                status.text = if (Nuvio.signedIn) "Couldn't reach Nuvio (${e.message}). Open Home again to retry." else "Couldn't reach Stremio (${e.message}). Open Home again to retry."
+                gate?.done()
                 loaded = false
                 return@launch
             }
@@ -592,9 +579,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             render()
             landFirst()
         }
-        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
+        if (allRows.isEmpty()) status.text = if (!Api.signedIn) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
-        splash?.done()
+        gate?.done()
     }
 
     /**
@@ -702,17 +689,19 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      * row at the top, however the rows load in or move (Bikram, 2026-11-30: Home opened on a lower row)
      */
     private fun landFirst() {
-        if (rows.rows.isNotEmpty()) splash?.done()
-        // never while the profile cards are up: Home's rows are hidden, but a card in them can still take the remote
-        if (userMoved || rows.rows.isEmpty() || cards != null) return
-        rowsView.postDelayed({ if (!userMoved && cards == null) focusRow(0) }, 150)
+        if (rows.rows.isNotEmpty()) gate?.done()
+        // never while Who's watching? is up: Home's rows are hidden, but a card in them can still take the remote
+        if (userMoved || rows.rows.isEmpty() || choosing) return
+        rowsView.postDelayed({ if (!userMoved && !choosing) focusRow(0) }, 150)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // the profile cards take the remote: Left, Right and OK move between and pick them, Back keeps the last profile
-        if (cards != null) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) pickProfile(Plugins.profile); return true }
-            // unhandled (Left, Right): the window moves the focus between the cards
+        // Who's watching? takes the remote: Left, Right and OK move between and pick the profiles, Back keeps the last
+        // profile; on the PIN screen the digits go to it and Back returns to the profiles
+        val g = gate
+        if (g != null && choosing) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) { if (g.pinShown) g.closePin() else pickProfile(Plugins.profile) }; return true }
+            // unhandled (Left, Right): the window moves the focus between the profiles
             return window.superDispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN && !covered()) userMoved = true

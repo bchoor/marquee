@@ -71,6 +71,13 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name="com.notdxbi.dxbi.tv.marquee.NuvioLoginActivity"
+            android:colorMode="wideColorGamut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
