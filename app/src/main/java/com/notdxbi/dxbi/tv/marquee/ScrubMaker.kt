@@ -948,6 +948,8 @@ class ScrubMaker(
 
     /** How much of the film one MP4 read may ask the source for: a little over the last keyframe's size */
     @Volatile private var window = 1L shl 20
+    /** Closes the MP4 reader's piece in flight, so a request for several pictures is the only one open (one connection) */
+    private var park: () -> Unit = {}
 
     /**
      * Media3's MP4 reader opens the film "from here to its end", so the source would keep sending long after the
@@ -964,6 +966,9 @@ class ScrubMaker(
             /** This piece from what the last request for several pictures brought, instead of the source */
             private var mem: ByteArray? = null
             private var memAt = 0
+            /** The piece was closed for a request for several pictures: the next read opens it again where it was */
+            private var parked = false
+            init { park = { if (whole != null && mem == null && !parked) { try { d.close() } catch (_: IOException) {}; parked = true } } }
             private fun piece(spec: DataSpec) {
                 read = 0
                 val held = got.firstOrNull { at >= it.first && at < it.first + it.second.size }
@@ -987,6 +992,7 @@ class ScrubMaker(
             }
             override fun open(dataSpec: DataSpec): Long {
                 mem = null
+                parked = false
                 if (dataSpec.length != C.LENGTH_UNSET.toLong()) { whole = null; return d.open(dataSpec) }
                 whole = dataSpec
                 at = dataSpec.position
@@ -995,6 +1001,7 @@ class ScrubMaker(
             }
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 val spec = whole ?: return d.read(buffer, offset, length)
+                if (parked) { parked = false; piece(spec) }
                 var n = take(buffer, offset, length)
                 if (n == C.RESULT_END_OF_INPUT) {
                     if (read < asked) return n // the source had less than asked: the film ends here
@@ -1008,7 +1015,7 @@ class ScrubMaker(
                 if (n > 0) { at += n; read += n }
                 return n
             }
-            override fun close() { if (mem == null) d.close() else mem = null }
+            override fun close() { if (mem == null && !parked) d.close() else { mem = null; parked = false } }
             // a piece from memory opened nothing at the source: the reader still asks where it reads from
             override fun getUri(): Uri? = whole?.uri ?: d.uri
             override fun getResponseHeaders(): Map<String, List<String>> = if (mem != null) emptyMap() else d.responseHeaders
@@ -1071,6 +1078,8 @@ class ScrubMaker(
                 if (got.any { first >= it.first && first < it.first + it.second.size }) return
                 val slice = maxOf(window, biggest * 2L).coerceAtMost(1L shl 20).toInt()
                 val starts = (listOf(ms) + next).map { where(m, it) }.filter { it > 0 }.distinct().take(BATCH)
+                if (starts.size < 2) return
+                park()
                 fetchMany(starts.map { it to slice })
             }
             override fun read(ms: Long): Frame? {
