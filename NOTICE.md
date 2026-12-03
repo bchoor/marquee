@@ -6,19 +6,17 @@ Marquee is one repository with two parts: the Android TV app (repository root) a
 
 | Code | Licence | Text |
 |---|---|---|
-| Marquee's own code: the app (Home, Search, Discover, title pages, Settings, sources, the sound converter `TvAudioSink` and `native/ffmpeg`, the stats panel, the build) and marquee-server (`server/`) | AGPL-3.0-or-later | [LICENSES/AGPL-3.0-or-later.txt](LICENSES/AGPL-3.0-or-later.txt) |
+| Marquee's own code: the app (Home, Search, Discover, title pages, Settings, sources, the sound converter `TvAudioSink` and `native/ffmpeg`, the stats panel, the build) and marquee-server (`server/`) | GPL-3.0-or-later | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 | The player that came from dx.bi: `PlayerActivity`, `PlayerControls`, `SoundMode`, `PictureZoom`, `PlaybackBus`, `PhoneHooks`, `Phone`, `SeekLine`, `DelayedText`, the player layout and its drawables | GPL-3.0-or-later | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 
 [REUSE.toml](REUSE.toml) lists exactly which file is under which licence.
 
-**The app and the server as distributed** are under the GNU Affero General Public License, version 3 or later ([LICENSE](LICENSE)).
-GPL-3.0 section 13 permits combining the GPL-3.0 player files with AGPL-3.0 code into one work: those files stay under
-GPL-3.0-or-later, and the AGPL's network-interaction terms (its section 13) apply to the combination.
-Anyone may use, change and share Marquee, including commercially, under those terms; anyone who runs a changed
-version for others over a network must offer them its source.
+**The app and the server as distributed** are under the GNU General Public License, version 3 or later ([LICENSE](LICENSE)),
+the same licence as the dx.bi player files. Anyone may use, change and share Marquee, including commercially, under
+those terms; anyone who distributes a changed version must offer its source under the same licence.
 
 Earlier versions of Marquee's own files stay available under the licence they were published with: Apache-2.0
-before 2026-11-28, PolyForm Noncommercial 1.0.0 from 2026-11-28 until 2026-12-02.
+before 2026-11-28, PolyForm Noncommercial 1.0.0 from 2026-11-28 until 2026-12-03.
 
 Copyright (C) 2026 bchoor (https://github.com/bchoor/marquee)
 

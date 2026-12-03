@@ -1,13 +1,13 @@
 # Which licence covers which file (REUSE spec 3.x, https://reuse.software).
-# Marquee's own code (app and server/) is AGPL-3.0-or-later (from 2026-12-02; PolyForm-Noncommercial-1.0.0 from 2026-11-28, Apache-2.0 before).
-# Files that came from dx.bi stay GPL-3.0-or-later; GPL-3.0 section 13 allows combining them with AGPL-3.0 code.
+# Marquee's own code (app and server/) is GPL-3.0-or-later (from 2026-12-03; PolyForm-Noncommercial-1.0.0 from 2026-11-28, Apache-2.0 before).
+# Files that came from dx.bi are GPL-3.0-or-later too, with dx.bi's copyright.
 version = 1
 
 [[annotations]]
 path = "**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 bchoor"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
+SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # From dx.bi (https://github.com/notdxbi/dxbi-stremio), changed for Marquee
 [[annotations]]
