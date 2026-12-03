@@ -58,9 +58,12 @@ object Trakt {
     private fun token(profile: String): Token? = Prefs.text(tokenKey(profile)).takeIf { it.isNotEmpty() }?.let {
         try { JSONObject(it).let { o -> Token(o.getString("access"), o.optString("refresh"), o.optLong("expires"), o.optString("user")) } } catch (_: Exception) { null }
     }
-    private fun keep(profile: String, t: Token?) = Prefs.setText(tokenKey(profile), t?.let {
-        JSONObject().put("access", it.access).put("refresh", it.refresh).put("expires", it.expires).put("user", it.user).toString()
-    }.orEmpty())
+    /** A new token is on disk before the call returns (always off the main thread), so a sign-in survives the app
+     *  being stopped right after it; a sign-out (main thread) is written in the background */
+    private fun keep(profile: String, t: Token?) {
+        val v = t?.let { JSONObject().put("access", it.access).put("refresh", it.refresh).put("expires", it.expires).put("user", it.user).toString() }.orEmpty()
+        if (t != null) Prefs.setTextNow(tokenKey(profile), v) else Prefs.setText(tokenKey(profile), v)
+    }
 
     /** The current profile is signed in to Trakt on this TV */
     val signedIn get() = available && token(Plugins.profile) != null

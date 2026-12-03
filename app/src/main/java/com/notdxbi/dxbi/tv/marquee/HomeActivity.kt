@@ -619,6 +619,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             addFront(got)
         }
         // Trakt's Recommended and Trending
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "home load: ${Plugins.profileLabel(Plugins.profile)} signed in ${Trakt.signedIn}")
         if (Trakt.available && Trakt.rowsOn) launch {
             val trakt = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } }.orEmpty()
             traktTitles = trakt.map { it.title }

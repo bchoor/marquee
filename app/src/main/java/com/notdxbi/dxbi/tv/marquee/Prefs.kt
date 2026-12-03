@@ -22,6 +22,8 @@ object Prefs {
     fun setOn(key: String, v: Boolean) = p.edit().putBoolean(key, v).apply()
     fun text(key: String) = if (ready) p.getString(key, "").orEmpty() else ""
     fun setText(key: String, v: String) = p.edit().putString(key, v).apply()
+    /** Written to disk before it returns (off the main thread only): a sign-in kept this way survives the app being killed at once */
+    fun setTextNow(key: String, v: String) = p.edit().putString(key, v).commit()
     fun set(key: String): Set<String> = if (ready) p.getStringSet(key, emptySet()).orEmpty() else emptySet()
     fun setSet(key: String, v: Set<String>) = p.edit().putStringSet(key, v).apply()
     private val profileKeys = listOf("thumbs:", "trakt_token:", "trakt_avatar:", "profile_label:")
