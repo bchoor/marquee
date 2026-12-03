@@ -93,9 +93,9 @@ class StartGate(private val activity: AppCompatActivity) {
 
     /**
      * "Who's watching?": one avatar per profile in [names] ("" the main one), the remote on [current].
-     * OK on one calls [pick] (after its PIN, for a locked Nuvio profile); holding OK calls [manage].
+     * OK on one calls [pick] (after its PIN, for a locked Nuvio profile). Profiles are managed on their account, never here.
      */
-    fun showPicker(names: List<String>, current: String, pick: (String) -> Unit, manage: (String) -> Unit): List<String> {
+    fun showPicker(names: List<String>, current: String, pick: (String) -> Unit): List<String> {
         holding = true
         Trakt.refreshAvatars(names)
         picker?.let { view.removeView(it) }
@@ -114,23 +114,22 @@ class StartGate(private val activity: AppCompatActivity) {
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; clipChildren = false }
         var start: View? = null
         for (n in names) {
-            val card = card(n, pick, manage)
+            val card = card(n, pick)
             row.addView(card, LinearLayout.LayoutParams(activity.dp(152), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = activity.dp(14); marginEnd = activity.dp(14) })
             if (n == current) start = card
         }
         page.addView(row)
         page.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
-        page.addView(activity.label("Hold to manage profile", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER; alpha = 0.9f })
         view.addView(page, match())
         picker = page
         val first = start ?: row.getChildAt(0)
         first?.post { first.requestFocus() }
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "cards t=${elapsed()} names=${names.joinToString(",") { Plugins.profileLabel(it) }}")
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "cards t=${elapsed()} names=${names.joinToString(",") { Plugins.profileLabel(it) + "/" + Plugins.accountLabel(it) }}")
         return names.map { Plugins.profileLabel(it) }
     }
 
     /** One profile: a round avatar (its picture, else its letter on its colour), the ring when focused, ★ and PRIMARY on the main one */
-    private fun card(name: String, pick: (String) -> Unit, manage: (String) -> Unit): View {
+    private fun card(name: String, pick: (String) -> Unit): View {
         val ctx = activity
         val primary = name.isEmpty()
         val color = colorOf(name)
@@ -174,6 +173,9 @@ class StartGate(private val activity: AppCompatActivity) {
         box.addView(holder, LinearLayout.LayoutParams(ctx.dp(126), ctx.dp(126)))
         val nameView = ctx.label(label, 17f, Ui.MUTED).apply { gravity = Gravity.CENTER }
         box.addView(nameView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(12) })
+        // both accounts signed in: each card says which account its profile and add-ons come from
+        if (Nuvio.signedIn && Api.authKey != null) box.addView(ctx.label(Plugins.accountLabel(name), 13f, Ui.MUTED).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(2) })
         box.addView(ctx.label(if (primary) "PRIMARY" else "", 11f, GOLD, bold = true).apply { gravity = Gravity.CENTER; letterSpacing = 0.07f },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(20)).apply { topMargin = ctx.dp(8) })
         box.setOnFocusChangeListener { _, has ->
@@ -190,7 +192,6 @@ class StartGate(private val activity: AppCompatActivity) {
             if (has) paint(color, true)
         }
         box.setOnClickListener { if (Nuvio.locked(name)) { pinFrom = box; askPin(name, pick) } else pick(name) }
-        box.setOnLongClickListener { manage(name); true }
         return box
     }
 
