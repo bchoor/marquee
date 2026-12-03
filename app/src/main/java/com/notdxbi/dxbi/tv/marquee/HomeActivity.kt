@@ -267,7 +267,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testSettings": opens Settings
         // "testSignedOut": what a signed-out launch opens (debug builds otherwise show the preview) (tools/screens/tests/accounts.sh P1)
         if (i.hasExtra("testSignedOut")) { signIn(); return }
-        if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
+        if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java).apply { if (i.hasExtra("testTraktQr")) putExtra("testTraktQr", true) })
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"
