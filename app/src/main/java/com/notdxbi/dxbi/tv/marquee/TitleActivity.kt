@@ -90,6 +90,8 @@ open class TitleActivity : PageActivity() {
     // ---- the list (a show's episodes, a collection's films) ----
     private var episodes: List<JSONObject> = emptyList()
     private var seasons: List<Int> = emptyList()
+    /** Each season's trailers (YouTube ids), seasons without one left out; the "Trailers" chip lists them all */
+    private var trailers: List<Pair<Int, List<String>>> = emptyList()
     private var season = 1
     private var films: List<Collections.Film> = emptyList()
     private val filmMinutes = HashMap<String, Int>()
@@ -1125,6 +1127,13 @@ open class TitleActivity : PageActivity() {
             leftZones += z
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
+        // ▼ from the season chips is Android's own pick, the row nearest below the chip, not the list's remembered spot
+        // (a held ▼ still stops at the chips, as at every zone's edge)
+        listZone?.let { lz ->
+            val upNext = lz.entry
+            lz.entry = { currentFocus?.takeIf { pills.contains(it) }?.focusSearch(View.FOCUS_DOWN)?.takeIf { lz.contains(it) } ?: upNext() }
+            pillsZone?.down = Exit.To { lz.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
+        }
         val start = if (asOverlay) filterZone else listZone ?: iconsZone
         zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
     }
@@ -1276,8 +1285,10 @@ open class TitleActivity : PageActivity() {
         val current = upNextEpisode()
         val start = episodes.firstOrNull { it.optString("id") == videoId } ?: current ?: episodes.first()
         season = start.optInt("season")
-        pills.set(seasons.map { if (it == 0) "Specials" else "Season $it" }, seasons.map { if (it == 0) "Specials" else "S$it" }, seasons.indexOf(season))
+        trailers = emptyList()
+        paintPills()
         showSeason(season)
+        loadSeasonTrailers()
         if (videoId != start.optString("id")) select(start.optString("id"))
         // the remote starts on the episode you'd play next, unless it has already moved
         val untouched = { currentFocus == null || inside(icons, currentFocus!!) }
@@ -1300,9 +1311,37 @@ open class TitleActivity : PageActivity() {
         return episodes[at]
     }
 
+    private fun paintPills() {
+        pills.set(seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "Season $it" },
+            seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "S$it" }, seasons.indexOf(season))
+    }
+
+    /** Every season's trailers, fetched off the main thread: the "Trailers" chip joins the strip once any season has one */
+    private fun loadSeasonTrailers() {
+        val mine = seasons
+        val imdb = item.id.substringBefore(':')
+        lifecycleScope.launch {
+            val found = mine.filter { it > 0 }.map { n -> async { n to (try { Tmdb.seasonTrailers(imdb, n) } catch (_: Exception) { emptyList() }) } }
+                .awaitAll().filter { it.second.isNotEmpty() }
+            if (found.isEmpty() || seasons !== mine) return@launch
+            trailers = found
+            seasons = mine + TRAILERS
+            val had = pills.view.hasFocus()
+            paintPills()
+            if (had) pills.chosenView()?.requestFocus()
+        }
+    }
+
     private fun showSeason(s: Int) {
         season = s
         pills.choose(seasons.indexOf(s))
+        if (s == TRAILERS) {
+            // every season's trailers in season order, the same rows as an episode's (Bikram, 2026-12-02)
+            rows.set(trailers.flatMap { (n, ids) ->
+                ids.mapIndexed { i, yt -> TitleRow("trailer:$n:$yt", "Season $n · Trailer ${i + 1}", "YouTube", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) }
+            })
+            return
+        }
         val next = upNextEpisode()?.optString("id")
         val list = episodes.filter { it.optInt("season") == s }.map { ep ->
             val id = ep.optString("id")
@@ -1336,15 +1375,6 @@ open class TitleActivity : PageActivity() {
             val texts = bare.mapNotNull { e -> tm[e.optInt("episode")]?.overview?.takeIf { it.isNotEmpty() }?.let { t -> e.put("overview", t); e.optString("id") to t } }.toMap()
             if (texts.isNotEmpty()) rows.describe(texts)
             rows.score(mine.mapNotNull { e -> tm[e.optInt("episode")]?.score?.takeIf { it.isNotEmpty() }?.let { e.optString("id") to it } }.toMap())
-        }
-        // the season's own trailers go at the top, before episode 1 (Bikram, 2026-11-26)
-        lifecycleScope.launch {
-            val yts = try { Tmdb.seasonTrailers(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyList() }
-            if (season != s || yts.isEmpty()) return@launch
-            rows.addTop(yts.mapIndexed { i, yt ->
-                TitleRow("trailer:$yt", "Trailer ${i + 1}", "This season  ·  YouTube", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt)
-            })
-            if (at > 0 && !rowsList.hasFocus()) rowsList.scrollToPosition(at + yts.size)
         }
     }
 
@@ -1707,11 +1737,16 @@ open class TitleActivity : PageActivity() {
             val (tor, aio) = Session.addons
             fun src(a: Addon, name: String, file: String) = Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$file").put("name", name).put("title", file))
             loadJob = lifecycleScope.launch {
-                merge(listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
+                // testAddonsEmpty (autoplay-first.sh): AIOStreams answers with nothing, so autoplay waits for Torrentio
+                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
+                android.util.Log.i("MarqueeOrder", "answered aio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
+                playFirstAnswer()
                 kotlinx.coroutines.delay(6_000)
                 merge(listOf(src(tor, "Torrentio 4K", "torrentio.2160p.mkv")))
+                android.util.Log.i("MarqueeOrder", "answered torrentio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
+                playFirstAnswer()
             }
             return
         }
@@ -1751,6 +1786,7 @@ open class TitleActivity : PageActivity() {
                 asking--
                 if (!got.isNullOrEmpty()) counts[EMBY] = got.size
                 merge(got.orEmpty())
+                playFirstAnswer()
             }
             val jobs = listOfNotNull(embyJob) + askers.map { a ->
                 launch {
@@ -1760,6 +1796,7 @@ open class TitleActivity : PageActivity() {
                         asking--
                         if (hit.isNotEmpty()) counts[a.name] = hit.size
                         merge(hit)
+                        playFirstAnswer()
                         return@launch
                     }
                     suspend fun ask() = withTimeoutOrNull(30_000) {
@@ -1783,11 +1820,13 @@ open class TitleActivity : PageActivity() {
                     if (playable.isNotEmpty()) counts[a.name] = playable.size
                     if (got != null) SourceCache.put(cacheKey, playable)
                     merge(playable)
+                    playFirstAnswer()
                 }
             }
             // a film Emby doesn't have can be downloaded through Radarr: the ⬇ button shows once Emby has answered
             if (mode == Mode.MOVIE || mode == Mode.COLLECTION) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
+                // the first add-on with sources has started it already (playFirstAnswer); this is for none having any
                 withTimeoutOrNull(12_000) { jobs.joinAll() }
                 // (Play pressed while the sources came in has already started it: never a second player on top)
                 if (autoplay) {
@@ -2004,6 +2043,17 @@ open class TitleActivity : PageActivity() {
         // the source you used last for this film or episode, whenever it's still offered, else the best
         // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
         return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k && !DeadSources.isDead(k) } } ?: best
+    }
+
+    /**
+     * Autoplay starts as soon as one add-on answers with sources (Bikram, 2026-12-02): the best of what has come
+     * in, without waiting for slower add-ons. Their sources still fill the panel behind the player.
+     */
+    private fun playFirstAnswer() {
+        if (!autoplay || sources.isEmpty()) return
+        val p = pick() ?: return
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "autoplay ${p.key} of ${sources.size}")
+        play(p)
     }
 
     private fun play(source: Source) {
@@ -2458,6 +2508,8 @@ open class TitleActivity : PageActivity() {
     }
 
     companion object {
+        /** The "season" the Trailers chip stands for */
+        private const val TRAILERS = -1
         private const val GAP = 10
         private const val LOGO_W = 300
         private const val LOGO_H = 52
