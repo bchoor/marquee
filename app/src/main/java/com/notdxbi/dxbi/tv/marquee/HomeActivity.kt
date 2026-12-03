@@ -499,6 +499,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     override fun onResume() {
         super.onResume()
+        // debug builds: when Home's next frame is drawn, back from the player (tools/screens/tests/player-exit.sh C1)
+        if (BuildConfig.DEBUG) android.view.Choreographer.getInstance().postFrameCallback { android.util.Log.i("MarqueeExit", "home drawn at ${android.os.SystemClock.uptimeMillis()}") }
         // the Play build opens signed out: Stremio add-ons are optional there
         if (Api.authKey == null && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
