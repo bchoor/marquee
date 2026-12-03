@@ -1732,7 +1732,9 @@ open class TitleActivity : PageActivity() {
             fun src(a: Addon, name: String, file: String) = Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$file").put("name", name).put("title", file))
             loadJob = lifecycleScope.launch {
                 // testAddonsEmpty (autoplay-first.sh): aggsrc answers with nothing, so autoplay waits for swarmio
-                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
+                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")) +
+                    // testAddonsMany (will-focus.sh W4): enough cards that the list scrolls
+                    if (!Prefs.on("test_addons_many", false)) emptyList() else listOf("1080p", "720p", "480p").flatMap { r -> (1..3).map { n -> src(aio, "AIO $r $n", "aio.$r.$n.mkv") } })
                 android.util.Log.i("MarqueeOrder", "answered aio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
                 playFirstAnswer()
@@ -1887,6 +1889,8 @@ open class TitleActivity : PageActivity() {
         val wasWill = adapter.willPlay
         // the card the remote is on, if it is in the list
         val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
+        // debug log: whether the list showed its top before the update
+        val atTop = ::sourcesList.isInitialized && !sourcesList.canScrollVertically(-1) && !sourcesList.canScrollHorizontally(-1)
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
@@ -1908,9 +1912,17 @@ open class TitleActivity : PageActivity() {
             val at = shown.indexOfFirst { it.key == will }
             if (at >= 0) sourcesList.post { sourcesList.scrollToPosition(0); itemAt(sourcesList, at) }
         }
+        // the remote elsewhere on the page (Play, the buttons, a sheet): after every update the list is at its top, sorted
+        // best first, with WILL PLAY in view, however it was scrolled before; the remote comes back into it at the top
+        else if (onCard == null && ::sourcesList.isInitialized) {
+            forgetSources()
+            val at = will?.let { k -> shown.indexOfFirst { it.key == k } } ?: -1
+            sourcesList.post { sourcesList.scrollToPosition(0); if (at > 0) sourcesList.post { sourcesList.scrollToPosition(at) } }
+        }
         if (BuildConfig.DEBUG && ::sourcesList.isInitialized) sourcesList.post {
             val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
-            android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will")
+            val top = (sourcesList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
+            android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
         }
         paintHeading()
         waiting()
