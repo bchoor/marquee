@@ -44,9 +44,11 @@ print((x1 + x2) // 2, (y1 + y2) // 2)' "$WORK/u.xml" "$1" > "$WORK/xy" && $A she
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 main() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $HOME_ACT --ez testSplash true "$@" >/dev/null; }
 
-# --- C1: TV code sign-in (the stand-in approves on its second poll)
+# --- C1: TV code sign-in (the stand-in approves once the code has shown)
 go --es testNuvio $DISC --es testProfile "''" --es testProfiles "''" --ez testNuvioLogin true
 waittext "WXYZ-7890" 12 c1-code && code=1 || code=0
+approve() { curl -s -X POST -d "{\"on\": $1}" http://127.0.0.1:$PORT/test/approve >/dev/null; }
+approve true
 waitlog "signed in as test@example.com profiles=Bikram,Mom,Kids" 12 && in=1 || in=0
 res C1 $([ $code = 1 ] && [ $in = 1 ] && echo 1 || echo 0) "code shown=$code, signed in with Bikram,Mom,Kids=$in ($(log | grep -m1 'signed in as' | sed 's/.*MarqueeNuvio: //'))"
 
@@ -91,7 +93,8 @@ go --es testProfile mom --ez testNuvioSignOut true
 waitlog "addons stremio:" 12 && s=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || s=none
 res C5 $([ "$s" != none ] && [ -z "$(pref nuvio_refresh)" ] && [ -z "$(pref profile)" ] && ! log | grep -q "addons Mom:" && echo 1 || echo 0) "signed out: Stremio add-ons back ($s), profile back to main '$(pref profile)'"
 
-# --- C2: email sign-in, a wrong password then the right one
+# --- C2: email sign-in, a wrong password then the right one (the TV code is never approved here)
+approve false
 go --es testNuvio $DISC --ez testNuvioLogin true
 waittext "Use email and password" 8 c2-screen || true
 $A shell input keyevent 23

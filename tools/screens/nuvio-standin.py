@@ -3,7 +3,7 @@
 
   nuvio-standin.py PORT LOG
 
-Serves what Marquee calls: the discovery file, TV code sign-in (approved on the second poll), email sign-in
+Serves what Marquee calls: the discovery file, TV code sign-in (approved on a poll once /test/approve is on), email sign-in
 (test@example.com / right-pass), token refresh, the account's profiles (Bikram, Mom, Kids; Kids PIN 1234),
 PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests. Tokens last 1 s, so a
 restarted app must refresh. Every request is logged as "METHOD PATH" (grant type included).
@@ -16,6 +16,7 @@ port, logpath = int(sys.argv[1]), sys.argv[2]
 BASE = "http://10.0.2.2:%d" % port
 lock = threading.Lock()
 polls = [0]
+approve = [False]  # POST /test/approve {"on": true}: the TV code is approved on its next poll (else it stays pending)
 PROFILES = [
     {"profile_index": 1, "name": "Bikram", "avatar_color_hex": "#1E88E5", "avatar_url": BASE + "/img/bikram.png", "uses_primary_addons": False},
     {"profile_index": 2, "name": "Mom", "avatar_color_hex": "#E53935", "avatar_id": "cat-1", "uses_primary_addons": False},
@@ -74,6 +75,9 @@ class H(BaseHTTPRequestHandler):
         self.note()
         u = urlparse(self.path)
         b = self.body()
+        if u.path == "/test/approve":
+            approve[0] = bool(b.get("on"))
+            return self.send(200, {"approve": approve[0]})
         if u.path == "/auth/v1/token":
             grant = parse_qs(u.query).get("grant_type", [""])[0]
             if grant == "password":
@@ -87,7 +91,7 @@ class H(BaseHTTPRequestHandler):
                                     "verification_uri_complete": BASE + "/link?code=WXYZ-7890", "expires_at": "2099-01-01T00:00:00+00:00", "poll_interval_seconds": 2}])
         if u.path == "/rest/v1/rpc/poll_tv_login_session":
             polls[0] += 1
-            return self.send(200, [{"status": "approved" if polls[0] >= 2 else "pending"}])
+            return self.send(200, [{"status": "approved" if approve[0] and polls[0] >= 2 else "pending"}])
         if u.path == "/functions/v1/tv-logins-exchange":
             return self.send(200, session()) if b.get("code") == "dev-123" else self.send(400, {"message": "bad code"})
         auth = self.headers.get("Authorization", "")
