@@ -59,6 +59,17 @@ class MarqueeApp : Application() {
 /** Playing a source: in the built-in player (watch progress saved to Stremio), or in VLC */
 object Play : PlaybackBus.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /**
+     * What a closed player leaves to keep (the spot, Trakt, the Marquee server, the TV's Continue row) runs here,
+     * one job after another, so leaving the player never waits on it (Bikram, 2026-12-03: exiting was glitchy)
+     */
+    private val keeper = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "marquee-close").apply { isDaemon = true } }
+    private fun keep(what: String, work: () -> Unit) = keeper.execute {
+        // debug: which thread each step ran on (tools/screens/tests/player-exit.sh C4)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "keep $what on ${Thread.currentThread().name}")
+        try { work() } catch (e: Exception) { note("keep $what failed: ${e.javaClass.simpleName}") }
+    }
     private var playing: Item? = null
     private var playingVideo: String = ""
     /** The cut of the source playing (WatchState.cut), so each cut keeps its own spot */
@@ -465,7 +476,7 @@ object Play : PlaybackBus.Listener {
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
         library[item.id] = entry
-        if (pauseSent) scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
+        if (pauseSent) { note("library put (pause)"); scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } } }
     }
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
     override fun onPartyLeave() = Unit
@@ -543,9 +554,13 @@ object Play : PlaybackBus.Listener {
 
     override fun onClosed() {
         armed = ""; left = false
-        Prefs.setText(INTERRUPTED, "")
+        keep("interrupted") { Prefs.setText(INTERRUPTED, "") }
         val close = PlaybackBus.takePendingClose()?.let { JSONObject(it) } ?: return
         val item = playing ?: return
+        // what this play was, before a next one (Next, a switch) starts and changes it
+        val video = playingVideo
+        val cut = playingCut
+        val up = nextUp
         // a dead source: no progress to keep, the next source starts from where this one was asked to
         if (close.optBoolean("dead")) { fallBack(item, close.optLong("timeMs")); return }
         // any other error that closed the player says so: it never just disappears
@@ -571,18 +586,22 @@ object Play : PlaybackBus.Listener {
         state.put("lastWatched", Api.now())
             .put("timeOffset", if (done) 0 else time)
             .put("duration", duration)
-            .put("video_id", playingVideo)
+            .put("video_id", video)
             .put("timeWatched", state.optLong("timeWatched") + time)
             .put("overallTimeWatched", state.optLong("overallTimeWatched") + time)
         if (done) state.put("timesWatched", state.optInt("timesWatched") + 1).put("flaggedWatched", if (item.type == "movie") 1 else state.optInt("flaggedWatched"))
         // a finished film (ended, or past 90%) leaves My List: the list is for what is still unwatched
-        if (done && item.type == "movie") { entry.put("removed", true); Trakt.setWatchlist(item, false) }
+        if (done && item.type == "movie") entry.put("removed", true)
         library[item.id] = entry
+        note("library put (close)")
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
-        if (done) Trakt.watched(item, playingVideo)
-        // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
-        WatchState.stopped(item, playingVideo, time, duration, done, cut = playingCut)
-        // an episode finished: the home screen's card moves on to the next one
-        if (done && item.type == "series") nextUp?.let { WatchNext.upNext(item, it) }
+        keep("progress") {
+            if (done && item.type == "movie") Trakt.setWatchlist(item, false)
+            if (done) Trakt.watched(item, video)
+            // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
+            WatchState.stopped(item, video, time, duration, done, cut = cut)
+            // an episode finished: the home screen's card moves on to the next one
+            if (done && item.type == "series") up?.let { WatchNext.upNext(item, it) }
+        }
     }
 }

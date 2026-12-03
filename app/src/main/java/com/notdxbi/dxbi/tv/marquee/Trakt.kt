@@ -229,13 +229,18 @@ object Trakt {
     private const val QUEUE = "trakt_queue"
     private val sending = Mutex()
 
+    /** The queue is read and rewritten from the main thread, the close thread and the sender: one at a time */
+    private val queueLock = Any()
+
     private fun queue(method: String, path: String, body: JSONObject, profile: String = Plugins.profile) {
         if (!available || token(profile) == null) return
-        val q = try { JSONArray(Prefs.text(QUEUE).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
-        q.put(JSONObject().put("profile", profile).put("method", method).put("path", path).put("body", body))
-        // the newest 100 only
-        val list = (0 until q.length()).map { q.getJSONObject(it) }.takeLast(100)
-        Prefs.setText(QUEUE, JSONArray(list).toString())
+        synchronized(queueLock) {
+            val q = try { JSONArray(Prefs.text(QUEUE).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+            q.put(JSONObject().put("profile", profile).put("method", method).put("path", path).put("body", body))
+            // the newest 100 only
+            val list = (0 until q.length()).map { q.getJSONObject(it) }.takeLast(100)
+            Prefs.setText(QUEUE, JSONArray(list).toString())
+        }
         scope.launch { flush() }
     }
 
@@ -252,9 +257,11 @@ object Trakt {
             } catch (_: Exception) { false }
             if (!ok) return@withLock
             if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "sent ${job.optString("path")} as ${profile.ifEmpty { "main" }}")
-            val rest = JSONArray().apply { val now = try { JSONArray(Prefs.text(QUEUE).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
-                for (i in 1 until now.length()) put(now.get(i)) }
-            Prefs.setText(QUEUE, rest.toString())
+            synchronized(queueLock) {
+                val rest = JSONArray().apply { val now = try { JSONArray(Prefs.text(QUEUE).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+                    for (i in 1 until now.length()) put(now.get(i)) }
+                Prefs.setText(QUEUE, rest.toString())
+            }
         }
     }
 

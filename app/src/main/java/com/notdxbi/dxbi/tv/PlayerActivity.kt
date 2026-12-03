@@ -484,6 +484,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // debug builds: every main-thread message over 16 ms while the player is up and as it closes (tools/screens/tests/player-exit.sh)
+        if (BuildConfig.DEBUG) com.notdxbi.dxbi.tv.marquee.MainWatch.watch(600_000)
         // Phones play full screen sideways, like Netflix (either way round), unless the viewer chose
         // dx.bi settings → Player → Turn with my phone; TVs stay landscape
         if (phone) requestedOrientation =
@@ -642,7 +644,8 @@ class PlayerActivity : AppCompatActivity() {
             reads = com.notdxbi.dxbi.tv.marquee.SourceReads(dataSource, androidx.media3.datasource.ResolvingDataSource.Factory(scrubOnline, resolver),
                 // a hold cancels the read in flight but keeps the connection: a new TLS handshake costs this TV's CPU
                 cut = { scrubHttp.dispatcher.cancelAll() },
-                shut = { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll(); scrubHttp.dispatcher.executorService.shutdown() })
+                // closing the sockets can wait on the network: never on the main thread, so leaving the player doesn't
+                shut = { kotlin.concurrent.thread(name = "marquee-scrub-shut") { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll(); scrubHttp.dispatcher.executorService.shutdown() } })
         }
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
@@ -1236,13 +1239,25 @@ class PlayerActivity : AppCompatActivity() {
     private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         if (closed) return
         closed = true
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit start at ${android.os.SystemClock.uptimeMillis()}")
+        val exo = player
+        val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
+        val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
+        // Leaving: the picture and sound stop first, before anything is kept (Bikram, 2026-12-03: exiting was glitchy).
+        // stop() lets the codecs go on the player's own thread, so release() in onDestroy no longer waits on them.
+        // Another video follows (Next, a source picked in the panel, a dead source's next one): the player is
+        // released outright, so the next one gets the TV's one 4K decoder (as yieldDecoder does for Live TV). The
+        // release is posted (this can run inside the player's own listener) ahead of the next play, which Play
+        // starts from a coroutine posted after it.
+        if (exo != null) {
+            exo.stop()
+            if (next || switch || dead) { player = null; android.os.Handler(mainLooper).post { exo.release() } }
+        }
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "player stopped at ${android.os.SystemClock.uptimeMillis()}")
         maker?.stop()
         reads?.close()
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
-        val exo = player
-        val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
-        val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
         if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         finish()
     }
@@ -1254,7 +1269,8 @@ class PlayerActivity : AppCompatActivity() {
         // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
         // (the Sources panel over the video is not leaving: the video plays on behind it)
         if (live == null && !overlayUp && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
-        report()
+        // closed: the close already kept the spot; a second report here sent it all again (and a Trakt pause after the stop)
+        if (!closed) report()
     }
 
     /**
@@ -1268,7 +1284,7 @@ class PlayerActivity : AppCompatActivity() {
         super.onStop()
         if (live != null) { player?.pause(); liveLeft = true }
         // Home or TV off is leaving, not an interruption: Marquee won't reopen this video by itself
-        if (!isChangingConfigurations) PlaybackBus.left()
+        if (!isChangingConfigurations && !closed) PlaybackBus.left()
     }
     override fun onResume() {
         super.onResume()
