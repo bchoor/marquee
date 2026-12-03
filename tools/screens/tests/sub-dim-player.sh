@@ -35,9 +35,11 @@ play() { # $1 film id, $2 hdr|sdr: until the video's HDR is known
   $A shell am start -n $HOME_ACT --es testMovie "$1" --es testMovieUrl "http://10.0.2.2:8096/$2.mp4" >/dev/null
   local until=$(( $(date +%s) + 20 )); while [ "$(date +%s)" -lt "$until" ]; do lg | grep -q '^video hdr=' && { sleep 1; break; }; sleep 0.5; done; }
 subsPanel() { # controls up, Right to Subtitles, OK
-  key 20; sleep 0.5; key 20; sleep 0.8
+  # (a 10-bit HEVC film decodes in software on the emulator, so the controls can take a few seconds to come up)
   local i=0
-  until lg | grep -q "focus ctl_subtitles"; do i=$((i+1)); [ $i -gt 12 ] && return 1; key 22; done
+  until lg | grep -q "focus ctl_"; do i=$((i+1)); [ $i -gt 10 ] && { lg | grep -E '^(focus|key)' | tail -6 >> "$OUT/focus.txt"; return 1; }; key 20; sleep 0.8; done
+  i=0
+  until lg | grep -q "focus ctl_subtitles"; do i=$((i+1)); [ $i -gt 12 ] && { lg | grep -E '^(focus|key)' | tail -6 >> "$OUT/focus.txt"; return 1; }; key 22; done
   key 23; sleep 0.8
   # no subtitle on yet: pick the file's English track, close and open the panel again
   if ! panel | grep -q 'Timing'; then key 20; key 23; sleep 0.5; key 4; sleep 0.5; key 23; sleep 0.8; fi
@@ -77,6 +79,7 @@ play tt0137523 hdr; c2=$(dim); subsPanel; pc=$(panel)
 [ "$g" = "Dim on HDR and Dolby Vision=on" ] && res C6 1 "Settings was off after the player picks (OK turned it on)" || res C6 0 "Settings after OK: '$g'"
 case "$d1|$c2|$pc" in "factor=1.0|factor=0.58|"*"|✓  Enable dimming|"*) res C2 1 "Settings off: $d1 no tick; on: $c2 ticked";; *) res C2 0 "off '$d1' '$p1'; on '$c2' '$pc'";; esac
 
+[ -f "$OUT/focus.txt" ] && sed 's/^/focus log: /' "$OUT/focus.txt"
 $A shell am force-stop $PKG
 echo "test took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail
