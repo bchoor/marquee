@@ -12,7 +12,7 @@ restarted app must refresh. Every request is logged as "METHOD PATH" (grant type
 POST /test/hub {"on": true} (tools/screens/tests/home-hub.sh): Bikram's profile gains "Stand-in Streaming" (catalogs
 Netflix movies and shows, HBO Max movies, Popular movies), the Stremio library has a title part-way and one on My List,
 a stand-in Jellyfin answers under /jf, a Marquee server under / serves the "hulu" plugin's Up next, and the profiles'
-My Lists (sync_*_library: Mom has one film) are kept; /test/library shows them and every library call. Each profile
+My Lists (sync_*_library: profile 2 has one film) are kept; /test/library shows them and every library call. Each profile
 has watch progress (sync_pull_watch_progress), and Stand-in Cinemeta answers title details.
 """
 import json, sys, threading, time
@@ -33,18 +33,18 @@ PROFILES = [
 START = [dict(p) for p in PROFILES]
 pushed = []
 hub = [False]
-LIB = {2: [{"content_id": "tt0120737", "content_type": "movie", "name": "Mom List Film", "poster": BASE + "/img/p.png", "added_at": 1}]}
+LIB = {2: [{"content_id": "tt0120737", "content_type": "movie", "name": "Profile B List Film", "poster": BASE + "/img/p.png", "added_at": 1}]}
 libcalls = []
 CATALOGS = [("movie", "nfx", "Netflix"), ("series", "nfx", "Netflix"), ("movie", "hbm", "HBO Max"), ("movie", "pop", "Popular")]
-# each profile's watch progress (sync_pull_watch_progress, ms): Bikram part-way through a show and done with a film
-# (past 90%, so not Continue watching), Mom part-way through a film
+# each profile's watch progress (sync_pull_watch_progress, ms): profile 1 part-way through a show and done with a film
+# (past 90%, so not Continue watching), profile 2 part-way through a film
 PROGRESS = {
     1: [{"content_id": "tt0944947", "content_type": "series", "video_id": "tt0944947:2:3", "season": 2, "episode": 3, "position": 900000, "duration": 3600000, "last_watched": 1764800000000, "progress_key": "tt0944947_s2e3"},
         {"content_id": "tt0944947", "content_type": "series", "video_id": "tt0944947:1:1", "season": 1, "episode": 1, "position": 1200000, "duration": 3600000, "last_watched": 1764700000000, "progress_key": "tt0944947_s1e1"},
         {"content_id": "tt0816692", "content_type": "movie", "video_id": "tt0816692", "position": 9500000, "duration": 10000000, "last_watched": 1764750000000, "progress_key": "tt0816692"}],
     2: [{"content_id": "tt0114709", "content_type": "movie", "video_id": "tt0114709", "position": 1800000, "duration": 4800000, "last_watched": 1764800000000, "progress_key": "tt0114709"}],
 }
-META = {"tt0944947": "Nuvio Progress Show", "tt0816692": "Nuvio Finished Film", "tt0114709": "Mom Progress Film"}
+META = {"tt0944947": "Nuvio Progress Show", "tt0816692": "Nuvio Finished Film", "tt0114709": "Profile B Progress Film"}
 IDS = {"movie/nfx": "tt1000001", "series/nfx": "tt1000002", "movie/hbm": "tt1000003", "movie/pop": "tt1000004"}
 ADDONS = {
     1: [("cinemeta", "Stand-in Cinemeta", 0, True), ("alpha", "Alpha", 1, True), ("off", "Switched off", 2, False)],

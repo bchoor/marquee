@@ -105,18 +105,18 @@ go --es page movies
 mv=$(waitpage movies "Popular" 12)
 res C5 $(printf '%s' "$mv" | grep -q Popular && ! printf '%s' "$mv" | grep -qE "Netflix|HBO" && echo 1 || echo 0) "Movies rows: $(titles "$mv")"
 
-# --- C7: Mom (Nuvio, no Trakt): her Nuvio list, add and remove reach Nuvio for her profile
+# --- C7: profile B (Nuvio, no Trakt): its Nuvio list; add and remove reach Nuvio for that profile
 go --es testProfile mom
 mh=$(waitpage home "My List:" 15); sleep 1.5; mh=$(pageline home)
 go --es testListAdd tt0068646 --es testListRemove tt0120737
 waitlog "my list remove tt0120737" 6
 a7=$(log | grep -o "my list \(add\|remove\) tt[0-9]* via .*" | sort | paste -sd';')
 calls=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/library | python3 -I -c 'import sys, json; print(";".join(c for c in json.load(sys.stdin)["calls"] if not c.startswith("pull")))')
-res C7 $(printf '%s' "$mh" | grep -qF "My List:Mom List Film" && [ "$a7" = "my list add tt0068646 via nuvio: true;my list remove tt0120737 via nuvio: true" ] \
+res C7 $(printf '%s' "$mh" | grep -qF "My List:Profile B List Film" && [ "$a7" = "my list add tt0068646 via nuvio: true;my list remove tt0120737 via nuvio: true" ] \
   && printf '%s' "$calls" | grep -q "push 2 tt0068646 marquee-" && printf '%s' "$calls" | grep -q "delete 2 tt0120737" && echo 1 || echo 0) \
-  "Mom's My List: $(printf '%s' "$mh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'); $a7; Nuvio got: $calls"
+  "profile B's My List: $(printf '%s' "$mh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'); $a7; Nuvio got: $calls"
 
-res C16b $([ "$(cw "$mh")" = "Mom Progress Film" ] && echo 1 || echo 0) "Mom's Continue watching (Nuvio): $(cw "$mh")"
+res C16b $([ "$(cw "$mh")" = "Profile B Progress Film" ] && echo 1 || echo 0) "profile B's Continue watching (Nuvio): $(cw "$mh")"
 
 # --- C8: the Stremio profile
 go --es testProfile stremio
