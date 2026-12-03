@@ -388,17 +388,56 @@ object Play : PlaybackBus.Listener {
         }
     }
 
-    fun inWatchlist(id: String): Boolean = library[id]?.let { !it.optBoolean("removed") && !it.optBoolean("temp") } == true
+    /**
+     * My List when it isn't the Stremio library (Bikram, 2026-12-03: one list, from where the profile is): the Trakt
+     * watchlist when the profile is signed in to Trakt, else a Nuvio profile's own list; null = the Stremio library
+     */
+    @Volatile var list: List<Item>? = null
 
-    /** Adds to or takes off the Stremio library (which Trakt follows, where it's connected) */
+    /** Where My List lives for the current profile */
+    val listSource: String get() = when {
+        Trakt.signedIn -> "trakt"
+        !Plugins.isStremio(Plugins.profile) -> "nuvio"
+        else -> "stremio"
+    }
+
+    /** Reads My List again from its source (Trakt or Nuvio); the Stremio library is read with the library itself */
+    suspend fun refreshList() {
+        list = when (listSource) {
+            "trakt" -> Trakt.watchlist() ?: list
+            "nuvio" -> try { Nuvio.library(Plugins.profile) } catch (_: Exception) { list }
+            else -> null
+        }
+    }
+
+    fun inWatchlist(id: String): Boolean = list?.let { l -> l.any { it.id == id } }
+        ?: (library[id]?.let { !it.optBoolean("removed") && !it.optBoolean("temp") } == true)
+
+    /** Adds to or takes off My List, in the one place it lives for this profile */
     fun setWatchlist(item: Item, on: Boolean, done: (Boolean) -> Unit) = scope.launch {
-        val entry = Api.libraryItem(library[item.id], item).put("removed", !on).put("temp", false)
+        fun keep() { list = list?.let { l -> if (on) listOf(item) + l.filter { it.id != item.id } else l.filter { it.id != item.id } } }
         try {
-            Api.libraryPut(entry)
-            library[item.id] = entry
-            Trakt.setWatchlist(item, on)
+            when (listSource) {
+                // queued until Trakt takes it (Trakt.flush)
+                "trakt" -> { Trakt.setWatchlist(item, on); keep() }
+                "nuvio" -> { Nuvio.setInLibrary(Plugins.profile, item, on); keep() }
+                else -> {
+                    val entry = Api.libraryItem(library[item.id], item).put("removed", !on).put("temp", false)
+                    Api.libraryPut(entry)
+                    library[item.id] = entry
+                }
+            }
             done(true)
         } catch (_: Exception) { done(false) }
+    }
+
+    /** A watched film leaves My List wherever it lives (Trakt, or the Nuvio profile's list) */
+    private fun offList(item: Item) {
+        Trakt.setWatchlist(item, false)
+        if (listSource == "nuvio" && list?.any { it.id == item.id } == true) scope.launch {
+            try { Nuvio.setInLibrary(Plugins.profile, item, false) } catch (_: Exception) { }
+        }
+        list = list?.filter { it.id != item.id }
     }
 
     /** Left part-way, so it shows in Continue watching */
@@ -413,7 +452,7 @@ object Play : PlaybackBus.Listener {
         val state = entry.getJSONObject("state")
         val video = state.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: item.id
         state.put("timeOffset", 0).put("lastWatched", Api.now()).put("timesWatched", state.optInt("timesWatched") + 1)
-        if (item.type == "movie") { state.put("flaggedWatched", 1); entry.put("removed", true); Trakt.setWatchlist(item, false) }
+        if (item.type == "movie") { state.put("flaggedWatched", 1); entry.put("removed", true); offList(item) }
         // its own spot and bar go too (WatchState also keeps it in the watched set)
         WatchState.markedWatched(video)
         save(entry, done)
@@ -599,7 +638,7 @@ object Play : PlaybackBus.Listener {
         note("library put (close)")
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
         keep("progress") {
-            if (done && item.type == "movie") Trakt.setWatchlist(item, false)
+            if (done && item.type == "movie") offList(item)
             if (done) Trakt.watched(item, video)
             // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
             WatchState.stopped(item, video, time, duration, done, cut = cut)

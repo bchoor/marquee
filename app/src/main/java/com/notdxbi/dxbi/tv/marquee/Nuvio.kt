@@ -294,6 +294,49 @@ object Nuvio {
             .also { list -> if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
     }
 
+    // ---- My List (the profile's library in the account, as Nuvio's own apps keep it: sync_*_library RPCs) ----
+    /** The account's id for a profile: the main profile is 1 */
+    private fun profileId(key: String) = (profile(key) ?: profiles.firstOrNull())?.index ?: 1
+
+    /** This TV's sync client id, which Nuvio records with each change it makes (letters, digits, - and _) */
+    private val clientId: String get() = Prefs.text("nuvio_client").ifEmpty {
+        ("marquee-" + java.util.UUID.randomUUID().toString().replace("-", "")).also { Prefs.setText("nuvio_client", it) }
+    }
+
+    /** The profile's My List, newest first */
+    suspend fun library(key: String): List<Item> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<Pair<Item, Long>>()
+        var offset = 0
+        while (true) {
+            val page = JSONArray(rpc("sync_pull_library", JSONObject().put("p_profile_id", profileId(key)).put("p_limit", 200).put("p_offset", offset)))
+            for (i in 0 until page.length()) {
+                val o = page.optJSONObject(i) ?: continue
+                fun t(k: String) = o.optString(k).takeIf { it != "null" }.orEmpty()
+                val id = t("content_id").takeIf { it.isNotEmpty() } ?: continue
+                out += Item(id, t("content_type"), t("name"), t("poster"), t("background"), t("description"), t("release_info"),
+                    rating = o.optDouble("imdb_rating", 0.0).takeIf { it > 0 }?.let { String.format(java.util.Locale.US, "%.1f", it) }.orEmpty()) to o.optLong("added_at")
+            }
+            if (page.length() < 200) break
+            offset += 200
+        }
+        out.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /** Adds a title to the profile's My List ([on]) or takes it off */
+    suspend fun setInLibrary(key: String, item: Item, on: Boolean) {
+        val type = if (item.type == "movie") "movie" else "series"
+        val params = JSONObject().put("p_profile_id", profileId(key)).put("p_origin_client_id", clientId)
+        if (on) rpc("sync_push_library_items", params.put("p_items", JSONArray().put(JSONObject()
+            .put("content_id", item.id).put("content_type", type).put("name", item.name)
+            .put("poster", item.poster.ifEmpty { null } ?: JSONObject.NULL).put("poster_shape", "POSTER")
+            .put("background", item.background.ifEmpty { null } ?: JSONObject.NULL)
+            .put("description", item.description.ifEmpty { null } ?: JSONObject.NULL)
+            .put("release_info", item.year.ifEmpty { null } ?: JSONObject.NULL)
+            .put("imdb_rating", item.rating.toDoubleOrNull() ?: JSONObject.NULL)
+            .put("genres", JSONArray()).put("addon_base_url", JSONObject.NULL).put("added_at", System.currentTimeMillis()))))
+        else rpc("sync_delete_library_items", params.put("p_keys", JSONArray().put(JSONObject().put("content_id", item.id).put("content_type", type))))
+    }
+
     /** "2026-12-03T05:40:00.123+00:00" to millis (Android 7 has no java.time) */
     private fun parseTime(s: String): Long = try {
         val t = s.replace(Regex("""\.\d+"""), "").replace(Regex("""Z$"""), "+00:00").replace(Regex("""([+-]\d\d):(\d\d)$"""), "$1$2")

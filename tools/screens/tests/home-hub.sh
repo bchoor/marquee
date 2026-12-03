@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# A cleaner Home with one My List, and a Hub page for the streaming services (criteria: marquee/home-hub/criteria.md).
+# Stand-ins only: tools/screens/nuvio-standin.py (Nuvio profiles Bikram and Mom, a Stremio API, a Jellyfin under /jf,
+# a Marquee server with the "hulu" plugin, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
+# and tools/screens/trakt-standin.py (a Trakt API). Never the live services.
+#  C1/C2 Home (Trakt signed in) has exactly Continue watching, Live TV, My List, Recently added, Recommended, Trending,
+#        and My List is the Trakt watchlist
+#  C6    saving to My List with Trakt signed in goes to the Trakt watchlist
+#  C3    the side menu has Hub and no plugin entry
+#  C4    Hub shows a tile per service (Netflix, HBO Max, Hulu); OK on Netflix opens a page with only Netflix rows
+#  C9    Back on that page returns to Hub with the Netflix tile focused; Back again opens the menu
+#  C5    a catalog that is no service's (Popular) is on Movies; service catalogs are not
+#  C7    a Nuvio profile without Trakt: My List is its Nuvio list; add and remove reach Nuvio for that profile
+#  C8    the Stremio profile: My List is the Stremio library's
+#  C10   Settings has no "Rows on Home" or "Browse rows on Home"
+# Prints PASS/FAIL per check.
+set -u
+OUT=${OUT:-home-hub}
+A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
+PKG=com.bchoor.marquee
+HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
+WORK=$(mktemp -d); mkdir -p "$OUT"; : > "$OUT/result.txt"
+T0=$(date +%s)
+PORT=18400; TPORT=18410
+TL="$WORK/trakt.log"; : > "$TL"
+python3 -I tools/screens/nuvio-standin.py $PORT "$WORK/nuvio.log" & PS=$!
+python3 -I tools/screens/trakt-standin.py trakt $TPORT "$TL" & PT=$!
+trap 'kill $PS $PT 2>/dev/null; cp "$WORK"/*.log "$OUT/" 2>/dev/null' EXIT
+B=http://10.0.2.2:$PORT
+fail=0
+res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
+log() { $A logcat -d -s MarqueeHome:I MarqueeTrakt:I MarqueeNuvio:I MarqueeSettings:I 2>/dev/null; }
+waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do log | grep -qF -- "$1" && return 0; sleep 0.3; done; return 1; }
+# the last "page <p>:" line, without the prefix
+pageline() { log | grep -F "page $1: " | tail -1 | sed "s/.*page $1: //"; }
+# waits until the page's last line holds $2 (up to $3 s), then prints it
+waitpage() { local until=$(( $(date +%s) + $3 )); while [ "$(date +%s)" -lt "$until" ]; do pageline "$1" | grep -qF -- "$2" && break; sleep 0.3; done; pageline "$1"; }
+titles() { printf '%s' "$1" | tr '|' '\n' | sed 's/^ *//; s/:.*//' | paste -sd'|' | sed 's/|/ | /g'; }
+dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }
+go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
+
+curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/hub >/dev/null
+curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
+
+# --- setup: Nuvio by TV code, the Stremio account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for Bikram
+go --es testNuvio $B/.well-known/nuvio --ez testNuvioLogin true
+waitlog "signed in as" 12 || echo "setup: no Nuvio sign-in"
+go --es testStremio $B/api --es testProfile bikram --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \
+   --es testPlugins hulu=Hulu --es testTrakt http://10.0.2.2:$TPORT --es testTraktId cid-test --es testTraktSecret sec-test --ez testTraktSignIn true
+waitlog "signed in:" 10 || echo "setup: no Trakt sign-in"
+
+# --- C1/C2: Home
+go
+h=$(waitpage home "Trending:" 15); sleep 1.5; h=$(pageline home)
+echo "home: $h" >> "$OUT/result.txt"
+t=$(titles "$h")
+res C1 $([ "$t" = "Continue watching | Live TV | My List | Recently added | Recommended | Trending" ] && echo 1 || echo 0) "Home rows: $t"
+res C2 $(printf '%s' "$h" | grep -qF "My List:Watchlist acct-1" && echo 1 || echo 0) "My List is the Trakt watchlist ($(printf '%s' "$h" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'))"
+
+# --- C3: the side menu
+$A shell input keyevent 21; sleep 1; dump c3-menu
+m=$(grep -o ' text="[^"]*"' "$WORK/u.xml" | sed 's/ text="//; s/"$//' | grep -v '^$' | paste -sd'|')
+hub=$(printf '%s' "$m" | tr '|' '\n' | grep -qx Hub && echo 1 || echo 0)
+plug=$(printf '%s' "$m" | tr '|' '\n' | grep -qx Hulu && echo 1 || echo 0)
+res C3 $([ $hub = 1 ] && [ $plug = 0 ] && echo 1 || echo 0) "menu has Hub=$hub, a Hulu entry=$plug ($m)"
+
+# --- C6: a save with Trakt signed in
+go --es testListAdd tt0068646
+waitlog "my list add tt0068646" 6
+a6=$(log | grep -o "my list add tt0068646 via .*" | tail -1)
+n=0; until grep -q "POST /sync/watchlist " "$TL" || [ $n -ge 20 ]; do sleep 0.3; n=$((n + 1)); done
+w=$(grep -c "POST /sync/watchlist " "$TL")
+res C6 $([ "$a6" = "my list add tt0068646 via trakt: true" ] && [ "$w" -ge 1 ] && echo 1 || echo 0) "$a6; Trakt got $w watchlist write(s)"
+
+# --- C4: Hub, then Netflix
+go --es page hub
+hb=$(waitpage hub "Your services:" 15); sleep 1; hb=$(pageline hub)
+tiles=$(printf '%s' "$hb" | sed 's/^Your services://')
+dump c4-hub
+have=1; for s in Netflix "HBO Max" Hulu; do printf ',%s,' "$tiles" | grep -qF ",$s," || have=0; done
+idx=$(printf '%s' "$tiles" | tr ',' '\n' | grep -nx Netflix | cut -d: -f1)
+for _ in $(seq 2 "${idx:-1}"); do $A shell input keyevent 22; sleep 0.3; done
+$A shell input keyevent 23
+sp=$(waitpage service:Netflix ":" 10); sleep 1; sp=$(pageline service:Netflix)
+dump c4-netflix
+st=$(titles "$sp")
+only=$( [ -n "$sp" ] && ! printf '%s' "$sp" | grep -qE "HBO|Popular|Hulu" && printf '%s' "$sp" | grep -q Netflix && echo 1 || echo 0)
+res C4 $([ $have = 1 ] && [ $only = 1 ] && echo 1 || echo 0) "Hub tiles: $tiles; Netflix page rows: $st ($sp)"
+
+# --- C9: Back to Hub on the Netflix tile, Back again opens the menu
+$A shell input keyevent 4
+waitlog "back: page=hub focus=" 4
+b1=$(log | grep -o "back: page=hub focus=.*" | tail -1)
+$A shell input keyevent 4
+waitlog "menu open=true" 3
+b2=$(log | grep -o "back: page=[a-z:A-Z]* menu open=.*" | tail -1)
+res C9 $([ "$b1" = "back: page=hub focus=Netflix" ] && [ "$b2" = "back: page=hub menu open=true" ] && echo 1 || echo 0) "$b1; $b2"
+
+# --- C5: Movies
+go --es page movies
+mv=$(waitpage movies "Popular" 12)
+res C5 $(printf '%s' "$mv" | grep -q Popular && ! printf '%s' "$mv" | grep -qE "Netflix|HBO" && echo 1 || echo 0) "Movies rows: $(titles "$mv")"
+
+# --- C7: Mom (Nuvio, no Trakt): her Nuvio list, add and remove reach Nuvio for her profile
+go --es testProfile mom
+mh=$(waitpage home "My List:" 15)
+go --es testListAdd tt0068646 --es testListRemove tt0120737
+waitlog "my list remove tt0120737" 6
+a7=$(log | grep -o "my list \(add\|remove\) tt[0-9]* via .*" | sort | paste -sd';')
+calls=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/library | python3 -I -c 'import sys, json; print(";".join(c for c in json.load(sys.stdin)["calls"] if not c.startswith("pull")))')
+res C7 $(printf '%s' "$mh" | grep -qF "My List:Mom List Film" && [ "$a7" = "my list add tt0068646 via nuvio: true;my list remove tt0120737 via nuvio: true" ] \
+  && printf '%s' "$calls" | grep -q "push 2 tt0068646 marquee-" && printf '%s' "$calls" | grep -q "delete 2 tt0120737" && echo 1 || echo 0) \
+  "Mom's My List: $(printf '%s' "$mh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'); $a7; Nuvio got: $calls"
+
+# --- C8: the Stremio profile
+go --es testProfile stremio
+sh=$(waitpage home "My List:" 15)
+res C8 $(printf '%s' "$sh" | grep -qF "My List:Stremio List Film" && echo 1 || echo 0) "Stremio's My List: $(printf '%s' "$sh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//')"
+
+# --- C10: Settings
+go --es testProfile bikram --es testSettings 1
+waitlog "all rows:" 8
+r=$(log | grep "all rows:" | tail -1 | sed 's/.*all rows: //')
+echo "settings: $r" >> "$OUT/result.txt"
+res C10 $([ -n "$r" ] && ! printf '%s' "$r" | grep -qE "Rows on Home|Browse rows on Home" && echo 1 || echo 0) "Settings rows without Rows on Home / Browse rows on Home"
+
+echo "TOTAL $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
+exit $fail

@@ -110,13 +110,11 @@ object Prefs {
     }
 
     // ---- Home ----
-    val HOME_ROWS = listOf(10, 20, 30, 40)
     val showAnime get() = on("anime", false)
     val showMovies get() = on("page_movies", true)
     val showShows get() = on("page_shows", true)
     val showLibrary get() = on("page_library", true)
     val continueFirst get() = on("cw_first", true)
-    val homeRows get() = HOME_ROWS[choice("home_rows", 1).coerceIn(0, 3)]
     val hideWatched get() = on("hide_watched", false)
 
     // ---- Ratings ----

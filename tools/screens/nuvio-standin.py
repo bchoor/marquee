@@ -8,6 +8,11 @@ Serves what Marquee calls: the discovery file, TV code sign-in (approved on a po
 PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests. Also a stand-in Stremio API (/api/...):
 the account's add-ons (Gamma) and an empty library. Tokens last 1 s, so a
 restarted app must refresh. Every request is logged as "METHOD PATH" (grant type included).
+
+POST /test/hub {"on": true} (tools/screens/tests/home-hub.sh): Bikram's profile gains "Stand-in Streaming" (catalogs
+Netflix movies and shows, HBO Max movies, Popular movies), the Stremio library has a title part-way and one on My List,
+a stand-in Jellyfin answers under /jf, a Marquee server under / serves the "hulu" plugin's Up next, and the profiles'
+My Lists (sync_*_library: Mom has one film) are kept; /test/library shows them and every library call.
 """
 import json, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -26,6 +31,11 @@ PROFILES = [
 ]
 START = [dict(p) for p in PROFILES]
 pushed = []
+hub = [False]
+LIB = {2: [{"content_id": "tt0120737", "content_type": "movie", "name": "Mom List Film", "poster": BASE + "/img/p.png", "added_at": 1}]}
+libcalls = []
+CATALOGS = [("movie", "nfx", "Netflix"), ("series", "nfx", "Netflix"), ("movie", "hbm", "HBO Max"), ("movie", "pop", "Popular")]
+IDS = {"movie/nfx": "tt1000001", "series/nfx": "tt1000002", "movie/hbm": "tt1000003", "movie/pop": "tt1000004"}
 ADDONS = {
     1: [("cinemeta", "Stand-in Cinemeta", 0, True), ("alpha", "Alpha", 1, True), ("off", "Switched off", 2, False)],
     2: [("beta", "Beta", 0, True), ("cinemeta", "Stand-in Cinemeta", 1, True)],
@@ -65,6 +75,20 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"self_hosted": True, "backend_url": BASE, "publishable_key": "anon",
                                    "capabilities": {"email_password_auth": True, "tv_login": True}})
         if u.path.startswith("/img/"): return self.send(200, PNG, "image/png")
+        if u.path == "/jf/Users/u1/Items":
+            series = "Series" in q.get("IncludeItemTypes", [""])[0]
+            it = {"Id": "j2" if series else "j1", "Name": "JF Show" if series else "JF Movie", "Type": "Series" if series else "Movie",
+                  "ProviderIds": {"Imdb": "tt0108778" if series else "tt0076759"}, "ImageTags": {"Primary": "x"}}
+            return self.send(200, {"Items": [it]})
+        if u.path == "/plugins/hulu/stremio/manifest.json":
+            return self.send(200, {"id": "marquee.plugin.hulu", "name": "Hulu", "version": "1.0.0", "resources": ["catalog"], "types": ["series"],
+                                   "catalogs": [{"type": "series", "id": "upnext", "name": "Up next"}]})
+        if u.path == "/plugins/hulu/stremio/catalog/series/upnext.json":
+            return self.send(200, {"metas": [{"id": "hulu:show1", "type": "series", "name": "Hulu Show", "poster": BASE + "/img/p.png"}]})
+        if u.path.startswith("/addon/streaming/catalog/"):
+            t, c = u.path.split("/")[4], u.path.split("/")[5].replace(".json", "")
+            name = {(a, b): n for a, b, n in CATALOGS}.get((t, c), c)
+            return self.send(200, {"metas": [{"id": IDS.get(t + "/" + c, "tt1999999"), "type": t, "name": "%s %s title" % (name, t), "poster": BASE + "/img/p.png"}]})
         if u.path == "/rest/v1/addons":
             pid = int(q.get("profile_id", ["eq.1"])[0].split(".")[1])
             rows = [{"url": "%s/addon/%s/manifest.json" % (BASE, i), "name": n, "sort_order": o, "enabled": e} for i, n, o, e in ADDONS.get(pid, [])]
@@ -73,7 +97,8 @@ class H(BaseHTTPRequestHandler):
             if slow[0]: time.sleep(3)
             i = u.path.split("/")[2]
             name = {a[0]: a[1] for v in ADDONS.values() for a in v}.get(i, i)
-            return self.send(200, {"id": "standin." + i, "name": name, "version": "1.0.0", "resources": ["stream"], "types": ["movie", "series"], "catalogs": []})
+            cats = [{"type": t, "id": c, "name": n} for t, c, n in CATALOGS] if i == "streaming" else []
+            return self.send(200, {"id": "standin." + i, "name": name, "version": "1.0.0", "resources": ["catalog", "stream"] if cats else ["stream"], "types": ["movie", "series"], "catalogs": cats})
         return self.send(404, {"message": "not found"})
 
     def do_POST(self):
@@ -83,7 +108,17 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/addonCollectionGet":
             m = {"id": "standin.gamma", "name": "Gamma", "version": "1.0.0", "resources": ["stream"], "types": ["movie", "series"], "catalogs": []}
             return self.send(200, {"result": {"addons": [{"transportUrl": BASE + "/addon/gamma/manifest.json", "manifest": m}]}})
-        if u.path == "/api/datastoreGet": return self.send(200, {"result": []})
+        if u.path == "/api/datastoreGet":
+            if not hub[0]: return self.send(200, {"result": []})
+            st = {"timeOffset": 600000, "duration": 3000000, "lastWatched": "2026-12-01T10:00:00.000Z", "video_id": "tt0903747:1:2"}
+            return self.send(200, {"result": [
+                {"_id": "tt0903747", "type": "series", "name": "Breaking Bad", "poster": "", "removed": False, "temp": True, "_mtime": "2026-12-01T10:00:00.000Z", "state": st},
+                {"_id": "tt0133093", "type": "movie", "name": "Stremio List Film", "poster": "", "removed": False, "temp": False, "_mtime": "2026-11-30T10:00:00.000Z", "state": {"timeOffset": 0}}]})
+        if u.path == "/test/hub":
+            hub[0] = bool(b.get("on"))
+            if hub[0] and ("streaming", "Stand-in Streaming", 2, True) not in ADDONS[1]: ADDONS[1].append(("streaming", "Stand-in Streaming", 2, True))
+            return self.send(200, {"hub": hub[0]})
+        if u.path == "/test/library": return self.send(200, {"lib": LIB, "calls": libcalls})
         if u.path == "/test/slow":
             slow[0] = bool(b.get("on"))
             return self.send(200, {"slow": slow[0]})
@@ -121,6 +156,23 @@ class H(BaseHTTPRequestHandler):
         if rpc == "sync_pull_profile_locks": return self.send(200, [{"profile_index": 3, "pin_enabled": True}])
         if rpc == "get_avatar_catalog": return self.send(200, [{"id": "cat-1", "display_name": "Cat", "storage_path": BASE + "/img/cat.png", "category": "x"}])
         if rpc == "get_sync_owner": return self.send(200, "owner-1")
+        if rpc == "sync_pull_library":
+            p, off, lim = b.get("p_profile_id"), b.get("p_offset", 0), b.get("p_limit", 200)
+            libcalls.append("pull %s" % p)
+            return self.send(200, LIB.get(p, [])[off:off + lim])
+        if rpc == "sync_push_library_items":
+            p = b.get("p_profile_id")
+            for it in b.get("p_items") or []:
+                LIB.setdefault(p, [])
+                LIB[p] = [x for x in LIB[p] if x["content_id"] != it["content_id"]] + [it]
+                libcalls.append("push %s %s %s" % (p, it["content_id"], b.get("p_origin_client_id", "")[:8]))
+            return self.send(200, None)
+        if rpc == "sync_delete_library_items":
+            p = b.get("p_profile_id")
+            for k in b.get("p_keys") or []:
+                LIB[p] = [x for x in LIB.get(p, []) if x["content_id"] != k["content_id"]]
+                libcalls.append("delete %s %s" % (p, k["content_id"]))
+            return self.send(200, None)
         if rpc == "verify_profile_pin":
             ok = b.get("p_profile_id") == 3 and b.get("p_pin") == "1234"
             return self.send(200, [{"unlocked": ok, "retry_after_seconds": 0}])

@@ -240,6 +240,8 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         }
         // a Live TV channel: its logo whole on the card, its group under its name; OK plays it
         val channel = item.type == Live.TYPE
+        // a Hub tile: OK opens its service's page; no quick menu, nothing to play
+        val tile = item.type == HomeActivity.HUB_TYPE
         holder.image.scaleType = if (channel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         holder.image.setPadding(if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(12) else 0, if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(30) else 0)
         if (wide && channel) {
@@ -251,13 +253,15 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             holder.image.load(item.poster.ifEmpty { null })
         } else if (wide) {
             (holder.card.tag as android.widget.TextView).text = item.name
+            // a Hub tile has no picture: its name shows once, in the bottom line
+            if (tile) holder.title.text = ""
             // Continue watching: "94 min left · 2006 · ★ 8.0" (collections keep their own line)
             fun fillWide() {
-                holder.sub?.text = if (item.type == Collections.TYPE) item.subtitle
+                holder.sub?.text = if (item.type == Collections.TYPE || item.type == HomeActivity.HUB_TYPE) item.subtitle
                     else listOf(item.subtitle, Session.yearOf(item), Session.scoresLine(item)).filter { it.isNotEmpty() }.joinToString("  ·  ")
             }
             fillWide()
-            if (item.type != Collections.TYPE) {
+            if (item.type != Collections.TYPE && item.type != HomeActivity.HUB_TYPE) {
                 Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
             }
             holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (holder.card.layoutParams.width * item.progress).toInt() }
@@ -277,9 +281,9 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         }
         holder.card.setOnClickListener { onOpen(item) }
         // the same three keys on every poster in the app: OK opens, ▶ plays, Hold OK the quick menu
-        holder.card.setOnLongClickListener { v -> if (!channel) v.context.activity()?.let { QuickMenu.show(it, v, item) }; true }
+        holder.card.setOnLongClickListener { v -> if (!channel && !tile) v.context.activity()?.let { QuickMenu.show(it, v, item) }; true }
         holder.card.setOnKeyListener { v, code, e ->
-            if (code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY && code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return@setOnKeyListener false
+            if (tile || code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY && code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return@setOnKeyListener false
             if (e.action == android.view.KeyEvent.ACTION_UP) { if (channel) onOpen(item) else v.context.activity()?.let { QuickMenu.play(it, item) } }
             true
         }

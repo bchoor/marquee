@@ -19,6 +19,11 @@ object TestSeed {
     suspend fun slow() { Prefs.text("test_slow").toLongOrNull()?.takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) } }
 
     fun apply(ctx: Context, i: Intent) {
+        // "testJellyfin": a stand-in Jellyfin's address, signed in as a test user ("" signs out) (tools/screens/tests/home-hub.sh)
+        i.getStringExtra("testJellyfin")?.let { base ->
+            for ((k, v) in listOf("emby_server" to base, "emby_token" to if (base.isEmpty()) "" else "tok", "emby_user_id" to if (base.isEmpty()) "" else "u1",
+                "emby_user_name" to "test", "emby_kind" to "jellyfin")) Prefs.setText(k, v)
+        }
         if (i.hasExtra("testSlowMs")) Prefs.setText("test_slow", i.getIntExtra("testSlowMs", 0).toString())
         // "testLibrary": two titles part-way through, so Home has a Continue watching row
         // "testShowType": the kind the show's entry was written with (tools/screens/tests/cw-show.sh: not "series")

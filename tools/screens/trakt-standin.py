@@ -85,6 +85,7 @@ class H(BaseHTTPRequestHandler):
         mv = lambda t, i: {"title": t, "year": 2020, "ids": {"imdb": i}}
         rows = {
             "/sync/watchlist/movies": [{"movie": mv(f"Watchlist acct-{n}", "tt0111161")}],
+            "/sync/watchlist": [{"type": "movie", "listed_at": "2026-12-01T00:00:00.000Z", "movie": mv(f"Watchlist acct-{n}", "tt0111161")}],
             "/recommendations/movies": [mv(f"Recommended acct-{n}", "tt0068646")],
             "/recommendations/shows": [mv(f"Recommended show acct-{n}", "tt0903747")],
             "/movies/trending": [{"watchers": 1, "movie": mv("Trending movie", "tt0468569")}],

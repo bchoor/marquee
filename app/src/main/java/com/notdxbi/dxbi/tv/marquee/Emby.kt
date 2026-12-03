@@ -252,15 +252,15 @@ object Emby {
         )
     }
 
-    /** "Emby · Recently added movies" (or Jellyfin's) and "… shows": newest first, only titles Marquee can open (with an IMDb id) */
+    /** Home's "Recently added" (Bikram, 2026-12-03: one row): movies and shows newest first, in turn; only titles Marquee can open (with an IMDb id) */
     suspend fun rows(): List<Row> {
         if (!signedIn) return emptyList()
-        val fields = "Fields=ProviderIds,Overview,ProductionYear&ImageTypeLimit=1&EnableUserData=false&Recursive=true&Limit=40"
+        val fields = "Fields=ProviderIds,Overview,ProductionYear&ImageTypeLimit=1&EnableUserData=false&Recursive=true&Limit=20"
         val movies = obj("/Users/$userId/Items?IncludeItemTypes=Movie&SortBy=DateCreated&SortOrder=Descending&$fields").optJSONArray("Items").objects().mapNotNull(::item)
         val shows = obj("/Users/$userId/Items?IncludeItemTypes=Series&SortBy=DateLastContentAdded&SortOrder=Descending&$fields").optJSONArray("Items").objects().mapNotNull(::item)
-        return listOfNotNull(
-            movies.takeIf { it.isNotEmpty() }?.let { Row("$serverName · Recently added movies", it, kind = "movie") },
-            shows.takeIf { it.isNotEmpty() }?.let { Row("$serverName · Recently added shows", it, kind = "series") },
-        )
+        val both = (0 until maxOf(movies.size, shows.size)).flatMap { i -> listOfNotNull(movies.getOrNull(i), shows.getOrNull(i)) }
+        return listOfNotNull(both.takeIf { it.isNotEmpty() }?.let { Row(RECENT, it, kind = "jellyfin") })
     }
+
+    const val RECENT = "Recently added"
 }
