@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Live TV subtitles wherever the channel has them (Bikram, 2026-12-03: "I want to make sure that at least we are
-# getting the subtitles if we can get them"). Settings stay at their default (Subtitles: Forced only).
-# Stand-in only: a local server with two HLS channels, each with a WebVTT subtitle track marked DEFAULT=NO.
-#  C1 channel 1, subtitle track tagged English: subtitle words on screen within 10 s of its first frame
-#  C2 channel 2, subtitle track with no language tag (like the Pluto copies): the same
-# Read from the debug log (MarqueeLive first frame, MarqueeSubs first cue) plus a screenshot each.
+# Live TV subtitles (Bikram, 2026-12-03): off by default (live captions often run late); turned on for a given channel
+# from the player Subtitles menu, and the TV remembers that channel (SQLite).
+# Stand-in only: a local server with HLS channels, each with an English WebVTT subtitle track
+# (channel 1 tagged English and marked DEFAULT=YES; channel 2 with no language tag, like the Pluto copies).
+#  C1 channel 1 opens with no subtitles (none within 8 s of its first frame), though its track is marked default
+#  C2 Down, Down (player menu), Subtitles, its track: subtitles show, and the choice is written for channel 1
+#  C3 the app closed and opened again on channel 1: its subtitles show by themselves
+#  C4 channel 2 still opens without (per channel); turned on there and reopened, its untagged track shows
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -16,12 +18,12 @@ T0=$(date +%s)
 ffmpeg -loglevel error -f lavfi -i color=c=orange:size=200x100 -frames:v 1 "$WORK/logo.png"
 printf 'WEBVTT\n\n00:00:00.000 --> 00:02:00.000\nLIVE SUBTITLE TEST\n' > "$WORK/s.vtt"
 mkdir -p "$WORK/h"
-ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=10:duration=60 -i "$WORK/s.vtt" -map 0:v -map 1:s \
+ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=10:duration=120 -i "$WORK/s.vtt" -map 0:v -map 1:s \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 20 -c:s webvtt -f hls -hls_time 2 -hls_list_size 0 \
   -master_pl_name unused.m3u8 -var_stream_map "v:0,s:0,sgroup:subs" "$WORK/h/v%v.m3u8"
 for n in 1 2 3 4; do
-  LANG_ATTR=""; [ "$n" = 1 ] && LANG_ATTR='LANGUAGE="en",'
-  printf '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",%sNAME="English",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI="h/v0_vtt.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x180,CODECS="avc1.42c00d",SUBTITLES="subs"\nh/v0.m3u8\n' "$LANG_ATTR" > "$WORK/c$n.m3u8"
+  ATTR='DEFAULT=NO,'; [ "$n" = 1 ] && ATTR='LANGUAGE="en",DEFAULT=YES,'
+  printf '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",%sNAME="English",AUTOSELECT=YES,FORCED=NO,URI="h/v0_vtt.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x180,CODECS="avc1.42c00d",SUBTITLES="subs"\nh/v0.m3u8\n' "$ATTR" > "$WORK/c$n.m3u8"
 done
 BASE="http://10.0.2.2:8096"
 { echo "#EXTM3U"; for n in 1 2 3 4; do echo "#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$BASE/logo.png\" group-title=\"US News\",Channel $n"; echo "$BASE/c$n.m3u8"; done; } > "$WORK/playlist.m3u"
@@ -31,23 +33,58 @@ trap 'kill $SERVER 2>/dev/null' EXIT
 echo "ready in $(( $(date +%s) - T0 )) s"
 fail=0
 res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; fi; echo "$r" | tee -a "$OUT/result.txt"; }
-elog() { $A logcat -d -s MarqueeLive:I MarqueeSubs:I | grep -v '^-'; }
+elog() { $A logcat -d -s MarqueeLive:I MarqueeSubs:I MarqueeStore:I MarqueeFocus:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
+key() { $A shell input keyevent "$@"; }
+cue() { elog | grep -q "first subtitle cue shown"; }
 
-one() { # $1 criterion, $2 channel number, $3 what its track is
+open() { # channel number: the app closed, then Live TV opened on that channel, until its first frame
   $A shell am force-stop $PKG
   $A shell "run-as $PKG rm -f files/live-playlist.m3u"
   $A logcat -c
-  $A shell am start -n $HOME_ACT --es testLive "$BASE" --es testLiveFile "c{n}.m3u8" --es testLiveLast "'US News|c$2'" --ez testLiveOpen true >/dev/null
-  if ! waitlog "live first frame" 12; then res "$1" 0 "channel $2 drew no first frame: $(elog | tr '\n' ';')"; return; fi
-  waitlog "first subtitle cue shown" 10
-  $A exec-out screencap -p > "$OUT/$1-channel$2.png"
-  local L; L=$(elog); echo "$L"
-  echo "$L" | grep -q "first subtitle cue shown" && res "$1" 1 "channel $2 ($3): $(echo "$L" | grep -o 'first subtitle cue shown.*' | head -1)" \
-    || res "$1" 0 "channel $2 ($3): no subtitle cue within 10 s of the first frame"
+  $A shell am start -n $HOME_ACT --es testLive "$BASE" --es testLiveFile "c{n}.m3u8" --es testLiveLast "'US News|c$1'" --ez testLiveOpen true >/dev/null
+  waitlog "live first frame" 12
 }
-one C1 1 "track tagged English"
-one C2 2 "track with no language tag"
+turnOn() { # player menu, Subtitles, the channel's track; waits for the choice to be written
+  key 20; sleep 0.8; key 20; sleep 1
+  local i=0
+  until elog | grep -q "focus ctl_subtitles"; do i=$((i+1)); [ $i -gt 12 ] && return 1; key 22; sleep 0.4; done
+  key 23; sleep 0.8; key 20; sleep 0.4; key 23
+  waitlog "write live subs" 3
+}
+
+# C1
+open 1 || { res C1 0 "channel 1 drew no first frame"; exit 1; }
+sleep 8
+L=$(elog)
+if ! cue && echo "$L" | grep -q "live subtitles off for US News|c1"; then res C1 1 "channel 1 opened, subtitles off, no subtitle in 8 s"; else res C1 0 "$(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
+$A exec-out screencap -p > "$OUT/C1-default-off.png"
+
+# C2
+$A logcat -c
+if turnOn && waitlog "first subtitle cue shown" 10; then
+  res C2 1 "$(elog | grep -o 'live subtitles remembered on for [^ ]* *[^ ]*' | head -1); $(elog | grep -o 'first subtitle cue shown.*' | head -1)"
+else res C2 0 "$(elog | grep -E 'focus|live subtitles|write live|cue' | tail -8 | tr '\n' ';')"; fi
+$A exec-out screencap -p > "$OUT/C2-turned-on.png"
+
+# C3
+open 1 && waitlog "first subtitle cue shown" 10
+L=$(elog)
+if echo "$L" | grep -q "live subtitles on for US News|c1" && cue; then res C3 1 "reopened on channel 1: subtitles on and shown"; else res C3 0 "$(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
+$A exec-out screencap -p > "$OUT/C3-remembered.png"
+
+# C4
+open 2; sleep 6
+L=$(elog)
+if ! cue && echo "$L" | grep -q "live subtitles off for US News|c2"; then
+  $A logcat -c
+  turnOn
+  open 2 && waitlog "first subtitle cue shown" 10
+  L=$(elog)
+  if echo "$L" | grep -q "live subtitles on for US News|c2" && cue; then res C4 1 "channel 2 opened off; turned on and reopened, its untagged track shows"
+  else res C4 0 "after turning on: $(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
+else res C4 0 "channel 2 did not open off: $(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
+$A exec-out screencap -p > "$OUT/C4-channel2.png"
 $A shell am force-stop $PKG
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail
