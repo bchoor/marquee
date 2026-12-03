@@ -418,17 +418,81 @@ object Play : PlaybackBus.Listener {
         }
     }
 
-    fun inWatchlist(id: String): Boolean = library[id]?.let { !it.optBoolean("removed") && !it.optBoolean("temp") } == true
+    /**
+     * My List (Bikram, 2026-12-03): the profile's account list (a Nuvio profile's Nuvio list, else the Stremio
+     * library's), combined with the Trakt watchlist when the profile is signed in to Trakt, each title once.
+     * [nuvioList] and [traktList] are what those two last answered; null = not read (or not used).
+     */
+    @Volatile var nuvioList: List<Item>? = null
+    @Volatile var traktList: List<Item>? = null
 
-    /** Adds to or takes off the Stremio library (which Trakt follows, where it's connected) */
+    private val onNuvio: Boolean get() = Nuvio.signedIn && !Plugins.isStremio(Plugins.profile)
+
+    /** My List as shown: the account's list first, then Trakt's titles it doesn't have */
+    val list: List<Item> get() {
+        val account = if (onNuvio) nuvioList.orEmpty() else Session.watchlist(library.values)
+        val trakt = if (Trakt.signedIn) traktList.orEmpty() else emptyList()
+        return (account + trakt).distinctBy { it.id }
+    }
+
+    /** Where My List is read and saved for the current profile: "nuvio" or "stremio", plus "+trakt" */
+    val listSource: String get() = (if (onNuvio) "nuvio" else "stremio") + if (Trakt.signedIn) "+trakt" else ""
+
+    /** Forgets the lists read for the last profile */
+    fun forgetLists() { nuvioList = null; traktList = null }
+
+    /**
+     * The library Continue watching reads, from the profile's own account (Bikram, 2026-12-03): a Nuvio profile's
+     * progress from Nuvio, else the Stremio library. Empty while a read is already under way (title details asked for
+     * during the read come back here through Session.ensureAddons).
+     */
+    suspend fun readLibrary(): List<JSONObject> {
+        if (!Nuvio.signedIn || Plugins.isStremio(Plugins.profile)) return Api.library()
+        if (readingNuvio) return emptyList()
+        readingNuvio = true
+        try { return Nuvio.progress(Plugins.profile) } finally { readingNuvio = false }
+    }
+    @Volatile private var readingNuvio = false
+
+    /** A Nuvio profile's spot also goes to its Nuvio progress (Bikram, 2026-12-03: "it needs to be both") */
+    fun toNuvio(entry: JSONObject) {
+        if (!Nuvio.signedIn || Plugins.isStremio(Plugins.profile)) return
+        val key = Plugins.profile
+        scope.launch { try { Nuvio.saveProgress(key, entry); note("nuvio progress ${entry.optString("_id")} at ${entry.optJSONObject("state")?.optLong("timeOffset")}") } catch (_: Exception) { } }
+    }
+
+    /** Reads My List's Nuvio and Trakt parts again (the Stremio library's is read with the library itself) */
+    suspend fun refreshList() {
+        if (onNuvio) nuvioList = try { Nuvio.library(Plugins.profile) } catch (_: Exception) { nuvioList }
+        if (Trakt.signedIn) traktList = Trakt.watchlist() ?: traktList
+    }
+
+    fun inWatchlist(id: String): Boolean = list.any { it.id == id }
+
+    /** Adds to or takes off My List: in the profile's account list, and on Trakt when signed in (Bikram, 2026-12-03) */
     fun setWatchlist(item: Item, on: Boolean, done: (Boolean) -> Unit) = scope.launch {
-        val entry = Api.libraryItem(library[item.id], item).put("removed", !on).put("temp", false)
+        fun edit(l: List<Item>?) = l?.let { if (on) listOf(item) + it.filter { x -> x.id != item.id } else it.filter { x -> x.id != item.id } }
         try {
-            Api.libraryPut(entry)
-            library[item.id] = entry
-            Trakt.setWatchlist(item, on)
+            // queued until Trakt takes it (Trakt.flush)
+            if (Trakt.signedIn) { Trakt.setWatchlist(item, on); traktList = edit(traktList ?: emptyList()) }
+            if (onNuvio) { Nuvio.setInLibrary(Plugins.profile, item, on); nuvioList = edit(nuvioList ?: emptyList()) }
+            else {
+                val entry = Api.libraryItem(library[item.id], item).put("removed", !on).put("temp", false)
+                Api.libraryPut(entry)
+                library[item.id] = entry
+            }
             done(true)
         } catch (_: Exception) { done(false) }
+    }
+
+    /** A watched film leaves My List everywhere it is: Trakt and the Nuvio profile's list (the Stremio entry is put removed by the caller) */
+    private fun offList(item: Item) {
+        Trakt.setWatchlist(item, false)
+        traktList = traktList?.filter { it.id != item.id }
+        if (onNuvio && nuvioList?.any { it.id == item.id } == true) scope.launch {
+            try { Nuvio.setInLibrary(Plugins.profile, item, false) } catch (_: Exception) { }
+        }
+        nuvioList = nuvioList?.filter { it.id != item.id }
     }
 
     /** Left part-way, so it shows in Continue watching */
@@ -443,7 +507,7 @@ object Play : PlaybackBus.Listener {
         val state = entry.getJSONObject("state")
         val video = state.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: item.id
         state.put("timeOffset", 0).put("lastWatched", Api.now()).put("timesWatched", state.optInt("timesWatched") + 1)
-        if (item.type == "movie") { state.put("flaggedWatched", 1); entry.put("removed", true); Trakt.setWatchlist(item, false) }
+        if (item.type == "movie") { state.put("flaggedWatched", 1); entry.put("removed", true); offList(item) }
         // its own spot and bar go too (WatchState also keeps it in the watched set)
         WatchState.markedWatched(video)
         save(entry, done)
@@ -471,6 +535,7 @@ object Play : PlaybackBus.Listener {
         val id = entry.optString("_id")
         val before = library[id]
         library[id] = entry
+        toNuvio(entry)
         scope.launch {
             try { Api.libraryPut(entry); done(true) }
             catch (_: Exception) { before?.let { library[id] = it }; done(false) }
@@ -509,7 +574,7 @@ object Play : PlaybackBus.Listener {
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
         library[item.id] = entry
-        if (pauseSent) { note("library put (pause)"); scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } } }
+        if (pauseSent) { note("library put (pause)"); scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }; toNuvio(entry) }
     }
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
     override fun onPartyLeave() = Unit
@@ -628,8 +693,9 @@ object Play : PlaybackBus.Listener {
         library[item.id] = entry
         note("library put (close)")
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
+        toNuvio(entry)
         keep("progress") {
-            if (done && item.type == "movie") Trakt.setWatchlist(item, false)
+            if (done && item.type == "movie") offList(item)
             if (done) Trakt.watched(item, video)
             // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
             WatchState.stopped(item, video, time, duration, done, cut = cut)

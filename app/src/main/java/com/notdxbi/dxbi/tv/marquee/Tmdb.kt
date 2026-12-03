@@ -52,29 +52,6 @@ object Tmdb {
 
     fun init(context: Context) { cache = context.applicationContext.getSharedPreferences("tmdb_ids", Context.MODE_PRIVATE) }
 
-    /** One Home row: its title, the TMDB path, and Stremio's type for it */
-    private class List(val title: String, val path: String, val type: String)
-
-    private const val COMEDY = 35
-    private val LISTS = listOf(
-        List("Trending Movies", "/trending/movie/week", "movie"),
-        List("Trending Shows", "/trending/tv/week", "series"),
-        List("Popular Bollywood", "/discover/movie?with_original_language=hi&sort_by=popularity.desc&vote_count.gte=50", "movie"),
-        List("Best Comedies", discover("movie", COMEDY), "movie"),
-        List("Best Comedy Shows", discover("tv", COMEDY), "series"),
-        List("Top Rated Movies", "/movie/top_rated", "movie"),
-        List("Top Rated Shows", "/tv/top_rated", "series"),
-        List("Best Thrillers", discover("movie", 53), "movie"),
-        List("Best Sci-Fi", discover("movie", 878), "movie"),
-        List("Best Action", discover("movie", 28), "movie"),
-        List("Best Crime Shows", discover("tv", 80), "series"),
-        List("Best Documentaries", discover("movie", 99), "movie"),
-    )
-
-    /** The genre's best by score, among titles enough people rated */
-    private fun discover(kind: String, genre: Int) =
-        "/discover/$kind?with_genres=$genre&sort_by=vote_average.desc&vote_count.gte=${if (kind == "movie") 2000 else 500}"
-
     private suspend fun call(path: String): JSONObject? = withContext(Dispatchers.IO) {
         // the emulator walk (debug build, signed out): sample answers from the debug assets, so Discover has posters
         if (Api.preview && token.isEmpty() && !viaServer) return@withContext previewCall(path)
@@ -109,12 +86,6 @@ object Tmdb {
             Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
             else -> null
         }
-    }
-
-    /** Every Home row, in order; rows that fail to load are left out */
-    suspend fun rows(): kotlin.collections.List<Row> = if (!enabled || (Api.preview && token.isEmpty())) emptyList() else offMain {
-        LISTS.map { l -> async { items(l.path, l.type).takeIf { it.isNotEmpty() }?.let { Row(l.title, it, kind = l.type) } } }
-            .awaitAll().filterNotNull()
     }
 
     /** Titles TMDB recommends for one title, by its IMDb id */

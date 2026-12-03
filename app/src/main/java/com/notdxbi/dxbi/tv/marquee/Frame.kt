@@ -606,7 +606,8 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         Entry(HomeActivity.COLLECTIONS, R.drawable.ic_mq_collections, "Collections"),
         Entry(HomeActivity.ANIME, R.drawable.ic_mq_anime, "Anime"),
         Entry(HomeActivity.MY_LIST, Icons.MY_LIST, "My List"),
-    ) + Plugins.on.map { (id, name) -> Entry(Plugins.PAGE + id, 0, name, LetterIcon(name, act)) } + listOf(
+        // the streaming services (and the server's plugins, e.g. Hulu), each a tile on its own page (Bikram, 2026-12-03)
+        Entry(HomeActivity.HUB, R.drawable.ic_mq_hub, "Hub"),
         Entry("settings", R.drawable.ic_mq_settings, "Settings"),
     )
     private val items = LinkedHashMap<String, LinearLayout>()
@@ -1163,6 +1164,8 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         backdrop.load(backdropFor(item))
         plot.text = item.description
         if (item.type == Collections.TYPE) { showCollection(item); return }
+        // a Hub tile: the service's rows, nothing to play from here
+        if (item.type == HomeActivity.HUB_TYPE) { meta.set(listOf(item.subtitle)); keys.visibility = View.INVISIBLE; return }
         val scoreName = if (tmdbScore) "TMDB" else "IMDb"
         meta.set(MetaLine.of(Session.yearOf(item), "", "", item.rating, item, scoreName) + item.subtitle)
         job = act.lifecycleScope.launch {

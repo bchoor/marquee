@@ -85,6 +85,9 @@ class H(BaseHTTPRequestHandler):
         mv = lambda t, i: {"title": t, "year": 2020, "ids": {"imdb": i}}
         rows = {
             "/sync/watchlist/movies": [{"movie": mv(f"Watchlist acct-{n}", "tt0111161")}],
+            # the combined watchlist: one title saved outside Marquee (Kodi, say) and one the Nuvio list also has
+            "/sync/watchlist": [{"type": "movie", "listed_at": "2026-12-01T00:00:00.000Z", "movie": mv(f"Watchlist acct-{n}", "tt0111161")},
+                                {"type": "movie", "listed_at": "2026-11-30T00:00:00.000Z", "movie": mv("Both lists film", "tt0167260")}],
             "/recommendations/movies": [mv(f"Recommended acct-{n}", "tt0068646")],
             "/recommendations/shows": [mv(f"Recommended show acct-{n}", "tt0903747")],
             "/movies/trending": [{"watchers": 1, "movie": mv("Trending movie", "tt0468569")}],

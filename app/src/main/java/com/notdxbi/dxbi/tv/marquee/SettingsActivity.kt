@@ -133,13 +133,12 @@ open class SettingsActivity : PageActivity() {
             listOf<Row>(Row.Head("Add-on")) + (ordered + (Session.addons - ordered.toSet())).map { Row.AddonLine(it) }
                 .ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
         },
-        Section("Home", R.drawable.ic_mq_home, "Rows come from your add-ons (Add-ons > Home catalogs). The side menu and how Home shows them.") { listOf(
+        Section("Home", R.drawable.ic_mq_home, "Home has your own rows; the add-ons' catalogs are on Movies, Shows and Hub. The side menu and how Home shows them.") { listOf(
             Row.Head("Side menu"),
-            Row.Chips("Pages", "Shown in the side menu. Anime also brings its rows to Home", listOf("Movies", "Shows", "Anime", "My List"),
+            Row.Chips("Pages", "Shown in the side menu", listOf("Movies", "Shows", "Anime", "My List"),
                 { i -> Prefs.on(PAGE_KEYS[i], i != 2) }, { i, on -> Prefs.setOn(PAGE_KEYS[i], on); render() }),
             Row.Head("Home rows"),
             Row.Sw("Continue watching first", "", "cw_first", true),
-            Row.Opt("Rows on Home", "Fewer rows load faster and use less memory", "home_rows", Prefs.HOME_ROWS.map { "$it" }, 1),
             Row.Sw("Hide what I've watched", "In catalog rows (not in My List)", "hide_watched", false),
             Row.Soon("Play the trailer in the banner", "Coming in a later release"),
         ) },
@@ -150,10 +149,9 @@ open class SettingsActivity : PageActivity() {
             // each profile signs in to its own Trakt account, once on each TV
             if (Trakt.available) Row.Action("Trakt account", "${Plugins.profileLabel(Plugins.profile)}'s account on this TV · " +
                 Trakt.userName.ifEmpty { "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign out") { if (Trakt.userName.isEmpty()) traktSignIn() else { Trakt.signOut(); render() } } else null,
-            if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Watchlist, Recommended and Trending from your Trakt account", "trakt_rows", true) else null,
+            if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Recommended and Trending from Trakt", "trakt_rows", true) else null,
             Row.Head("TMDB"),
             Row.Info("Built in, no key needed", "Gives cast rows, More like this, season trailers and Discover") { "" },
-            if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated, the best of each genre, and season trailers", "tmdb_rows", true) else null,
         ) },
         Section("Local library", R.drawable.ic_mq_movie, "Your own server, shown beside the add-ons.") { listOf(
             Row.Info("Media server", "Jellyfin") { Emby.server.removePrefix("http://").ifEmpty { "Not set: sign in to add it" } },
@@ -313,6 +311,8 @@ open class SettingsActivity : PageActivity() {
         if (BuildConfig.DEBUG && rows.any { it is Row.AddonLine }) android.util.Log.i("MarqueeOrder", "rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
             val n = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == r.addon.id }
             "${if (n >= 0) "${n + 1}" else "·"} ${r.addon.name}${if (moving == r.addon.id) " (moving)" else ""}" })
+        // debug: every section's row titles, for tools/screens/tests/home-hub.sh (C10)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSettings", "all rows: " + sections.joinToString(" | ") { s -> s.rows().joinToString(" | ") { it.title } })
         // debug: the shown section and its rows, for tools/screens/tests/settings-rework.sh
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSettings", "section ${sections[current].name}: " + rows.filter { it !is Row.Head && it !is Row.Meter }.joinToString(" | ") { r ->
             r.title + when (r) { is Row.Opt -> "=" + r.options[Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)]; is Row.Sw -> "=" + (if (Prefs.on(r.key, r.default)) "on" else "off"); else -> "" } })
@@ -339,7 +339,7 @@ open class SettingsActivity : PageActivity() {
         setPadding(dp(14), 0, dp(14), dp(6))
         addView(View(context), LinearLayout.LayoutParams(dp(NUM), 1))
         addView(label("Add-on (sources in this order)", 11f, Ui.MUTED), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(label("Home catalogs", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(label("Catalogs", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(label("Sources & subtitles", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(COL), ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
@@ -537,11 +537,11 @@ open class SettingsActivity : PageActivity() {
             .show()
     }
 
-    /** OK on an add-on: move it in the order, or turn its Home catalogs or its sources and subtitles on or off */
+    /** OK on an add-on: move it in the order, or turn its catalogs or its sources and subtitles on or off */
     private fun addonMenu(a: Addon, ranked: Boolean) {
         val items = listOfNotNull(
             "Move".takeIf { ranked },
-            ("Home catalogs: " + if (Prefs.catalogsOn(a.id)) "On" else "Off").takeIf { a.homeCatalogs().isNotEmpty() },
+            ("Catalogs: " + if (Prefs.catalogsOn(a.id)) "On" else "Off").takeIf { a.homeCatalogs().isNotEmpty() },
             ("Sources & subtitles: " + if (Prefs.streamsOn(a.id)) "On" else "Off").takeIf { hasSources(a) },
         )
         if (items.isEmpty()) return
@@ -550,7 +550,7 @@ open class SettingsActivity : PageActivity() {
             .setItems(items.toTypedArray()) { _, i ->
                 when {
                     items[i] == "Move" -> moving = a.id
-                    items[i].startsWith("Home") -> Prefs.setCatalogs(a.id, !Prefs.catalogsOn(a.id))
+                    items[i].startsWith("Catalogs") -> Prefs.setCatalogs(a.id, !Prefs.catalogsOn(a.id))
                     else -> Prefs.setStreams(a.id, !Prefs.streamsOn(a.id))
                 }
                 render()

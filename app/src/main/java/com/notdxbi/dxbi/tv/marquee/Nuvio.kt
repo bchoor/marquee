@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * run time from its discovery file, so no key is built into the app. The sign-in stays on this TV.
  *
  * Profiles map onto Marquee's: the account's first profile is the main one (""), the others are keyed by
- * their name as Marquee writes it ([Plugins.profileName]), so "Mom" is "mom" everywhere else in the app.
+ * their name as Marquee writes it ([Plugins.profileName]), so "Kids" is "kids" everywhere else in the app.
  */
 object Nuvio {
     private const val OFFICIAL = "https://api.nuvio.tv/.well-known/nuvio"
@@ -292,6 +292,104 @@ object Nuvio {
             .map { u -> async { try { Addon(u, Api.read(u, 10_000) { it }) } catch (_: Exception) { null } } }
             .awaitAll().filterNotNull()
             .also { list -> if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
+    }
+
+    // ---- My List (the profile's library in the account, as Nuvio's own apps keep it: sync_*_library RPCs) ----
+    /** The account's id for a profile: the main profile is 1 */
+    private fun profileId(key: String) = (profile(key) ?: profiles.firstOrNull())?.index ?: 1
+
+    /** This TV's sync client id, which Nuvio records with each change it makes (letters, digits, - and _) */
+    private val clientId: String get() = Prefs.text("nuvio_client").ifEmpty {
+        ("marquee-" + java.util.UUID.randomUUID().toString().replace("-", "")).also { Prefs.setText("nuvio_client", it) }
+    }
+
+    /** The profile's My List, newest first */
+    suspend fun library(key: String): List<Item> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<Pair<Item, Long>>()
+        var offset = 0
+        while (true) {
+            val page = JSONArray(rpc("sync_pull_library", JSONObject().put("p_profile_id", profileId(key)).put("p_limit", 200).put("p_offset", offset)))
+            for (i in 0 until page.length()) {
+                val o = page.optJSONObject(i) ?: continue
+                fun t(k: String) = o.optString(k).takeIf { it != "null" }.orEmpty()
+                val id = t("content_id").takeIf { it.isNotEmpty() } ?: continue
+                out += Item(id, t("content_type"), t("name"), t("poster"), t("background"), t("description"), t("release_info"),
+                    rating = o.optDouble("imdb_rating", 0.0).takeIf { it > 0 }?.let { String.format(java.util.Locale.US, "%.1f", it) }.orEmpty()) to o.optLong("added_at")
+            }
+            if (page.length() < 200) break
+            offset += 200
+        }
+        out.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /** Adds a title to the profile's My List ([on]) or takes it off */
+    suspend fun setInLibrary(key: String, item: Item, on: Boolean) {
+        val type = if (item.type == "movie") "movie" else "series"
+        val params = JSONObject().put("p_profile_id", profileId(key)).put("p_origin_client_id", clientId)
+        if (on) rpc("sync_push_library_items", params.put("p_items", JSONArray().put(JSONObject()
+            .put("content_id", item.id).put("content_type", type).put("name", item.name)
+            .put("poster", item.poster.ifEmpty { null } ?: JSONObject.NULL).put("poster_shape", "POSTER")
+            .put("background", item.background.ifEmpty { null } ?: JSONObject.NULL)
+            .put("description", item.description.ifEmpty { null } ?: JSONObject.NULL)
+            .put("release_info", item.year.ifEmpty { null } ?: JSONObject.NULL)
+            .put("imdb_rating", item.rating.toDoubleOrNull() ?: JSONObject.NULL)
+            .put("genres", JSONArray()).put("addon_base_url", JSONObject.NULL).put("added_at", System.currentTimeMillis()))))
+        else rpc("sync_delete_library_items", params.put("p_keys", JSONArray().put(JSONObject().put("content_id", item.id).put("content_type", type))))
+    }
+
+    /**
+     * The profile's progress as Nuvio keeps it (sync_pull_watch_progress: position and duration in ms, last_watched in
+     * epoch ms), shaped as Stremio library entries so Continue watching reads it as it reads the Stremio library
+     * (Bikram, 2026-12-03: Continue watching from the profile's own account). One entry per title, its latest play;
+     * a title past 90% is left out, as Nuvio does. Names and posters come from the add-ons' details.
+     */
+    suspend fun progress(key: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        val rows = JSONArray(rpc("sync_pull_watch_progress", JSONObject().put("p_profile_id", profileId(key))))
+        val latest = mutableMapOf<String, JSONObject>()
+        for (i in 0 until rows.length()) {
+            val o = rows.optJSONObject(i) ?: continue
+            val id = o.optString("content_id").takeIf { it.isNotEmpty() && it != "null" } ?: continue
+            if (o.optLong("last_watched") > (latest[id]?.optLong("last_watched") ?: -1)) latest[id] = o
+        }
+        val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        val open = latest.values.filter { o -> val d = o.optLong("duration"); o.optLong("position") > 0 && d > 0 && o.optLong("position") < d * 0.9 }
+            .sortedByDescending { it.optLong("last_watched") }.take(20)
+        coroutineScope {
+            open.map { o -> async {
+                val type = if (o.optString("content_type") == "movie") "movie" else "series"
+                val m = Session.meta(type, o.optString("content_id"))
+                JSONObject().put("_id", o.optString("content_id")).put("type", type)
+                    .put("name", m?.optString("name").orEmpty()).put("poster", m?.optString("poster").orEmpty())
+                    .put("removed", false).put("temp", true).put("_mtime", iso.format(java.util.Date(o.optLong("last_watched"))))
+                    .put("state", JSONObject().put("timeOffset", o.optLong("position")).put("duration", o.optLong("duration"))
+                        .put("lastWatched", iso.format(java.util.Date(o.optLong("last_watched"))))
+                        .put("video_id", o.optString("video_id").takeIf { it != "null" }.orEmpty()))
+            } }.awaitAll()
+        }
+    }
+
+    /**
+     * Keeps a spot in the profile's Nuvio progress too (Bikram, 2026-12-03: "it needs to be both"), from a Stremio
+     * library entry: a spot left part-way is pushed (sync_push_watch_progress), a finished or dropped one (spot 0)
+     * is deleted (sync_delete_watch_progress). Keys as Nuvio writes them: the IMDb id for a film,
+     * "<id>_s<season>e<episode>" for an episode.
+     */
+    suspend fun saveProgress(key: String, entry: JSONObject) {
+        val st = entry.optJSONObject("state") ?: return
+        val id = entry.optString("_id").takeIf { it.startsWith("tt") } ?: return
+        val type = if (entry.optString("type") == "movie") "movie" else "series"
+        val video = st.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: id
+        val parts = video.split(':')
+        val ep = if (type == "series" && parts.size >= 3) parts[parts.size - 2].toIntOrNull()?.let { s -> parts.last().toIntOrNull()?.let { e -> s to e } } else null
+        val progressKey = ep?.let { "${id}_s${it.first}e${it.second}" } ?: id
+        val params = JSONObject().put("p_profile_id", profileId(key)).put("p_origin_client_id", clientId)
+        val at = st.optLong("timeOffset")
+        if (at <= 0) { rpc("sync_delete_watch_progress", params.put("p_keys", JSONArray().put(progressKey))); return }
+        rpc("sync_push_watch_progress", params.put("p_entries", JSONArray().put(JSONObject()
+            .put("content_id", id).put("content_type", type).put("video_id", video)
+            .put("season", ep?.first ?: JSONObject.NULL).put("episode", ep?.second ?: JSONObject.NULL)
+            .put("position", at).put("duration", st.optLong("duration")).put("last_watched", System.currentTimeMillis())
+            .put("progress_key", progressKey))))
     }
 
     /** "2026-12-03T05:40:00.123+00:00" to millis (Android 7 has no java.time) */

@@ -36,6 +36,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
+        // a Hub tile: that service's page
+        HUB_TYPE -> { openedTile = it.id; showPage(SERVICE + it.id) }
         // a plugin's Up next card plays its episode
         else -> { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
     } })
@@ -65,6 +67,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val allRows = mutableListOf<Row>()
     /** The Trakt rows on Home, as the Marquee server last sent them */
     private var traktTitles = listOf<String>()
+    private var lastLogged = ""
+    /** The Hub tile that opened the service page shown, so Back lands on it again */
+    private var openedTile = ""
     private var loadedOnce = false
     private var page = HOME
     private var loaded = false
@@ -186,7 +191,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun reloadForProfile() {
         loadJob?.cancel()
         Session.addons = emptyList()
-        allRows.clear(); traktTitles = listOf(); frontTitles.clear(); liveCards = emptyList(); libraryRead = false
+        allRows.clear(); traktTitles = listOf(); frontTitles.clear(); liveCards = emptyList(); libraryRead = false; Play.forgetLists()
         settled = false; userMoved = false; collectionRows.clear(); candidates = emptyList()
         render()
         refreshMenu()
@@ -230,6 +235,17 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // which a debug build can take over adb (a release build takes them only in Settings)
         i.getStringExtra("testTrakt")?.let { Prefs.setText("test_trakt_api", it) }
         if (i.hasExtra("testTraktId")) Trakt.setApp(i.getStringExtra("testTraktId").orEmpty(), i.getStringExtra("testTraktSecret").orEmpty())
+        // "testListAdd" / "testListRemove": an IMDb id put on or taken off My List, wherever it lives for the profile (home-hub.sh C6-C8)
+        for ((k, on) in listOf("testListAdd" to true, "testListRemove" to false)) i.getStringExtra(k)?.let { id ->
+            Play.setWatchlist(Item(id, "movie", "Test film", "", "", "", ""), on) { ok -> android.util.Log.i("MarqueeHome", "my list ${if (on) "add" else "remove"} $id via ${Play.listSource}: $ok") }
+        }
+        // "testSpot": "id:video:positionMs:durationMs", a spot kept as the player keeps it, for the profile's Nuvio progress (home-hub.sh C19)
+        i.getStringExtra("testSpot")?.split(':')?.takeIf { it.size >= 4 }?.let { p ->
+            val video = p.subList(1, p.size - 2).joinToString(":")
+            val entry = JSONObject().put("_id", p[0]).put("type", if (video.contains(':')) "series" else "movie")
+                .put("state", JSONObject().put("timeOffset", p[p.size - 2].toLong()).put("duration", p.last().toLong()).put("video_id", video))
+            Play.toNuvio(entry)
+        }
         // "testTmdbKey": a TMDB key, so a debug build without one shows the TMDB rows (tools/screens/tests/settings-rework.sh)
         i.getStringExtra("testTmdbKey")?.let { Prefs.setText("tmdb_key", it) }
         // "testTraktSignIn": the current profile signs in by device code (the stand-in takes the code at once)
@@ -322,7 +338,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The menu's pages switch in place here; Search keeps the page it came from; over Live TV, Live TV returns to the channel */
     override fun showArea(key: String): Boolean {
         when (key) {
-            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST -> showPage(key)
+            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, HUB -> showPage(key)
             in Plugins.on.map { Plugins.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
             "live" -> if (overLive) backToLive() else return false
@@ -333,8 +349,24 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         return true
     }
 
-    /** Over Live TV, Back from the open menu returns to the channel (instead of asking to exit) */
-    override fun back() { if (overLive && menu.isOpen) backToLive() else super.back() }
+    /**
+     * Over Live TV, Back from the open menu returns to the channel (instead of asking to exit). On a service's page
+     * Back goes to Hub, on that service's tile; Back on Hub opens the menu, as on every page (no loop).
+     */
+    override fun back() {
+        if (overLive && menu.isOpen) { backToLive(); return }
+        if (!menu.isOpen && page.startsWith(SERVICE)) {
+            val tile = page.removePrefix(SERVICE)
+            showPage(HUB)
+            rowsView.post {
+                rows.rows.firstOrNull()?.items?.indexOfFirst { it.id == tile }?.takeIf { it >= 0 }?.let { focusCard(0, it) }
+                if (BuildConfig.DEBUG) rowsView.postDelayed({ android.util.Log.i("MarqueeHome", "back: page=$page focus=${currentFocus?.contentDescription}") }, 300)
+            }
+            return
+        }
+        super.back()
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeHome", "back: page=$page menu open=${menu.isOpen}")
+    }
 
     /** One zone: the rows (nav-spec.md). ◀ at a row's start opens the menu; nothing else leaves them. */
     private val rowsZone by lazy { rowsZone("rows", rowsView) }
@@ -346,11 +378,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
-    private fun catalogSettings() = "${Plugins.on}|${Plugins.profile}|${Prefs.homeRows}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.available && Trakt.rowsOn}|${Trakt.signedIn}|${Prefs.on("tmdb_rows", true)}"
+    private fun catalogSettings() = "${Plugins.on}|${Plugins.profile}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.available && Trakt.rowsOn}|${Trakt.signedIn}"
 
     private fun showPage(p: String) {
         page = p
-        menu.mark(p)
+        menu.mark(menuKey(p))
         if (p == COLLECTIONS && collectionRows.isEmpty()) {
             render()
             status.visibility = View.VISIBLE
@@ -368,6 +400,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 MY_LIST -> "My List is empty. Hold OK on any title, then My List."
                 COLLECTIONS -> "Couldn't load collections. Open the page again to retry."
                 ANIME -> "None of your add-ons has anime catalogs"
+                HUB -> "No services yet. Add an add-on with Netflix, Disney+ or other service catalogs."
                 else -> "Nothing here yet"
             }
         }
@@ -381,26 +414,62 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         rows.rows.addAll(shown)
         rows.swapIn(before, shown, Row::title)
         if (shown.isNotEmpty()) status.visibility = View.GONE
+        // debug: the page's rows and each one's first title, for tools/screens/tests/home-hub.sh
+        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.kind == HUB || r.title == MY_LIST_ROW) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
+            if (sig != lastLogged) { lastLogged = sig; android.util.Log.i("MarqueeHome", "page $sig") } }
         // until the first key the remote stays on the top row's first card, placeholder or not
         if (!userMoved && shown.isNotEmpty()) landFirst()
     }
 
     /** The rows a page shows, from what has loaded so far */
-    private fun rowsFor(page: String): List<Row> = watchedHidden(when (page) {
-            HOME -> allRows.filter { (showAnime || it.kind != ANIME) && !it.kind.startsWith(Plugins.PAGE) }
-            MY_LIST -> allRows.filter { it.title == MY_LIST_ROW } + pinnedRow()
-            COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
+    private fun rowsFor(page: String): List<Row> = watchedHidden(when {
+            // Home: your own rows only, at most six, always in this order (Bikram, 2026-12-03: "too many carousels")
+            page == HOME -> allRows.filter { it.title in LIBRARY_ROWS } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t } }
+            page == MY_LIST -> allRows.filter { it.title == MY_LIST_ROW } + pinnedRow()
+            page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
-            ANIME -> allRows.filter { it.kind == ANIME }
-            // a plugin's own page: its rows only
-            in Plugins.on.map { Plugins.PAGE + it.first } -> allRows.filter { it.kind == page }
+            page == ANIME -> allRows.filter { it.kind == ANIME }
+            page == HUB -> hubTiles().takeIf { it.isNotEmpty() }?.let { listOf(Row(HUB_ROW, it, wide = true, kind = HUB)) }.orEmpty()
+            // a service's page: its plugin's rows (Up next) first, then every catalog of that service
+            page.startsWith(SERVICE) -> page.removePrefix(SERVICE).let { name ->
+                allRows.filter { it.kind.startsWith(Plugins.PAGE) && Services.same(pluginName(it.kind), name) } + allRows.filter { it.kind == SERVICE + name }
+            }
+            // a plugin's own page (opened from an older link): its rows only
+            page in Plugins.on.map { Plugins.PAGE + it.first } -> allRows.filter { it.kind == page }
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
-                allRows.filter { it.kind != ANIME && !it.kind.startsWith(Plugins.PAGE) }.mapNotNull { r ->
+                allRows.filter { it.kind != ANIME && !it.kind.startsWith(Plugins.PAGE) && !it.kind.startsWith(SERVICE) }.mapNotNull { r ->
                     r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
                 }
             }
         })
+
+    /** The side menu's entry for a page: a service's page is in Hub */
+    private fun menuKey(p: String) = if (p.startsWith(SERVICE)) HUB else p
+
+    private fun pluginName(kind: String) = Plugins.on.firstOrNull { Plugins.PAGE + it.first == kind }?.second.orEmpty()
+
+    /**
+     * Hub's tiles: each service the add-ons have catalogs for, in the add-ons' order, then each turned-on plugin
+     * that is not one of them (a plugin named like a service joins that service's tile). A tile is the service's
+     * name and what its page holds (as sketched, no picture).
+     */
+    private fun hubTiles(): List<Item> {
+        val names = mutableListOf<String>()
+        for (r in allRows) {
+            val n = when {
+                r.kind.startsWith(SERVICE) -> r.kind.removePrefix(SERVICE)
+                r.kind.startsWith(Plugins.PAGE) -> pluginName(r.kind).let { p -> names.firstOrNull { Services.same(it, p) } ?: Services.of(p) ?: p }
+                else -> continue
+            }
+            if (n.isNotEmpty() && names.none { it.equals(n, ignoreCase = true) }) names += n
+        }
+        return names.map { n ->
+            val rs = rowsFor(SERVICE + n)
+            Item(n, HUB_TYPE, n, "", "", "Open to see what's on $n.", "",
+                subtitle = rs.joinToString("  ·  ") { it.title.removePrefix("$n ") })
+        }
+    }
 
     // ---- Rows in their final order from the first frame (Bikram, 2026-11-30: nothing pops in above, the remote never jumps) ----
     /** False while Home's rows are still coming in: rows of the page's last layout that are not in yet show as placeholders */
@@ -416,7 +485,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      */
     private fun withPlaceholders(page: String, real: List<Row>): List<Row> {
         if (settled || page !in planned) return real
-        val plan = RowPlan.read(page)
+        // (a layout kept by an older version may name rows that no longer go on this page)
+        val plan = RowPlan.read(page).filter { page != HOME || it.title in HOME_ROWS }
         if (plan.isEmpty()) return real
         val byTitle = real.associateBy { it.title }
         val out = plan.map { p -> byTitle[p.title] ?: RowPlan.placeholder(p) }.toMutableList()
@@ -442,7 +512,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!Prefs.hideWatched) return list
         fun watched(id: String) = Play.library[id]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
         return list.mapNotNull { r ->
-            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW) r
+            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW || r.kind == HUB) r
             else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
         }
     }
@@ -508,12 +578,14 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
         if (!loaded) { loaded = true; startLoad() } else {
             menu.shown()
-            if (!menu.visible(page)) page = HOME
-            menu.mark(page)
+            if (!menu.visible(menuKey(page))) page = HOME
+            menu.mark(menuKey(page))
             render()
             placeLibraryRows()
             refocusOpened()
             lifecycleScope.launch { refreshLibrary(); refreshLive(); refreshKeepGoing() }
+            // My List from Trakt or the Nuvio profile: another TV (or Nuvio's own app) may have changed it
+            if (Play.listSource != "stremio") lifecycleScope.launch { Play.refreshList(); placeLibraryRows() }
             if (Plugins.on.isNotEmpty()) lifecycleScope.launch { loadPlugins(Session.addons) }
         }
         // reads what the server offers (downloads, ratings) before a title page asks
@@ -552,26 +624,32 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         refreshLibrary()
         refreshLive()
         loadedWith = catalogSettings()
-        // Settings → Local library: Emby's recently added rows, after Continue watching and My List
+        // Settings → Local library: Jellyfin's Recently added
         if (Prefs.embyRows && Emby.signedIn) launch {
             val got = withTimeoutOrNull(15_000) { try { Emby.rows() } catch (_: Exception) { null } }.orEmpty()
             if (got.isEmpty()) return@launch
             addFront(got)
         }
-        // Trakt (your watchlist, picks for you), then TMDB's browsing rows: after Continue watching and My List
-        if (Trakt.available && Trakt.rowsOn || Tmdb.enabled && Prefs.on("tmdb_rows", true)) launch {
+        // Trakt's Recommended and Trending
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "home load: ${Plugins.profileLabel(Plugins.profile)} signed in ${Trakt.signedIn}")
+        if (Trakt.available && Trakt.rowsOn) launch {
             val trakt = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } }.orEmpty()
             traktTitles = trakt.map { it.title }
             if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "home rows: " + trakt.joinToString(" | ") { "${it.title}:${it.items.firstOrNull()?.name}" })
             if (trakt.isNotEmpty()) addFront(trakt)
-            if (!Prefs.on("tmdb_rows", true)) return@launch
-            val tmdb = withTimeoutOrNull(25_000) { try { Tmdb.rows() } catch (_: Exception) { null } }.orEmpty()
-            if (tmdb.isNotEmpty()) addFront(tmdb)
         }
-        // Settings → Plugins: each turned-on plugin's rows, for its own page
+        // My List from Trakt's watchlist or the Nuvio profile's list (the Stremio library's is placed with the library)
+        if (Play.listSource != "stremio") launch {
+            withTimeoutOrNull(20_000) { Play.refreshList() }
+            placeLibraryRows()
+        }
+        // Settings → Plugins: each turned-on plugin's rows, for its service's page in Hub
         launch { loadPlugins(addons) }
-        val catalogs = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) }.flatMap { it.homeCatalogs() }
-            .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }.take(Prefs.homeRows)
+        // every service catalog (for Hub), and up to 20 others (for Movies and Shows)
+        val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) }.flatMap { it.homeCatalogs() }
+            .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
+        val others = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
+        val catalogs = all.filter { Services.of(it.name) != null || it in others }
         // every catalog is asked at once; rows still appear in the add-ons' order
         val asked = catalogs.map { c ->
             c to async {
@@ -587,7 +665,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         for ((c, answer) in asked) {
             val items = answer.await() ?: continue
             if (items.isEmpty()) continue
-            val kind = if (c.type == "anime" || c.addon.name.contains("anime", ignoreCase = true)) ANIME else c.type
+            val service = Services.of(c.name)
+            val kind = when {
+                service != null -> SERVICE + service
+                c.type == "anime" || c.addon.name.contains("anime", ignoreCase = true) -> ANIME
+                else -> c.type
+            }
             var title = "${c.name} ${if (kind == ANIME && c.type != "anime") "Anime" else typeName(c.type)}"
             if (allRows.any { it.title == title }) title = "$title · ${c.addon.name}"
             val row = Row(title, items, kind = kind)
@@ -595,7 +678,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             render()
             landFirst()
         }
-        if (allRows.isEmpty()) status.text = if (!Api.signedIn) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
+        if (rowsFor(page).isEmpty() && page == HOME) status.text = if (!Api.signedIn) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
         gate?.done()
     }
@@ -671,7 +754,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var libraryRead = false
 
     private suspend fun refreshLibrary() {
-        val lib = try { Api.library() } catch (_: Exception) { libraryRead = true; placeLibraryRows(); return }
+        val lib = try { Play.readLibrary() } catch (_: Exception) { libraryRead = true; placeLibraryRows(); return }
         Play.library = lib.associateBy { it.optString("_id") }.toMutableMap()
         libraryRead = true
         placeLibraryRows()
@@ -689,7 +772,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!libraryRead) return
         val cw = Session.continueWatching(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) }
         val live = liveCards.takeIf { it.isNotEmpty() }?.let { Row(LIVE_ROW, it, wide = true, kind = Live.TYPE) }
-        val mine = Session.watchlist(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }
+        // My List: the profile's account list combined with its Trakt watchlist (Play.list)
+        val mine = Play.list.takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }
         val wanted = (if (Prefs.continueFirst) listOf(cw, live, mine) else listOf(mine, cw, live)).filterNotNull()
         val current = allRows.filter { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title == LIVE_ROW }
         fun sig(list: List<Row>) = list.joinToString("|") { r -> r.title + ":" + r.items.joinToString(",") { "${it.id}/${it.videoId}/${(it.progress * 100).toInt()}" } }
@@ -749,5 +833,16 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val MY_LIST = "mylist"
         const val COLLECTIONS = "collections"
         const val KEEP_GOING = "Keep going"
+        /** Hub: a tile per streaming service; a service's own page is SERVICE + its name */
+        const val HUB = "hub"
+        const val SERVICE = "service:"
+        const val HUB_TYPE = "hub"
+        const val HUB_ROW = "Your services"
+        /** Add-on catalogs that aren't a service's, loaded for Movies and Shows */
+        private const val OTHER_CATALOGS = 20
+        /** Home's rows, in order (Bikram, 2026-12-03) */
+        val HOME_ROWS = listOf(CONTINUE, LIVE_ROW, MY_LIST_ROW, Emby.RECENT, Trakt.RECOMMENDED, Trakt.TRENDING)
+        /** Home's first rows, in the order Settings → Continue watching first puts them */
+        private val LIBRARY_ROWS = setOf(CONTINUE, LIVE_ROW, MY_LIST_ROW)
     }
 }
