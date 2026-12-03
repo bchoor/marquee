@@ -9,7 +9,7 @@
 #  C6    with Trakt signed in, a save goes to Nuvio and Trakt, and a removal leaves both
 #  H1    the side menu has no Hub entry; the Hulu plugin has its own entry again
 #  H2    the Hulu entry's page shows the plugin's Up next row
-#  H3    Movies has the service catalogs (Netflix, HBO Max) and the others (Popular); Shows has Netflix's shows
+#  H3    no service catalog (Netflix, HBO Max) on Movies or Shows; other catalogs (Popular) stay on Movies
 #  H4    an old link to the Hub page opens Home, never a Hub page
 #  C7    a Nuvio profile without Trakt: My List is its Nuvio list; add and remove reach Nuvio for that profile
 #  C8    the Stremio profile: My List is the Stremio library's
@@ -111,12 +111,12 @@ go --es page hub
 sleep 3
 res H4 $(log | grep -qF "page hub:" && echo 0 || echo 1) "pages drawn: $(log | grep -o 'page [a-z:]*:' | sort -u | paste -sd' ')"
 
-# --- H3: Movies and Shows carry every catalog
+# --- H3: no service catalogs on Movies or Shows; other catalogs stay
 go --es page movies
-mv=$(waitpage movies "Popular" 12); waitpage movies "Continue watching:Profile" 4 >/dev/null; waitpage movies "HBO" 4 >/dev/null; mv=$(pageline movies)
+mv=$(waitpage movies "Popular" 12); waitpage movies "Continue watching:Profile" 4 >/dev/null; sleep 2; mv=$(pageline movies)
 go --es page shows
-sh=$(waitpage shows "Netflix" 12)
-res H3 $(printf '%s' "$mv" | grep -q "Popular" && printf '%s' "$mv" | grep -q "Netflix" && printf '%s' "$mv" | grep -q "HBO Max" && printf '%s' "$sh" | grep -q "Netflix" && echo 1 || echo 0) "Movies rows: $(titles "$mv"); Shows rows: $(titles "$sh")"
+sh=$(waitpage shows "Continue watching:Nuvio" 12); sleep 2; sh=$(pageline shows)
+res H3 $(printf '%s' "$mv" | grep -q "Popular" && ! printf '%s\n%s' "$mv" "$sh" | grep -qE "Netflix|HBO" && echo 1 || echo 0) "Movies rows: $(titles "$mv"); Shows rows: $(titles "$sh")"
 
 # --- C20: Continue watching first on Shows and on Movies, each with only its own type, bars as on Home
 mvc=$(printf '%s' "$mv" | sed 's/ |.*//')

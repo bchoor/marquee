@@ -1,9 +1,9 @@
 package com.notdxbi.dxbi.tv.marquee
 
 /**
- * The streaming services the add-ons have catalogs for: every service catalog is loaded for Movies and Shows (the
- * Hub page was removed, Bikram 2026-12-03). A catalog belongs to a service when its name starts with one of the
- * service's names ("Netflix", "HBO Max"…).
+ * The streaming services whose catalogs Marquee leaves out (Bikram, 2026-12-03: one consolidated view, whichever
+ * service a title is on). A catalog belongs to a service when its name starts with one of the service's names
+ * ("Netflix", "HBO Max"…).
  */
 object Services {
     /** The name shown, then the other names add-ons give it */

@@ -601,11 +601,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         // Settings → Plugins: each turned-on plugin's rows, for its own page
         launch { loadPlugins(addons) }
-        // every service catalog (Netflix, HBO Max…) and up to 20 others, for Movies and Shows
+        // up to 20 add-on catalogs for Movies and Shows; a streaming service's catalog (Netflix, HBO Max…) is never
+        // loaded (Bikram, 2026-12-03: one consolidated view, whichever service a title is on)
         val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
-        val others = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
-        val catalogs = all.filter { Services.of(it.name) != null || it in others }
+        val catalogs = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
         // every catalog is asked at once; rows still appear in the add-ons' order
         val asked = catalogs.map { c ->
             c to async {
@@ -787,7 +787,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val MY_LIST = "mylist"
         const val COLLECTIONS = "collections"
         const val KEEP_GOING = "Keep going"
-        /** Add-on catalogs that aren't a service's, loaded for Movies and Shows */
+        /** Add-on catalogs (none of a streaming service's) loaded for Movies and Shows */
         private const val OTHER_CATALOGS = 20
         /** Home's rows, in order (Bikram, 2026-12-03) */
         val HOME_ROWS = listOf(CONTINUE, LIVE_ROW, MY_LIST_ROW, Emby.RECENT, Trakt.RECOMMENDED, Trakt.TRENDING)
