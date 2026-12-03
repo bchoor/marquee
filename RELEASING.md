@@ -14,7 +14,7 @@ Releases are cut by hand, with notes, whenever a batch of work is ready for the 
 1. Merge the work to `main`.
 2. On `main`, set `version.txt` to the new version.
 3. Write `docs/releases/vX.Y.Z.md`, following the shape of the earlier notes.
-4. Commit both, then tag and push: `git tag vX.Y.Z && git push origin main vX.Y.Z`. Where tags can't be pushed (cloud sessions), run the Build workflow on `main` with **release** ticked instead (Bikram, 2026-11-26): it tags that commit `v<version.txt>` itself and refuses a version that's already released.
+4. Merge both to `main` in one commit (the release PR). That is the cut: a push to `main` that changes `version.txt` starts exactly one Build run, which tags that commit `v<version.txt>` itself and refuses a version that's already released. Other merges start no build (Bikram, 2026-12-03). Don't push a tag, and don't run the Build workflow by hand as well; run it on `main` with **release** ticked only to re-try a cut whose build failed.
 5. The Build workflow checks that the tag matches `version.txt` and that the notes exist. It builds two signed APKs, one per processor, and publishes the GitHub release with the notes and both attached: `marquee-arm32-vX.Y.Z.apk` (32-bit ARM: the Bravia, the Fire TV Cube and most TVs) and `marquee-arm64-vX.Y.Z.apk` (64-bit ARM).
 
 ## Notes shape
