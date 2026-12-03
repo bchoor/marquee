@@ -423,8 +423,8 @@ abstract class PageActivity : AppCompatActivity() {
     protected fun go(key: String) {
         if (showArea(key)) return
         when (key) {
-            // the profile name: back to the launch screen's Who's watching? (Home restarted as from the TV's home screen)
-            "profile" -> { startActivity(Intent(this, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); return }
+            // the profile name: the launch screen's Who's watching?
+            "profile" -> { ProfileUi.picker(this); return }
             "search" -> startActivity(Intent(this, SearchActivity::class.java))
             "discover" -> startActivity(Intent(this, DiscoverActivity::class.java))
             "live" -> { Live.open(this); return }

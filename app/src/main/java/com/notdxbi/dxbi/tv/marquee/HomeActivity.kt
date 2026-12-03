@@ -140,7 +140,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (!Api.signedIn) return@launch
             val g = gate?.takeIf { it.open } // (may run before the gate is first drawn)
             when {
-                g == null -> askProfile()
+                // the gate already closed: its Who's watching? was shown
+                g == null -> {}
                 g.pinShown -> {}
                 // the household's profiles may have changed meanwhile: Who's watching? shows them
                 g.pickerShown -> if (cardNames() != shownNames) showPicker() else {}
@@ -154,8 +155,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // launched from the TV's home screen after the app died mid-video: straight back into that video
         if (fresh && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
     }
-
-    private fun askProfile() = ProfileUi.picker(this)
 
     /** Who's watching? on the start gate (again when the accounts' profiles changed meanwhile) */
     private fun showPicker() {
@@ -336,7 +335,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         super.onNewIntent(intent)
         // opened again from the TV's home screen: every start shows Who's watching?, so Home starts over
         if (intent.action == Intent.ACTION_MAIN && (intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) || intent.hasCategory(Intent.CATEGORY_LAUNCHER))) {
-            startActivity(Intent(this, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            ProfileUi.picker(this)
             return
         }
         fromHomeScreen(intent)
