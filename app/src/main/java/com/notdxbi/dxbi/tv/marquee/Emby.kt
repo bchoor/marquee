@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
  * Jellyfin 12 takes only the "Authorization: MediaBrowser …" header and an ApiKey parameter.
  * Titles are matched by IMDb id: Emby's movies and shows are read once (id and IMDb id only) and kept
  * for a while; a title page then asks Emby for that one item's files.
- * The sign-in token is kept on the TV only (the "marquee" preferences), never anywhere else.
+ * The sign-in token is kept on the TV (the "marquee" preferences) and, with a Nuvio account, in that profile's
+ * media servers on the account, as Nuvio's own app keeps them (NuvioSync), so the account's other TVs sign in too.
  */
 object Emby {
     const val ADDON_ID = "marquee.emby"
@@ -58,13 +59,14 @@ object Emby {
 
     val signedIn get() = Prefs.ready && token.isNotEmpty() && userId.isNotEmpty() && kind == "jellyfin"
 
-    private fun authParams(): String =
+    private fun authParams(tok: String = token): String =
         "Client=\"Marquee\", Device=\"Android TV\", DeviceId=\"$deviceId\", Version=\"1\"" +
-            (if (token.isNotEmpty()) ", Token=\"$token\"" else "")
+            (if (tok.isNotEmpty()) ", Token=\"$tok\"" else "")
 
-    private suspend fun call(path: String, body: JSONObject? = null): Any = withContext(Dispatchers.IO) {
-        val b = Request.Builder().url(server.trimEnd('/') + path).header("Accept", "application/json")
-        b.header("Authorization", "MediaBrowser " + authParams())
+    /** [base] and [tok]: another server than the one signed in to, without its token (Quick Connect before it is approved) */
+    private suspend fun call(path: String, body: JSONObject? = null, base: String = server, tok: String = token): Any = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(base.trimEnd('/') + path).header("Accept", "application/json")
+        b.header("Authorization", "MediaBrowser " + authParams(tok))
         if (body != null) b.post(body.toString().toRequestBody(JSON))
         http.newCall(b.build()).execute().use { r ->
             if (r.code == 401) throw ApiError(if (path.startsWith("/Users/AuthenticateByName")) "wrong user name or password" else "sign in again in Settings")
@@ -87,17 +89,97 @@ object Emby {
         val info = try { obj("/System/Info/Public") } catch (_: Exception) { JSONObject() }
         if (info.length() > 0 && !info.optString("ProductName").contains("jellyfin", true)) throw ApiError("that isn't a Jellyfin server")
         val r = call("/Users/AuthenticateByName", JSONObject().put("Username", user).put("Pw", password)) as JSONObject
+        keepSession(r, user)
+    }
+
+    /** The session a sign-in gave back (its token and user), kept on the TV */
+    private fun keepSession(r: JSONObject, typed: String = "", base: String = server) {
         val t = r.optString("AccessToken")
         val u = r.optJSONObject("User")
         if (t.isEmpty() || u == null) throw ApiError("$serverName gave no session")
+        server = base
         token = t
         userId = u.optString("Id")
-        userName = u.optString("Name", user)
+        userName = u.optString("Name", typed)
         kind = "jellyfin"
+        fromNuvio = ""
         index = null
     }
 
+    // ---- Quick Connect: a code approved on a phone signed in to Jellyfin ----
+    /** [server]: where the code was asked for (this TV's sign-in changes only once the code is approved) */
+    class QuickCode(val code: String, val secret: String, val server: String)
+
+    /** Asks [serverUrl] for a Quick Connect code (the server must have Quick Connect on) */
+    suspend fun quickConnectStart(serverUrl: String): QuickCode {
+        val base = serverUrl.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
+        val info = try { call("/System/Info/Public", base = base, tok = "") as? JSONObject ?: JSONObject() } catch (_: Exception) { JSONObject() }
+        if (info.length() > 0 && !info.optString("ProductName").contains("jellyfin", true)) throw ApiError("that isn't a Jellyfin server")
+        // a server with Quick Connect off refuses the code
+        val r = try { call("/QuickConnect/Initiate", JSONObject(), base, "") as JSONObject } catch (e: ApiError) {
+            throw ApiError("Quick Connect didn't start: turn it on in Jellyfin's Dashboard")
+        }
+        val code = r.optString("Code")
+        val secret = r.optString("Secret")
+        if (code.isEmpty() || secret.isEmpty()) throw ApiError("$serverName gave no code")
+        return QuickCode(code, secret, base)
+    }
+
+    /** "pending" until the code is approved, then "done" once signed in; anything else: the code ran out */
+    suspend fun quickConnectPoll(q: QuickCode): String = try {
+        val r = call("/QuickConnect/Connect?secret=" + URLEncoder.encode(q.secret, "UTF-8"), base = q.server, tok = "") as? JSONObject ?: JSONObject()
+        if (!r.optBoolean("Authenticated")) "pending"
+        else {
+            keepSession(call("/Users/AuthenticateWithQuickConnect", JSONObject().put("Secret", q.secret), q.server, "") as JSONObject, base = q.server)
+            "done"
+        }
+    } catch (e: Exception) { "expired" }
+
+    // ---- Shared through the Nuvio account (NuvioSync) ----
+    /** The Nuvio profile this sign-in came from ("" when it was made on this TV) */
+    var fromNuvio: String
+        get() = Prefs.text("emby_from_nuvio")
+        private set(v) = Prefs.setText("emby_from_nuvio", v)
+
+    /** This TV's sign-in as Nuvio keeps a media server (its "jellyfin" entry), or null when signed out */
+    suspend fun synced(): JSONObject? {
+        if (!signedIn) return null
+        val info = try { obj("/System/Info/Public") } catch (_: Exception) { JSONObject() }
+        val views = try { obj("/Users/$userId/Views").optJSONArray("Items") } catch (_: Exception) { null } ?: org.json.JSONArray()
+        val libs = org.json.JSONArray()
+        for (i in 0 until views.length()) {
+            val v = views.optJSONObject(i) ?: continue
+            val kind = when (v.optString("CollectionType")) { "movies" -> "movie"; "tvshows" -> "series"; "boxsets" -> "collection"; "" -> "mixed"; else -> null } ?: continue
+            libs.put(JSONObject().put("id", v.optString("Id")).put("name", v.optString("Name")).put("kind", kind).put("selected", true))
+        }
+        return JSONObject().put("id", UUID.randomUUID().toString()).put("provider_id", "jellyfin")
+            .put("name", info.optString("ServerName").ifEmpty { serverName }).put("address", server.trimEnd('/'))
+            .put("remote_server_id", info.optString("Id")).put("remote_user_id", userId).put("user_name", userName)
+            .put("token", token).put("libraries", libs).put("enabled", true)
+            .put("use_catalog_metadata", false).put("import_watch_state", JSONObject.NULL)
+    }
+
+    /** Uses a Jellyfin sign-in kept by the Nuvio profile [profile] */
+    fun useSynced(s: JSONObject, profile: String) {
+        server = s.optString("address").trimEnd('/')
+        token = s.optString("token")
+        userId = s.optString("remote_user_id")
+        userName = s.optString("user_name")
+        kind = "jellyfin"
+        fromNuvio = profile.ifEmpty { "main" }
+        index = null
+    }
+
+    /** Whether this TV was signed out of that sign-in by hand */
+    fun declined(s: JSONObject) = s.optString("token") == Prefs.text("emby_declined")
+
+    /** Whether this TV uses that same sign-in already */
+    fun same(s: JSONObject) = signedIn && token == s.optString("token") && server.trimEnd('/') == s.optString("address").trimEnd('/')
+
     fun signOut() {
+        // a sign-in the Nuvio account brought stays signed out on this TV (NuvioSync skips it)
+        if (fromNuvio.isNotEmpty()) Prefs.setText("emby_declined", token)
+        fromNuvio = ""
         token = ""
         userId = ""
         userName = ""
