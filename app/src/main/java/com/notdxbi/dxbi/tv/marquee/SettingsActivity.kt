@@ -198,6 +198,8 @@ open class SettingsActivity : PageActivity() {
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
             if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: sign in to use your add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
             else Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
+            if (!Nuvio.signedIn) Row.Action("Nuvio account", "Not signed in: up to 6 profiles, each with its own add-ons", "Sign in") { startActivity(Intent(this, NuvioLoginActivity::class.java)) }
+            else Row.Action("Nuvio account", "Signed in as ${Nuvio.email.ifEmpty { "your account" }} · profiles and add-ons from Nuvio", "Sign out") { nuvioSignOut() },
             *profileRows().toTypedArray(),
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
@@ -867,7 +869,20 @@ open class SettingsActivity : PageActivity() {
                 Api.authKey = null
                 Play.library.clear()
                 Session.addons = emptyList()
-                startActivity(Intent(this, if (BuildConfig.PLAY) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun nuvioSignOut() {
+        AlertDialog.Builder(this)
+            .setTitle("Sign out of Nuvio on this TV?")
+            .setMessage("Your Nuvio account, profiles and add-ons stay as they are. This TV goes back to its own profiles and the Stremio account's add-ons.")
+            .setPositiveButton("Sign out") { _, _ ->
+                Nuvio.signOut()
+                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)

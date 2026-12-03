@@ -119,16 +119,17 @@ object Plugins {
     val profile: String get() = Prefs.text("profile")
 
     /** The other profiles used on this TV (Main is always there): the launch picker lists them */
-    val profiles: List<String> get() = Prefs.set("profiles").filter { it.isNotEmpty() }.sorted()
+    val profiles: List<String> get() = Nuvio.profiles.takeIf { it.isNotEmpty() }?.drop(1)?.map { it.key }
+        ?: Prefs.set("profiles").filter { it.isNotEmpty() }.sorted()
 
     /** Sets this TV's profile; a named one is remembered for the launch picker */
     fun useProfile(name: String) {
         Prefs.setText("profile", name)
-        if (name.isNotEmpty() && name !in Prefs.set("profiles")) { Prefs.setSet("profiles", Prefs.set("profiles") + name); Household.changed() }
+        if (name.isNotEmpty() && Nuvio.profiles.isEmpty() && name !in Prefs.set("profiles")) { Prefs.setSet("profiles", Prefs.set("profiles") + name); Household.changed() }
     }
 
     /** How a profile name reads on screen: "living-room" is "Living room" */
-    fun profileLabel(name: String) = if (name.isEmpty()) mainName.ifEmpty { "Main" } else Prefs.text("profile_label:$name").ifEmpty { null } ?: name.replace('-', ' ').replaceFirstChar { it.uppercase() }
+    fun profileLabel(name: String) = Nuvio.profile(name)?.name ?: if (name.isEmpty()) mainName.ifEmpty { "Main" } else Prefs.text("profile_label:$name").ifEmpty { null } ?: name.replace('-', ' ').replaceFirstChar { it.uppercase() }
 
     /** The main profile's name on screen (Settings → Profile); "" shows "Main" */
     var mainName: String

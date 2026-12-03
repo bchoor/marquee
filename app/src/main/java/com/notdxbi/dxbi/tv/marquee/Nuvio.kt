@@ -1,0 +1,249 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+/**
+ * A Nuvio account, beside the Stremio one: sign in (TV code or email), the account's profiles (names,
+ * pictures, PIN locks, in the account's order) and each profile's add-ons. Nuvio's backend is found at
+ * run time from its discovery file, so no key is built into the app. The sign-in stays on this TV.
+ *
+ * Profiles map onto Marquee's: the account's first profile is the main one (""), the others are keyed by
+ * their name as Marquee writes it ([Plugins.profileName]), so "Mom" is "mom" everywhere else in the app.
+ */
+object Nuvio {
+    private const val OFFICIAL = "https://api.nuvio.tv/.well-known/nuvio"
+    /** Nuvio's own discovery file; a debug build can be pointed at a stand-in (tools/screens/tests/nuvio-account.sh) */
+    private val DISCOVERY get() = Prefs.text("test_nuvio").takeIf { com.notdxbi.dxbi.tv.BuildConfig.DEBUG && it.isNotEmpty() } ?: OFFICIAL
+    private val JSON = "application/json".toMediaType()
+    private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build() }
+    private val refreshing = Mutex()
+
+    class Profile(val index: Int, val key: String, val name: String, val avatar: String, val color: String,
+                  val pin: Boolean, val primaryAddons: Boolean)
+
+    class DeviceCode(val deviceCode: String, val userCode: String, val url: String, val shortUrl: String, val every: Long, val expiresAt: Long)
+
+    // ---- State, all on this TV ----
+    private val backend get() = Prefs.text("nuvio_backend")
+    private val anonKey get() = Prefs.text("nuvio_anon")
+    private val access get() = Prefs.text("nuvio_access")
+    private val refresh get() = Prefs.text("nuvio_refresh")
+    private val expires get() = Prefs.text("nuvio_expires").toLongOrNull() ?: 0L
+
+    val signedIn get() = refresh.isNotEmpty() && backend.isNotEmpty()
+    val email get() = Prefs.text("nuvio_email")
+
+    /** The account's profiles as last read, in the account's order (empty when signed out) */
+    val profiles: List<Profile>
+        get() {
+            if (!signedIn) return emptyList()
+            val a = try { JSONArray(Prefs.text("nuvio_profiles").ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+                Profile(it.optInt("index"), it.optString("key"), it.optString("name"), it.optString("avatar"),
+                    it.optString("color"), it.optBoolean("pin"), it.optBoolean("primaryAddons"))
+            }
+        }
+
+    fun profile(key: String) = profiles.firstOrNull { it.key == key }
+    fun avatar(key: String) = profile(key)?.avatar.orEmpty()
+    fun locked(key: String) = profile(key)?.pin == true
+
+    // ---- Backend ----
+    /** Reads where Nuvio's backend is and its public key (once; kept for later launches) */
+    private suspend fun discover() = withContext(Dispatchers.IO) {
+        if (backend.isNotEmpty() && anonKey.isNotEmpty()) return@withContext
+        val d = http.newCall(Request.Builder().url(DISCOVERY).build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiError("Nuvio answered ${r.code}")
+            JSONObject(r.body?.string().orEmpty())
+        }
+        val url = d.optString("backend_url").trimEnd('/')
+        val key = d.optString("publishable_key")
+        if (url.isEmpty() || key.isEmpty()) throw ApiError("Nuvio's discovery file has no backend")
+        Prefs.setText("nuvio_backend", url)
+        Prefs.setText("nuvio_anon", key)
+    }
+
+    private fun call(path: String, body: JSONObject?, token: String?, method: String = "POST"): Pair<Int, String> {
+        val b = Request.Builder().url(backend + path).header("apikey", anonKey)
+            .header("Authorization", "Bearer ${token ?: anonKey}")
+        if (method == "GET") b.get() else b.method(method, (body ?: JSONObject()).toString().toRequestBody(JSON))
+        return http.newCall(b.build()).execute().use { r -> r.code to r.body?.string().orEmpty() }
+    }
+
+    private fun message(text: String): String = try {
+        val o = JSONObject(text)
+        o.optString("msg").ifEmpty { o.optString("message") }.ifEmpty { o.optString("error_description") }.ifEmpty { o.optString("error") }
+    } catch (_: Exception) { "" }
+
+    private fun keep(o: JSONObject) {
+        val a = o.optString("access_token")
+        val r = o.optString("refresh_token")
+        if (a.isEmpty() || r.isEmpty()) throw ApiError("Nuvio gave no session")
+        Prefs.setText("nuvio_access", a)
+        Prefs.setText("nuvio_refresh", r)
+        Prefs.setText("nuvio_expires", (System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000).toString())
+        o.optJSONObject("user")?.optString("email")?.takeIf { it.isNotEmpty() }?.let { Prefs.setText("nuvio_email", it) }
+    }
+
+    /** A token good for a while yet: refreshed first when it runs out within a minute */
+    private suspend fun token(force: Boolean = false): String = refreshing.withLock {
+        if (!force && access.isNotEmpty() && System.currentTimeMillis() < expires - 60_000) return@withLock access
+        val (code, text) = withContext(Dispatchers.IO) { call("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refresh), null) }
+        if (code in 400..499) { forget(); throw ApiError("Nuvio session ended: sign in again") }
+        if (code !in 200..299) throw ApiError("Nuvio answered $code")
+        keep(JSONObject(text))
+        access
+    }
+
+    /** A signed-in call; a refused token is refreshed and the call made once more */
+    private suspend fun authed(path: String, body: JSONObject?, method: String = "POST"): String = withContext(Dispatchers.IO) {
+        var (code, text) = call(path, body, token(), method)
+        if (code == 401) { val r = call(path, body, token(force = true), method); code = r.first; text = r.second }
+        if (code !in 200..299) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
+        text
+    }
+
+    private suspend fun rpc(name: String, params: JSONObject = JSONObject()) = authed("/rest/v1/rpc/$name", params)
+
+    // ---- Sign in ----
+    /** A code to approve on a phone (the QR leads there signed in, or the user types the short code) */
+    suspend fun startTvLogin(nonce: String): DeviceCode = withContext(Dispatchers.IO) {
+        discover()
+        val params = JSONObject().put("p_device_nonce", nonce).put("p_redirect_base_url", "$backend/link")
+            .put("p_device_type", "tv").put("p_device_name", Api.tvName)
+        val (code, text) = call("/rest/v1/rpc/start_device_login_session", params, null)
+        if (code !in 200..299) {
+            // an older backend has only the first TV sign-in call (Nuvio's own fallback, AuthManager.startDeviceLoginSession)
+            if (!message(text).lowercase().contains("could not find the function")) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
+            val (c2, t2) = call("/rest/v1/rpc/start_tv_login_session", JSONObject().put("p_device_nonce", nonce)
+                .put("p_redirect_base_url", "$backend/tv-login").put("p_device_name", Api.tvName), null)
+            if (c2 !in 200..299) throw ApiError(message(t2).ifEmpty { "Nuvio answered $c2" })
+            val o = JSONArray(t2).optJSONObject(0) ?: throw ApiError("Nuvio gave no code")
+            return@withContext DeviceCode(o.optString("code"), o.optString("code"), o.optString("web_url"), o.optString("web_url"),
+                o.optLong("poll_interval_seconds", 3).coerceAtLeast(2) * 1000, parseTime(o.optString("expires_at")))
+        }
+        val o = JSONArray(text).optJSONObject(0) ?: throw ApiError("Nuvio gave no code")
+        DeviceCode(o.optString("device_code"), o.optString("user_code"), o.optString("verification_uri_complete"),
+            o.optString("verification_uri"), o.optLong("poll_interval_seconds", 3).coerceAtLeast(2) * 1000,
+            parseTime(o.optString("expires_at")))
+    }
+
+    /** "pending", "approved", "expired"…: the code's state */
+    suspend fun pollTvLogin(c: DeviceCode, nonce: String): String = withContext(Dispatchers.IO) {
+        val (code, text) = call("/rest/v1/rpc/poll_tv_login_session", JSONObject().put("p_code", c.deviceCode).put("p_device_nonce", nonce), null)
+        if (code !in 200..299) return@withContext "pending"
+        JSONArray(text).optJSONObject(0)?.optString("status")?.lowercase() ?: "pending"
+    }
+
+    /** The approved code turned into this TV's session, then the account's profiles read */
+    suspend fun finishTvLogin(c: DeviceCode, nonce: String) = withContext(Dispatchers.IO) {
+        val (code, text) = call("/functions/v1/tv-logins-exchange", JSONObject().put("code", c.deviceCode).put("device_nonce", nonce), null)
+        if (code !in 200..299) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
+        keep(JSONObject(text))
+        pullProfiles()
+    }
+
+    /** Email and password; a wrong one throws with Nuvio's own words */
+    suspend fun signIn(email: String, password: String) = withContext(Dispatchers.IO) {
+        discover()
+        val (code, text) = call("/auth/v1/token?grant_type=password", JSONObject().put("email", email.trim()).put("password", password), null)
+        if (code !in 200..299) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
+        keep(JSONObject(text))
+        if (Prefs.text("nuvio_email").isEmpty()) Prefs.setText("nuvio_email", email.trim())
+        pullProfiles()
+    }
+
+    /** Signs this TV out of Nuvio: Marquee's own profiles and the Stremio account's add-ons are back */
+    fun signOut() {
+        val was = Plugins.profile
+        forget()
+        if (was.isNotEmpty() && was !in Plugins.profiles) Prefs.setText("profile", "")
+        Session.addons = emptyList()
+    }
+
+    private fun forget() {
+        listOf("nuvio_access", "nuvio_refresh", "nuvio_expires", "nuvio_email", "nuvio_profiles").forEach { Prefs.setText(it, "") }
+    }
+
+    // ---- Profiles ----
+    /** Reads the account's profiles, their PIN locks and pictures; true when they changed */
+    suspend fun pullProfiles(): Boolean = withContext(Dispatchers.IO) {
+        if (!signedIn) return@withContext false
+        val rows = JSONArray(rpc("sync_pull_profiles"))
+        val locks = try { JSONArray(rpc("sync_pull_profile_locks")) } catch (_: Exception) { JSONArray() }
+        val pins = (0 until locks.length()).mapNotNull { locks.optJSONObject(it) }.associate { it.optInt("profile_index") to it.optBoolean("pin_enabled") }
+        val list = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.sortedBy { it.optInt("profile_index") }
+        val ids = list.mapNotNull { p -> p.optString("avatar_id").takeIf { it.isNotEmpty() && it != "null" && p.optString("avatar_url").let { u -> u.isEmpty() || u == "null" } } }
+        val catalog = if (ids.isEmpty()) emptyMap() else avatarCatalog()
+        val out = JSONArray()
+        list.forEachIndexed { i, p ->
+            val index = p.optInt("profile_index")
+            val name = p.optString("name").ifEmpty { "Profile $index" }
+            val url = p.optString("avatar_url").takeIf { it.startsWith("http") }
+                ?: catalog[p.optString("avatar_id")].orEmpty()
+            out.put(JSONObject().put("index", index).put("key", if (i == 0) "" else Plugins.profileName(name).ifEmpty { "profile-$index" })
+                .put("name", name).put("avatar", url).put("color", p.optString("avatar_color_hex"))
+                .put("pin", pins[index] == true).put("primaryAddons", p.optBoolean("uses_primary_addons")))
+        }
+        val changed = out.toString() != Prefs.text("nuvio_profiles")
+        Prefs.setText("nuvio_profiles", out.toString())
+        if (Plugins.profile.isNotEmpty() && profiles.none { it.key == Plugins.profile }) { Prefs.setText("profile", ""); Session.addons = emptyList() }
+        changed
+    }
+
+    /** Nuvio's stock pictures: id to its public address */
+    private suspend fun avatarCatalog(): Map<String, String> = try {
+        val a = JSONArray(rpc("get_avatar_catalog"))
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associate { o ->
+            val path = o.optString("storage_path").trimStart('/')
+            o.optString("id") to (if (path.startsWith("http")) path else "$backend/storage/v1/object/public/avatars/$path")
+        }
+    } catch (_: Exception) { emptyMap() }
+
+    /** Checks a profile's PIN with Nuvio: null when right, else what to tell the user */
+    suspend fun checkPin(key: String, pin: String): String? {
+        val p = profile(key) ?: return null
+        val o = JSONArray(rpc("verify_profile_pin", JSONObject().put("p_profile_id", p.index).put("p_pin", pin))).optJSONObject(0)
+        if (o?.optBoolean("unlocked") == true) return null
+        val wait = o?.optInt("retry_after_seconds") ?: 0
+        return if (wait > 0) "Too many tries. Try again in $wait seconds." else "Wrong PIN"
+    }
+
+    // ---- Add-ons ----
+    /** The profile's add-ons in the account's order, switched-off ones left out (a profile set to share the main one's reads those) */
+    suspend fun addons(key: String): List<Addon> = coroutineScope {
+        val p = profile(key) ?: profiles.firstOrNull() ?: return@coroutineScope emptyList()
+        val id = if (p.key.isNotEmpty() && p.primaryAddons) 1 else p.index
+        val owner = JSONObject("{\"v\":${rpc("get_sync_owner")}}").optString("v")
+        val q = "/rest/v1/addons?select=url,name,enabled,sort_order&user_id=eq.${URLEncoder.encode(owner, "UTF-8")}&profile_id=eq.$id&order=sort_order.asc"
+        val rows = JSONArray(authed(q, null, "GET"))
+        (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+            .filter { it.optBoolean("enabled", true) }
+            .map { it.optString("url").trim() }
+            .filter { it.startsWith("http") }
+            .map { u -> if (u.substringBefore('?').endsWith("/manifest.json")) u else u.substringBefore('?').trimEnd('/') + "/manifest.json" + u.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" } }
+            .map { u -> async { try { Addon(u, Api.read(u, 10_000) { it }) } catch (_: Exception) { null } } }
+            .awaitAll().filterNotNull()
+            .also { list -> if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
+    }
+
+    /** "2026-12-03T05:40:00.123+00:00" to millis (Android 7 has no java.time) */
+    private fun parseTime(s: String): Long = try {
+        val t = s.replace(Regex("""\.\d+"""), "").replace(Regex("""Z$"""), "+00:00").replace(Regex("""([+-]\d\d):(\d\d)$"""), "$1$2")
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US).parse(t)!!.time
+    } catch (_: Exception) { System.currentTimeMillis() + 10 * 60_000 }
+}

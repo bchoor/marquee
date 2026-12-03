@@ -51,6 +51,18 @@ object Ui {
     const val clouddl = 0xFF5B4BB5.toInt()
     const val searchsrc = 0xFF1E6E8C.toInt()
     const val feednet = 0xFF9A5B12.toInt()
+    // the start gate (Who's watching?, PIN, loading), as NuvioTV has them
+    const val GATE_BASE = 0xFF121212.toInt()
+    const val GATE_ELEVATED = 0xFF1E1E1E.toInt()
+    const val GATE_GOLD = 0xFFFFB300.toInt()
+    const val GATE_RING = 0x33FFFFFF
+    const val GATE_PIN_BOX = 0x1AFFFFFF
+    const val GATE_PIN_EDGE = 0x40FFFFFF
+    const val GATE_PIN_ERROR_BG = 0xC2311818.toInt()
+    const val GATE_PIN_ERROR = 0xFFE35D5D.toInt()
+    const val GATE_PIN_ERROR_TEXT = 0xFFFF8E8E.toInt()
+    /** A profile's colour when its account gives none, by its place */
+    val GATE_PALETTE = intArrayOf(0xFF1E88E5.toInt(), 0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFF8E24AA.toInt(), 0xFFFB8C00.toInt(), 0xFF00897B.toInt())
     /** How much a focused poster or card grows: little, so it never crowds the row's title */
     const val GROW = 1.04f
     /** How much a focused pill, tab or chip grows */
