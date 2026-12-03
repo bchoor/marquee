@@ -12,12 +12,12 @@
     </style>
 
     <style name="PlayerButton">
-        <item name="android:layout_width">52dp</item>
-        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
         <item name="android:layout_marginEnd">4dp</item>
         <item name="android:background">@drawable/controls_button</item>
         <item name="android:focusable">true</item>
-        <item name="android:padding">13dp</item>
+        <item name="android:padding">10dp</item>
         <item name="android:scaleType">fitCenter</item>
     </style>
 

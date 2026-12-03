@@ -13,10 +13,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import com.notdxbi.dxbi.tv.R
 import android.widget.TextView
+import coil3.load
 
 /**
  * Live TV's own layers over the full-screen channel, worked with TiviMate's keys:
- * OK = info banner, Left = channel list (Left again = groups), Up = previous channel,
+ * OK = the info card (the controls with Info open, as with films), long OK = favourite, Left = channel list (Left again = groups), Up = previous channel,
  * Down = recent channels (Down again = the player menu), Right = the side panel, Channel +/- = next/previous.
  * Everything is see-through: the channel keeps playing full screen behind it.
  */
@@ -26,6 +27,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         /** How far behind live, in ms (0 when live) */
         fun behindMs(): Long
         fun showMenu()
+        /** The player controls with Info open */
+        fun showInfo()
         fun leave()
         /** A Marquee page picked from the side menu, opened over the playing channel */
         fun browse(key: String) { Live.goTo = key; leave() }
@@ -40,10 +43,20 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     var playing: Live.Channel? = null; private set
     private var copy = 0
     private var previous: Live.Channel? = null
-    private var group = 0
+    /** The list showing: a group's name, or [FAV] / [Live.RECENT] */
+    private var group = ""
     private var listIdx = 0
-    private var groupIdx = 0
+    /** The groups panel: the row the remote is on, and the playlist shown open */
+    private var paneIdx = 0
+    private var openPl: String? = null
     private var recentIdx = 0
+    /** The Down row: Recent (0) or Favorites (1); the remote on its buttons (0) or its cards (1); first card shown */
+    private var downTab = 0
+    private var downRow = 1
+    private var downBtn = 0
+    private var downStart = 0
+    /** Long OK: fired once per press */
+    private var longFired = false
     private var sideIdx = 0
     private var railIdx = 0
     /** The Sources panel: whose sources, the one the remote is on, and where Back returns */
@@ -92,7 +105,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun startFirst() {
         if (playing != null || Live.groups.isEmpty()) return
         val c = Live.byId(Live.lastId)?.takeIf { it.copies.isNotEmpty() } ?: Live.groups.first().channels.first()
-        group = Live.groups.indexOfFirst { it.name == c.group }.coerceAtLeast(0)
+        group = c.group
         tune(c)
     }
 
@@ -115,17 +128,58 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         return true
     }
 
-    private fun groupChannels(): List<Live.Channel> = groupAt(group)
-    private fun groupAt(i: Int): List<Live.Channel> = if (i >= Live.groups.size) Live.recent() else Live.groups[i].channels
-    private fun groupName(i: Int) = if (i >= Live.groups.size) Live.RECENT else Live.groups[i].name
-    private val groupCount get() = Live.groups.size + 1
+    private fun groupChannels(): List<Live.Channel> = channelsOf(group)
+    private fun channelsOf(k: String): List<Live.Channel> = when (k) {
+        FAV -> Live.favorites()
+        Live.RECENT -> Live.recent()
+        else -> Live.groups.firstOrNull { it.name == k }?.channels.orEmpty()
+    }
+    private fun groupName(k: String) = when (k) { FAV -> "Favorites"; Live.RECENT -> Live.RECENT; else -> Live.groups.firstOrNull { it.name == k }?.label ?: k }
+
+    /** A row of the groups panel: the guide button, Favorites / Recent / a group (its key), or a playlist's header */
+    private class PaneRow(val kind: Int, val key: String, val text: String, val count: Int)
+
+    /**
+     * The groups panel (Bikram, 2026-12-03): the TV guide button, Favorites, Recent, then each playlist switched on;
+     * only the open playlist shows its groups ("almost like an accordion").
+     */
+    private fun paneRows(): List<PaneRow> {
+        val rows = arrayListOf(PaneRow(GUIDE_ROW, "", "TV guide", -1), PaneRow(KEY_ROW, FAV, "Favorites", Live.favorites().size), PaneRow(KEY_ROW, Live.RECENT, Live.RECENT, Live.recent().size))
+        for ((pl, _) in Live.playlists()) {
+            val gs = Live.groups.filter { it.playlist == pl }
+            if (gs.isEmpty()) continue
+            rows += PaneRow(HEAD_ROW, pl, pl, gs.sumOf { it.channels.size })
+            if (pl == openPl) gs.forEach { rows += PaneRow(KEY_ROW, it.name, it.label, it.channels.size) }
+        }
+        return rows
+    }
+
+    /** The groups panel opens on the list's own row, its playlist open */
+    private fun openPane() {
+        if (group != FAV && group != Live.RECENT) openPl = Live.playlistOf(group)
+        paneIdx = paneRows().indexOfFirst { it.kind == KEY_ROW && it.key == group }.coerceAtLeast(0)
+        s = S.GROUPS
+    }
 
     private fun zap(d: Int) {
         val now = playing ?: return
         var list = groupChannels()
-        if (list.none { it.id == now.id }) list = Live.groups.firstOrNull { g -> g.channels.any { it.id == now.id } }?.channels ?: return
+        if (list.none { it.id == now.id }) list = Live.groups.firstOrNull { g -> g.channels.any { it.id == now.id } }?.channels ?: Live.groups.firstOrNull()?.channels ?: return
         val i = list.indexOfFirst { it.id == now.id }
         tune(list[(i + d + list.size) % list.size])
+    }
+
+    /** The player's Info for the playing channel: its logo, the programme on now, its sub-title, and what's next */
+    fun info(): com.notdxbi.dxbi.tv.PlayerControls.Info? {
+        val c = playing ?: return null
+        val (now, next) = Epg.nowNext(c.tvg)
+        return com.notdxbi.dxbi.tv.PlayerControls.Info(
+            poster = c.logo,
+            title = listOfNotNull(c.name, now?.title).joinToString(" · "),
+            line = listOfNotNull(now?.let { "${Epg.clock(it.start)}–${Epg.clock(it.stop)}" }, next?.let { "Next · ${it.title} · ${Epg.clock(it.start)}" }).joinToString("  ·  "),
+            desc = now?.sub.orEmpty(),
+            people = "",
+            logo = true)
     }
 
     /** Back: closes what's open (true), or nothing was open (false) */
@@ -151,13 +205,49 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     /** The remote while the player menu is down. True when the key was Live's */
+    private var okHeld = false
     fun key(e: KeyEvent): Boolean {
         val code = e.keyCode
+        // OK acts when let go; held, it turns the channel's favourite on or off instead (Bikram, 2026-12-03: "a long OK")
+        // (decided when OK goes down: an OK that opened a panel must not act again in it when let go)
+        val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+        if (isOk && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) okHeld = longTarget() != null
+        if (isOk && okHeld) {
+            if (e.action == KeyEvent.ACTION_DOWN) {
+                if (e.repeatCount == 0) longFired = false
+                else if (!longFired) { longFired = true; longTarget()?.let { favorite(it) } }
+                eaten.add(code)
+                return true
+            }
+            if (e.action == KeyEvent.ACTION_UP) {
+                eaten.remove(code)
+                okHeld = false
+                if (!longFired) handle(code, 0)
+                longFired = false
+                return true
+            }
+        }
         if (e.action == KeyEvent.ACTION_UP) return eaten.remove(code)
         if (e.action != KeyEvent.ACTION_DOWN) return false
         val took = handle(code, e.repeatCount)
         if (took) eaten.add(code)
         return took
+    }
+
+    /** The channel a long OK would favourite where the remote is now (null: OK is plain here) */
+    private fun longTarget(): Live.Channel? = when (s) {
+        S.NONE, S.BANNER -> playing
+        S.LIST -> groupChannels().getOrNull(listIdx)
+        S.GUIDE -> groupChannels().getOrNull(guideIdx)
+        S.RECENT -> if (downRow == 1) downList().getOrNull(recentIdx) else null
+        else -> null
+    }
+
+    private fun favorite(c: Live.Channel) {
+        val on = Live.toggleFavorite(c)
+        android.widget.Toast.makeText(act, if (on) "★ ${c.name} added to Favorites" else "☆ ${c.name} removed from Favorites", android.widget.Toast.LENGTH_SHORT).show()
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "favorite ${c.id} $on")
+        if (s != S.NONE && s != S.BANNER) render()
     }
 
     private fun handle(code: Int, repeat: Int): Boolean {
@@ -166,9 +256,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val chDown = code == KeyEvent.KEYCODE_CHANNEL_DOWN || code == KeyEvent.KEYCODE_PAGE_DOWN
         when (s) {
             S.NONE, S.BANNER -> when {
-                ok -> { if (repeat == 0) { if (s == S.BANNER) close() else showBanner() } }
+                // Single OK shows the info card, as with films; long OK is the favourite (Bikram, 2026-12-03 9:51 AM PT)
+                ok -> { if (repeat == 0) { close(); host.showInfo() } }
                 code == KeyEvent.KEYCODE_DPAD_LEFT -> openList()
-                code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (repeat == 0) { sideIdx = 0; s = S.SIDE; render() } }
+                code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (repeat == 0) { sideIdx = sideItems().indexOfFirst { it.go != null }.coerceAtLeast(0); s = S.SIDE; render() } }
                 code == KeyEvent.KEYCODE_DPAD_UP -> { if (repeat == 0) previous?.let { tune(it) } }
                 code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (repeat == 0) openRecent() }
                 chUp -> zap(+1)
@@ -184,7 +275,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     chUp && n > 0 -> listIdx = (listIdx - 8).coerceAtLeast(0)
                     chDown && n > 0 -> listIdx = (listIdx + 8).coerceAtMost(n - 1)
                     ok && n > 0 -> { val c = list[listIdx]; if (c.id == playing?.id) { close(); return true } else { tune(c); s = S.LIST } }
-                    code == KeyEvent.KEYCODE_DPAD_LEFT -> { groupIdx = group; s = S.GROUPS }
+                    code == KeyEvent.KEYCODE_DPAD_LEFT -> openPane()
                     // Right on a channel: its sources
                     code == KeyEvent.KEYCODE_DPAD_RIGHT && n > 0 -> { if (repeat == 0) openSources(list[listIdx], S.LIST); return true }
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> { close(); return true }
@@ -220,10 +311,21 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 render()
             }
             S.GROUPS -> {
+                val rows = paneRows()
+                val n = rows.size
+                fun moveTo(i: Int) { paneIdx = i; rows[i].takeIf { it.kind == KEY_ROW }?.let { group = it.key; listIdx = 0 } }
                 when {
-                    code == KeyEvent.KEYCODE_DPAD_UP -> { groupIdx = (groupIdx - 1 + groupCount) % groupCount; group = groupIdx; listIdx = 0 }
-                    code == KeyEvent.KEYCODE_DPAD_DOWN -> { groupIdx = (groupIdx + 1) % groupCount; group = groupIdx; listIdx = 0 }
-                    code == KeyEvent.KEYCODE_DPAD_RIGHT || ok -> { group = groupIdx; listIdx = groupChannels().indexOfFirst { it.id == playing?.id }.coerceAtLeast(0); s = S.LIST }
+                    code == KeyEvent.KEYCODE_DPAD_UP -> moveTo((paneIdx - 1 + n) % n)
+                    code == KeyEvent.KEYCODE_DPAD_DOWN -> moveTo((paneIdx + 1) % n)
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT || ok -> {
+                        val r = rows.getOrNull(paneIdx) ?: return true
+                        when (r.kind) {
+                            GUIDE_ROW -> { if (repeat == 0) openGuide(); return true }
+                            // a playlist's header: opens it and shuts the open one
+                            HEAD_ROW -> { if (repeat == 0) { openPl = if (openPl == r.key) null else r.key; paneIdx = paneRows().indexOfFirst { it.kind == HEAD_ROW && it.key == r.key } } }
+                            else -> { group = r.key; listIdx = groupChannels().indexOfFirst { it.id == playing?.id }.coerceAtLeast(0); s = S.LIST }
+                        }
+                    }
                     // Left from the groups: Marquee's side menu, over the channel that keeps playing
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> { railFromPlayback = false; railIdx = railItems().indexOfFirst { it.first == "home" }.coerceAtLeast(0); s = S.RAIL }
                     else -> return ok || code in DPAD
@@ -235,7 +337,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 when {
                     code == KeyEvent.KEYCODE_DPAD_UP -> sideIdx = (sideIdx - 1 + items.size) % items.size
                     code == KeyEvent.KEYCODE_DPAD_DOWN -> sideIdx = (sideIdx + 1) % items.size
-                    ok -> { if (repeat == 0) items[sideIdx].go(); return true }
+                    ok -> { if (repeat == 0) items.getOrNull(sideIdx)?.go?.invoke(); return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> { close(); return true }
                     chUp -> { close(); zap(+1); return true }
                     chDown -> { close(); zap(-1); return true }
@@ -257,14 +359,21 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 render()
             }
             S.RECENT -> {
-                val list = recentList()
+                val list = downList()
+                val btns = downButtons()
                 when {
+                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_LEFT -> downBtn = (downBtn - 1).coerceAtLeast(0)
+                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_RIGHT -> downBtn = (downBtn + 1).coerceAtMost(btns.size - 1)
+                    downRow == 0 && ok -> { if (repeat == 0) btns.getOrNull(downBtn)?.second?.invoke(); return true }
+                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (list.isNotEmpty()) downRow = 1 }
+                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_UP -> { close(); return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> recentIdx = (recentIdx - 1).coerceAtLeast(0)
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> recentIdx = (recentIdx + 1).coerceAtMost((list.size - 1).coerceAtLeast(0))
                     ok -> { list.getOrNull(recentIdx)?.let { tune(it) }; return true }
                     // Down again: the player menu (play, pause, back to live, audio, subtitles)
                     code == KeyEvent.KEYCODE_DPAD_DOWN -> { close(); host.showMenu(); return true }
-                    code == KeyEvent.KEYCODE_DPAD_UP -> { close(); return true }
+                    // Up from the cards: the row's buttons
+                    code == KeyEvent.KEYCODE_DPAD_UP -> { downRow = 0; downBtn = downTab }
                     chUp -> { close(); zap(+1); return true }
                     chDown -> { close(); zap(-1); return true }
                     else -> return false
@@ -279,7 +388,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun openList() {
         val now = playing
-        if (now != null && groupChannels().none { it.id == now.id }) group = Live.groups.indexOfFirst { it.name == now.group }.coerceAtLeast(0)
+        if (now != null && groupChannels().none { it.id == now.id }) group = now.group
         listIdx = groupChannels().indexOfFirst { it.id == now?.id }.coerceAtLeast(0)
         s = S.LIST
         render()
@@ -295,24 +404,57 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun openGuide() {
         val now = playing
-        if (now != null && groupChannels().none { it.id == now.id }) group = Live.groups.indexOfFirst { it.name == now.group }.coerceAtLeast(0)
+        if (now != null && groupChannels().none { it.id == now.id }) group = now.group
         guideIdx = groupChannels().indexOfFirst { it.id == now?.id }.coerceAtLeast(0)
         s = S.GUIDE
         render()
     }
 
-    private class Side(val name: String, val note: String, val enabled: Boolean = true, val go: () -> Unit)
+    /** A row of the right pane: [head] is the heading drawn above it; [go] null when it only shows something */
+    private class Side(val name: String, val note: String, val state: String = "", val head: String? = null, val go: (() -> Unit)?)
 
-    /** The side panel (Right while watching): where to go from the channel */
-    private fun sideItems() = listOf(
-        Side("Channels", groupName(group)) { openList() },
-        Side("Sources", playing?.let { "${it.copies.size} for ${it.name}" } ?: "Nothing playing", enabled = playing != null) { playing?.let { openSources(it, S.NONE) } },
-        Side("Groups", "${groupCount} groups") { openList(); groupIdx = group; s = S.GROUPS; render() },
-        Side("TV guide", "What's on in ${groupName(group)}") { openGuide() },
-        Side("Recent channels", "${recentList().size} channels") { openRecent() },
-        Side("Player menu", "Pause, back to live, audio, subtitles") { close(); host.showMenu() },
-        Side("Leave Live TV", "Back to Marquee") { close(); host.leave() },
-    )
+    /**
+     * The right pane (Right while watching; Bikram, 2026-12-03: "manage our playlist and guides ... turn on and turn
+     * off the different playlists"): every playlist with its channels and on/off, adding one, the guide, and settings.
+     */
+    private fun sideItems(): List<Side> {
+        val out = ArrayList<Side>()
+        Live.playlists().forEachIndexed { i, (pl, n) ->
+            val on = Live.isOn(pl)
+            out += Side(pl, "$n channels", if (on) "ON" else "OFF", head = if (i == 0) "PLAYLISTS" else null) {
+                Live.setOn(pl, !on)
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "playlist $pl ${!on}")
+                if (group != FAV && group != Live.RECENT && Live.groups.none { it.name == group }) group = playing?.group ?: ""
+                render()
+            }
+        }
+        out += Side("+ Add playlist", "Paste an M3U address", head = if (out.isEmpty()) "PLAYLISTS" else null) { addPlaylist() }
+        val at = Epg.updatedAt(act)
+        out += Side("TV guide", (if (Epg.ready) "${Epg.channelCount} channels · " else "") + (if (at > 0) "Updated ${Epg.clock(at)}" else "Not loaded yet"), "Refresh", head = "GUIDE") {
+            Epg.load(act, force = true) { if (s == S.SIDE) render() }
+            host.flash("Refreshing the TV guide…")
+        }
+        val subs = Live.alwaysSubtitles
+        out += Side("Always show subtitles", "On every channel", if (subs) "ON" else "OFF", head = "SETTINGS") {
+            Live.alwaysSubtitles = !subs
+            render()
+        }
+        return out
+    }
+
+    /** "+ Add playlist": an M3U address, pasted; it becomes its own playlist */
+    private fun addPlaylist() {
+        val input = android.widget.EditText(act).apply { hint = "https://…/playlist.m3u"; isSingleLine = true; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }
+        val box = FrameLayout(act).apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0); addView(input) }
+        android.app.AlertDialog.Builder(act).setTitle("Add playlist").setMessage("The address of an M3U channel playlist (http or https).").setView(box)
+            .setPositiveButton("Add") { _, _ ->
+                val u = input.text.toString().trim().replace(Regex("""\s"""), "")
+                if (!u.startsWith("http://") && !u.startsWith("https://")) { host.flash("That isn't an http or https address"); return@setPositiveButton }
+                Live.addExtra(u)
+                Live.load(act) { fresh -> host.flash(if (fresh) "Playlist added" else "Playlist saved; it will load when it can be reached"); if (s == S.SIDE) render() }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
 
     /** Marquee's side menu, the pages shown on Home (Live TV itself left out) */
     private fun railItems(): List<Triple<String, Int, String>> = listOfNotNull(
@@ -326,9 +468,24 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         Triple("settings", R.drawable.ic_mq_settings, "Settings"),
     )
 
-    private fun recentList() = Live.recent().filter { it.id != playing?.id }.take(8)
+    /** The Down row's cards: recent channels (the playing one left out) or favourites */
+    private fun downList() = if (downTab == 1) Live.favorites() else Live.recent().filter { it.id != playing?.id }
 
-    private fun openRecent() { recentIdx = 0; s = S.RECENT; render() }
+    /** The Down row's buttons (Bikram, 2026-12-03: one row for the guide, favourites and recent; a way to clear them) */
+    private fun downButtons(): List<Pair<String, () -> Unit>> = listOfNotNull(
+        Live.RECENT to { downTab = 0; recentIdx = 0; downStart = 0; downRow = 1; render() },
+        "Favorites" to { downTab = 1; recentIdx = 0; downStart = 0; downRow = 1; render() },
+        "TV guide" to { openGuide() },
+        ("Clear" to { clearRecent() }).takeIf { downTab == 0 },
+    )
+
+    private fun clearRecent() {
+        android.app.AlertDialog.Builder(act).setTitle("Clear recent channels?")
+            .setPositiveButton("Yes") { _, _ -> Live.clearRecent(); recentIdx = 0; downStart = 0; downRow = 0; if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "recent cleared"); render() }
+            .setNegativeButton("No", null).show()
+    }
+
+    private fun openRecent() { downTab = 0; recentIdx = 0; downStart = 0; downRow = if (downList().isEmpty()) 0 else 1; downBtn = 0; s = S.RECENT; render() }
 
     private val autoHide = Runnable { if (s == S.BANNER || s == S.RECENT) close() }
 
@@ -370,15 +527,31 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun drawGroups() {
         groupsBox.removeAllViews()
-        groupsBox.addView(act.label("GROUPS", 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(10), 0, 0, act.dp(10)) })
-        for (i in 0 until groupCount) {
-            val f = i == groupIdx
-            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(act.dp(10), act.dp(8), act.dp(10), act.dp(8)) }
-            row.addView(act.label(groupName(i), 15f, if (f) Ui.BG else Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(act.label(groupAt(i).size.toString(), 13f, if (f) Ui.BG else Ui.MUTED))
-            focusBg(row, f)
-            groupsBox.addView(row)
+        val rows = paneRows()
+        val wSpec = View.MeasureSpec.makeMeasureSpec(groupsBox.layoutParams.width - groupsBox.paddingLeft - groupsBox.paddingRight, View.MeasureSpec.EXACTLY)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        fun row(i: Int): View {
+            val r = rows[i]
+            val f = i == paneIdx
+            val fg = if (f) Ui.BG else Ui.TEXT
+            val v = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(if (r.kind == KEY_ROW && r.key != FAV && r.key != Live.RECENT) 22 else 10), act.dp(8), act.dp(10), act.dp(8)) }
+            val text = when (r.kind) {
+                GUIDE_ROW -> "▦  TV guide"
+                HEAD_ROW -> (if (r.key == openPl) "▼  " else "▶  ") + r.text.uppercase()
+                else -> if (r.key == FAV) "★  Favorites" else r.text
+            }
+            v.addView(act.label(text, if (r.kind == HEAD_ROW) 13f else 15f, if (r.kind == HEAD_ROW && !f) Ui.MUTED else fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (r.count >= 0 && !(r.kind == HEAD_ROW && r.key == openPl)) v.addView(act.label(r.count.toString(), 13f, if (f) Ui.BG else Ui.MUTED))
+            focusBg(v, f)
+            return v
         }
+        // as many rows as fit the height; the remote's row stays in view
+        val room = (groupsBox.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels) - groupsBox.paddingTop - groupsBox.paddingBottom
+        val h = row(0).also { it.measure(wSpec, hSpec) }.measuredHeight.coerceAtLeast(1)
+        val vis = (room / h).coerceIn(4, 40)
+        val start = (paneIdx - vis / 2).coerceIn(0, (rows.size - vis).coerceAtLeast(0))
+        for (i in start until minOf(rows.size, start + vis + 1)) groupsBox.addView(row(i))
     }
 
     private fun drawList() {
@@ -403,7 +576,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)) }
             row.addView(act.label((i + 1).toString(), 14f, if (f) Ui.BG else Ui.MUTED).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(act.dp(30), LinearLayout.LayoutParams.WRAP_CONTENT))
             val mid = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(14), 0, act.dp(8), 0) }
-            mid.addView(act.label(c.name, 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
+            mid.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
             // the programme on now, from the guide
             val (now, _) = Epg.nowNext(c.tvg)
             mid.addView(act.label(now?.title ?: if (Epg.ready) "No guide for this channel" else "", 13f, if (f) Ui.ON_WHITE_ACCENT else if (now != null) Ui.PEACH else Ui.MUTED).apply { setPadding(0, act.dp(3), 0, 0) })
@@ -489,14 +662,17 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun drawSide() {
         sideBox.removeAllViews()
-        sideBox.addView(act.label("LIVE TV", 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), 0, 0, act.dp(12)) })
         sideItems().forEachIndexed { i, it ->
+            it.head?.let { h -> sideBox.addView(act.label(h, 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), act.dp(if (i == 0) 0 else 14), 0, act.dp(8)) }) }
             val f = i == sideIdx
-            val row = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
-            row.addView(act.label(it.name, 17f, if (f) Ui.BG else if (it.enabled) Ui.TEXT else Ui.MUTED, bold = true))
-            row.addView(act.label(it.note, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(8), act.dp(12), act.dp(8)) }
+            val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(act.label(it.name, 16f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+            words.addView(act.label(it.note, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
+            row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (it.state.isNotEmpty()) row.addView(act.label(it.state, 12f, if (f) Ui.BG else if (it.state == "ON") Ui.ACCENT else Ui.MUTED, bold = true))
             focusBg(row, f)
-            sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
+            sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(2) })
         }
     }
 
@@ -571,19 +747,50 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun drawRecent() {
         recentBox.removeAllViews()
-        val list = recentList()
-        recentBox.addView(act.label("RECENT CHANNELS", 12f, Ui.MUTED, bold = true).apply { setPadding(0, 0, 0, act.dp(10)) })
+        val list = downList()
+        recentIdx = recentIdx.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+        val btns = downButtons()
+        downBtn = downBtn.coerceIn(0, btns.size - 1)
+        val top = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, act.dp(10)) }
+        btns.forEachIndexed { i, (name, _) ->
+            val f = downRow == 0 && i == downBtn
+            val picked = (i == 0 && downTab == 0) || (i == 1 && downTab == 1)
+            top.addView(act.label(name, 14f, if (f) Ui.BG else if (picked) Ui.TEXT else Ui.MUTED, bold = true).apply {
+                setPadding(act.dp(14), act.dp(6), act.dp(14), act.dp(6))
+                background = round(if (f) Color.WHITE else if (picked) Ui.BUTTON_MAIN else Ui.BUTTON, 16, act)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
+        }
+        top.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
+        if (list.isNotEmpty()) top.addView(act.label("${recentIdx + 1} / ${list.size}", 13f, Ui.MUTED))
+        recentBox.addView(top)
         val strip = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-        if (list.isEmpty()) strip.addView(act.label("Channels you watch show here", 15f, Ui.MUTED))
-        list.forEachIndexed { i, c ->
-            val f = i == recentIdx
-            val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(16), act.dp(12), act.dp(16), act.dp(12)) }
-            tile.addView(act.label(c.name, 15f, if (f) Ui.BG else Ui.TEXT, bold = true))
-            tile.addView(act.label(c.group, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
+        if (list.isEmpty()) strip.addView(act.label(if (downTab == 1) "Hold OK on a channel to add it to Favorites" else "Channels you watch show here", 15f, Ui.MUTED))
+        // narrower cards, and the strip moves so the card the remote is on is always on screen (Bikram, 2026-12-03)
+        val cardW = act.dp(140); val gap = act.dp(10)
+        val room = act.resources.displayMetrics.widthPixels - recentBox.paddingLeft - recentBox.paddingRight
+        val vis = ((room + gap) / (cardW + gap)).coerceAtLeast(1)
+        if (recentIdx < downStart) downStart = recentIdx
+        if (recentIdx >= downStart + vis) downStart = recentIdx - vis + 1
+        downStart = downStart.coerceIn(0, (list.size - vis).coerceAtLeast(0))
+        for (i in downStart until minOf(list.size, downStart + vis)) {
+            val c = list[i]
+            val f = downRow == 1 && i == recentIdx
+            val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10)) }
+            tile.addView(ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_CENTER; if (c.logo.isNotEmpty()) load(c.logo) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(44)))
+            tile.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1; setPadding(0, act.dp(6), 0, 0) })
+            tile.addView(act.label(Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
             tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
-            strip.addView(tile, LinearLayout.LayoutParams(act.dp(190), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(10) })
+            strip.addView(tile, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap })
         }
         recentBox.addView(strip)
         recentBox.addView(act.label("▼ Menu: pause, back to live, audio, subtitles", 13f, Ui.MUTED).apply { setPadding(0, act.dp(12), 0, 0) })
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row tab $downTab cards ${list.size} shown $downStart-${minOf(list.size, downStart + vis) - 1} at $recentIdx")
+    }
+
+    private companion object {
+        const val FAV = "\u0000fav"
+        const val GUIDE_ROW = 0
+        const val KEY_ROW = 1
+        const val HEAD_ROW = 2
     }
 }
