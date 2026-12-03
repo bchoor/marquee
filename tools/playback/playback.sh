@@ -25,8 +25,8 @@ trap 'kill $FILES $STAND 2>/dev/null' EXIT
 sleep 1
 URL="http://10.0.2.2:8096/test.mp4"
 log() { echo "$*" | tee -a "$OUT/result.txt"; }
-spots() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | tr '>' '\n' | grep -A1 'name="watch_spots"' | tail -1 | sed 's/&quot;/"/g'; }
-spot() { spots | python3 -c "import json,sys,html; t=html.unescape(sys.stdin.read().split('<')[0]); d=json.loads(t or '{}'); s=d.get('tt0903747:1:$1'); print(int(s['ms']/1000) if s else 0)"; }
+spots() { $A exec-out run-as $PKG cat databases/marquee.db > "$OUT/marquee.db" 2>/dev/null; python3 -I tools/screens/store.py "$OUT/marquee.db" spots ""; }
+spot() { $A exec-out run-as $PKG cat databases/marquee.db > "$OUT/marquee.db" 2>/dev/null; python3 -I tools/screens/store.py "$OUT/marquee.db" spot "" "tt0903747:1:$1" | awk '{print int($1 / 1000)}'; }
 # play EP [FILE] [FROM_MS]: FROM_MS "" resumes where the TV kept it
 play() { $A shell am start -n $HOME_ACT --es testPlay "$URL" --ei testEp "$1" ${2:+--es testFile "$2"} ${3:+--el testFrom "$3"} >/dev/null; sleep 8; }
 fresh() { $A shell am force-stop $PKG; }

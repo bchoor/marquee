@@ -884,6 +884,7 @@ class PlayerActivity : AppCompatActivity() {
                 firstPicture()
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
                 if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
+                if (isLive && BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live first frame at ${android.os.SystemClock.uptimeMillis()}")
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 extras?.changed()
@@ -898,6 +899,7 @@ class PlayerActivity : AppCompatActivity() {
             playerView.setKeepContentOnPlayerReset(true)
             live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
                 override fun play(url: String, title: String) {
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live tune $title at ${android.os.SystemClock.uptimeMillis()}")
                     findViewById<TextView>(R.id.top_title_name)?.text = title
                     // A fresh decoder for every channel: the TV's decoder, reused across a change of
                     // resolution (SD to HD), kept the old picture frozen while the new sound played.
@@ -911,6 +913,9 @@ class PlayerActivity : AppCompatActivity() {
                 override fun showMenu() { controls.show() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
+                    // Home, Movies, Settings and the rest stop and unload Live TV (Bikram, 2026-12-03); only Live's own
+                    // guide and channel list keep it playing. Back to Live rebuilds this page and tunes in at live.
+                    unloadLive()
                     com.notdxbi.dxbi.tv.marquee.Live.goTo = key
                     startActivity(android.content.Intent(this@PlayerActivity, com.notdxbi.dxbi.tv.marquee.LiveHomeActivity::class.java))
                     @Suppress("DEPRECATION") overridePendingTransition(0, 0)
@@ -1311,6 +1316,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null) return
         if (liveLeft) {
             liveLeft = false
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live resumed at live")
             if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
             exo.seekToDefaultPosition()
             exo.play()
@@ -1332,6 +1338,26 @@ class PlayerActivity : AppCompatActivity() {
         playerView.player = null
         player?.release()
         player = null
+    }
+
+    /**
+     * Leaving Live TV for another page: picture and sound stop at once (stop() lets the codecs go on the player's own
+     * thread), and the player is released after the page has drawn, so the main thread is never held up.
+     */
+    private fun unloadLive() {
+        if (live == null || liveReleased) return
+        liveReleased = true
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live unload at ${android.os.SystemClock.uptimeMillis()}")
+        val exo = player ?: return
+        player = null
+        exo.stop()
+        playerView.visibility = View.INVISIBLE
+        handler.removeCallbacksAndMessages(null)
+        if (::controls.isInitialized) controls.release()
+        android.os.Handler(mainLooper).post {
+            exo.release()
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live player released at ${android.os.SystemClock.uptimeMillis()}")
+        }
     }
 
     override fun onUserLeaveHint() {

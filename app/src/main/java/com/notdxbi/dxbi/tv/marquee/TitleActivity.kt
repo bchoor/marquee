@@ -242,7 +242,7 @@ open class TitleActivity : PageActivity() {
         }
         // and a show whose episode "testWatched" was finished, so the next one is up next (tools/screens/tests/show-episodes.txt)
         if (BuildConfig.DEBUG) x.getStringExtra("testWatched")?.let { ep ->
-            Prefs.setSet(WatchState.WATCHED, Prefs.set(WatchState.WATCHED) + ep)
+            WatchState.markHere(ep)
             Play.library[item.id] = Api.libraryItem(null, item).put("removed", false).put("temp", false).also {
                 it.getJSONObject("state").put("timeOffset", 0).put("video_id", ep).put("lastWatched", Api.now())
             }

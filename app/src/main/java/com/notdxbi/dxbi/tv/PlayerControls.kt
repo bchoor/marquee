@@ -387,7 +387,8 @@ class PlayerControls(
             if (scrubLane.visibility != View.GONE) { scrubLane.visibility = View.GONE; scrubPic.setImageDrawable(null) }
             return
         }
-        val picture = thumbs?.at(at)
+        // decoded off the main thread: the card repaints once the picture is in
+        val picture = thumbs?.at(at) { if (scrubTo != null || android.os.SystemClock.uptimeMillis() < cardUntil) paint() }
         // (one line each time the card's picture changes, so a test can see it follow the head)
         if (picture != null && picture !== lastPicture) android.util.Log.i("MarqueeScrub", "picture at $at")
         lastPicture = picture
@@ -952,22 +953,24 @@ class PlayerControls(
     }
 
     // ---- What Marquee costs the TV: memory and CPU (the TV keeps the GPU's load private) ----
+    // Read on a background thread about once a second while the stats show (Bikram, 2026-12-03: the main thread only
+    // draws); the panel shows the last reading.
     private var cpuTicks = -1L
-    private var cpuText: String? = null
-    private var pss = 0L
+    @Volatile private var cpuText: String? = null
+    @Volatile private var pss = 0L
     private var pssAt = 0L
     private var cpuAt = 0L
+    @Volatile private var memTotal = 1L
+    @Volatile private var memFree = 0L
+    private val sampling = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var sampledAt = 0L
 
-    private fun tvColumn(): StatsPanel.Column {
+    private fun sampleTv() {
         val am = activity.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        memTotal = mi.totalMem.coerceAtLeast(1); memFree = mi.availMem
         val t = android.os.SystemClock.elapsedRealtime()
         if (t - pssAt > 3000) { pss = android.os.Debug.getPss() * 1024L; pssAt = t } // (slow to read: every 3 s)
-        val mine = pss // this app's own share (PSS)
-        val total = mi.totalMem.coerceAtLeast(1)
-        val free = mi.availMem
-        val others = (total - free - mine).coerceAtLeast(0)
-        fun mb(b: Long) = "%,d MB".format(b / 1_048_576)
         // CPU: this app's share of all cores since the last look (the TV keeps other apps' figures private)
         try {
             val f = java.io.File("/proc/self/stat").readText().substringAfterLast(')').trim().split(' ')
@@ -980,6 +983,20 @@ class PlayerControls(
             }
             if (cpuTicks < 0 || t - cpuAt >= 1000) { cpuTicks = ticks; cpuAt = t }
         } catch (_: Exception) { cpuText = null }
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeStats", "memory and CPU read on ${Thread.currentThread().name}")
+    }
+
+    private fun tvColumn(): StatsPanel.Column {
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (t - sampledAt >= 1000 && sampling.compareAndSet(false, true)) {
+            sampledAt = t
+            statsReader.execute { try { sampleTv() } catch (_: Exception) {} finally { sampling.set(false) } }
+        }
+        val mine = pss // this app's own share (PSS)
+        val total = memTotal
+        val free = memFree
+        val others = (total - free - mine).coerceAtLeast(0)
+        fun mb(b: Long) = "%,d MB".format(b / 1_048_576)
         val slate = 0xFF5A6478.toInt()
         return StatsPanel.Column(
             "This TV", R.drawable.ic_mq_tv,
@@ -997,6 +1014,8 @@ class PlayerControls(
     }
 
     private companion object {
+        /** Stats for nerds reads memory and CPU here, off the main thread */
+        val statsReader: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "marquee-stats") }
         const val HIDE_AFTER_MS = 6000L
         /** How long the scrub card stays after the last Left or Right is let go */
         const val CARD_LINGER_MS = 1500L

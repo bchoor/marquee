@@ -26,12 +26,12 @@ object WatchState {
     /** [pct] 0..1; [ms] and [durationMs] are 0 when only Trakt knows it (Trakt keeps a percent) */
     class Spot(val pct: Float, val ms: Long, val durationMs: Long, val at: Long)
 
-    /** Each profile keeps its own spots and marks on this TV (the main profile under the plain names) */
-    private fun mine(name: String) = Plugins.profile.let { if (it.isEmpty()) name else "$name:$it" }
-    private val KEY get() = mine("watch_spots")
+    /** Each profile keeps its own spots and marks on this TV, in [Store] (the main profile is "") */
+    private val profile get() = Plugins.profile
     /** The episodes marked watched on this TV, for the current profile */
-    val WATCHED get() = mine("watched_eps")
-    private const val MAX = 400
+    private val mineWatched get() = Store.marks(profile, "mine")
+    /** Debug test hook: [id] counts as marked watched on this TV */
+    fun markHere(id: String) = Store.addMark(profile, "mine", id)
     /** What Trakt and the server said, for the profile it was read for; another profile starts empty */
     private class Seen(val profile: String) {
         @Volatile var remote: Map<String, Spot> = emptyMap()
@@ -54,10 +54,11 @@ object WatchState {
     fun playbackId(id: String) = remoteIds[id]
     /** Kept across restarts, so a mark that is new on Trakt (the other TV finished it) is told apart */
     private var remoteWatched: Set<String>
-        get() = Prefs.set("trakt_watched" + Plugins.profile.let { if (it.isEmpty()) "" else ":$it" })
-        set(v) = Prefs.setSet("trakt_watched" + Plugins.profile.let { if (it.isEmpty()) "" else ":$it" }, v)
+        get() = Store.marks(profile, "trakt")
+        set(v) = Store.setMarks(profile, "trakt", v)
 
-    private fun local(): JSONObject = try { JSONObject(Prefs.text(KEY).ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
+    /** This TV's spots for the current profile, by "id" or "id#CUT" (memory: no disk read) */
+    private fun local(): Map<String, Spot> = Store.spots(profile)
 
     // One spot per cut (Bikram, 2026-11-29, as Plex and Emby do): Extended, Director's Cut and so on each keep
     // their own spot under "id#CUT"; the plain or Theatrical cut keeps "id". Other files of the same cut share it.
@@ -66,14 +67,13 @@ object WatchState {
     /** The cut a source's [edition] names, as spots are keyed: "" for a plain or Theatrical release */
     fun cut(edition: String?): String = edition.orEmpty().takeUnless { it == "THEATRICAL" }.orEmpty()
     private fun key(id: String, cut: String) = if (cut.isEmpty()) id else "$id#$cut"
-    private fun localSpot(o: JSONObject?) = o?.let { Spot(it.optDouble("p").toFloat(), it.optLong("ms"), it.optLong("d"), it.optLong("at")) }
-    private fun localCuts(all: JSONObject, id: String) = all.keys().asSequence().filter { it == id || it.startsWith("$id#") }.toList()
+    private fun localCuts(all: Map<String, Spot>, id: String) = all.keys.filter { it == id || it.startsWith("$id#") }
 
     /** Every cut's spot of [id], this TV's and the server's (the newer of the two), by key */
     private fun cutSpots(id: String): Map<String, Spot> {
         val all = local()
         val out = serverCuts.filterKeys { it == id || it.startsWith("$id#") }.toMutableMap()
-        localCuts(all, id).forEach { k -> localSpot(all.optJSONObject(k))?.let { l -> if ((out[k]?.at ?: 0) <= l.at) out[k] = l } }
+        localCuts(all, id).forEach { k -> all[k]?.let { l -> if ((out[k]?.at ?: 0) <= l.at) out[k] = l } }
         return out
     }
 
@@ -102,11 +102,11 @@ object WatchState {
         return if (s.ms > 0) s.ms else (s.pct * runtimeMs).toLong()
     }
 
-    fun watched(id: String) = id in remoteWatched || id in Prefs.set(WATCHED)
+    fun watched(id: String) = id in remoteWatched || id in mineWatched
 
     /** The episode of [showId] you stopped in most recently, if any */
     fun latestEpisode(showId: String): Pair<String, Long>? {
-        val ids = local().keys().asSequence().map { it.substringBefore('#') }.toList() + remote.keys + serverCuts.keys.map { it.substringBefore('#') }
+        val ids = local().keys.map { it.substringBefore('#') } + remote.keys + serverCuts.keys.map { it.substringBefore('#') }
         return ids.filter { it.startsWith("$showId:") }.distinct()
             .mapNotNull { id -> spot(id)?.let { id to it.at } }.maxByOrNull { it.second }
     }
@@ -118,18 +118,15 @@ object WatchState {
         if (videoId.isEmpty() || durationMs <= 0) return
         // a plugin's episode: the plugin keeps its own Up next (Trakt has no ids for it)
         if (Plugins.ownsId(videoId) && (done || report == "stopped")) Plugins.progress(videoId, if (done) durationMs else ms, durationMs)
-        val all = local()
-        if (done) localCuts(all, videoId).forEach { all.remove(it) } else all.put(key(videoId, cut), JSONObject().put("p", ms.toDouble() / durationMs).put("ms", ms).put("d", durationMs).put("at", System.currentTimeMillis()))
-        // the oldest go first once there are many
-        if (all.length() > MAX) all.keys().asSequence().toList().sortedBy { all.optJSONObject(it)?.optLong("at") ?: 0 }
-            .take(all.length() - MAX).forEach { all.remove(it) }
-        Prefs.setText(KEY, all.toString())
+        // one row: this spot written, or the finished one's cuts taken off (Store keeps the newest 400)
+        if (done) Store.removeSpots(profile, localCuts(local(), videoId))
+        else Store.putSpot(profile, key(videoId, cut), Spot((ms.toDouble() / durationMs).toFloat(), ms, durationMs, System.currentTimeMillis()))
         // the TV home screen's Continue watching row follows the same spot
         if (done) WatchNext.remove(videoId) else WatchNext.progress(item, videoId, ms, durationMs)
         // every report (each 5 s while it plays) goes to the Marquee server, so another TV can resume from it
         Beat.send(videoId, cut, if (done) 0 else ms, durationMs)
         if (done) {
-            Prefs.setSet(WATCHED, Prefs.set(WATCHED) + videoId)
+            Store.addMark(profile, "mine", videoId)
             remote = remote - videoId
             serverCuts = serverCuts.filterKeys { it != videoId && !it.startsWith("$videoId#") }
         } else if (report != null) Trakt.playing(item, videoId, ms, durationMs, report)
@@ -138,18 +135,18 @@ object WatchState {
     /** Marked watched by hand: no bar left */
     @Synchronized
     fun markedWatched(videoId: String) {
-        val all = local(); localCuts(all, videoId).forEach { all.remove(it) }; Prefs.setText(KEY, all.toString())
+        Store.removeSpots(profile, localCuts(local(), videoId))
         remote = remote - videoId
         serverCuts = serverCuts.filterKeys { it != videoId && !it.startsWith("$videoId#") }
         Beat.send(videoId, "", 0, 1)
-        Prefs.setSet(WATCHED, Prefs.set(WATCHED) + videoId)
+        Store.addMark(profile, "mine", videoId)
         WatchNext.remove(videoId)
     }
 
     /** Marked watched by mistake: no longer watched */
     fun unmarkedWatched(videoId: String) {
         remoteWatched = remoteWatched - videoId
-        Prefs.setSet(WATCHED, Prefs.set(WATCHED) - videoId)
+        Store.removeMark(profile, "mine", videoId)
     }
 
     /** Reads the profile's watch state from the Marquee server's spots and from Trakt; true when it changed what a page shows */
@@ -169,9 +166,8 @@ object WatchState {
         // finished elsewhere since we last looked: this TV's bar for it goes
         val fresh = w - remoteWatched
         if (fresh.isNotEmpty()) {
-            val all = local()
-            fresh.forEach { id -> if (id !in spots) localCuts(all, id).forEach { all.remove(it) } }
-            Prefs.setText(KEY, all.toString())
+            val all = Store.spots(mine.profile)
+            Store.removeSpots(mine.profile, fresh.filter { it !in spots }.flatMap { localCuts(all, it) })
         }
         val changed = serverChanged || fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != mine.remote.mapValues { it.value.pct }
         mine.remote = spots
