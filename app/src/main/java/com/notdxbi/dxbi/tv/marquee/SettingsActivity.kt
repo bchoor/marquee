@@ -230,6 +230,8 @@ open class SettingsActivity : PageActivity() {
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setFrame(root)
+        // "testTraktQr" (debug): opens the Trakt sign-in at once (tools/screens/tests/trakt-qr.txt)
+        if (BuildConfig.DEBUG && intent.hasExtra("testTraktQr")) traktSignIn()
         // the zones (nav-spec.md): the section names beside their rows; both step on their own
         val sections = zone("sections", rail) {
             step = { f, dir, _ -> stepKeys(f, dir) }
@@ -638,7 +640,7 @@ open class SettingsActivity : PageActivity() {
         val c = Trakt.startSignIn() ?: run {
             Toast.makeText(this@SettingsActivity, "Trakt didn't give a sign-in code. Check the Trakt app's Client ID.", Toast.LENGTH_LONG).show(); return@launch
         }
-        codeDialog("Sign in to Trakt", c.user, c.url, c.intervalS) { Trakt.pollSignIn(c) }
+        codeDialog("Sign in to Trakt", c.user, c.url, c.intervalS, qr = "${c.url}?user_code=${c.user}") { Trakt.pollSignIn(c) }
     }
 
     /** The household's own Trakt app (Marquee ships none): its Client ID and secret, typed or pasted once */
@@ -681,11 +683,13 @@ open class SettingsActivity : PageActivity() {
     }
 
     /** A device code to enter on a phone; [poll] says "pending", "done" or anything else (stop) every [everyS] seconds */
-    private fun codeDialog(title: String, code: String, url: String, everyS: Int, poll: suspend () -> String) {
+    private fun codeDialog(title: String, code: String, url: String, everyS: Int, qr: String? = null, poll: suspend () -> String) {
         var job: Job? = null
         val d = AlertDialog.Builder(this)
             .setTitle(title)
-            .setMessage("On your phone, open\n$url\nand enter\n\n$code")
+            .setMessage("Scan the code with your phone, or open\n$url\nand enter\n\n$code")
+            .apply { if (qr != null && BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "qr $qr") }
+            .apply { if (qr != null) setView(ImageView(this@SettingsActivity).apply { setBackgroundColor(Color.WHITE); val q = dp(8); setPadding(q, q, q, q); setImageBitmap(qrBitmap(qr, dp(200))) }) }
             .setNegativeButton("Cancel", null)
             .setOnDismissListener { job?.cancel() }
             .show()
@@ -700,6 +704,11 @@ open class SettingsActivity : PageActivity() {
             }
             d.dismiss()
         }
+    }
+
+    private fun qrBitmap(text: String, size: Int): android.graphics.Bitmap {
+        val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, size, size, mapOf(com.google.zxing.EncodeHintType.MARGIN to 0))
+        return android.graphics.Bitmap.createBitmap(IntArray(size * size) { i -> if (m[i % size, i / size]) Color.BLACK else Color.WHITE }, size, size, android.graphics.Bitmap.Config.RGB_565)
     }
 
     /** Server, user and password typed on the TV; only the token the server gives back is kept */

@@ -13,6 +13,7 @@ from urllib.parse import urlparse, parse_qs
 
 mode, port, logpath = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 mp4 = sys.argv[4] if len(sys.argv) > 4 else ""
+pending = len(sys.argv) > 5 and sys.argv[5] == "pending"  # the device code is never approved (a sign-in dialog that stays open)
 lock = threading.Lock()
 codes = [0]
 next_account = [0]  # POST /test/next-account {"n": 1}: the next sign-in is that account again (another TV, same profile)
@@ -76,6 +77,7 @@ class H(BaseHTTPRequestHandler):
                 else: codes[0] += 1; c = codes[0]
             return self.send(200, {"device_code": f"dev-{c}", "user_code": f"CODE{c}", "verification_url": "https://trakt.tv/activate", "interval": 1, "expires_in": 600})
         if p == "/oauth/device/token":
+            if pending: return self.send(400, {"error": "authorization_pending"})
             c = str(b.get("code", "")).replace("dev-", "")
             return self.send(200, {"access_token": f"tok-{c}", "refresh_token": f"ref-{c}", "expires_in": 7776000, "created_at": int(time.time())})
         if p == "/users/settings":
