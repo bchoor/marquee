@@ -6,7 +6,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
+import android.content.Intent
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -17,8 +19,9 @@ import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.launch
 
 /**
- * Profiles on screen, all stock dialogs: "Who's watching?" (the side menu's profile) and a Nuvio profile's PIN.
- * Profiles come from the signed-in accounts and are managed there (nuvio.tv), never on the TV.
+ * Profiles on screen, all stock dialogs: "Who's watching?" (the side menu's profile), a Nuvio profile's PIN, and
+ * Manage profiles (from Who's watching?): the accounts, and the Nuvio account's profiles (add, rename, remove).
+ * Profiles come only from the signed-in accounts: a change is made on the account, never kept on the TV alone.
  */
 object ProfileUi {
     /** "Who's watching?": the stock list; a different profile reloads the screen for it */
@@ -32,6 +35,7 @@ object ProfileUi {
                 d.dismiss()
                 if (names[i] != Plugins.profile) unlock(act, names[i]) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
             }
+            .setNeutralButton("Manage profiles") { _, _ -> manage(act) { act.recreate() } }
             .show()
     }
 
@@ -97,5 +101,91 @@ object ProfileUi {
         coil3.SingletonImageLoader.get(act).enqueue(coil3.request.ImageRequest.Builder(act).data(url).size(size)
             .transformations(coil3.transform.CircleCropTransformation())
             .target(onSuccess = { img -> if (still()) show(img.asDrawable(act.resources)) }).build())
+    }
+
+    /** Manage profiles: the two accounts (sign in, or Settings to sign out), then the Nuvio profiles; [done] runs when it closes */
+    fun manage(act: AppCompatActivity, done: () -> Unit = {}) {
+        val nuvio = Nuvio.profiles
+        val items = listOf(
+            "Nuvio account · " + if (Nuvio.signedIn) Nuvio.email.ifEmpty { "signed in" } else "Sign in",
+            "Stremio account · " + if (Api.authKey != null) "signed in" else "Sign in",
+        ) + nuvio.map { it.name + " · Nuvio profile" }
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "manage rows: " + items.joinToString(" | "))
+        val d = AlertDialog.Builder(act)
+            .setTitle("Manage profiles")
+            .setItems(items.toTypedArray()) { _, i ->
+                when (i) {
+                    0 -> act.startActivity(Intent(act, if (Nuvio.signedIn) SettingsActivity::class.java else NuvioLoginActivity::class.java))
+                    1 -> act.startActivity(Intent(act, if (Api.authKey != null) SettingsActivity::class.java else LoginActivity::class.java))
+                    else -> one(act, nuvio[i - 2].key, done)
+                }
+            }
+            .setNegativeButton("Close") { _, _ -> done() }
+            .setOnCancelListener { done() }
+        if (Nuvio.signedIn) d.setPositiveButton("Add profile") { _, _ -> add(act, done) }
+        d.show()
+    }
+
+    /** One Nuvio profile: rename, remove (never the account's first) */
+    private fun one(act: AppCompatActivity, key: String, done: () -> Unit) {
+        val items = listOfNotNull("Rename", if (key.isEmpty()) null else "Remove profile")
+        AlertDialog.Builder(act)
+            .setTitle(Plugins.profileLabel(key))
+            .setItems(items.toTypedArray()) { _, i -> if (items[i] == "Rename") rename(act, key, done) else remove(act, key, done) }
+            .setNegativeButton("Back") { _, _ -> manage(act, done) }
+            .setOnCancelListener { manage(act, done) }
+            .show()
+    }
+
+    private fun field(act: AppCompatActivity, value: String) = EditText(act).apply {
+        setText(value); hint = "Name"
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // the dialog stays in sight while typing (no full-screen keyboard), and Done on the keyboard saves
+        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI; isSingleLine = true; setSelectAllOnFocus(true)
+    }
+
+    /** Done on the keyboard presses the dialog's own button */
+    private fun AlertDialog.doneSaves(f: EditText): AlertDialog = also { d ->
+        f.setOnEditorActionListener { _, _, _ -> d.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true }
+        d.setOnShowListener { f.requestFocus() }
+    }
+
+    private fun box(act: AppCompatActivity, f: EditText) = LinearLayout(act).apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0); addView(f) }
+
+    /** Runs a change on the Nuvio account, then Manage profiles again with the account's profiles as they are now */
+    private fun save(act: AppCompatActivity, done: () -> Unit, change: suspend () -> Unit) {
+        act.lifecycleScope.launch {
+            try { change() } catch (e: Exception) { Toast.makeText(act, "Nuvio didn't take the change (${e.message})", Toast.LENGTH_LONG).show() }
+            (act as? PageActivity)?.refreshMenu()
+            manage(act, done)
+        }
+    }
+
+    private fun add(act: AppCompatActivity, done: () -> Unit) {
+        val f = field(act, "")
+        AlertDialog.Builder(act).setTitle("Add profile").setView(box(act, f))
+            .setPositiveButton("Add") { _, _ ->
+                val n = f.text.toString().trim().take(32)
+                if (n.isEmpty() || Nuvio.profiles.any { it.name.equals(n, true) }) { Toast.makeText(act, "Pick a name that isn't taken", Toast.LENGTH_SHORT).show(); manage(act, done) }
+                else save(act, done) { Nuvio.addProfile(n) }
+            }
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.create().doneSaves(f).show()
+    }
+
+    private fun rename(act: AppCompatActivity, key: String, done: () -> Unit) {
+        val f = field(act, Plugins.profileLabel(key))
+        AlertDialog.Builder(act).setTitle("Rename").setView(box(act, f))
+            .setPositiveButton("Save") { _, _ ->
+                val n = f.text.toString().trim().take(32)
+                if (n.isEmpty() || n == Plugins.profileLabel(key)) manage(act, done) else save(act, done) { Nuvio.renameProfile(key, n) }
+            }
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.create().doneSaves(f).show()
+    }
+
+    private fun remove(act: AppCompatActivity, key: String, done: () -> Unit) {
+        AlertDialog.Builder(act).setTitle("Remove ${Plugins.profileLabel(key)}?")
+            .setMessage("It is removed from the Nuvio account, on every device.")
+            .setPositiveButton("Remove") { _, _ -> save(act, done) { Nuvio.removeProfile(key) } }
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
     }
 }

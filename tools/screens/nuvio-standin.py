@@ -24,6 +24,8 @@ PROFILES = [
     {"profile_index": 2, "name": "Mom", "avatar_color_hex": "#E53935", "avatar_id": "cat-1", "uses_primary_addons": False},
     {"profile_index": 3, "name": "Kids", "avatar_color_hex": "#43A047", "uses_primary_addons": True},
 ]
+START = [dict(p) for p in PROFILES]
+pushed = []
 ADDONS = {
     1: [("cinemeta", "Stand-in Cinemeta", 0, True), ("alpha", "Alpha", 1, True), ("off", "Switched off", 2, False)],
     2: [("beta", "Beta", 0, True), ("cinemeta", "Stand-in Cinemeta", 1, True)],
@@ -85,6 +87,9 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/test/slow":
             slow[0] = bool(b.get("on"))
             return self.send(200, {"slow": slow[0]})
+        if u.path == "/test/profiles":  # what the TV last sent to sync_push_profiles; {"reset": true} puts the three back
+            if b.get("reset"): PROFILES[:] = [dict(p) for p in START]; pushed[:] = []
+            return self.send(200, {"pushed": pushed})
         if u.path == "/test/approve":
             approve[0] = bool(b.get("on"))
             return self.send(200, {"approve": approve[0]})
@@ -109,6 +114,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"message": "JWT expired"})
         rpc = u.path.rsplit("/", 1)[-1]
         if rpc == "sync_pull_profiles": return self.send(200, PROFILES)
+        if rpc == "sync_push_profiles":
+            pushed[:] = b.get("p_profiles") or []
+            PROFILES[:] = [dict(p) for p in pushed]
+            return self.send(200, None)
         if rpc == "sync_pull_profile_locks": return self.send(200, [{"profile_index": 3, "pin_enabled": True}])
         if rpc == "get_avatar_catalog": return self.send(200, [{"id": "cat-1", "display_name": "Cat", "storage_path": BASE + "/img/cat.png", "category": "x"}])
         if rpc == "get_sync_owner": return self.send(200, "owner-1")
