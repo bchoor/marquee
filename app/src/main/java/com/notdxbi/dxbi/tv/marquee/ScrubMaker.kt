@@ -778,6 +778,8 @@ class ScrubMaker(
         /** How big keyframe blocks have been: the next read asks for a little more than that */
         private var sizes = 0L
         private var count = 0
+        /** The biggest keyframe block so far: a request for several sizes each slice from it, so whole blocks come back */
+        private var biggest = 0
         /** How long the cluster's own header was last time: where the search for the block starts */
         private var lastSkip = 7
         /** The spots read after this one ([plan]) */
@@ -804,11 +806,14 @@ class ScrubMaker(
             // this keyframe and the next ones in one request, unless the last one brought it already
             if (c.rel >= 0 && got.none { start(c) >= it.first && start(c) < it.first + it.second.size }) {
                 val batch = (listOf(c) + next.map { cues[at(it)] }).filter { it.rel >= 0 }.distinctBy { start(it) }.take(BATCH)
-                fetchMany(batch.map { start(it) to guess + 8 })
+                // keyframes vary a lot (19 KB to 620 KB in one 4K film): a slice too small needs a request of its own
+                val slice = maxOf(guess, biggest * 2).coerceAtMost(1 shl 20)
+                fetchMany(batch.map { start(it) to slice + 8 })
             }
             val block = (if (c.rel >= 0) byPosition(c, guess) else null) ?: fromClusterStart(c, guess) ?: return null
             sizes += block.size
             count++
+            if (block.size > biggest) biggest = block.size
             val size = annexB(block, nal) ?: return null
             return Frame(ByteBuffer.wrap(block), size, c.ms * 1000, i.toLong())
         }
