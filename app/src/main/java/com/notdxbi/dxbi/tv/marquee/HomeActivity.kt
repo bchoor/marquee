@@ -114,8 +114,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
             it.start()
         }
-        // opened from the TV's home screen with more than one profile: Who's watching? first
-        if (gate != null && intent.action == Intent.ACTION_MAIN && Plugins.profiles.isNotEmpty()) showPicker()
+        // opened from the TV's home screen with an account signed in: Who's watching? first, with one profile or many
+        if (gate != null && intent.action == Intent.ACTION_MAIN && Api.signedIn) showPicker()
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
@@ -126,7 +126,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
             refreshMenu()
             launch { DeadSources.pull() }
-            if (Plugins.profiles.isEmpty()) return@launch
+            if (!Api.signedIn) return@launch
             val g = gate?.takeIf { it.open } // (may run before the gate is first drawn)
             when {
                 g == null -> askProfile()
@@ -150,7 +150,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun showPicker() {
         val g = gate ?: return
         if (isFinishing || !g.open || picked) return
-        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile) { n -> pickProfile(n) }
+        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile, { n -> pickProfile(n) }) { ProfileUi.manage(this) { showPicker() } }
         blockBehind(g.view, true)
     }
 

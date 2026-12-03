@@ -95,7 +95,7 @@ class StartGate(private val activity: AppCompatActivity) {
      * "Who's watching?": one avatar per profile in [names] ("" the main one), the remote on [current].
      * OK on one calls [pick] (after its PIN, for a locked Nuvio profile). Profiles are managed on their account, never here.
      */
-    fun showPicker(names: List<String>, current: String, pick: (String) -> Unit): List<String> {
+    fun showPicker(names: List<String>, current: String, pick: (String) -> Unit, manage: () -> Unit): List<String> {
         holding = true
         Trakt.refreshAvatars(names)
         picker?.let { view.removeView(it) }
@@ -119,6 +119,9 @@ class StartGate(private val activity: AppCompatActivity) {
             if (n == current) start = card
         }
         page.addView(row)
+        // the one place to add profiles and accounts
+        page.addView(activity.pillButton(null, "Manage profiles").apply { isFocusable = true; setOnClickListener { manage() } },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dp(32) })
         page.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
         view.addView(page, match())
         picker = page
