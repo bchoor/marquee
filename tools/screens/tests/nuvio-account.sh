@@ -100,12 +100,12 @@ waittext "Use email and password" 8 c2-screen || true
 $A shell input keyevent 23
 waitlog "email dialog shown" 6 || true
 sleep 0.5; dump c2-dialog
-# the email field has the focus: type it, Down to the password, Enter signs in
-$A shell input text test@example.com; $A shell input keyevent 20; $A shell input text wrong-pass; $A shell input keyevent 66
+# the email field has the focus: type it, then the password (a tap: Down stays in the keyboard), Enter signs in
+$A shell input text test@example.com; tap "Password"; $A shell input text wrong-pass; $A shell input keyevent 66
 sleep 0.5; dump c2-typed
 waitlog "email sign-in refused" 6 && no=1 || no=0
 alive=$($A shell pidof $PKG >/dev/null && echo 1 || echo 0)
-$A shell input keyevent 123; for i in $(seq 12); do $A shell input keyevent 67; done
+tap "wrong-pass" || true; $A shell input keyevent 123; for i in $(seq 12); do $A shell input keyevent 67; done
 $A shell input text right-pass; $A shell input keyevent 66
 waitlog "signed in as test@example.com" 8 && yes=1 || yes=0
 log > "$OUT/c2-log.txt"; cp "$SLOG" "$OUT/c2-standin.txt"
