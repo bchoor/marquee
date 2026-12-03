@@ -61,10 +61,13 @@ waitlog "cards t=" 12 || true
 sleep 0.8; dump p2-who
 c2=$(cards); pics=$(log | grep -o "avatar [A-Za-z]*: [a-z]*" | sort -u | tr '\n' ';')
 nohint=$(has "Hold to manage profile" && echo 0 || echo 1)
-$A shell input keyevent --longpress 23; sleep 1; dump p2-hold
-held=$( has "Manage profiles" || has "Rename" && echo 0 || echo 1 )
 $A shell input keyevent 22 22 23
-waittext "Enter your PIN to access Kids." 5 && lock=1 || lock=0
+waittext "Enter your PIN to access Kids." 5 p2-pin && lock=1 || lock=0
+$A shell input keyevent 4
+waittext "Select a profile to continue" 4 || true
+# holding OK on Kids: no manager, and not taken as OK (that would open Kids' PIN screen)
+$A shell input keyevent --longpress 23; sleep 1; dump p2-hold
+held=$( has "Manage profiles" || has "Rename" || has "Enter your PIN" && echo 0 || echo 1 )
 echo "$pics" | grep -q "avatar Bikram: picture" && echo "$pics" | grep -q "avatar Kids: letter" && p=1 || p=0
 res P2 $([ "$c2" = "Bikram/Nuvio,Mom/Nuvio,Kids/Nuvio" ] && [ $nohint = 1 ] && [ $held = 1 ] && [ $lock = 1 ] && [ $p = 1 ] && echo 1 || echo 0) "cards: $c2; no hold hint=$nohint; hold OK opened nothing=$held; Kids asks its PIN=$lock; $pics"
 guest2=$(echo "$c2" | grep -qi guest && echo 1 || echo 0)
@@ -104,7 +107,10 @@ res P4 $([ "$s4" = Gamma ] && [ $who4 = 0 ] && echo 1 || echo 0) "Stremio add-on
 
 # --- P6: the household a Marquee server gets
 go --ez testNewTv true --es testServer http://10.0.2.2:$SPORT --es testTraktId cid-test --es testTraktSecret sec-test --es testProfiles guest
-sleep 4
+sleep 2
+# a launch from the TV home screen reads the server's household; it has none, so this TV sends its own
+main
+sleep 5
 h=$(curl -s http://127.0.0.1:$SPORT/test/state)
 printf '%s' "$h" > "$OUT/p6-household.json"
 k=$(printf '%s' "$h" | python3 -I -c 'import sys, json; h = json.load(sys.stdin)["household"] or {}; print(",".join(sorted(h)))')
