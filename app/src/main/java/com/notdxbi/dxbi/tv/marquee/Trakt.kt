@@ -37,7 +37,10 @@ object Trakt {
     val clientId get() = Prefs.text("trakt_client_id").trim().ifEmpty { Keys.traktId }
     private val clientSecret get() = Prefs.text("trakt_client_secret").trim().ifEmpty { Keys.traktSecret }
     /** The Trakt app is set up on this TV: without it Marquee never calls Trakt */
-    val available get() = clientId.isNotEmpty() && clientSecret.isNotEmpty()
+    /** A PKCE Trakt app has no secret: the ID alone is enough, as on marquee-server (trakt.go app()) */
+    val available get() = clientId.isNotEmpty()
+    /** The client credentials for an OAuth body; the secret only when there is one */
+    private fun JSONObject.app() = put("client_id", clientId).apply { if (clientSecret.isNotEmpty()) put("client_secret", clientSecret) }
     val rowsOn get() = Prefs.on("trakt_rows", true)
 
     /** Sets the household's Trakt app (Settings, or a test); "" clears it */
@@ -99,7 +102,7 @@ object Trakt {
         if (!force && t.expires - System.currentTimeMillis() > 86_400_000L) return t.access
         if (t.refresh.isEmpty()) return t.access
         val a = try {
-            send("POST", "/oauth/token", JSONObject().put("refresh_token", t.refresh).put("client_id", clientId).put("client_secret", clientSecret)
+            send("POST", "/oauth/token", JSONObject().put("refresh_token", t.refresh).app()
                 .put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob").put("grant_type", "refresh_token"))
         } catch (_: Exception) { return t.access }
         when {
@@ -136,7 +139,7 @@ object Trakt {
     /** One check of a sign-in: "pending", "done", or "stop" (refused, expired or cancelled on trakt.tv) */
     suspend fun pollSignIn(c: Code, profile: String = Plugins.profile): String = withContext(Dispatchers.IO) {
         try {
-            val a = send("POST", "/oauth/device/token", JSONObject().put("code", c.device).put("client_id", clientId).put("client_secret", clientSecret))
+            val a = send("POST", "/oauth/device/token", JSONObject().put("code", c.device).app())
             when (a.code) {
                 200 -> {
                     val t = fromOAuth(JSONObject(a.body)) ?: return@withContext "stop"
@@ -154,7 +157,7 @@ object Trakt {
     fun signOut(p: String = Plugins.profile) {
         val t = token(p) ?: return
         keep(p, null)
-        scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).put("client_id", clientId).put("client_secret", clientSecret)) } catch (_: Exception) {} }
+        scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).app()) } catch (_: Exception) {} }
     }
 
     /** Reads [profile]'s Trakt name and picture (/users/settings) */
