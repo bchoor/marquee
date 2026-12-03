@@ -56,7 +56,5 @@ jobs:
       - name: Android lint and debug APK
         run: ./gradlew lintFullDebug assembleFullDebug --no-daemon -Dlint.baselines.continue=true
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lint-baseline
-          path: app/lint-baseline.xml
+      - name: Print baseline
+        run: base64 -w0 app/lint-baseline.xml | sed 's/^/BASELINE_B64:/'; echo
