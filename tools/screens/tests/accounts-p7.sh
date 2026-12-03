@@ -34,6 +34,8 @@ main() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -a android
 cards() { log | grep "cards t=" | tail -1 | sed 's/.*names=//'; }
 
 # --- Nuvio sign-in by TV code (the stand-in approves it)
+# the stand-ins start in the background: wait until they answer (else the approval is lost and nothing signs in)
+for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:$PORT/.well-known/nuvio && break; sleep 0.1; done
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
 go --es testNuvio $DISC --ez testNuvioLogin true
 waitlog "signed in as test@example.com" 12 || true
