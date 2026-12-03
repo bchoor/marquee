@@ -290,7 +290,9 @@ class StartGate(private val activity: AppCompatActivity) {
         picker = null
         paint(colorOf(name), true)
         loading.visibility = View.VISIBLE
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "loading ${Plugins.profileLabel(name)} tint=${hex(colorOf(name))}")
+        // debug: what the loading screen shows, for tools/screens/tests/nuvio-account.sh (D4)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "loading ${Plugins.profileLabel(name)} tint=${hex(colorOf(name))} shown=${loading.isShown}" +
+            " word=${(loading.getChildAt(0) as? TextView)?.text} spinner=${loading.getChildAt(1) is ProgressBar && loading.getChildAt(1).isShown} t=${elapsed()}")
         holding = false
         if (ready) leave()
     }

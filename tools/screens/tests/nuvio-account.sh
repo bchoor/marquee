@@ -36,7 +36,7 @@ res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | 
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; [ -n "${1:-}" ] && { cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }; return 0; }
 has() { grep -qiF "$1" "$WORK/u.xml"; }
 waittext() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do dump "${3:-}"; has "$1" && return 0; sleep 0.7; done; return 1; }
-log() { $A logcat -d -s MarqueeNuvio:I MarqueeProfile:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeNuvio:I MarqueeProfile:I MarqueeSplash:I 2>/dev/null; }
 waitlog() { local n=0; while [ $n -lt $(( $2 * 5 )) ]; do log | grep -q "$1" && return 0; sleep 0.2; n=$((n + 1)); done; return 1; }
 pref() { $A shell run-as $PKG cat shared_prefs/marquee.xml 2>/dev/null | grep "name=\"$1\"" | sed 's/.*">//; s/<\/string>//'; }
 tap() { dump; python3 -I -c '
@@ -76,8 +76,9 @@ for m in re.finditer(r"<node [^>]*>", x):
     if not d or d.group(1) not in ("Bikram", "Mom", "Kids", "Main", "Manage profiles"): continue
     b = re.search(r"bounds=\"\[(\d+),", n); cards.append((int(b.group(1)), d.group(1)))
     if "focused=\"true\"" in n: focused = d.group(1)
-need = ["MARQUEE", "Who&apos;s watching?", "Select a profile to continue", "Hold to manage profile", "PRIMARY", "★"]
-miss = [w.replace("&apos;", "\x27") for w in need if w not in texts]
+texts = {t.replace("&apos;", "\x27") for t in texts}
+need = ["MARQUEE", "Who\x27s watching?", "Select a profile to continue", "Hold to manage profile", "PRIMARY", "★"]
+miss = [w for w in need if w not in texts]
 print(",".join(c[1] for c in sorted(set(cards))) + "|" + focused + "|" + ";".join(miss))' "$WORK/u.xml"; }
 w=$(who); order=${w%%|*}; rest=${w#*|}; foc=${rest%%|*}; miss=${rest#*|}
 pics=$(log | grep -o "avatar [A-Za-z]*: [a-z]*" | sort -u | tr '\n' ';')
@@ -103,10 +104,13 @@ waittext "Enter your PIN to access Kids." 4 || true
 $A shell input keyevent 8 9 10 11
 waitlog "pin Kids: ok" 6 && right=1 || right=0
 res D3 $([ $ask = 1 ] && [ $t3 = 1 ] && [ $wrong = 1 ] && [ $red = 1 ] && [ $clear = 1 ] && [ $back = 1 ] && [ $right = 1 ] && echo 1 || echo 0) "PIN screen=$ask, texts verbatim=$t3, 0000 refused=$wrong with 'Current PIN is incorrect.'=$red, boxes cleared=$clear, Back to avatars on Kids=$back, 1234 continued=$right"
+$A exec-out screencap -p > "$OUT/d4-loading.png"
 waitlog "loading Kids tint=#43A047" 3 && tint=1 || tint=0
-dump d4-loading
-has "MARQUEE" && grep -q "android.widget.ProgressBar" "$WORK/u.xml" && spin=1 || spin=0
+log | grep -q "loading Kids .*shown=true word=MARQUEE spinner=true" && spin=1 || spin=0
 waitlog "reveal t=" 12 && rev=1 || rev=0
+# the gate leaves only after the loading screen showed, once Home's first row is in
+lt=$(log | grep -m1 "loading Kids" | sed -n "s/.* t=\([0-9]*\).*/\1/p"); rt=$(log | grep "reveal t=" | tail -1 | sed -n "s/.*reveal t=\([0-9]*\).*/\1/p")
+[ -n "$lt" ] && [ -n "$rt" ] && [ "$rt" -ge "$lt" ] || rev=0
 sleep 1; dump d6-home
 res D4 $([ $tint = 1 ] && [ $spin = 1 ] && [ $rev = 1 ] && [ "$(pref profile)" = kids ] && echo 1 || echo 0) "loading on Kids' green=$tint, MARQUEE+spinner=$spin, Home revealed=$rev ($(log | grep -m1 'reveal t=' | sed 's/.*MarqueeSplash: //')), profile now '$(pref profile)'"
 waitlog "addons Kids:" 12 && k=$(log | grep "addons Kids:" | tail -1 | sed 's/.*addons Kids: //') || k=none
@@ -144,12 +148,12 @@ waittext "Use email and password" 8 c2-screen || true
 $A shell input keyevent 23
 waitlog "email dialog shown" 6 || true
 sleep 0.5; dump c2-dialog
-# the email field has the focus: type it, then the password (a tap: Down stays in the keyboard), Enter signs in
-$A shell input text test@example.com; tap "Password"; $A shell input text wrong-pass; $A shell input keyevent 66
+# the email field has the focus: type it, Tab to the password (Down stays in the keyboard), Enter signs in
+$A shell input text test@example.com; $A shell input keyevent 61; $A shell input text wrong-pass; $A shell input keyevent 66
 sleep 0.5; dump c2-typed
 waitlog "email sign-in refused" 6 && no=1 || no=0
 alive=$($A shell pidof $PKG >/dev/null && echo 1 || echo 0)
-tap "wrong-pass" || true; $A shell input keyevent 123; for i in $(seq 12); do $A shell input keyevent 67; done
+$A shell input keyevent 123; for i in $(seq 12); do $A shell input keyevent 67; done
 $A shell input text right-pass; $A shell input keyevent 66
 waitlog "signed in as test@example.com" 8 && yes=1 || yes=0
 log > "$OUT/c2-log.txt"; cp "$SLOG" "$OUT/c2-standin.txt"
