@@ -1087,15 +1087,12 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
     }
 
     companion object {
-        /** "2024 · 2h 46m · PG-13 · IMDb 8.5 · 🍅 92%" from a title's details and its OMDb scores */
+        /** "2024 · 2h 46m · PG-13 · IMDb 8.5" from a title's details */
         fun of(year: String, runtime: String, cert: String, imdb: String, item: Item?, scoreName: String = "IMDb"): List<String> {
-            val o = item?.let { Omdb.known(it.id) }
-            // a show's details often carry no IMDb rating: OMDb's, then the catalog's
-            val score = imdb.takeIf { it.isNotEmpty() && it != "null" } ?: o?.imdb?.takeIf { it.isNotEmpty() } ?: item?.rating.orEmpty()
+            // a show's details often carry no IMDb rating: then the catalog's
+            val score = imdb.takeIf { it.isNotEmpty() && it != "null" } ?: item?.rating.orEmpty()
             return listOf(year, runtime, cert,
-                score.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty(),
-                o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
-                o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty())
+                score.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty())
         }
     }
 }
@@ -1179,7 +1176,6 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
                     if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle)
             }
             paint()
-            Omdb.fetch(item.id) { if (shown == key) paint() }
             if (plot.text.isNullOrEmpty()) m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
         }
     }

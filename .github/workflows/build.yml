@@ -105,7 +105,6 @@ jobs:
           DXBI_TV_KEY_ALIAS: dxbi-tv
           DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
           MARQUEE_TMDB_KEY: ${{ secrets.MARQUEE_TMDB_KEY }}
-          MARQUEE_OMDB_KEY: ${{ secrets.MARQUEE_OMDB_KEY }}
           MARQUEE_TRAKT_ID: ${{ secrets.MARQUEE_TRAKT_ID }}
           MARQUEE_TRAKT_SECRET: ${{ secrets.MARQUEE_TRAKT_SECRET }}
 

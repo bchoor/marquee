@@ -120,16 +120,7 @@ object Prefs {
     val hideWatched get() = on("hide_watched", false)
 
     // ---- Ratings ----
-    val CACHE_DAYS = listOf(1, 7, 30)
     val showImdb get() = on("r_imdb", true)
-    val showRt get() = on("r_rt", true)
-    val showMc get() = on("r_mc", true)
-    /** 0 IMDb, 1 Rotten Tomatoes, 2 both */
-    val underPosters get() = choice("r_under", 0)
-    var omdbKey: String
-        get() = text("omdb_key").ifEmpty { Keys.omdb }
-        set(v) = setText("omdb_key", v)
-    val cacheDays get() = CACHE_DAYS[choice("r_cache", 1).coerceIn(0, 2)]
 
     // ---- Audio & subtitles ----
     /** null: the file's own first track ("Original") */

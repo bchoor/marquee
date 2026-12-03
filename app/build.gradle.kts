@@ -13,7 +13,7 @@ val keystoreProps = Properties().apply {
 }
 fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
 
-// Service keys baked in at build from CI secrets (MARQUEE_TMDB_KEY, MARQUEE_OMDB_KEY, MARQUEE_TRAKT_ID,
+// Service keys baked in at build from CI secrets (MARQUEE_TMDB_KEY, MARQUEE_TRAKT_ID,
 // MARQUEE_TRAKT_SECRET), stored masked as numbers so they are not a plain string in the APK (Keys.kt unmasks)
 val keyMask = intArrayOf(0x5A, 0x13, 0xC7, 0x2E, 0x91, 0x6B, 0x3D, 0xE4)
 fun maskedKey(env: String): String {
@@ -45,7 +45,6 @@ android {
     buildFeatures { buildConfig = true }
     defaultConfig {
         buildConfigField("int[]", "K_TMDB", maskedKey("MARQUEE_TMDB_KEY"))
-        buildConfigField("int[]", "K_OMDB", maskedKey("MARQUEE_OMDB_KEY"))
         buildConfigField("int[]", "K_TRAKT_ID", maskedKey("MARQUEE_TRAKT_ID"))
         buildConfigField("int[]", "K_TRAKT_SECRET", maskedKey("MARQUEE_TRAKT_SECRET"))
     }
