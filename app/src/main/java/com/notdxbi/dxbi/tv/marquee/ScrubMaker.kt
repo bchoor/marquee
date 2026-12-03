@@ -1009,6 +1009,9 @@ class ScrubMaker(
                 return n
             }
             override fun close() { if (mem == null) d.close() else mem = null }
+            // a piece from memory opened nothing at the source: the reader still asks where it reads from
+            override fun getUri(): Uri? = whole?.uri ?: d.uri
+            override fun getResponseHeaders(): Map<String, List<String>> = if (mem != null) emptyMap() else d.responseHeaders
         }
     }
 
