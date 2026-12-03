@@ -108,7 +108,11 @@ class NuvioLoginActivity : AppCompatActivity() {
                 }
             }
             mail.requestFocus()
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "email dialog shown")
         }
+        // Done on the password signs in, as the button does
+        pass.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        pass.setOnEditorActionListener { _, _, _ -> d.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true }
         d.show()
     }
 
