@@ -154,6 +154,4 @@ case "$title" in "Channel 3 · Stand-in News Hour"*) ok14=1;; *) ok14=0;; esac
 
 [ $fail = 1 ] && $A logcat -d -b crash | tail -20
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
-# (temporary) the screenshots, small, into the job log for the before/after review page
-for f in "$OUT"/*.png; do ffmpeg -loglevel error -y -i "$f" -vf scale=800:-1 -q:v 6 "$WORK/s.jpg" && echo "SHOT $(basename "$f" .png) $(base64 -w0 "$WORK/s.jpg")"; done
 exit $fail
