@@ -117,7 +117,7 @@ object Nuvio {
         text
     }
 
-    private suspend fun rpc(name: String, params: JSONObject = JSONObject()) = authed("/rest/v1/rpc/$name", params)
+    internal suspend fun rpc(name: String, params: JSONObject = JSONObject()) = authed("/rest/v1/rpc/$name", params)
 
     // ---- Sign in ----
     /**

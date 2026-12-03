@@ -44,7 +44,13 @@ object TestSeed {
             for (n in 1..4) m3u.append("#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$base/logo.png\" group-title=\"US News\",Channel $n\n$base/${file.replace("{n}", "$n")}\n")
             File(ctx.filesDir, "live-playlist.m3u").writeText(m3u.toString())
             Prefs.setText("live_playlist", "$base/playlist.m3u")
-            Prefs.setText("live_recent", i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2")
+            // the guide, when the stand-in serves one (tools/screens/tests/live-redesign.sh)
+            Prefs.setText("live_epg", "$base/epg.xml.gz")
+            // recent channels, newest first, into the app's store
+            Store.clearLiveRecent()
+            val now = System.currentTimeMillis()
+            (i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2").split('\n', ',').filter { it.isNotEmpty() }
+                .forEachIndexed { n, id -> Store.putLiveRecent(id, now - n) }
             i.getStringExtra("testLiveLast")?.let { Live.lastId = it }
         }
     }

@@ -25,7 +25,9 @@
             android:layout_height="130dp"
             android:background="@drawable/title_scrim" />
 
+        <!-- the soft dark fade under the controls; it grows with them when Info opens (PlayerControls) -->
         <View
+            android:id="@+id/controls_scrim"
             android:layout_width="match_parent"
             android:layout_height="240dp"
             android:layout_gravity="bottom"
@@ -119,6 +121,66 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/info_box"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/info_poster"
+                    android:layout_width="96dp"
+                    android:layout_height="144dp"
+                    android:layout_marginEnd="20dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/info_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#FFFFFF"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/info_line"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/info_desc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:ellipsize="end"
+                        android:maxLines="3"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/info_people"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -168,20 +230,31 @@
                     android:contentDescription="Start from the beginning"
                     android:src="@drawable/ic_restart" />
                 <ImageButton
-                    android:id="@+id/ctl_rewind"
-                    style="@style/PlayerButton"
-                    android:contentDescription="Back 10 seconds"
-                    android:src="@drawable/ic_rewind" />
-                <ImageButton
-                    android:id="@+id/ctl_forward"
-                    style="@style/PlayerButton"
-                    android:contentDescription="Forward 10 seconds"
-                    android:src="@drawable/ic_forward" />
-                <ImageButton
                     android:id="@+id/ctl_next"
                     style="@style/PlayerButton"
                     android:contentDescription="Next episode"
                     android:src="@drawable/ic_next" />
+                <TextView
+                    android:id="@+id/ctl_live"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/controls_button"
+                    android:contentDescription="Back to live"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="LIVE"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+                <ImageButton
+                    android:id="@+id/ctl_info"
+                    style="@style/PlayerButton"
+                    android:contentDescription="Info"
+                    android:src="@drawable/ic_info" />
                 </LinearLayout>
 
                 <LinearLayout

@@ -141,6 +141,8 @@ object Prefs {
     val subtitleSize get() = listOf(0.045f, 0.055f, 0.067f)[choice("sub_size", 0).coerceIn(0, 2)]
     val subtitleBox get() = choice("sub_bg", 0) == 1
     val matchFrameRate get() = on("match_fps", true)
+    /** Settings → Subtitles: subtitles dimmed on HDR10, HLG and Dolby Vision video (as Nuvio does, one fixed level) */
+    val subtitleHdrDim get() = on("sub_hdr_dim", false)
 
     // ---- Local library (Emby; the server, token and user are kept by [Emby]) ----
     val embyRows get() = on("emby_rows", true)

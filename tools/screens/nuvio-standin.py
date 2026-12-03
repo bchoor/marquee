@@ -5,7 +5,8 @@
 
 Serves what Marquee calls: the discovery file, TV code sign-in (approved on a poll once /test/approve is on), email sign-in
 (test@example.com / right-pass), token refresh, the account's profiles (Ann, Bea, Kids; Kids PIN 1234),
-PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests. Also a stand-in Stremio API (/api/...):
+PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests, each profile's media servers and
+TV settings blob (kept as pushed; GET /test/sync shows them). Also a stand-in Stremio API (/api/...):
 the account's add-ons (Gamma) and an empty library. Tokens last 1 s, so a
 restarted app must refresh. Every request is logged as "METHOD PATH" (grant type included).
 
@@ -48,6 +49,8 @@ PROGRESS = {
 }
 META = {"tt0944947": "Nuvio Progress Show", "tt0110912": "Profile A Progress Film", "tt0816692": "Nuvio Finished Film", "tt0114709": "Profile B Progress Film"}
 IDS = {"movie/nfx": "tt1000001", "series/nfx": "tt1000002", "movie/hbm": "tt1000003", "movie/pop": "tt1000004"}
+SERVERS = {}  # profile index -> servers_json as last pushed (sync_push_media_servers)
+BLOBS = {}  # profile index -> settings_json as last pushed (sync_push_profile_settings_blob, platform tv)
 ADDONS = {
     1: [("cinemeta", "Stand-in Cinemeta", 0, True), ("alpha", "Alpha", 1, True), ("off", "Switched off", 2, False)],
     2: [("beta", "Beta", 0, True), ("cinemeta", "Stand-in Cinemeta", 1, True)],
@@ -101,6 +104,7 @@ class H(BaseHTTPRequestHandler):
             t, c = u.path.split("/")[4], u.path.split("/")[5].replace(".json", "")
             name = {(a, b): n for a, b, n in CATALOGS}.get((t, c), c)
             return self.send(200, {"metas": [{"id": IDS.get(t + "/" + c, "tt1999999"), "type": t, "name": "%s %s title" % (name, t), "poster": BASE + "/img/p.png"}]})
+        if u.path == "/test/sync": return self.send(200, {"servers": SERVERS, "blobs": BLOBS})
         if u.path == "/rest/v1/addons":
             pid = int(q.get("profile_id", ["eq.1"])[0].split(".")[1])
             rows = [{"url": "%s/addon/%s/manifest.json" % (BASE, i), "name": n, "sort_order": o, "enabled": e} for i, n, o, e in ADDONS.get(pid, [])]
@@ -168,6 +172,21 @@ class H(BaseHTTPRequestHandler):
             pushed[:] = b.get("p_profiles") or []
             PROFILES[:] = [dict(p) for p in pushed]
             return self.send(200, None)
+        if rpc == "sync_pull_media_servers":
+            i = b.get("p_profile_id")
+            return self.send(200, [{"servers_json": SERVERS[i], "updated_at": "2026-12-03T00:00:00+00:00"}] if i in SERVERS else [])
+        if rpc == "sync_push_media_servers":
+            SERVERS[b.get("p_profile_id")] = b.get("p_servers") or []
+            return self.send(200, None)
+        if rpc == "sync_pull_profile_settings_blob":
+            i = b.get("p_profile_id")
+            return self.send(200, [{"profile_id": i, "settings_json": BLOBS[i]}] if i in BLOBS and b.get("p_platform") == "tv" else [])
+        if rpc == "sync_push_profile_settings_blob":
+            BLOBS[b.get("p_profile_id")] = b.get("p_settings_json") or {}
+            return self.send(200, None)
+        if u.path == "/test/sync":  # {"blob": {...}}: the first profile's TV settings as Nuvio's own app left them
+            if "blob" in b: BLOBS[1] = b["blob"]
+            return self.send(200, {"servers": SERVERS, "blobs": BLOBS})
         if rpc == "sync_pull_profile_locks": return self.send(200, [{"profile_index": 3, "pin_enabled": True}])
         if rpc == "get_avatar_catalog": return self.send(200, [{"id": "cat-1", "display_name": "Cat", "storage_path": BASE + "/img/cat.png", "category": "x"}])
         if rpc == "get_sync_owner": return self.send(200, "owner-1")

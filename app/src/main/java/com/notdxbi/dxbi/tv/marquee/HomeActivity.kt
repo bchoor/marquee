@@ -129,6 +129,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             withTimeoutOrNull(3_000) { Household.pull() }
             // a Nuvio account's profiles (names, pictures, PIN locks) as the account has them now
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
+            // the account's Jellyfin sign-in and Marquee server for this profile: a new TV has them at once
+            val synced = Nuvio.signedIn && withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } } == true
+            if (synced && loadedFor == Plugins.profile) { gate?.takeIf { it.open }?.reloading(); reloadForProfile() }
             refreshMenu()
             launch { DeadSources.pull() }
             if (!Api.signedIn) return@launch
@@ -192,8 +195,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         settled = false; userMoved = false; collectionRows.clear(); candidates = emptyList()
         render()
         refreshMenu()
-        startLoad()
-        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }
+        lifecycleScope.launch {
+            // the profile's own Jellyfin sign-in from the Nuvio account, before its rows load
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } }
+            startLoad()
+            if (Trakt.signedIn || MarqueeServer.connected) WatchState.refresh()
+        }
     }
 
     /** Loads every row; once all are in, each page's layout is kept (a load cut short by a profile change keeps nothing) */
@@ -215,6 +222,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         TestSeed.apply(this, i)
         // "testLiveOpen": opens Live TV on the seeded playlist (tools/screens/tests/live-unload.sh)
         if (i.getBooleanExtra("testLiveOpen", false)) Live.open(this)
+        // "testQuickRows": the Hold OK menu with this many stand-in rows, to check it scrolls (tools/screens/tests/pane-scroll.sh)
+        i.getIntExtra("testQuickRows", 0).takeIf { it > 0 }?.let { n -> window.decorView.postDelayed({
+            QuickMenu.menu(this, window.decorView, (1..n).map { k -> QuickMenu.Entry(com.notdxbi.dxbi.tv.R.drawable.ic_mq_play, "Row $k") {} }) }, 1500) }
         // "testNewTv": this TV forgets the household's Trakt app, profiles, sign-ins and DOWN marks, as a new TV (keeps the server address)
         if (i.getBooleanExtra("testNewTv", false)) Store.clearForNewTv()
         if (i.getBooleanExtra("testNewTv", false)) Prefs.removeWhere { k -> k in setOf("trakt_client_id", "trakt_client_secret", "profile_main_name", "profiles",
@@ -281,11 +291,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testStremio")?.let { Prefs.setText("test_stremio", it); Api.authKey = if (it.isEmpty()) null else "test-key"; Session.addons = emptyList() }
         i.getStringExtra("testNuvio")?.let { Nuvio.signOut(); Prefs.setText("nuvio_backend", ""); Prefs.setText("nuvio_anon", ""); Prefs.setText("test_nuvio", it) }
         if (i.hasExtra("testNuvioSignOut")) Nuvio.signOut()
+        // "testJellyfinReset": this TV forgets its Jellyfin sign-in and Marquee server address, as a new TV (tools/screens/tests/qr-signin.sh)
+        if (i.hasExtra("testJellyfinReset")) { Emby.signOut(); Prefs.setText("emby_declined", ""); Prefs.setText("server_url", "") }
         if (i.hasExtra("testNuvioLogin")) startActivity(Intent(this, NuvioLoginActivity::class.java))
         // "testSettings": opens Settings
         // "testSignedOut": what a signed-out launch opens (debug builds otherwise show the preview) (tools/screens/tests/accounts.sh P1)
         if (i.hasExtra("testSignedOut")) { signIn(); return }
-        if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java).apply { if (i.hasExtra("testTraktQr")) putExtra("testTraktQr", true) })
+        if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java).apply { i.extras?.let { putExtras(it) } })
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"

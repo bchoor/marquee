@@ -81,6 +81,7 @@ open class SettingsActivity : PageActivity() {
             else Row.Action("Stremio account", "Signed in on this TV · one profile, its add-ons", "Sign out") { signOut() },
         ) },
         Section("Player", R.drawable.ic_mq_play, "How far ahead Marquee loads, and what happens between episodes.") { listOf(
+            Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
             Row.Head("Buffer"),
             Row.Opt("Load ahead", "Stop filling at whichever limit comes first", "buf_sec", Prefs.LOAD_AHEAD.map { "$it s" }, 1) { refreshMeter() },
             Row.Opt("Memory cap", "", "buf_mb", Prefs.MEMORY_CAP.map { "$it MB" }, 1) { refreshMeter() },
@@ -110,8 +111,7 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("SDH first", "Subtitles that also describe sounds and music (for the hard of hearing) start before plain ones", "sub_sdh_first", true),
             Row.Opt("Size", "", "sub_size", listOf("Small", "Medium", "Large"), 0),
             Row.Opt("Background", "", "sub_bg", listOf("Shadow", "Box"), 0),
-            Row.Head("Picture"),
-            Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
+            Row.Sw("Dim on HDR and Dolby Vision", "Softer subtitles on bright HDR and Dolby Vision video", "sub_hdr_dim", false),
         ) },
         Section("Stream list", R.drawable.ic_mq_search, "Limits Marquee applies on the TV after the add-ons answer. Your add-ons are not changed.") { listOf(
             Row.Head("Defaults for the Filter button"),
@@ -162,11 +162,7 @@ open class SettingsActivity : PageActivity() {
             Row.Head("Marquee server"),
             Row.Action("Server address", MarqueeServer.address.removePrefix("https://").removePrefix("http://").let { a ->
                 if (a.isEmpty()) "Not set · your own Marquee server adds preview pictures to streams" else "$a · preview pictures for streams"
-            }, if (MarqueeServer.connected) "Change" else "Add") {
-                pasteKey("Marquee server", "server_url", "Your Marquee server's address, such as https://my-server.local:8098. Marquee checks that it answers before saving it.") { u ->
-                    MarqueeServer.test(u)
-                }
-            },
+            }, if (MarqueeServer.connected) "Change" else "Add") { serverDialog() },
             // (the Play build has no Download button)
             *(if (BuildConfig.PLAY || !MarqueeServer.connected) emptyArray() else arrayOf<Row>(
                 Row.Info("Downloads", "Through Radarr on your Marquee server: films your library doesn't have get a Download button") {
@@ -225,6 +221,16 @@ open class SettingsActivity : PageActivity() {
         setFrame(root)
         // "testTraktQr" (debug): opens the Trakt sign-in at once (tools/screens/tests/trakt-qr.txt)
         if (BuildConfig.DEBUG && intent.hasExtra("testTraktQr")) traktSignIn()
+        // debug (tools/screens/tests/qr-signin.sh): "testQuickConnect" (a Jellyfin address) opens Quick Connect at once;
+        // "testServerPhone" opens the Marquee server dialog; "testJellyfinSignIn" ("server|user|password") signs in as the dialog's Sign in does
+        if (BuildConfig.DEBUG) {
+            intent.getStringExtra("testQuickConnect")?.let { quickConnect(it) }
+            if (intent.hasExtra("testServerPhone")) serverDialog()
+            intent.getStringExtra("testJellyfinSignIn")?.split('|')?.takeIf { it.size == 3 }?.let { (sv, u, pw) -> lifecycleScope.launch {
+                try { Emby.signIn(sv, u, pw); android.util.Log.i("MarqueeQr", "password sign-in ok"); shareJellyfin() } catch (e: Exception) { android.util.Log.i("MarqueeQr", "password sign-in failed ${e.message}") }
+                render()
+            } }
+        }
         // the zones (nav-spec.md): the section names beside their rows; both step on their own
         val sections = zone("sections", rail) {
             step = { f, dir, _ -> stepKeys(f, dir) }
@@ -237,8 +243,10 @@ open class SettingsActivity : PageActivity() {
             back = Exit.Do { if (!drop()) toRail() }
         }
         zones(sections, sections, options)
-        show(0)
-        railItems[0].requestFocus()
+        // debug: "testSection" opens that section (tools/screens/tests/qr-signin.sh)
+        val first = if (BuildConfig.DEBUG) this.sections.indexOfFirst { it.name == intent.getStringExtra("testSection") }.coerceAtLeast(0) else 0
+        show(first)
+        railItems[first].requestFocus()
         // the add-ons are read again when Settings opened before Home loaded them
         if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name == "Add-ons") render() }
     }
@@ -347,7 +355,7 @@ open class SettingsActivity : PageActivity() {
             addState(intArrayOf(), round(Ui.SURFACE, 8, this@SettingsActivity))
         }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) }
-        setOnFocusChangeListener { v, has -> if (has) { inRows = true; } }
+        setOnFocusChangeListener { v, has -> if (has) { inRows = true; (v.parent as? ViewGroup)?.let { p -> paneSeen("settings", v, p.indexOfChild(v), p.childCount) } } }
     }
 
     private fun words(box: LinearLayout, title: String, desc: String, dim: Boolean = false) {
@@ -659,7 +667,7 @@ open class SettingsActivity : PageActivity() {
         val d = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage("Scan the code with your phone, or open\n$url\nand enter\n\n$code")
-            .apply { if (qr != null && BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "qr $qr") }
+            .apply { if (qr != null && BuildConfig.DEBUG) { android.util.Log.i("MarqueeTrakt", "qr $qr"); android.util.Log.i("MarqueeQr", "qr $qr") } }
             .apply { if (qr != null) setView(ImageView(this@SettingsActivity).apply { setBackgroundColor(Color.WHITE); val q = dp(8); setPadding(q, q, q, q); setImageBitmap(qrBitmap(qr, dp(200))) }) }
             .setNegativeButton("Cancel", null)
             .setOnDismissListener { job?.cancel() }
@@ -710,19 +718,44 @@ open class SettingsActivity : PageActivity() {
                     try {
                         Emby.signIn(server.text.toString(), user.text.toString().trim(), password.text.toString())
                         Toast.makeText(this@SettingsActivity, "Signed in to ${Emby.serverName} as ${Emby.userName}", Toast.LENGTH_LONG).show()
+                        shareJellyfin()
                     } catch (e: Exception) {
                         Toast.makeText(this@SettingsActivity, "Sign-in failed (${e.message}).", Toast.LENGTH_LONG).show()
                     }
                     render()
                 }
             }
+            .setNeutralButton("Quick Connect") { _, _ -> quickConnect(server.text.toString()) }
             .setNegativeButton("Cancel", null)
             .show()
         user.requestFocus()
     }
 
+    /** Jellyfin's Quick Connect: a code (and a QR to Jellyfin's approve page) for a phone signed in to that server */
+    private fun quickConnect(serverText: String) = lifecycleScope.launch {
+        val q = try { Emby.quickConnectStart(serverText) } catch (e: Exception) {
+            Toast.makeText(this@SettingsActivity, "Sign-in failed (${e.message}).", Toast.LENGTH_LONG).show(); render(); return@launch
+        }
+        val page = q.server + "/web/#/quickconnect"
+        codeDialog("Sign in to ${Emby.serverName}", q.code, page, 3, qr = "$page?code=${q.code}") {
+            Emby.quickConnectPoll(q).also { if (it == "done") shareJellyfin() }
+        }
+    }
+
+    /** A Jellyfin sign-in made here goes to the Nuvio profile in use, so the account's other TVs have it too */
+    private fun shareJellyfin() = lifecycleScope.launch {
+        try { NuvioSync.pushJellyfin() } catch (e: Exception) { if (BuildConfig.DEBUG) android.util.Log.w("MarqueeNuvioSync", "push failed: ${e.message}") }
+    }
+
+    /** The Marquee server's address: typed here or on a phone (the QR); a Nuvio account keeps it for its other TVs */
+    private fun serverDialog() =
+        pasteKey("Marquee server", "server_url", "Your Marquee server's address, such as https://my-server.local:8098. Marquee checks that it answers before saving it.",
+            phone = "https://my-server.local:8098", saved = { u -> try { NuvioSync.pushServer(u) } catch (_: Exception) {} }) { u ->
+            MarqueeServer.test(u)
+        }
+
     /** A pasted key: [check] says why it's wrong (null when it's fine); only a good key is saved */
-    private fun pasteKey(title: String, pref: String, message: String, check: suspend (String) -> String?) {
+    private fun pasteKey(title: String, pref: String, message: String, phone: String? = null, saved: suspend (String) -> Unit = {}, check: suspend (String) -> String?) {
         val input = EditText(this).apply {
             setText(Prefs.text(pref))
             hint = "Paste here"
@@ -730,8 +763,32 @@ open class SettingsActivity : PageActivity() {
             imeOptions = EditorInfo.IME_ACTION_DONE
             isSingleLine = true
         }
-        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
-        AlertDialog.Builder(this)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        var dialog: AlertDialog? = null
+        // a phone can type it instead: the QR opens a page this TV serves while the dialog is open
+        val page = phone?.let { hint ->
+            PhoneEntry(title, hint) { typed ->
+                val key = typed.replace(Regex("""\s"""), "")
+                check(key) ?: run {
+                    Prefs.setText(pref, key)
+                    saved(key)
+                    runOnUiThread { dialog?.dismiss(); Toast.makeText(this@SettingsActivity, "$title saved", Toast.LENGTH_SHORT).show(); render() }
+                    null
+                }
+            }
+        }
+        page?.url?.let { u ->
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeQr", "qr $u")
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(12), 0, 0)
+                addView(ImageView(this@SettingsActivity).apply { setBackgroundColor(Color.WHITE); val q = dp(6); setPadding(q, q, q, q); setImageBitmap(qrBitmap(u, dp(120))) },
+                    LinearLayout.LayoutParams(dp(132), dp(132)))
+                addView(android.widget.TextView(this@SettingsActivity).apply { text = "Or scan to type it on your phone"; textSize = 14f; setPadding(dp(16), 0, 0, 0) })
+            })
+        }
+        dialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message)
             .setView(box)
@@ -743,13 +800,16 @@ open class SettingsActivity : PageActivity() {
                     if (why == null) {
                         Prefs.setText(pref, key)
                         Toast.makeText(this@SettingsActivity, "$title saved", Toast.LENGTH_SHORT).show()
+                        launch { saved(key) }
                     } else Toast.makeText(this@SettingsActivity, "$why. Nothing was saved.", Toast.LENGTH_LONG).show()
                     render()
                 }
             }
             .setNeutralButton("Remove") { _, _ -> Prefs.setText(pref, ""); render() }
             .setNegativeButton("Cancel", null)
+            .setOnDismissListener { page?.close() }
             .show()
+        dialog!!
             .also { d ->
                 // Done on the keyboard saves, as Save does (a full-screen keyboard can hide the buttons)
                 input.setOnEditorActionListener { _, action, e ->

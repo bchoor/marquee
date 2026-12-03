@@ -1,0 +1,2 @@
+# QR sign-in for Jellyfin and the Marquee server (carried by the Nuvio account): the checks (C1-C8, C10) are in
+# tools/screens/tests/qr-signin.sh, run by the Test workflow. No screen walk here: nothing else is a criterion.

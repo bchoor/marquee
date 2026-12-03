@@ -13,6 +13,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.notdxbi.dxbi.tv.marquee.Prefs
 import com.notdxbi.dxbi.tv.marquee.label
+import androidx.lifecycle.lifecycleScope
+import coil3.load
+import kotlinx.coroutines.launch
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
@@ -27,6 +30,8 @@ interface Controls {
     val visible: Boolean
     val panelOpen: Boolean
     fun show()
+    /** The controls with Info open: what single OK shows (Bikram, 2026-12-03 9:51 AM PT) */
+    fun showInfo() = show()
     /** Shows the timeline with the remote on it, to move along it */
     fun scrub() = show()
     fun hide()
@@ -71,6 +76,57 @@ class PlayerControls(
     private val timeNow: TextView = activity.findViewById(R.id.time_now)
     private val timeLeft: TextView = activity.findViewById(R.id.time_left)
     private val handler = Handler(Looper.getMainLooper())
+    /** What's playing, for the Info button: read off the main thread, shown when it arrives */
+    class Info(val poster: String, val title: String, val line: String, val desc: String, val people: String, val logo: Boolean = false)
+    var info: (suspend () -> Info?)? = null
+    private val infoBox: View = activity.findViewById(R.id.info_box)
+
+    init {
+        // the dark fade reaches past the top of the controls, so the Info text sits on it, not on bright video;
+        // it stays a gradient with no edge (Bikram, 2026-12-03: "slightly darkened… a darkened gradient")
+        val scrim = activity.findViewById<View>(R.id.controls_scrim)
+        val base = (240 * activity.resources.displayMetrics.density).toInt()
+        val past = (120 * activity.resources.displayMetrics.density).toInt()
+        activity.findViewById<View>(R.id.controls_bottom).addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+            val want = maxOf(base, bottom - top + past)
+            if (scrim.layoutParams.height != want) scrim.post {
+                scrim.layoutParams = scrim.layoutParams.apply { height = want }
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "scrim ${want}px for controls ${bottom - top}px")
+            }
+        }
+    }
+    private var infoJob: kotlinx.coroutines.Job? = null
+
+    /** Info: the controls grow upward with what's playing (poster, date, rating, description, starring); again shuts it */
+    private fun toggleInfo() {
+        if (infoBox.visibility == View.VISIBLE) { infoShown(false); return }
+        val get = info ?: return
+        infoJob?.cancel()
+        infoJob = activity.lifecycleScope.launch {
+            val i = try { get() } catch (_: Exception) { null } ?: return@launch
+            val poster = activity.findViewById<android.widget.ImageView>(R.id.info_poster)
+            poster.visibility = if (i.poster.isNotEmpty()) View.VISIBLE else View.GONE
+            poster.scaleType = if (i.logo) android.widget.ImageView.ScaleType.FIT_CENTER else android.widget.ImageView.ScaleType.CENTER_CROP
+            if (i.poster.isNotEmpty()) poster.load(i.poster)
+            fun put(id: Int, text: String, color: Int) = activity.findViewById<TextView>(id).apply { this.text = text; setTextColor(color); visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
+            put(R.id.info_title, i.title, com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+            put(R.id.info_line, i.line, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
+            put(R.id.info_desc, i.desc, com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+            put(R.id.info_people, i.people, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
+            infoShown(true)
+            poke()
+        }
+    }
+
+    /** The Info panel open or shut, and the Info button says which: filled while open, outline while shut (Bikram, 2026-12-03) */
+    private var infoOn = false
+    private fun infoShown(on: Boolean) {
+        infoOn = on
+        infoBox.visibility = if (on) View.VISIBLE else View.GONE
+        activity.findViewById<android.widget.ImageView>(R.id.ctl_info).setImageResource(if (on) R.drawable.ic_info_on else R.drawable.ic_info)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "info button " + if (on) "on" else "off")
+    }
+
     /** Live TV: how far behind live (the time on the right reads LIVE or -m:ss) */
     var liveBehind: (() -> Long)? = null
     /** Pictures for the timeline while scrubbing (Emby's preview file), when the film has them */
@@ -151,7 +207,7 @@ class PlayerControls(
         }
     }
 
-    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_rewind, R.id.ctl_forward, R.id.ctl_next, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_sources, R.id.ctl_external, R.id.ctl_party)
+    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_sources, R.id.ctl_external, R.id.ctl_party)
         .map { activity.findViewById<View>(it) }
 
     override val visible get() = root.visibility == View.VISIBLE
@@ -206,9 +262,9 @@ class PlayerControls(
         click(R.id.ctl_back) { leave(false) }
         click(R.id.ctl_play) { exo.playWhenReady = !exo.playWhenReady; paint() }
         click(R.id.ctl_restart) { exo.seekTo(0L); exo.play(); paint() }
-        click(R.id.ctl_rewind) { seek(-1); paint() }
-        click(R.id.ctl_forward) { seek(+1); paint() }
         click(R.id.ctl_next) { leave(true) }
+        click(R.id.ctl_live) { leave(true) }
+        click(R.id.ctl_info) { toggleInfo() }
         activity.findViewById<View>(R.id.ctl_next).visibility = if (hasNext) View.VISIBLE else View.GONE
         click(R.id.ctl_stats) { showStats(it) }
         click(R.id.ctl_picture) { showPicture(it) }
@@ -272,7 +328,8 @@ class PlayerControls(
     /** Upright on a phone: the title moves above the buttons, and they share the width */
     override fun fit(widthDp: Int, upright: Boolean) {
         val shown = buttons.count { it.visibility != View.GONE }
-        val size = dp(minOf(52, (widthDp - 16) / shown - 2))
+        // 40 dp on a TV (Bikram, 2026-12-03: smaller, they took too much space)
+        val size = dp(minOf(40, (widthDp - 16) / shown - 2))
         for (button in buttons) {
             button.layoutParams = (button.layoutParams as ViewGroup.MarginLayoutParams).apply { width = size; height = size; marginEnd = dp(if (upright) 2 else 4) }
             button.setPadding(size / 4, size / 4, size / 4, size / 4)
@@ -293,6 +350,7 @@ class PlayerControls(
             setOnClickListener { action(it) }
             setOnFocusChangeListener { view, has ->
                 if (has) lastFocus = view
+                if (has && com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueePane", "button ${view.contentDescription}")
                 // (each icon's name shows while it has focus)
                 activity.findViewById<TextView>(R.id.ctl_hint)?.takeIf { it.tag != "plain" }?.apply {
                     text = if (has) view.contentDescription else ""
@@ -327,6 +385,20 @@ class PlayerControls(
         line.requestFocus()
     }
 
+    override fun showInfo() {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "controls with info")
+        show()
+        if (infoBox.visibility != View.VISIBLE) toggleInfo()
+        // debug: what the screen shows 1 s on, for the emulator test (tools/screens/tests/live-redesign.sh)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) handler.postDelayed({
+            fun shown(id: Int) = activity.findViewById<View>(id)?.let { it.isShown } == true
+            fun text(id: Int) = activity.findViewById<TextView>(id)?.takeIf { it.isShown }?.text?.toString().orEmpty()
+            val ten = listOf("ctl_rewind", "ctl_forward").count { activity.resources.getIdentifier(it, "id", activity.packageName) != 0 }
+            android.util.Log.i("MarqueeLive", "controls 1 s on: visible $visible, play ${play.width}px, live ${shown(R.id.ctl_live)}, ten-second buttons $ten, " +
+                "info title '${text(R.id.info_title)}' line '${text(R.id.info_line)}' desc '${text(R.id.info_desc)}', info button ${if (infoOn) "on" else "off"}")
+        }, 1000)
+    }
+
     override fun show() {
         if (!visible) {
             root.visibility = View.VISIBLE
@@ -349,9 +421,11 @@ class PlayerControls(
         private set
 
     override fun hide() {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && visible) android.util.Log.i("MarqueeLive", "controls hidden by " + Throwable().stackTrace.drop(1).take(3).joinToString(" < ") { it.methodName + ":" + it.lineNumber })
         // (a spot chosen but not yet settled is not lost)
         commitScrub()
         closePanel()
+        infoShown(false)
         // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
         // timeline (a key only goes to a focused view that has bounds; before, it fell to the full-screen player view)
         root.visibility = View.INVISIBLE
@@ -525,6 +599,7 @@ class PlayerControls(
         isFocusable = true
         setOnFocusChangeListener { view, has ->
             (view as TextView).setTextColor(if (has) Color.BLACK else if (on) Color.WHITE else Color.argb(204, 255, 255, 255))
+            if (has) com.notdxbi.dxbi.tv.marquee.paneSeen("player", view, panelRows.indexOfChild(view), panelRows.childCount)
         }
         setOnClickListener {
             action()
@@ -604,6 +679,19 @@ class PlayerControls(
             shown(subtitleDelay(0))
             row("Show 0.25 s earlier", false, keepOpen = true) { shown(subtitleDelay(-250)) }
             row("Show 0.25 s later", false, keepOpen = true) { shown(subtitleDelay(+250)) }
+            // dimming works on HDR and Dolby Vision only, so it shows only there (kept for this film or episode)
+            if (activity.hdrVideo) {
+                heading("Appearance")
+                lateinit var dim: TextView
+                dim = row("Enable dimming", activity.subDimOn(), keepOpen = true) {
+                    val on = !activity.subDimOn()
+                    activity.setSubDim(on)
+                    dim.text = if (on) "✓  Enable dimming" else "Enable dimming"
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "panel dim ${if (on) "on" else "off"}")
+                }
+                // (the panel still opens on the subtitle track that is on, not on this switch)
+                dim.tag = null
+            }
         }
         if (type == C.TRACK_TYPE_TEXT) {
             if (anySelected) heading("Track")
@@ -647,6 +735,8 @@ class PlayerControls(
             heading("More")
             row("Find subtitles…", false, keepOpen = true) { showSubtitleSearch(from) }
         }
+        if (BuildConfig.DEBUG && type == C.TRACK_TYPE_TEXT) android.util.Log.i("MarqueeSubs", "panel " +
+            (0 until panelRows.childCount).joinToString("|") { (panelRows.getChildAt(it) as TextView).text })
         focusFirst()
     }
 

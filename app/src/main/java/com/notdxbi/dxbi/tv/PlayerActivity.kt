@@ -417,7 +417,8 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun liveSubtitles(exo: Player) {
         val id = live?.playing?.id ?: return
-        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubs(id)
+        // a channel's own pick wins; otherwise the right pane's "Always show subtitles" (off by default)
+        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubsPicked(id) ?: com.notdxbi.dxbi.tv.marquee.Live.alwaysSubtitles
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
@@ -595,6 +596,7 @@ class PlayerActivity : AppCompatActivity() {
         val url = stream.optString("url")
         val isLive = stream.optBoolean("live", false)
         sourceKey = stream.optString("sourceKey").ifEmpty { url.substringBefore('?') }
+        titleKey = stream.optString("videoId").ifEmpty { stream.optString("infoId") }
         if (url.isEmpty()) {
             finishWith(error = "no stream address")
             return
@@ -741,8 +743,14 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
             (controls as? PlayerControls)?.liveBehind = ::behindLive
-            findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
+            // Live TV: the end button reads LIVE (Bikram, 2026-12-03)
+            findViewById<View>(R.id.ctl_next)?.visibility = View.GONE
+            findViewById<View>(R.id.ctl_live)?.visibility = View.VISIBLE
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
+            (controls as? PlayerControls)?.info = { live?.info() }
+        } else {
+            val type = stream.optString("infoType"); val id = stream.optString("infoId")
+            if (id.isNotEmpty()) (controls as? PlayerControls)?.info = { com.notdxbi.dxbi.tv.marquee.Play.info(type, id, stream.optString("videoId"), stream.optString("infoPoster"), stream.optString("title")) }
         }
         // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
         // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
@@ -883,7 +891,15 @@ class PlayerActivity : AppCompatActivity() {
             // brings the current one up straight away
             override fun onTracksChanged(tracks: Tracks) {
                 tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g ->
-                    (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { matchFrameRate(g.getTrackFormat(it).frameRate) }
+                    (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { i ->
+                        val f = g.getTrackFormat(i)
+                        matchFrameRate(f.frameRate)
+                        // HDR10, HLG or Dolby Vision: subtitles may be dimmed (Settings → Subtitles)
+                        val hdr = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || f.codecs?.startsWith("dv") == true ||
+                            f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG
+                        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "video hdr=$hdr transfer=${f.colorInfo?.colorTransfer} mime=${f.sampleMimeType}")
+                        if (hdr != hdrVideo) { hdrVideo = hdr; subBase?.let { subStyle(it) } }
+                    }
                 }
                 if (!audioRestored && tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                     audioRestored = true
@@ -956,6 +972,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 override fun behindMs() = behindLive()
                 override fun showMenu() { controls.show() }
+                override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
                     // Home, Movies, Settings and the rest stop and unload Live TV (Bikram, 2026-12-03); only Live's own
@@ -1035,8 +1052,10 @@ class PlayerActivity : AppCompatActivity() {
                     // Left/Right bring up the timeline and move along it (faster the longer they're held);
                     // the key goes on to the timeline, which takes it from here
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { controls.scrub(); return super.dispatchKeyEvent(event) }
-                    // OK, Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
+                    // OK shows the info card: the controls with Info open (Bikram, 2026-12-03 9:51 AM PT)
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { controls.showInfo(); return true }
+                    // Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
                 }
             }
         }
@@ -1503,7 +1522,7 @@ class PlayerActivity : AppCompatActivity() {
         // Settings → Subtitles: size, and a soft shadow or a dark box behind the words
         if (!styled) subtitleSize = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleSize
         val box = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleBox
-        if (!styled) subs.setStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
+        if (!styled) subStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
             if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), Typeface.create("sans-serif-medium", Typeface.NORMAL)))
         if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.03f) }
         subs.setApplyEmbeddedFontSizes(false)
@@ -1557,6 +1576,36 @@ class PlayerActivity : AppCompatActivity() {
      */
     private var styled = false
 
+    /** The subtitle style before any dimming, and whether the playing video is HDR10, HLG or Dolby Vision */
+    private var subBase: CaptionStyleCompat? = null
+    var hdrVideo = false
+        private set
+
+    /** The film or episode playing, for the subtitle dimming picked in the player for it */
+    private var titleKey = ""
+
+    /** Whether subtitles are dimmed on HDR and Dolby Vision for this title: its own pick, else Settings */
+    fun subDimOn() = SubDimMemory.get(this, titleKey) ?: com.notdxbi.dxbi.tv.marquee.Prefs.subtitleHdrDim
+
+    /** The player's Subtitles → Appearance → Enable dimming: kept for this film or episode only */
+    fun setSubDim(on: Boolean) {
+        SubDimMemory.save(this, titleKey, on)
+        subBase?.let { subStyle(it) }
+    }
+
+    /**
+     * Sets the subtitle style, dimmed on HDR and Dolby Vision video when Settings → Subtitles → Dim on HDR
+     * and Dolby Vision is on: every colour scaled to 58%, Nuvio's level at its default (white becomes #949494).
+     */
+    private fun subStyle(base: CaptionStyleCompat) {
+        subBase = base
+        val view = playerView.subtitleView ?: return
+        val factor = if (hdrVideo && subDimOn()) HDR_SUB_DIM else 1f
+        fun dim(c: Int) = if (factor == 1f) c else Color.argb(Color.alpha(c), (Color.red(c) * factor).toInt(), (Color.green(c) * factor).toInt(), (Color.blue(c) * factor).toInt())
+        view.setStyle(CaptionStyleCompat(dim(base.foregroundColor), dim(base.backgroundColor), dim(base.windowColor), base.edgeType, dim(base.edgeColor), base.typeface))
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "dim factor=$factor hdr=$hdrVideo text=#%08X".format(dim(base.foregroundColor)))
+    }
+
     private fun styleSubtitles(style: JSONObject) {
         val view = playerView.subtitleView ?: return
         styled = true
@@ -1573,7 +1622,7 @@ class PlayerActivity : AppCompatActivity() {
         val text = color("text", Color.WHITE).let { Color.argb((Color.alpha(it) * opacity).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
         val outline = color("outline", Color.BLACK)
         val typeface = if (style.optBoolean("bold")) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        view.setStyle(CaptionStyleCompat(
+        subStyle(CaptionStyleCompat(
             text,
             color("background", Color.TRANSPARENT),
             Color.TRANSPARENT,
@@ -1651,6 +1700,8 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STREAM = "stream"
+        /** Subtitle colours on HDR and Dolby Vision video when dimmed: Nuvio's default level (0.7 x 40 + 30 = 58%) */
+        private const val HDR_SUB_DIM = 0.58f
         /** No first picture within this long of the start: the source is dead (debug builds can shorten it: Play, "testDeadAfterMs") */
         const val DEAD_AFTER_MS = 20_000L
         /** The Live TV player, if one is open: a film starting asks it to give up the decoders */
