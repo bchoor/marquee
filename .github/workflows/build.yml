@@ -17,7 +17,8 @@ name: Build
 # Without them the job stops before building: a differently signed APK can't install over Marquee.
 #
 # Every merge to main is built too (artifact "marquee"), so a signed APK is ready before anyone asks
-# for it: installing on a TV is then only the download and adb install. Pull requests are not built
+# for it: installing on a TV is then only the download and adb install. Its APKs also replace the
+# files of the pre-release "main-build", which the LAN fetches without a login. Pull requests are not built
 # here: only main and release builds go on the TVs.
 on:
   push:
@@ -146,5 +147,16 @@ jobs:
           cp marquee-arm64.apk "marquee-arm64-${TAG}.apk"
           # --target tags this commit when the tag doesn't exist yet (a hand-run release)
           gh release create "$TAG" "marquee-arm32-${TAG}.apk" "marquee-arm64-${TAG}.apk" --target "$GITHUB_SHA" --title "Marquee $TAG" --notes-file "docs/releases/$TAG.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # every merge to main replaces the files of the pre-release "main-build", so a machine on the LAN
+      # can fetch the newest signed APK without a GitHub login (artifacts need one); never marked latest
+      - name: Refresh the main-build pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "$GITHUB_SHA $(cat version.txt)" > main-build.txt
+          gh release view main-build >/dev/null 2>&1 || gh release create main-build --prerelease --latest=false --target "$GITHUB_SHA" --title "Newest main build" --notes "Signed APKs of the newest commit on main, replaced on every merge. Not a release: see the versioned releases."
+          gh release upload main-build marquee-arm32.apk marquee-arm64.apk main-build.txt --clobber
         env:
           GH_TOKEN: ${{ github.token }}
