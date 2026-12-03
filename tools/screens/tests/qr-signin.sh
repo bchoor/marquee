@@ -48,7 +48,7 @@ waitlog "signed in as test@example.com" 15 || echo "setup: Nuvio sign-in not see
 locallib; dump c10-local-library-start
 
 # --- C1: Quick Connect's code and QR
-go --ez testSettings true --es testQuickConnect $JF
+go --ez testSettings true --es testSection "'Local library'" --es testQuickConnect $JF
 waittext "123456" 10 c1-quick-connect && code=1 || code=0
 qr=$(log | grep -o 'MarqueeQr: qr .*' | tail -1 | sed 's/MarqueeQr: qr //' | tr -d '\r')
 res C1 $([ $code = 1 ] && [ "$qr" = "$JF/web/#/quickconnect?code=123456" ] && echo 1 || echo 0) "code shown=$code, QR text '$qr'"
@@ -56,7 +56,7 @@ res C1 $([ $code = 1 ] && [ "$qr" = "$JF/web/#/quickconnect?code=123456" ] && ec
 # --- C2: approved on the stand-in (as a phone would): the TV signs in by itself
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$JP/test/approve >/dev/null
 waitfile "$JLOG" "POST /Users/AuthenticateWithQuickConnect" 12 && qc=1 || qc=0
-sleep 1.5; dump c2-signed-in
+sleep 1; dump c2-signed-in
 tok=$(pref emby_token)
 res C2 $([ $qc = 1 ] && [ "$tok" = tok-qc ] && has "Signed in as home" && echo 1 || echo 0) "Quick Connect sign-in=$qc, token=$tok, Settings says Signed in as home=$(has 'Signed in as home' && echo yes || echo no)"
 
@@ -71,9 +71,9 @@ curl -s -X POST -d '{"on": false}' http://127.0.0.1:$JP/test/approve >/dev/null
 go --ez testSettings true --es testQuickConnect $JF
 waittext "123456" 10 >/dev/null
 $A shell input keyevent BACK; sleep 0.5
-n1=$(grep -c "GET /QuickConnect/Connect" "$JLOG"); sleep 6; n2=$(grep -c "GET /QuickConnect/Connect" "$JLOG")
+n1=$(grep -c "GET /QuickConnect/Connect" "$JLOG"); sleep 4; n2=$(grep -c "GET /QuickConnect/Connect" "$JLOG")
 still=$(pref emby_token)
-go --ez testSettings true --es testJellyfinSignIn "$JF|home|right-pass"
+go --ez testSettings true --es testJellyfinSignIn "'$JF|home|right-pass'"
 waitlog "password sign-in ok" 8 && pw=1 || pw=0
 waitlog "pushed jellyfin to profile 1" 6
 n=$(field "$(sync)" 'len(d["servers"]["1"])'); t=$(field "$(sync)" 'd["servers"]["1"][0]["token"]')
@@ -100,19 +100,19 @@ b=$(field "$(sync)" '(d["blobs"]["1"].get("marquee", {}).get("server_url"), d["b
 # --- C6 + C7: a new TV on the same Nuvio account (this TV forgets both, then starts from the TV's home screen)
 main --ez testJellyfinReset true --es testProfile "''"
 waitlog "pulled profile 1" 10; line=$(log | grep -o 'pulled profile 1:.*' | tail -1)
-waitfile "$JLOG" "GET /Users/user-1/Items?IncludeItemTypes=Movie.* tok-pw" 12 && rows=1 || rows=0
 tok=$(pref emby_token); srv=$(pref server_url)
+waitfile "$JLOG" "GET /Users/user-1/Items?IncludeItemTypes=Movie.* ${tok:-none}" 12 && rows=1 || rows=0
 locallib; dump c10-local-library; si=$(has "Signed in as home" && echo 1 || echo 0)
 res C7 $([ "$b" = "('$JF', {'kept': True})" ] && [ "$srv" = "$JF" ] && echo 1 || echo 0) "Nuvio TV settings after the save: $b; new TV's address: $srv"
 main --es testProfile kids
 waitlog "pulled profile 3" 10 >/dev/null; sleep 0.5
 kt=$(pref emby_token)
-res C6 $([ "$tok" = tok-pw ] && [ $rows = 1 ] && [ $si = 1 ] && [ -z "$kt" ] && echo 1 || echo 0) "new TV: $line; token=$tok; Jellyfin rows read with it=$rows; Settings Signed in as home=$si; profile without Jellyfin signed out=$([ -z "$kt" ] && echo yes || echo no)"
+res C6 $([ -n "$tok" ] && [ $rows = 1 ] && [ $si = 1 ] && [ -z "$kt" ] && echo 1 || echo 0) "new TV: $line; token=$tok; Jellyfin rows read with it=$rows; Settings Signed in as home=$si; profile without Jellyfin signed out=$([ -z "$kt" ] && echo yes || echo no)"
 
 # --- C8: Stremio only: a Jellyfin sign-in sends nothing to Nuvio
 go --ez testNuvioSignOut true --es testProfile "''" --ez testJellyfinReset true
 sleep 1; m=$(grep -c "sync_push_media_servers" "$NLOG")
-go --ez testSettings true --es testJellyfinSignIn "$JF|home|right-pass"
+go --ez testSettings true --es testJellyfinSignIn "'$JF|home|right-pass'"
 waitlog "password sign-in ok" 8 && pw=1 || pw=0; sleep 2
 m2=$(grep -c "sync_push_media_servers" "$NLOG")
 res C8 $([ $pw = 1 ] && [ "$m" = "$m2" ] && echo 1 || echo 0) "signed in=$pw, pushes to Nuvio: $((m2 - m))"

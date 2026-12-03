@@ -245,8 +245,10 @@ open class SettingsActivity : PageActivity() {
             back = Exit.Do { if (!drop()) toRail() }
         }
         zones(sections, sections, options)
-        show(0)
-        railItems[0].requestFocus()
+        // debug: "testSection" opens that section (tools/screens/tests/qr-signin.sh)
+        val first = if (BuildConfig.DEBUG) this.sections.indexOfFirst { it.name == intent.getStringExtra("testSection") }.coerceAtLeast(0) else 0
+        show(first)
+        railItems[first].requestFocus()
         // the add-ons are read again when Settings opened before Home loaded them
         if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name == "Add-ons") render() }
     }
@@ -735,7 +737,7 @@ open class SettingsActivity : PageActivity() {
             Toast.makeText(this@SettingsActivity, "Sign-in failed (${e.message}).", Toast.LENGTH_LONG).show(); render(); return@launch
         }
         val page = q.server + "/web/#/quickconnect"
-        codeDialog("Sign in to ${Emby.serverName}", q.code, page, 5, qr = "$page?code=${q.code}") {
+        codeDialog("Sign in to ${Emby.serverName}", q.code, page, 3, qr = "$page?code=${q.code}") {
             Emby.quickConnectPoll(q).also { if (it == "done") shareJellyfin() }
         }
     }
