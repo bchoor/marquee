@@ -417,7 +417,8 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun liveSubtitles(exo: Player) {
         val id = live?.playing?.id ?: return
-        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubs(id)
+        // a channel's own pick wins; otherwise the right pane's "Always show subtitles" (off by default)
+        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubsPicked(id) ?: com.notdxbi.dxbi.tv.marquee.Live.alwaysSubtitles
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
@@ -741,8 +742,14 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
             (controls as? PlayerControls)?.liveBehind = ::behindLive
-            findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
+            // Live TV: the end button reads LIVE (Bikram, 2026-12-03)
+            findViewById<View>(R.id.ctl_next)?.visibility = View.GONE
+            findViewById<View>(R.id.ctl_live)?.visibility = View.VISIBLE
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
+            (controls as? PlayerControls)?.info = { live?.info() }
+        } else {
+            val type = stream.optString("infoType"); val id = stream.optString("infoId")
+            if (id.isNotEmpty()) (controls as? PlayerControls)?.info = { com.notdxbi.dxbi.tv.marquee.Play.info(type, id, stream.optString("videoId"), stream.optString("infoPoster"), stream.optString("title")) }
         }
         // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
         // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
@@ -964,6 +971,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 override fun behindMs() = behindLive()
                 override fun showMenu() { controls.show() }
+                override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
                     // Home, Movies, Settings and the rest stop and unload Live TV (Bikram, 2026-12-03); only Live's own
@@ -1043,8 +1051,10 @@ class PlayerActivity : AppCompatActivity() {
                     // Left/Right bring up the timeline and move along it (faster the longer they're held);
                     // the key goes on to the timeline, which takes it from here
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { controls.scrub(); return super.dispatchKeyEvent(event) }
-                    // OK, Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
+                    // OK shows the info card: the controls with Info open (Bikram, 2026-12-03 9:51 AM PT)
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { controls.showInfo(); return true }
+                    // Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
                 }
             }
         }

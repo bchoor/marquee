@@ -47,8 +47,16 @@ object Store {
     private val dead = ConcurrentHashMap<String, Long>()
     /** Live TV subtitles by channel id: on or off as last picked (Bikram, 2026-12-03: off unless turned on for that channel) */
     private val liveSubs = ConcurrentHashMap<String, Boolean>()
+    /** Live TV playlists: switched off (by playlist name) and added ones (name to address), Bikram 2026-12-03 */
+    private val liveOff: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val liveAdded = java.util.Collections.synchronizedMap(LinkedHashMap<String, String>())
+    /** Live TV favourite and recent channels by channel id: when added or last watched */
+    private val liveFav = ConcurrentHashMap<String, Long>()
+    private val liveRecent = ConcurrentHashMap<String, Long>()
+    /** Live TV's own options (the right pane's "Always show subtitles") */
+    private val liveOption = ConcurrentHashMap<String, String>()
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "marquee.db", null, 2) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "marquee.db", null, 3) {
         init { setWriteAheadLoggingEnabled(false) }
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE spots (profile TEXT NOT NULL, key TEXT NOT NULL, p REAL NOT NULL, ms INTEGER NOT NULL, d INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (profile, key))")
@@ -56,10 +64,16 @@ object Store {
             db.execSQL("CREATE TABLE trakt_queue (n INTEGER PRIMARY KEY, job TEXT NOT NULL)")
             db.execSQL("CREATE TABLE watch_next (title TEXT PRIMARY KEY, program INTEGER NOT NULL, video TEXT NOT NULL)")
             db.execSQL("CREATE TABLE dead_sources (key TEXT PRIMARY KEY, at INTEGER NOT NULL)")
-            onUpgrade(db, 1, 2)
+            onUpgrade(db, 1, 3)
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("CREATE TABLE live_subs (channel TEXT PRIMARY KEY, shown INTEGER NOT NULL)")
+            if (oldVersion < 3) {
+                db.execSQL("CREATE TABLE live_playlists (name TEXT PRIMARY KEY, url TEXT NOT NULL, off INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE live_fav (channel TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE live_recent (channel TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE live_option (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            }
         }
     }
 
@@ -125,6 +139,12 @@ object Store {
         d.rawQuery("SELECT channel, shown FROM live_subs", null).use { c ->
             while (c.moveToNext()) liveSubs[c.getString(0)] = c.getInt(1) != 0
         }
+        d.rawQuery("SELECT name, url, off FROM live_playlists ORDER BY rowid", null).use { c ->
+            while (c.moveToNext()) { if (c.getString(1).isNotEmpty()) liveAdded[c.getString(0)] = c.getString(1); if (c.getInt(2) != 0) liveOff += c.getString(0) }
+        }
+        d.rawQuery("SELECT channel, at FROM live_fav", null).use { c -> while (c.moveToNext()) liveFav[c.getString(0)] = c.getLong(1) }
+        d.rawQuery("SELECT channel, at FROM live_recent", null).use { c -> while (c.moveToNext()) liveRecent[c.getString(0)] = c.getLong(1) }
+        d.rawQuery("SELECT key, value FROM live_option", null).use { c -> while (c.moveToNext()) liveOption[c.getString(0)] = c.getString(1) }
         if (BuildConfig.DEBUG) android.util.Log.i(TAG, "loaded spots ${spots.values.sumOf { it.size }}, marks ${marks.values.sumOf { it.size }}, " +
             "queue ${queue.size}, cards ${cards.size}, dead ${dead.size}")
     }
@@ -244,12 +264,63 @@ object Store {
 
     /** Whether this Live TV channel starts with subtitles: only when they were turned on for it */
     fun liveSubs(channel: String): Boolean { loaded(); return liveSubs[channel] == true }
+    /** On or off as picked for this channel, or null when never picked */
+    fun liveSubsPicked(channel: String): Boolean? { loaded(); return liveSubs[channel] }
 
     /** Subtitles turned on or off on this Live TV channel, from the player's Subtitles menu */
     fun setLiveSubs(channel: String, shown: Boolean) {
         loaded()
         if (liveSubs.put(channel, shown) == shown) return
         write("live subs $channel $shown") { d -> d.insertWithOnConflict("live_subs", null, ContentValues().apply { put("channel", channel); put("shown", if (shown) 1 else 0) }, SQLiteDatabase.CONFLICT_REPLACE) }
+    }
+
+    // ---- Live TV: playlists on/off and added, favourite and recent channels, options ----
+
+    private fun writePlaylist(name: String) {
+        val url = liveAdded[name].orEmpty(); val off = name in liveOff
+        write("live playlist $name") { d ->
+            if (url.isEmpty() && !off) d.delete("live_playlists", "name = ?", arrayOf(name))
+            else d.insertWithOnConflict("live_playlists", null, ContentValues().apply { put("name", name); put("url", url); put("off", if (off) 1 else 0) }, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+    fun liveOff(): Set<String> { loaded(); return liveOff }
+    fun setLiveOn(playlist: String, on: Boolean) {
+        loaded()
+        if (if (on) !liveOff.remove(playlist) else !liveOff.add(playlist)) return
+        writePlaylist(playlist)
+    }
+    /** Playlists added in Live TV's right pane: name to M3U address, oldest first */
+    fun liveAdded(): Map<String, String> { loaded(); return synchronized(liveAdded) { LinkedHashMap(liveAdded) } }
+    fun addLivePlaylist(name: String, url: String) { loaded(); liveAdded[name] = url; writePlaylist(name) }
+
+    fun liveFav(): Map<String, Long> { loaded(); return liveFav }
+    fun setLiveFav(channel: String, on: Boolean) {
+        loaded()
+        if (on) { val at = System.currentTimeMillis(); liveFav[channel] = at; write("live fav $channel") { d -> d.insertWithOnConflict("live_fav", null, ContentValues().apply { put("channel", channel); put("at", at) }, SQLiteDatabase.CONFLICT_REPLACE) } }
+        else if (liveFav.remove(channel) != null) write("live fav removed $channel") { d -> d.delete("live_fav", "channel = ?", arrayOf(channel)) }
+    }
+
+    /** The most recent channels kept */
+    const val MAX_RECENT = 12
+    fun liveRecent(): Map<String, Long> { loaded(); return liveRecent }
+    /** A channel watched now: it goes first, the oldest past [MAX_RECENT] go */
+    fun putLiveRecent(channel: String, at: Long = System.currentTimeMillis()) {
+        loaded()
+        liveRecent[channel] = at
+        val old = if (liveRecent.size > MAX_RECENT) liveRecent.entries.sortedBy { it.value }.take(liveRecent.size - MAX_RECENT).map { it.key } else emptyList()
+        old.forEach { liveRecent.remove(it) }
+        write("live recent $channel") { d ->
+            d.insertWithOnConflict("live_recent", null, ContentValues().apply { put("channel", channel); put("at", at) }, SQLiteDatabase.CONFLICT_REPLACE)
+            old.forEach { d.delete("live_recent", "channel = ?", arrayOf(it)) }
+        }
+    }
+    fun clearLiveRecent() { loaded(); liveRecent.clear(); write("live recent cleared") { d -> d.delete("live_recent", null, null) } }
+
+    fun liveOption(key: String): String { loaded(); return liveOption[key].orEmpty() }
+    fun setLiveOption(key: String, value: String) {
+        loaded()
+        if (value.isEmpty()) { if (liveOption.remove(key) != null) write("live option $key") { d -> d.delete("live_option", "key = ?", arrayOf(key)) } }
+        else { liveOption[key] = value; write("live option $key") { d -> d.insertWithOnConflict("live_option", null, ContentValues().apply { put("key", key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE) } }
     }
 
     fun putDead(key: String, at: Long) {
@@ -303,7 +374,8 @@ object Store {
     private fun migrate(d: SQLiteDatabase) {
         val old = Prefs.keysWhere { k ->
             k == "watch_spots" || k.startsWith("watch_spots:") || k == "watched_eps" || k.startsWith("watched_eps:") ||
-                k == "trakt_watched" || k.startsWith("trakt_watched:") || k == "trakt_queue" || k == "watch_next" || k == "dead_sources"
+                k == "trakt_watched" || k.startsWith("trakt_watched:") || k == "trakt_queue" || k == "watch_next" || k == "dead_sources" ||
+                k == "live_recent" || k == "live_last"
         }
         if (old.isEmpty()) return
         val counts = HashMap<String, Int>()
@@ -339,6 +411,15 @@ object Store {
                             val c = o.optJSONObject(title) ?: continue
                             d.insertWithOnConflict("watch_next", null, ContentValues().apply { put("title", title); put("program", c.optLong("p")); put("video", c.optString("v")) }, SQLiteDatabase.CONFLICT_REPLACE)
                             counts.merge("cards", 1, Int::plus)
+                        }
+                    }
+                    // Live TV's recent channels, newest first (the last one watched is the newest)
+                    "live_recent", "live_last" -> {
+                        val ids = (if (k == "live_last") listOf(Prefs.text(k)) else Prefs.text(k).split('\n')).filter { it.isNotEmpty() }
+                        val now = System.currentTimeMillis() + (if (k == "live_last") 1 else 0)
+                        ids.forEachIndexed { i, id ->
+                            d.insertWithOnConflict("live_recent", null, ContentValues().apply { put("channel", id); put("at", now - i) }, SQLiteDatabase.CONFLICT_REPLACE)
+                            counts.merge("live recent", 1, Int::plus)
                         }
                     }
                     "dead_sources" -> json(Prefs.text(k))?.let { o ->
