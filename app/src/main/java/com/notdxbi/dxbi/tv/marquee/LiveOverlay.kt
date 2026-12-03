@@ -54,7 +54,6 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private var downTab = 0
     private var downRow = 1
     private var downBtn = 0
-    private var downStart = 0
     /** Long OK: fired once per press */
     private var longFired = false
     private var sideIdx = 0
@@ -76,6 +75,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val railBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Ui.MENU_SHUT); setPadding(act.dp(14), act.dp(24), act.dp(14), act.dp(24)); visibility = View.GONE }
     private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.SHEET); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
+
+    // every pane the remote moves through scrolls one way: Ui's PaneList keeps the remote's row whole on screen
+    private val sidePane = PaneList(act, "right")
+    private val srcPane = PaneList(act, "sources")
+    private val groupsPane = PaneList(act, "groups")
+    private val listPane = PaneList(act, "channels")
+    private val guidePane = PaneList(act, "guide")
+    private val downPane = PaneList(act, "down", horizontal = true)
 
     init {
         val w = act.resources.displayMetrics.widthPixels
@@ -365,13 +372,15 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_LEFT -> downBtn = (downBtn - 1).coerceAtLeast(0)
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_RIGHT -> downBtn = (downBtn + 1).coerceAtMost(btns.size - 1)
                     downRow == 0 && ok -> { if (repeat == 0) btns.getOrNull(downBtn)?.second?.invoke(); return true }
-                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (list.isNotEmpty()) downRow = 1 }
+                    // Down from the buttons: to the cards, or straight to the player menu when there are none, as from the
+                    // cards (Bikram, 2026-12-03: "a consistent affordance")
+                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (list.isNotEmpty()) downRow = 1 else { toMenu("button ${btns.getOrNull(downBtn)?.first}"); return true } }
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_UP -> { close(); return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> recentIdx = (recentIdx - 1).coerceAtLeast(0)
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> recentIdx = (recentIdx + 1).coerceAtMost((list.size - 1).coerceAtLeast(0))
                     ok -> { list.getOrNull(recentIdx)?.let { tune(it) }; return true }
                     // Down again: the player menu (play, pause, back to live, audio, subtitles)
-                    code == KeyEvent.KEYCODE_DPAD_DOWN -> { close(); host.showMenu(); return true }
+                    code == KeyEvent.KEYCODE_DPAD_DOWN -> { toMenu("card"); return true }
                     // Up from the cards: the row's buttons
                     code == KeyEvent.KEYCODE_DPAD_UP -> { downRow = 0; downBtn = downTab }
                     chUp -> { close(); zap(+1); return true }
@@ -473,19 +482,25 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /** The Down row's buttons (Bikram, 2026-12-03: one row for the guide, favourites and recent; a way to clear them) */
     private fun downButtons(): List<Pair<String, () -> Unit>> = listOfNotNull(
-        Live.RECENT to { downTab = 0; recentIdx = 0; downStart = 0; downRow = 1; render() },
-        "Favorites" to { downTab = 1; recentIdx = 0; downStart = 0; downRow = 1; render() },
+        Live.RECENT to { downTab = 0; recentIdx = 0; downRow = 1; render() },
+        "Favorites" to { downTab = 1; recentIdx = 0; downRow = 1; render() },
         "TV guide" to { openGuide() },
         ("Clear" to { clearRecent() }).takeIf { downTab == 0 },
     )
 
+    /** Down from the Down row: the player menu (play, pause, back to live, audio, subtitles) */
+    private fun toMenu(from: String) {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row to player menu from $from")
+        close(); host.showMenu()
+    }
+
     private fun clearRecent() {
         android.app.AlertDialog.Builder(act).setTitle("Clear recent channels?")
-            .setPositiveButton("Yes") { _, _ -> Live.clearRecent(); recentIdx = 0; downStart = 0; downRow = 0; if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "recent cleared"); render() }
+            .setPositiveButton("Yes") { _, _ -> Live.clearRecent(); recentIdx = 0; downRow = 0; if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "recent cleared"); render() }
             .setNegativeButton("No", null).show()
     }
 
-    private fun openRecent() { downTab = 0; recentIdx = 0; downStart = 0; downRow = if (downList().isEmpty()) 0 else 1; downBtn = 0; s = S.RECENT; render() }
+    private fun openRecent() { downTab = 0; recentIdx = 0; downRow = if (downList().isEmpty()) 0 else 1; downBtn = 0; s = S.RECENT; render() }
 
     private val autoHide = Runnable { if (s == S.BANNER || s == S.RECENT) close() }
 
@@ -527,9 +542,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun drawGroups() {
         groupsBox.removeAllViews()
+        groupsPane.clear()
         val rows = paneRows()
-        val wSpec = View.MeasureSpec.makeMeasureSpec(groupsBox.layoutParams.width - groupsBox.paddingLeft - groupsBox.paddingRight, View.MeasureSpec.EXACTLY)
-        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         fun row(i: Int): View {
             val r = rows[i]
             val f = i == paneIdx
@@ -546,12 +560,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             focusBg(v, f)
             return v
         }
-        // as many rows as fit the height; the remote's row stays in view
-        val room = (groupsBox.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels) - groupsBox.paddingTop - groupsBox.paddingBottom
-        val h = row(0).also { it.measure(wSpec, hSpec) }.measuredHeight.coerceAtLeast(1)
-        val vis = (room / h).coerceIn(4, 40)
-        val start = (paneIdx - vis / 2).coerceIn(0, (rows.size - vis).coerceAtLeast(0))
-        for (i in start until minOf(rows.size, start + vis + 1)) groupsBox.addView(row(i))
+        for (i in rows.indices) groupsPane.add(row(i), focus = i == paneIdx)
+        groupsBox.addView(groupsPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        groupsPane.show()
     }
 
     private fun drawList() {
@@ -562,13 +573,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         head.addView(act.label("${list.size} channels", 13f, Ui.MUTED))
         listBox.addView(head)
         if (list.isEmpty()) { listBox.addView(act.label("Nothing here yet", 15f, Ui.MUTED).apply { setPadding(act.dp(10), 0, 0, 0) }); return }
-        // as many rows as really fit the screen's height: each row is measured, so the list reaches the
-        // bottom edge and the last row is never cut off (a fixed row height left ~15% empty)
-        val boxW = (act.resources.displayMetrics.widthPixels * 0.36).toInt()
-        val wSpec = View.MeasureSpec.makeMeasureSpec(boxW - listBox.paddingLeft - listBox.paddingRight, View.MeasureSpec.EXACTLY)
-        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        head.measure(wSpec, hSpec)
-        val room = (listBox.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels) - listBox.paddingTop - listBox.paddingBottom - head.measuredHeight
+        listPane.clear()
         fun row(i: Int): View {
             val c = list[i]
             val f = s == S.LIST && i == listIdx
@@ -588,14 +593,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             return row
         }
         val gap = act.dp(2)
-        // the focused row is the tallest (it carries a progress bar): reserve it, then fill with plain rows
-        val focusH = row(listIdx.coerceIn(0, list.size - 1)).also { it.measure(wSpec, hSpec) }.measuredHeight + gap
-        val plainH = row(if (listIdx == 0 && list.size > 1) 1 else 0).also { it.measure(wSpec, hSpec) }.measuredHeight + gap
-        val vis = (1 + (room - focusH) / plainH.coerceAtLeast(1)).coerceIn(3, 20)
-        val start = (listIdx - vis / 2).coerceIn(0, (list.size - vis).coerceAtLeast(0))
-        // one more row than fits: it runs off the bottom edge, so the list looks complete (Bikram 2026-11-28)
-        for (i in start until minOf(list.size, start + vis + 1))
-            listBox.addView(row(i), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+        for (i in list.indices)
+            listPane.add(row(i), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap }, focus = s == S.LIST && i == listIdx)
+        listBox.addView(listPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        listPane.show()
     }
 
     /** The round badge with how many sources a channel has (red when none works) */
@@ -662,8 +663,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun drawSide() {
         sideBox.removeAllViews()
+        sidePane.clear()
         sideItems().forEachIndexed { i, it ->
-            it.head?.let { h -> sideBox.addView(act.label(h, 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), act.dp(if (i == 0) 0 else 14), 0, act.dp(8)) }) }
+            it.head?.let { h -> sidePane.add(act.label(h, 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), act.dp(if (i == 0) 0 else 14), 0, act.dp(8)) }) }
             val f = i == sideIdx
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(8), act.dp(12), act.dp(8)) }
             val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
@@ -672,17 +674,18 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (it.state.isNotEmpty()) row.addView(act.label(it.state, 12f, if (f) Ui.BG else if (it.state == "ON") Ui.ACCENT else Ui.MUTED, bold = true))
             focusBg(row, f)
-            sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(2) })
+            sidePane.add(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(2) }, focus = f)
         }
+        sideBox.addView(sidePane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        sidePane.show()
     }
 
     private fun drawSources() {
         sideBox.removeAllViews()
         val c = srcChannel ?: return
         sideBox.addView(act.label("SOURCES · ${c.name.uppercase()}", 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), 0, 0, act.dp(12)) })
-        val vis = 7
-        val start = (srcIdx - 3).coerceIn(0, (c.copies.size - vis).coerceAtLeast(0))
-        for (i in start until minOf(c.copies.size, start + vis)) {
+        srcPane.clear()
+        for (i in c.copies.indices) {
             val f = i == srcIdx
             val on = c.id == playing?.id && i == copy
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
@@ -692,9 +695,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (on) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true))
             focusBg(row, f)
-            sideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
+            srcPane.add(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) }, focus = f)
         }
-        if (c.copies.size > start + vis) sideBox.addView(act.label("… ${c.copies.size - start - vis} more", 13f, Ui.MUTED).apply { setPadding(act.dp(12), act.dp(4), 0, 0) })
+        sideBox.addView(srcPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        srcPane.show()
         sideBox.addView(act.label("OK switches. A failed source moves to the next one by itself.", 12f, Ui.MUTED, lines = 3).apply { setPadding(act.dp(12), act.dp(14), act.dp(8), 0) })
     }
 
@@ -713,10 +717,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         for (k in 0 until 4) times.addView(act.label(Epg.clock(t0 + k * 30 * 60_000L), 12f, Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         guideBox.addView(times)
         if (!Epg.ready) { guideBox.addView(act.label("Loading the guide…", 15f, Ui.MUTED)); return }
-        val vis = 9
-        val start = (guideIdx - 4).coerceIn(0, (list.size - vis).coerceAtLeast(0))
+        guidePane.clear()
         val nowT = System.currentTimeMillis()
-        for (i in start until minOf(list.size, start + vis)) {
+        for (i in list.indices) {
             val c = list[i]
             val f = i == guideIdx
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
@@ -740,8 +743,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             }
             if (progs.isNotEmpty() && at < t0 + span) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (t0 + span - at).toFloat()))
             row.addView(cells, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            guideBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) })
+            guidePane.add(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) }, focus = f)
         }
+        guideBox.addView(guidePane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        guidePane.show()
         guideBox.addView(act.label("OK tunes · Back closes", 12f, Ui.MUTED).apply { setPadding(0, act.dp(10), 0, 0) })
     }
 
@@ -763,16 +768,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         top.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
         if (list.isNotEmpty()) top.addView(act.label("${recentIdx + 1} / ${list.size}", 13f, Ui.MUTED))
         recentBox.addView(top)
-        val strip = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-        if (list.isEmpty()) strip.addView(act.label(if (downTab == 1) "Hold OK on a channel to add it to Favorites" else "Channels you watch show here", 15f, Ui.MUTED))
-        // narrower cards, and the strip moves so the card the remote is on is always on screen (Bikram, 2026-12-03)
+        downPane.clear()
+        if (list.isEmpty()) recentBox.addView(act.label(if (downTab == 1) "Hold OK on a channel to add it to Favorites" else "Channels you watch show here", 15f, Ui.MUTED))
+        // narrower cards; the strip scrolls so the card the remote is on is always whole on screen (Bikram, 2026-12-03)
         val cardW = act.dp(140); val gap = act.dp(10)
-        val room = act.resources.displayMetrics.widthPixels - recentBox.paddingLeft - recentBox.paddingRight
-        val vis = ((room + gap) / (cardW + gap)).coerceAtLeast(1)
-        if (recentIdx < downStart) downStart = recentIdx
-        if (recentIdx >= downStart + vis) downStart = recentIdx - vis + 1
-        downStart = downStart.coerceIn(0, (list.size - vis).coerceAtLeast(0))
-        for (i in downStart until minOf(list.size, downStart + vis)) {
+        for (i in list.indices) {
             val c = list[i]
             val f = downRow == 1 && i == recentIdx
             val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10)) }
@@ -780,11 +780,15 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             tile.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1; setPadding(0, act.dp(6), 0, 0) })
             tile.addView(act.label(Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
             tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
-            strip.addView(tile, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap })
+            downPane.add(tile, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap }, focus = f)
         }
-        recentBox.addView(strip)
-        recentBox.addView(act.label("▼ Menu: pause, back to live, audio, subtitles", 13f, Ui.MUTED).apply { setPadding(0, act.dp(12), 0, 0) })
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row tab $downTab cards ${list.size} shown $downStart-${minOf(list.size, downStart + vis) - 1} at $recentIdx")
+        if (list.isNotEmpty()) { recentBox.addView(downPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)); downPane.show() }
+        // the row's own keys where the remote is (Bikram, 2026-12-03: the player's keys belong to OK, not this row)
+        val keys = if (downRow == 1 && list.isNotEmpty()) listOf("OK" to "Tune", "Hold OK" to "Favorite", "▲" to "Buttons", "▼" to "Player", "BACK" to "Close")
+            else listOf("OK" to "Open", "▼" to if (list.isNotEmpty()) "Channels" else "Player", "▲" to "Close")
+        recentBox.addView(act.keyHints(*keys.toTypedArray()).apply { setPadding(0, act.dp(12), 0, 0) })
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row hint " + keys.joinToString(" · ") { "${it.first} ${it.second}" })
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row tab $downTab cards ${list.size} at $recentIdx")
     }
 
     private companion object {

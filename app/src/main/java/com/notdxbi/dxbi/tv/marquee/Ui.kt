@@ -434,6 +434,83 @@ fun vScroll(ctx: Context, content: View) = android.widget.ScrollView(ctx).apply 
     addView(content)
 }.clipsOwnEdges()
 
+/**
+ * Rows the remote moves through by index, not by Android focus (Live TV's panes, guide and Down row): every row is
+ * added, and the pane scrolls so the remote's row is always whole on screen, with one row's room past it, before
+ * the frame is drawn. The one way such a pane scrolls (Bikram, 2026-12-03: "done the right way the first time").
+ * Use: [clear], [add] each row (focus = true on the remote's), put [view] in the layout, then [show].
+ */
+class PaneList(ctx: Context, private val name: String, private val horizontal: Boolean = false) {
+    val rows = LinearLayout(ctx).apply { orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+    val view: FrameLayout = (if (horizontal) android.widget.HorizontalScrollView(ctx) else android.widget.ScrollView(ctx)).apply {
+        isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
+        // the pane never takes the remote's keys: its owner moves the index
+        isFocusable = false; descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        addView(rows)
+    }.clipsOwnEdges()
+    private var focused: View? = null
+    private var at = 0
+    private var count = 0
+
+    fun clear() { rows.removeAllViews(); focused = null; count = 0 }
+
+    fun add(v: View, lp: LinearLayout.LayoutParams = if (horizontal) LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT), focus: Boolean = false) {
+        rows.addView(v, lp)
+        if (focus) { focused = v; at = count }
+        count++
+    }
+
+    /** After the rows are in: scrolls to the remote's row once laid out, before drawing */
+    fun show() {
+        val vto = view.viewTreeObserver
+        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnPreDrawListener(this)
+                scroll()
+                return true
+            }
+        })
+    }
+
+    private fun scroll() {
+        val f = focused ?: return
+        if (f.parent !== rows) return
+        val size = if (horizontal) view.width - view.paddingLeft - view.paddingRight else view.height - view.paddingTop - view.paddingBottom
+        if (size <= 0) return
+        val a = if (horizontal) f.left else f.top
+        val b = if (horizontal) f.right else f.bottom
+        val room = minOf(b - a, size / 4)
+        val pos = if (horizontal) view.scrollX else view.scrollY
+        var to = pos
+        if (a - room < to) to = a - room
+        if (b + room > to + size) to = b + room - size
+        val end = ((if (horizontal) rows.width else rows.height) - size).coerceAtLeast(0)
+        to = to.coerceIn(0, end)
+        if (to != pos) { if (horizontal) view.scrollTo(to, 0) else view.scrollTo(0, to) }
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) {
+            val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+            val screen = if (horizontal) view.resources.displayMetrics.widthPixels else view.resources.displayMetrics.heightPixels
+            val s0 = (if (horizontal) loc[0] else loc[1]) + (if (horizontal) view.paddingLeft else view.paddingTop)
+            val top = s0 + a - to; val bottom = s0 + b - to
+            val whole = top >= s0 && bottom <= s0 + size && top >= 0 && bottom <= screen
+            android.util.Log.i("MarqueePane", "pane $name row ${at + 1} of $count: $top-$bottom in $s0-${s0 + size} of $screen, whole $whole")
+        }
+    }
+}
+
+/** Debug builds: where a focused row of a scrolling pane landed, for the pane test (tools/screens/tests/pane-scroll.sh) */
+fun paneSeen(name: String, v: View, index: Int, count: Int) {
+    if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return
+    // after the scroll has settled (a ScrollView glides to a focused row): only if the row still has the remote
+    v.postDelayed({
+        if (!v.hasFocus()) return@postDelayed
+        val loc = IntArray(2).also { v.getLocationOnScreen(it) }
+        val sh = v.resources.displayMetrics.heightPixels
+        android.util.Log.i("MarqueePane", "pane $name row ${index + 1} of $count: ${loc[1]}-${loc[1] + v.height} of $sh, whole ${loc[1] >= 0 && loc[1] + v.height <= sh}")
+    }, 400)
+}
+
 /** A list or row of cards */
 fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).clipsOwnEdges()
 

@@ -63,17 +63,23 @@ object QuickMenu {
             setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6))
             elevation = activity.dp(14).toFloat()
         }
-        val popup = PopupWindow(panel, w, LinearLayout.LayoutParams.WRAP_CONTENT, true)
-        for (e in entries) panel.addView(row(activity, e.icon, e.name, e.tint).apply { setOnClickListener { popup.dismiss(); e.action() } },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        // a menu taller than the screen scrolls with the remote (Ui's vScroll follows focus), never runs off the edge
+        val scroll = vScroll(activity, panel)
+        val popup = PopupWindow(scroll, w, LinearLayout.LayoutParams.WRAP_CONTENT, true)
+        entries.forEachIndexed { i, e -> panel.addView(row(activity, e.icon, e.name, e.tint).apply {
+            setOnClickListener { popup.dismiss(); e.action() }
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) setOnFocusChangeListener { v, has -> if (has) paneSeen("quick", v, i, entries.size) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
 
         // beside what has focus: to its right when there's room, else to its left
         panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val at = IntArray(2).also { anchor.getLocationOnScreen(it) }
         val screen = activity.resources.displayMetrics
         val gap = activity.dp(10)
+        val tall = minOf(panel.measuredHeight, screen.heightPixels - 2 * activity.dp(8))
+        popup.height = tall
         val x = if (at[0] + anchor.width + gap + w < screen.widthPixels) at[0] + anchor.width + gap else (at[0] - w - gap).coerceAtLeast(activity.dp(8))
-        val y = at[1].coerceIn(activity.dp(8), (screen.heightPixels - panel.measuredHeight - activity.dp(8)).coerceAtLeast(activity.dp(8)))
+        val y = at[1].coerceIn(activity.dp(8), (screen.heightPixels - tall - activity.dp(8)).coerceAtLeast(activity.dp(8)))
         popup.showAtLocation(anchor.rootView, Gravity.TOP or Gravity.START, x, y)
         panel.getChildAt(0)?.requestFocus()
     }

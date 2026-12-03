@@ -210,6 +210,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         TestSeed.apply(this, i)
         // "testLiveOpen": opens Live TV on the seeded playlist (tools/screens/tests/live-unload.sh)
         if (i.getBooleanExtra("testLiveOpen", false)) Live.open(this)
+        // "testQuickRows": the Hold OK menu with this many stand-in rows, to check it scrolls (tools/screens/tests/pane-scroll.sh)
+        i.getIntExtra("testQuickRows", 0).takeIf { it > 0 }?.let { n -> window.decorView.postDelayed({
+            QuickMenu.menu(this, window.decorView, (1..n).map { k -> QuickMenu.Entry(com.notdxbi.dxbi.tv.R.drawable.ic_mq_play, "Row $k") {} }) }, 1500) }
         // "testNewTv": this TV forgets the household's Trakt app, profiles, sign-ins and DOWN marks, as a new TV (keeps the server address)
         if (i.getBooleanExtra("testNewTv", false)) Store.clearForNewTv()
         if (i.getBooleanExtra("testNewTv", false)) Prefs.removeWhere { k -> k in setOf("trakt_client_id", "trakt_client_secret", "profile_main_name", "profiles",
