@@ -230,6 +230,8 @@ open class SettingsActivity : PageActivity() {
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setFrame(root)
+        // "testTraktQr" (debug): opens the Trakt sign-in at once (tools/screens/tests/trakt-qr.txt)
+        if (BuildConfig.DEBUG && intent.hasExtra("testTraktQr")) traktSignIn()
         // the zones (nav-spec.md): the section names beside their rows; both step on their own
         val sections = zone("sections", rail) {
             step = { f, dir, _ -> stepKeys(f, dir) }
@@ -686,6 +688,7 @@ open class SettingsActivity : PageActivity() {
         val d = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage("Scan the code with your phone, or open\n$url\nand enter\n\n$code")
+            .apply { if (qr != null && BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "qr $qr") }
             .apply { if (qr != null) setView(ImageView(this@SettingsActivity).apply { setBackgroundColor(Color.WHITE); val q = dp(8); setPadding(q, q, q, q); setImageBitmap(qrBitmap(qr, dp(200))) }) }
             .setNegativeButton("Cancel", null)
             .setOnDismissListener { job?.cancel() }

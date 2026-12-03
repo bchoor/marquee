@@ -1,0 +1,2 @@
+# Trakt sign-in QR (marquee PR for Bikram's 'Trakt sign in as a QR code'): the dialog opens, shows the code and the QR link is the activate page with that code
+trakt-qr: TRAKTQR TEXT:CODE1
