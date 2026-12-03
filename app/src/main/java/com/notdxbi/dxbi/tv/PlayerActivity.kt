@@ -596,7 +596,7 @@ class PlayerActivity : AppCompatActivity() {
         val url = stream.optString("url")
         val isLive = stream.optBoolean("live", false)
         sourceKey = stream.optString("sourceKey").ifEmpty { url.substringBefore('?') }
-        titleKey = stream.optString("infoId").ifEmpty { stream.optString("videoId") }
+        titleKey = stream.optString("videoId").ifEmpty { stream.optString("infoId") }
         if (url.isEmpty()) {
             finishWith(error = "no stream address")
             return
@@ -1581,13 +1581,13 @@ class PlayerActivity : AppCompatActivity() {
     var hdrVideo = false
         private set
 
-    /** The film or show playing, for the subtitle dimming picked in the player for it */
+    /** The film or episode playing, for the subtitle dimming picked in the player for it */
     private var titleKey = ""
 
     /** Whether subtitles are dimmed on HDR and Dolby Vision for this title: its own pick, else Settings */
     fun subDimOn() = SubDimMemory.get(this, titleKey) ?: com.notdxbi.dxbi.tv.marquee.Prefs.subtitleHdrDim
 
-    /** The player's Subtitles → Appearance → Enable dimming: kept for this title only */
+    /** The player's Subtitles → Appearance → Enable dimming: kept for this film or episode only */
     fun setSubDim(on: Boolean) {
         SubDimMemory.save(this, titleKey, on)
         subBase?.let { subStyle(it) }

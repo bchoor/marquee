@@ -3,8 +3,8 @@ package com.notdxbi.dxbi.tv
 import android.content.Context
 
 /**
- * The subtitle dimming picked in the player (Subtitles → Appearance) for one title, a film or a
- * whole show; a title with no pick follows Settings → Subtitles → Dim on HDR and Dolby Vision.
+ * The subtitle dimming picked in the player (Subtitles → Appearance) for one film or one episode
+ * (Bikram, 2026-12-03); one with no pick follows Settings → Subtitles → Dim on HDR and Dolby Vision.
  */
 object SubDimMemory {
     private const val PREFS = "sub-dim-picks"

@@ -653,7 +653,7 @@ class PlayerControls(
             shown(subtitleDelay(0))
             row("Show 0.25 s earlier", false, keepOpen = true) { shown(subtitleDelay(-250)) }
             row("Show 0.25 s later", false, keepOpen = true) { shown(subtitleDelay(+250)) }
-            // dimming works on HDR and Dolby Vision only, so it shows only there (kept for this title)
+            // dimming works on HDR and Dolby Vision only, so it shows only there (kept for this film or episode)
             if (activity.hdrVideo) {
                 heading("Appearance")
                 lateinit var dim: TextView

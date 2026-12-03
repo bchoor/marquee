@@ -4,7 +4,7 @@
 #  C1 HDR film, subtitle on: the panel reads Timing, its two rows, Appearance, Enable dimming, Track, ...
 #  C2 a title with no pick follows Settings: off -> no tick, factor 1.0; Settings on -> tick, factor 0.58
 #  C3 OK on the row: tick flips and the panel stays open; factor flips 0.58 <-> 1.0
-#  C4 the pick is kept for that title only: replayed it starts dimmed; another title does not
+#  C4 the pick is kept for that film or episode only (its videoId): replayed it starts dimmed; another does not
 #  C5 SDR film with a subtitle on: no Appearance section, factor 1.0
 #  C6 the Settings switch is not changed by the player row
 # Read from the debug log tags MarqueeSubs, MarqueeFocus and MarqueeSettings.
