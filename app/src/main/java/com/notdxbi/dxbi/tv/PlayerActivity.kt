@@ -754,7 +754,8 @@ class PlayerActivity : AppCompatActivity() {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .setPreferredTextLanguage(subtitleLanguage)
-            .setSelectUndeterminedTextLanguage(false)
+            // Live TV: many channels' subtitle tracks carry no language tag (Pluto copies), so those count too
+            .setSelectUndeterminedTextLanguage(isLive && !stream.optBoolean("subsOff"))
             .apply { if (audioLanguage != null) setPreferredAudioLanguage(audioLanguage) }
             // Settings → Subtitles: Off starts none, not even forced ones
             .apply { if (stream.optBoolean("subsOff")) setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT) }
