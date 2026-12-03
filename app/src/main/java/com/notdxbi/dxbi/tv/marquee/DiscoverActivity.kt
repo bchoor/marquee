@@ -435,6 +435,8 @@ class DiscoverActivity : PageActivity() {
             Studio("Apple TV+", listOf(2552), listOf(194232)),
             Studio("Paramount+", listOf(4330), listOf()),
             Studio("Peacock", listOf(3353), listOf()),
+            Studio("Starz", listOf(318), listOf()),
+            Studio("Showtime", listOf(67), listOf()),
         )
     }
 }
