@@ -176,7 +176,7 @@ object Nuvio {
     }
 
     private fun forget() {
-        listOf("nuvio_access", "nuvio_refresh", "nuvio_expires", "nuvio_email", "nuvio_profiles").forEach { Prefs.setText(it, "") }
+        listOf("nuvio_access", "nuvio_refresh", "nuvio_expires", "nuvio_email", "nuvio_profiles", "nuvio_rows").forEach { Prefs.setText(it, "") }
     }
 
     // ---- Profiles ----
@@ -199,11 +199,58 @@ object Nuvio {
                 .put("name", name).put("avatar", url).put("color", p.optString("avatar_color_hex"))
                 .put("pin", pins[index] == true).put("primaryAddons", p.optBoolean("uses_primary_addons")))
         }
+        // the rows as Nuvio sent them: a change made here sends them back whole, so nothing it holds is lost
+        Prefs.setText("nuvio_rows", JSONArray(list).toString())
         val changed = out.toString() != Prefs.text("nuvio_profiles")
         Prefs.setText("nuvio_profiles", out.toString())
         if (Plugins.profile.isNotEmpty() && profiles.none { it.key == Plugins.profile }) { Prefs.setText("profile", ""); Session.addons = emptyList() }
         changed
     }
+
+    /** Adds a profile to the account (Nuvio holds up to 6) */
+    suspend fun addProfile(name: String) = saveProfiles { rows ->
+        if (rows.size >= MAX_PROFILES) throw ApiError("Nuvio holds up to $MAX_PROFILES profiles")
+        val index = (rows.maxOfOrNull { it.optInt("profile_index") } ?: 0) + 1
+        rows += JSONObject().put("profile_index", index).put("name", name)
+            .put("avatar_color_hex", COLORS[(index - 1) % COLORS.size]).put("uses_primary_addons", false).put("uses_primary_plugins", false)
+    }
+
+    /** Renames a profile on the account; this TV keeps using it if it was in use */
+    suspend fun renameProfile(key: String, name: String) {
+        val p = profile(key) ?: return
+        val using = Plugins.profile == key
+        saveProfiles { rows -> rows.firstOrNull { it.optInt("profile_index") == p.index }?.put("name", name) }
+        if (using) profiles.firstOrNull { it.index == p.index }?.let { Plugins.useProfile(it.key) }
+    }
+
+    /** Removes a profile from the account (never the first) */
+    suspend fun removeProfile(key: String) {
+        val p = profile(key) ?: return
+        if (p.key.isEmpty()) return
+        saveProfiles { rows -> rows.removeAll { it.optInt("profile_index") == p.index } }
+    }
+
+    /** Sends the account's profiles back to Nuvio with [edit] made, then reads them again */
+    private suspend fun saveProfiles(edit: (MutableList<JSONObject>) -> Unit) {
+        if (!signedIn) return
+        if (Prefs.text("nuvio_rows").isEmpty()) pullProfiles()
+        val a = JSONArray(Prefs.text("nuvio_rows").ifEmpty { "[]" })
+        val rows = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.toMutableList()
+        edit(rows)
+        fun JSONObject.v(k: String): Any = opt(k)?.takeIf { it != JSONObject.NULL && it.toString().isNotEmpty() && it.toString() != "null" } ?: JSONObject.NULL
+        val out = JSONArray()
+        for (r in rows) out.put(JSONObject().put("profile_index", r.optInt("profile_index")).put("name", r.optString("name"))
+            .put("avatar_color_hex", r.v("avatar_color_hex")).put("uses_primary_addons", r.optBoolean("uses_primary_addons"))
+            .put("uses_primary_plugins", r.optBoolean("uses_primary_plugins"))
+            .put("avatar_id", if (r.v("avatar_url") == JSONObject.NULL) r.v("avatar_id") else JSONObject.NULL).put("avatar_url", r.v("avatar_url"))
+            .put("profile_background_id", r.v("profile_background_id")).put("profile_background_url", r.v("profile_background_url")))
+        rpc("sync_push_profiles", JSONObject().put("p_client_max_profiles", MAX_PROFILES).put("p_profiles", out))
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "pushed profiles: ${rows.joinToString(",") { it.optString("name") }}")
+        pullProfiles()
+    }
+
+    private const val MAX_PROFILES = 6
+    private val COLORS = listOf("#1E88E5", "#E53935", "#43A047", "#FB8C00", "#8E24AA", "#00ACC1")
 
     /** Nuvio's stock pictures: id to its public address */
     private suspend fun avatarCatalog(): Map<String, String> = try {

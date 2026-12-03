@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Profiles come only from accounts (no profiles kept on the TV), the agreed checks, under 2 minutes, stand-ins only
+# Profiles come only from accounts (no profiles kept on the TV); Who's watching? on every launch with Manage profiles.
+# The agreed checks, under 2 minutes, stand-ins only
 # (tools/screens/nuvio-standin.py: Nuvio profiles Bikram, Mom, Kids, Kids PIN 1234, plus a stand-in Stremio API with
 # the add-on Gamma; tools/screens/trakt-standin.py server: a Marquee server's /household). Never the live services.
 #  P1 signed out, a launch opens "Sign in to Nuvio" with "Use a Stremio account", which opens the Stremio sign-in
@@ -7,9 +8,11 @@
 #     holding OK opens nothing
 #  P3 Nuvio and Stremio: the Nuvio profiles plus one Stremio card, each with its account under the name; Stremio loads
 #     the Stremio account's add-ons (Gamma), a Nuvio profile its own
-#  P4 Stremio only: no Who's watching?, the Stremio add-ons load
+#  P4 Stremio only: Who's watching? shows one card, Stremio; picking it loads the Stremio add-ons (Gamma)
 #  P5 a profile left on the TV from before ("guest") shows nowhere; Settings has no Profiles row (Nuvio account first);
-#     the side menu's Who's watching? has no Manage profiles
+#     the side menu's Who's watching? opens
+#  P7 Who's watching? has Manage profiles: the Nuvio and Stremio account rows and the Nuvio profiles; Add profile "Test"
+#     sends Nuvio the three profiles unchanged plus Test, and Who's watching? then shows Test
 #  P6 the household sent to a Marquee server carries no profiles and no main name
 # Prints PASS/FAIL per check.
 set -u
@@ -67,7 +70,7 @@ $A shell input keyevent 4
 waittext "Select a profile to continue" 4 || true
 # holding OK on Kids: no manager, and not taken as OK (that would open Kids' PIN screen)
 $A shell input keyevent --longpress 23; sleep 1; dump p2-hold
-held=$( has "Manage profiles" || has "Rename" || has "Enter your PIN" && echo 0 || echo 1 )
+held=$( log | grep -q "manage rows:" || has "Rename" || has "Enter your PIN" && echo 0 || echo 1 )
 echo "$pics" | grep -q "avatar Bikram: picture" && echo "$pics" | grep -q "avatar Kids: letter" && p=1 || p=0
 res P2 $([ "$c2" = "Bikram/Nuvio,Mom/Nuvio,Kids/Nuvio" ] && [ $nohint = 1 ] && [ $held = 1 ] && [ $lock = 1 ] && [ $p = 1 ] && echo 1 || echo 0) "cards: $c2; no hold hint=$nohint; hold OK opened nothing=$held; Kids asks its PIN=$lock; $pics"
 guest2=$(echo "$c2" | grep -qi guest && echo 1 || echo 0)
@@ -77,13 +80,37 @@ go --es testProfile mom
 waitlog "addons Mom:" 12 || true
 sleep 1; $A shell input keyevent 21; sleep 1; $A shell input keyevent 19 19 19 19 19 19; sleep 0.4; $A shell input keyevent 23
 waittext "Who's watching?" 5 p5-menu-picker && menu=1 || menu=0
-noman=$(has "Manage profiles" && echo 0 || echo 1); guest5=$(has "guest" && echo 1 || echo 0)
+guest5=$(has "guest" && echo 1 || echo 0)
 go --ez testSettings true
 waitlog "account rows:" 8 || true
 rowsline=$(log | grep "account rows:" | tail -1 | sed 's/.*account rows: //')
 case "$rowsline" in "Nuvio account | Stremio account | "*) first=1 ;; *) first=0 ;; esac
 echo "$rowsline" | grep -q "Profiles" && prow=1 || prow=0
-res P5 $([ $menu = 1 ] && [ $noman = 1 ] && [ $guest2 = 0 ] && [ $guest5 = 0 ] && [ $first = 1 ] && [ $prow = 0 ] && echo 1 || echo 0) "menu picker opened=$menu, no Manage profiles=$noman; left-over guest on the gate=$guest2, in the menu=$guest5; Settings rows: $rowsline"
+res P5 $([ $menu = 1 ] && [ $guest2 = 0 ] && [ $guest5 = 0 ] && [ $first = 1 ] && [ $prow = 0 ] && echo 1 || echo 0) "menu picker opened=$menu; left-over guest on the gate=$guest2, in the menu=$guest5; Settings rows: $rowsline"
+
+# --- P7: Manage profiles on Who's watching? (Nuvio signed in)
+main
+waitlog "cards t=" 12 || true
+sleep 0.8; $A shell input keyevent 20; sleep 0.3; $A shell input keyevent 23
+waitlog "manage rows:" 5 || true
+dump p7-manage
+rows7=$(log | grep "manage rows:" | tail -1 | sed 's/.*manage rows: //')
+tap "Add profile"; sleep 0.4; $A shell input text Test; sleep 0.3; tap "Add"
+waitlog "pushed profiles:" 6 || true
+pushed=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/profiles)
+kept=$(printf '%s' "$pushed" | python3 -I -c '
+import sys, json
+p = json.load(sys.stdin)["pushed"]
+want = [(1, "Bikram", "#1E88E5"), (2, "Mom", "#E53935"), (3, "Kids", "#43A047")]
+got = [(x["profile_index"], x["name"], x["avatar_color_hex"]) for x in p[:3]]
+print(1 if got == want and len(p) == 4 and p[3]["name"] == "Test" else 0)')
+waittext "Close" 4 || true
+tap "Close"
+waitlog "Test/Nuvio" 6 && t7=1 || t7=0
+dump p7-who
+c7=$(cards)
+res P7 $([ "$rows7" = "Nuvio account · test@example.com | Stremio account · Sign in | Bikram · Nuvio profile | Mom · Nuvio profile | Kids · Nuvio profile" ] && [ $kept = 1 ] && [ $t7 = 1 ] && echo 1 || echo 0) "manage rows: $rows7; sent to Nuvio: three kept + Test=$kept; cards after: $c7"
+curl -s -X POST -d '{"reset": true}' http://127.0.0.1:$PORT/test/profiles >/dev/null
 
 # --- P3: Nuvio and Stremio together
 go --es testStremio $STREMIO --es testProfile "''"
@@ -101,9 +128,12 @@ res P3 $([ "$c3" = "Bikram/Nuvio,Mom/Nuvio,Kids/Nuvio,Stremio/Stremio" ] && [ "$
 go --es testNuvio $DISC
 waitlog "addons stremio:" 12 && s4=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || s4=none
 main
-sleep 5; dump p4-home
-log | grep -q "cards t=" && who4=1 || who4=0
-res P4 $([ "$s4" = Gamma ] && [ $who4 = 0 ] && echo 1 || echo 0) "Stremio add-ons: $s4; Who's watching? shown=$who4"
+waitlog "cards t=" 12 || true
+sleep 0.8; dump p4-who
+c4=$(cards)
+$A shell input keyevent 23
+waitlog "addons stremio:" 12 && p4=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || p4=none
+res P4 $([ "$c4" = "Stremio/Stremio" ] && [ "$p4" = Gamma ] && echo 1 || echo 0) "cards: $c4; Stremio picked: $p4"
 
 # --- P6: the household a Marquee server gets
 go --ez testNewTv true --es testServer http://10.0.2.2:$SPORT --es testTraktId cid-test --es testTraktSecret sec-test --es testProfiles guest
