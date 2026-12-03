@@ -1367,9 +1367,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun paused() {
         // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
         // the progress so far is kept
-        // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
+        // Live TV too: anything opened over it stops it (Bikram, 2026-12-03); only Live's own panels, drawn in this page, keep it playing
         // (the Sources panel over the video is not leaving: the video plays on behind it)
-        if (live == null && !overlayUp && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
+        if (!overlayUp && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
         // closed: the close already kept the spot; a second report here sent it all again (and a Trakt pause after the stop)
         if (!closed) report()
     }
