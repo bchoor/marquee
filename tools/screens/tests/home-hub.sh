@@ -42,12 +42,17 @@ dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/hub >/dev/null
+# --- setup: Nuvio by TV code (as nuvio-account.sh C1: the code shows, then the stand-in approves it), then the Stremio
+# account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for profile A
+go --es testNuvio $B/.well-known/nuvio --es testProfile "''" --es testProfiles "''" --ez testNuvioLogin true
+n=0; until grep -q "poll_tv_login_session" "$WORK/nuvio.log" || [ $n -ge 40 ]; do sleep 0.3; n=$((n + 1)); done
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
-
-# --- setup: Nuvio by TV code, the Stremio account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for profile A
-go --es testStremio "''" --es testNuvio $B/.well-known/nuvio --ez testSignedOut true; sleep 3
-for _ in 1 2; do go --es testNuvio $B/.well-known/nuvio --ez testNuvioLogin true; waitlog "signed in as" 12 && break; echo "setup: no Nuvio sign-in yet"; done
-go --es testStremio $B/api --es testProfile ann --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \
+if ! waitlog "signed in as" 15; then
+  echo "setup: no Nuvio sign-in; stand-in saw:"; tail -15 "$WORK/nuvio.log"
+  $A logcat -d -s AndroidRuntime:E MarqueeNuvio:I | tail -15
+  dump setup-nuvio; grep -o ' text="[^"]*"' "$WORK/u.xml" | head -15
+fi
+go --es testStremio $B/api --es testProfile "''" --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \
    --es testPlugins hulu=Hulu --es testTrakt http://10.0.2.2:$TPORT --es testTraktId cid-test --es testTraktSecret sec-test --ez testTraktSignIn true
 waitlog "signed in:" 10 || echo "setup: no Trakt sign-in"
 
@@ -125,7 +130,7 @@ res C8 $(printf '%s' "$sh" | grep -qF "My List:Stremio List Film" && echo 1 || e
 res C16c $([ "$(cw "$sh")" = "Breaking Bad" ] && echo 1 || echo 0) "the Stremio profile's Continue watching (Stremio library): $(cw "$sh")"
 
 # --- C10: Settings
-go --es testProfile ann --es testSettings 1
+go --es testProfile "''" --es testSettings 1
 waitlog "all rows:" 8
 r=$(log | grep "all rows:" | tail -1 | sed 's/.*all rows: //')
 echo "settings: $r" >> "$OUT/result.txt"
