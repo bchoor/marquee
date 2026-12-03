@@ -133,7 +133,7 @@ open class SettingsActivity : PageActivity() {
             listOf<Row>(Row.Head("Add-on")) + (ordered + (Session.addons - ordered.toSet())).map { Row.AddonLine(it) }
                 .ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
         },
-        Section("Home", R.drawable.ic_mq_home, "Home has your own rows; the add-ons' catalogs are on Movies, Shows and Hub. The side menu and how Home shows them.") { listOf(
+        Section("Home", R.drawable.ic_mq_home, "Home has your own rows; the add-ons' catalogs are on Movies and Shows. The side menu and how Home shows them.") { listOf(
             Row.Head("Side menu"),
             Row.Chips("Pages", "Shown in the side menu", listOf("Movies", "Shows", "Anime", "My List"),
                 { i -> Prefs.on(PAGE_KEYS[i], i != 2) }, { i, on -> Prefs.setOn(PAGE_KEYS[i], on); render() }),
