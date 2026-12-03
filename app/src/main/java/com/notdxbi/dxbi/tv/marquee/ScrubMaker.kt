@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.extractor.AvcConfig
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.HevcConfig
+import androidx.media3.extractor.mp4.Mp4Extractor
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -100,7 +101,7 @@ class ScrubMaker(
         fun id(ms: Long): Long
         /** The keyframe at or before [ms]; null when the film has none there */
         fun read(ms: Long): Frame?
-        /** The spots read after the next one, in order: an MKV fetches their keyframes in the same request */
+        /** The spots read after the next one, in order: their keyframes come in the same request as the next one's */
         fun plan(next: List<Long>) {}
         fun close() {}
     }
@@ -959,13 +960,33 @@ class ScrubMaker(
             private var whole: DataSpec? = null
             private var at = 0L
             private var asked = 0L
-            private var got = 0L
+            private var read = 0L
+            /** This piece from what the last request for several pictures brought, instead of the source */
+            private var mem: ByteArray? = null
+            private var memAt = 0
             private fun piece(spec: DataSpec) {
+                read = 0
+                val held = got.firstOrNull { at >= it.first && at < it.first + it.second.size }
+                if (held != null) {
+                    mem = held.second
+                    memAt = (at - held.first).toInt()
+                    asked = minOf(window, (held.second.size - memAt).toLong())
+                    return
+                }
+                mem = null
                 asked = window
-                got = 0
                 d.open(spec.buildUpon().setPosition(at).setLength(asked).build())
             }
+            private fun take(buffer: ByteArray, offset: Int, length: Int): Int {
+                val m = mem ?: return d.read(buffer, offset, length)
+                val left = (asked - read).toInt()
+                if (left <= 0) return C.RESULT_END_OF_INPUT
+                val n = minOf(length, left)
+                System.arraycopy(m, memAt + read.toInt(), buffer, offset, n)
+                return n
+            }
             override fun open(dataSpec: DataSpec): Long {
+                mem = null
                 if (dataSpec.length != C.LENGTH_UNSET.toLong()) { whole = null; return d.open(dataSpec) }
                 whole = dataSpec
                 at = dataSpec.position
@@ -974,26 +995,32 @@ class ScrubMaker(
             }
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 val spec = whole ?: return d.read(buffer, offset, length)
-                var n = d.read(buffer, offset, length)
+                var n = take(buffer, offset, length)
                 if (n == C.RESULT_END_OF_INPUT) {
-                    if (got < asked) return n // the source had less than asked: the film ends here
-                    try { d.close() } catch (_: IOException) {}
+                    if (read < asked) return n // the source had less than asked: the film ends here
+                    if (mem == null) try { d.close() } catch (_: IOException) {}
                     try { piece(spec) } catch (e: IOException) {
                         if (androidx.media3.datasource.DataSourceException.isCausedByPositionOutOfRange(e)) return C.RESULT_END_OF_INPUT
                         throw e
                     }
-                    n = d.read(buffer, offset, length)
+                    n = take(buffer, offset, length)
                 }
-                if (n > 0) { at += n; got += n }
+                if (n > 0) { at += n; read += n }
                 return n
             }
+            override fun close() { if (mem == null) d.close() else mem = null }
         }
     }
 
     private fun mp4(): Keys {
         var ex: MediaExtractorCompat? = null
+        // the MP4 reader knows where each keyframe starts (its index): the next ones are asked for with this one
+        var mp4x: Mp4Extractor? = null
+        val factory = androidx.media3.extractor.ExtractorsFactory {
+            DefaultExtractorsFactory().createExtractors().also { all -> all.firstOrNull { it is Mp4Extractor }?.let { mp4x = it as Mp4Extractor } }
+        }
         turn {
-            val x = MediaExtractorCompat(DefaultExtractorsFactory(), pieces)
+            val x = MediaExtractorCompat(factory, pieces)
             try { x.setDataSource(uri, 0) } catch (e: IOException) { x.release(); throw e }
             ex = x
         }
@@ -1018,8 +1045,34 @@ class ScrubMaker(
             override val format = made
             override val transfer = transfer
             override fun id(ms: Long) = -1L
+            /** The spots read after this one ([plan]) */
+            private var next: List<Long> = emptyList()
+            /** The biggest keyframe so far: a request for several sizes each slice from it, so whole keyframes come back */
+            private var biggest = 0
+            /** The MP4 reader's number for the video track (its own, not the one above); -1 until found, -2 when none fits */
+            private var vid = -1
+            override fun plan(next: List<Long>) { this.next = next }
+            /** Where the keyframe at or before [ms] starts in the film, per the MP4 reader's index */
+            private fun where(m: Mp4Extractor, ms: Long) = m.getSeekPoints(ms * 1000, vid).first.position
+            private fun batch(ms: Long) {
+                val m = mp4x ?: return
+                if (vid == -1) {
+                    // the video track is the one whose keyframe times are the ones this reader lands on
+                    x.seekTo(ms * 1000, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
+                    val t = x.sampleTime
+                    vid = (0 until x.trackCount + 4).firstOrNull { id -> m.getSampleTimestampsUs(id).isNotEmpty() && m.getSeekPoints(ms * 1000, id).first.timeUs == t } ?: -2
+                    if (vid == -2) log("mp4: no track matches the video's keyframes, a request per picture")
+                }
+                if (vid < 0) return
+                val first = where(m, ms)
+                if (got.any { first >= it.first && first < it.first + it.second.size }) return
+                val slice = maxOf(window, biggest * 2L).coerceAtMost(1L shl 20).toInt()
+                val starts = (listOf(ms) + next).map { where(m, it) }.filter { it > 0 }.distinct().take(BATCH)
+                fetchMany(starts.map { it to slice })
+            }
             override fun read(ms: Long): Frame? {
                 val holdsBefore = reads.holds.get()
+                batch(ms)
                 x.seekTo(ms * 1000, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
                 // (the reader swallows a failed read and says "no sample": a read that playback cut is tried again)
                 val need = x.sampleSize
@@ -1030,6 +1083,7 @@ class ScrubMaker(
                 val size = x.readSampleData(sample, 0)
                 if (size <= 0) { if (!reads.clear || reads.holds.get() != holdsBefore) throw IOException("read cut"); return null }
                 val pts = x.sampleTime
+                if (size > biggest) biggest = size
                 window = (size * 5L / 4).coerceIn(128L shl 10, 4L shl 20)
                 return Frame(sample, size, pts, pts)
             }
