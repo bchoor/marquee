@@ -1,0 +1,2 @@
+# Settings rework: the checks (C1-C10) are in tools/screens/tests/settings-rework.sh, run by the Test workflow.
+# No screen walk here: nothing else is a criterion.
