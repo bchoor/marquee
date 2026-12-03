@@ -3,9 +3,6 @@ name: Title scroll check
 # Long titles scroll once, criteria T1-T4 (Bikram, 2026-11-29): builds the debug APK, boots the
 # TV emulator and runs tools/screens/titles.sh only. Build, boot and test times are separate.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/titles.*', '.github/workflows/titles.yml']
   workflow_dispatch:
 
 jobs:

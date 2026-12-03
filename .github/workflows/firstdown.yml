@@ -3,9 +3,6 @@ name: First Down check
 # Why the first Down on a freshly opened collection hesitates (Bikram, 2026-11-29): builds the debug APK, boots the
 # TV emulator and runs tools/screens/firstdown.sh only, which logs what the main thread does. Build, boot and test times are separate.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/firstdown.*', '.github/workflows/firstdown.yml']
   workflow_dispatch:
 
 jobs:

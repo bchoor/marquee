@@ -4,9 +4,6 @@ name: Debug APKs
 # "before" is this branch with tools/screens/firstdown.before.patch applied (the Collections page as it was
 # before #94, keeping the debug logging). Artifacts apk-before and apk-after.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/firstdown.before.patch', '.github/workflows/apks.yml']
   workflow_dispatch:
 
 jobs:

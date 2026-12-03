@@ -4,9 +4,6 @@ name: Card check
 # and runs tools/screens/cards.sh only (criteria C1-C4). Build, boot and test times are reported separately. A second
 # job runs the same check on main's app as the baseline (with this branch's debug manifest, so adb can open the pages).
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/cards.sh', '.github/workflows/cards.yml']
   workflow_dispatch:
 
 jobs:
