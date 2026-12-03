@@ -13,9 +13,10 @@ HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
 T0=$(date +%s)
-# two 40 s films (over 1 MB, the player's dead-source floor): one tagged HDR10 (PQ, BT.2020), one plain SDR
-ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 \
-  -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -movflags +faststart+write_colr "$WORK/hdr.mp4"
+# two 40 s films (over 1 MB, the player's dead-source floor): one HDR10, one plain SDR
+# HDR10 as HEVC Main 10 with PQ in its SPS (Media3 1.5 reads the transfer from an HEVC SPS, not from an H.264 file's colr box)
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -c:v libx265 -preset ultrafast -b:v 1M -pix_fmt yuv420p10le -tag:v hvc1 \
+  -x265-params "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error" -movflags +faststart "$WORK/hdr.mp4"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -movflags +faststart "$WORK/sdr.mp4"
 (cd "$WORK" && exec python3 -I -m http.server 8096 >/dev/null 2>&1) & SP=$!
 trap 'kill $SP 2>/dev/null; rm -rf "$WORK"' EXIT
