@@ -4,7 +4,7 @@
   nuvio-standin.py PORT LOG
 
 Serves what Marquee calls: the discovery file, TV code sign-in (approved on a poll once /test/approve is on), email sign-in
-(test@example.com / right-pass), token refresh, the account's profiles (Bikram, Mom, Kids; Kids PIN 1234),
+(test@example.com / right-pass), token refresh, the account's profiles (Ann, Bea, Kids; Kids PIN 1234),
 PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests. Also a stand-in Stremio API (/api/...):
 the account's add-ons (Gamma) and an empty library. Tokens last 1 s, so a
 restarted app must refresh. Every request is logged as "METHOD PATH" (grant type included).
@@ -26,8 +26,8 @@ polls = [0]
 approve = [False]  # POST /test/approve {"on": true}: the TV code is approved on its next poll (else it stays pending)
 slow = [False]  # POST /test/slow {"on": true}: add-on manifests answer after 3 s (the loading screen holds for a screenshot)
 PROFILES = [
-    {"profile_index": 1, "name": "Bikram", "avatar_color_hex": "#1E88E5", "avatar_url": BASE + "/img/bikram.png", "uses_primary_addons": False},
-    {"profile_index": 2, "name": "Mom", "avatar_color_hex": "#E53935", "avatar_id": "cat-1", "uses_primary_addons": False},
+    {"profile_index": 1, "name": "Ann", "avatar_color_hex": "#1E88E5", "avatar_url": BASE + "/img/ann.png", "uses_primary_addons": False},
+    {"profile_index": 2, "name": "Bea", "avatar_color_hex": "#E53935", "avatar_id": "cat-1", "uses_primary_addons": False},
     {"profile_index": 3, "name": "Kids", "avatar_color_hex": "#43A047", "uses_primary_addons": True},
 ]
 START = [dict(p) for p in PROFILES]

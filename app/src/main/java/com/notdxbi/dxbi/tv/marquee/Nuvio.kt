@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * run time from its discovery file, so no key is built into the app. The sign-in stays on this TV.
  *
  * Profiles map onto Marquee's: the account's first profile is the main one (""), the others are keyed by
- * their name as Marquee writes it ([Plugins.profileName]), so "Mom" is "mom" everywhere else in the app.
+ * their name as Marquee writes it ([Plugins.profileName]), so "Kids" is "kids" everywhere else in the app.
  */
 object Nuvio {
     private const val OFFICIAL = "https://api.nuvio.tv/.well-known/nuvio"

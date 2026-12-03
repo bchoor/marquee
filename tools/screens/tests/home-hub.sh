@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A cleaner Home with one My List, and a Hub page for the streaming services (criteria: marquee/home-hub/criteria.md).
-# Stand-ins only: tools/screens/nuvio-standin.py (two Nuvio profiles, the stand-in keys "bikram" and "mom" (from main), a Stremio API, a Jellyfin under /jf,
+# Stand-ins only: tools/screens/nuvio-standin.py (two Nuvio profiles, the stand-in keys "ann" and "bea" (from main), a Stremio API, a Jellyfin under /jf,
 # a Marquee server with the "hulu" plugin, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
 # and tools/screens/trakt-standin.py (a Trakt API). Never the live services.
 #  C1/C2 Home (Trakt signed in) has exactly Continue watching, Live TV, My List, Recently added, Recommended, Trending,
@@ -47,7 +47,7 @@ curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
 # --- setup: Nuvio by TV code, the Stremio account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for profile A
 go --es testStremio "''" --es testNuvio $B/.well-known/nuvio --ez testSignedOut true; sleep 3
 for _ in 1 2; do go --es testNuvio $B/.well-known/nuvio --ez testNuvioLogin true; waitlog "signed in as" 12 && break; echo "setup: no Nuvio sign-in yet"; done
-go --es testStremio $B/api --es testProfile bikram --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \
+go --es testStremio $B/api --es testProfile ann --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \
    --es testPlugins hulu=Hulu --es testTrakt http://10.0.2.2:$TPORT --es testTraktId cid-test --es testTraktSecret sec-test --ez testTraktSignIn true
 waitlog "signed in:" 10 || echo "setup: no Trakt sign-in"
 
@@ -106,7 +106,7 @@ mv=$(waitpage movies "Popular" 12)
 res C5 $(printf '%s' "$mv" | grep -q Popular && ! printf '%s' "$mv" | grep -qE "Netflix|HBO" && echo 1 || echo 0) "Movies rows: $(titles "$mv")"
 
 # --- C7: profile B (Nuvio, no Trakt): its Nuvio list; add and remove reach Nuvio for that profile
-go --es testProfile mom
+go --es testProfile bea
 mh=$(waitpage home "My List:" 15); sleep 1.5; mh=$(pageline home)
 go --es testListAdd tt0068646 --es testListRemove tt0120737
 waitlog "my list remove tt0120737" 6
@@ -125,7 +125,7 @@ res C8 $(printf '%s' "$sh" | grep -qF "My List:Stremio List Film" && echo 1 || e
 res C16c $([ "$(cw "$sh")" = "Breaking Bad" ] && echo 1 || echo 0) "the Stremio profile's Continue watching (Stremio library): $(cw "$sh")"
 
 # --- C10: Settings
-go --es testProfile bikram --es testSettings 1
+go --es testProfile ann --es testSettings 1
 waitlog "all rows:" 8
 r=$(log | grep "all rows:" | tail -1 | sed 's/.*all rows: //')
 echo "settings: $r" >> "$OUT/result.txt"
