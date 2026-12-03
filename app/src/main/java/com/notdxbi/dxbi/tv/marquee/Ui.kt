@@ -502,11 +502,13 @@ class PaneList(ctx: Context, private val name: String, private val horizontal: B
 /** Debug builds: where a focused row of a scrolling pane landed, for the pane test (tools/screens/tests/pane-scroll.sh) */
 fun paneSeen(name: String, v: View, index: Int, count: Int) {
     if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return
-    v.post {
+    // after the scroll has settled (a ScrollView glides to a focused row): only if the row still has the remote
+    v.postDelayed({
+        if (!v.hasFocus()) return@postDelayed
         val loc = IntArray(2).also { v.getLocationOnScreen(it) }
         val sh = v.resources.displayMetrics.heightPixels
         android.util.Log.i("MarqueePane", "pane $name row ${index + 1} of $count: ${loc[1]}-${loc[1] + v.height} of $sh, whole ${loc[1] >= 0 && loc[1] + v.height <= sh}")
-    }
+    }, 400)
 }
 
 /** A list or row of cards */

@@ -39,7 +39,7 @@ elog() { $A logcat -d -s MarqueeLive:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do $A logcat -d | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 key() { $A shell input keyevent "$@"; }
 # n presses of one key in one shell call
-keys() { local c=$1 n=$2 s=""; for i in $(seq $n); do s="$s $c"; done; $A shell input keyevent $s; sleep 0.5; }
+keys() { local c=$1 n=$2 s=""; for i in $(seq $n); do s="$s $c"; done; $A shell input keyevent $s; sleep 0.6; }
 # one pane's verdict: every row the remote stood on was whole on screen, it reached the last row and the first
 pane() { local L N mx mn bad
   L=$(plog | sed -n "s/.*pane $1 row \([0-9]*\) of \([0-9]*\): .*whole \([a-z]*\).*/\1 \2 \3/p")
@@ -47,6 +47,7 @@ pane() { local L N mx mn bad
   N=$(echo "$L" | awk '{print $2}' | sort -n | tail -1); mx=$(echo "$L" | awk '{print $1}' | sort -n | tail -1); mn=$(echo "$L" | awk '{print $1}' | sort -n | head -1)
   bad=$(echo "$L" | grep -c ' false$')
   echo "$(echo "$L" | wc -l) steps, rows $mn..$mx of $N, not whole $bad"
+  [ "$bad" = 0 ] || plog | grep "pane $1 row" | grep 'whole false' | head -3 | sed 's/^/    /' >&2
   [ "$bad" = 0 ] && [ "$mx" = "$N" ] && [ "$mn" -le 2 ]; }
 check() { local out; out=$(pane "$2"); [ $? = 0 ] && res "$1" 1 "$3: $out" || res "$1" 0 "$3: $out"; }
 
@@ -96,9 +97,13 @@ check S3b settings "Settings, Audio & subtitles"
 $A shell am force-stop $PKG; $A logcat -c
 $A shell am start -n $HOME_ACT --es testMovie tt0111161 --es testMovieUrl "$BASE/film.mp4" >/dev/null
 waitlog "MarqueeSubs.*video" 25 >/dev/null; sleep 1
-key 19; sleep 0.8; key 19; sleep 0.5
-for k in $(seq 14); do b=$(plog | grep -o 'button .*' | tail -1); [ "$b" = "button Subtitles" ] && break; key 22; sleep 0.3; done
-key 23; sleep 0.8; keys 20 22; keys 19 22
+# Up shows the controls on the timeline; Down reaches the buttons under it; then along the row to Subtitles
+key 19; sleep 0.8; key 20; sleep 0.5
+on() { [ "$(plog | grep -o 'button .*' | tail -1)" = "button Subtitles" ]; }
+for k in $(seq 8); do on && break; key 22; sleep 0.3; done
+for k in $(seq 12); do on && break; key 21; sleep 0.3; done
+echo "  buttons: $(plog | grep -o 'button .*' | tr '\n' '|')"
+key 23; sleep 0.8; keys 20 22; keys 19 22; sleep 0.5
 check S3c player "player Subtitles panel (15 tracks)"
 
 [ $fail = 1 ] && $A logcat -d -b crash | tail -20
