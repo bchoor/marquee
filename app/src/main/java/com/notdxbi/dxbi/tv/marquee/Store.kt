@@ -202,11 +202,16 @@ object Store {
     /** The oldest send waiting, with its row number, or null */
     fun queueFirst(): Pair<Long, JSONObject>? { loaded(); return synchronized(queue) { queue.firstOrNull() } }
 
-    /** That send is done with */
+    /**
+     * That send is done with. Called by the sender (never the main thread), it waits until the row is gone from the
+     * database: a send Trakt took must not stay on disk, or the app stopped just then would send it again on its next start.
+     */
     fun queueDone(n: Long) {
         loaded()
         synchronized(queue) { queue.removeAll { it.first == n } }
-        write("queue done $n") { d -> d.delete("trakt_queue", "n = ?", arrayOf(n.toString())) }
+        val gone = CountDownLatch(1)
+        write("queue done $n") { d -> d.delete("trakt_queue", "n = ?", arrayOf(n.toString())); gone.countDown() }
+        if (Looper.myLooper() != Looper.getMainLooper()) gone.await(2, TimeUnit.SECONDS)
     }
 
     // ---- Continue watching cards (the TV home screen's Watch Next) ----
