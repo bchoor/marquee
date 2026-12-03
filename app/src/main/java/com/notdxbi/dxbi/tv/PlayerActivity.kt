@@ -889,6 +889,7 @@ class PlayerActivity : AppCompatActivity() {
                         // HDR10, HLG or Dolby Vision: subtitles may be dimmed (Settings → Subtitles)
                         val hdr = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || f.codecs?.startsWith("dv") == true ||
                             f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG
+                        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "video hdr=$hdr transfer=${f.colorInfo?.colorTransfer} mime=${f.sampleMimeType}")
                         if (hdr != hdrVideo) { hdrVideo = hdr; subBase?.let { subStyle(it) } }
                     }
                 }

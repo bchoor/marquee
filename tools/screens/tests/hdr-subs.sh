@@ -23,9 +23,11 @@ res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi >>
 key() { $A shell input keyevent "$1"; sleep 0.5; }
 slog() { $A logcat -d -s MarqueeSettings:I | sed -n -E 's/.*MarqueeSettings[^:]*: //p'; }
 last() { slog | grep "^section $1:" | tail -1 | sed "s/^section $1: //"; }
-dim() { $A logcat -d -s MarqueeSubs:I | sed -n -E 's/.*MarqueeSubs[^:]*: //p' | tail -1; }
+subs() { $A logcat -d -s MarqueeSubs:I | sed -n -E 's/.*MarqueeSubs[^:]*: //p'; }
+dim() { subs | grep '^dim ' | tail -1; }
 play() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT --es testMovie tt0111161 --es testMovieUrl "http://10.0.2.2:8096/$1.mp4" >/dev/null
-  local until=$(( $(date +%s) + 20 )); while [ "$(date +%s)" -lt "$until" ]; do dim | grep -q 'hdr=true\|factor' && { sleep 4; break; }; sleep 0.5; done; dim; }
+  local until=$(( $(date +%s) + 20 )); while [ "$(date +%s)" -lt "$until" ]; do subs | grep -q '^video hdr=' && { sleep 0.5; break; }; sleep 0.5; done
+  subs | grep '^video' | tail -1 >> "$OUT/video.txt"; dim; }
 echo "ready in $(( $(date +%s) - T0 )) s"
 
 # D3 (off): new install (the Test workflow installs fresh), switch off, HDR film
@@ -46,7 +48,7 @@ d0=$(echo "$a1" | grep -o 'Dim on HDR and Dolby Vision=[a-z]*'); d1=$(echo "$a2"
 # D3 (on): HDR film, then SDR film
 on=$(play hdr); $A shell screencap -p /sdcard/s.png; $A pull /sdcard/s.png "$OUT/d3-hdr-dimmed.png" >/dev/null
 sdr=$(play sdr)
-case "$off|$on|$sdr" in "dim factor=1.0 hdr=true text=#FFFFFFFF|dim factor=0.58 hdr=true text=#FF949494|dim factor=1.0 hdr=false text=#FFFFFFFF") res D3 1 "off: $off; on: $on; SDR: $sdr";; *) res D3 0 "off: '$off'; on: '$on'; SDR: '$sdr'";; esac
+case "$off|$on|$sdr" in "dim factor=1.0 hdr=true text=#FFFFFFFF|dim factor=0.58 hdr=true text=#FF949494|dim factor=1.0 hdr=false text=#FFFFFFFF") res D3 1 "off: $off; on: $on; SDR: $sdr";; *) res D3 0 "off: '$off'; on: '$on'; SDR: '$sdr'; video: $(paste -sd'|' "$OUT/video.txt")";; esac
 
 $A shell am force-stop $PKG
 echo "test took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
