@@ -1900,13 +1900,13 @@ open class TitleActivity : PageActivity() {
             overlayFocused = true
             sourcesList.post { if (!sheetOpen && currentFocus.let { it == null || it === summary }) focus(sourcesZone) }
         }
-        // a better source arrived late (an add-on higher in Settings → Add-ons answered after the list drew):
-        // the remote still on the old WILL PLAY card goes with the star to the new one; a remote that moved
+        // sources arriving late never move the remote off WILL PLAY: a remote on the WILL PLAY card (or on the top
+        // card) stays on the WILL PLAY card, with the list at its top so the card is in view; a remote that moved
         // to another card stays on it (the card slides to its new place)
         val will = adapter.willPlay
-        if (onCard != null && onCard == wasWill && will != null && will != wasWill) {
+        if (onCard != null && (onCard == wasWill || onCard == before.firstOrNull()?.s?.key) && will != null) {
             val at = shown.indexOfFirst { it.key == will }
-            if (at >= 0) sourcesList.post { itemAt(sourcesList, at) }
+            if (at >= 0) sourcesList.post { sourcesList.scrollToPosition(0); itemAt(sourcesList, at) }
         }
         if (BuildConfig.DEBUG && ::sourcesList.isInitialized) sourcesList.post {
             val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
