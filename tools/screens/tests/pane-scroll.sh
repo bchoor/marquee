@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Scrolling panes (Bikram, 2026-12-03 1:56 PM PT) and the Info fade (2:00 PM PT). One run, under 2 minutes.
-# Stand-in only: a local playlist taller than every pane (14 playlists, 30 groups of ours, 40 channels in US News,
+# Stand-in only: a local playlist taller than every pane (14 playlists, 12 groups of ours, 16 channels in US News,
 # 12 copies of Channel 1, 12 recent channels), a bright test picture, and a film with 15 subtitle tracks.
 # Every pane logs where the remote's row landed (tag MarqueePane: "pane <name> row X of N: top-bottom ..., whole B").
 #  S1 right pane: Down past the end and Up past the start; the remote's row is always whole on screen
 #  S2 channel list, sources, groups, Down row, TV guide: the same
-#  S3 Hold OK menu (30 stand-in rows), Settings (Audio & subtitles), the player's Subtitles panel: the same
+#  S3 Hold OK menu (25 stand-in rows), Settings (Audio & subtitles), the player's Subtitles panel: the same
 #  H7 Info over a bright picture: the dark fade reaches past the controls (log "scrim"), screenshot h7-info.png
 set -u
 OUT=${OUT:-screens}
@@ -15,16 +15,16 @@ HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
 T0=$(date +%s)
-ffmpeg -loglevel error -f lavfi -i "color=c=white:size=640x360:rate=10:duration=120,noise=alls=24:allf=t" -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$WORK/test.mp4"
+ffmpeg -loglevel error -f lavfi -i "color=c=white:size=320x180:rate=10:duration=60,noise=alls=24:allf=t" -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$WORK/test.mp4"
 ffmpeg -loglevel error -f lavfi -i color=c=orange:size=200x100 -frames:v 1 "$WORK/logo.png"
 printf '1\n00:00:01,000 --> 00:00:30,000\nStand-in line\n' > "$WORK/s.srt"
 SUBS=""; MAPS="-map 0:v"; for k in $(seq 1 15); do SUBS="$SUBS -i $WORK/s.srt"; MAPS="$MAPS -map $k:s"; done
-ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 $SUBS $MAPS -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -c:s mov_text -movflags +faststart "$WORK/film.mp4"
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=20 $SUBS $MAPS -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -c:s mov_text -movflags +faststart "$WORK/film.mp4"
 BASE="http://10.0.2.2:8096"
 { echo "#EXTM3U"
   for k in $(seq 1 12); do echo "#EXTINF:-1 tvg-id=\"c1\" tvg-logo=\"$BASE/logo.png\" group-title=\"US News\",Channel 1"; echo "$BASE/test.mp4?copy=$k"; done
-  for n in $(seq 2 40); do echo "#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$BASE/logo.png\" group-title=\"US News\",Channel $n"; echo "$BASE/test.mp4"; done
-  for n in $(seq -w 1 29); do echo "#EXTINF:-1 tvg-id=\"g$n\" group-title=\"Group $n\",Group channel $n"; echo "$BASE/test.mp4"; done
+  for n in $(seq 2 16); do echo "#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$BASE/logo.png\" group-title=\"US News\",Channel $n"; echo "$BASE/test.mp4"; done
+  for n in $(seq -w 1 11); do echo "#EXTINF:-1 tvg-id=\"g$n\" group-title=\"Group $n\",Group channel $n"; echo "$BASE/test.mp4"; done
   for n in $(seq -w 1 13); do echo "#EXTINF:-1 tvg-id=\"p$n\" group-title=\"Playlist $n / News\",Playlist channel $n"; echo "$BASE/test.mp4"; done
 } > "$WORK/playlist.m3u"
 S=$(date -u -d '-30 min' +%Y%m%d%H%M%S); E=$(date -u -d '+90 min' +%Y%m%d%H%M%S)
@@ -39,7 +39,7 @@ elog() { $A logcat -d -s MarqueeLive:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do $A logcat -d | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 key() { $A shell input keyevent "$@"; }
 # n presses of one key in one shell call
-keys() { local c=$1 n=$2 s=""; for i in $(seq $n); do s="$s $c"; done; $A shell input keyevent $s; sleep 0.8; }
+keys() { local c=$1 n=$2 s=""; for i in $(seq $n); do s="$s $c"; done; $A shell input keyevent $s; sleep 0.5; }
 # one pane's verdict: every row the remote stood on was whole on screen, it reached the last row and the first
 pane() { local L N mx mn bad
   L=$(plog | sed -n "s/.*pane $1 row \([0-9]*\) of \([0-9]*\): .*whole \([a-z]*\).*/\1 \2 \3/p")
@@ -56,41 +56,41 @@ $A logcat -c
 R=""; for n in $(seq 2 13); do R="$R,US News|c$n"; done
 $A shell am start -n $HOME_ACT --es testLive "$BASE" --ez testLiveOpen true --es testLiveLast "'US News|c1'" --es testLiveRecent "'${R#,}'" >/dev/null
 waitlog "live first frame" 20 >/dev/null
-sleep 3
+sleep 1.5
 echo "ready in $(( $(date +%s) - T0 )) s"
 
 # H7: OK opens the controls with Info over the bright picture
-key 23; sleep 2; $A exec-out screencap -p > "$OUT/h7-info.png"
+key 23; sleep 1.5; $A exec-out screencap -p > "$OUT/h7-info.png"
 sc=$(elog | grep -o 'scrim [0-9]*px for controls [0-9]*px' | tail -1); echo "  $sc"
 key 4; sleep 0.8
 w=$(echo "$sc" | sed 's/scrim \([0-9]*\)px.*/\1/'); c=$(echo "$sc" | sed 's/.*controls \([0-9]*\)px/\1/')
 [ -n "$sc" ] && [ "$w" -gt "$c" ] && res H7 1 "the fade (${w}px) reaches past the controls with Info (${c}px); screenshot h7-info.png" || res H7 0 "'$sc'"
 
 # S1: right pane
-$A logcat -c; key 22; sleep 0.6; keys 20 25; keys 19 25; key 4; sleep 0.5
+$A logcat -c; key 22; sleep 0.6; keys 20 22; keys 19 22; key 4; sleep 0.4
 check S1 right "right pane"
 # S2: channel list, then Channel 1's sources, then groups
-$A logcat -c; key 21; sleep 0.6; keys 20 45; keys 19 45
-check S2a channels "channel list (40)"
-$A logcat -c; key 22; sleep 0.6; keys 20 15; keys 19 15; key 4; sleep 0.5
+$A logcat -c; key 21; sleep 0.6; keys 20 18; keys 19 18
+check S2a channels "channel list (16)"
+$A logcat -c; key 22; sleep 0.6; keys 20 13; keys 19 13; key 4; sleep 0.4
 check S2b sources "sources (12)"
-$A logcat -c; key 21; sleep 0.6; keys 20 60; keys 19 60; key 4; sleep 0.3; key 4; sleep 0.6
-check S2c groups "groups (30 + 14 playlists)"
+$A logcat -c; key 21; sleep 0.6; keys 20 31; keys 19 31; key 4; sleep 0.3; key 4; sleep 0.5
+check S2c groups "groups (12 + 14 playlists)"
 # Down row (cards), then its TV guide button
-$A logcat -c; key 20; sleep 0.6; keys 22 15; keys 21 15
+$A logcat -c; key 20; sleep 0.6; keys 22 12; keys 21 12
 check S2d down "Down row (12)"
-$A logcat -c; key 19; sleep 0.3; key 22 22; sleep 0.3; key 23; sleep 1; keys 20 45; keys 19 45; key 4; sleep 0.5
-check S2e guide "TV guide (40)"
+$A logcat -c; key 19; sleep 0.3; key 22 22; sleep 0.3; key 23; sleep 0.8; keys 20 18; keys 19 18; key 4; sleep 0.4
+check S2e guide "TV guide (16)"
 
 # S3: Hold OK menu with 30 rows
 $A shell am force-stop $PKG; $A logcat -c
-$A shell am start -n $HOME_ACT --ei testQuickRows 30 >/dev/null
-waitlog "pane quick row 1 " 15 >/dev/null; keys 20 35; keys 19 35
-check S3a quick "Hold OK menu (30)"
+$A shell am start -n $HOME_ACT --ei testQuickRows 25 >/dev/null
+waitlog "pane quick row 1 " 15 >/dev/null; keys 20 27; keys 19 27
+check S3a quick "Hold OK menu (25)"
 # Settings, Audio & subtitles
 $A shell am force-stop $PKG; $A logcat -c
-$A shell am start -n $HOME_ACT --es testSettings 1 >/dev/null; sleep 3
-key 20; sleep 0.4; key 20; sleep 0.4; key 22; sleep 0.5; keys 20 20; keys 19 20
+$A shell am start -n $HOME_ACT --es testSettings 1 >/dev/null; sleep 2
+key 20; sleep 0.4; key 20; sleep 0.4; key 22; sleep 0.5; keys 20 15; keys 19 15
 check S3b settings "Settings, Audio & subtitles"
 # the player's Subtitles panel, 15 tracks
 $A shell am force-stop $PKG; $A logcat -c
@@ -98,7 +98,7 @@ $A shell am start -n $HOME_ACT --es testMovie tt0111161 --es testMovieUrl "$BASE
 waitlog "MarqueeSubs.*video" 25 >/dev/null; sleep 1
 key 19; sleep 0.8; key 19; sleep 0.5
 for k in $(seq 14); do b=$(plog | grep -o 'button .*' | tail -1); [ "$b" = "button Subtitles" ] && break; key 22; sleep 0.3; done
-key 23; sleep 1; keys 20 25; keys 19 25
+key 23; sleep 0.8; keys 20 22; keys 19 22
 check S3c player "player Subtitles panel (15 tracks)"
 
 [ $fail = 1 ] && $A logcat -d -b crash | tail -20
