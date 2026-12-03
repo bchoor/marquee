@@ -3,9 +3,9 @@
 # from the player Subtitles menu, and the TV remembers that channel (SQLite).
 # Stand-in only: a local server with HLS channels, each with an English WebVTT subtitle track
 # (channel 1 tagged English and marked DEFAULT=YES; channel 2 with no language tag, like the Pluto copies).
-#  C1 channel 1 opens with no subtitles (none within 8 s of its first frame), though its track is marked default
+#  C1 channel 1 opens with no subtitles (none within 6 s of its first frame), though its track is marked default
 #  C2 Down, Down (player menu), Subtitles, its track: subtitles show, and the choice is written for channel 1
-#  C3 the app closed and opened again on channel 1: its subtitles show by themselves
+#  C3 the app closed and opened again on channel 1: its subtitles show by themselves; then Off picked, reopened: still off
 #  C4 channel 2 still opens without (per channel); turned on there and reopened, its untagged track shows
 set -u
 OUT=${OUT:-screens}
@@ -52,12 +52,19 @@ turnOn() { # player menu, Subtitles, the channel's track; waits for the choice t
   key 23; sleep 0.8; key 20; sleep 0.4; key 23
   waitlog "write live subs" 3
 }
+turnOff() { # player menu, Subtitles (the shown track has focus), Up to Off
+  key 20; sleep 0.8; key 20; sleep 1
+  local i=0
+  until elog | grep -q "focus ctl_subtitles"; do i=$((i+1)); [ $i -gt 12 ] && return 1; key 22; sleep 0.4; done
+  key 23; sleep 0.8; key 19; sleep 0.4; key 23
+  waitlog "write live subs US News|c1 false" 3
+}
 
 # C1
 open 1 || { res C1 0 "channel 1 drew no first frame"; exit 1; }
-sleep 8
+sleep 6
 L=$(elog)
-if ! cue && echo "$L" | grep -q "live subtitles off for US News|c1"; then res C1 1 "channel 1 opened, subtitles off, no subtitle in 8 s"; else res C1 0 "$(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
+if ! cue && echo "$L" | grep -q "live subtitles off for US News|c1"; then res C1 1 "channel 1 opened, subtitles off, no subtitle in 6 s"; else res C1 0 "$(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
 $A exec-out screencap -p > "$OUT/C1-default-off.png"
 
 # C2
@@ -70,8 +77,15 @@ $A exec-out screencap -p > "$OUT/C2-turned-on.png"
 # C3
 open 1 && waitlog "first subtitle cue shown" 10
 L=$(elog)
-if echo "$L" | grep -q "live subtitles on for US News|c1" && cue; then res C3 1 "reopened on channel 1: subtitles on and shown"; else res C3 0 "$(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
-$A exec-out screencap -p > "$OUT/C3-remembered.png"
+if echo "$L" | grep -q "live subtitles on for US News|c1" && cue; then
+  $A exec-out screencap -p > "$OUT/C3-remembered.png"
+  $A logcat -c
+  turnOff
+  open 1; sleep 6
+  L=$(elog)
+  if ! cue && echo "$L" | grep -q "live subtitles off for US News|c1"; then res C3 1 "reopened on channel 1: subtitles on and shown; Off picked, reopened: off, none in 6 s"
+  else res C3 0 "after Off: $(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
+else res C3 0 "$(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
 
 # C4
 open 2; sleep 6
