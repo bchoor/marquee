@@ -3,9 +3,10 @@
 # Stand-ins only: tools/screens/nuvio-standin.py (two Nuvio profiles, the stand-in keys "ann" and "bea" (from main), a Stremio API, a Jellyfin under /jf,
 # a Marquee server with the "hulu" plugin, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
 # and tools/screens/trakt-standin.py (a Trakt API). Never the live services.
-#  C1/C2 Home (Trakt signed in) has exactly Continue watching, Live TV, My List, Recently added, Recommended, Trending,
-#        and My List is the Trakt watchlist
-#  C6    saving to My List with Trakt signed in goes to the Trakt watchlist
+#  C1    Home (Trakt signed in) has exactly Continue watching, Live TV, My List, Recently added, Recommended, Trending
+#  C2    a Nuvio profile with Trakt: My List is its Nuvio list combined with its Trakt watchlist, each title once
+#  C18   a title only on the Trakt watchlist (saved outside Marquee) is in that My List
+#  C6    with Trakt signed in, a save goes to Nuvio and Trakt, and a removal leaves both
 #  C3    the side menu has Hub and no plugin entry
 #  C4    Hub shows a tile per service (Netflix, HBO Max, Hulu); OK on Netflix opens a page with only Netflix rows
 #  C9    Back on that page returns to Hub with the Netflix tile focused; Back again opens the menu
@@ -13,7 +14,8 @@
 #  C7    a Nuvio profile without Trakt: My List is its Nuvio list; add and remove reach Nuvio for that profile
 #  C8    the Stremio profile: My List is the Stremio library's
 #  C10   Settings has no "Rows on Home" or "Browse rows on Home"
-#  C16   Continue watching comes from the profile's own account: a Nuvio profile's Nuvio progress (a title past 90% left
+#  C19   a spot kept on a Nuvio profile goes to its Nuvio progress too (Nuvio's keys); a finished one is deleted there
+#  C16   Continue watching (and each bar's value) comes from the profile's own account: a Nuvio profile's Nuvio progress (a title past 90% left
 #        out), the Stremio profile's Stremio library
 # Prints PASS/FAIL per check.
 set -u
@@ -31,7 +33,7 @@ trap 'kill $PS $PT 2>/dev/null; cp "$WORK"/*.log "$OUT/" 2>/dev/null' EXIT
 B=http://10.0.2.2:$PORT
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeHome:I MarqueeTrakt:I MarqueeNuvio:I MarqueeSettings:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeHome:I MarqueeTrakt:I MarqueeNuvio:I MarqueeSettings:I MarqueeFallback:I 2>/dev/null; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do log | grep -qF -- "$1" && return 0; sleep 0.3; done; return 1; }
 # the last "page <p>:" line, without the prefix
 pageline() { log | grep -F "page $1: " | tail -1 | sed "s/.*page $1: //"; }
@@ -66,8 +68,10 @@ diag() { echo "--- diag $1"; $A logcat -d | grep -E "Marquee|AndroidRuntime|Exce
 t=$(titles "$h")
 res C1 $([ "$t" = "Continue watching | Live TV | My List | Recently added | Recommended | Trending" ] && echo 1 || echo 0) "Home rows: $t"
 cw() { printf '%s' "$1" | tr '|' '\n' | grep 'Continue watching:' | sed 's/^ *Continue watching://; s/ *$//'; }
-res C16a $([ "$(cw "$h")" = "Nuvio Progress Show" ] && echo 1 || echo 0) "a Nuvio profile's Continue watching is its Nuvio progress, the finished film left out: $(cw "$h")"
-res C2 $(printf '%s' "$h" | grep -qF "My List:Watchlist acct-1" && echo 1 || echo 0) "My List is the Trakt watchlist ($(printf '%s' "$h" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'))"
+res C16a $([ "$(cw "$h")" = "Nuvio Progress Show@25" ] && echo 1 || echo 0) "a Nuvio profile's Continue watching is its Nuvio progress, the finished film left out, bar at 900000/3600000 ms = 25%: $(cw "$h")"
+ml() { printf '%s' "$1" | tr '|' '\n' | grep 'My List:' | sed 's/^ *My List://; s/ *$//'; }
+res C2 $([ "$(ml "$h")" = "Profile A List Film,Watchlist acct-1" ] && echo 1 || echo 0) "My List = Nuvio list + Trakt watchlist, the title on both once: $(ml "$h")"
+res C18 $(ml "$h" | tr ',' '\n' | grep -qx "Watchlist acct-1" && echo 1 || echo 0) "the Trakt-only title is in My List"
 
 # --- C3: the side menu
 $A shell input keyevent 21; sleep 1; dump c3-menu
@@ -76,13 +80,23 @@ hub=$(printf '%s' "$m" | tr '|' '\n' | grep -qx Hub && echo 1 || echo 0)
 plug=$(printf '%s' "$m" | tr '|' '\n' | grep -qx Hulu && echo 1 || echo 0)
 res C3 $([ $hub = 1 ] && [ $plug = 0 ] && echo 1 || echo 0) "menu has Hub=$hub, a Hulu entry=$plug ($m)"
 
-# --- C6: a save with Trakt signed in
-go --es testListAdd tt0068646
-waitlog "my list add tt0068646" 6
-a6=$(log | grep -o "my list add tt0068646 via .*" | tail -1)
-n=0; until grep -q "POST /sync/watchlist " "$TL" || [ $n -ge 20 ]; do sleep 0.3; n=$((n + 1)); done
-w=$(grep -c "POST /sync/watchlist " "$TL")
-res C6 $([ "$a6" = "my list add tt0068646 via trakt: true" ] && [ "$w" -ge 1 ] && echo 1 || echo 0) "$a6; Trakt got $w watchlist write(s)"
+# --- C6: a save and a removal with Trakt signed in reach both lists
+go --es testListAdd tt0068646 --es testListRemove tt0111161
+waitlog "my list remove tt0111161" 6
+a6=$(log | grep -o "my list \(add\|remove\) tt[0-9]* via .*" | sort | paste -sd';')
+n=0; until grep -q "POST /sync/watchlist/remove " "$TL" && grep -q "POST /sync/watchlist " "$TL" || [ $n -ge 20 ]; do sleep 0.3; n=$((n + 1)); done
+tw=$(grep -o "POST /sync/watchlist[a-z/]* " "$TL" | sort | uniq -c | tr -s ' ' | paste -sd';')
+c6=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/library | python3 -I -c 'import sys, json; print(";".join(c for c in json.load(sys.stdin)["calls"] if not c.startswith("pull")))')
+res C6 $([ "$a6" = "my list add tt0068646 via nuvio+trakt: true;my list remove tt0111161 via nuvio+trakt: true" ] && printf '%s' "$tw" | grep -q "POST /sync/watchlist " && printf '%s' "$tw" | grep -q "POST /sync/watchlist/remove" \
+  && printf '%s' "$c6" | grep -q "push 1 tt0068646" && printf '%s' "$c6" | grep -q "delete 1 tt0111161" && echo 1 || echo 0) "$a6; Trakt got: $tw; Nuvio got: $c6"
+
+# --- C19: a spot kept on a Nuvio profile also goes to its Nuvio progress; a spot of 0 (finished) is deleted there
+go --es testSpot tt0944947:tt0944947:2:4:1200000:3600000
+waitlog "nuvio progress tt0944947" 6
+go --es testSpot tt0114709:tt0114709:0:4800000
+waitlog "nuvio progress tt0114709" 6
+c19=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/library | python3 -I -c 'import sys, json; print(";".join(c for c in json.load(sys.stdin)["calls"] if c.startswith("progress")))')
+res C19 $([ "$c19" = "progress 1 tt0944947_s2e4 1200000/3600000;progress-delete 1 tt0114709" ] && echo 1 || echo 0) "Nuvio got: $c19"
 
 # --- C4: Hub, then Netflix
 go --es page hub
@@ -125,13 +139,13 @@ res C7 $(printf '%s' "$mh" | grep -qF "My List:Profile B List Film" && [ "$a7" =
   && printf '%s' "$calls" | grep -q "push 2 tt0068646 marquee-" && printf '%s' "$calls" | grep -q "delete 2 tt0120737" && echo 1 || echo 0) \
   "profile B's My List: $(printf '%s' "$mh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'); $a7; Nuvio got: $calls"
 
-res C16b $([ "$(cw "$mh")" = "Profile B Progress Film" ] && echo 1 || echo 0) "profile B's Continue watching (Nuvio): $(cw "$mh")"
+res C16b $([ "$(cw "$mh")" = "Profile B Progress Film@37" ] && echo 1 || echo 0) "profile B's Continue watching (Nuvio, 1800000/4800000 ms = 37%): $(cw "$mh")"
 
 # --- C8: the Stremio profile
 go --es testProfile stremio
 sh=$(waitpage home "My List:" 15); sleep 1.5; sh=$(pageline home)
 res C8 $(printf '%s' "$sh" | grep -qF "My List:Stremio List Film" && echo 1 || echo 0) "Stremio's My List: $(printf '%s' "$sh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//')"
-res C16c $([ "$(cw "$sh")" = "Breaking Bad" ] && echo 1 || echo 0) "the Stremio profile's Continue watching (Stremio library): $(cw "$sh")"
+res C16c $([ "$(cw "$sh")" = "Breaking Bad@20" ] && echo 1 || echo 0) "the Stremio profile's Continue watching (Stremio library, 600000/3000000 ms = 20%): $(cw "$sh")"
 
 # --- C10: Settings
 go --es testProfile "''" --es testSettings 1

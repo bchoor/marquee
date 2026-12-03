@@ -33,7 +33,8 @@ PROFILES = [
 START = [dict(p) for p in PROFILES]
 pushed = []
 hub = [False]
-LIB = {2: [{"content_id": "tt0120737", "content_type": "movie", "name": "Profile B List Film", "poster": BASE + "/img/p.png", "added_at": 1}]}
+LIB = {1: [{"content_id": "tt0167260", "content_type": "movie", "name": "Profile A List Film", "poster": BASE + "/img/p.png", "added_at": 2}],
+       2: [{"content_id": "tt0120737", "content_type": "movie", "name": "Profile B List Film", "poster": BASE + "/img/p.png", "added_at": 1}]}
 libcalls = []
 CATALOGS = [("movie", "nfx", "Netflix"), ("series", "nfx", "Netflix"), ("movie", "hbm", "HBO Max"), ("movie", "pop", "Popular")]
 # each profile's watch progress (sync_pull_watch_progress, ms): profile 1 part-way through a show and done with a film
@@ -176,6 +177,13 @@ class H(BaseHTTPRequestHandler):
         if rpc == "sync_pull_watch_progress":
             if not hub[0]: return self.send(200, [])
             return self.send(200, [dict(r, user_id="owner-1", profile_id=b.get("p_profile_id")) for r in PROGRESS.get(b.get("p_profile_id"), [])])
+        if rpc == "sync_push_watch_progress":
+            for e in b.get("p_entries") or []:
+                libcalls.append("progress %s %s %s/%s" % (b.get("p_profile_id"), e.get("progress_key"), e.get("position"), e.get("duration")))
+            return self.send(200, None)
+        if rpc == "sync_delete_watch_progress":
+            for k in b.get("p_keys") or []: libcalls.append("progress-delete %s %s" % (b.get("p_profile_id"), k))
+            return self.send(200, None)
         if rpc == "sync_push_library_items":
             p = b.get("p_profile_id")
             for it in b.get("p_items") or []:

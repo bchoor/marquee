@@ -188,7 +188,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun reloadForProfile() {
         loadJob?.cancel()
         Session.addons = emptyList()
-        allRows.clear(); traktTitles = listOf(); frontTitles.clear(); liveCards = emptyList(); libraryRead = false; Play.list = null
+        allRows.clear(); traktTitles = listOf(); frontTitles.clear(); liveCards = emptyList(); libraryRead = false; Play.forgetLists()
         settled = false; userMoved = false; collectionRows.clear(); candidates = emptyList()
         render()
         refreshMenu()
@@ -228,6 +228,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testListAdd" / "testListRemove": an IMDb id put on or taken off My List, wherever it lives for the profile (home-hub.sh C6-C8)
         for ((k, on) in listOf("testListAdd" to true, "testListRemove" to false)) i.getStringExtra(k)?.let { id ->
             Play.setWatchlist(Item(id, "movie", "Test film", "", "", "", ""), on) { ok -> android.util.Log.i("MarqueeHome", "my list ${if (on) "add" else "remove"} $id via ${Play.listSource}: $ok") }
+        }
+        // "testSpot": "id:video:positionMs:durationMs", a spot kept as the player keeps it, for the profile's Nuvio progress (home-hub.sh C19)
+        i.getStringExtra("testSpot")?.split(':')?.takeIf { it.size >= 4 }?.let { p ->
+            val video = p.subList(1, p.size - 2).joinToString(":")
+            val entry = JSONObject().put("_id", p[0]).put("type", if (video.contains(':')) "series" else "movie")
+                .put("state", JSONObject().put("timeOffset", p[p.size - 2].toLong()).put("duration", p.last().toLong()).put("video_id", video))
+            Play.toNuvio(entry)
         }
         // "testTmdbKey": a TMDB key, so a debug build without one shows the TMDB rows (tools/screens/tests/settings-rework.sh)
         i.getStringExtra("testTmdbKey")?.let { Prefs.setText("tmdb_key", it) }
@@ -396,7 +403,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         rows.swapIn(before, shown, Row::title)
         if (shown.isNotEmpty()) status.visibility = View.GONE
         // debug: the page's rows and each one's first title, for tools/screens/tests/home-hub.sh
-        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.kind == HUB || r.title == CONTINUE) r.items.joinToString(",") { it.name } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
+        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.kind == HUB || r.title == MY_LIST_ROW) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
             if (sig != lastLogged) { lastLogged = sig; android.util.Log.i("MarqueeHome", "page $sig") } }
         // until the first key the remote stays on the top row's first card, placeholder or not
         if (!userMoved && shown.isNotEmpty()) landFirst()
@@ -752,8 +759,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!libraryRead) return
         val cw = Session.continueWatching(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) }
         val live = liveCards.takeIf { it.isNotEmpty() }?.let { Row(LIVE_ROW, it, wide = true, kind = Live.TYPE) }
-        // My List: Trakt's watchlist or the Nuvio profile's list when that's where it lives, else the Stremio library
-        val mine = (Play.list ?: Session.watchlist(Play.library.values)).takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }
+        // My List: the profile's account list combined with its Trakt watchlist (Play.list)
+        val mine = Play.list.takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }
         val wanted = (if (Prefs.continueFirst) listOf(cw, live, mine) else listOf(mine, cw, live)).filterNotNull()
         val current = allRows.filter { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title == LIVE_ROW }
         fun sig(list: List<Row>) = list.joinToString("|") { r -> r.title + ":" + r.items.joinToString(",") { "${it.id}/${it.videoId}/${(it.progress * 100).toInt()}" } }

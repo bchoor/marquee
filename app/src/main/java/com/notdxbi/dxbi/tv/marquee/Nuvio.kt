@@ -368,6 +368,30 @@ object Nuvio {
         }
     }
 
+    /**
+     * Keeps a spot in the profile's Nuvio progress too (Bikram, 2026-12-03: "it needs to be both"), from a Stremio
+     * library entry: a spot left part-way is pushed (sync_push_watch_progress), a finished or dropped one (spot 0)
+     * is deleted (sync_delete_watch_progress). Keys as Nuvio writes them: the IMDb id for a film,
+     * "<id>_s<season>e<episode>" for an episode.
+     */
+    suspend fun saveProgress(key: String, entry: JSONObject) {
+        val st = entry.optJSONObject("state") ?: return
+        val id = entry.optString("_id").takeIf { it.startsWith("tt") } ?: return
+        val type = if (entry.optString("type") == "movie") "movie" else "series"
+        val video = st.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: id
+        val parts = video.split(':')
+        val ep = if (type == "series" && parts.size >= 3) parts[parts.size - 2].toIntOrNull()?.let { s -> parts.last().toIntOrNull()?.let { e -> s to e } } else null
+        val progressKey = ep?.let { "${id}_s${it.first}e${it.second}" } ?: id
+        val params = JSONObject().put("p_profile_id", profileId(key)).put("p_origin_client_id", clientId)
+        val at = st.optLong("timeOffset")
+        if (at <= 0) { rpc("sync_delete_watch_progress", params.put("p_keys", JSONArray().put(progressKey))); return }
+        rpc("sync_push_watch_progress", params.put("p_entries", JSONArray().put(JSONObject()
+            .put("content_id", id).put("content_type", type).put("video_id", video)
+            .put("season", ep?.first ?: JSONObject.NULL).put("episode", ep?.second ?: JSONObject.NULL)
+            .put("position", at).put("duration", st.optLong("duration")).put("last_watched", System.currentTimeMillis())
+            .put("progress_key", progressKey))))
+    }
+
     /** "2026-12-03T05:40:00.123+00:00" to millis (Android 7 has no java.time) */
     private fun parseTime(s: String): Long = try {
         val t = s.replace(Regex("""\.\d+"""), "").replace(Regex("""Z$"""), "+00:00").replace(Regex("""([+-]\d\d):(\d\d)$"""), "$1$2")
