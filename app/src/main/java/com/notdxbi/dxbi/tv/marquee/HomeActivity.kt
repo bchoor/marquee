@@ -113,9 +113,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             // (it was hidden, so no row could take the remote before; rows inserted meanwhile can have moved it)
             it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
             it.start()
-            // opened from the TV's home screen with more than one profile: Who's watching? first
-            if (intent.action == Intent.ACTION_MAIN && Plugins.profiles.isNotEmpty()) showPicker()
         }
+        // opened from the TV's home screen with more than one profile: Who's watching? first
+        if (gate != null && intent.action == Intent.ACTION_MAIN && Plugins.profiles.isNotEmpty()) showPicker()
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
