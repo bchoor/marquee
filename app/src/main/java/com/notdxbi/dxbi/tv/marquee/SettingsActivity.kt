@@ -240,7 +240,7 @@ open class SettingsActivity : PageActivity() {
         show(0)
         railItems[0].requestFocus()
         // the add-ons are read again when Settings opened before Home loaded them
-        if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (sections[current].name == "Add-ons") render() }
+        if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name == "Add-ons") render() }
     }
 
     /** Back: from a section's rows to its name; from the names, the side menu (then "Press Back again to exit") */
