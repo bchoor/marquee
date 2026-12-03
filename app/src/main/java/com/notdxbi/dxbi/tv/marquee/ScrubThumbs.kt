@@ -33,8 +33,17 @@ class ScrubThumbs private constructor(
 
     val count get() = times.size
 
-    /** The picture at or just before [ms] (null when there's none) */
-    fun at(ms: Long): Bitmap? {
+    /** Picture [want] is the one asked for last; one decode runs at a time, always for the newest ask */
+    @Volatile private var want = -1
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var shown: Bitmap? = null
+
+    /**
+     * The picture at or just before [ms] (null when there's none). Decoding (and finding the bars, once) runs on a
+     * background thread (Bikram, 2026-12-03: the main thread only draws): until it is in, the picture shown last
+     * stands, and [ready] runs on the main thread once the new one can be shown.
+     */
+    fun at(ms: Long, ready: () -> Unit = {}): Bitmap? {
         if (times.isEmpty()) return null
         var lo = 0
         var hi = times.size - 1
@@ -42,11 +51,34 @@ class ScrubThumbs private constructor(
             val mid = (lo + hi + 1) / 2
             if (times[mid] <= ms) lo = mid else hi = mid - 1
         }
-        decoded.get(lo)?.let { return it }
-        val raw = try { picture(lo) } catch (_: Exception) { null } ?: return null
+        decoded.get(lo)?.let { shown = it; return it }
+        ask(lo, ready)
+        return shown
+    }
+
+    private fun ask(n: Int, ready: () -> Unit) {
+        want = n
+        if (!running.compareAndSet(false, true)) return
+        decoder.execute {
+            try {
+                while (true) {
+                    val w = want
+                    if (decoded.get(w) == null) decode(w)
+                    if (want == w) break
+                }
+            } finally { running.set(false) }
+            main.post(ready)
+            // asked for another while this one finished
+            if (decoded.get(want) == null) ask(want, ready)
+        }
+    }
+
+    private fun decode(n: Int) {
+        val raw = try { picture(n) } catch (_: Exception) { null } ?: return
         val cut = bars
-        val shown = if (cut > 0 && raw.height > 2 * cut) Bitmap.createBitmap(raw, 0, cut, raw.width, raw.height - 2 * cut) else raw
-        return shown.also { decoded.put(lo, it) }
+        val pic = if (cut > 0 && raw.height > 2 * cut) Bitmap.createBitmap(raw, 0, cut, raw.width, raw.height - 2 * cut) else raw
+        decoded.put(n, pic)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeScrub", "decoded picture $n on ${Thread.currentThread().name}")
     }
 
     /**
@@ -81,6 +113,9 @@ class ScrubThumbs private constructor(
     }
 
     companion object {
+        /** Every scrub picture is decoded here, one at a time */
+        private val decoder = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "marquee-scrub-decode") }
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
         private val http by lazy { Api.http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
         private val EMBY_STREAM = Regex("""^(https?://.+)/Videos/([^/?]+)/stream[^?]*\?(.*)$""", RegexOption.IGNORE_CASE)
 
