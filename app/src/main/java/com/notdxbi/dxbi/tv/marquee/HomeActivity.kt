@@ -106,7 +106,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         zones(rowsZone)
         // the animated splash covers Home until its first row is in
         // (debug: "testSplash" shows it in the signed-out preview too, as on the TV)
-        if (savedInstanceState == null && (Api.authKey != null || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) splash = Splash(this).also {
+        if (savedInstanceState == null && (Api.signedIn || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) splash = Splash(this).also {
             overlay(it.view)
             it.hideBehind()
             // Home was hidden under the splash, so the remote lands once it shows
@@ -122,6 +122,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
+            // a Nuvio account's profiles (names, pictures, PIN locks) as the account has them now
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
             refreshMenu()
             launch { DeadSources.pull() }
             if (Plugins.profiles.isEmpty()) return@launch
@@ -159,7 +161,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val w = s.view.width.toFloat()
         val h = s.view.height.toFloat()
         val top = s.lockupBottom(w, h) + dp(16) // below MARQUEE even as its letters rise in from under it
-        val row = ProfileUi.splashCards(this, Plugins.profile, { pickProfile(it) }) { ProfileUi.manage(this) { if (cards != null) showCards() } }
+        val row = ProfileUi.splashCards(this, Plugins.profile, { n -> ProfileUi.unlock(this, n) { pickProfile(n) } }) { ProfileUi.manage(this) { if (cards != null) showCards() } }
         val band = FrameLayout(this).apply {
             setBackgroundColor(Ui.BG)
             addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
@@ -500,7 +502,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override fun onResume() {
         super.onResume()
         // the Play build opens signed out: Stremio add-ons are optional there
-        if (Api.authKey == null && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
+        if (!Api.signedIn && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
         if (!loaded) { loaded = true; startLoad() } else {
             menu.shown()
@@ -532,11 +534,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         status.text = "Loading your catalogs…"
         // the page's rows as placeholders from the first frame, before anything has answered
         render()
-        val addons = if (BuildConfig.PLAY && Api.authKey == null) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
-            if (Api.authKey == null && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
+        val addons = if (BuildConfig.PLAY && !Api.signedIn) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
+            if (!Api.signedIn && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
             else {
-                if (Api.authKey == null) { signIn(); return@launch }
-                status.text = "Couldn't reach Stremio (${e.message}). Open Home again to retry."
+                if (!Api.signedIn) { signIn(); return@launch }
+                status.text = if (Nuvio.signedIn) "Couldn't reach Nuvio (${e.message}). Open Home again to retry." else "Couldn't reach Stremio (${e.message}). Open Home again to retry."
                 splash?.done()
                 loaded = false
                 return@launch
@@ -590,7 +592,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             render()
             landFirst()
         }
-        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
+        if (allRows.isEmpty()) status.text = if (!Api.signedIn) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
         splash?.done()
     }

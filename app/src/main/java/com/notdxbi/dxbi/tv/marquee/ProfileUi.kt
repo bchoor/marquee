@@ -34,7 +34,7 @@ object ProfileUi {
             .setTitle("Who's watching?")
             .setSingleChoiceItems(rows(act, names, false), now) { d, i ->
                 d.dismiss()
-                if (names[i] != Plugins.profile) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
+                if (names[i] != Plugins.profile) unlock(act, names[i]) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
             }
             .setNeutralButton("Manage profiles") { _, _ -> manage(act) { act.recreate() } }
             .show()
@@ -57,11 +57,45 @@ object ProfileUi {
         }
     }
 
+    /**
+     * A Nuvio profile locked with a PIN asks for it (a stock dialog, digits only) before [open] runs; Nuvio checks it.
+     * Any other profile opens at once.
+     */
+    fun unlock(act: AppCompatActivity, name: String, open: () -> Unit) {
+        if (!Nuvio.locked(name)) { open(); return }
+        val field = EditText(act).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val box = android.widget.FrameLayout(act).apply { val p = act.dp(24); setPadding(p, act.dp(8), p, 0); addView(field) }
+        val d = AlertDialog.Builder(act)
+            .setTitle("${Plugins.profileLabel(name)}: enter PIN")
+            .setView(box)
+            .setPositiveButton("Open", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        fun check() {
+            val pin = field.text.toString()
+            if (pin.isEmpty()) return
+            act.lifecycleScope.launch {
+                val wrong = try { Nuvio.checkPin(name, pin) } catch (e: Exception) { "Couldn't check the PIN (${e.message})" }
+                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "pin ${Plugins.profileLabel(name)}: ${wrong ?: "ok"}")
+                if (wrong == null) { d.dismiss(); open() }
+                else { field.text.clear(); Toast.makeText(act, wrong, Toast.LENGTH_SHORT).show() }
+            }
+        }
+        d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { check() }; field.requestFocus() }
+        field.setOnEditorActionListener { _, _, _ -> check(); true }
+        d.show()
+    }
+
     /** A profile's picture: the letter in a ring at once, then its Trakt picture (round) when it has one and [still] holds */
     private fun avatar(act: AppCompatActivity, name: String, size: Int, still: () -> Boolean, show: (android.graphics.drawable.Drawable) -> Unit) {
         val label = Plugins.profileLabel(name)
         show(LetterIcon(label, act))
-        val url = Trakt.avatar(name)
+        // a Nuvio account's profile shows its Nuvio picture; else its Trakt one
+        val url = Nuvio.avatar(name).ifEmpty { Trakt.avatar(name) }
         // debug: what the card or row shows, for tools/screens/tests/profile-picker.sh and profile-splash.sh
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
         if (url.isEmpty()) return

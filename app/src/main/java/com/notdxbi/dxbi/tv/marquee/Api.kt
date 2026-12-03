@@ -185,7 +185,8 @@ object Api {
     }
 
     /** This TV's name as set in its system settings ("Living room TV"), else its model */
-    private var tvName = android.os.Build.MODEL.orEmpty()
+    var tvName = android.os.Build.MODEL.orEmpty()
+        private set
 
     /**
      * Calls to marquee-server say which TV and which build they come from (X-Marquee-Client,
@@ -279,10 +280,15 @@ object Api {
     }
     /** A sample file from the debug build's assets (TMDB answers for Discover in the emulator) */
     fun previewAsset(name: String): JSONObject? = try { JSONObject(assets.open("preview/$name").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
-    val preview get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && authKey == null
+    val preview get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && authKey == null && !Nuvio.signedIn
+
+    /** Signed in to Stremio or to a Nuvio account: either gives the app its add-ons */
+    val signedIn get() = authKey != null || Nuvio.signedIn
 
     suspend fun addons(): List<Addon> {
         if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } } + Plugins.addons()
+        // a Nuvio account gives each profile its own add-ons, in the account's order
+        if (Nuvio.signedIn) return Nuvio.addons(Plugins.profile) + Plugins.addons()
         val key = authKey ?: throw ApiError("signed out")
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
@@ -294,6 +300,7 @@ object Api {
 
     suspend fun library(): List<JSONObject> {
         if (preview) { TestSeed.slow(); return TestSeed.library() }
+        if (authKey == null && Nuvio.signedIn) return emptyList()
         val key = authKey ?: throw ApiError("signed out")
         val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true))
         return (result as? JSONArray).objects()
