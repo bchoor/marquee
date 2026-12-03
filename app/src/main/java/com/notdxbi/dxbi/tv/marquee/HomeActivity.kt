@@ -117,7 +117,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         // opened from the TV's home screen with an account signed in: Who's watching? first, with one profile or many
         if (gate != null && intent.action == Intent.ACTION_MAIN && Api.signedIn) showPicker()
-        intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
+        // a page the menu no longer has (an old link to the removed Hub) opens Home
+        intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST) || it in Plugins.on.map { p -> Plugins.PAGE + p.first } }?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
         // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
