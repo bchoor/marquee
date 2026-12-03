@@ -9,12 +9,11 @@ import okhttp3.CacheControl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * What every TV of the household shares through a Marquee server (GET/PUT /household): the Trakt app's
- * client ID and secret, the main user's name and the profiles (names and Trakt pictures). Sign-ins, tokens
+ * client ID and secret. Profiles come from the signed-in accounts, never from here. Sign-ins, tokens
  * and spots stay on each TV. This TV always keeps its own copy, so it works the same with no server or
  * with the server down; the newer copy (updatedAt) wins.
  */
@@ -28,10 +27,6 @@ object Household {
     private fun doc(): JSONObject = JSONObject()
         .put("traktClientId", Prefs.text("trakt_client_id"))
         .put("traktClientSecret", Prefs.text("trakt_client_secret"))
-        .put("mainName", Prefs.text("profile_main_name"))
-        .put("profiles", JSONArray().apply {
-            (listOf("") + Plugins.profiles).forEach { p -> put(JSONObject().put("name", p).put("avatar", Prefs.text("trakt_avatar:$p")).put("label", Prefs.text("profile_label:$p"))) }
-        })
         .put("updatedAt", at)
 
     /** Something shared changed on this TV: stamp it and pass it on to the server */
@@ -72,7 +67,7 @@ object Household {
         Prefs.setText("household_server", cur)
         if (remote.optLong("updatedAt") == 0L) {
             // no household on the server yet: this TV may send its own once
-            if (Plugins.profiles.isNotEmpty() || Plugins.mainName.isNotEmpty() || Prefs.text("trakt_client_id").isNotEmpty()) {
+            if (Prefs.text("trakt_client_id").isNotEmpty()) {
                 if (at == 0L) Prefs.setText("household_at", System.currentTimeMillis().toString())
                 push()
             }
@@ -88,20 +83,6 @@ object Household {
         try {
             Prefs.setText("trakt_client_id", d.optString("traktClientId"))
             Prefs.setText("trakt_client_secret", d.optString("traktClientSecret"))
-            Prefs.setText("profile_main_name", d.optString("mainName"))
-            val names = mutableSetOf<String>()
-            d.optJSONArray("profiles")?.let { a ->
-                for (i in 0 until a.length()) {
-                    val o = a.optJSONObject(i) ?: continue
-                    val n = o.optString("name")
-                    if (n.isNotEmpty()) names += n
-                    if (n.isNotEmpty() && o.has("label")) Prefs.setText("profile_label:$n", o.optString("label"))
-                    // a profile with no picture on the server keeps the one this TV has
-                    o.optString("avatar").takeIf { it.startsWith("http") }?.let { Prefs.setText("trakt_avatar:$n", it) }
-                }
-            }
-            Prefs.setSet("profiles", names)
-            if (Plugins.profile.isNotEmpty() && Plugins.profile !in names) { Prefs.setText("profile", ""); Session.addons = emptyList() }
             Prefs.setText("household_at", d.optLong("updatedAt").toString())
         } finally { applying = false }
     }

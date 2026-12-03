@@ -146,18 +146,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     private fun askProfile() = ProfileUi.picker(this)
 
-    /** Who's watching? on the start gate (again after Manage profiles, or new profiles from the server) */
+    /** Who's watching? on the start gate (again when the accounts' profiles changed meanwhile) */
     private fun showPicker() {
         val g = gate ?: return
         if (isFinishing || !g.open || picked) return
-        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile, { n -> pickProfile(n) }) { manageProfiles() }
+        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile) { n -> pickProfile(n) }
         blockBehind(g.view, true)
-    }
-
-    /** Holding OK on a profile: Marquee's own Manage profiles (a Nuvio account's profiles are managed on the account) */
-    private fun manageProfiles() {
-        if (Nuvio.signedIn) return
-        ProfileUi.manage(this) { if (gate?.pickerShown == true) showPicker() }
     }
 
     /** A profile picked (Back: the last profile): the gate loads in its colour; another profile reloads Home under it */
@@ -256,16 +250,20 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testPlugins": the plugins turned on, "id=Name,..." ("" none); "testProfile": this TV's profile (tools/screens/tests/plugins.sh)
         i.getStringExtra("testPlugins")?.let { Prefs.setSet("plugins_on", it.split(',').filter { p -> p.contains('=') }.toSet()) }
         i.getStringExtra("testProfile")?.let { Prefs.setText("profile", it) }
-        // "testProfiles": the other profiles saved on this TV, "a,b" ("" none) (tools/screens/tests/profile-picker.sh)
+        // "testProfiles": profiles left on this TV by an older version, "a,b" ("" none); they are never shown (tools/screens/tests/accounts.sh P5)
         i.getStringExtra("testProfiles")?.let { Prefs.setSet("profiles", it.split(',').filter { p -> p.isNotEmpty() }.toSet()) }
         // "testMainName": the main profile's name on screen ("" shows Main)
         i.getStringExtra("testMainName")?.let { Prefs.setText("profile_main_name", it) }
         // "testNuvio": a stand-in Nuvio discovery file ("" Nuvio's own), forgetting any Nuvio sign-in first; "testNuvioLogin": opens the Nuvio sign-in;
         // "testNuvioSignOut": signs this TV out of Nuvio as Settings does (tools/screens/tests/nuvio-account.sh)
+        // "testStremio": a stand-in Stremio API, signed in with a test key ("" signs out of it) (tools/screens/tests/accounts.sh)
+        i.getStringExtra("testStremio")?.let { Prefs.setText("test_stremio", it); Api.authKey = if (it.isEmpty()) null else "test-key"; Session.addons = emptyList() }
         i.getStringExtra("testNuvio")?.let { Nuvio.signOut(); Prefs.setText("nuvio_backend", ""); Prefs.setText("nuvio_anon", ""); Prefs.setText("test_nuvio", it) }
         if (i.hasExtra("testNuvioSignOut")) Nuvio.signOut()
         if (i.hasExtra("testNuvioLogin")) startActivity(Intent(this, NuvioLoginActivity::class.java))
         // "testSettings": opens Settings
+        // "testSignedOut": what a signed-out launch opens (debug builds otherwise show the preview) (tools/screens/tests/accounts.sh P1)
+        if (i.hasExtra("testSignedOut")) { signIn(); return }
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
@@ -511,8 +509,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
     }
 
+    /** Signed out: Nuvio's sign-in first (it offers a Stremio account too) */
     private fun signIn() {
-        startActivity(Intent(this, LoginActivity::class.java))
+        startActivity(Intent(this, NuvioLoginActivity::class.java))
         finish()
     }
 

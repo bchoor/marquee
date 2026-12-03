@@ -113,28 +113,33 @@ object Plugins {
 
     // ---- Profile ----
     /**
-     * This TV's app profile (Settings → Profile): "" is the main one. Calls to the server carry it
-     * (X-Marquee-Profile), so Trakt and plugins answer for that profile.
+     * The profile in use on this TV. Profiles come only from accounts: a Nuvio account's profiles ("" is its first),
+     * and the Stremio account's one profile ("" when it is the only account, [STREMIO] beside a Nuvio account).
+     * Calls to the server carry it (X-Marquee-Profile), so Trakt and plugins answer for that profile.
      */
     val profile: String get() = Prefs.text("profile")
 
-    /** The other profiles used on this TV (Main is always there): the launch picker lists them */
-    val profiles: List<String> get() = Nuvio.profiles.takeIf { it.isNotEmpty() }?.drop(1)?.map { it.key }
-        ?: Prefs.set("profiles").filter { it.isNotEmpty() }.sorted()
+    /** The Stremio account's profile key when a Nuvio account is signed in too */
+    const val STREMIO = "stremio"
 
-    /** Sets this TV's profile; a named one is remembered for the launch picker */
-    fun useProfile(name: String) {
-        Prefs.setText("profile", name)
-        if (name.isNotEmpty() && Nuvio.profiles.isEmpty() && name !in Prefs.set("profiles")) { Prefs.setSet("profiles", Prefs.set("profiles") + name); Household.changed() }
+    /** The profiles besides the first (Who's watching? lists them): none with a single account's single profile */
+    val profiles: List<String> get() {
+        val nuvio = Nuvio.profiles
+        if (nuvio.isEmpty()) return emptyList()
+        return nuvio.drop(1).map { it.key } + if (Api.authKey != null) listOf(STREMIO) else emptyList()
     }
 
-    /** How a profile name reads on screen: "living-room" is "Living room" */
-    fun profileLabel(name: String) = Nuvio.profile(name)?.name ?: if (name.isEmpty()) mainName.ifEmpty { "Main" } else Prefs.text("profile_label:$name").ifEmpty { null } ?: name.replace('-', ' ').replaceFirstChar { it.uppercase() }
+    /** The account a profile's add-ons and library come from */
+    fun isStremio(name: String) = !Nuvio.signedIn || name == STREMIO
 
-    /** The main profile's name on screen (Settings → Profile); "" shows "Main" */
-    var mainName: String
-        get() = Prefs.text("profile_main_name").trim()
-        set(v) { val n = v.trim().take(32); if (n != mainName) { Prefs.setText("profile_main_name", n); Household.changed() } }
+    /** Sets this TV's profile */
+    fun useProfile(name: String) = Prefs.setText("profile", name)
+
+    /** How a profile reads on screen: its Nuvio name, else "Stremio" */
+    fun profileLabel(name: String) = Nuvio.profile(name)?.name ?: "Stremio"
+
+    /** The account a profile comes from, as shown under its name */
+    fun accountLabel(name: String) = if (isStremio(name)) "Stremio" else "Nuvio"
 
     /** A name the server takes: lower case letters, digits and dashes, up to 32 */
     fun profileName(typed: String): String =
