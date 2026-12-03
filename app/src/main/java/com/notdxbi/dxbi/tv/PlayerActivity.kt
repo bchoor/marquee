@@ -596,6 +596,7 @@ class PlayerActivity : AppCompatActivity() {
         val url = stream.optString("url")
         val isLive = stream.optBoolean("live", false)
         sourceKey = stream.optString("sourceKey").ifEmpty { url.substringBefore('?') }
+        titleKey = stream.optString("infoId").ifEmpty { stream.optString("videoId") }
         if (url.isEmpty()) {
             finishWith(error = "no stream address")
             return
@@ -1577,7 +1578,20 @@ class PlayerActivity : AppCompatActivity() {
 
     /** The subtitle style before any dimming, and whether the playing video is HDR10, HLG or Dolby Vision */
     private var subBase: CaptionStyleCompat? = null
-    private var hdrVideo = false
+    var hdrVideo = false
+        private set
+
+    /** The film or show playing, for the subtitle dimming picked in the player for it */
+    private var titleKey = ""
+
+    /** Whether subtitles are dimmed on HDR and Dolby Vision for this title: its own pick, else Settings */
+    fun subDimOn() = SubDimMemory.get(this, titleKey) ?: com.notdxbi.dxbi.tv.marquee.Prefs.subtitleHdrDim
+
+    /** The player's Subtitles → Appearance → Enable dimming: kept for this title only */
+    fun setSubDim(on: Boolean) {
+        SubDimMemory.save(this, titleKey, on)
+        subBase?.let { subStyle(it) }
+    }
 
     /**
      * Sets the subtitle style, dimmed on HDR and Dolby Vision video when Settings → Subtitles → Dim on HDR
@@ -1586,7 +1600,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun subStyle(base: CaptionStyleCompat) {
         subBase = base
         val view = playerView.subtitleView ?: return
-        val factor = if (hdrVideo && com.notdxbi.dxbi.tv.marquee.Prefs.subtitleHdrDim) HDR_SUB_DIM else 1f
+        val factor = if (hdrVideo && subDimOn()) HDR_SUB_DIM else 1f
         fun dim(c: Int) = if (factor == 1f) c else Color.argb(Color.alpha(c), (Color.red(c) * factor).toInt(), (Color.green(c) * factor).toInt(), (Color.blue(c) * factor).toInt())
         view.setStyle(CaptionStyleCompat(dim(base.foregroundColor), dim(base.backgroundColor), dim(base.windowColor), base.edgeType, dim(base.edgeColor), base.typeface))
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "dim factor=$factor hdr=$hdrVideo text=#%08X".format(dim(base.foregroundColor)))
