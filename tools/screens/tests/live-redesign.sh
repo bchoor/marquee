@@ -16,6 +16,7 @@
 #  C10 Clear asks; Yes empties Recent
 #  C12 player menu in Live TV: a LIVE button, no -10 s / +10 s
 #  C14 Info in Live TV: the overlay shows the channel and its programme
+#  C18 player buttons are 40 dp (Bikram's card: smaller)
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -137,6 +138,11 @@ rc=$(prefs | grep -o 'name="live_recent">[^<]*' | sed 's/.*>//')
 key 4; sleep 0.4; key 20; sleep 0.6; key 20; sleep 1; dump c12-controls
 d=$(grep -c 'Back 10 seconds\|Forward 10 seconds' "$WORK/u.xml")
 has LIVE && [ "$d" = 0 ] && res C12 1 "LIVE button, no -10 s / +10 s" || res C12 0 "LIVE=$(has LIVE && echo yes || echo no), 10 s buttons $d"
+# C18: buttons 40 dp (Play or pause, Info)
+den=$($A shell wm density | grep -o '[0-9]*' | tail -1)
+w=$(grep -o '<node [^>]*content-desc="Play or pause"[^>]*>' "$WORK/u.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]*' | tr '\n' ' ' | awk '{print $3-$1}')
+want=$(( 40 * den / 160 ))
+[ -n "$w" ] && [ "$w" -ge $(( want - 2 )) ] && [ "$w" -le $(( want + 2 )) ] && res C18 1 "Play button ${w}px = 40 dp at ${den} dpi" || res C18 0 "Play button '${w}'px, 40 dp = ${want}px at ${den} dpi"
 tap Info; sleep 1.5; dump c14-info
 texts | grep -q "^Channel 3 · Stand-in News Hour" && has "Top stories" && res C14 1 "Info: $(texts | grep '^Channel 3 · ' | head -1)" || res C14 0 "$(texts | tr '\n' '|')"
 
