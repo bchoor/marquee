@@ -220,6 +220,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // which a debug build can take over adb (a release build takes them only in Settings)
         i.getStringExtra("testTrakt")?.let { Prefs.setText("test_trakt_api", it) }
         if (i.hasExtra("testTraktId")) Trakt.setApp(i.getStringExtra("testTraktId").orEmpty(), i.getStringExtra("testTraktSecret").orEmpty())
+        // "testTmdbKey": a TMDB key, so a debug build without one shows the TMDB rows (tools/screens/tests/settings-rework.sh)
+        i.getStringExtra("testTmdbKey")?.let { Prefs.setText("tmdb_key", it) }
         // "testTraktSignIn": the current profile signs in by device code (the stand-in takes the code at once)
         if (i.getBooleanExtra("testTraktSignIn", false)) lifecycleScope.launch {
             val c = Trakt.startSignIn() ?: run { android.util.Log.i("MarqueeTrakt", "sign-in: no code"); return@launch }
