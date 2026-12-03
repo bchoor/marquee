@@ -883,7 +883,15 @@ class PlayerActivity : AppCompatActivity() {
             // brings the current one up straight away
             override fun onTracksChanged(tracks: Tracks) {
                 tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g ->
-                    (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { matchFrameRate(g.getTrackFormat(it).frameRate) }
+                    (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { i ->
+                        val f = g.getTrackFormat(i)
+                        matchFrameRate(f.frameRate)
+                        // HDR10, HLG or Dolby Vision: subtitles may be dimmed (Settings → Subtitles)
+                        val hdr = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || f.codecs?.startsWith("dv") == true ||
+                            f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG
+                        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "video hdr=$hdr transfer=${f.colorInfo?.colorTransfer} mime=${f.sampleMimeType}")
+                        if (hdr != hdrVideo) { hdrVideo = hdr; subBase?.let { subStyle(it) } }
+                    }
                 }
                 if (!audioRestored && tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                     audioRestored = true
@@ -1503,7 +1511,7 @@ class PlayerActivity : AppCompatActivity() {
         // Settings → Subtitles: size, and a soft shadow or a dark box behind the words
         if (!styled) subtitleSize = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleSize
         val box = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleBox
-        if (!styled) subs.setStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
+        if (!styled) subStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
             if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), Typeface.create("sans-serif-medium", Typeface.NORMAL)))
         if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.03f) }
         subs.setApplyEmbeddedFontSizes(false)
@@ -1557,6 +1565,23 @@ class PlayerActivity : AppCompatActivity() {
      */
     private var styled = false
 
+    /** The subtitle style before any dimming, and whether the playing video is HDR10, HLG or Dolby Vision */
+    private var subBase: CaptionStyleCompat? = null
+    private var hdrVideo = false
+
+    /**
+     * Sets the subtitle style, dimmed on HDR and Dolby Vision video when Settings → Subtitles → Dim on HDR
+     * and Dolby Vision is on: every colour scaled to 58%, Nuvio's level at its default (white becomes #949494).
+     */
+    private fun subStyle(base: CaptionStyleCompat) {
+        subBase = base
+        val view = playerView.subtitleView ?: return
+        val factor = if (hdrVideo && com.notdxbi.dxbi.tv.marquee.Prefs.subtitleHdrDim) HDR_SUB_DIM else 1f
+        fun dim(c: Int) = if (factor == 1f) c else Color.argb(Color.alpha(c), (Color.red(c) * factor).toInt(), (Color.green(c) * factor).toInt(), (Color.blue(c) * factor).toInt())
+        view.setStyle(CaptionStyleCompat(dim(base.foregroundColor), dim(base.backgroundColor), dim(base.windowColor), base.edgeType, dim(base.edgeColor), base.typeface))
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "dim factor=$factor hdr=$hdrVideo text=#%08X".format(dim(base.foregroundColor)))
+    }
+
     private fun styleSubtitles(style: JSONObject) {
         val view = playerView.subtitleView ?: return
         styled = true
@@ -1573,7 +1598,7 @@ class PlayerActivity : AppCompatActivity() {
         val text = color("text", Color.WHITE).let { Color.argb((Color.alpha(it) * opacity).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
         val outline = color("outline", Color.BLACK)
         val typeface = if (style.optBoolean("bold")) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        view.setStyle(CaptionStyleCompat(
+        subStyle(CaptionStyleCompat(
             text,
             color("background", Color.TRANSPARENT),
             Color.TRANSPARENT,
@@ -1651,6 +1676,8 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STREAM = "stream"
+        /** Subtitle colours on HDR and Dolby Vision video when dimmed: Nuvio's default level (0.7 x 40 + 30 = 58%) */
+        private const val HDR_SUB_DIM = 0.58f
         /** No first picture within this long of the start: the source is dead (debug builds can shorten it: Play, "testDeadAfterMs") */
         const val DEAD_AFTER_MS = 20_000L
         /** The Live TV player, if one is open: a film starting asks it to give up the decoders */

@@ -81,6 +81,7 @@ open class SettingsActivity : PageActivity() {
             else Row.Action("Stremio account", "Signed in on this TV · one profile, its add-ons", "Sign out") { signOut() },
         ) },
         Section("Player", R.drawable.ic_mq_play, "How far ahead Marquee loads, and what happens between episodes.") { listOf(
+            Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
             Row.Head("Buffer"),
             Row.Opt("Load ahead", "Stop filling at whichever limit comes first", "buf_sec", Prefs.LOAD_AHEAD.map { "$it s" }, 1) { refreshMeter() },
             Row.Opt("Memory cap", "", "buf_mb", Prefs.MEMORY_CAP.map { "$it MB" }, 1) { refreshMeter() },
@@ -110,8 +111,7 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("SDH first", "Subtitles that also describe sounds and music (for the hard of hearing) start before plain ones", "sub_sdh_first", true),
             Row.Opt("Size", "", "sub_size", listOf("Small", "Medium", "Large"), 0),
             Row.Opt("Background", "", "sub_bg", listOf("Shadow", "Box"), 0),
-            Row.Head("Picture"),
-            Row.Sw("Match frame rate", "Switches the TV to 24p for films, where it can", "match_fps", true),
+            Row.Sw("Dim on HDR and Dolby Vision", "Softer subtitles on bright HDR and Dolby Vision video", "sub_hdr_dim", false),
         ) },
         Section("Stream list", R.drawable.ic_mq_search, "Limits Marquee applies on the TV after the add-ons answer. Your add-ons are not changed.") { listOf(
             Row.Head("Defaults for the Filter button"),
