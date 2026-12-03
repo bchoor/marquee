@@ -95,7 +95,7 @@ sleep 0.8; $A shell input keyevent 20; sleep 0.3; $A shell input keyevent 23
 waitlog "manage rows:" 5 || true
 dump p7-manage
 rows7=$(log | grep "manage rows:" | tail -1 | sed 's/.*manage rows: //')
-tap "Add profile"; sleep 0.4; $A shell input text Test; sleep 0.3; tap "Add"
+tap "Add profile"; sleep 0.5; $A shell input text Test; sleep 0.3; $A shell input keyevent 66
 waitlog "pushed profiles:" 6 || true
 pushed=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/profiles)
 kept=$(printf '%s' "$pushed" | python3 -I -c '

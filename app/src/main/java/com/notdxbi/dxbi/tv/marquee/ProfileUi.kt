@@ -140,7 +140,14 @@ object ProfileUi {
     private fun field(act: AppCompatActivity, value: String) = EditText(act).apply {
         setText(value); hint = "Name"
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        imeOptions = EditorInfo.IME_ACTION_DONE; isSingleLine = true; setSelectAllOnFocus(true)
+        // the dialog stays in sight while typing (no full-screen keyboard), and Done on the keyboard saves
+        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI; isSingleLine = true; setSelectAllOnFocus(true)
+    }
+
+    /** Done on the keyboard presses the dialog's own button */
+    private fun AlertDialog.doneSaves(f: EditText): AlertDialog = also { d ->
+        f.setOnEditorActionListener { _, _, _ -> d.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true }
+        d.setOnShowListener { f.requestFocus() }
     }
 
     private fun box(act: AppCompatActivity, f: EditText) = LinearLayout(act).apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0); addView(f) }
@@ -162,7 +169,7 @@ object ProfileUi {
                 if (n.isEmpty() || Nuvio.profiles.any { it.name.equals(n, true) }) { Toast.makeText(act, "Pick a name that isn't taken", Toast.LENGTH_SHORT).show(); manage(act, done) }
                 else save(act, done) { Nuvio.addProfile(n) }
             }
-            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.create().doneSaves(f).show()
     }
 
     private fun rename(act: AppCompatActivity, key: String, done: () -> Unit) {
@@ -172,7 +179,7 @@ object ProfileUi {
                 val n = f.text.toString().trim().take(32)
                 if (n.isEmpty() || n == Plugins.profileLabel(key)) manage(act, done) else save(act, done) { Nuvio.renameProfile(key, n) }
             }
-            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.create().doneSaves(f).show()
     }
 
     private fun remove(act: AppCompatActivity, key: String, done: () -> Unit) {
