@@ -14,7 +14,7 @@ WORK=$(mktemp -d)
 mkdir -p "$WORK/films" "$WORK/bifs" "$OUT"
 T0=$(date +%s)
 ffmpeg -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=24:duration=40,noise=alls=40:allf=t" -f lavfi -i "sine=frequency=440:duration=40" \
-  -c:v libx264 -preset ultrafast -g 48 -keyint_min 48 -qp 20 -pix_fmt yuv420p -c:a aac -b:a 128k "$WORK/films/big.mkv" </dev/null
+  -c:v libx264 -preset ultrafast -g 48 -keyint_min 48 -b:v 48M -maxrate 48M -bufsize 96M -pix_fmt yuv420p -c:a aac -b:a 128k "$WORK/films/big.mkv" </dev/null
 SIZE=$(stat -c %s "$WORK/films/big.mkv")
 echo "film: $SIZE bytes for 40 s = $(( SIZE / 40 / 1048576 )) MB/s, made in $(( $(date +%s) - T0 )) s"
 SLOG="$OUT/buffer-cpu-server.log"; : > "$SLOG"
@@ -27,14 +27,14 @@ sleep 3
 $A shell am force-stop $P; $A logcat -c
 cpu() { local pid; pid=$($A shell pidof $P | tr -d '\r'); [ -n "$pid" ] && $A shell "for f in /proc/$pid/task/*/stat; do cat \$f; echo; done" 2>/dev/null; }
 $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
-  --es stream "'{\"url\":\"http://10.0.2.2:8096/big.mkv\",\"title\":\"Buffer test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+  --es stream "'{\"url\":\"http://10.0.2.2:8096/big.mkv\",\"title\":\"Buffer test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-cpu\",\"scrubTitle\":\"Buffer test\"}'" >/dev/null
 sleep 1
 PID=$($A shell pidof $P | tr -d '\r')
 echo "app pid $PID"
 cpu > "$OUT/buffer-cpu-cpu0.txt"
-$A shell "simpleperf record -p $PID -g -f 1000 --duration 15 -o /data/local/tmp/perf.data" > "$OUT/buffer-cpu-record.txt" 2>&1
+$A shell "simpleperf record --app $P -g -f 1000 --duration 15 -o /data/local/tmp/perf.data" > "$OUT/buffer-cpu-record.txt" 2>&1
 cpu > "$OUT/buffer-cpu-cpu1.txt"
-$A logcat -d -s ScrubMaker:I SourceReads:I MarqueeScrub:I AndroidRuntime:E > "$OUT/buffer-cpu-log.txt"
+$A logcat -d -s ScrubMaker:I SourceReads:I MarqueeScrub:I AndroidRuntime:E ExoPlayerImpl:E MarqueeExit:I ActivityTaskManager:I > "$OUT/buffer-cpu-log.txt"
 $A shell am force-stop $P
 $A shell "simpleperf report -i /data/local/tmp/perf.data --sort comm --percent-limit 1" > "$OUT/buffer-cpu-threads.txt" 2>&1
 $A shell "simpleperf report -i /data/local/tmp/perf.data --comms ExoPlayer:Loade --children --sort symbol --percent-limit 2" > "$OUT/buffer-cpu-loader.txt" 2>&1
@@ -57,7 +57,7 @@ def ticks(name):
 a, b = ticks('cpu0'), ticks('cpu1')
 used = sorted(((b[k] - a.get(k, 0), k[1]) for k in b), reverse=True)
 print('B1 app CPU over 15 s: %d ticks (10 ms each); threads: %s' % (sum(u for u, n in used), ', '.join('%s %d' % (n, u) for u, n in used[:10])))
-for f in ('threads', 'loader', 'main'):
+for f in ('record', 'log', 'threads', 'loader', 'main'):
     print('---- B2 %s' % f)
     for l in open('%s/buffer-cpu-%s.txt' % (out, f), errors='replace').read().splitlines()[:45]: print(l)
 PY
