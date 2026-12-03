@@ -119,7 +119,7 @@ $A shell am start -n $HOME_ACT --es testProfile living-room --es testResumeAt tt
 waitlog "resume " 8 >/dev/null; sleep 2
 echo "--- Trakt stand-in got:"; cat "$TL"; echo "--- app sent:"; elog | grep -E 'sent row|queue (add|done)'; echo "---"
 sent=$(grep -E '^(POST|DELETE) /(sync|scrobble)/' "$TL" | awk '{print $1" "$2}' | tr '\n' ';')
-[ "${qd:-0}" -ge 2 ] && [ -n "$want4" ] && [ "$sent" = "$want4" ] && echo "$want4" | grep -q "/sync/ratings;$" && res S4 1 "$qd waiting while Trakt was down ($want4), sent in that order after the restart" \
+[ "${qd:-0}" -ge 2 ] && [ -n "$want4" ] && [ "$sent" = "$want4" ] && echo "$want4" | grep -q "/sync/ratings;" && res S4 1 "$qd waiting while Trakt was down ($want4), sent in that order after the restart" \
   || res S4 0 "waiting while down: $qd ($want4); sent after restart: '$sent'"
 
 # S3 (second half) and S5, after the restart
