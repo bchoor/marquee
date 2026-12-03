@@ -205,10 +205,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     /** The remote while the player menu is down. True when the key was Live's */
+    private var okHeld = false
     fun key(e: KeyEvent): Boolean {
         val code = e.keyCode
         // OK acts when let go; held, it turns the channel's favourite on or off instead (Bikram, 2026-12-03: "a long OK")
-        if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && longTarget() != null) {
+        // (decided when OK goes down: an OK that opened a panel must not act again in it when let go)
+        val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+        if (isOk && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) okHeld = longTarget() != null
+        if (isOk && okHeld) {
             if (e.action == KeyEvent.ACTION_DOWN) {
                 if (e.repeatCount == 0) longFired = false
                 else if (!longFired) { longFired = true; longTarget()?.let { favorite(it) } }
@@ -217,6 +221,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             }
             if (e.action == KeyEvent.ACTION_UP) {
                 eaten.remove(code)
+                okHeld = false
                 if (!longFired) handle(code, 0)
                 longFired = false
                 return true
