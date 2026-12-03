@@ -92,6 +92,9 @@ class SourceReads(
         return !closed
     }
 
+    /** Drops the maker's answer in flight at once (its connection too), so nothing more of it is read */
+    fun abandon() = cut()
+
     private fun held() = Held(SystemClock.elapsedRealtime() - heldAt)
 
     val scrub: DataSource.Factory = DataSource.Factory {
@@ -129,6 +132,8 @@ class SourceReads(
                 }
                 return length
             }
+            // (Kotlin's `by` skips Java default methods: without this the maker would see no headers at all)
+            override fun getResponseHeaders(): Map<String, List<String>> = d.responseHeaders
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 if (!clear) throw held()
                 val n = try { d.read(buffer, offset, length) } catch (e: IOException) { if (!clear) throw held(); throw e }
