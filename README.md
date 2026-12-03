@@ -48,10 +48,24 @@ native/ffmpeg/build.sh      # builds libffmpegJNI.so (FFmpeg with only the DTS/T
 
 Release builds carry 32- and 64-bit ARM code. Releases are signed with the key Marquee has always used, so a new build installs over the copy on the TV.
 
+### marquee-server
+
+The optional server lives in [`server/`](server/README.md). The server workflow publishes its image, `ghcr.io/bchoor/marquee-server`. To build and run it yourself:
+
+```bash
+cd server
+go vet ./... && go build ./...
+docker build -t marquee-server .
+docker run -d -p 8098:8098 -v /path/to/data:/data marquee-server
+curl http://localhost:8098/server.json
+```
+
+Its settings are listed in [server/README.md](server/README.md).
+
 ## Credits
 
 Only the video player is borrowed. Marquee's player (`PlayerActivity`, `PlayerControls` and the small helpers around them) started as the player in [dx.bi](https://github.com/notdxbi/dxbi-stremio) TV by notdxbi. Everything else, including the screens, source ranking, the live sound converter and the stats, is Marquee's own. Marquee is not made or endorsed by dx.bi. See [NOTICE.md](NOTICE.md).
 
 ## Licence
 
-Marquee's own code is under the [PolyForm Noncommercial License 1.0.0](LICENSES/PolyForm-Noncommercial-1.0.0.txt): anyone may use, copy, change and share it for noncommercial purposes, with no commercial use. The player code that came from dx.bi stays GPL-3.0-or-later, and GPL requires the app as a whole to be distributed under GPL-3.0-or-later. Versions published before 2026-11-28 stay available under Apache-2.0. [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
+Marquee (the app and marquee-server in `server/`) is under the [GNU General Public License v3.0 or later](LICENSE): anyone may use, change and share it, including commercially, and anyone who distributes a changed version must offer its source under the same licence. The player code that came from dx.bi is GPL-3.0-or-later too. Earlier versions stay available under the licence they were published with (Apache-2.0, then PolyForm Noncommercial 1.0.0). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
