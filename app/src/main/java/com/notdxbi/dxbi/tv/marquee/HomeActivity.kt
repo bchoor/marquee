@@ -127,7 +127,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             refreshMenu()
             launch { DeadSources.pull() }
             if (Plugins.profiles.isEmpty()) return@launch
-            val g = gate?.takeIf { it.view.isAttachedToWindow && it.open }
+            val g = gate?.takeIf { it.open } // (may run before the gate is first drawn)
             when {
                 g == null -> askProfile()
                 g.pinShown -> {}
