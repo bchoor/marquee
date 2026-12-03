@@ -2,8 +2,10 @@
 # Down-row hint and Info on/off (Bikram, 2026-12-03 1:46 PM PT). One run, under 2 minutes. Stand-in only (local
 # playlist, test film, small guide; same seed as live-redesign.sh). Criteria:
 #  D1 Down row: no player-menu words (Menu, pause, back to live, audio, subtitles)
-#  D2 Down row hint: cards "OK Tune · Hold OK Favorite · ▲ Buttons · Back Close"; buttons "OK Open · ▼ Channels · ▲ Close"
+#  D2 Down row hint: cards "OK Tune · Hold OK Favorite · ▲ Buttons · ▼ Player · Back Close"; buttons "OK Open · ▼ Channels · ▲ Close"
+#     (no cards: "OK Open · ▼ Player · ▲ Close")
 #  D3 Info button: filled while the Info panel is open, outline while shut (log + screenshots d3-on, d3-off)
+#  D7 Recent empty: Down on each button (Recent, Favorites, TV guide, Clear) opens the player menu
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
@@ -55,7 +57,7 @@ bad=""; for w in Menu menu pause "back to live" audio subtitles; do texts | grep
 hc=$(elog | grep -o 'down row hint .*' | tail -1)
 key 19; sleep 0.6; dump d2-down-buttons
 hb=$(elog | grep -o 'down row hint .*' | tail -1)
-[ "$hc" = "down row hint OK Tune · Hold OK Favorite · ▲ Buttons · BACK Close" ] && [ "$hb" = "down row hint OK Open · ▼ Channels · ▲ Close" ] && has Open && has Channels \
+[ "$hc" = "down row hint OK Tune · Hold OK Favorite · ▲ Buttons · ▼ Player · BACK Close" ] && [ "$hb" = "down row hint OK Open · ▼ Channels · ▲ Close" ] && has Open && has Channels \
   && res D2 1 "cards: '${hc#down row hint }'; buttons: '${hb#down row hint }'" || res D2 0 "cards '$hc'; buttons '$hb'"
 key 19; sleep 0.5
 
@@ -66,6 +68,17 @@ C=$(elog | grep -o 'controls 1 s on: .*' | tail -1); echo "  $C"
 key 4; sleep 0.6; off=$(elog | grep -o 'info button [a-z]*' | tail -1)
 key 20; sleep 0.6; key 20; sleep 1; $A exec-out screencap -p > "$OUT/d3-off.png"
 echo "$C" | grep -q 'info button on' && [ "$off" = "info button off" ] && res D3 1 "Info open: button on (filled); shut: button off (outline); screenshots d3-on, d3-off" || res D3 0 "open '$C'; shut '$off'"
+
+# D7: clear Recent (Down, Up to the buttons, Right x3 to Clear, OK, YES), then Down on each button
+key 4; sleep 0.6; key 20; sleep 0.6; key 19; sleep 0.3; key 22 22 22; sleep 0.3; key 23; sleep 1
+key 22 22; sleep 0.3; key 23; sleep 1   # YES (right of NO)
+$A logcat -c
+he=$(elog | grep -o 'down row hint .*' | tail -1); dump d7-empty
+key 20; sleep 1                        # on Clear
+for i in 0 1 2; do key 4; sleep 0.6; key 20; sleep 0.6; [ $i -gt 0 ] && { for j in $(seq $i); do key 22; done; sleep 0.3; }; key 20; sleep 1; done
+he=${he:-$(elog | grep -o 'down row hint .*' | head -1)}
+m=$(elog | grep -o 'down row to player menu from button .*' | sed 's/.*from button //' | sort | tr '\n' ',')
+[ "$m" = "Clear,Favorites,Recent,TV guide," ] && [ "$he" = "down row hint OK Open · ▼ Player · ▲ Close" ] && res D7 1 "Recent empty: Down opened the player menu from Recent, Favorites, TV guide, Clear; hint '${he#down row hint }'" || res D7 0 "menu from '$m'; hint '$he'"
 
 [ $fail = 1 ] && $A logcat -d -b crash | tail -20
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"

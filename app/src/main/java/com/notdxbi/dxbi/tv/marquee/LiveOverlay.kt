@@ -365,13 +365,15 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_LEFT -> downBtn = (downBtn - 1).coerceAtLeast(0)
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_RIGHT -> downBtn = (downBtn + 1).coerceAtMost(btns.size - 1)
                     downRow == 0 && ok -> { if (repeat == 0) btns.getOrNull(downBtn)?.second?.invoke(); return true }
-                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (list.isNotEmpty()) downRow = 1 }
+                    // Down from the buttons: to the cards, or straight to the player menu when there are none, as from the
+                    // cards (Bikram, 2026-12-03: "a consistent affordance")
+                    downRow == 0 && code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (list.isNotEmpty()) downRow = 1 else { toMenu("button ${btns.getOrNull(downBtn)?.first}"); return true } }
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_UP -> { close(); return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> recentIdx = (recentIdx - 1).coerceAtLeast(0)
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> recentIdx = (recentIdx + 1).coerceAtMost((list.size - 1).coerceAtLeast(0))
                     ok -> { list.getOrNull(recentIdx)?.let { tune(it) }; return true }
                     // Down again: the player menu (play, pause, back to live, audio, subtitles)
-                    code == KeyEvent.KEYCODE_DPAD_DOWN -> { close(); host.showMenu(); return true }
+                    code == KeyEvent.KEYCODE_DPAD_DOWN -> { toMenu("card"); return true }
                     // Up from the cards: the row's buttons
                     code == KeyEvent.KEYCODE_DPAD_UP -> { downRow = 0; downBtn = downTab }
                     chUp -> { close(); zap(+1); return true }
@@ -478,6 +480,12 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         "TV guide" to { openGuide() },
         ("Clear" to { clearRecent() }).takeIf { downTab == 0 },
     )
+
+    /** Down from the Down row: the player menu (play, pause, back to live, audio, subtitles) */
+    private fun toMenu(from: String) {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row to player menu from $from")
+        close(); host.showMenu()
+    }
 
     private fun clearRecent() {
         android.app.AlertDialog.Builder(act).setTitle("Clear recent channels?")
@@ -784,8 +792,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         }
         recentBox.addView(strip)
         // the row's own keys where the remote is (Bikram, 2026-12-03: the player's keys belong to OK, not this row)
-        val keys = if (downRow == 1 && list.isNotEmpty()) listOf("OK" to "Tune", "Hold OK" to "Favorite", "▲" to "Buttons", "BACK" to "Close")
-            else listOfNotNull("OK" to "Open", ("▼" to "Channels").takeIf { list.isNotEmpty() }, "▲" to "Close")
+        val keys = if (downRow == 1 && list.isNotEmpty()) listOf("OK" to "Tune", "Hold OK" to "Favorite", "▲" to "Buttons", "▼" to "Player", "BACK" to "Close")
+            else listOf("OK" to "Open", "▼" to if (list.isNotEmpty()) "Channels" else "Player", "▲" to "Close")
         recentBox.addView(act.keyHints(*keys.toTypedArray()).apply { setPadding(0, act.dp(12), 0, 0) })
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row hint " + keys.joinToString(" · ") { "${it.first} ${it.second}" })
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row tab $downTab cards ${list.size} shown $downStart-${minOf(list.size, downStart + vis) - 1} at $recentIdx")
