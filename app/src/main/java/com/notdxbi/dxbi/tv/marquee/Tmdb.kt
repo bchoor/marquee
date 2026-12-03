@@ -304,7 +304,9 @@ object Tmdb {
         .also { if (it.isNotEmpty()) genreLists[kind] = it } }
 
     /** What Discover asks TMDB for; years are inclusive, 0 means open */
-    data class Filter(val kind: String = "movie", val genre: String = "", val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc", val lang: String = "")
+    data class Filter(val kind: String = "movie", val genre: String = "", val from: Int = 0, val to: Int = 0, val score: Double = 0.0, val sort: String = "popularity.desc", val lang: String = "",
+        /** Studio: TMDB network ids (shows) or company ids (films) joined with "|" (any of them) */
+        val studio: String = "")
 
     /** One page of Discover: its titles, whether more pages follow, and how many titles match in all */
     class Page(val items: kotlin.collections.List<Item>, val more: Boolean, val total: Int)
@@ -318,6 +320,8 @@ object Tmdb {
         val q = buildString {
             append("/discover/${f.kind}?page=$page&sort_by=$sort&include_adult=false")
             if (f.genre.isNotEmpty()) append("&with_genres=${f.genre}")
+            // Studio: a network's original shows, a studio's films
+            if (f.studio.isNotEmpty()) append(if (f.kind == "tv") "&with_networks=${f.studio}" else "&with_companies=${f.studio}")
             // Bollywood: Hindi-language films
             if (f.lang.isNotEmpty()) append("&with_original_language=${f.lang}")
             if (f.from > 0) append("&$date.gte=${f.from}-01-01")

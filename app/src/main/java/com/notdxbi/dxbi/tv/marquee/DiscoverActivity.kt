@@ -36,6 +36,8 @@ import org.json.JSONObject
  * The filter framework (Bikram, 2026-11-29): Kind and Genre are multi-select (nothing ticked is all,
  * the ticked ones an include list), like the Sources filter; Years and Score are single options whose
  * first chip, "Any year" / "Any score", is the catch-all and the start.
+ * Studio (2026-12-03) narrows Browse to a service's originals: its TMDB networks for shows, its
+ * production companies for films; multi-select like Genre.
  */
 class DiscoverActivity : PageActivity() {
     override val area = "discover"
@@ -46,6 +48,7 @@ class DiscoverActivity : PageActivity() {
     /** Browse: the kinds and genres ticked (by name); none ticked is all */
     private var kinds: Set<String> = emptySet()
     private var genreTicks: Set<String> = emptySet()
+    private var studioTicks: Set<String> = emptySet()
     /** Like these: the kinds ticked; none ticked is all */
     private var likeKinds: Set<String> = emptySet()
     private val seeds = mutableListOf<Tmdb.Seed>()
@@ -179,6 +182,13 @@ class DiscoverActivity : PageActivity() {
         return genresOf(kind).filter { it.name in genreTicks }.joinToString("|") { it.id.toString() }.ifEmpty { null }
     }
 
+    /** The TMDB ids of the ticked studios in [kind] (networks for shows, companies for films); null when none has any there */
+    private fun studioIds(kind: String): String? {
+        if (studioTicks.isEmpty()) return ""
+        return STUDIOS.filter { it.name in studioTicks }.flatMap { if (kind == "tv") it.networks else it.companies }
+            .distinct().joinToString("|").ifEmpty { null }
+    }
+
     private fun genresLoaded() = queries().all { genresOf(it.first).isNotEmpty() }
 
     /** Like these: whether a found title passes the ticked kinds */
@@ -268,6 +278,7 @@ class DiscoverActivity : PageActivity() {
             val options = genreOptions()
             sheet.multi("Genre", options, { genreTicks }) { now -> genreTicks = now; changed() }
         }
+        sheet.multi("Studio", STUDIOS.map { it.name }, { studioTicks }) { now -> studioTicks = now; changed() }
         sheet.single("Years", years.map { it.first }, { years.indexOfFirst { it.second == (filter.from to filter.to) }.coerceAtLeast(0) }) { i ->
             filter = filter.copy(from = years[i].second.first, to = years[i].second.second); changed()
         }
@@ -288,6 +299,7 @@ class DiscoverActivity : PageActivity() {
         val parts = if (like) listOfNotNull(KINDS.filter { it in likeKinds }.joinToString("/").ifEmpty { null })
             else listOfNotNull(KINDS.filter { it in kinds }.joinToString("/").ifEmpty { null },
                 genreTicks.sorted().joinToString("/").ifEmpty { null },
+                STUDIOS.map { it.name }.filter { it in studioTicks }.joinToString("/").ifEmpty { null },
                 years.firstOrNull { it.second == (filter.from to filter.to) }?.first?.takeIf { filter.from != 0 || filter.to != 0 },
                 scores.firstOrNull { it.second == filter.score }?.first?.takeIf { filter.score > 0 })
         summary.setPillText(parts.ifEmpty { listOf("All") }, on = parts.isNotEmpty())
@@ -329,9 +341,13 @@ class DiscoverActivity : PageActivity() {
         // genres first (their ids differ between films and shows)
         if (genreTicks.isNotEmpty() && !genresLoaded()) { movieGenres = Tmdb.genres("movie"); tvGenres = Tmdb.genres("tv") }
         val asked = filter
-        val ticks = kinds to genreTicks
-        // each kind asked for, with its genre ids; a kind none of the ticked genres belongs to is left out
-        val each = queries().mapNotNull { (kind, lang) -> genreIds(kind)?.let { asked.copy(kind = kind, lang = lang, genre = it) } }
+        val ticks = Triple(kinds, genreTicks, studioTicks)
+        // each kind asked for, with its genre and studio ids; a kind none of the ticked genres or studios has is left out
+        val each = queries().mapNotNull { (kind, lang) ->
+            val g = genreIds(kind) ?: return@mapNotNull null
+            val st = studioIds(kind) ?: return@mapNotNull null
+            asked.copy(kind = kind, lang = lang, genre = g, studio = st)
+        }
         suspend fun two(f: Tmdb.Filter): Tmdb.Page {
             val first = Tmdb.discover(f, 1)
             val second = if (first.more) Tmdb.discover(f, 2).items else emptyList()
@@ -343,7 +359,7 @@ class DiscoverActivity : PageActivity() {
         val fresh = mutableListOf<Row>()
         for ((title, parts) in answers) {
             val got = parts.awaitAll()
-            if (asked != filter || ticks != (kinds to genreTicks) || like) return@coroutineScope
+            if (asked != filter || ticks != Triple(kinds, genreTicks, studioTicks) || like) return@coroutineScope
             if (title == sorts[0].first) count.text = got.sumOf { it.total }.let { if (it == 0) "" else titles(it) }
             val items = mix(got.map { it.items })
             if (items.isNotEmpty()) { fresh.add(Row(title, items)); replaceWith(fresh.toList(), partial = true) }
@@ -380,7 +396,7 @@ class DiscoverActivity : PageActivity() {
     private fun save() {
         // new keys for the ticks (2026-11-29), so every TV starts on All
         val j = JSONObject().put("like", like).put("from", filter.from).put("to", filter.to).put("score", filter.score)
-            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("likeKinds2", JSONArray(likeKinds.toList()))
+            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("studios", JSONArray(studioTicks.toList())).put("likeKinds2", JSONArray(likeKinds.toList()))
             .put("seeds", JSONArray().apply { seeds.forEach { put(JSONObject().put("kind", it.kind).put("id", it.id).put("name", it.name).put("year", it.year).put("poster", it.poster)) } })
         prefs.edit().putString("discover", j.toString()).apply()
     }
@@ -392,6 +408,7 @@ class DiscoverActivity : PageActivity() {
         fun names(key: String) = j.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
         kinds = names("kinds2").intersect(KINDS.toSet())
         genreTicks = names("genres2")
+        studioTicks = names("studios").intersect(STUDIOS.map { it.name }.toSet())
         likeKinds = names("likeKinds2").intersect(KINDS.toSet())
         j.optJSONArray("seeds").objects().forEach { seeds.add(Tmdb.Seed(it.optString("kind"), it.optInt("id"), it.optString("name"), it.optString("year"), it.optString("poster"))) }
     }
@@ -405,5 +422,19 @@ class DiscoverActivity : PageActivity() {
         /** The Kind chips, Browse and Like these alike */
         val KINDS = listOf(MOVIES, SHOWS, BOLLYWOOD)
         const val MAX_SEEDS = 5
+
+        /** A Studio chip: the service's TMDB networks (its original shows) and production companies (its films) */
+        class Studio(val name: String, val networks: List<Int>, val companies: List<Int>)
+        /** Ids checked against live TMDB (/network/{id}, /company/{id}) before release */
+        val STUDIOS = listOf(
+            Studio("Netflix", listOf(213), listOf(178464)),
+            Studio("HBO", listOf(49, 3186), listOf(7429, 3268)),
+            Studio("Disney+", listOf(2739), listOf()),
+            Studio("Hulu", listOf(453), listOf(15365)),
+            Studio("Prime Video", listOf(1024), listOf(20580)),
+            Studio("Apple TV+", listOf(2552), listOf(194232)),
+            Studio("Paramount+", listOf(4330), listOf()),
+            Studio("Peacock", listOf(3353), listOf()),
+        )
     }
 }
