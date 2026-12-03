@@ -116,6 +116,7 @@ res C5 $(printf '%s' "$mv" | grep -q Popular && ! printf '%s' "$mv" | grep -qE "
 # --- C7: profile B (Nuvio, no Trakt): its Nuvio list; add and remove reach Nuvio for that profile
 go --es testProfile bea
 mh=$(waitpage home "My List:" 15); sleep 1.5; mh=$(pageline home)
+printf '%s' "$mh" | grep -q "My List:" || { echo "profile B home: $mh"; diag C7; }
 go --es testListAdd tt0068646 --es testListRemove tt0120737
 waitlog "my list remove tt0120737" 6
 a7=$(log | grep -o "my list \(add\|remove\) tt[0-9]* via .*" | sort | paste -sd';')
