@@ -8,6 +8,8 @@
 #  C5 SDR film with a subtitle on: no Appearance section, factor 1.0
 #  C6 the Settings switch is not changed by the player row
 # Read from the debug log tags MarqueeSubs, MarqueeFocus and MarqueeSettings.
+# The HDR film is 8-bit HEVC with PQ in its SPS: the emulator draws no picture from 10-bit HEVC, so the
+# player found that film dead and opened Sources (Mac mini run, 2026-12-03 2:52 PM PT).
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -17,7 +19,7 @@ WORK=$(mktemp -d)
 mkdir -p "$OUT"
 T0=$(date +%s)
 { printf '1\n00:00:00,000 --> 00:00:40,000\nTEST SUBTITLE\n\n'; } > "$WORK/s.srt"
-ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -i "$WORK/s.srt" -map 0:v -map 1:s -c:v libx265 -preset ultrafast -b:v 1M -pix_fmt yuv420p10le -tag:v hvc1 \
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -i "$WORK/s.srt" -map 0:v -map 1:s -c:v libx265 -preset ultrafast -b:v 1M -pix_fmt yuv420p -tag:v hvc1 \
   -x265-params "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error" -c:s mov_text -metadata:s:s:0 language=eng -disposition:s:0 default -movflags +faststart "$WORK/hdr.mp4"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -i "$WORK/s.srt" -map 0:v -map 1:s -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 \
   -c:s mov_text -metadata:s:s:0 language=eng -disposition:s:0 default -movflags +faststart "$WORK/sdr.mp4"
