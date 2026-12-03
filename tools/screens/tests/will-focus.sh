@@ -3,6 +3,7 @@
 # Stand-in add-ons (debug hook testAddons): AIOStreams answers at once, Torrentio 6 s later with a 4K source.
 #  W1 remote on the WILL PLAY card when Torrentio answers: it is on the WILL PLAY card after, and that card is on screen
 #  W2 remote moved down to another card first: it stays on that card (the remote is never pulled back)
+#  W4 list scrolled down first (extra stand-in cards), remote then back on the left side: after Torrentio answers the list is at its top (first=0) with WILL PLAY on Torrentio's 4K
 #  W3 remote left on Play while Torrentio answers: the list stays at its top; Down then lands on Torrentio's 4K (WILL PLAY, top card)
 # Prints PASS/FAIL per check. Under 2 minutes.
 set -u
@@ -45,6 +46,13 @@ f=$(focused); d=$(echo "$f" | grep -o 'content-desc="[^"]*"'); w=$(log | grep -o
 $A shell screencap -p /sdcard/w3.png; $A pull /sdcard/w3.png "$OUT/w3-top-after-play.png" >/dev/null
 case "$d|$w" in *Torrentio*'|torrentio.2160p.mkv') res W3 1 "$d, will $w";; *) res W3 0 "'$d', will '$w'";; esac
 
-$A shell am start -n $HOME_ACT --ez testAddons false >/dev/null
+# W4: more cards, scroll down, Left off the list, then Torrentio answers
+$A shell am start -n $HOME_ACT --ez testAddons true --ez testAddonsMany true >/dev/null; sleep 2
+stop; title; for i in 1 2 3 4 5 6 7; do key 20; done; key 21; sleep 6
+l=$(log | grep 'now=torrentio.2160p.mkv' | tail -1)
+$A shell screencap -p /sdcard/w4.png; $A pull /sdcard/w4.png "$OUT/w4-top-after-scroll.png" >/dev/null
+case "$l" in *"focus was=null"*"top was=false first=0"*) res W4 1 "$l";; *) res W4 0 "'$l'";; esac
+
+$A shell am start -n $HOME_ACT --ez testAddons false --ez testAddonsMany false >/dev/null
 echo "test took $(( $(date +%s) - T1 )) s" | tee -a "$OUT/result.txt"
 exit $fail

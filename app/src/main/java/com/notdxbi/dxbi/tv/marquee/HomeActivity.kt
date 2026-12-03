@@ -268,6 +268,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (i.hasExtra("testDeadAfterMs")) Prefs.setText("test_dead_after", i.getIntExtra("testDeadAfterMs", 0).toString())
         // "testAddons": stand-in add-ons and their sources, the first answering 6 s late (tools/screens/tests/addon-order.sh);
         // starts on the default order
+        if (i.hasExtra("testAddonsMany")) Prefs.setOn("test_addons_many", i.getBooleanExtra("testAddonsMany", false))
         if (i.hasExtra("testAddons")) { Prefs.setOn("test_addons", i.getBooleanExtra("testAddons", false)); Prefs.setText("addon_order", "") }
         // "testAddonsEmpty": AIOStreams' stand-in answers with no sources (tools/screens/tests/autoplay-first.sh)
         if (i.hasExtra("testAddonsEmpty")) Prefs.setOn("test_addons_empty", i.getBooleanExtra("testAddonsEmpty", false))
