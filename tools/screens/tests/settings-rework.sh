@@ -61,8 +61,8 @@ o=$(log | grep -o '^order: .*' | tail -1)
 key 21
 
 # C2: Profiles, Right, OK on Watching now
-key 19; key 19; key 19; key 19; key 22; key 23; x=$(dump); shot c2-whos-watching
-case "$x" in *"watching?"*"Manage profiles"*) res C2 1 "Who's watching? with Manage profiles; rows $(titles Profiles)";; *) res C2 0 "no Who's watching? list";; esac
+key 19; key 19; key 19; key 19; key 22; key 23; sleep 1; x=$(dump | tr 'A-Z' 'a-z'); shot c2-whos-watching
+case "$x" in *"watching?"*"manage profiles"*) res C2 1 "Who's watching? with Manage profiles; rows $(titles Profiles)";; *) res C2 0 "no Who's watching? list: $(echo "$x" | grep -o 'text="[^"]*"' | head -8 | paste -sd, -)";; esac
 key 4; key 21
 
 # C4: Player, Right (Load ahead), OK: the list; Back changes nothing; OK, Down, Down, OK saves 60 s
