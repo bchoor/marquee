@@ -84,6 +84,46 @@ class Splash(private val activity: Activity) {
         canvasView.ready = true
     }
 
+    // ---- Profile cards along the bottom (Bikram, 2026-12-02: pick a profile while the splash completes) ----
+
+    /**
+     * Profile cards will show: the splash holds still after the landing until one is picked ([release]),
+     * so a pick is never rushed. False when the fade has already started (too late for cards).
+     */
+    fun hold(): Boolean {
+        canvasView.holding = true
+        return canvasView.fadeAt < 0
+    }
+
+    /** Runs on the main thread once the falling piece has gone (or at once with animations off): the cards may show */
+    var onCardsTime: () -> Unit = {}
+
+    /** The cards show from [top] (px) down: the splash leaves that band to them and draws nothing there */
+    fun showCards(top: Float) {
+        canvasView.cardsTop = top
+        canvasView.dirty = true
+    }
+
+    /** A profile was picked: the band is drawn over again, then [after] runs (the cards leave), and the splash may fade */
+    fun release(after: () -> Unit) {
+        canvasView.afterDraw = after
+        canvasView.cardsTop = -1f
+        canvasView.dirty = true
+        canvasView.holding = false
+    }
+
+    /** Home reloads for another profile: the fade waits for its rows again */
+    fun reloading() {
+        finished = false
+        canvasView.ready = false
+    }
+
+    /** Where the MARQUEE word ends on a [w] x [h] screen: the cards go below it */
+    fun lockupBottom(w: Float, h: Float) = (h + lockupHeight(w)) / 2f
+
+    /** Time on the splash's clock, for the debug log */
+    fun elapsed() = canvasView.elapsed()
+
     /**
      * Home is not drawn while the splash covers it (invisible: laid out and loading, but its changes
      * neither draw nor ask for a frame), so the app's render thread, which also draws the splash, is
@@ -99,6 +139,7 @@ class Splash(private val activity: Activity) {
 
     private fun reveal() {
         if (behind.isEmpty()) return
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeSplash", "reveal t=${canvasView.elapsed()}")
         behind.forEach { it.visibility = View.VISIBLE }
         behind.clear()
         onRevealed()
@@ -107,7 +148,15 @@ class Splash(private val activity: Activity) {
     private inner class Stage(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         /** Set from the first frame drawn, so a slow start never eats the opening */
         @Volatile private var t0 = 0L
-        @Volatile private var fadeAt = -1L
+        @Volatile var fadeAt = -1L
+        /** Profile cards are up or about to be: no fade until one is picked */
+        @Volatile var holding = false
+        /** The cards' band starts here (px); -1 = no cards */
+        @Volatile var cardsTop = -1f
+        /** Something besides the animation changed (the cards' band): draw once more even while still */
+        @Volatile var dirty = false
+        @Volatile var afterDraw: (() -> Unit)? = null
+        private var cardsSaid = false
         @Volatile private var running = false
         private var sw = 0f
         private var sh = 0f
@@ -132,6 +181,7 @@ class Splash(private val activity: Activity) {
             pathEffect = DashPathEffect(floatArrayOf(3.5f, 4f), 0f)
         }
         private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val clear = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
         private val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Ui.ACCENT
             typeface = ResourcesCompat.getFont(context, R.font.space_grotesk_bold)
@@ -146,6 +196,8 @@ class Splash(private val activity: Activity) {
             holder.setFormat(PixelFormat.TRANSLUCENT)
             holder.addCallback(this)
             isClickable = true
+            // clickable alone makes a view focusable (API 26+): the splash never takes the remote from the profile cards
+            isFocusable = false
         }
 
         fun begin() { postDelayed({ this@Splash.done() }, 10_000) } // never stuck on the splash
@@ -175,7 +227,10 @@ class Splash(private val activity: Activity) {
             }
         }
 
-        override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hh: Int) { synchronized(lock) { sw = w.toFloat(); sh = hh.toFloat() } }
+        override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hh: Int) {
+            synchronized(lock) { sw = w.toFloat(); sh = hh.toFloat() }
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeSplash", "lockupBottom=${lockupBottom(sw, sh).toInt()} screen=${w}x$hh")
+        }
 
         override fun surfaceDestroyed(h: SurfaceHolder) {
             synchronized(lock) { running = false }
@@ -191,13 +246,18 @@ class Splash(private val activity: Activity) {
             val t = elapsed().toFloat()
             // Home is ready and the lockup is still: Home is shown under it, and the fade starts once
             // Home's first frames are drawn (any hitch then is behind a picture that isn't moving)
-            if (ready && drawnStill && fadeAt < 0) {
+            if (holding && !cardsSaid && (still || t >= CARDS_MS)) {
+                cardsSaid = true
+                post { this@Splash.onCardsTime() }
+            }
+            if (ready && drawnStill && !holding && fadeAt < 0) {
                 fadeAt = now + REVEAL_MS
                 post { this@Splash.reveal() }
             }
             val fading = fadeAt in 1..now
             // the lockup holds still after the landing: nothing to draw until the fade
-            if (!fading && t >= END_MS && drawnStill) return@synchronized true
+            if (!fading && t >= END_MS && drawnStill && !dirty) return@synchronized true
+            dirty = false
             val a0 = System.nanoTime()
             val c = (if (Build.VERSION.SDK_INT >= 26) holder.lockHardwareCanvas() else holder.lockCanvas()) ?: return@synchronized true
             val a1 = System.nanoTime()
@@ -210,9 +270,13 @@ class Splash(private val activity: Activity) {
                 c.drawColor(Ui.BG)
                 paint(c, t)
                 c.restore()
+                // the profile cards' band: left clear, so the cards under it show
+                val band = cardsTop
+                if (band >= 0f && k == 0f) c.drawRect(0f, band, sw, sh, clear)
                 if (t >= END_MS) drawnStill = true
                 drawNs = System.nanoTime() - a1
             } finally { holder.unlockCanvasAndPost(c) }
+            afterDraw?.let { a -> afterDraw = null; post { a() } }
             frames++
             val lockMs = (a1 - a0) / 1_000_000
             val drawMs = drawNs / 1_000_000
@@ -235,7 +299,7 @@ class Splash(private val activity: Activity) {
             val s = w / 108f
             val gap = sw * 0.022f
             val textSize = sw * 0.026f
-            val total = 72f * s + gap + textSize
+            val total = lockupHeight(sw)
             val ox = (sw - w) / 2f
             val oy = (sh - total) / 2f
 
@@ -412,6 +476,11 @@ class Splash(private val activity: Activity) {
         const val REVEAL_MS = 300L
         const val END_MS = 4700f
         const val FADE_MS = 280f
+        /** The cut piece has fallen away and faded (FALL_MS + 620): profile cards below the lockup cover nothing from here */
+        const val CARDS_MS = 3380f
+
+        /** The lockup's height on a screen [sw] wide: the ticket (72 units, a quarter of the width), the gap and MARQUEE */
+        fun lockupHeight(sw: Float) = 72f * (sw / 4f / 108f) + sw * 0.022f + sw * 0.026f
 
         val IN = floatArrayOf(0.2f, 1.4f, 0.4f, 1f)
         val FALL = floatArrayOf(0.5f, 0f, 0.9f, 0.5f)

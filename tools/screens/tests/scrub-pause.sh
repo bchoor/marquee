@@ -9,7 +9,7 @@
 #      "Partial | <n>/37 · <p>%" row, with no pause
 #   R1 then a seek to about 5:00 and a second pause: "aim: <s>" near 300 s within 2 s, the next picture made is the
 #      nearest 1-minute spot not made yet, and no spot is made twice in the play ("made spot <n>", debug builds)
-#   V1 while paused "reads: 4 in flight" (MKV: several keyframes read at once); within 0.5 s of each "held:",
+#   V1 while paused "reads: 1 in flight" (one read at a time, several keyframes a request); within 0.5 s of each "held:",
 #      "reads: 0 in flight"
 # Plays 1 and 2 read the source at 50 KB/s (the film is 39 KB/s), so the buffer never fills in the test; play 3 at full speed.
 OUT=${OUT:-screens}
@@ -138,10 +138,10 @@ if aims:
 else:
     check('R1', False, 'no "aim:" after the second pause; spots made %s' % nums)
 # V1: several reads at once while paused, none within 0.5 s of each hold
-four = [t for t, x in a if x == 'reads: 4 in flight' and paused <= t < resumed]
+four = [t for t, x in a if x == 'reads: 1 in flight' and paused <= t < resumed]
 holds = [t for t, x in a if x.startswith('held: ') and t >= paused]
 late = [round(h - paused, 2) for h in holds if not any(h <= t <= h + 0.5 for t, x in a if x == 'reads: 0 in flight')]
-check('V1', bool(four) and bool(holds) and not late, '"reads: 4 in flight" while paused: %s, holds %d, holds with no "reads: 0 in flight" within 0.5 s: %s' % ('yes' if four else 'no', len(holds), late or 'none'))
+check('V1', bool(four) and bool(holds) and not late, '"reads: 1 in flight" while paused: %s, holds %d, holds with no "reads: 0 in flight" within 0.5 s: %s' % ('yes' if four else 'no', len(holds), late or 'none'))
 check('P3', fb is not None and pb is not None and not any(x == 'free: paused' for t, x in b), '%s, then row %s' % ('"free: buffer"' if fb else 'no "free: buffer"', pb[len('scrubbing rows: '):] if pb else 'never'))
 sys.exit(1 if fail else 0)
 PY

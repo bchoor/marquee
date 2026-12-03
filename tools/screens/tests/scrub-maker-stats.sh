@@ -96,7 +96,8 @@ def rows_of(lines): return [x[len('scrubbing rows: '):] for x in lines if x.star
 for n in ('a', 'hls', 'old', 'b'):
     print('play %s rows: %s' % (n, ' > '.join(rows_of(said(n))) or 'none'))
 a = rows_of(said('a'))
-check('S1', bool(a) and a[0] == 'Not available | 0/37 · 0% · waiting for buffer', 'first row: ' + (a[0] if a else 'none'))
+s1 = [x for x in a if x != 'Not available | 0 · 0% · waiting for buffer'][:1]   # the length may not be known on the first tick
+check('S1', bool(s1) and s1[0] == 'Not available | 0/37 · 0% · waiting for buffer', 'first row with the length: ' + (s1[0] if s1 else 'none'))
 mk = next((r for r in a if re.fullmatch(r'Partial \| \d+/37 · \d+%', r)), None)
 check('S3', mk is not None, 'row while making: ' + (mk or 'never'))
 b = said('b'); rb = rows_of(b)
