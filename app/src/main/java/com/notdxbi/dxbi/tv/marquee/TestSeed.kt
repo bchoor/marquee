@@ -37,6 +37,8 @@ object TestSeed {
             for (n in 1..4) m3u.append("#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$base/logo.png\" group-title=\"US News\",Channel $n\n$base/test.mp4\n")
             File(ctx.filesDir, "live-playlist.m3u").writeText(m3u.toString())
             Prefs.setText("live_playlist", "$base/playlist.m3u")
+            // the guide, when the stand-in serves one (tools/screens/tests/live-redesign.sh)
+            Prefs.setText("live_epg", "$base/epg.xml.gz")
             Prefs.setText("live_recent", i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2")
         }
     }

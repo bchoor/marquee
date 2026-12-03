@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Live TV redesign (Bikram, 2026-12-03; approved mockups marquee/live-tv-redesign/mockups.md v1.2). One run, under 2 minutes.
+# Stand-in only: a local server with a playlist of our own group (US News, 9 channels) plus "Pluto TV / Reality",
+# "Pluto TV / Movies" and "Roku / News", a test film and a small guide. Read from uiautomator dumps, the debug log
+# (tag MarqueeLive) and the app's prefs (run-as). Criteria (criteria.md):
+#  C1  Right: the right pane lists PLAYLISTS (Our playlist, Pluto TV, Roku, + Add playlist), GUIDE, SETTINGS; the old items are gone
+#  C2  OK on Pluto TV turns it off: its playlist leaves the groups panel; kept in prefs; turned on again
+#  C3  OK on TV guide refreshes the guide
+#  C4  Always show subtitles: Off by default, OK turns it on, kept in prefs
+#  C5  groups panel: TV guide, Favorites, Recent, then playlists; only the playing channel's playlist open; OK on Pluto TV opens it and shuts ours
+#  C6  Pluto TV's own groups with their counts (Reality 2, Movies 2)
+#  C7  TV guide at the top of the groups panel opens the guide
+#  C11 long OK while watching: favourite on (log + Favorites count), long OK again: off
+#  C8  Down: buttons Recent, Favorites, TV guide, Clear; 8 cards; Right x7 moves the strip so the focused card is shown
+#  C9  Favorites button shows the favourites in the same row
+#  C10 Clear asks; Yes empties Recent
+#  C12 player menu in Live TV: a LIVE button, no -10 s / +10 s
+#  C14 Info in Live TV: the overlay shows the channel and its programme
+set -u
+OUT=${OUT:-screens}
+A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
+PKG=com.bchoor.marquee
+HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
+WORK=$(mktemp -d)
+mkdir -p "$OUT"
+T0=$(date +%s)
+ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=10:duration=120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$WORK/test.mp4"
+ffmpeg -loglevel error -f lavfi -i color=c=orange:size=200x100 -frames:v 1 "$WORK/logo.png"
+BASE="http://10.0.2.2:8096"
+{ echo "#EXTM3U"
+  for n in 1 2 3 4 5 6 7 8 9; do echo "#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$BASE/logo.png\" group-title=\"US News\",Channel $n"; echo "$BASE/test.mp4"; done
+  for n in 1 2; do echo "#EXTINF:-1 tvg-id=\"pr$n\" group-title=\"Pluto TV / Reality\",Reality $n"; echo "$BASE/test.mp4"; done
+  for n in 1 2; do echo "#EXTINF:-1 tvg-id=\"pm$n\" group-title=\"Pluto TV / Movies\",Movies $n"; echo "$BASE/test.mp4"; done
+  echo "#EXTINF:-1 tvg-id=\"rn1\" group-title=\"Roku / News\",Roku News 1"; echo "$BASE/test.mp4"
+} > "$WORK/playlist.m3u"
+S=$(date -u -d '-30 min' +%Y%m%d%H%M%S); E=$(date -u -d '+90 min' +%Y%m%d%H%M%S)
+printf '<?xml version="1.0"?><tv><programme start="%s +0000" stop="%s +0000" channel="c3"><title>Stand-in News Hour</title><sub-title>Top stories</sub-title></programme></tv>' "$S" "$E" | gzip > "$WORK/epg.xml.gz"
+python3 -m http.server 8096 --directory "$WORK" </dev/null >/dev/null 2>&1 &
+SERVER=$!
+trap 'kill $SERVER 2>/dev/null' EXIT
+fail=0
+res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; fi; echo "$r" | tee -a "$OUT/result.txt"; }
+elog() { $A logcat -d -s MarqueeLive:I | grep -v '^-'; }
+waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
+key() { $A shell input keyevent "$@"; }
+dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }
+# the texts on screen, one a line
+texts() { grep -o 'text="[^"]*"' "$WORK/u.xml" | sed 's/^text="//; s/"$//' | grep -v '^$'; }
+has() { texts | grep -qxF -- "$1"; }
+prefs() { $A shell "run-as $PKG cat shared_prefs/*.xml" 2>/dev/null; }
+# taps the view whose text or content-desc is exactly $1
+tap() { local b; b=$(grep -o "<node [^>]*\(text\|content-desc\)=\"$1\"[^>]*>" "$WORK/u.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]*' | tr '\n' ' ')
+  set -- $b; [ $# -eq 4 ] && $A shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
+
+$A shell am force-stop $PKG
+$A shell "run-as $PKG rm -f files/live-playlist.m3u files/live-epg.xml.gz"
+$A logcat -c
+$A shell am start -n $HOME_ACT --es testLive "$BASE" --ez testLiveOpen true --es testLiveRecent "$(printf 'US News|c3\nUS News|c1\nUS News|c2\nUS News|c4\nUS News|c5\nUS News|c6\nUS News|c7\nUS News|c8\nUS News|c9')" >/dev/null
+waitlog "live first frame" 15 >/dev/null
+sleep 2
+echo "ready in $(( $(date +%s) - T0 )) s"
+
+# C1 / C4 (default): the right pane
+key 4 4; sleep 0.5; key 22; sleep 0.8; dump c1-right
+miss=""; for t in PLAYLISTS "Our playlist" "Pluto TV" Roku "+ Add playlist" GUIDE "TV guide" SETTINGS "Always show subtitles"; do has "$t" || miss="$miss [$t]"; done
+old=""; for t in "Leave Live TV" "Player menu" "Recent channels" Channels Groups; do has "$t" && old="$old [$t]"; done
+[ -z "$miss$old" ] && res C1 1 "right pane: playlists, guide, settings; old items gone" || res C1 0 "missing$miss; still there$old"
+subs_off=$(texts | grep -A1 -xF "On every channel" | tail -1)
+
+# C2: Pluto TV off (Down, OK), then the groups panel
+key 20; sleep 0.3; key 23; sleep 0.8
+p=$(prefs | grep -o 'name="live_off">[^<]*' | sed 's/.*>//')
+key 4; sleep 0.4; key 21; sleep 0.8; key 21; sleep 0.8; dump c2-groups-off
+if [ "$p" = "Pluto TV" ] && ! texts | grep -q "PLUTO TV" && texts | grep -q "ROKU"; then res C2 1 "Pluto TV off (prefs live_off=$p): gone from the groups panel, Roku still there"; else res C2 0 "live_off='$p'; groups: $(texts | tr '\n' '|')"; fi
+# on again
+key 4; sleep 0.3; key 4; sleep 0.3; key 22; sleep 0.6; key 20; sleep 0.3; key 23; sleep 0.6
+[ -z "$(prefs | grep -o 'name="live_off">[^<]*' | sed 's/.*>//')" ] || echo "note: Pluto TV not back on"
+
+# C3: TV guide refresh (rows: Our, Pluto, Roku, + Add, TV guide)
+$A logcat -c
+key 20 20 20; sleep 0.3; key 23
+waitlog "guide refreshed" 8 >/dev/null
+g=$(elog | grep -o 'guide refreshed: [a-z]*' | tail -1)
+[ "$g" = "guide refreshed: true" ] && res C3 1 "OK on TV guide downloaded the guide again" || res C3 0 "log: '${g:-none}'"
+
+# C4: Always show subtitles (next row): Off by default, OK turns it on
+key 20; sleep 0.3; key 23; sleep 0.6
+v=$(prefs | grep -o 'name="live_subs_always">[^<]*' | sed 's/.*>//')
+dump c4-subs-on
+[ "$subs_off" = OFF ] && [ "$v" = 1 ] && has ON && res C4 1 "Off by default; OK turned it on (prefs live_subs_always=1)" || res C4 0 "default '$subs_off', prefs '$v'"
+
+# C5 / C6: groups panel; the playing channel (Channel 3) is ours, so ours is open; Down to Pluto TV, OK
+key 4; sleep 0.4; key 21; sleep 0.8; key 21; sleep 0.8; dump c5-groups
+first=$(texts | head -4 | tr '\n' '|')
+ok5=0; texts | grep -q "▼  OUR PLAYLIST" && texts | grep -q "▶  PLUTO TV" && has "US News" && ! has Reality && ok5=1
+key 20; sleep 0.4; key 23; sleep 0.8; dump c5-pluto-open
+if [ $ok5 = 1 ] && texts | grep -q "▶  OUR PLAYLIST" && texts | grep -q "▼  PLUTO TV" && has Reality && has Movies && ! has "US News"; then res C5 1 "ours open with US News; OK on Pluto TV opened it and shut ours (top: $first)"; else res C5 0 "before ok=$ok5; now: $(texts | tr '\n' '|')"; fi
+r=$(texts | grep -A1 -xF Reality | tail -1); m=$(texts | grep -A1 -xF Movies | tail -1)
+[ "$r" = 2 ] && [ "$m" = 2 ] && res C6 1 "Pluto TV's own groups: Reality $r, Movies $m" || res C6 0 "Reality '$r', Movies '$m'"
+
+# C7: Up to the top row (TV guide), OK
+key 19 19 19 19; sleep 0.4; key 23; sleep 0.8; dump c7-guide
+texts | grep -q "^TV guide · " && res C7 1 "the TV guide button opened the guide ($(texts | grep '^TV guide · ' | head -1))" || res C7 0 "$(texts | head -5 | tr '\n' '|')"
+key 4; sleep 0.5
+
+# C11: long OK while watching Channel 3, then again
+$A logcat -c
+key --longpress 23; sleep 1.2
+f1=$(elog | grep -o 'favorite US News|c3 [a-z]*' | tail -1); p1=$(prefs | grep -o 'name="live_fav">[^<]*' | sed 's/.*>//')
+key --longpress 23; sleep 1.2
+f2=$(elog | grep -o 'favorite US News|c3 [a-z]*' | tail -1); p2=$(prefs | grep -o 'name="live_fav">[^<]*' | sed 's/.*>//')
+[ "$f1" = "favorite US News|c3 true" ] && [ "$p1" = "US News|c3" ] && [ "$f2" = "favorite US News|c3 false" ] && [ -z "$p2" ] && res C11 1 "long OK: on ($p1), long OK again: off" || res C11 0 "'$f1' '$p1' / '$f2' '$p2'"
+key --longpress 23; sleep 1   # a favourite again, for C9
+
+# C8: Down, the row; Right x7
+$A logcat -c
+key 4 4 2>/dev/null; sleep 0.3; key 20; sleep 0.8; dump c8-down
+b=""; for t in Recent Favorites "TV guide" Clear; do has "$t" || b="$b [$t]"; done
+key 22 22 22 22 22 22 22; sleep 0.8; dump c8-down-right7
+L=$(elog | grep 'down row tab 0' | tail -1)
+at=$(echo "$L" | grep -o 'at [0-9]*' | grep -o '[0-9]*'); sh=$(echo "$L" | grep -o 'shown [0-9]*-[0-9]*'); a=${sh#shown }; lo=${a%-*}; hi=${a#*-}
+[ -z "$b" ] && [ "${at:-x}" = 7 ] && [ "${lo:-0}" -gt 0 ] && [ "$at" -le "$hi" ] && res C8 1 "buttons there; card 8 of 8 focused, strip moved ($sh)" || res C8 0 "missing$b; $L"
+
+# C9: Up to the buttons, Right to Favorites, OK
+key 19; sleep 0.3; key 22; sleep 0.3; key 23; sleep 0.6; dump c9-fav
+L=$(elog | grep 'down row tab 1' | tail -1)
+echo "$L" | grep -q 'cards 1 ' && has "Channel 3 ★" && res C9 1 "Favorites in the same row: $L" || res C9 0 "$L"
+
+# C10: back to Recent, Up, Right x3 to Clear, OK, Yes
+key 19; sleep 0.3; key 21; sleep 0.2; key 23; sleep 0.5; key 19; sleep 0.3; key 22 22 22; sleep 0.3; key 23; sleep 1; dump c10-ask
+asked=0; has "Clear recent channels?" && asked=1
+tap Yes; sleep 0.8
+rc=$(prefs | grep -o 'name="live_recent">[^<]*' | sed 's/.*>//')
+[ $asked = 1 ] && [ -z "$rc" ] && elog | grep -q "recent cleared" && res C10 1 "asked, Yes cleared the recent channels" || res C10 0 "asked=$asked recent='$rc'"
+
+# C12 / C14: the player menu (OK on nothing: Back closes the row, then Down, Down)
+key 4; sleep 0.4; key 20; sleep 0.6; key 20; sleep 1; dump c12-controls
+d=$(grep -c 'Back 10 seconds\|Forward 10 seconds' "$WORK/u.xml")
+has LIVE && [ "$d" = 0 ] && res C12 1 "LIVE button, no -10 s / +10 s" || res C12 0 "LIVE=$(has LIVE && echo yes || echo no), 10 s buttons $d"
+tap Info; sleep 1.5; dump c14-info
+texts | grep -q "^Channel 3 · Stand-in News Hour" && has "Top stories" && res C14 1 "Info: $(texts | grep '^Channel 3 · ' | head -1)" || res C14 0 "$(texts | tr '\n' '|')"
+
+echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
+exit $fail

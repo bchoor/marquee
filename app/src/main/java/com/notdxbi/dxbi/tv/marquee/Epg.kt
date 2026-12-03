@@ -44,12 +44,19 @@ object Epg {
     /** A channel's programmes that overlap from..to */
     fun around(tvgId: String, from: Long, to: Long): List<Prog> = byChannel[tvgId]?.filter { it.stop > from && it.start < to }.orEmpty()
 
-    /** Reads the guide kept on the TV, refreshes it when older than 8 h, then calls done on the main thread */
-    fun load(ctx: Context, done: () -> Unit) {
+    /** How many channels the guide covers */
+    val channelCount get() = byChannel.size
+
+    /** When the guide kept on the TV was last downloaded (0: never) */
+    fun updatedAt(ctx: Context) = cache(ctx).takeIf { it.exists() }?.lastModified() ?: 0L
+
+    /** Reads the guide kept on the TV, refreshes it when older than 8 h (or now, [force]), then calls done on the main thread */
+    fun load(ctx: Context, force: Boolean = false, done: () -> Unit) {
         val file = cache(ctx)
         Thread {
+            val before = file.lastModified()
             try {
-                val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
+                val stale = force || !file.exists() || System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
                 if (stale) {
                     http.newCall(Request.Builder().url(URL).build()).execute().use { r ->
                         val body = r.body
@@ -61,7 +68,8 @@ object Epg {
                     }
                 }
             } catch (_: Exception) { }
-            if (file.exists() && (byChannel.isEmpty() || System.currentTimeMillis() > keptUntil)) {
+            if (BuildConfig.DEBUG && force) android.util.Log.i("MarqueeLive", "guide refreshed: ${file.lastModified() != before}")
+            if (file.exists() && (byChannel.isEmpty() || System.currentTimeMillis() > keptUntil || (force && file.lastModified() != before))) {
                 try { parse(file) } catch (_: Exception) { }
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post { done() }

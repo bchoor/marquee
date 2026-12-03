@@ -109,6 +109,34 @@ object Play : PlaybackBus.Listener {
 
     private fun note(text: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i(TAG, text) }
 
+    /**
+     * The player's Info: poster, the date it ran, the rating when there is one, description and starring,
+     * from the title's details (Cinemeta, kept in memory by [Session.meta]). An episode shows its own.
+     */
+    suspend fun info(type: String, id: String, videoId: String, poster: String, name: String): com.notdxbi.dxbi.tv.PlayerControls.Info? = offMain {
+        val m = Session.meta(type, id) ?: return@offMain null
+        val ep = if (type == "series") m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId } else null
+        fun day(v: String) = try { java.time.LocalDate.parse(v.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) } catch (_: Exception) { "" }
+        fun cast(o: JSONObject?) = o?.optJSONArray("cast").strings().take(3).joinToString(", ")
+        fun rating(v: String) = v.takeIf { it.isNotEmpty() && it != "null" && it != "0" }?.let { "★ $it" }.orEmpty()
+        val show = m.optString("name").ifEmpty { name }
+        if (ep != null) {
+            val p = videoId.split(':')
+            val se = if (p.size >= 3) "S${p[p.size - 2]} E${p.last()}" else ""
+            com.notdxbi.dxbi.tv.PlayerControls.Info(
+                poster = m.optString("poster").ifEmpty { poster },
+                title = listOf(show, se, ep.optString("name", ep.optString("title"))).filter { it.isNotEmpty() }.joinToString(" · "),
+                line = listOf(day(ep.optString("released")).let { if (it.isEmpty()) "" else "First aired $it" }, rating(ep.optString("rating"))).filter { it.isNotEmpty() }.joinToString("  ·  "),
+                desc = ep.optString("overview").ifEmpty { ep.optString("description") },
+                people = cast(ep).ifEmpty { cast(m) }.let { if (it.isEmpty()) "" else "Starring $it" })
+        } else com.notdxbi.dxbi.tv.PlayerControls.Info(
+            poster = m.optString("poster").ifEmpty { poster },
+            title = show,
+            line = listOf(day(m.optString("released")).ifEmpty { m.optString("releaseInfo") }, rating(m.optString("imdbRating")), m.optString("runtime")).filter { it.isNotEmpty() }.joinToString("  ·  "),
+            desc = m.optString("description"),
+            people = cast(m).let { if (it.isEmpty()) "" else "Starring $it" })
+    }
+
     /** Where the Sources panel over the player opens: the title page's own, given what the page gets from [Session.open] */
     fun sourcesIntent(context: android.content.Context): Intent? {
         val item = playing ?: return null
@@ -204,6 +232,8 @@ object Play : PlaybackBus.Listener {
             .put("clock", true)
             .put("plain", true)
             .put("videoId", videoId)
+            // the player's Info button reads the title's details (cached) by these
+            .put("infoType", item.type).put("infoId", item.id).put("infoPoster", item.poster)
             .put("subtitles", subtitles)
             .put("subtitleSearch", subtitleSearch(addons, item.type, videoId, source.fileName))
             // the last try: when it is dead too, the player holds and opens the Sources panel instead of closing

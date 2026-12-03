@@ -13,6 +13,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.notdxbi.dxbi.tv.marquee.Prefs
 import com.notdxbi.dxbi.tv.marquee.label
+import androidx.lifecycle.lifecycleScope
+import coil3.load
+import kotlinx.coroutines.launch
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
@@ -71,6 +74,33 @@ class PlayerControls(
     private val timeNow: TextView = activity.findViewById(R.id.time_now)
     private val timeLeft: TextView = activity.findViewById(R.id.time_left)
     private val handler = Handler(Looper.getMainLooper())
+    /** What's playing, for the Info button: read off the main thread, shown when it arrives */
+    class Info(val poster: String, val title: String, val line: String, val desc: String, val people: String, val logo: Boolean = false)
+    var info: (suspend () -> Info?)? = null
+    private val infoBox: View = activity.findViewById(R.id.info_box)
+    private var infoJob: kotlinx.coroutines.Job? = null
+
+    /** Info: the controls grow upward with what's playing (poster, date, rating, description, starring); again shuts it */
+    private fun toggleInfo() {
+        if (infoBox.visibility == View.VISIBLE) { infoBox.visibility = View.GONE; return }
+        val get = info ?: return
+        infoJob?.cancel()
+        infoJob = activity.lifecycleScope.launch {
+            val i = try { get() } catch (_: Exception) { null } ?: return@launch
+            val poster = activity.findViewById<android.widget.ImageView>(R.id.info_poster)
+            poster.visibility = if (i.poster.isNotEmpty()) View.VISIBLE else View.GONE
+            poster.scaleType = if (i.logo) android.widget.ImageView.ScaleType.FIT_CENTER else android.widget.ImageView.ScaleType.CENTER_CROP
+            if (i.poster.isNotEmpty()) poster.load(i.poster)
+            fun put(id: Int, text: String, color: Int) = activity.findViewById<TextView>(id).apply { this.text = text; setTextColor(color); visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
+            put(R.id.info_title, i.title, com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+            put(R.id.info_line, i.line, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
+            put(R.id.info_desc, i.desc, com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
+            put(R.id.info_people, i.people, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
+            infoBox.visibility = View.VISIBLE
+            poke()
+        }
+    }
+
     /** Live TV: how far behind live (the time on the right reads LIVE or -m:ss) */
     var liveBehind: (() -> Long)? = null
     /** Pictures for the timeline while scrubbing (Emby's preview file), when the film has them */
@@ -151,7 +181,7 @@ class PlayerControls(
         }
     }
 
-    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_rewind, R.id.ctl_forward, R.id.ctl_next, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_sources, R.id.ctl_external, R.id.ctl_party)
+    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_sources, R.id.ctl_external, R.id.ctl_party)
         .map { activity.findViewById<View>(it) }
 
     override val visible get() = root.visibility == View.VISIBLE
@@ -206,9 +236,9 @@ class PlayerControls(
         click(R.id.ctl_back) { leave(false) }
         click(R.id.ctl_play) { exo.playWhenReady = !exo.playWhenReady; paint() }
         click(R.id.ctl_restart) { exo.seekTo(0L); exo.play(); paint() }
-        click(R.id.ctl_rewind) { seek(-1); paint() }
-        click(R.id.ctl_forward) { seek(+1); paint() }
         click(R.id.ctl_next) { leave(true) }
+        click(R.id.ctl_live) { leave(true) }
+        click(R.id.ctl_info) { toggleInfo() }
         activity.findViewById<View>(R.id.ctl_next).visibility = if (hasNext) View.VISIBLE else View.GONE
         click(R.id.ctl_stats) { showStats(it) }
         click(R.id.ctl_picture) { showPicture(it) }
@@ -352,6 +382,7 @@ class PlayerControls(
         // (a spot chosen but not yet settled is not lost)
         commitScrub()
         closePanel()
+        infoBox.visibility = View.GONE
         // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
         // timeline (a key only goes to a focused view that has bounds; before, it fell to the full-screen player view)
         root.visibility = View.INVISIBLE

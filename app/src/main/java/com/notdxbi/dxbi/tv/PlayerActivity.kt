@@ -713,8 +713,14 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
             (controls as? PlayerControls)?.liveBehind = ::behindLive
-            findViewById<View>(R.id.ctl_next)?.contentDescription = "Fast-forward to live"
+            // Live TV: the end button reads LIVE (Bikram, 2026-12-03)
+            findViewById<View>(R.id.ctl_next)?.visibility = View.GONE
+            findViewById<View>(R.id.ctl_live)?.visibility = View.VISIBLE
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
+            (controls as? PlayerControls)?.info = { live?.info() }
+        } else {
+            val type = stream.optString("infoType"); val id = stream.optString("infoId")
+            if (id.isNotEmpty()) (controls as? PlayerControls)?.info = { com.notdxbi.dxbi.tv.marquee.Play.info(type, id, stream.optString("videoId"), stream.optString("infoPoster"), stream.optString("title")) }
         }
         // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
         // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
