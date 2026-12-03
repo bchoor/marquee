@@ -41,7 +41,11 @@ object TestSeed {
             Prefs.setText("live_playlist", "$base/playlist.m3u")
             // the guide, when the stand-in serves one (tools/screens/tests/live-redesign.sh)
             Prefs.setText("live_epg", "$base/epg.xml.gz")
-            Prefs.setText("live_recent", i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2")
+            // recent channels, newest first, into the app's store
+            Store.clearLiveRecent()
+            val now = System.currentTimeMillis()
+            (i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2").split('\n').filter { it.isNotEmpty() }
+                .forEachIndexed { n, id -> Store.putLiveRecent(id, now - n) }
             i.getStringExtra("testLiveLast")?.let { Live.lastId = it }
         }
     }

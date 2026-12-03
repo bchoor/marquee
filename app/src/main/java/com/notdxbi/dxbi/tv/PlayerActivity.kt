@@ -414,7 +414,8 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun liveSubtitles(exo: Player) {
         val id = live?.playing?.id ?: return
-        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubs(id)
+        // a channel's own pick wins; otherwise the right pane's "Always show subtitles" (off by default)
+        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubsPicked(id) ?: com.notdxbi.dxbi.tv.marquee.Live.alwaysSubtitles
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)

@@ -47,31 +47,30 @@ object Live {
         return all.map { it.playlist }.distinct().sortedBy { if (it == OURS) 0 else 1 }.map { p -> p to all.filter { it.playlist == p }.sumOf { it.channels.size } }
     }
 
+    // Playlists on/off, favourites, recent channels and options are kept in the app's one SQLite database (Store)
+
     // ---- playlists switched off (Bikram, 2026-12-03: "turn on and turn off the different playlists") ----
-    private fun offSet() = Prefs.text("live_off").split('\n').filter { it.isNotEmpty() }.toSet()
-    fun isOn(playlist: String) = playlist !in offSet()
+    fun isOn(playlist: String) = playlist !in Store.liveOff()
     fun setOn(playlist: String, on: Boolean) {
-        val now = if (on) offSet() - playlist else offSet() + playlist
-        Prefs.setText("live_off", now.joinToString("\n"))
+        Store.setLiveOn(playlist, on)
         groups = allGroups.filter { isOn(it.playlist) }
     }
 
     // ---- favourites (long OK) ----
-    private fun favIds() = Prefs.text("live_fav").split('\n').filter { it.isNotEmpty() }
-    fun isFavorite(c: Channel) = c.id in favIds()
+    fun isFavorite(c: Channel) = c.id in Store.liveFav()
     /** Turns a channel's favourite on or off; true when it is now a favourite */
     fun toggleFavorite(c: Channel): Boolean {
-        val ids = favIds()
-        val on = c.id !in ids
-        Prefs.setText("live_fav", (if (on) ids + c.id else ids - c.id).joinToString("\n"))
+        val on = !isFavorite(c)
+        Store.setLiveFav(c.id, on)
         return on
     }
-    fun favorites(): List<Channel> = favIds().mapNotNull { byId(it) }.filter { isOn(it.playlist) }
+    /** Favourites in the order they were added */
+    fun favorites(): List<Channel> = Store.liveFav().entries.sortedBy { it.value }.mapNotNull { byId(it.key) }.filter { isOn(it.playlist) }
 
     /** Live TV's own setting: subtitles on every channel (off by default: live captions run late) */
     var alwaysSubtitles: Boolean
-        get() = Prefs.text("live_subs_always") == "1"
-        set(v) = Prefs.setText("live_subs_always", if (v) "1" else "")
+        get() = Store.liveOption("always_subs") == "1"
+        set(v) = Store.setLiveOption("always_subs", if (v) "1" else "")
 
     @Volatile var channels: List<Channel> = emptyList(); private set
     /** The groups of the playlists switched on */
@@ -87,8 +86,8 @@ object Live {
     private fun cacheExtra(ctx: Context, url: String) = File(ctx.filesDir, "live-playlist-" + Integer.toHexString(url.hashCode()) + ".m3u")
 
     /** Playlists added in Live TV's right pane (one M3U address a line); each is its own playlist, named by its host */
-    fun extras(): List<String> = Prefs.text("live_playlists").split('\n').filter { it.isNotEmpty() }
-    fun addExtra(url: String) = Prefs.setText("live_playlists", (extras() - url + url).joinToString("\n"))
+    fun extras(): List<String> = Store.liveAdded().values.toList()
+    fun addExtra(url: String) = Store.addLivePlaylist(extraName(url), url)
     private fun extraName(url: String) = try { java.net.URI(url).host.orEmpty() } catch (_: Exception) { "" }.ifEmpty { url }
 
     /** The text kept for each playlist: ours, then the added ones */
@@ -170,20 +169,17 @@ object Live {
     fun byId(id: String) = channels.firstOrNull { it.id == id }
 
     // ---- what was watched ----
+    /** The channel watched last: the newest recent one */
     var lastId: String
-        get() = Prefs.text("live_last")
-        set(v) = Prefs.setText("live_last", v)
+        get() = Store.liveRecent().maxByOrNull { it.value }?.key.orEmpty()
+        set(v) { if (v.isNotEmpty()) Store.putLiveRecent(v) }
 
-    fun recent(): List<Channel> = Prefs.text("live_recent").split('\n').filter { it.isNotEmpty() }.mapNotNull { byId(it) }.filter { isOn(it.playlist) }
+    fun recent(): List<Channel> = Store.liveRecent().entries.sortedByDescending { it.value }.mapNotNull { byId(it.key) }.filter { isOn(it.playlist) }
 
     /** Clears the recent channels (Live TV's Down row and Home's Live TV row) */
-    fun clearRecent() = Prefs.setText("live_recent", "")
+    fun clearRecent() = Store.clearLiveRecent()
 
-    fun watched(c: Channel) {
-        lastId = c.id
-        val ids = listOf(c.id) + Prefs.text("live_recent").split('\n').filter { it.isNotEmpty() && it != c.id }
-        Prefs.setText("live_recent", ids.take(12).joinToString("\n"))
-    }
+    fun watched(c: Channel) = Store.putLiveRecent(c.id)
 
     /**
      * Home's Live TV row: the channels watched most recently, newest first (up to 10), as cards.

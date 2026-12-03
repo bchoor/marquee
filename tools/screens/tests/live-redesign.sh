@@ -2,11 +2,11 @@
 # Live TV redesign (Bikram, 2026-12-03; approved mockups marquee/live-tv-redesign/mockups.md v1.2). One run, under 2 minutes.
 # Stand-in only: a local server with a playlist of our own group (US News, 9 channels) plus "Pluto TV / Reality",
 # "Pluto TV / Movies" and "Roku / News", a test film and a small guide. Read from uiautomator dumps, the debug log
-# (tag MarqueeLive) and the app's prefs (run-as). Criteria (criteria.md):
+# (tag MarqueeLive) and the app's SQLite store (databases/marquee.db via tools/screens/store.py). Criteria (criteria.md):
 #  C1  Right: the right pane lists PLAYLISTS (Our playlist, Pluto TV, Roku, + Add playlist), GUIDE, SETTINGS; the old items are gone
-#  C2  OK on Pluto TV turns it off: its playlist leaves the groups panel; kept in prefs; turned on again
+#  C2  OK on Pluto TV turns it off: its playlist leaves the groups panel; kept in the store (live_playlists); turned on again
 #  C3  OK on TV guide refreshes the guide
-#  C4  Always show subtitles: Off by default, OK turns it on, kept in prefs
+#  C4  Always show subtitles: Off by default, OK turns it on, kept in the store (live_option always_subs)
 #  C5  groups panel: TV guide, Favorites, Recent, then playlists; only the playing channel's playlist open; OK on Pluto TV opens it and shuts ours
 #  C6  Pluto TV's own groups with their counts (Reality 2, Movies 2)
 #  C7  TV guide at the top of the groups panel opens the guide
@@ -49,7 +49,7 @@ dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >
 # the texts on screen, one a line
 texts() { grep -o 'text="[^"]*"' "$WORK/u.xml" | sed 's/^text="//; s/"$//' | grep -v '^$'; }
 has() { texts | grep -qxF -- "$1"; }
-prefs() { $A shell "run-as $PKG cat shared_prefs/*.xml" 2>/dev/null; }
+sql() { sleep 0.3; $A exec-out run-as $PKG cat databases/marquee.db > "$WORK/marquee.db" 2>/dev/null; python3 -I tools/screens/store.py "$WORK/marquee.db" sql "$1"; }
 # taps the view whose text or content-desc is exactly $1
 tap() { local b; b=$(grep -o "<node [^>]*\(text\|content-desc\)=\"$1\"[^>]*>" "$WORK/u.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]*' | tr '\n' ' ')
   set -- $b; [ $# -eq 4 ] && $A shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
@@ -71,12 +71,12 @@ subs_off=$(texts | grep -A1 -xF "On every channel" | tail -1)
 
 # C2: Pluto TV off (Down, OK), then the groups panel
 key 20; sleep 0.3; key 23; sleep 0.8
-p=$(prefs | grep -o 'name="live_off">[^<]*' | sed 's/.*>//')
+p=$(sql "SELECT name FROM live_playlists WHERE off = 1")
 key 4; sleep 0.4; key 21; sleep 0.8; key 21; sleep 0.8; dump c2-groups-off
-if [ "$p" = "Pluto TV" ] && ! texts | grep -q "PLUTO TV" && texts | grep -q "ROKU"; then res C2 1 "Pluto TV off (prefs live_off=$p): gone from the groups panel, Roku still there"; else res C2 0 "live_off='$p'; groups: $(texts | tr '\n' '|')"; fi
+if [ "$p" = "Pluto TV" ] && ! texts | grep -q "PLUTO TV" && texts | grep -q "ROKU"; then res C2 1 "Pluto TV off (store live_playlists off: $p): gone from the groups panel, Roku still there"; else res C2 0 "live_off='$p'; groups: $(texts | tr '\n' '|')"; fi
 # on again
 key 4; sleep 0.3; key 4; sleep 0.3; key 22; sleep 0.6; key 20; sleep 0.3; key 23; sleep 0.6
-[ -z "$(prefs | grep -o 'name="live_off">[^<]*' | sed 's/.*>//')" ] || echo "note: Pluto TV not back on"
+[ -z "$(sql "SELECT name FROM live_playlists WHERE off = 1")" ] || echo "note: Pluto TV not back on"
 
 # C3: TV guide refresh (rows: Our, Pluto, Roku, + Add, TV guide)
 $A logcat -c
@@ -87,9 +87,9 @@ g=$(elog | grep -o 'guide refreshed: [a-z]*' | tail -1)
 
 # C4: Always show subtitles (next row): Off by default, OK turns it on
 key 20; sleep 0.3; key 23; sleep 0.6
-v=$(prefs | grep -o 'name="live_subs_always">[^<]*' | sed 's/.*>//')
+v=$(sql "SELECT value FROM live_option WHERE key = 'always_subs'")
 dump c4-subs-on
-[ "$subs_off" = OFF ] && [ "$v" = 1 ] && has ON && res C4 1 "Off by default; OK turned it on (prefs live_subs_always=1)" || res C4 0 "default '$subs_off', prefs '$v'"
+[ "$subs_off" = OFF ] && [ "$v" = 1 ] && has ON && res C4 1 "Off by default; OK turned it on (store always_subs=1)" || res C4 0 "default '$subs_off', prefs '$v'"
 
 # C5 / C6: groups panel; the playing channel (Channel 3) is ours, so ours is open; Down to Pluto TV, OK
 key 4; sleep 0.4; key 21; sleep 0.8; key 21; sleep 0.8; dump c5-groups
@@ -108,9 +108,9 @@ key 4; sleep 0.5
 # C11: long OK while watching Channel 3, then again
 $A logcat -c
 key --longpress 23; sleep 1.2
-f1=$(elog | grep -o 'favorite US News|c3 [a-z]*' | tail -1); p1=$(prefs | grep -o 'name="live_fav">[^<]*' | sed 's/.*>//')
+f1=$(elog | grep -o 'favorite US News|c3 [a-z]*' | tail -1); p1=$(sql "SELECT channel FROM live_fav")
 key --longpress 23; sleep 1.2
-f2=$(elog | grep -o 'favorite US News|c3 [a-z]*' | tail -1); p2=$(prefs | grep -o 'name="live_fav">[^<]*' | sed 's/.*>//')
+f2=$(elog | grep -o 'favorite US News|c3 [a-z]*' | tail -1); p2=$(sql "SELECT channel FROM live_fav")
 [ "$f1" = "favorite US News|c3 true" ] && [ "$p1" = "US News|c3" ] && [ "$f2" = "favorite US News|c3 false" ] && [ -z "$p2" ] && res C11 1 "long OK: on ($p1), long OK again: off" || res C11 0 "'$f1' '$p1' / '$f2' '$p2'"
 key --longpress 23; sleep 1   # a favourite again, for C9
 
@@ -132,7 +132,7 @@ echo "$L" | grep -q 'cards 1 ' && has "Channel 3 ★" && res C9 1 "Favorites in 
 key 19; sleep 0.3; key 21; sleep 0.2; key 23; sleep 0.5; key 19; sleep 0.3; key 22 22 22; sleep 0.3; key 23; sleep 1; dump c10-ask
 asked=0; has "Clear recent channels?" && asked=1
 tap Yes; sleep 0.8
-rc=$(prefs | grep -o 'name="live_recent">[^<]*' | sed 's/.*>//')
+rc=$(sql "SELECT channel FROM live_recent")
 [ $asked = 1 ] && [ -z "$rc" ] && elog | grep -q "recent cleared" && res C10 1 "asked, Yes cleared the recent channels" || res C10 0 "asked=$asked recent='$rc'"
 
 # C15 / C12 / C14: single OK while watching shows the info card, the controls with Info open (Back closes the row first)

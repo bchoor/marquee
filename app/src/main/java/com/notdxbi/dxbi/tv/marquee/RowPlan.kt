@@ -37,7 +37,7 @@ object RowPlan {
     fun fixed(page: String): List<Planned> {
         if (page == HomeActivity.ANIME) return emptyList()
         val cw = Planned(HomeActivity.CONTINUE, true, "", 6)
-        val live = Planned(HomeActivity.LIVE_ROW, true, Live.TYPE, 6).takeIf { page == HomeActivity.HOME && Prefs.text("live_recent").isNotBlank() }
+        val live = Planned(HomeActivity.LIVE_ROW, true, Live.TYPE, 6).takeIf { page == HomeActivity.HOME && Store.liveRecent().isNotEmpty() }
         val mine = Planned(HomeActivity.MY_LIST_ROW, false, "", 8)
         return (if (Prefs.continueFirst) listOf(cw, live, mine) else listOf(mine, cw, live)).filterNotNull()
     }
