@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A cleaner Home with one My List, and a Hub page for the streaming services (criteria: marquee/home-hub/criteria.md).
-# Stand-ins only: tools/screens/nuvio-standin.py (Nuvio profiles Bikram and Mom, a Stremio API, a Jellyfin under /jf,
+# Stand-ins only: tools/screens/nuvio-standin.py (two Nuvio profiles, the stand-in keys "bikram" and "mom" (from main), a Stremio API, a Jellyfin under /jf,
 # a Marquee server with the "hulu" plugin, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
 # and tools/screens/trakt-standin.py (a Trakt API). Never the live services.
 #  C1/C2 Home (Trakt signed in) has exactly Continue watching, Live TV, My List, Recently added, Recommended, Trending,
@@ -44,7 +44,7 @@ go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/hub >/dev/null
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
 
-# --- setup: Nuvio by TV code, the Stremio account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for Bikram
+# --- setup: Nuvio by TV code, the Stremio account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for profile A
 go --es testStremio "''" --es testNuvio $B/.well-known/nuvio --ez testSignedOut true; sleep 3
 for _ in 1 2; do go --es testNuvio $B/.well-known/nuvio --ez testNuvioLogin true; waitlog "signed in as" 12 && break; echo "setup: no Nuvio sign-in yet"; done
 go --es testStremio $B/api --es testProfile bikram --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \

@@ -9,7 +9,7 @@ PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests.
 the account's add-ons (Gamma) and an empty library. Tokens last 1 s, so a
 restarted app must refresh. Every request is logged as "METHOD PATH" (grant type included).
 
-POST /test/hub {"on": true} (tools/screens/tests/home-hub.sh): Bikram's profile gains "Stand-in Streaming" (catalogs
+POST /test/hub {"on": true} (tools/screens/tests/home-hub.sh): profile 1 gains "Stand-in Streaming" (catalogs
 Netflix movies and shows, HBO Max movies, Popular movies), the Stremio library has a title part-way and one on My List,
 a stand-in Jellyfin answers under /jf, a Marquee server under / serves the "hulu" plugin's Up next, and the profiles'
 My Lists (sync_*_library: profile 2 has one film) are kept; /test/library shows them and every library call. Each profile
