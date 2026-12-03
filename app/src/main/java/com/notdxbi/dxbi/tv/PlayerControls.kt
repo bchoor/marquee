@@ -364,6 +364,7 @@ class PlayerControls(
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "controls with info")
         show()
         if (infoBox.visibility != View.VISIBLE) toggleInfo()
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) handler.postDelayed({ android.util.Log.i("MarqueeLive", "controls 1 s on: visible $visible, info ${infoBox.visibility == View.VISIBLE}, focus ${activity.currentFocus?.javaClass?.simpleName}") }, 1000)
     }
 
     override fun show() {
@@ -388,6 +389,7 @@ class PlayerControls(
         private set
 
     override fun hide() {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && visible) android.util.Log.i("MarqueeLive", "controls hidden by " + Throwable().stackTrace.drop(1).take(3).joinToString(" < ") { it.methodName + ":" + it.lineNumber })
         // (a spot chosen but not yet settled is not lost)
         commitScrub()
         closePanel()
