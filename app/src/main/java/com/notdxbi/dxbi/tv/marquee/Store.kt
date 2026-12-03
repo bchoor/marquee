@@ -1,0 +1,337 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.os.Looper
+import android.os.SystemClock
+import com.notdxbi.dxbi.tv.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * What playing leaves behind, in a SQLite database on the TV (Bikram, 2026-12-03: "SQLite for all of them"):
+ * watch spots, watched marks, the Trakt send queue, the TV's Continue watching cards and dead sources.
+ *
+ * Each change is one row written (insert, update or delete by its key, a film or episode's "tt…" id), never the whole
+ * list rewritten. The rows are read once into memory when the app starts, off the main thread, so a page asks memory
+ * and never the disk; every write goes to the database on one background thread ("marquee-store"), in order.
+ * Android's own SQLite, no library. An older build's settings (one JSON text per list) are moved in on first start.
+ */
+object Store {
+    private const val TAG = "MarqueeStore"
+    /** The most spots kept per profile; the oldest go first */
+    const val MAX_SPOTS = 400
+    /** The most Trakt sends kept waiting */
+    const val MAX_QUEUE = 100
+
+    private val writer = Executors.newSingleThreadExecutor { Thread(it, "marquee-store") }
+    private val ready = CountDownLatch(1)
+    private var db: SQLiteDatabase? = null
+
+    /** Spots by profile ("" the main one), then by "id" or "id#CUT" */
+    private val spots = ConcurrentHashMap<String, ConcurrentHashMap<String, WatchState.Spot>>()
+    /** Watched marks by profile and kind ("mine": marked on this TV, "trakt": what Trakt said last) */
+    private val marks = ConcurrentHashMap<String, Set<String>>()
+    /** Trakt sends waiting, oldest first: row number and the send */
+    private val queue = ArrayList<Pair<Long, JSONObject>>()
+    private var queueNext = 1L
+    /** Continue watching cards by title: the provider's program id and the video it shows */
+    private val cards = ConcurrentHashMap<String, Pair<Long, String>>()
+    /** Dead sources by source key: when marked */
+    private val dead = ConcurrentHashMap<String, Long>()
+
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "marquee.db", null, 1) {
+        init { setWriteAheadLoggingEnabled(false) }
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE spots (profile TEXT NOT NULL, key TEXT NOT NULL, p REAL NOT NULL, ms INTEGER NOT NULL, d INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (profile, key))")
+            db.execSQL("CREATE TABLE marks (profile TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (profile, kind, id))")
+            db.execSQL("CREATE TABLE trakt_queue (n INTEGER PRIMARY KEY, job TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE watch_next (title TEXT PRIMARY KEY, program INTEGER NOT NULL, video TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE dead_sources (key TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+        }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    }
+
+    /** Opens the database, moves an older build's lists in, and reads every row into memory, all on the writer thread */
+    fun init(context: Context) {
+        if (ready.count == 0L || started) return
+        started = true
+        val app = context.applicationContext
+        writer.execute {
+            try {
+                val d = Helper(app).writableDatabase
+                db = d
+                migrate(d)
+                load(d)
+            } catch (t: Throwable) {
+                android.util.Log.w(TAG, "open failed: $t")
+            } finally { ready.countDown() }
+        }
+    }
+    @Volatile private var started = false
+
+    /** Waits for the rows to be read (they are long before any page needs them: the splash holds for seconds) */
+    private fun loaded() {
+        if (ready.count == 0L) return
+        val t = SystemClock.uptimeMillis()
+        ready.await(5, TimeUnit.SECONDS)
+        if (BuildConfig.DEBUG && Looper.myLooper() == Looper.getMainLooper()) android.util.Log.w(TAG, "main waited ${SystemClock.uptimeMillis() - t} ms for the store")
+    }
+
+    /** One write, on the writer thread, after every write asked before it */
+    private fun write(what: String, work: (SQLiteDatabase) -> Unit) {
+        writer.execute {
+            val d = db ?: return@execute
+            try {
+                work(d)
+                if (BuildConfig.DEBUG) android.util.Log.i(TAG, "write $what on ${Thread.currentThread().name}")
+            } catch (t: Throwable) { android.util.Log.w(TAG, "write $what failed: $t") }
+        }
+    }
+
+    private fun load(d: SQLiteDatabase) {
+        d.rawQuery("SELECT profile, key, p, ms, d, at FROM spots", null).use { c ->
+            while (c.moveToNext()) spots.getOrPut(c.getString(0)) { ConcurrentHashMap() }[c.getString(1)] =
+                WatchState.Spot(c.getFloat(2), c.getLong(3), c.getLong(4), c.getLong(5))
+        }
+        val m = HashMap<String, MutableSet<String>>()
+        d.rawQuery("SELECT profile, kind, id FROM marks", null).use { c ->
+            while (c.moveToNext()) m.getOrPut(markKey(c.getString(0), c.getString(1))) { HashSet() } += c.getString(2)
+        }
+        m.forEach { (k, v) -> marks[k] = v }
+        synchronized(queue) {
+            d.rawQuery("SELECT n, job FROM trakt_queue ORDER BY n", null).use { c ->
+                while (c.moveToNext()) try { queue += c.getLong(0) to JSONObject(c.getString(1)) } catch (_: Exception) {}
+            }
+            queueNext = (queue.lastOrNull()?.first ?: 0L) + 1
+        }
+        d.rawQuery("SELECT title, program, video FROM watch_next", null).use { c ->
+            while (c.moveToNext()) cards[c.getString(0)] = c.getLong(1) to c.getString(2)
+        }
+        d.rawQuery("SELECT key, at FROM dead_sources", null).use { c ->
+            while (c.moveToNext()) dead[c.getString(0)] = c.getLong(1)
+        }
+        if (BuildConfig.DEBUG) android.util.Log.i(TAG, "loaded spots ${spots.values.sumOf { it.size }}, marks ${marks.values.sumOf { it.size }}, " +
+            "queue ${queue.size}, cards ${cards.size}, dead ${dead.size}")
+    }
+
+    // ---- Watch spots ----
+
+    /** The profile's spots, by "id" or "id#CUT" */
+    fun spots(profile: String): Map<String, WatchState.Spot> { loaded(); return spots[profile] ?: emptyMap() }
+
+    fun putSpot(profile: String, key: String, s: WatchState.Spot) {
+        loaded()
+        val mine = spots.getOrPut(profile) { ConcurrentHashMap() }
+        mine[key] = s
+        val old = if (mine.size > MAX_SPOTS) mine.entries.sortedBy { it.value.at }.take(mine.size - MAX_SPOTS).map { it.key } else emptyList()
+        old.forEach { mine.remove(it) }
+        write("spot $key") { d ->
+            d.insertWithOnConflict("spots", null, ContentValues().apply {
+                put("profile", profile); put("key", key); put("p", s.pct); put("ms", s.ms); put("d", s.durationMs); put("at", s.at)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            old.forEach { d.delete("spots", "profile = ? AND key = ?", arrayOf(profile, it)) }
+        }
+    }
+
+    fun removeSpots(profile: String, keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        loaded()
+        val mine = spots[profile] ?: return
+        val gone = keys.filter { mine.remove(it) != null }
+        if (gone.isEmpty()) return
+        write("spot removed ${gone.joinToString(",")}") { d -> gone.forEach { d.delete("spots", "profile = ? AND key = ?", arrayOf(profile, it)) } }
+    }
+
+    // ---- Watched marks ----
+
+    private fun markKey(profile: String, kind: String) = "$kind\u0000$profile"
+
+    fun marks(profile: String, kind: String): Set<String> { loaded(); return marks[markKey(profile, kind)] ?: emptySet() }
+
+    /** The marks of [profile] and [kind] become [now]: only the ids added or taken off are written */
+    fun setMarks(profile: String, kind: String, now: Set<String>) {
+        loaded()
+        val k = markKey(profile, kind)
+        val added: List<String>
+        val gone: List<String>
+        synchronized(marks) {
+            val was = marks[k] ?: emptySet()
+            added = (now - was).toList(); gone = (was - now).toList()
+            if (added.isEmpty() && gone.isEmpty()) return
+            marks[k] = now.toSet()
+        }
+        write("marks $kind +${added.size} -${gone.size}") { d ->
+            d.beginTransaction()
+            try {
+                added.forEach { id -> d.insertWithOnConflict("marks", null, ContentValues().apply { put("profile", profile); put("kind", kind); put("id", id) }, SQLiteDatabase.CONFLICT_IGNORE) }
+                gone.forEach { id -> d.delete("marks", "profile = ? AND kind = ? AND id = ?", arrayOf(profile, kind, id)) }
+                d.setTransactionSuccessful()
+            } finally { d.endTransaction() }
+        }
+    }
+    fun addMark(profile: String, kind: String, id: String) = synchronized(marks) { setMarks(profile, kind, marks(profile, kind) + id) }
+    fun removeMark(profile: String, kind: String, id: String) = synchronized(marks) { setMarks(profile, kind, marks(profile, kind) - id) }
+
+    // ---- Trakt send queue ----
+
+    /** Adds a send at the end (the newest [MAX_QUEUE] are kept) */
+    fun queueAdd(job: JSONObject) {
+        loaded()
+        val n: Long
+        val drop: List<Long>
+        synchronized(queue) {
+            n = queueNext++
+            queue += n to job
+            drop = if (queue.size > MAX_QUEUE) queue.take(queue.size - MAX_QUEUE).map { it.first } else emptyList()
+            queue.removeAll { it.first in drop }
+        }
+        val text = job.toString()
+        write("queue add $n") { d ->
+            d.insertWithOnConflict("trakt_queue", null, ContentValues().apply { put("n", n); put("job", text) }, SQLiteDatabase.CONFLICT_REPLACE)
+            drop.forEach { d.delete("trakt_queue", "n = ?", arrayOf(it.toString())) }
+        }
+    }
+
+    /** The oldest send waiting, with its row number, or null */
+    fun queueFirst(): Pair<Long, JSONObject>? { loaded(); return synchronized(queue) { queue.firstOrNull() } }
+
+    /** That send is done with */
+    fun queueDone(n: Long) {
+        loaded()
+        synchronized(queue) { queue.removeAll { it.first == n } }
+        write("queue done $n") { d -> d.delete("trakt_queue", "n = ?", arrayOf(n.toString())) }
+    }
+
+    // ---- Continue watching cards (the TV home screen's Watch Next) ----
+
+    fun cards(): Map<String, Pair<Long, String>> { loaded(); return cards }
+
+    fun putCard(title: String, program: Long, video: String) {
+        loaded()
+        cards[title] = program to video
+        write("card $title") { d -> d.insertWithOnConflict("watch_next", null, ContentValues().apply { put("title", title); put("program", program); put("video", video) }, SQLiteDatabase.CONFLICT_REPLACE) }
+    }
+
+    fun removeCard(title: String) {
+        loaded()
+        if (cards.remove(title) == null) return
+        write("card removed $title") { d -> d.delete("watch_next", "title = ?", arrayOf(title)) }
+    }
+
+    // ---- Dead sources ----
+
+    fun dead(): Map<String, Long> { loaded(); return dead }
+
+    fun putDead(key: String, at: Long) {
+        loaded()
+        dead[key] = at
+        write("dead $key") { d -> d.insertWithOnConflict("dead_sources", null, ContentValues().apply { put("key", key); put("at", at) }, SQLiteDatabase.CONFLICT_REPLACE) }
+    }
+
+    fun removeDead(keys: Collection<String>) {
+        loaded()
+        val gone = keys.filter { dead.remove(it) != null }
+        if (gone.isEmpty()) return
+        write("dead removed ${gone.size}") { d -> gone.forEach { d.delete("dead_sources", "key = ?", arrayOf(it)) } }
+    }
+
+    // ---- Profiles and the debug test hooks ----
+
+    /** A profile renamed or removed ([new] empty): its spots and marks move with it */
+    fun moveProfile(old: String, new: String) {
+        loaded()
+        spots.remove(old)?.let { if (new.isNotEmpty()) spots[new] = it }
+        synchronized(marks) {
+            listOf("mine", "trakt").forEach { kind -> marks.remove(markKey(old, kind))?.let { if (new.isNotEmpty()) marks[markKey(new, kind)] = it } }
+        }
+        write("profile moved") { d ->
+            if (new.isEmpty()) {
+                d.delete("spots", "profile = ?", arrayOf(old)); d.delete("marks", "profile = ?", arrayOf(old))
+            } else {
+                d.delete("spots", "profile = ?", arrayOf(new)); d.delete("marks", "profile = ?", arrayOf(new))
+                d.execSQL("UPDATE spots SET profile = ? WHERE profile = ?", arrayOf(new, old))
+                d.execSQL("UPDATE marks SET profile = ? WHERE profile = ?", arrayOf(new, old))
+            }
+        }
+    }
+
+    /** Debug "testNewTv": spots, marks, the Trakt queue and dead sources all go (the TV's own Watch Next cards stay) */
+    fun clearForNewTv() {
+        loaded()
+        spots.clear(); synchronized(marks) { marks.clear() }; synchronized(queue) { queue.clear() }; dead.clear()
+        val done = CountDownLatch(1)
+        write("cleared") { d -> listOf("spots", "marks", "trakt_queue", "dead_sources").forEach { d.delete(it, null, null) }; done.countDown() }
+        // written before the test stops the app
+        done.await(2, TimeUnit.SECONDS)
+    }
+
+    /** Debug "testReset": no dead sources */
+    fun clearDead() = removeDead(dead().keys.toList())
+
+    // ---- An older build's settings, moved in once ----
+
+    private fun migrate(d: SQLiteDatabase) {
+        val old = Prefs.keysWhere { k ->
+            k == "watch_spots" || k.startsWith("watch_spots:") || k == "watched_eps" || k.startsWith("watched_eps:") ||
+                k == "trakt_watched" || k.startsWith("trakt_watched:") || k == "trakt_queue" || k == "watch_next" || k == "dead_sources"
+        }
+        if (old.isEmpty()) return
+        val counts = HashMap<String, Int>()
+        d.beginTransaction()
+        try {
+            for (k in old) {
+                val profile = k.substringAfter(':', "")
+                when (k.substringBefore(':')) {
+                    "watch_spots" -> json(Prefs.text(k))?.let { o ->
+                        for (key in o.keys()) {
+                            val s = o.optJSONObject(key) ?: continue
+                            d.insertWithOnConflict("spots", null, ContentValues().apply {
+                                put("profile", profile); put("key", key); put("p", s.optDouble("p").toFloat()); put("ms", s.optLong("ms")); put("d", s.optLong("d")); put("at", s.optLong("at"))
+                            }, SQLiteDatabase.CONFLICT_REPLACE)
+                            counts.merge("spots", 1, Int::plus)
+                        }
+                    }
+                    "watched_eps", "trakt_watched" -> Prefs.set(k).forEach { id ->
+                        d.insertWithOnConflict("marks", null, ContentValues().apply {
+                            put("profile", profile); put("kind", if (k.startsWith("watched_eps")) "mine" else "trakt"); put("id", id)
+                        }, SQLiteDatabase.CONFLICT_IGNORE)
+                        counts.merge("marks", 1, Int::plus)
+                    }
+                    "trakt_queue" -> try { JSONArray(Prefs.text(k).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }.let { a ->
+                        for (i in 0 until a.length()) {
+                            val job = a.optJSONObject(i) ?: continue
+                            d.insert("trakt_queue", null, ContentValues().apply { put("job", job.toString()) })
+                            counts.merge("queue", 1, Int::plus)
+                        }
+                    }
+                    "watch_next" -> json(Prefs.text(k))?.let { o ->
+                        for (title in o.keys()) {
+                            val c = o.optJSONObject(title) ?: continue
+                            d.insertWithOnConflict("watch_next", null, ContentValues().apply { put("title", title); put("program", c.optLong("p")); put("video", c.optString("v")) }, SQLiteDatabase.CONFLICT_REPLACE)
+                            counts.merge("cards", 1, Int::plus)
+                        }
+                    }
+                    "dead_sources" -> json(Prefs.text(k))?.let { o ->
+                        for (key in o.keys()) {
+                            d.insertWithOnConflict("dead_sources", null, ContentValues().apply { put("key", key); put("at", o.optLong(key)) }, SQLiteDatabase.CONFLICT_REPLACE)
+                            counts.merge("dead", 1, Int::plus)
+                        }
+                    }
+                }
+            }
+            d.setTransactionSuccessful()
+        } finally { d.endTransaction() }
+        // only once every row is in: the old lists go
+        Prefs.removeWhere { it in old }
+        if (BuildConfig.DEBUG) android.util.Log.i(TAG, "migrated ${old.sorted().joinToString(",")}: $counts")
+    }
+
+    private fun json(t: String) = try { JSONObject(t.ifEmpty { "{}" }) } catch (_: Exception) { null }
+}
