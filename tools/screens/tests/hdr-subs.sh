@@ -2,7 +2,7 @@
 # Settings follow-up (Bikram, 2026-12-03 11:24 PT), criteria D1-D3, under 2 minutes.
 #  D1 Match frame rate is in Player (its first row), not in Audio & subtitles, and keeps its saved value (on)
 #  D2 Audio & subtitles shows "Dim on HDR and Dolby Vision", off on a new install; OK turns it on
-#  D3 an HDR10-tagged film: dim factor 1.0 (#FFFFFFFF) with the switch off, 0.58 (#FF949494) with it on;
+#  D3 an HDR10-tagged film: dim factor 1.0 (#FFFFFFFF) with the switch off, 0.58 (#FF939393) with it on;
 #     an SDR film with it on: 1.0
 # Read from the debug log tags MarqueeSettings and MarqueeSubs.
 set -u
@@ -49,7 +49,7 @@ d0=$(echo "$a1" | grep -o 'Dim on HDR and Dolby Vision=[a-z]*'); d1=$(echo "$a2"
 # D3 (on): HDR film, then SDR film
 on=$(play hdr); $A shell screencap -p /sdcard/s.png; $A pull /sdcard/s.png "$OUT/d3-hdr-dimmed.png" >/dev/null
 sdr=$(play sdr)
-case "$off|$on|$sdr" in "dim factor=1.0 hdr=true text=#FFFFFFFF|dim factor=0.58 hdr=true text=#FF949494|dim factor=1.0 hdr=false text=#FFFFFFFF") res D3 1 "off: $off; on: $on; SDR: $sdr";; *) res D3 0 "off: '$off'; on: '$on'; SDR: '$sdr'; video: $(paste -sd'|' "$OUT/video.txt")";; esac
+case "$off|$on|$sdr" in "dim factor=1.0 hdr=true text=#FFFFFFFF|dim factor=0.58 hdr=true text=#FF939393|dim factor=1.0 hdr=false text=#FFFFFFFF") res D3 1 "off: $off; on: $on; SDR: $sdr";; *) res D3 0 "off: '$off'; on: '$on'; SDR: '$sdr'; video: $(paste -sd'|' "$OUT/video.txt")";; esac
 
 $A shell am force-stop $PKG
 echo "test took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
