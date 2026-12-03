@@ -783,7 +783,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             strip.addView(tile, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap })
         }
         recentBox.addView(strip)
-        recentBox.addView(act.label("▼ Menu: pause, back to live, audio, subtitles", 13f, Ui.MUTED).apply { setPadding(0, act.dp(12), 0, 0) })
+        // the row's own keys where the remote is (Bikram, 2026-12-03: the player's keys belong to OK, not this row)
+        val keys = if (downRow == 1 && list.isNotEmpty()) listOf("OK" to "Tune", "Hold OK" to "Favorite", "▲" to "Buttons", "BACK" to "Close")
+            else listOfNotNull("OK" to "Open", ("▼" to "Channels").takeIf { list.isNotEmpty() }, "▲" to "Close")
+        recentBox.addView(act.keyHints(*keys.toTypedArray()).apply { setPadding(0, act.dp(12), 0, 0) })
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row hint " + keys.joinToString(" · ") { "${it.first} ${it.second}" })
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row tab $downTab cards ${list.size} shown $downStart-${minOf(list.size, downStart + vis) - 1} at $recentIdx")
     }
 

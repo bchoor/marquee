@@ -84,7 +84,7 @@ class PlayerControls(
 
     /** Info: the controls grow upward with what's playing (poster, date, rating, description, starring); again shuts it */
     private fun toggleInfo() {
-        if (infoBox.visibility == View.VISIBLE) { infoBox.visibility = View.GONE; return }
+        if (infoBox.visibility == View.VISIBLE) { infoShown(false); return }
         val get = info ?: return
         infoJob?.cancel()
         infoJob = activity.lifecycleScope.launch {
@@ -98,9 +98,18 @@ class PlayerControls(
             put(R.id.info_line, i.line, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
             put(R.id.info_desc, i.desc, com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
             put(R.id.info_people, i.people, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
-            infoBox.visibility = View.VISIBLE
+            infoShown(true)
             poke()
         }
+    }
+
+    /** The Info panel open or shut, and the Info button says which: filled while open, outline while shut (Bikram, 2026-12-03) */
+    private var infoOn = false
+    private fun infoShown(on: Boolean) {
+        infoOn = on
+        infoBox.visibility = if (on) View.VISIBLE else View.GONE
+        activity.findViewById<android.widget.ImageView>(R.id.ctl_info).setImageResource(if (on) R.drawable.ic_info_on else R.drawable.ic_info)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "info button " + if (on) "on" else "off")
     }
 
     /** Live TV: how far behind live (the time on the right reads LIVE or -m:ss) */
@@ -370,7 +379,7 @@ class PlayerControls(
             fun text(id: Int) = activity.findViewById<TextView>(id)?.takeIf { it.isShown }?.text?.toString().orEmpty()
             val ten = listOf("ctl_rewind", "ctl_forward").count { activity.resources.getIdentifier(it, "id", activity.packageName) != 0 }
             android.util.Log.i("MarqueeLive", "controls 1 s on: visible $visible, play ${play.width}px, live ${shown(R.id.ctl_live)}, ten-second buttons $ten, " +
-                "info title '${text(R.id.info_title)}' line '${text(R.id.info_line)}' desc '${text(R.id.info_desc)}'")
+                "info title '${text(R.id.info_title)}' line '${text(R.id.info_line)}' desc '${text(R.id.info_desc)}', info button ${if (infoOn) "on" else "off"}")
         }, 1000)
     }
 
@@ -400,7 +409,7 @@ class PlayerControls(
         // (a spot chosen but not yet settled is not lost)
         commitScrub()
         closePanel()
-        infoBox.visibility = View.GONE
+        infoShown(false)
         // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
         // timeline (a key only goes to a focused view that has bounds; before, it fell to the full-screen player view)
         root.visibility = View.INVISIBLE
