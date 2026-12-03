@@ -6,7 +6,8 @@
 #  C3 Cancel stops the polling; the password sign-in still works
 #  C4 the Marquee server dialog's QR opens a page on the TV: a wrong address is refused, a good one is saved, the page stops
 #  C5 a Jellyfin sign-in goes to the Nuvio profile's media servers (provider jellyfin, address, token, user)
-#  C6 a new TV on the same Nuvio profile is signed in to Jellyfin with no typing and loads its rows; a profile without one: Sign in
+#  C6 a new TV on the same Nuvio profile is signed in to Jellyfin with no typing and loads its rows
+#  C16 another profile of the account, with no Jellyfin of its own, gets the first profile's sign-in and the server address
 #  C7 the Marquee server address goes to the Nuvio TV settings (Nuvio's own settings kept) and a new TV gets it
 #  C8 Stremio only (no Nuvio): nothing goes to Nuvio
 #  C10 screenshot of Settings > Local library (before and after runs)
@@ -106,8 +107,9 @@ locallib; dump c10-local-library; si=$(has "Signed in as home" && echo 1 || echo
 res C7 $([ "$b" = "('$JF', {'kept': True})" ] && [ "$srv" = "$JF" ] && echo 1 || echo 0) "Nuvio TV settings after the save: $b; new TV's address: $srv"
 main --es testProfile kids
 waitlog "pulled profile 3" 10 >/dev/null; sleep 0.5
-kt=$(pref emby_token)
-res C6 $([ -n "$tok" ] && [ $rows = 1 ] && [ $si = 1 ] && [ -z "$kt" ] && echo 1 || echo 0) "new TV: $line; token=$tok; Jellyfin rows read with it=$rows; Settings Signed in as home=$si; profile without Jellyfin signed out=$([ -z "$kt" ] && echo yes || echo no)"
+kt=$(pref emby_token); ks=$(pref server_url)
+res C6 $([ -n "$tok" ] && [ $rows = 1 ] && [ $si = 1 ] && echo 1 || echo 0) "new TV: $line; token=$tok; Jellyfin rows read with it=$rows; Settings Signed in as home=$si"
+res C16 $([ -n "$kt" ] && [ "$kt" = "$tok" ] && [ "$ks" = "$JF" ] && echo 1 || echo 0) "another profile with no Jellyfin of its own: token=$kt (first profile's: $tok), server address=$ks"
 
 # --- C8: Stremio only: a Jellyfin sign-in sends nothing to Nuvio
 go --ez testNuvioSignOut true --es testProfile "''" --ez testJellyfinReset true
