@@ -407,6 +407,30 @@ class PlayerActivity : AppCompatActivity() {
         return (off - target).coerceAtLeast(0L)
     }
 
+    /**
+     * Live TV subtitles (Bikram, 2026-12-03): live captions often run late, so a channel starts without them unless they
+     * were turned on for it in the Subtitles menu; then its track in Settings' language, or one with no language tag
+     * (many channels' copies carry none). Set before each tune, so a channel's own track is picked as it loads.
+     */
+    private fun liveSubtitles(exo: Player) {
+        val id = live?.playing?.id ?: return
+        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubs(id)
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
+            .setPreferredTextLanguage(com.notdxbi.dxbi.tv.marquee.Prefs.subtitleLanguage)
+            .setSelectUndeterminedTextLanguage(on)
+            .build()
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live subtitles ${if (on) "on" else "off"} for $id")
+    }
+
+    /** A subtitle track or Off was picked in the Subtitles menu: on Live TV, remembered for this channel */
+    fun subtitlesPicked(shown: Boolean) {
+        val id = live?.playing?.id ?: return
+        com.notdxbi.dxbi.tv.marquee.Store.setLiveSubs(id, shown)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live subtitles remembered ${if (shown) "on" else "off"} for $id")
+    }
+
     private fun goLive() { player?.let { it.seekToDefaultPosition(); it.play() }; if (::controls.isInitialized) (controls as? PlayerControls)?.paint() }
 
     private val reportProgress = object : Runnable {
@@ -911,6 +935,7 @@ class PlayerActivity : AppCompatActivity() {
                     // resolution (SD to HD), kept the old picture frozen while the new sound played.
                     // stop() releases it; the last frame stays up until the new channel's first one.
                     exo.stop()
+                    liveSubtitles(exo)
                     exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
                     exo.prepare()
                     exo.playWhenReady = true

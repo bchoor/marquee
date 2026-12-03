@@ -34,12 +34,15 @@ object TestSeed {
         // "testLive": a base URL serving test.mp4 and logo.png; four channels, three of them watched (C3 newest)
         i.getStringExtra("testLive")?.let { base ->
             val m3u = StringBuilder("#EXTM3U\n")
-            for (n in 1..4) m3u.append("#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$base/logo.png\" group-title=\"US News\",Channel $n\n$base/test.mp4\n")
+            // "testLiveFile": each channel's address under base, {n} = its number (default test.mp4); "testLiveLast": the channel to open on
+            val file = i.getStringExtra("testLiveFile") ?: "test.mp4"
+            for (n in 1..4) m3u.append("#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$base/logo.png\" group-title=\"US News\",Channel $n\n$base/${file.replace("{n}", "$n")}\n")
             File(ctx.filesDir, "live-playlist.m3u").writeText(m3u.toString())
             Prefs.setText("live_playlist", "$base/playlist.m3u")
             // the guide, when the stand-in serves one (tools/screens/tests/live-redesign.sh)
             Prefs.setText("live_epg", "$base/epg.xml.gz")
             Prefs.setText("live_recent", i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2")
+            i.getStringExtra("testLiveLast")?.let { Live.lastId = it }
         }
     }
 
