@@ -56,7 +56,11 @@ top=$($A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mRe
 
 # L3: Back to Live TV: tuned again, first frame
 $A logcat -c
-key 4; waitlog "live first frame" 4 || { key 4; waitlog "live first frame" 6; }
+front() { $A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[A-Za-z]*Activity' | tail -1; }
+# Back until Live TV is in front again (Home may first close its menu), then up to 10 s for the tune and its first frame
+for k in 1 2 3; do key 4; sleep 1; [ "$(front)" = PlayerActivity ] && break; done
+echo "Live TV in front after $k Back"
+waitlog "live tune" 4 >/dev/null; waitlog "live first frame" 10 >/dev/null
 L=$(elog); t=$(echo "$L" | grep -c 'live tune'); f=$(echo "$L" | grep -c 'live first frame')
 [ "$t" -ge 1 ] && [ "$f" -ge 1 ] && res L3 1 "back on Live TV: tuned again ($t), first frame drawn" || res L3 0 "tunes $t, first frames $f: $(echo "$L" | tr '\n' ';')"
 
