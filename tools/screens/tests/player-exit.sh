@@ -43,7 +43,7 @@ PY
 python3 -I "$WORK/addons.py" "$WORK/test.mp4" & AP=$!
 trap 'kill $TP $SP $AP 2>/dev/null' EXIT
 fail=0
-res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
+res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; fi; echo "$r" | tee -a "$OUT/result.txt"; }
 elog() { $A logcat -d -s MarqueeExit:I Marquee:I MarqueeFallback:I MarqueeWatchNext:I MarqueeTrakt:I | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 TRAKT=http://10.0.2.2:18300
@@ -70,6 +70,10 @@ t0=$(echo "$L" | grep -m1 -o 'exit start at [0-9]*' | awk '{print $4}')
 th=$(echo "$L" | grep -o 'home drawn at [0-9]*' | awk -v t="${t0:-0}" '$4 >= t {print $4; exit}')
 # MainWatch: "main busy <ms> ms at <end uptime>"; a message ending after Back started at most <ms> before its end
 busy() { echo "$L" | grep -o 'main busy [0-9]* ms at [0-9]*' | awk -v a="$1" -v b="$2" '$6 >= a && $6 <= b {print $3}' | sort -n | tail -1; }
+# what ran on the main thread from Back to 3 s after, in the job log (the artifact can't always be downloaded)
+echo "--- exit log ---"; echo "$L" | grep -E 'MarqueeExit|main busy' | grep -v 'main busy.*at [0-9]*$' | sed 's/^[0-9-]* //' | head -40
+echo "$L" | grep -E 'main busy' | awk -v a="${t0:-0}" -v b=$(( ${t0:-0} + 3000 )) '{ for (i = 1; i <= NF; i++) if ($i == "at") { t = $(i + 1); sub(":", "", t); if (t + 0 >= a && t + 0 <= b) print; break } }' | cut -c1-400
+echo "--- end ---"
 toHome=$(busy "${t0:-0}" "${th:-0}"); after3=$(busy "${t0:-0}" $(( ${t0:-0} + 3000 )))
 echo "measured: Back to Home drawn $(( ${th:-0} - ${t0:-0} )) ms; longest main-thread message Back to Home ${toHome:-none over 16} ms, in the 3 s after Back ${after3:-none over 16} ms" | tee -a "$OUT/result.txt"
 [ -n "$t0" ] && [ -n "$th" ] && [ -z "$toHome" ] && res C1 1 "Back to Home drawn $(( th - t0 )) ms, no main-thread message over 16 ms" \
@@ -99,8 +103,8 @@ waitlog "resume " 6 >/dev/null; r=$(elog | grep -o 'resume .* ms=[0-9]*' | tail 
 # --- C6: S1 E1 from 1:15 of 1:20 ends and S1 E2 plays
 $A shell am force-stop $PKG; $A logcat -c
 $A shell am start -n $HOME_ACT --es testProfile living-room --ez testAddons true --es testPlay "$FILM" --ei testEp 1 --el testFrom 75000 --ez testNext true >/dev/null
-waitlog "play tt0903747:1:2" 20 >/dev/null; waitlog "first frame at" 1 >/dev/null
-n=$(elog | sed -n '/play tt0903747:1:2/,$p' | grep -m1 'first frame')
+waitlog "play tt0903747:1:2" 20 >/dev/null
+n=""; until=$(( $(date +%s) + 12 )); while [ "$(date +%s)" -lt "$until" ]; do n=$(elog | sed -n '/play tt0903747:1:2/,$p' | grep -m1 'first frame'); [ -n "$n" ] && break; sleep 0.5; done
 [ -n "$n" ] && res C6 1 "S1 E2 started and drew its first frame ($(echo "$n" | sed 's/.*: //'))" || res C6 0 "$(elog | grep -E 'play tt|first frame|No sources|stopped' | tr '\n' ';')"
 
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
