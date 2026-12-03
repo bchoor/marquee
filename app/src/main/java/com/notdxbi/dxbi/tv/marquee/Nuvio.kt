@@ -25,7 +25,9 @@ import java.util.concurrent.TimeUnit
  * their name as Marquee writes it ([Plugins.profileName]), so "Mom" is "mom" everywhere else in the app.
  */
 object Nuvio {
-    private const val DISCOVERY = "https://api.nuvio.tv/.well-known/nuvio"
+    private const val OFFICIAL = "https://api.nuvio.tv/.well-known/nuvio"
+    /** Nuvio's own discovery file; a debug build can be pointed at a stand-in (tools/screens/tests/nuvio-account.sh) */
+    private val DISCOVERY get() = Prefs.text("test_nuvio").takeIf { com.notdxbi.dxbi.tv.BuildConfig.DEBUG && it.isNotEmpty() } ?: OFFICIAL
     private val JSON = "application/json".toMediaType()
     private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build() }
     private val refreshing = Mutex()
@@ -236,6 +238,7 @@ object Nuvio {
             .map { u -> if (u.substringBefore('?').endsWith("/manifest.json")) u else u.substringBefore('?').trimEnd('/') + "/manifest.json" + u.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" } }
             .map { u -> async { try { Addon(u, Api.get(u, 10_000)) } catch (_: Exception) { null } } }
             .awaitAll().filterNotNull()
+            .also { list -> if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
     }
 
     /** "2026-12-03T05:40:00.123+00:00" to millis (Android 7 has no java.time) */

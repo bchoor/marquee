@@ -286,7 +286,8 @@ object Api {
     val signedIn get() = authKey != null || Nuvio.signedIn
 
     suspend fun addons(): List<Addon> {
-        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } } + Plugins.addons()
+        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
+            .also { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Plugins.addons()
         // a Nuvio account gives each profile its own add-ons, in the account's order
         if (Nuvio.signedIn) return Nuvio.addons(Plugins.profile) + Plugins.addons()
         val key = authKey ?: throw ApiError("signed out")
