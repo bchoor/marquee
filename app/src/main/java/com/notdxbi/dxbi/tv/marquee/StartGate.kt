@@ -146,7 +146,7 @@ class StartGate(private val activity: AppCompatActivity) {
             tag = name
         }
         val holder = FrameLayout(ctx).apply { clipChildren = false }
-        val ring = View(ctx).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(ctx.dp(1), 0x33FFFFFF) } }
+        val ring = View(ctx).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(ctx.dp(1), Ui.GATE_RING) } }
         holder.addView(ring, FrameLayout.LayoutParams(ctx.dp(110), ctx.dp(110), Gravity.CENTER))
         val face = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -181,7 +181,7 @@ class StartGate(private val activity: AppCompatActivity) {
                 // debug: what the focus shows once it has grown, for tools/screens/tests/nuvio-account.sh (D2)
                 if (has && box.isFocused && com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "focus $label scale=${box.scaleX} ring=${ring.scaleX > 1f} tint=${hex(shownColor)}")
             }.start()
-            (ring.background as GradientDrawable).setStroke(ctx.dp(if (has) 3 else 1), if (has) Color.WHITE else 0x33FFFFFF)
+            (ring.background as GradientDrawable).setStroke(ctx.dp(if (has) 3 else 1), if (has) Color.WHITE else Ui.GATE_RING)
             // the avatar grows from 98 to 104 dp inside its ring, as Nuvio's does
             val grow = if (has) 104f / 98f else 1f
             for (v in listOf(face, letter, ring)) v.animate().scaleX(grow).scaleY(grow).setDuration(160).start()
@@ -228,8 +228,8 @@ class StartGate(private val activity: AppCompatActivity) {
                 val active = i == typed.length && !working
                 c.background = GradientDrawable().apply {
                     cornerRadius = ctx.dp(8).toFloat()
-                    setColor(if (error) 0xC2311818.toInt() else 0x1AFFFFFF)
-                    setStroke(ctx.dp(if (active) 3 else 1), when { error -> 0xFFE35D5D.toInt(); active -> Color.WHITE; else -> 0x40FFFFFF })
+                    setColor(if (error) Ui.GATE_PIN_ERROR_BG else Ui.GATE_PIN_BOX)
+                    setStroke(ctx.dp(if (active) 3 else 1), when { error -> Ui.GATE_PIN_ERROR; active -> Color.WHITE; else -> Ui.GATE_PIN_EDGE })
                 }
             }
         }
@@ -259,7 +259,7 @@ class StartGate(private val activity: AppCompatActivity) {
                     else {
                         error = true
                         support.text = if (wrong == "Wrong PIN") "Current PIN is incorrect." else wrong
-                        support.setTextColor(0xFFFF8E8E.toInt())
+                        support.setTextColor(Ui.GATE_PIN_ERROR_TEXT)
                         draw()
                     }
                 }
@@ -315,11 +315,11 @@ class StartGate(private val activity: AppCompatActivity) {
     }
 
     companion object {
-        private const val BASE = 0xFF121212.toInt()
-        private const val ELEVATED = 0xFF1E1E1E.toInt()
-        private const val GOLD = 0xFFFFB300.toInt()
+        private const val BASE = Ui.GATE_BASE
+        private const val ELEVATED = Ui.GATE_ELEVATED
+        private const val GOLD = Ui.GATE_GOLD
         private const val SUPPORT = "Use your remote or keyboard to enter 4 digits."
-        private val PALETTE = intArrayOf(0xFF1E88E5.toInt(), 0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFF8E24AA.toInt(), 0xFFFB8C00.toInt(), 0xFF00897B.toInt())
+        private val PALETTE = Ui.GATE_PALETTE
 
         /** A profile's colour: its Nuvio colour, else one of Nuvio's by its place */
         fun colorOf(name: String): Int {
