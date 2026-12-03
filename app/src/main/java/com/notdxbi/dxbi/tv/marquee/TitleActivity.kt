@@ -1887,6 +1887,8 @@ open class TitleActivity : PageActivity() {
         val wasWill = adapter.willPlay
         // the card the remote is on, if it is in the list
         val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
+        // the list showing its top before the update (a late better source goes above the first card shown)
+        val atTop = ::sourcesList.isInitialized && !sourcesList.canScrollVertically(-1) && !sourcesList.canScrollHorizontally(-1)
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
@@ -1908,6 +1910,9 @@ open class TitleActivity : PageActivity() {
             val at = shown.indexOfFirst { it.key == will }
             if (at >= 0) sourcesList.post { sourcesList.scrollToPosition(0); itemAt(sourcesList, at) }
         }
+        // the remote elsewhere on the page (Play, the buttons): the list stays at its top, so WILL PLAY stays in view
+        // and the remote comes into the list at the top
+        else if (onCard == null && atTop && ::sourcesList.isInitialized) sourcesList.post { sourcesList.scrollToPosition(0) }
         if (BuildConfig.DEBUG && ::sourcesList.isInitialized) sourcesList.post {
             val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
             android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will")

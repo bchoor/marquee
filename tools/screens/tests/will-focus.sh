@@ -3,6 +3,7 @@
 # Stand-in add-ons (debug hook testAddons): AIOStreams answers at once, Torrentio 6 s later with a 4K source.
 #  W1 remote on the WILL PLAY card when Torrentio answers: it is on the WILL PLAY card after, and that card is on screen
 #  W2 remote moved down to another card first: it stays on that card (the remote is never pulled back)
+#  W3 remote left on Play while Torrentio answers: the list stays at its top; Down then lands on Torrentio's 4K (WILL PLAY, top card)
 # Prints PASS/FAIL per check. Under 2 minutes.
 set -u
 OUT=${OUT:-screens}
@@ -37,6 +38,12 @@ else res W1 0 "'$l'; '$b'"; fi
 stop; title; key 20; key 20; sleep 6.5
 l=$(log | grep 'focus was=' | grep -v 'focus was=null' | tail -1)
 case "$l" in *"focus was=aio.1080p.mkv now=aio.1080p.mkv"*) res W2 1 "$l";; *) res W2 0 "'$l'";; esac
+
+# W3: no key until Torrentio has answered, then Down
+stop; title; sleep 6.5; key 20; sleep 0.5
+f=$(focused); d=$(echo "$f" | grep -o 'content-desc="[^"]*"'); w=$(log | grep -o 'will was=[^ ]* now=[^ ]*' | tail -1 | sed 's/.* now=//')
+$A shell screencap -p /sdcard/w3.png; $A pull /sdcard/w3.png "$OUT/w3-top-after-play.png" >/dev/null
+case "$d|$w" in *Torrentio*'|torrentio.2160p.mkv') res W3 1 "$d, will $w";; *) res W3 0 "'$d', will '$w'";; esac
 
 $A shell am start -n $HOME_ACT --ez testAddons false >/dev/null
 echo "test took $(( $(date +%s) - T1 )) s" | tee -a "$OUT/result.txt"
