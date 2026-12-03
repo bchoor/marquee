@@ -1,0 +1,3 @@
+# Leaving the player (tools/screens/tests/player-exit.sh has the checks): the test film plays, then one Back.
+# The screenshot is the screen 1 s after Back (the player gone).
+exit: PLAYSTATS BACK WAIT1

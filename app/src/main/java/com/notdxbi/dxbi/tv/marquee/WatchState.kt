@@ -112,6 +112,8 @@ object WatchState {
     }
 
     /** The player stopped: keep where (or that it finished), here and on Trakt */
+    // synchronized: a closed player keeps its spot on the marquee-close thread while the main thread may keep another
+    @Synchronized
     fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean, report: String? = "stopped", cut: String = "") {
         if (videoId.isEmpty() || durationMs <= 0) return
         // a plugin's episode: the plugin keeps its own Up next (Trakt has no ids for it)
@@ -134,6 +136,7 @@ object WatchState {
     }
 
     /** Marked watched by hand: no bar left */
+    @Synchronized
     fun markedWatched(videoId: String) {
         val all = local(); localCuts(all, videoId).forEach { all.remove(it) }; Prefs.setText(KEY, all.toString())
         remote = remote - videoId
