@@ -236,7 +236,7 @@ object Nuvio {
             .map { it.optString("url").trim() }
             .filter { it.startsWith("http") }
             .map { u -> if (u.substringBefore('?').endsWith("/manifest.json")) u else u.substringBefore('?').trimEnd('/') + "/manifest.json" + u.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" } }
-            .map { u -> async { try { Addon(u, Api.get(u, 10_000)) } catch (_: Exception) { null } } }
+            .map { u -> async { try { Addon(u, Api.read(u, 10_000) { it }) } catch (_: Exception) { null } } }
             .awaitAll().filterNotNull()
             .also { list -> if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
     }
