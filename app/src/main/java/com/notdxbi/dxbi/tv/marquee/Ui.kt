@@ -51,6 +51,18 @@ object Ui {
     const val TORBOX = 0xFF5B4BB5.toInt()
     const val EASYNEWS = 0xFF1E6E8C.toInt()
     const val USENET = 0xFF9A5B12.toInt()
+    // the start gate (Who's watching?, PIN, loading), as NuvioTV has them
+    const val GATE_BASE = 0xFF121212.toInt()
+    const val GATE_ELEVATED = 0xFF1E1E1E.toInt()
+    const val GATE_GOLD = 0xFFFFB300.toInt()
+    const val GATE_RING = 0x33FFFFFF
+    const val GATE_PIN_BOX = 0x1AFFFFFF
+    const val GATE_PIN_EDGE = 0x40FFFFFF
+    const val GATE_PIN_ERROR_BG = 0xC2311818.toInt()
+    const val GATE_PIN_ERROR = 0xFFE35D5D.toInt()
+    const val GATE_PIN_ERROR_TEXT = 0xFFFF8E8E.toInt()
+    /** A profile's colour when its account gives none, by its place */
+    val GATE_PALETTE = intArrayOf(0xFF1E88E5.toInt(), 0xFFE53935.toInt(), 0xFF43A047.toInt(), 0xFF8E24AA.toInt(), 0xFFFB8C00.toInt(), 0xFF00897B.toInt())
     /** How much a focused poster or card grows: little, so it never crowds the row's title */
     const val GROW = 1.04f
     /** How much a focused pill, tab or chip grows */
@@ -398,8 +410,16 @@ fun <T : View> T.clipsOwnEdges(): T = apply {
     if (this is ViewGroup) { clipChildren = false; clipToPadding = false }
 }
 
-/** A sideways row of chips or pills; [edge] is the fade and the room kept for the focused one */
-fun hScroll(ctx: Context, content: View, edge: Int = 24) = android.widget.HorizontalScrollView(ctx).apply {
+/**
+ * A sideways row of chips or pills; [edge] is the fade and the room kept for the focused one.
+ * The fade covers the whole edge, padding included: Android draws a fading edge inside the padding by default,
+ * which left the padding strip past it unfaded (a chip cut off at the scroller's edge).
+ */
+fun hScroll(ctx: Context, content: View, edge: Int = 24): android.widget.HorizontalScrollView = object : android.widget.HorizontalScrollView(ctx) {
+    override fun isPaddingOffsetRequired() = true
+    override fun getLeftPaddingOffset() = -paddingLeft
+    override fun getRightPaddingOffset() = paddingRight
+}.apply {
     isHorizontalScrollBarEnabled = false
     clipToPadding = false
     isHorizontalFadingEdgeEnabled = true

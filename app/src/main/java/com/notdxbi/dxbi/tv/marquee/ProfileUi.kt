@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
+import android.content.Intent
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,162 +16,176 @@ import androidx.lifecycle.lifecycleScope
 import coil3.asDrawable
 import coil3.request.transformations
 import com.notdxbi.dxbi.tv.BuildConfig
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Profiles on screen, all stock dialogs: "Who's watching?" (the side menu's profile and the launch),
- * and Manage profiles (Settings and the picker): rename, add, remove and each profile's Trakt account.
- * Every change goes through [Household.changed], so a Marquee server passes it on to the other TVs.
+ * Profiles on screen, all stock dialogs: "Who's watching?" (the side menu's profile), a Nuvio profile's PIN, and
+ * Manage profiles (from Who's watching?): the accounts, and the Nuvio account's profiles (add, rename, remove).
+ * Profiles come only from the signed-in accounts: a change is made on the account, never kept on the TV alone.
  */
 object ProfileUi {
-    /** "Who's watching?": the stock list; a different profile reloads the screen for it. Manage profiles sits under it */
+    /** "Who's watching?": the stock list; a different profile reloads the screen for it */
     fun picker(act: AppCompatActivity) {
         val names = listOf("") + Plugins.profiles
         val now = names.indexOf(Plugins.profile).coerceAtLeast(0)
         Trakt.refreshAvatars(names)
         AlertDialog.Builder(act)
             .setTitle("Who's watching?")
-            .setSingleChoiceItems(rows(act, names, false), now) { d, i ->
+            .setSingleChoiceItems(rows(act, names), now) { d, i ->
                 d.dismiss()
-                if (names[i] != Plugins.profile) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
+                if (names[i] != Plugins.profile) unlock(act, names[i]) { Plugins.useProfile(names[i]); Session.addons = emptyList(); act.recreate() }
             }
             .setNeutralButton("Manage profiles") { _, _ -> manage(act) { act.recreate() } }
             .show()
     }
 
-    /** One stock row per profile with its Trakt picture (a letter in a ring when it has none); [account] adds its Trakt name */
-    private fun rows(act: AppCompatActivity, names: List<String>, account: Boolean): ArrayAdapter<String> {
+    /** One stock row per profile with its picture (a letter in a ring when it has none) and its account */
+    private fun rows(act: AppCompatActivity, names: List<String>): ArrayAdapter<String> {
         val size = (40 * act.resources.displayMetrics.density).toInt()
         val pad = (16 * act.resources.displayMetrics.density).toInt()
-        val text = names.map { Plugins.profileLabel(it) + if (account) " · " + Trakt.userOf(it).ifEmpty { "no Trakt account" } else "" }
-        return object : ArrayAdapter<String>(act, if (account) android.R.layout.simple_list_item_1 else android.R.layout.select_dialog_singlechoice, text) {
+        val text = names.map { Plugins.profileLabel(it) + " · " + Plugins.accountLabel(it) }
+        return object : ArrayAdapter<String>(act, android.R.layout.select_dialog_singlechoice, text) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
                 (super.getView(position, convertView, parent) as TextView).also { tv ->
                     val label = Plugins.profileLabel(names[position])
                     fun show(d: android.graphics.drawable.Drawable) { d.setBounds(0, 0, size, size); tv.setCompoundDrawablesRelative(d, null, tv.compoundDrawablesRelative[2], null) }
                     tv.compoundDrawablePadding = pad
                     tv.tag = label
-                    show(LetterIcon(label, context))
-                    val url = Trakt.avatar(names[position])
-                    // debug: what the row shows, for tools/screens/tests/profile-picker.sh
-                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
-                    url.takeIf { it.isNotEmpty() }?.let { u ->
-                        coil3.SingletonImageLoader.get(context).enqueue(coil3.request.ImageRequest.Builder(context).data(u).size(size)
-                            .transformations(coil3.transform.CircleCropTransformation())
-                            .target(onSuccess = { img -> if (tv.tag == label) show(img.asDrawable(act.resources)) }).build())
-                    }
+                    avatar(act, names[position], size, { tv.tag == label }) { show(it) }
                 }
         }
     }
 
-    /** Manage profiles: the list, then Add; [done] runs when it closes, for the screen to repaint */
-    fun manage(act: AppCompatActivity, done0: () -> Unit = {}) {
-        val done = { (act as? PageActivity)?.refreshMenu(); done0() }
-        val names = listOf("") + Plugins.profiles
-        Trakt.refreshAvatars(names)
-        AlertDialog.Builder(act)
-            .setTitle("Manage profiles")
-            .setAdapter(rows(act, names, true)) { _, i -> one(act, names[i], done) }
-            .setPositiveButton("Add profile") { _, _ -> add(act, done) }
-            .setNegativeButton("Close") { _, _ -> done() }
-            .setOnCancelListener { done() }
-            .show()
+    /**
+     * A Nuvio profile locked with a PIN asks for it (a stock dialog, digits only) before [open] runs; Nuvio checks it.
+     * Any other profile opens at once.
+     */
+    fun unlock(act: AppCompatActivity, name: String, open: () -> Unit) {
+        if (!Nuvio.locked(name)) { open(); return }
+        val field = EditText(act).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val box = android.widget.FrameLayout(act).apply { val p = act.dp(24); setPadding(p, act.dp(8), p, 0); addView(field) }
+        val d = AlertDialog.Builder(act)
+            .setTitle("${Plugins.profileLabel(name)}: enter PIN")
+            .setView(box)
+            .setPositiveButton("Open", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        fun check() {
+            val pin = field.text.toString()
+            if (pin.isEmpty()) return
+            act.lifecycleScope.launch {
+                val wrong = try { Nuvio.checkPin(name, pin) } catch (e: Exception) { "Couldn't check the PIN (${e.message})" }
+                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "pin ${Plugins.profileLabel(name)}: ${wrong ?: "ok"}")
+                if (wrong == null) { d.dismiss(); open() }
+                else { field.text.clear(); Toast.makeText(act, wrong, Toast.LENGTH_SHORT).show() }
+            }
+        }
+        d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { check() }; field.requestFocus() }
+        field.setOnEditorActionListener { _, _, _ -> check(); true }
+        d.show()
     }
 
-    /** One profile: rename, its Trakt account, remove (never the main one) */
-    private fun one(act: AppCompatActivity, name: String, done: () -> Unit) {
-        val signed = Trakt.userOf(name).isNotEmpty()
-        val items = listOfNotNull("Rename", if (!Trakt.available) null else if (signed) "Disconnect Trakt (${Trakt.userOf(name)})" else "Connect Trakt",
-            if (name.isEmpty()) null else "Remove profile")
-        AlertDialog.Builder(act)
-            .setTitle(Plugins.profileLabel(name))
+    /** A profile's picture: the letter in a ring at once, then its Trakt picture (round) when it has one and [still] holds */
+    fun avatar(act: AppCompatActivity, name: String, size: Int, still: () -> Boolean, show: (android.graphics.drawable.Drawable) -> Unit) {
+        val label = Plugins.profileLabel(name)
+        show(LetterIcon(label, act))
+        // a Nuvio account's profile shows its Nuvio picture; else its Trakt one
+        val url = Nuvio.avatar(name).ifEmpty { Trakt.avatar(name) }
+        // debug: what the card or row shows, for tools/screens/tests/accounts.sh and nuvio-account.sh
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
+        if (url.isEmpty()) return
+        coil3.SingletonImageLoader.get(act).enqueue(coil3.request.ImageRequest.Builder(act).data(url).size(size)
+            .transformations(coil3.transform.CircleCropTransformation())
+            .target(onSuccess = { img -> if (still()) show(img.asDrawable(act.resources)) }).build())
+    }
+
+    /** Manage profiles: the two accounts (sign in, or Settings to sign out), then the Nuvio profiles; [done] runs when it closes */
+    fun manage(act: AppCompatActivity, done: () -> Unit = {}) {
+        val nuvio = Nuvio.profiles
+        val items = listOf(
+            "Nuvio account · " + if (Nuvio.signedIn) Nuvio.email.ifEmpty { "signed in" } else "Sign in",
+            "Stremio account · " + if (Api.authKey != null) "signed in" else "Sign in",
+        ) + nuvio.map { it.name + " · Nuvio profile" }
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "manage rows: " + items.joinToString(" | "))
+        val d = AlertDialog.Builder(act)
+            .setTitle("Manage profiles")
             .setItems(items.toTypedArray()) { _, i ->
-                when (items[i]) {
-                    "Rename" -> rename(act, name, done)
-                    "Connect Trakt" -> connect(act, name, done)
-                    "Remove profile" -> remove(act, name, done)
-                    else -> { Trakt.signOut(name); Trakt.avatarGone(name); manage(act, done) }
+                when (i) {
+                    0 -> act.startActivity(Intent(act, if (Nuvio.signedIn) SettingsActivity::class.java else NuvioLoginActivity::class.java))
+                    1 -> act.startActivity(Intent(act, if (Api.authKey != null) SettingsActivity::class.java else LoginActivity::class.java))
+                    else -> one(act, nuvio[i - 2].key, done)
                 }
             }
+            .setNegativeButton("Close") { _, _ -> done() }
+            .setOnCancelListener { done() }
+        if (Nuvio.signedIn) d.setPositiveButton("Add profile") { _, _ -> add(act, done) }
+        d.show()
+    }
+
+    /** One Nuvio profile: rename, remove (never the account's first) */
+    private fun one(act: AppCompatActivity, key: String, done: () -> Unit) {
+        val items = listOfNotNull("Rename", if (key.isEmpty()) null else "Remove profile")
+        AlertDialog.Builder(act)
+            .setTitle(Plugins.profileLabel(key))
+            .setItems(items.toTypedArray()) { _, i -> if (items[i] == "Rename") rename(act, key, done) else remove(act, key, done) }
             .setNegativeButton("Back") { _, _ -> manage(act, done) }
             .setOnCancelListener { manage(act, done) }
             .show()
     }
 
-    private fun field(act: AppCompatActivity, value: String, hint: String) = EditText(act).apply {
-        setText(value); this.hint = hint
+    private fun field(act: AppCompatActivity, value: String) = EditText(act).apply {
+        setText(value); hint = "Name"
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        imeOptions = EditorInfo.IME_ACTION_DONE; isSingleLine = true; setSelectAllOnFocus(true)
+        // the dialog stays in sight while typing (no full-screen keyboard), and Done on the keyboard saves
+        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI; isSingleLine = true; setSelectAllOnFocus(true)
     }
 
-    private fun box(act: AppCompatActivity, f: EditText) = LinearLayout(act).apply {
-        val d = act.resources.displayMetrics.density
-        setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0); addView(f)
+    /** Done on the keyboard presses the dialog's own button */
+    private fun AlertDialog.doneSaves(f: EditText): AlertDialog = also { d ->
+        f.setOnEditorActionListener { _, _, _ -> d.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true }
+        d.setOnShowListener { f.requestFocus() }
+    }
+
+    private fun box(act: AppCompatActivity, f: EditText) = LinearLayout(act).apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0); addView(f) }
+
+    /** Runs a change on the Nuvio account, then Manage profiles again with the account's profiles as they are now */
+    private fun save(act: AppCompatActivity, done: () -> Unit, change: suspend () -> Unit) {
+        act.lifecycleScope.launch {
+            try { change() } catch (e: Exception) { Toast.makeText(act, "Nuvio didn't take the change (${e.message})", Toast.LENGTH_LONG).show() }
+            (act as? PageActivity)?.refreshMenu()
+            manage(act, done)
+        }
     }
 
     private fun add(act: AppCompatActivity, done: () -> Unit) {
-        val f = field(act, "", "Name (letters, digits and dashes)")
+        val f = field(act, "")
         AlertDialog.Builder(act).setTitle("Add profile").setView(box(act, f))
             .setPositiveButton("Add") { _, _ ->
-                val n = Plugins.profileName(f.text.toString())
-                if (n.isEmpty() || n in Plugins.profiles) Toast.makeText(act, "Pick a name that isn't taken", Toast.LENGTH_SHORT).show()
-                else { Prefs.setSet("profiles", Prefs.set("profiles") + n); Household.changed() }
-                manage(act, done)
+                val n = f.text.toString().trim().take(32)
+                if (n.isEmpty() || Nuvio.profiles.any { it.name.equals(n, true) }) { Toast.makeText(act, "Pick a name that isn't taken", Toast.LENGTH_SHORT).show(); manage(act, done) }
+                else save(act, done) { Nuvio.addProfile(n) }
             }
-            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.create().doneSaves(f).show()
     }
 
-    private fun rename(act: AppCompatActivity, name: String, done: () -> Unit) {
-        val f = field(act, if (name.isEmpty()) Plugins.mainName else Plugins.profileLabel(name), if (name.isEmpty()) "Name (empty: Main)" else "Name")
+    private fun rename(act: AppCompatActivity, key: String, done: () -> Unit) {
+        val f = field(act, Plugins.profileLabel(key))
         AlertDialog.Builder(act).setTitle("Rename").setView(box(act, f))
             .setPositiveButton("Save") { _, _ ->
-                if (name.isEmpty()) Plugins.mainName = f.text.toString()
-                else {
-                    // only the shown name changes: the key stays, so Trakt, spots and settings stay with it
-                    val l = f.text.toString().trim().take(32)
-                    if (l.isNotEmpty() && l != Plugins.profileLabel(name)) { Prefs.setText("profile_label:$name", l); Household.changed() }
-                }
-                manage(act, done)
+                val n = f.text.toString().trim().take(32)
+                if (n.isEmpty() || n == Plugins.profileLabel(key)) manage(act, done) else save(act, done) { Nuvio.renameProfile(key, n) }
             }
-            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
+            .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.create().doneSaves(f).show()
     }
 
-    private fun remove(act: AppCompatActivity, name: String, done: () -> Unit) {
-        AlertDialog.Builder(act).setTitle("Remove ${Plugins.profileLabel(name)}?")
-            .setMessage("Its Trakt sign-in on this TV goes too. Other TVs drop it on their next sync.")
-            .setPositiveButton("Remove") { _, _ ->
-                Trakt.signOut(name)
-                Prefs.moveProfile(name, ""); Prefs.setText("profile_label:$name", "")
-                Prefs.setSet("profiles", Prefs.set("profiles") - name)
-                if (Plugins.profile == name) { Prefs.setText("profile", ""); Session.addons = emptyList() }
-                Household.changed()
-                manage(act, done)
-            }
+    private fun remove(act: AppCompatActivity, key: String, done: () -> Unit) {
+        AlertDialog.Builder(act).setTitle("Remove ${Plugins.profileLabel(key)}?")
+            .setMessage("It is removed from the Nuvio account, on every device.")
+            .setPositiveButton("Remove") { _, _ -> save(act, done) { Nuvio.removeProfile(key) } }
             .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()
-    }
-
-    /** Trakt's device-code sign-in for [name]: a code to enter on a phone, checked until it is entered */
-    private fun connect(act: AppCompatActivity, name: String, done: () -> Unit) {
-        act.lifecycleScope.launch {
-            val c = Trakt.startSignIn() ?: run { Toast.makeText(act, "Trakt didn't give a sign-in code. Check the Trakt app's Client ID.", Toast.LENGTH_LONG).show(); manage(act, done); return@launch }
-            var job: Job? = null
-            val d = AlertDialog.Builder(act).setTitle("Sign in to Trakt: ${Plugins.profileLabel(name)}")
-                .setMessage("On your phone, open\n${c.url}\nand enter\n\n${c.user}")
-                .setNegativeButton("Cancel", null)
-                .setOnDismissListener { job?.cancel(); manage(act, done) }.show()
-            job = act.lifecycleScope.launch {
-                repeat(120) {
-                    delay(c.intervalS * 1000L)
-                    when (Trakt.pollSignIn(c, name)) {
-                        "pending" -> {}
-                        "done" -> { Toast.makeText(act, "Signed in", Toast.LENGTH_SHORT).show(); d.dismiss(); return@launch }
-                        else -> { Toast.makeText(act, "The code ran out. Try again.", Toast.LENGTH_LONG).show(); d.dismiss(); return@launch }
-                    }
-                }
-                d.dismiss()
-            }
-        }
     }
 }

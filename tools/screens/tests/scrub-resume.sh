@@ -5,7 +5,7 @@
 #   C2 while making, the pictures made so far go to the server on the timer (the test shortens it to 3 s with the
 #      debug-only scrubPartMs), and never when no new picture was made since the last send
 #   C3 play 2, fresh app data (another TV): the part set is loaded and shown within 5 s of the play starting, before
-#      playback's buffer is full, the stats say "Partial | <n>/<total> frames · <p>% · waiting for buffer", and only the missing spots
+#      playback's buffer is full, the stats say "Partial | <n>/<total> · <p>% · waiting for buffer", and only the missing spots
 #      are decoded (decoded = spots - loaded). The source is slowed to 120 KB/s (the film is 39 KB/s) so the buffer takes about 15 s to fill (plays 1 and 2; play 3 runs at full speed).
 #   C4 play 2 finishes: one full PUT, after which the server serves the full set and no part set
 #   C6 play 3, no Marquee server: no request reaches the server, and no part set is sent or asked for

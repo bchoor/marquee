@@ -3,7 +3,8 @@ name: Build
 # Builds Marquee's signed APKs, one per processor, kept as the run's artifact "marquee":
 #   marquee-arm32.apk  32-bit ARM (armeabi-v7a): the Bravia, the Fire TV Cube and most TVs
 #   marquee-arm64.apk  64-bit ARM (arm64-v8a)
-# and the Google Play build (the "play" flavour, see app/build.gradle.kts) as the artifact "marquee-play":
+# and, when the run is started by hand with "play" ticked, the Google Play build (the "play" flavour, see
+# app/build.gradle.kts) as the artifact "marquee-play":
 #   marquee-play.aab        the app bundle to upload to Play Console
 #   marquee-play-arm32.apk  the same build as an APK, to try on a TV before uploading
 # Pushing a tag vX.Y.Z (matching version.txt) also publishes the GitHub release, with
@@ -14,13 +15,23 @@ name: Build
 #   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
 #   DXBI_TV_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
 # Without them the job stops before building: a differently signed APK can't install over Marquee.
+#
+# Every merge to main is built too (artifact "marquee"), so a signed APK is ready before anyone asks
+# for it: installing on a TV is then only the download and adb install. Its APKs also replace the
+# files of the pre-release "main-build", which the LAN fetches without a login. Pull requests are not built
+# here: only main and release builds go on the TVs.
 on:
   push:
     tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
     inputs:
       release:
         description: "Publish v<version.txt> from this commit (main only)"
+        type: boolean
+        default: false
+      play:
+        description: "Also build the Google Play bundle (marquee-play)"
         type: boolean
         default: false
 
@@ -33,6 +44,7 @@ jobs:
     env:
       HAS_KEY: ${{ secrets.DXBI_TV_KEYSTORE_B64 != '' }}
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/main') }}
+      PLAY: ${{ inputs.play == true }}
     steps:
       - name: Signing key needed
         if: env.HAS_KEY != 'true'
@@ -73,19 +85,28 @@ jobs:
       # GitHub's Ubuntu runners come with the Android SDK (ANDROID_HOME); Gradle fetches what's missing
       - name: Build
         run: |
-          # full: the GitHub release APKs; play: the Google Play app bundle, plus its 32-bit APK to try on a TV
-          ./gradlew assembleFullRelease assemblePlayRelease bundlePlayRelease --no-daemon
+          # full: the GitHub release APKs; play (only when ticked): the Google Play app bundle, plus its 32-bit APK to try on a TV
+          files="marquee-arm32.apk marquee-arm64.apk"
+          if [ "$PLAY" = true ]; then
+            ./gradlew assembleFullRelease assemblePlayRelease bundlePlayRelease --no-daemon
+            cp app/build/outputs/apk/play/release/app-play-armeabi-v7a-release.apk marquee-play-arm32.apk
+            cp app/build/outputs/bundle/playRelease/app-play-release.aab marquee-play.aab
+            files="$files marquee-play-arm32.apk marquee-play.aab"
+          else
+            ./gradlew assembleFullRelease --no-daemon
+          fi
           cp app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk marquee-arm32.apk
           cp app/build/outputs/apk/full/release/app-full-arm64-v8a-release.apk marquee-arm64.apk
-          cp app/build/outputs/apk/play/release/app-play-armeabi-v7a-release.apk marquee-play-arm32.apk
-          cp app/build/outputs/bundle/playRelease/app-play-release.aab marquee-play.aab
           { echo "| File | bytes |"; echo "|---|---|"
-            for f in marquee-arm32.apk marquee-arm64.apk marquee-play-arm32.apk marquee-play.aab; do echo "| $f | $(stat -c %s "$f") |"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
+            for f in $files; do echo "| $f | $(stat -c %s "$f") |"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           DXBI_TV_KEYSTORE: ${{ runner.temp }}/marquee.jks
           DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
           DXBI_TV_KEY_ALIAS: dxbi-tv
           DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          MARQUEE_TMDB_KEY: ${{ secrets.MARQUEE_TMDB_KEY }}
+          MARQUEE_TRAKT_ID: ${{ secrets.MARQUEE_TRAKT_ID }}
+          MARQUEE_TRAKT_SECRET: ${{ secrets.MARQUEE_TRAKT_SECRET }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -97,6 +118,7 @@ jobs:
 
       # Google Play wants every 64-bit native library aligned to 16 KB pages (Android 15 devices)
       - name: Play bundle's native libraries are 16 KB aligned
+        if: env.PLAY == 'true'
         run: |
           mkdir -p aab && unzip -q -o marquee-play.aab 'base/lib/arm64-v8a/*' -d aab
           python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
@@ -113,6 +135,7 @@ jobs:
           PY
 
       - uses: actions/upload-artifact@v4
+        if: env.PLAY == 'true'
         with:
           name: marquee-play
           path: |
@@ -127,5 +150,16 @@ jobs:
           cp marquee-arm64.apk "marquee-arm64-${TAG}.apk"
           # --target tags this commit when the tag doesn't exist yet (a hand-run release)
           gh release create "$TAG" "marquee-arm32-${TAG}.apk" "marquee-arm64-${TAG}.apk" --target "$GITHUB_SHA" --title "Marquee $TAG" --notes-file "docs/releases/$TAG.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # every merge to main replaces the files of the pre-release "main-build", so a machine on the LAN
+      # can fetch the newest signed APK without a GitHub login (artifacts need one); never marked latest
+      - name: Refresh the main-build pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "$GITHUB_SHA $(cat version.txt)" > main-build.txt
+          gh release view main-build >/dev/null 2>&1 || gh release create main-build --prerelease --latest=false --target "$GITHUB_SHA" --title "Newest main build" --notes "Signed APKs of the newest commit on main, replaced on every merge. Not a release: see the versioned releases."
+          gh release upload main-build marquee-arm32.apk marquee-arm64.apk main-build.txt --clobber
         env:
           GH_TOKEN: ${{ github.token }}

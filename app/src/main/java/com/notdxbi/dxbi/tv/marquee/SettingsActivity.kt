@@ -122,15 +122,9 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Hide what I've watched", "In catalog rows (not in My List)", "hide_watched", false),
             Row.Soon("Play the trailer in the banner", "Coming in a later release"),
         ) },
-        Section("Ratings", R.drawable.ic_mq_bookmark, "Scores under posters and on the title page.") { listOf(
+        Section("Ratings", R.drawable.ic_mq_bookmark, "The IMDb score under posters and on the title page.") { listOf(
             Row.Head("Show"),
             Row.Sw("IMDb", "From Cinemeta, no key needed", "r_imdb", true),
-            Row.Sw("Rotten Tomatoes", "Critics score, from OMDb", "r_rt", true),
-            Row.Sw("Metacritic", "From OMDb, same key", "r_mc", true),
-            Row.Opt("Under posters show", "", "r_under", listOf("IMDb", "Rotten Tomatoes"), 0),
-            Row.Head("OMDb key"),
-            Row.Action("Key", if (MarqueeServer.has("omdb")) "Your Marquee server has one: this key is only used without it" else "Free at omdbapi.com · stored on this TV only", "Enter key") { askKey(it) },
-            Row.Opt("Keep scores for", "Saves lookups: most rows reuse the cache", "r_cache", Prefs.CACHE_DAYS.map { if (it == 1) "1 day" else "$it days" }, 1),
         ) },
         Section("Audio & subtitles", R.drawable.ic_mq_tv, "Defaults for every title. The player's menu changes them for one film.") { listOf(
             Row.Head("Audio"),
@@ -196,9 +190,10 @@ open class SettingsActivity : PageActivity() {
             if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated, the best of each genre, and season trailers", "tmdb_rows", true) else null,
         ) },
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
-            if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: sign in to use your add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
-            else Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
-            *profileRows().toTypedArray(),
+            if (!Nuvio.signedIn) Row.Action("Nuvio account", "Not signed in: up to 6 profiles, each with its own add-ons", "Sign in") { startActivity(Intent(this, NuvioLoginActivity::class.java)) }
+            else Row.Action("Nuvio account", "Signed in as ${Nuvio.email.ifEmpty { "your account" }} · profiles and add-ons from Nuvio", "Sign out") { nuvioSignOut() },
+            if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: one profile, with the account's add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
+            else Row.Action("Stremio account", "Signed in on this TV · one profile, its add-ons", "Sign out") { signOut() },
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Soon("Send log", "For a bug report: coming in a later release"),
@@ -308,6 +303,8 @@ open class SettingsActivity : PageActivity() {
         // debug: what the Trakt rows say and which users this TV knows, for tools/screens/tests/trakt-app.sh
         if (BuildConfig.DEBUG) sections.firstOrNull { it.name == "Trakt & TMDB" }?.let { s -> android.util.Log.i("MarqueeTrakt", "settings: " +
             s.rows().filter { it.title.startsWith("Trakt") }.joinToString(" | ") { "${it.title}=${it.desc}" } + " | profiles=" + (listOf("") + Plugins.profiles).joinToString(",") { Plugins.profileLabel(it) }) }
+        // debug: the Account & app rows in order, for tools/screens/tests/accounts.sh (P5)
+        if (BuildConfig.DEBUG) sections.firstOrNull { it.name == "Account & app" }?.let { s -> android.util.Log.i("MarqueeProfile", "account rows: " + s.rows().joinToString(" | ") { it.title }) }
         if (BuildConfig.DEBUG && rows.any { it is Row.AddonLine }) android.util.Log.i("MarqueeOrder", "rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
             val n = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == r.addon.id }
             "${if (n >= 0) "${n + 1}" else "·"} ${r.addon.name}${if (moving == r.addon.id) " (moving)" else ""}" })
@@ -400,7 +397,7 @@ open class SettingsActivity : PageActivity() {
             addView(label(r.value(), 13f, Ui.MUTED, bold = true))
         }
         is Row.Action -> rowBox().apply {
-            words(this, r.title, if (r.title == "Key") keyNote() else r.desc)
+            words(this, r.title, r.desc)
             addView(valueText(r.button, Ui.ACCENT))
             setOnClickListener { r.run(r) }
         }
@@ -602,49 +599,6 @@ open class SettingsActivity : PageActivity() {
     }
 
     // ---- Actions ----
-    private fun keyNote(): String {
-        val k = Prefs.omdbKey
-        val test = Prefs.text("omdb_test")
-        return if (k.isEmpty()) "Free at omdbapi.com · stored on this TV only" else "${k.take(2)}••••${k.takeLast(2)} · ${test.ifEmpty { "saved" }}"
-    }
-
-    private fun askKey(row: Row) {
-        val input = EditText(this).apply {
-            setText(Prefs.omdbKey)
-            hint = "OMDb API key (8 letters and digits)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            isSingleLine = true
-        }
-        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
-        AlertDialog.Builder(this)
-            .setTitle("OMDb key")
-            .setMessage("Get a free key at omdbapi.com/apikey.aspx (it comes by email), then type it here. Marquee tests it with one lookup before saving it.")
-            .setView(box)
-            .setPositiveButton("Save") { _, _ -> testKey(input.text.toString().trim()) }
-            .setNeutralButton("Remove") { _, _ -> Prefs.omdbKey = ""; Prefs.setText("omdb_test", ""); Omdb.clear(this); render() }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun testKey(key: String) {
-        if (key.isEmpty()) return
-        Toast.makeText(this, "Testing the key…", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            when (val r = Omdb.test(key)) {
-                is Omdb.Test.Works -> {
-                    Prefs.omdbKey = key
-                    val note = "Key works" + (r.rt?.let { " · Rotten Tomatoes $it" } ?: "")
-                    Prefs.setText("omdb_test", note)
-                    Toast.makeText(this@SettingsActivity, note, Toast.LENGTH_LONG).show()
-                }
-                is Omdb.Test.Rejected -> Toast.makeText(this@SettingsActivity, "OMDb rejected this key (${r.why}). Nothing was saved.", Toast.LENGTH_LONG).show()
-                is Omdb.Test.Unreachable -> Toast.makeText(this@SettingsActivity, "Couldn't reach OMDb (${r.why}). Nothing was saved.", Toast.LENGTH_LONG).show()
-            }
-            render()
-        }
-    }
-
     // ---- Plugins and profiles (shown only when the Marquee server has plugins: otherwise Settings is as before) ----
     /** The server's plugins, and whether each turned-on one is signed in */
     private var plugins: List<Plugins.Info> = emptyList()
@@ -679,10 +633,6 @@ open class SettingsActivity : PageActivity() {
         }
         return out
     }
-
-    /** Settings → Account & app → Profiles: this TV's profile, and the manager */
-    private fun profileRows(): List<Row> =
-        listOf(Row.Action("Profiles", "Names, Trakt accounts, add and remove · shared with the server", Plugins.profileLabel(Plugins.profile)) { ProfileUi.manage(this) { render() } })
 
     private fun traktSignIn() = lifecycleScope.launch {
         val c = Trakt.startSignIn() ?: run {
@@ -865,9 +815,23 @@ open class SettingsActivity : PageActivity() {
             .setMessage("Your account, add-ons and library stay as they are. You'll sign in again with your phone.")
             .setPositiveButton("Sign out") { _, _ ->
                 Api.authKey = null
+                if (Plugins.profile == Plugins.STREMIO) Prefs.setText("profile", "")
                 Play.library.clear()
                 Session.addons = emptyList()
-                startActivity(Intent(this, if (BuildConfig.PLAY) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) HomeActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun nuvioSignOut() {
+        AlertDialog.Builder(this)
+            .setTitle("Sign out of Nuvio on this TV?")
+            .setMessage("Your Nuvio account, profiles and add-ons stay as they are. This TV keeps only the Stremio account's profile and add-ons.")
+            .setPositiveButton("Sign out") { _, _ ->
+                Nuvio.signOut()
+                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) HomeActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)

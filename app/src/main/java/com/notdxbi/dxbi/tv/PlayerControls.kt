@@ -387,7 +387,8 @@ class PlayerControls(
             if (scrubLane.visibility != View.GONE) { scrubLane.visibility = View.GONE; scrubPic.setImageDrawable(null) }
             return
         }
-        val picture = thumbs?.at(at)
+        // decoded off the main thread: the card repaints once the picture is in
+        val picture = thumbs?.at(at) { if (scrubTo != null || android.os.SystemClock.uptimeMillis() < cardUntil) paint() }
         // (one line each time the card's picture changes, so a test can see it follow the head)
         if (picture != null && picture !== lastPicture) android.util.Log.i("MarqueeScrub", "picture at $at")
         lastPicture = picture
@@ -421,7 +422,7 @@ class PlayerControls(
 
     /**
      * Stats > Connection > Thumbnail Scrubbing (Bikram, 2026-12-02). Status is what scrubbing can use now: "Not available"
-     * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 frames · 32%", with
+     * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 · 32%", with
      * "· waiting for buffer" while making waits for playback, or why none are made ("Not made: …", "Failed: …").
      */
     fun scrubbingRows(): Pair<String, String?> {
@@ -437,12 +438,12 @@ class PlayerControls(
             else -> "Partial"
         }
         val progress = when {
-            complete -> "$shown/$shown frames · 100%"
+            complete -> "$shown/$shown · 100%"
             makerNote != null -> makerNote
-            p != null && total != null -> "$have/$total frames · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
+            p != null && total != null -> "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
             p != null && p.reading -> "Reading the film's index"
             // before the film's length is known: the same shape, with no total yet
-            p != null && !p.final -> "0 frames · 0% · waiting for buffer"
+            p != null && !p.final -> "0 · 0% · waiting for buffer"
             else -> null
         }
         return status to progress
@@ -610,6 +611,7 @@ class PlayerControls(
                 activity.ownSubtitleOff()
                 exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(type).setTrackTypeDisabled(type, true).build()
+                activity.subtitlesPicked(false)
             }
         }
         var number = 0
@@ -633,6 +635,7 @@ class PlayerControls(
                     .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
                     .build()
                 if (type == C.TRACK_TYPE_AUDIO) AudioMemory.save(activity, activity.sourceKey, format)
+                if (type == C.TRACK_TYPE_TEXT) activity.subtitlesPicked(true)
             }
         }
         if (type == C.TRACK_TYPE_TEXT) for (sub in activity.addedSubs) {
@@ -780,10 +783,12 @@ class PlayerControls(
     private fun mbps(bits: Int) = "%.1f Mbps".format(bits / 1_000_000f)
     private fun trim(v: Float, unit: String) = "%.3f".format(v).trimEnd('0').trimEnd('.') + " $unit"
 
+    private fun scrubbingSection() = scrubbingRows().let { (status, progress) -> StatsPanel.Section("Thumbnail Scrubbing", listOf("Status" to status, "Progress" to progress)) }
+
     private fun pictureColumn(): StatsPanel.Column {
         val video = exo.videoFormat
         val raw = mutableListOf<String>()
-        if (video == null) return StatsPanel.Column("Picture", R.drawable.ic_picture, "Waiting for video")
+        if (video == null) return StatsPanel.Column("Picture", R.drawable.ic_picture, "Waiting for video", section = scrubbingSection())
         val c = video.colorInfo
         val dv = video.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || video.codecs?.startsWith("dv") == true
         val profile = video.codecs?.let { Regex("""dv\w{2}\.(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
@@ -836,6 +841,8 @@ class PlayerControls(
                 "Frames" to counters?.droppedBufferCount?.let { if (it == 0) "none dropped" else "$it dropped" },
                 "TV mode" to tvMode,
             ),
+            // the scrub pictures sit under the picture they are made from
+            section = scrubbingSection(),
             raw = raw,
         )
     }
@@ -937,7 +944,6 @@ class PlayerControls(
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
                 "From" to from,
             ),
-            section = scrubbingRows().let { (status, progress) -> StatsPanel.Section("Thumbnail Scrubbing", listOf("Status" to status, "Progress" to progress)) },
             raw = listOfNotNull(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,
@@ -949,22 +955,24 @@ class PlayerControls(
     }
 
     // ---- What Marquee costs the TV: memory and CPU (the TV keeps the GPU's load private) ----
+    // Read on a background thread about once a second while the stats show (Bikram, 2026-12-03: the main thread only
+    // draws); the panel shows the last reading.
     private var cpuTicks = -1L
-    private var cpuText: String? = null
-    private var pss = 0L
+    @Volatile private var cpuText: String? = null
+    @Volatile private var pss = 0L
     private var pssAt = 0L
     private var cpuAt = 0L
+    @Volatile private var memTotal = 1L
+    @Volatile private var memFree = 0L
+    private val sampling = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var sampledAt = 0L
 
-    private fun tvColumn(): StatsPanel.Column {
+    private fun sampleTv() {
         val am = activity.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        memTotal = mi.totalMem.coerceAtLeast(1); memFree = mi.availMem
         val t = android.os.SystemClock.elapsedRealtime()
         if (t - pssAt > 3000) { pss = android.os.Debug.getPss() * 1024L; pssAt = t } // (slow to read: every 3 s)
-        val mine = pss // this app's own share (PSS)
-        val total = mi.totalMem.coerceAtLeast(1)
-        val free = mi.availMem
-        val others = (total - free - mine).coerceAtLeast(0)
-        fun mb(b: Long) = "%,d MB".format(b / 1_048_576)
         // CPU: this app's share of all cores since the last look (the TV keeps other apps' figures private)
         try {
             val f = java.io.File("/proc/self/stat").readText().substringAfterLast(')').trim().split(' ')
@@ -977,6 +985,20 @@ class PlayerControls(
             }
             if (cpuTicks < 0 || t - cpuAt >= 1000) { cpuTicks = ticks; cpuAt = t }
         } catch (_: Exception) { cpuText = null }
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeStats", "memory and CPU read on ${Thread.currentThread().name}")
+    }
+
+    private fun tvColumn(): StatsPanel.Column {
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (t - sampledAt >= 1000 && sampling.compareAndSet(false, true)) {
+            sampledAt = t
+            statsReader.execute { try { sampleTv() } catch (_: Exception) {} finally { sampling.set(false) } }
+        }
+        val mine = pss // this app's own share (PSS)
+        val total = memTotal
+        val free = memFree
+        val others = (total - free - mine).coerceAtLeast(0)
+        fun mb(b: Long) = "%,d MB".format(b / 1_048_576)
         val slate = 0xFF5A6478.toInt()
         return StatsPanel.Column(
             "This TV", R.drawable.ic_mq_tv,
@@ -994,6 +1016,8 @@ class PlayerControls(
     }
 
     private companion object {
+        /** Stats for nerds reads memory and CPU here, off the main thread */
+        val statsReader: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "marquee-stats") }
         const val HIDE_AFTER_MS = 6000L
         /** How long the scrub card stays after the last Left or Right is let go */
         const val CARD_LINGER_MS = 1500L

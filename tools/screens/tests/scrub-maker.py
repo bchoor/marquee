@@ -5,6 +5,9 @@
 #    back on GET, answers 404 for a key it has none for, and notes every request. Part sets (/scrub/<key>.part.bif:
 #    the pictures made so far) are kept apart, never served as the full set, and dropped when it arrives
 # Usage: scrub-maker.py <folder with the films> <folder of BIFs it starts with> <log file>
+# Several ranges in one request (bytes=a-b,c-d) are answered as multipart/byteranges. Options (environment):
+#  SOURCE_SHARED=1     the rate is shared by all connections (the home line), not given to each
+#  REFUSE_NAME, REFUSE_AFTER  bounded requests for that file after the REFUSE_AFTER-th are answered 429
 # The log is one JSON object a line: {"t": seconds, "what": ..., ...}.
 import json
 import os
@@ -21,6 +24,25 @@ FIRST_BYTE_S = 0.3
 BYTES_PER_S = int(os.environ.get('SOURCE_BYTES_PER_S', 4 << 20))
 # a test may change the source speed between plays by writing bytes per second to this file
 RATE_FILE = os.environ.get('SOURCE_RATE_FILE', '')
+
+
+SHARED = os.environ.get('SOURCE_SHARED') == '1'
+REFUSE_NAME = os.environ.get('REFUSE_NAME', '')
+REFUSE_AFTER = int(os.environ.get('REFUSE_AFTER', '0') or 0)
+bounded_seen = {}
+pace_lock = threading.Lock()
+next_free = [0.0]
+
+
+def pace(n):
+    """Seconds to wait after sending n bytes: on its own connection, or in turn on the shared line"""
+    if not SHARED:
+        return n / rate()
+    with pace_lock:
+        now = time.time()
+        start = max(now, next_free[0])
+        next_free[0] = start + n / rate()
+        return next_free[0] - now
 
 
 def rate():
@@ -103,27 +125,51 @@ class Source(Quiet):
         if not os.path.isfile(path):
             return self.answer(404)
         size = os.path.getsize(path)
+        name = os.path.basename(path)
         rng = self.headers.get('Range', '')
-        start, end = 0, size - 1
+        ranges = []
         if rng.startswith('bytes='):
-            a, _, b = rng[6:].partition('-')
-            start = int(a or 0)
-            end = min(int(b), size - 1) if b else size - 1
+            for part in rng[6:].split(','):
+                a, _, b = part.strip().partition('-')
+                ranges.append((int(a or 0), min(int(b), size - 1) if b else size - 1))
+        start, end = ranges[0] if ranges else (0, size - 1)
         if start >= size:
             return self.answer(416, headers=[('Content-Range', 'bytes */%d' % size)])
-        note(what='get', conn=self.conn, file=os.path.basename(path), start=start, bounded=bool(rng) and not rng.endswith('-'), length=end - start + 1)
+        bounded = bool(rng) and not rng.endswith('-')
+        if bounded and name == REFUSE_NAME and REFUSE_AFTER:
+            with lock:
+                bounded_seen[name] = bounded_seen.get(name, 0) + 1
+                n = bounded_seen[name]
+            if n > REFUSE_AFTER:
+                note(what='refused', conn=self.conn, file=name, n=n)
+                return self.answer(429, b'{"error":"too many requests"}')
+        note(what='get', conn=self.conn, file=name, start=start, bounded=bounded, length=sum(b - a + 1 for a, b in ranges) if ranges else size, ranges=max(1, len(ranges)))
         sock = self.connection
         sent = 0
+        multi = None
+        if len(ranges) > 1:
+            boundary = 'SCRUBTESTBOUNDARY'
+            with open(path, 'rb') as f:
+                body = b''
+                for a, b in ranges:
+                    f.seek(a)
+                    body += ('--%s\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes %d-%d/%d\r\n\r\n' % (boundary, a, b, size)).encode() + f.read(b - a + 1) + b'\r\n'
+                multi = body + ('--%s--\r\n' % boundary).encode()
+            start, end = 0, len(multi) - 1
         if wait(sock, FIRST_BYTE_S):
             self.send_response(206 if rng else 200)
             self.send_header('Accept-Ranges', 'bytes')
-            if rng:
+            if multi is not None:
+                self.send_header('Content-Type', 'multipart/byteranges; boundary=SCRUBTESTBOUNDARY')
+            elif rng:
                 self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
             self.send_header('Content-Length', str(end - start + 1))
-            self.send_header('Content-Type', 'application/octet-stream')
+            if multi is None:
+                self.send_header('Content-Type', 'application/octet-stream')
             self.end_headers()
             try:
-                with open(path, 'rb') as f:
+                import io
+                with (io.BytesIO(multi) if multi is not None else open(path, 'rb')) as f:
                     f.seek(start)
                     left = end - start + 1
                     while left > 0:
@@ -141,7 +187,7 @@ class Source(Quiet):
                         left -= len(chunk)
                         if sent % (4 << 20) < len(chunk):
                             note(what='sent', conn=self.conn, file=os.path.basename(path), sent=sent)
-                        if not wait(sock, len(chunk) / rate()):
+                        if not wait(sock, pace(len(chunk))):
                             raise ConnectionResetError()
             except OSError:
                 self.close_connection = True

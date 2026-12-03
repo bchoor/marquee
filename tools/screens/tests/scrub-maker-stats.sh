@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Stats > Connection > Thumbnail Scrubbing: its Status and Progress rows, read from the log (tag ScrubMaker logs
 # "scrubbing rows: <Status> | <Progress>" each time their wording changes). Four plays of stand-in films:
-#   S1 no server, nothing yet:      "Not available | 0/37 frames · 0% · waiting for buffer"
-#   S2 saved part, buffer filling:  "Partial | 20/37 frames · 54% · waiting for buffer", before playback's buffer is full
-#   S3 making:                      "Partial | <n>/37 frames · <p>%"
-#   S4 complete:                    "Active | 37/37 frames · 100%"
+#   S1 no server, nothing yet:      "Not available | 0/37 · 0% · waiting for buffer"
+#   S2 saved part, buffer filling:  "Partial | 20/37 · 54% · waiting for buffer", before playback's buffer is full
+#   S3 making:                      "Partial | <n>/37 · <p>%"
+#   S4 complete:                    "Active | 37/37 · 100%"
 #   S5 skipped (an HLS stream):     "Not available | Not made: <the reason the log gives>"
 #   S6 failed (a codec it cannot read): "Not available | Failed: <the reason the log gives>"
 # The stand-in source and server are scrub-maker.py's. The part set of S2 is handed to the stand-in server first.
@@ -62,7 +62,7 @@ play() { # <file> <key> <what to wait for> <seconds> <log name>
   lg > "$OUT/scrub-maker-stats-$5.txt"
 }
 # no server yet: S1 then S3, S5, S6
-play film.mp4 fn-stats-a "scrubbing rows: Partial \| [0-9]+/[0-9]+ frames · [0-9]+%$|ScrubMaker: (cannot|failed)" 25 a
+play film.mp4 fn-stats-a "scrubbing rows: Partial \| [0-9]+/[0-9]+ · [0-9]+%$|ScrubMaker: (cannot|failed)" 25 a
 # the stats panel open on this build, for the before/after comparison (the "before" job runs main's app)
 printf 'stats-panel: STATSBTN OK WAIT2\n' > "$WORK/stats.txt"
 OUT="$OUT/stats-panel" bash "$HERE/../capture.sh" "$WORK/stats.txt" >/dev/null 2>&1; ls "$OUT/stats-panel" 2>/dev/null | tr '\n' ' '; echo
@@ -96,14 +96,15 @@ def rows_of(lines): return [x[len('scrubbing rows: '):] for x in lines if x.star
 for n in ('a', 'hls', 'old', 'b'):
     print('play %s rows: %s' % (n, ' > '.join(rows_of(said(n))) or 'none'))
 a = rows_of(said('a'))
-check('S1', bool(a) and a[0] == 'Not available | 0/37 frames · 0% · waiting for buffer', 'first row: ' + (a[0] if a else 'none'))
-mk = next((r for r in a if re.fullmatch(r'Partial \| \d+/37 frames · \d+%', r)), None)
+s1 = [x for x in a if x != 'Not available | 0 · 0% · waiting for buffer'][:1]   # the length may not be known on the first tick
+check('S1', bool(s1) and s1[0] == 'Not available | 0/37 · 0% · waiting for buffer', 'first row with the length: ' + (s1[0] if s1 else 'none'))
+mk = next((r for r in a if re.fullmatch(r'Partial \| \d+/37 · \d+%', r)), None)
 check('S3', mk is not None, 'row while making: ' + (mk or 'never'))
 b = said('b'); rb = rows_of(b)
-s2 = next((i for i, x in enumerate(b) if x == 'scrubbing rows: Partial | 20/37 frames · 54% · waiting for buffer'), -1)
+s2 = next((i for i, x in enumerate(b) if x == 'scrubbing rows: Partial | 20/37 · 54% · waiting for buffer'), -1)
 free = next((i for i, x in enumerate(b) if x.startswith('free:')), -1)
 check('S2', s2 >= 0 and (free < 0 or s2 < free), 'row "%s", %s the buffer was full' % (b[s2][len('scrubbing rows: '):] if s2 >= 0 else 'never', 'before' if s2 >= 0 and (free < 0 or s2 < free) else 'not before'))
-check('S4', bool(rb) and rb[-1] == 'Active | 37/37 frames · 100%', 'last row: ' + (rb[-1] if rb else 'none'))
+check('S4', bool(rb) and rb[-1] == 'Active | 37/37 · 100%', 'last row: ' + (rb[-1] if rb else 'none'))
 hls = said('hls'); rh = rows_of(hls)
 why = next((x[len('skipped: '):] for x in hls if x.startswith('skipped: ')), None)
 check('S5', bool(why) and rh == ['Not available | Not made: ' + why], 'log "skipped: %s", rows: %s' % (why, ' > '.join(rh) or 'none'))

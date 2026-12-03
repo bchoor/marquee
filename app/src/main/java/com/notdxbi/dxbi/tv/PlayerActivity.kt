@@ -410,6 +410,30 @@ class PlayerActivity : AppCompatActivity() {
         return (off - target).coerceAtLeast(0L)
     }
 
+    /**
+     * Live TV subtitles (Bikram, 2026-12-03): live captions often run late, so a channel starts without them unless they
+     * were turned on for it in the Subtitles menu; then its track in Settings' language, or one with no language tag
+     * (many channels' copies carry none). Set before each tune, so a channel's own track is picked as it loads.
+     */
+    private fun liveSubtitles(exo: Player) {
+        val id = live?.playing?.id ?: return
+        val on = com.notdxbi.dxbi.tv.marquee.Store.liveSubs(id)
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
+            .setPreferredTextLanguage(com.notdxbi.dxbi.tv.marquee.Prefs.subtitleLanguage)
+            .setSelectUndeterminedTextLanguage(on)
+            .build()
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live subtitles ${if (on) "on" else "off"} for $id")
+    }
+
+    /** A subtitle track or Off was picked in the Subtitles menu: on Live TV, remembered for this channel */
+    fun subtitlesPicked(shown: Boolean) {
+        val id = live?.playing?.id ?: return
+        com.notdxbi.dxbi.tv.marquee.Store.setLiveSubs(id, shown)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live subtitles remembered ${if (shown) "on" else "off"} for $id")
+    }
+
     private fun goLive() { player?.let { it.seekToDefaultPosition(); it.play() }; if (::controls.isInitialized) (controls as? PlayerControls)?.paint() }
 
     private val reportProgress = object : Runnable {
@@ -487,6 +511,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // debug builds: every main-thread message over 16 ms while the player is up and as it closes (tools/screens/tests/player-exit.sh)
+        if (BuildConfig.DEBUG) com.notdxbi.dxbi.tv.marquee.MainWatch.watch(600_000)
         // Phones play full screen sideways, like Netflix (either way round), unless the viewer chose
         // dx.bi settings → Player → Turn with my phone; TVs stay landscape
         if (phone) requestedOrientation =
@@ -638,7 +664,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (noMaker != null) android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "skipped: $noMaker")
         else {
-            // its own calls, so cutting them never touches playback's
+            // its own calls, so cutting them never touches playback's; one connection kept open between its reads
             val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
                 .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
@@ -646,7 +672,8 @@ class PlayerActivity : AppCompatActivity() {
             reads = com.notdxbi.dxbi.tv.marquee.SourceReads(dataSource, androidx.media3.datasource.ResolvingDataSource.Factory(scrubOnline, resolver),
                 // a hold cancels the read in flight but keeps the connection: a new TLS handshake costs this TV's CPU
                 cut = { scrubHttp.dispatcher.cancelAll() },
-                shut = { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll(); scrubHttp.dispatcher.executorService.shutdown() })
+                // closing the sockets can wait on the network: never on the main thread, so leaving the player doesn't
+                shut = { kotlin.concurrent.thread(name = "marquee-scrub-shut") { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll(); scrubHttp.dispatcher.executorService.shutdown() } })
         }
         // A host that answers 429 (too many requests: Real-Debrid when it's busy) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
@@ -728,7 +755,7 @@ class PlayerActivity : AppCompatActivity() {
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: com.notdxbi.dxbi.tv.marquee.ScrubMaker.PART_EVERY_MS)
-                    .also { m -> c.makerProgress = { m.progress }; m.start() }
+                    .also { m -> c.makerProgress = { m.shown }; m.start() }
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
@@ -901,6 +928,7 @@ class PlayerActivity : AppCompatActivity() {
                 firstPicture()
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
                 if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
+                if (isLive && BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live first frame at ${android.os.SystemClock.uptimeMillis()}")
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 extras?.changed()
@@ -915,11 +943,13 @@ class PlayerActivity : AppCompatActivity() {
             playerView.setKeepContentOnPlayerReset(true)
             live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
                 override fun play(url: String, title: String) {
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live tune $title at ${android.os.SystemClock.uptimeMillis()}")
                     findViewById<TextView>(R.id.top_title_name)?.text = title
                     // A fresh decoder for every channel: the TV's decoder, reused across a change of
                     // resolution (SD to HD), kept the old picture frozen while the new sound played.
                     // stop() releases it; the last frame stays up until the new channel's first one.
                     exo.stop()
+                    liveSubtitles(exo)
                     exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
                     exo.prepare()
                     exo.playWhenReady = true
@@ -928,6 +958,9 @@ class PlayerActivity : AppCompatActivity() {
                 override fun showMenu() { controls.show() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
+                    // Home, Movies, Settings and the rest stop and unload Live TV (Bikram, 2026-12-03); only Live's own
+                    // guide and channel list keep it playing. Back to Live rebuilds this page and tunes in at live.
+                    unloadLive()
                     com.notdxbi.dxbi.tv.marquee.Live.goTo = key
                     startActivity(android.content.Intent(this@PlayerActivity, com.notdxbi.dxbi.tv.marquee.LiveHomeActivity::class.java))
                     @Suppress("DEPRECATION") overridePendingTransition(0, 0)
@@ -1201,7 +1234,9 @@ class PlayerActivity : AppCompatActivity() {
      * Says when scrub pictures may read the film ([SourceReads]), four times a second. Playback needs the line while it
      * is not ready (starting, a seek, a stall), while the timeline is being moved, and while less than half of what the
      * buffer can hold is in it. The line is given back only once the buffer is full again (Load ahead less a second, or
-     * the memory cap, or the film's end), seen twice running.
+     * the memory cap, or the film's end), seen twice running. While the film is paused the line is the maker's whatever the
+     * buffer holds (a stream too big to fill the buffer still gets its pictures); playing again takes it back at once
+     * unless the buffer is full.
      */
     /**
      * For [images]: pictures are fetched only while playback is ready with buffer to spare (half its target ahead, or to
@@ -1232,6 +1267,7 @@ class PlayerActivity : AppCompatActivity() {
         var waitTicks = 0
         var rowKind = ""
         val digits = Regex("\\d+")
+        var byPause = false
         val tick = object : Runnable {
             override fun run() {
                 if (closed) return
@@ -1251,12 +1287,16 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
                 val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
-                val kind = row.replace(digits, "#")
+                // while making waits, a changed count is logged too (none should be made then)
+                val kind = if (row.endsWith("waiting for buffer")) row else row.replace(digits, "#")
                 if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: $row") }
                 // the maker's wait is never silent: how far the buffer is when it starts waiting, then every 15 s
                 if (!r.clear && exo.playbackState == Player.STATE_READY && !c.scrubbing && waitTicks++ % 60 == 0)
                     android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "waiting: buffer $ahead ms of $target, memory $used of $cap bytes")
-                if (why != null) { full = 0; r.hold(why) }
+                val paused = !exo.playWhenReady && exo.playbackState == Player.STATE_READY && !c.scrubbing
+                if (paused) { full = 0; if (!r.clear) { r.free("paused"); byPause = true } }
+                else if (why != null) { full = 0; byPause = false; r.hold(why) }
+                else if (byPause && r.clear && !toEnd && ahead < target - 1000) { full = 0; byPause = false; r.hold("playing again, buffer $ahead ms of $target") }
                 else if (!r.clear) {
                     val capFull = cap > 0 && used >= cap / 10 * 9
                     // full = the player has stopped loading (its buffer is at its limit), not just near it
@@ -1273,26 +1313,46 @@ class PlayerActivity : AppCompatActivity() {
     private fun finishWith(ended: Boolean = false, error: String? = null, next: Boolean = false, positionMs: Long? = null, durationMs: Long? = null, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         if (closed) return
         closed = true
+        val exitAt = android.os.SystemClock.uptimeMillis()
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit start at $exitAt")
+        val exo = player
+        val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
+        val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
+        // Leaving: the picture and sound stop first, before anything is kept (Bikram, 2026-12-03: exiting was glitchy).
+        // stop() lets the codecs go on the player's own thread, so release() in onDestroy no longer waits on them.
+        // Another video follows (Next, a source picked in the panel, a dead source's next one): the player is
+        // released outright, so the next one gets the TV's one 4K decoder (as yieldDecoder does for Live TV). The
+        // release is posted (this can run inside the player's own listener) ahead of the next play, which Play
+        // starts from a coroutine posted after it.
+        if (exo != null) {
+            exo.stop()
+            if (next || switch || dead) { player = null; android.os.Handler(mainLooper).post { exo.release() } }
+        }
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "player stopped at ${android.os.SystemClock.uptimeMillis()}")
         maker?.stop()
         images?.stop()
         reads?.close()
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
-        val exo = player
-        val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
-        val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
         if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
+        val finishAt = android.os.SystemClock.uptimeMillis()
         finish()
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit work ${finishAt - exitAt} ms, then finish() ${android.os.SystemClock.uptimeMillis() - finishAt} ms")
     }
 
     override fun onPause() {
+        val t = android.os.SystemClock.uptimeMillis()
         super.onPause()
+        try { paused() } finally { if (closed && BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit pause ${android.os.SystemClock.uptimeMillis() - t} ms") }
+    }
+    private fun paused() {
         // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
         // the progress so far is kept
         // (Live TV keeps playing behind Marquee's see-through pages; it pauses once it is fully covered, below)
         // (the Sources panel over the video is not leaving: the video plays on behind it)
         if (live == null && !overlayUp && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
-        report()
+        // closed: the close already kept the spot; a second report here sent it all again (and a Trakt pause after the stop)
+        if (!closed) report()
     }
 
     /**
@@ -1303,10 +1363,14 @@ class PlayerActivity : AppCompatActivity() {
      */
     private var liveLeft = false
     override fun onStop() {
+        val t = android.os.SystemClock.uptimeMillis()
         super.onStop()
+        try { stopped() } finally { if (closed && BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit stop ${android.os.SystemClock.uptimeMillis() - t} ms") }
+    }
+    private fun stopped() {
         if (live != null) { player?.pause(); liveLeft = true }
         // Home or TV off is leaving, not an interruption: Marquee won't reopen this video by itself
-        if (!isChangingConfigurations) PlaybackBus.left()
+        if (!isChangingConfigurations && !closed) PlaybackBus.left()
     }
     override fun onResume() {
         super.onResume()
@@ -1322,6 +1386,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null) return
         if (liveLeft) {
             liveLeft = false
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live resumed at live")
             if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
             exo.seekToDefaultPosition()
             exo.play()
@@ -1343,6 +1408,26 @@ class PlayerActivity : AppCompatActivity() {
         playerView.player = null
         player?.release()
         player = null
+    }
+
+    /**
+     * Leaving Live TV for another page: picture and sound stop at once (stop() lets the codecs go on the player's own
+     * thread), and the player is released after the page has drawn, so the main thread is never held up.
+     */
+    private fun unloadLive() {
+        if (live == null || liveReleased) return
+        liveReleased = true
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live unload at ${android.os.SystemClock.uptimeMillis()}")
+        val exo = player ?: return
+        player = null
+        exo.stop()
+        playerView.visibility = View.INVISIBLE
+        handler.removeCallbacksAndMessages(null)
+        if (::controls.isInitialized) controls.release()
+        android.os.Handler(mainLooper).post {
+            exo.release()
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live player released at ${android.os.SystemClock.uptimeMillis()}")
+        }
     }
 
     override fun onUserLeaveHint() {

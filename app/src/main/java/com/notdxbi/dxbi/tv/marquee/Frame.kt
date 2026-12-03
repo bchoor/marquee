@@ -529,6 +529,14 @@ abstract class PageActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // a cover (the splash) takes every key while it shows
         if (covered()) return true
+        // the remote's Search key opens Marquee's own Search (on Search it hands the box the remote)
+        if (event.keyCode == KeyEvent.KEYCODE_SEARCH) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                android.util.Log.i("MarqueeVoice", "search key on ${javaClass.simpleName}")
+                if (this is SearchActivity) searchKey() else go("search")
+            }
+            return true
+        }
         if (event.action != KeyEvent.ACTION_DOWN || !::menu.isInitialized) return super.dispatchKeyEvent(event)
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) keyWait(event)
         val code = event.keyCode
@@ -656,7 +664,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
     fun shown() {
         val prefs = act.getSharedPreferences("marquee", android.content.Context.MODE_PRIVATE)
         items["profile"]?.let { item ->
-            item.visibility = if (Plugins.profiles.isNotEmpty()) View.VISIBLE else View.GONE
+            item.visibility = if (Api.signedIn) View.VISIBLE else View.GONE
             val label = Plugins.profileLabel(Plugins.profile)
             item.contentDescription = label
             (item.getChildAt(1) as TextView).text = label
@@ -1079,15 +1087,12 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
     }
 
     companion object {
-        /** "2024 · 2h 46m · PG-13 · IMDb 8.5 · 🍅 92%" from a title's details and its OMDb scores */
+        /** "2024 · 2h 46m · PG-13 · IMDb 8.5" from a title's details */
         fun of(year: String, runtime: String, cert: String, imdb: String, item: Item?, scoreName: String = "IMDb"): List<String> {
-            val o = item?.let { Omdb.known(it.id) }
-            // a show's details often carry no IMDb rating: OMDb's, then the catalog's
-            val score = imdb.takeIf { it.isNotEmpty() && it != "null" } ?: o?.imdb?.takeIf { it.isNotEmpty() } ?: item?.rating.orEmpty()
+            // a show's details often carry no IMDb rating: then the catalog's
+            val score = imdb.takeIf { it.isNotEmpty() && it != "null" } ?: item?.rating.orEmpty()
             return listOf(year, runtime, cert,
-                score.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty(),
-                o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
-                o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty())
+                score.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "$scoreName $it" }.orEmpty())
         }
     }
 }
@@ -1171,7 +1176,6 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
                     if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle)
             }
             paint()
-            Omdb.fetch(item.id) { if (shown == key) paint() }
             if (plot.text.isNullOrEmpty()) m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
         }
     }

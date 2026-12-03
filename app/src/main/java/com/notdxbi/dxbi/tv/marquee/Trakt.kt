@@ -34,10 +34,13 @@ object Trakt {
     private val api get() = Prefs.text("test_trakt_api").ifEmpty { "https://api.trakt.tv" }
     private val site get() = Prefs.text("test_trakt_api").ifEmpty { "https://trakt.tv" }
 
-    val clientId get() = Prefs.text("trakt_client_id").trim()
-    private val clientSecret get() = Prefs.text("trakt_client_secret").trim()
+    val clientId get() = Prefs.text("trakt_client_id").trim().ifEmpty { Keys.traktId }
+    private val clientSecret get() = Prefs.text("trakt_client_secret").trim().ifEmpty { Keys.traktSecret }
     /** The Trakt app is set up on this TV: without it Marquee never calls Trakt */
-    val available get() = clientId.isNotEmpty() && clientSecret.isNotEmpty()
+    /** A PKCE Trakt app has no secret: the ID alone is enough, as on marquee-server (trakt.go app()) */
+    val available get() = clientId.isNotEmpty()
+    /** The client credentials for an OAuth body; the secret only when there is one */
+    private fun JSONObject.app() = put("client_id", clientId).apply { if (clientSecret.isNotEmpty()) put("client_secret", clientSecret) }
     val rowsOn get() = Prefs.on("trakt_rows", true)
 
     /** Sets the household's Trakt app (Settings, or a test); "" clears it */
@@ -99,7 +102,7 @@ object Trakt {
         if (!force && t.expires - System.currentTimeMillis() > 86_400_000L) return t.access
         if (t.refresh.isEmpty()) return t.access
         val a = try {
-            send("POST", "/oauth/token", JSONObject().put("refresh_token", t.refresh).put("client_id", clientId).put("client_secret", clientSecret)
+            send("POST", "/oauth/token", JSONObject().put("refresh_token", t.refresh).app()
                 .put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob").put("grant_type", "refresh_token"))
         } catch (_: Exception) { return t.access }
         when {
@@ -136,7 +139,7 @@ object Trakt {
     /** One check of a sign-in: "pending", "done", or "stop" (refused, expired or cancelled on trakt.tv) */
     suspend fun pollSignIn(c: Code, profile: String = Plugins.profile): String = withContext(Dispatchers.IO) {
         try {
-            val a = send("POST", "/oauth/device/token", JSONObject().put("code", c.device).put("client_id", clientId).put("client_secret", clientSecret))
+            val a = send("POST", "/oauth/device/token", JSONObject().put("code", c.device).app())
             when (a.code) {
                 200 -> {
                     val t = fromOAuth(JSONObject(a.body)) ?: return@withContext "stop"
@@ -154,7 +157,7 @@ object Trakt {
     fun signOut(p: String = Plugins.profile) {
         val t = token(p) ?: return
         keep(p, null)
-        scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).put("client_id", clientId).put("client_secret", clientSecret)) } catch (_: Exception) {} }
+        scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).app()) } catch (_: Exception) {} }
     }
 
     /** Reads [profile]'s Trakt name and picture (/users/settings) */
@@ -225,25 +228,19 @@ object Trakt {
 
     // ---- Changes sent to Trakt, kept until Trakt takes them ----
 
-    /** Waiting sends, each with its profile: a refused or failed one stays here and goes with the next */
-    private const val QUEUE = "trakt_queue"
+    /** Waiting sends, each with its profile, one row each in [Store]: a refused or failed one stays and goes with the next */
     private val sending = Mutex()
 
     private fun queue(method: String, path: String, body: JSONObject, profile: String = Plugins.profile) {
         if (!available || token(profile) == null) return
-        val q = try { JSONArray(Prefs.text(QUEUE).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
-        q.put(JSONObject().put("profile", profile).put("method", method).put("path", path).put("body", body))
-        // the newest 100 only
-        val list = (0 until q.length()).map { q.getJSONObject(it) }.takeLast(100)
-        Prefs.setText(QUEUE, JSONArray(list).toString())
+        Store.queueAdd(JSONObject().put("profile", profile).put("method", method).put("path", path).put("body", body))
         scope.launch { flush() }
     }
 
     /** Sends what is waiting, oldest first; stops at the first that fails for now (no network, Trakt busy) */
     suspend fun flush() = sending.withLock {
         while (true) {
-            val q = try { JSONArray(Prefs.text(QUEUE).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
-            val job = q.optJSONObject(0) ?: return@withLock
+            val (n, job) = Store.queueFirst() ?: return@withLock
             val profile = job.optString("profile")
             val ok = try {
                 val a = if (token(profile) == null) null else user(job.optString("method"), job.optString("path"), job.optJSONObject("body"), profile)
@@ -251,10 +248,8 @@ object Trakt {
                 a == null || a.code < 300 || (a.code in 400..499 && a.code != 401 && a.code != 408 && a.code != 429)
             } catch (_: Exception) { false }
             if (!ok) return@withLock
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "sent ${job.optString("path")} as ${profile.ifEmpty { "main" }}")
-            val rest = JSONArray().apply { val now = try { JSONArray(Prefs.text(QUEUE).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
-                for (i in 1 until now.length()) put(now.get(i)) }
-            Prefs.setText(QUEUE, rest.toString())
+            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "sent row $n ${job.optString("path")} as ${profile.ifEmpty { "main" }}: ${job.optJSONObject("body")?.toString()?.take(120)}")
+            Store.queueDone(n)
         }
     }
 

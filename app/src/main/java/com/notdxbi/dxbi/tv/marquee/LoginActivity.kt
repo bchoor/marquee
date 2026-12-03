@@ -60,7 +60,9 @@ class LoginActivity : AppCompatActivity() {
                 delay(3000)
                 val key = Api.linkRead(link.code) ?: continue
                 Api.authKey = key
-                startActivity(Intent(this@LoginActivity, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                Session.addons = emptyList()
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "stremio signed in")
+                startActivity(Intent(this@LoginActivity, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
                 return@launch
             }

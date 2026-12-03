@@ -71,6 +71,13 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name="com.notdxbi.dxbi.tv.marquee.NuvioLoginActivity"
+            android:colorMode="wideColorGamut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
@@ -106,9 +113,20 @@
             android:name="com.notdxbi.dxbi.tv.marquee.SearchActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
-            android:exported="false"
+            android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
-            android:windowSoftInputMode="stateVisible|adjustNothing" />
+            android:windowSoftInputMode="stateVisible|adjustNothing">
+            <!-- The searchable screen: words spoken into the remote's mic while Marquee is in front come here -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <!-- implicit starts (no component named) need DEFAULT to resolve here -->
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.searchable"
+                android:resource="@xml/searchable" />
+        </activity>
 
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.DiscoverActivity"

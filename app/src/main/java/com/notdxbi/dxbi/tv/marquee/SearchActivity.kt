@@ -82,8 +82,6 @@ class SearchActivity : PageActivity() {
             // TV keyboards ignore the implicit one a plain EditText sends)
             @Suppress("DEPRECATION")
             setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
-            // ▼ always leaves the box for the first result row (Bikram, 2026-12-01)
-            setOnKeyListener { _, k, e -> k == KeyEvent.KEYCODE_DPAD_DOWN && e.action == KeyEvent.ACTION_DOWN && results.entry()?.requestFocus() == true }
         }
         // stock look: no tint, no own box or ring around it (Bikram, 2026-11-28)
         count = label("", 11f, Ui.MUTED)
@@ -97,12 +95,19 @@ class SearchActivity : PageActivity() {
         val lineZone = zone("line", line.view) { entry = { box } }
         results = rowsZone("results", list)
         stack(lineZone, results)
+        // ▼ from the search line goes to the results on screen now: Android's own pick, never a spot remembered from
+        // earlier results (the frame takes ▼ before the box sees it, so a key listener on the box never ran)
+        val firstOnScreen = results.entry
+        results.entry = { currentFocus?.takeIf { lineZone.contains(it) }?.focusSearch(View.FOCUS_DOWN)?.takeIf { results.contains(it) } ?: firstOnScreen() }
+        lineZone.down = Exit.To { results.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
         zones(lineZone, lineZone, results)
 
         // the last search is still there when you come back to Search (Bikram, 2026-11-28)
         val kept = if (pick) null else last
         // after the app was closed, the last search is asked again at once
-        val again = if (pick || kept != null) null else prefs.getString("last_search", null)?.takeIf { it.length >= 2 }
+        // words spoken into the remote's mic (the searchable screen's ACTION_SEARCH) win over the last search
+        val spoken = spoken(intent)
+        val again = if (pick || kept != null || spoken != null) null else prefs.getString("last_search", null)?.takeIf { it.length >= 2 }
         if (kept != null) {
             box.setText(kept.query)
             box.setSelection(kept.query.length)
@@ -133,6 +138,38 @@ class SearchActivity : PageActivity() {
             box.setSelection(again.length)
             job?.cancel()
             job = lifecycleScope.launch { search(again) }
+        }
+        spoken?.let { box.post { ask(it) } }
+    }
+
+    /** The query of an ACTION_SEARCH intent (the remote's mic), or null */
+    private fun spoken(i: Intent?): String? =
+        i?.takeIf { it.action == Intent.ACTION_SEARCH }?.getStringExtra(android.app.SearchManager.QUERY)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Spoken again while Search is open: the new words replace the old and are searched, on this same screen */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        spoken(intent)?.let { ask(it) }
+    }
+
+    /** Words from the mic: into the box, searched at once, keyboard closed, the remote on the box */
+    private fun ask(q: String) {
+        android.util.Log.i("MarqueeVoice", "search intent (${q.length} chars)")
+        box.setText(q)
+        box.setSelection(q.length)
+        box.requestFocus()
+        remember(q)
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
+        job?.cancel()
+        job = lifecycleScope.launch { search(q) }
+    }
+
+    /** The remote's Search key while Search is open: the remote goes to the box and its keyboard opens */
+    fun searchKey() {
+        box.requestFocus()
+        box.post {
+            @Suppress("DEPRECATION")
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(box, InputMethodManager.SHOW_FORCED)
         }
     }
 
@@ -222,6 +259,9 @@ class SearchActivity : PageActivity() {
             rows.rows.clear()
             rows.rows.addAll(next)
             rows.swapIn(before, next, Row::title)
+            // a new answer starts at its first row: the list otherwise keeps the old answer's scroll, and a row
+            // put in above it sits off screen, where Down from the box cannot reach it
+            if (list.focusedChild == null) list.scrollToPosition(0)
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }

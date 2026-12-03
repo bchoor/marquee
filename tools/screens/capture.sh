@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.168.4.32:5555) through steps.txt and saves,
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
-# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU DEL (Backspace) ESC (hides the keyboard) ENTER (the keyboard search key)
+# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU DEL (Backspace) ESC (hides the keyboard) ENTER (the keyboard search key) SEARCHKEY (the remote's Search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
 # PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
@@ -13,6 +13,8 @@
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
 # OPENSHOW opens Breaking Bad's page with S3 E1 finished (debug hook testWatched), so S3 E2 is up next.
 # FOCUSHAS:<words> / FOCUSLACKS:<words>: the focused view's content description contains / does not contain them.
+# OPENSERIES:<imdb id> opens that show's page. ORDER:a,b,c checks those texts sit left to right in that order. TOPIS:<words> waits (10 s) until the top
+# activity line matches the grep pattern <words> (OK on a trailer opened the player). TOPROW checks the remote is on the top visible row of the list. EDGE checks the season chips fade out at the scroller's right edge (check.py).
 # UPTO:<text> presses UP (at most 6) until the focused view's text is exactly <text>; it fails if it never is.
 set -uo pipefail
 OUT=${OUT:-screens}
@@ -26,11 +28,11 @@ failed=""
 while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
-  want=""; ticks=""; desc=""; fdesc=""; nodesc=""; text=""; notext=""; fhas=""; flacks=""
+  want=""; ticks=""; desc=""; fdesc=""; nodesc=""; text=""; notext=""; fhas=""; flacks=""; order=""; topis=""; edge=""; toprow=""
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
-      PLAY) key 126 ;; PAUSE) key 127 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;;
+      PLAY) key 126 ;; PAUSE) key 127 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;; SEARCHKEY) key 84 ;;
       HOLD) $A shell input keyevent --longpress 23; sleep 1 ;;
       WAIT*) sleep "${k#WAIT}" ;;
       READY:*) r=${k#READY:}; r=${r//_/ }; ok=""; until=$(( $(date +%s) + 15 ))
@@ -45,6 +47,11 @@ while IFS= read -r line <&3; do
       OPENRESUME) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --el testResumeMs 600000 >/dev/null; sleep 6 ;;
       CWSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --ez testLibrary true --es testShowType movie >/dev/null; sleep 6 ;;
       OPENSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0903747 --es type series --es name "'Breaking_Bad'" --es testWatched tt0903747:3:1 >/dev/null; sleep 6 ;;
+      OPENSERIES:*) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id "${k#OPENSERIES:}" --es type series --es name "'Show'" >/dev/null ;;
+      ORDER:*) order=${k#ORDER:} ;;
+      TOPIS:*) topis=${k#TOPIS:} ;;
+      EDGE) edge=1 ;;
+      TOPROW) toprow=1 ;;
       UPTO:*) t=${k#UPTO:}; t=${t//_/ }; got=""
         for i in 1 2 3 4 5 6; do
           key 19
@@ -85,6 +92,8 @@ while IFS= read -r line <&3; do
       DEL) $A shell input keyevent 67; sleep 0.3 ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
       PROFILES) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProfile "''" --es testProfiles mom --es testMainName Bikram >/dev/null; sleep 6 ;;
+      # opened from the TV home screen with the start gate (as on the TV, signed out here): Who's watching? holds on it
+      WHOSWATCHING) $A shell am force-stop com.bchoor.marquee; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --ez testSplash true >/dev/null; sleep 4 ;;
       START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
     esac
@@ -98,6 +107,8 @@ while IFS= read -r line <&3; do
     $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $A pull /sdcard/ui.xml "$OUT/$f.xml" >/dev/null 2>&1 && break
     sleep 1
   done
+  # the season chips' edge fade needs the raw screen (read by check.py), taken at once
+  if [ -n "$edge" ]; then $A exec-out screencap > "$OUT/$f.raw"; fi
   # TICKS: list the ticked (selected) chips and tabs on screen, for the log
   if [ -n "${ticks:-}" ]; then echo "$name ticked: $(grep -o '<node [^>]*selected="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | grep -o ' text="[^"]*"' | sed 's/ text=//' | tr '\n' ' ')"; fi
   # DESC:<words> checks that a view on screen has exactly that content description
@@ -113,6 +124,17 @@ while IFS= read -r line <&3; do
   fd=$(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1 | grep -o 'content-desc="[^"]*"')
   if [ -n "$fhas" ] && ! printf '%s' "$fd" | grep -qF "$fhas"; then failed="$failed $f"; echo "$f: FOCUSHAS:$fhas failed, focused: ${fd:-none}"; fi
   if [ -n "$flacks" ] && printf '%s' "$fd" | grep -qF "$flacks"; then failed="$failed $f"; echo "$f: FOCUSLACKS:$flacks failed, focused: ${fd:-none}"; fi
+  if [ -n "$order" ] && ! python3 "$(dirname "$0")/check.py" order "$OUT/$f.xml" "$order"; then failed="$failed $f"; echo "$f: ORDER:$order failed"; fi
+  if [ -n "$toprow" ] && ! python3 "$(dirname "$0")/check.py" toprow "$OUT/$f.xml"; then failed="$failed $f"; echo "$f: TOPROW failed"; fi
+  if [ -n "$edge" ]; then python3 "$(dirname "$0")/check.py" edge "$OUT/$f.xml" "$OUT/$f.raw" || { failed="$failed $f"; echo "$f: EDGE failed"; }; rm -f "$OUT/$f.raw"; fi
+  if [ -n "$topis" ]; then
+    got=""; top=""; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+      top=$($A shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity")
+      if printf '%s' "$top" | grep -q "$topis"; then got=1; break; fi
+      sleep 0.5
+    done
+    if [ -z "$got" ]; then failed="$failed $f"; echo "$f: TOPIS:$topis not on top after 10 s, top: $top"; else echo "$f: top is $top"; fi
+  fi
   if [ -n "$want" ]; then
     got=$(grep -o '<node [^>]*focused="true"[^>]*>' "$OUT/$f.xml" 2>/dev/null | head -1)
     if [ "$want" = poster ]; then pat='class="android.widget.FrameLayout" package="com.bchoor.marquee" content-desc="[^"]'; else pat="text=\"$want\""; fi

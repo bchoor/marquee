@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.notdxbi.dxbi.tv.BuildConfig
 import org.json.JSONObject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -71,11 +72,20 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var userMoved = false
     /** Home's Live TV row: the channels watched most recently (none over Live TV, whose own Down strip has them) */
     private var liveCards: List<Item> = emptyList()
-    private var splash: Splash? = null
+    private var gate: StartGate? = null
     private val bornAt = android.os.SystemClock.uptimeMillis()
 
-    /** The splash is the page's cover: it takes every key while it shows (never longer than 8 s) */
-    override fun covered() = splash?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
+    /** The start gate is the page's cover: it takes every key while it loads (never longer than 8 s), bar Who's watching and the PIN on it */
+    override fun covered() = !choosing && gate?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
+    /** Who's watching? (or a profile's PIN) is up on the start gate */
+    private val choosing get() = gate?.let { it.pickerShown || it.pinShown } == true
+    /** A profile was picked on the start gate */
+    private var picked = false
+    /** The profile Home's rows were loaded for */
+    private var loadedFor = ""
+    private var loadJob: Job? = null
+    private var shownNames = listOf<String>()
+    private fun cardNames() = (listOf("") + Plugins.profiles).map { Plugins.profileLabel(it) }
     private val prefs by lazy { getSharedPreferences("marquee", MODE_PRIVATE) }
     /** Anime rows and the Anime page; off unless turned on in Settings */
     private val showAnime: Boolean get() = prefs.getBoolean("anime", false)
@@ -94,25 +104,39 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         setFrame(browseLayout(null, hero, body))
         zones(rowsZone)
-        // the animated splash covers Home until its first row is in
+        // the start gate (Nuvio's startup: Who's watching?, then MARQUEE and a spinner) covers Home until its first row is in
         // (debug: "testSplash" shows it in the signed-out preview too, as on the TV)
-        if (savedInstanceState == null && (Api.authKey != null || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) splash = Splash(this).also {
+        if (savedInstanceState == null && (Api.signedIn || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) gate = StartGate(this).also {
             overlay(it.view)
             it.hideBehind()
-            // Home was hidden under the splash, so the remote lands once it shows
+            // Home was hidden under the gate, so the remote lands once it shows
             // (it was hidden, so no row could take the remote before; rows inserted meanwhile can have moved it)
             it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
             it.start()
         }
+        // opened from the TV's home screen with an account signed in: Who's watching? first, with one profile or many
+        if (gate != null && intent.action == Intent.ACTION_MAIN && Api.signedIn) showPicker()
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
         // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
         if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
+            // a Nuvio account's profiles (names, pictures, PIN locks) as the account has them now
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
             refreshMenu()
             launch { DeadSources.pull() }
-            if (Plugins.profiles.isNotEmpty()) askProfile()
+            if (!Api.signedIn) return@launch
+            val g = gate?.takeIf { it.open } // (may run before the gate is first drawn)
+            when {
+                g == null -> askProfile()
+                g.pinShown -> {}
+                // the household's profiles may have changed meanwhile: Who's watching? shows them
+                g.pickerShown -> if (cardNames() != shownNames) showPicker() else {}
+                picked -> {}
+                // a new TV that learned its profiles from the server: Who's watching? too, while the gate is up
+                else -> showPicker()
+            }
         }
         if (savedInstanceState == null) Play.catchUp()
         if (savedInstanceState == null) fromHomeScreen(intent)
@@ -122,6 +146,60 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     private fun askProfile() = ProfileUi.picker(this)
 
+    /** Who's watching? on the start gate (again when the accounts' profiles changed meanwhile) */
+    private fun showPicker() {
+        val g = gate ?: return
+        if (isFinishing || !g.open || picked) return
+        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile, { n -> pickProfile(n) }) { ProfileUi.manage(this) { showPicker() } }
+        blockBehind(g.view, true)
+    }
+
+    /** A profile picked (Back: the last profile): the gate loads in its colour; another profile reloads Home under it */
+    private fun pickProfile(name: String) {
+        val g = gate ?: return
+        if (picked) return
+        picked = true
+        blockBehind(g.view, false)
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "picked ${Plugins.profileLabel(name)} t=${g.elapsed()}")
+        if (name != Plugins.profile) Plugins.useProfile(name)
+        if (name != loadedFor) { g.reloading(); reloadForProfile() }
+        g.release(name)
+    }
+
+    /** While Who's watching? is up, nothing in hidden Home can take the remote from it */
+    private val blocked = HashMap<ViewGroup, Int>()
+    private fun blockBehind(cover: View, block: Boolean) {
+        if (!block) { for ((g, was) in blocked) g.descendantFocusability = was; blocked.clear(); return }
+        val parent = cover.parent as? ViewGroup ?: return
+        for (i in 0 until parent.childCount) {
+            val c = parent.getChildAt(i) as? ViewGroup ?: continue
+            if (c === cover || c in blocked) continue
+            blocked[c] = c.descendantFocusability
+            c.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+    }
+
+    /** Home's rows again, for the profile just picked (still hidden under the start gate) */
+    private fun reloadForProfile() {
+        loadJob?.cancel()
+        Session.addons = emptyList()
+        allRows.clear(); traktTitles = listOf(); frontTitles.clear(); liveCards = emptyList(); libraryRead = false
+        settled = false; userMoved = false; collectionRows.clear(); candidates = emptyList()
+        render()
+        refreshMenu()
+        startLoad()
+        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }
+    }
+
+    /** Loads every row; once all are in, each page's layout is kept (a load cut short by a profile change keeps nothing) */
+    private fun startLoad() {
+        loadedFor = Plugins.profile
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "home rows for ${Plugins.profileLabel(loadedFor)}")
+        val job = loadAll()
+        loadJob = job
+        lifecycleScope.launch { job.join(); if (loadJob === job && !job.isCancelled) settle() }
+    }
+
     /**
      * Debug builds only, for tools/screens/playback.sh on the emulator: "testPlay" (a video URL) plays it
      * through Play.start as Breaking Bad S1 E"testEp", resuming where WatchState says; "testOpen" opens the
@@ -130,7 +208,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun testHook(i: Intent) {
         // "testLibrary", "testLive": a Continue watching row and recently watched channels (tools/screens/tests/home-live.sh)
         TestSeed.apply(this, i)
+        // "testLiveOpen": opens Live TV on the seeded playlist (tools/screens/tests/live-unload.sh)
+        if (i.getBooleanExtra("testLiveOpen", false)) Live.open(this)
         // "testNewTv": this TV forgets the household's Trakt app, profiles, sign-ins and DOWN marks, as a new TV (keeps the server address)
+        if (i.getBooleanExtra("testNewTv", false)) Store.clearForNewTv()
         if (i.getBooleanExtra("testNewTv", false)) Prefs.removeWhere { k -> k in setOf("trakt_client_id", "trakt_client_secret", "profile_main_name", "profiles",
             "household_at", "household_server", "profile", "trakt_queue", "dead_sources", "interrupted_play") || k.startsWith("watch_spots") || k.startsWith("watched_eps") || k.startsWith("thumbs") || k.startsWith("trakt_token:") || k.startsWith("trakt_avatar:") || k.startsWith("profile_label:") || k.startsWith("trakt_watched") }
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
@@ -161,6 +242,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testAddons": stand-in add-ons and their sources, the first answering 6 s late (tools/screens/tests/addon-order.sh);
         // starts on the default order
         if (i.hasExtra("testAddons")) { Prefs.setOn("test_addons", i.getBooleanExtra("testAddons", false)); Prefs.setText("addon_order", "") }
+        // "testAddonsEmpty": AIOStreams' stand-in answers with no sources (tools/screens/tests/autoplay-first.sh)
+        if (i.hasExtra("testAddonsEmpty")) Prefs.setOn("test_addons_empty", i.getBooleanExtra("testAddonsEmpty", false))
         // "testProviders": stand-in sources from four add-ons and five providers (tools/screens/tests/providers.sh), "1" with
         // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
         if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }
@@ -170,11 +253,20 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testPlugins": the plugins turned on, "id=Name,..." ("" none); "testProfile": this TV's profile (tools/screens/tests/plugins.sh)
         i.getStringExtra("testPlugins")?.let { Prefs.setSet("plugins_on", it.split(',').filter { p -> p.contains('=') }.toSet()) }
         i.getStringExtra("testProfile")?.let { Prefs.setText("profile", it) }
-        // "testProfiles": the other profiles saved on this TV, "a,b" ("" none) (tools/screens/tests/profile-picker.sh)
+        // "testProfiles": profiles left on this TV by an older version, "a,b" ("" none); they are never shown (tools/screens/tests/accounts.sh P5)
         i.getStringExtra("testProfiles")?.let { Prefs.setSet("profiles", it.split(',').filter { p -> p.isNotEmpty() }.toSet()) }
         // "testMainName": the main profile's name on screen ("" shows Main)
         i.getStringExtra("testMainName")?.let { Prefs.setText("profile_main_name", it) }
+        // "testNuvio": a stand-in Nuvio discovery file ("" Nuvio's own), forgetting any Nuvio sign-in first; "testNuvioLogin": opens the Nuvio sign-in;
+        // "testNuvioSignOut": signs this TV out of Nuvio as Settings does (tools/screens/tests/nuvio-account.sh)
+        // "testStremio": a stand-in Stremio API, signed in with a test key ("" signs out of it) (tools/screens/tests/accounts.sh)
+        i.getStringExtra("testStremio")?.let { Prefs.setText("test_stremio", it); Api.authKey = if (it.isEmpty()) null else "test-key"; Session.addons = emptyList() }
+        i.getStringExtra("testNuvio")?.let { Nuvio.signOut(); Prefs.setText("nuvio_backend", ""); Prefs.setText("nuvio_anon", ""); Prefs.setText("test_nuvio", it) }
+        if (i.hasExtra("testNuvioSignOut")) Nuvio.signOut()
+        if (i.hasExtra("testNuvioLogin")) startActivity(Intent(this, NuvioLoginActivity::class.java))
         // "testSettings": opens Settings
+        // "testSignedOut": what a signed-out launch opens (debug builds otherwise show the preview) (tools/screens/tests/accounts.sh P1)
+        if (i.hasExtra("testSignedOut")) { signIn(); return }
         if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
@@ -395,10 +487,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     override fun onResume() {
         super.onResume()
+        // debug builds: when Home's next frame is drawn, back from the player (tools/screens/tests/player-exit.sh C1)
+        if (BuildConfig.DEBUG) android.view.Choreographer.getInstance().postFrameCallback { android.util.Log.i("MarqueeExit", "home drawn at ${android.os.SystemClock.uptimeMillis()}") }
         // the Play build opens signed out: Stremio add-ons are optional there
-        if (Api.authKey == null && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
+        if (!Api.signedIn && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
-        if (!loaded) { loaded = true; val job = loadAll(); lifecycleScope.launch { job.join(); settle() } } else {
+        if (!loaded) { loaded = true; startLoad() } else {
             menu.shown()
             if (!menu.visible(page)) page = HOME
             menu.mark(page)
@@ -418,8 +512,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
     }
 
+    /** Signed out: Nuvio's sign-in first (it offers a Stremio account too) */
     private fun signIn() {
-        startActivity(Intent(this, LoginActivity::class.java))
+        startActivity(Intent(this, NuvioLoginActivity::class.java))
         finish()
     }
 
@@ -428,12 +523,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         status.text = "Loading your catalogs…"
         // the page's rows as placeholders from the first frame, before anything has answered
         render()
-        val addons = if (BuildConfig.PLAY && Api.authKey == null) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
-            if (Api.authKey == null && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
+        val addons = if (BuildConfig.PLAY && !Api.signedIn) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
+            if (!Api.signedIn && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
             else {
-                if (Api.authKey == null) { signIn(); return@launch }
-                status.text = "Couldn't reach Stremio (${e.message}). Open Home again to retry."
-                splash?.done()
+                if (!Api.signedIn) { signIn(); return@launch }
+                status.text = if (Nuvio.signedIn) "Couldn't reach Nuvio (${e.message}). Open Home again to retry." else "Couldn't reach Stremio (${e.message}). Open Home again to retry."
+                gate?.done()
                 loaded = false
                 return@launch
             }
@@ -486,9 +581,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             render()
             landFirst()
         }
-        if (allRows.isEmpty()) status.text = if (Api.authKey == null) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
+        if (allRows.isEmpty()) status.text = if (!Api.signedIn) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
-        splash?.done()
+        gate?.done()
     }
 
     /**
@@ -596,12 +691,21 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      * row at the top, however the rows load in or move (Bikram, 2026-11-30: Home opened on a lower row)
      */
     private fun landFirst() {
-        if (rows.rows.isNotEmpty()) splash?.done()
-        if (userMoved || rows.rows.isEmpty()) return
-        rowsView.postDelayed({ if (!userMoved) focusRow(0) }, 150)
+        if (rows.rows.isNotEmpty()) gate?.done()
+        // never while Who's watching? is up: Home's rows are hidden, but a card in them can still take the remote
+        if (userMoved || rows.rows.isEmpty() || choosing) return
+        rowsView.postDelayed({ if (!userMoved && !choosing) focusRow(0) }, 150)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Who's watching? takes the remote: Left, Right and OK move between and pick the profiles, Back keeps the last
+        // profile; on the PIN screen the digits go to it and Back returns to the profiles
+        val g = gate
+        if (g != null && choosing) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) { if (g.pinShown) g.closePin() else pickProfile(Plugins.profile) }; return true }
+            // unhandled (Left, Right): the window moves the focus between the profiles
+            return window.superDispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN && !covered()) userMoved = true
         return super.dispatchKeyEvent(event)
     }
