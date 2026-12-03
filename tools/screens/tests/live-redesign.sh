@@ -14,7 +14,7 @@
 #  C8  Down: buttons Recent, Favorites, TV guide, Clear; 8 cards; Right x7 moves the strip so the focused card is shown
 #  C9  Favorites button shows the favourites in the same row
 #  C10 Clear asks; Yes empties Recent
-#  C15 OK while watching shows the player controls (Bikram's card: Live adopts film keys)
+#  C15 single OK while watching shows the info card: the controls with Info open (Bikram, 9:51 AM PT)
 #  C12 player menu in Live TV: a LIVE button, no -10 s / +10 s
 #  C14 Info in Live TV: the overlay shows the channel and its programme
 #  C18 player buttons are 40 dp (Bikram's card: smaller)
@@ -135,9 +135,9 @@ tap Yes; sleep 0.8
 rc=$(prefs | grep -o 'name="live_recent">[^<]*' | sed 's/.*>//')
 [ $asked = 1 ] && [ -z "$rc" ] && elog | grep -q "recent cleared" && res C10 1 "asked, Yes cleared the recent channels" || res C10 0 "asked=$asked recent='$rc'"
 
-# C15 / C12 / C14: OK while watching brings up the player controls, as with films (Back closes the row first)
-key 4; sleep 0.6; key 23; sleep 1; dump c12-controls
-grep -q 'content-desc="Play or pause"' "$WORK/u.xml" && res C15 1 "OK while watching: the player controls" || res C15 0 "no controls after OK: $(texts | head -5 | tr '\n' '|')"
+# C15 / C12 / C14: single OK while watching shows the info card, the controls with Info open (Back closes the row first)
+key 4; sleep 0.6; key 23; sleep 1.5; dump c12-controls
+grep -q 'content-desc="Play or pause"' "$WORK/u.xml" && texts | grep -q "^Channel 3 · " && res C15 1 "OK while watching: controls with Info open" || res C15 0 "after OK: $(texts | head -5 | tr '\n' '|')"
 d=$(grep -c 'Back 10 seconds\|Forward 10 seconds' "$WORK/u.xml")
 has LIVE && [ "$d" = 0 ] && res C12 1 "LIVE button, no -10 s / +10 s" || res C12 0 "LIVE=$(has LIVE && echo yes || echo no), 10 s buttons $d"
 # C18: buttons 40 dp (Play or pause, Info)
@@ -145,7 +145,7 @@ den=$($A shell wm density | grep -o '[0-9]*' | tail -1)
 w=$(grep -o '<node [^>]*content-desc="Play or pause"[^>]*>' "$WORK/u.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]*' | tr '\n' ' ' | awk '{print $3-$1}')
 want=$(( 40 * den / 160 ))
 [ -n "$w" ] && [ "$w" -ge $(( want - 2 )) ] && [ "$w" -le $(( want + 2 )) ] && res C18 1 "Play button ${w}px = 40 dp at ${den} dpi" || res C18 0 "Play button '${w}'px, 40 dp = ${want}px at ${den} dpi"
-tap Info; sleep 1.5; dump c14-info
+cp "$WORK/u.xml" "$OUT/c14-info.xml" 2>/dev/null
 texts | grep -q "^Channel 3 · Stand-in News Hour" && has "Top stories" && res C14 1 "Info: $(texts | grep '^Channel 3 · ' | head -1)" || res C14 0 "$(texts | tr '\n' '|')"
 
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"

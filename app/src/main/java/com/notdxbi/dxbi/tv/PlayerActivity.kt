@@ -917,6 +917,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 override fun behindMs() = behindLive()
                 override fun showMenu() { controls.show() }
+                override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
                     // Home, Movies, Settings and the rest stop and unload Live TV (Bikram, 2026-12-03); only Live's own
@@ -996,8 +997,10 @@ class PlayerActivity : AppCompatActivity() {
                     // Left/Right bring up the timeline and move along it (faster the longer they're held);
                     // the key goes on to the timeline, which takes it from here
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { controls.scrub(); return super.dispatchKeyEvent(event) }
-                    // OK, Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
+                    // OK shows the info card: the controls with Info open (Bikram, 2026-12-03 9:51 AM PT)
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { controls.showInfo(); return true }
+                    // Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
                 }
             }
         }

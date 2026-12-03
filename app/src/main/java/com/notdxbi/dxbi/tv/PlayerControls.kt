@@ -30,6 +30,8 @@ interface Controls {
     val visible: Boolean
     val panelOpen: Boolean
     fun show()
+    /** The controls with Info open: what single OK shows (Bikram, 2026-12-03 9:51 AM PT) */
+    fun showInfo() = show()
     /** Shows the timeline with the remote on it, to move along it */
     fun scrub() = show()
     fun hide()
@@ -356,6 +358,11 @@ class PlayerControls(
         show()
         line.isFocusable = true
         line.requestFocus()
+    }
+
+    override fun showInfo() {
+        show()
+        if (infoBox.visibility != View.VISIBLE) toggleInfo()
     }
 
     override fun show() {

@@ -17,7 +17,7 @@ import coil3.load
 
 /**
  * Live TV's own layers over the full-screen channel, worked with TiviMate's keys:
- * OK = the player controls (as with films), Left = channel list (Left again = groups), Up = previous channel,
+ * OK = the info card (the controls with Info open, as with films), long OK = favourite, Left = channel list (Left again = groups), Up = previous channel,
  * Down = recent channels (Down again = the player menu), Right = the side panel, Channel +/- = next/previous.
  * Everything is see-through: the channel keeps playing full screen behind it.
  */
@@ -27,6 +27,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         /** How far behind live, in ms (0 when live) */
         fun behindMs(): Long
         fun showMenu()
+        /** The player controls with Info open */
+        fun showInfo()
         fun leave()
         /** A Marquee page picked from the side menu, opened over the playing channel */
         fun browse(key: String) { Live.goTo = key; leave() }
@@ -249,9 +251,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val chDown = code == KeyEvent.KEYCODE_CHANNEL_DOWN || code == KeyEvent.KEYCODE_PAGE_DOWN
         when (s) {
             S.NONE, S.BANNER -> when {
-                // OK brings up the player controls, as with films (Bikram's card 2026-12-03: "Live adopts film keys");
-                // what's on is the controls' Info button
-                ok -> { if (repeat == 0) { close(); host.showMenu() } }
+                // Single OK shows the info card, as with films; long OK is the favourite (Bikram, 2026-12-03 9:51 AM PT)
+                ok -> { if (repeat == 0) { close(); host.showInfo() } }
                 code == KeyEvent.KEYCODE_DPAD_LEFT -> openList()
                 code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (repeat == 0) { sideIdx = sideItems().indexOfFirst { it.go != null }.coerceAtLeast(0); s = S.SIDE; render() } }
                 code == KeyEvent.KEYCODE_DPAD_UP -> { if (repeat == 0) previous?.let { tune(it) } }
