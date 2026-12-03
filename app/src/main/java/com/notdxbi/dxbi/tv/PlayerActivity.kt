@@ -611,10 +611,24 @@ class PlayerActivity : AppCompatActivity() {
             .build()
         // (an addon's own User-Agent replaces ours: Media3 would send both)
         val ownAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
-        val online = OkHttpDataSource.Factory(http)
+        // MEASUREMENT ONLY (debug, test extra reader=cronet): Chromium's network stack (Cronet, bundled) instead of OkHttp
+        val cronet = BuildConfig.DEBUG && intent.getStringExtra("reader") == "cronet"
+        val online: androidx.media3.datasource.DataSource.Factory = if (cronet) {
+            val provider = org.chromium.net.CronetProvider.getAllProviders(this)
+                .first { it.isEnabled && it.name == org.chromium.net.CronetProvider.PROVIDER_NAME_APP_PACKAGED }
+            val engine = provider.createBuilder().build()
+            android.util.Log.w("Reader", "cronet provider=${provider.name} version=${engine.versionString}")
+            androidx.media3.datasource.cronet.CronetDataSource.Factory(engine, java.util.concurrent.Executors.newSingleThreadExecutor())
+                .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
+                .setDefaultRequestProperties(headers)
+                .setConnectionTimeoutMs(20_000)
+                .setReadTimeoutMs(if (torrent) 150_000 else 30_000)
+                .setTransferListener(received)
+        } else OkHttpDataSource.Factory(http)
             .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
             .setTransferListener(received)
+        if (BuildConfig.DEBUG) android.util.Log.w("Reader", "reader=${if (cronet) "cronet" else "okhttp"}")
         // A Torrentio link is a redirect that Torrentio works out with Real-Debrid on every request,
         // and the player opens a file several times while starting (the header, then the index at
         // the end). Asking Torrentio each time ran into its limit (429). So the link is followed

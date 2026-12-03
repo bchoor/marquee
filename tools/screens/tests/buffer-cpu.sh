@@ -5,7 +5,7 @@
 #   B1  CPU ticks per app thread over the 15 s (/proc/<pid>/task/*/stat)
 #   B2  a simpleperf profile of the whole app over the same 15 s: share per thread, then the hottest functions of
 #       the player's loader thread and of the main thread, with children (what each of our methods costs in all)
-# The Test workflow runs it on this build and on .before-ref's build, so the two can be read side by side.
+# The Test workflow runs it on this build (Cronet reader, debug extra reader=cronet) and on main (OkHttp: main ignores the extra).
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 P=com.bchoor.marquee
@@ -26,7 +26,7 @@ $A shell am start -n $P/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testServer
 sleep 3
 $A shell am force-stop $P; $A logcat -c
 cpu() { local pid; pid=$($A shell pidof $P | tr -d '\r'); [ -n "$pid" ] && $A shell "for f in /proc/$pid/task/*/stat; do cat \$f; echo; done" 2>/dev/null; }
-$A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
+$A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity --es reader cronet \
   --es stream "'{\"url\":\"http://10.0.2.2:8096/big.mp4\",\"title\":\"Buffer test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-cpu\",\"scrubTitle\":\"Buffer test\"}'" >/dev/null
 sleep 1
 PID=$($A shell pidof $P | tr -d '\r')
@@ -34,7 +34,7 @@ echo "app pid $PID"
 cpu > "$OUT/buffer-cpu-cpu0.txt"
 $A shell "simpleperf record --app $P -e cpu-clock -g -f 1000 --duration 15 -o /data/local/tmp/perf.data" > "$OUT/buffer-cpu-record.txt" 2>&1
 cpu > "$OUT/buffer-cpu-cpu1.txt"
-$A logcat -d "*:W" ScrubMaker:I > "$OUT/buffer-cpu-log.txt"
+$A logcat -d "*:W" ScrubMaker:I Reader:W > "$OUT/buffer-cpu-log.txt"
 $A shell am force-stop $P
 $A shell "simpleperf report -i /data/local/tmp/perf.data --sort comm --percent-limit 1" > "$OUT/buffer-cpu-threads.txt" 2>&1
 $A shell "simpleperf report -i /data/local/tmp/perf.data --comms ExoPlayer:Loade --children --sort symbol --percent-limit 0.5" > "$OUT/buffer-cpu-loader.txt" 2>&1
@@ -48,6 +48,8 @@ sent = collections.defaultdict(int)
 for e in ev:
     if e.get('what') == 'sent' and e.get('file') == 'big.mp4': sent[e['conn']] = e['sent']
 print('B1 source sent %d MB in all' % (sum(sent.values()) >> 20))
+for l in open(out + '/buffer-cpu-log.txt', errors='replace'):
+    if ' Reader' in l or 'Reader:' in l: print('READER', l.strip())
 def ticks(name):
     r = {}
     for l in open('%s/buffer-cpu-%s.txt' % (out, name), errors='replace'):

@@ -147,6 +147,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+    // MEASUREMENT ONLY: Cronet reader (bundled Chromium network stack) to compare CPU per MB with OkHttp
+    implementation("androidx.media3:media3-datasource-cronet:1.5.1")
+    implementation("org.chromium.net:cronet-embedded:119.6045.31")
     // DTS and TrueHD are decoded in software, so all channels reach the live Dolby Digital encoder:
     // Media3's FFmpeg extension (app/src/main/java/androidx/media3/decoder/ffmpeg) over our own small
     // FFmpeg build (native/ffmpeg/build.sh)
