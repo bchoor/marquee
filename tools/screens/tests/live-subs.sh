@@ -16,7 +16,8 @@ WORK=$(mktemp -d)
 mkdir -p "$OUT"
 T0=$(date +%s)
 ffmpeg -loglevel error -f lavfi -i color=c=orange:size=200x100 -frames:v 1 "$WORK/logo.png"
-printf 'WEBVTT\n\n00:00:00.000 --> 00:02:00.000\nLIVE SUBTITLE TEST\n' > "$WORK/s.vtt"
+# a short line every 2 s, as live captions come (a track switched on mid-line shows from its next line)
+{ printf 'WEBVTT\n\n'; for i in $(seq 0 2 118); do printf '00:%02d:%02d.000 --> 00:%02d:%02d.900\nLIVE SUBTITLE %d\n\n' $((i/60)) $((i%60)) $(((i+1)/60)) $(((i+1)%60)) $i; done; } > "$WORK/s.vtt"
 mkdir -p "$WORK/h"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=10:duration=120 -i "$WORK/s.vtt" -map 0:v -map 1:s \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 20 -c:s webvtt -f hls -hls_time 2 -hls_list_size 0 \
@@ -96,7 +97,7 @@ if ! cue && echo "$L" | grep -q "live subtitles off for US News|c2"; then
   open 2 && waitlog "first subtitle cue shown" 10
   L=$(elog)
   if echo "$L" | grep -q "live subtitles on for US News|c2" && cue; then res C4 1 "channel 2 opened off; turned on and reopened, its untagged track shows"
-  else res C4 0 "after turning on: $(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
+  else res C4 0 "after turning on: $(echo "$L" | tail -12 | tr '\n' ';')"; fi
 else res C4 0 "channel 2 did not open off: $(echo "$L" | grep -E 'subtitle' | tr '\n' ';')"; fi
 $A exec-out screencap -p > "$OUT/C4-channel2.png"
 $A shell am force-stop $PKG
