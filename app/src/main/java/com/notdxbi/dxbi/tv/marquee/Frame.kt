@@ -529,6 +529,14 @@ abstract class PageActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // a cover (the splash) takes every key while it shows
         if (covered()) return true
+        // the remote's Search key opens Marquee's own Search (on Search it hands the box the remote)
+        if (event.keyCode == KeyEvent.KEYCODE_SEARCH) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                android.util.Log.i("MarqueeVoice", "search key on ${javaClass.simpleName}")
+                if (this is SearchActivity) searchKey() else go("search")
+            }
+            return true
+        }
         if (event.action != KeyEvent.ACTION_DOWN || !::menu.isInitialized) return super.dispatchKeyEvent(event)
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) keyWait(event)
         val code = event.keyCode

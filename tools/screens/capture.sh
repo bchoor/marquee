@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.168.4.32:5555) through steps.txt and saves,
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
-# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU DEL (Backspace) ESC (hides the keyboard) ENTER (the keyboard search key)
+# A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU DEL (Backspace) ESC (hides the keyboard) ENTER (the keyboard search key) SEARCHKEY (the remote's Search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;
 # use _ for a space) and TYPE:<text>. Lines starting with # are notes.
 # PLAYSTATS plays tests/stats-film.mp4 (served from this machine) so the player and its stats can be opened.
@@ -32,7 +32,7 @@ while IFS= read -r line <&3; do
   for k in $keys; do
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
-      PLAY) key 126 ;; PAUSE) key 127 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;;
+      PLAY) key 126 ;; PAUSE) key 127 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;; SEARCHKEY) key 84 ;;
       HOLD) $A shell input keyevent --longpress 23; sleep 1 ;;
       WAIT*) sleep "${k#WAIT}" ;;
       READY:*) r=${k#READY:}; r=${r//_/ }; ok=""; until=$(( $(date +%s) + 15 ))
