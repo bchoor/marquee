@@ -192,6 +192,19 @@ class StartGate(private val activity: AppCompatActivity) {
             if (has) paint(color, true)
         }
         box.setOnClickListener { if (Nuvio.locked(name)) { pinFrom = box; askPin(name, pick) } else pick(name) }
+        // holding OK does nothing (profiles are managed on their account), and never counts as OK:
+        // once OK repeats, its release is swallowed instead of clicking
+        var held = false
+        box.setOnLongClickListener { true }
+        box.setOnKeyListener { _, code, e ->
+            if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return@setOnKeyListener false
+            when {
+                e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 -> { held = false; false }
+                e.action == KeyEvent.ACTION_DOWN -> { held = true; true }
+                e.action == KeyEvent.ACTION_UP && held -> { held = false; true }
+                else -> false
+            }
+        }
         return box
     }
 
