@@ -37,9 +37,9 @@ cpu > "$OUT/buffer-cpu-cpu1.txt"
 $A logcat -d "*:W" ScrubMaker:I > "$OUT/buffer-cpu-log.txt"
 $A shell am force-stop $P
 $A shell "simpleperf report -i /data/local/tmp/perf.data --sort comm --percent-limit 1" > "$OUT/buffer-cpu-threads.txt" 2>&1
-$A shell "simpleperf report -i /data/local/tmp/perf.data --comms ExoPlayer:Loade --children --sort symbol --percent-limit 2" > "$OUT/buffer-cpu-loader.txt" 2>&1
-$A shell "simpleperf report -i /data/local/tmp/perf.data --comms .bchoor.marquee --children --sort symbol --percent-limit 2" > "$OUT/buffer-cpu-main.txt" 2>&1
-$A shell "simpleperf report -i /data/local/tmp/perf.data --children --sort comm,symbol --percent-limit 1" > "$OUT/buffer-cpu-all.txt" 2>&1
+$A shell "simpleperf report -i /data/local/tmp/perf.data --comms ExoPlayer:Loade --children --sort symbol --percent-limit 0.5" > "$OUT/buffer-cpu-loader.txt" 2>&1
+$A shell "simpleperf report -i /data/local/tmp/perf.data --comms com.bchoor.marquee --children --sort symbol --percent-limit 2" > "$OUT/buffer-cpu-main.txt" 2>&1
+$A shell "simpleperf report -i /data/local/tmp/perf.data --comms ExoPlayer:Loade --sort symbol --percent-limit 0.5" > "$OUT/buffer-cpu-self.txt" 2>&1
 python3 - "$OUT" <<'PY' | tee "$OUT/buffer-cpu-result.txt"
 import json, re, sys, collections
 out = sys.argv[1]
@@ -57,8 +57,10 @@ def ticks(name):
 a, b = ticks('cpu0'), ticks('cpu1')
 used = sorted(((b[k] - a.get(k, 0), k[1]) for k in b), reverse=True)
 print('B1 app CPU over 15 s: %d ticks (10 ms each); threads: %s' % (sum(u for u, n in used), ', '.join('%s %d' % (n, u) for u, n in used[:10])))
-for f in ('record', 'log', 'threads', 'loader', 'main'):
+# the interpreter's own frames (debug build) hide nothing: only named methods and native code are listed
+skip = re.compile(r'Mterp|mterp_|art::|art_quick|artQuick|__start_thread|__pthread_start|ExecuteSwitch|NterpGet')
+for f in ('record', 'threads', 'loader', 'self', 'main'):
     print('---- B2 %s' % f)
-    for l in open('%s/buffer-cpu-%s.txt' % (out, f), errors='replace').read().splitlines()[:45]: print(l)
+    for l in [l for l in open('%s/buffer-cpu-%s.txt' % (out, f), errors='replace').read().splitlines() if not skip.search(l)][:90]: print(l)
 PY
 echo "test took $(( $(date +%s) - T0 )) s in all"
