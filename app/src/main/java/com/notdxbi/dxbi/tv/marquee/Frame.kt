@@ -459,6 +459,7 @@ abstract class PageActivity : AppCompatActivity() {
         if (exitNote.visibility == View.VISIBLE) {
             // a clean close: the next launch starts fresh
             finishAffinity()
+            finishAndRemoveTask()
             exitNote.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
             return
         }

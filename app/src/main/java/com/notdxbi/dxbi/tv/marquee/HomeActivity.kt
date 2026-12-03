@@ -97,6 +97,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // a start: a new Home, or Home restored by Android after the app's process ended (never a recreate while running)
+        val fresh = savedInstanceState == null || !running
+        running = true
         // debug builds: every main-thread message over 16 ms for the page's first 15 s (tools/screens/smooth.sh)
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.watch(15_000)
         hero = Hero(this)
@@ -111,7 +114,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         zones(rowsZone)
         // the start gate (Nuvio's startup: Who's watching?, then MARQUEE and a spinner) covers Home until its first row is in
         // (debug: "testSplash" shows it in the signed-out preview too, as on the TV)
-        if (savedInstanceState == null && (Api.signedIn || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) gate = StartGate(this).also {
+        if (fresh && (Api.signedIn || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) gate = StartGate(this).also {
             overlay(it.view)
             it.hideBehind()
             // Home was hidden under the gate, so the remote lands once it shows
@@ -125,7 +128,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
         // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
-        if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
+        if (fresh && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
             // a Nuvio account's profiles (names, pictures, PIN locks) as the account has them now
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
@@ -146,10 +149,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 else -> showPicker()
             }
         }
-        if (savedInstanceState == null) Play.catchUp()
-        if (savedInstanceState == null) fromHomeScreen(intent)
+        if (fresh) Play.catchUp()
+        if (fresh) fromHomeScreen(intent)
         // launched from the TV's home screen after the app died mid-video: straight back into that video
-        if (savedInstanceState == null && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
+        if (fresh && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
     }
 
     private fun askProfile() = ProfileUi.picker(this)
@@ -331,6 +334,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** A page picked in the menu of another screen (Discover, a title page): shown here, in place */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // opened again from the TV's home screen: every start shows Who's watching?, so Home starts over
+        if (intent.action == Intent.ACTION_MAIN && (intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) || intent.hasCategory(Intent.CATEGORY_LAUNCHER))) {
+            startActivity(Intent(this, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            return
+        }
         fromHomeScreen(intent)
         intent.getStringExtra("page")?.let { k -> rowsView.post { showArea(k) } }
     }
@@ -822,6 +830,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Keeps the focused row at the top, as Netflix does */
     companion object {
+        /** A Home ran in this process: a Home created with saved state while false is a fresh start after the process ended */
+        private var running = false
         const val CONTINUE = "Continue watching"
         const val MY_LIST_ROW = "My List"
         const val LIVE_ROW = "Live TV"
