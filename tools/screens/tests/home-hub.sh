@@ -13,7 +13,7 @@
 #  C7    a Nuvio profile without Trakt: My List is its Nuvio list; add and remove reach Nuvio for that profile
 #  C8    the Stremio profile: My List is the Stremio library's
 #  C10   Settings has no "Rows on Home" or "Browse rows on Home"
-#  C11   Continue watching comes from the profile's own account: a Nuvio profile's Nuvio progress (a title past 90% left
+#  C16   Continue watching comes from the profile's own account: a Nuvio profile's Nuvio progress (a title past 90% left
 #        out), the Stremio profile's Stremio library
 # Prints PASS/FAIL per check.
 set -u
@@ -58,7 +58,7 @@ echo "home: $h" >> "$OUT/result.txt"
 t=$(titles "$h")
 res C1 $([ "$t" = "Continue watching | Live TV | My List | Recently added | Recommended | Trending" ] && echo 1 || echo 0) "Home rows: $t"
 cw() { printf '%s' "$1" | tr '|' '\n' | grep 'Continue watching:' | sed 's/^ *Continue watching://; s/ *$//'; }
-res C11a $([ "$(cw "$h")" = "Nuvio Progress Show" ] && echo 1 || echo 0) "a Nuvio profile's Continue watching is its Nuvio progress, the finished film left out: $(cw "$h")"
+res C16a $([ "$(cw "$h")" = "Nuvio Progress Show" ] && echo 1 || echo 0) "a Nuvio profile's Continue watching is its Nuvio progress, the finished film left out: $(cw "$h")"
 res C2 $(printf '%s' "$h" | grep -qF "My List:Watchlist acct-1" && echo 1 || echo 0) "My List is the Trakt watchlist ($(printf '%s' "$h" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'))"
 
 # --- C3: the side menu
@@ -116,13 +116,13 @@ res C7 $(printf '%s' "$mh" | grep -qF "My List:Mom List Film" && [ "$a7" = "my l
   && printf '%s' "$calls" | grep -q "push 2 tt0068646 marquee-" && printf '%s' "$calls" | grep -q "delete 2 tt0120737" && echo 1 || echo 0) \
   "Mom's My List: $(printf '%s' "$mh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//'); $a7; Nuvio got: $calls"
 
-res C11b $([ "$(cw "$mh")" = "Mom Progress Film" ] && echo 1 || echo 0) "Mom's Continue watching (Nuvio): $(cw "$mh")"
+res C16b $([ "$(cw "$mh")" = "Mom Progress Film" ] && echo 1 || echo 0) "Mom's Continue watching (Nuvio): $(cw "$mh")"
 
 # --- C8: the Stremio profile
 go --es testProfile stremio
 sh=$(waitpage home "My List:" 15); sleep 1.5; sh=$(pageline home)
 res C8 $(printf '%s' "$sh" | grep -qF "My List:Stremio List Film" && echo 1 || echo 0) "Stremio's My List: $(printf '%s' "$sh" | tr '|' '\n' | grep 'My List' | sed 's/^ *//')"
-res C11c $([ "$(cw "$sh")" = "Breaking Bad" ] && echo 1 || echo 0) "the Stremio profile's Continue watching (Stremio library): $(cw "$sh")"
+res C16c $([ "$(cw "$sh")" = "Breaking Bad" ] && echo 1 || echo 0) "the Stremio profile's Continue watching (Stremio library): $(cw "$sh")"
 
 # --- C10: Settings
 go --es testProfile bikram --es testSettings 1
