@@ -25,10 +25,10 @@ import java.util.concurrent.TimeUnit
 object Tmdb {
     private const val API = "https://api.themoviedb.org/3"
     private const val IMG = "https://image.tmdb.org/t/p/"
-    /** The key pasted in Settings (the short API Key or the long Read Access Token) */
-    private val token get() = Prefs.text("tmdb_key")
-    /** marquee-server, when one is set, holds the key and answers TMDB for us (its /tmdb/3 pass-through, cached) */
-    private val viaServer get() = MarqueeServer.connected
+    /** The key pasted in Settings (the short API Key or the long Read Access Token), else the one built in */
+    private val token get() = Prefs.text("tmdb_key").ifEmpty { Keys.tmdb }
+    /** marquee-server's /tmdb/3 pass-through: only for a build without a key of its own */
+    private val viaServer get() = MarqueeServer.connected && token.isEmpty()
     val enabled get() = token.isNotEmpty() || viaServer || Api.preview
 
     /** One lookup with a pasted key (Fight Club), before it's saved: null when it works, else why not */

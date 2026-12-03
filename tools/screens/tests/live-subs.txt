@@ -1,0 +1,2 @@
+# Live TV subtitles: the checks (C1, C2) are in tools/screens/tests/live-subs.sh, run by the Test workflow with its
+# own stand-in channels. No screen walk here: nothing else is a criterion.

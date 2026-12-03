@@ -611,6 +611,7 @@ class PlayerControls(
                 activity.ownSubtitleOff()
                 exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(type).setTrackTypeDisabled(type, true).build()
+                activity.subtitlesPicked(false)
             }
         }
         var number = 0
@@ -634,6 +635,7 @@ class PlayerControls(
                     .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
                     .build()
                 if (type == C.TRACK_TYPE_AUDIO) AudioMemory.save(activity, activity.sourceKey, format)
+                if (type == C.TRACK_TYPE_TEXT) activity.subtitlesPicked(true)
             }
         }
         if (type == C.TRACK_TYPE_TEXT) for (sub in activity.addedSubs) {

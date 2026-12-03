@@ -114,8 +114,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
             it.start()
         }
-        // opened from the TV's home screen with more than one profile: Who's watching? first
-        if (gate != null && intent.action == Intent.ACTION_MAIN && Plugins.profiles.isNotEmpty()) showPicker()
+        // opened from the TV's home screen with an account signed in: Who's watching? first, with one profile or many
+        if (gate != null && intent.action == Intent.ACTION_MAIN && Api.signedIn) showPicker()
         intent.getStringExtra("page")?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
         // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
@@ -126,7 +126,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
             refreshMenu()
             launch { DeadSources.pull() }
-            if (Plugins.profiles.isEmpty()) return@launch
+            if (!Api.signedIn) return@launch
             val g = gate?.takeIf { it.open } // (may run before the gate is first drawn)
             when {
                 g == null -> askProfile()
@@ -150,7 +150,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun showPicker() {
         val g = gate ?: return
         if (isFinishing || !g.open || picked) return
-        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile) { n -> pickProfile(n) }
+        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile, { n -> pickProfile(n) }) { ProfileUi.manage(this) { showPicker() } }
         blockBehind(g.view, true)
     }
 
@@ -220,6 +220,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // which a debug build can take over adb (a release build takes them only in Settings)
         i.getStringExtra("testTrakt")?.let { Prefs.setText("test_trakt_api", it) }
         if (i.hasExtra("testTraktId")) Trakt.setApp(i.getStringExtra("testTraktId").orEmpty(), i.getStringExtra("testTraktSecret").orEmpty())
+        // "testTmdbKey": a TMDB key, so a debug build without one shows the TMDB rows (tools/screens/tests/settings-rework.sh)
+        i.getStringExtra("testTmdbKey")?.let { Prefs.setText("tmdb_key", it) }
         // "testTraktSignIn": the current profile signs in by device code (the stand-in takes the code at once)
         if (i.getBooleanExtra("testTraktSignIn", false)) lifecycleScope.launch {
             val c = Trakt.startSignIn() ?: run { android.util.Log.i("MarqueeTrakt", "sign-in: no code"); return@launch }
@@ -267,7 +269,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testSettings": opens Settings
         // "testSignedOut": what a signed-out launch opens (debug builds otherwise show the preview) (tools/screens/tests/accounts.sh P1)
         if (i.hasExtra("testSignedOut")) { signIn(); return }
-        if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java))
+        if (i.hasExtra("testSettings")) startActivity(Intent(this, SettingsActivity::class.java).apply { if (i.hasExtra("testTraktQr")) putExtra("testTraktQr", true) })
         val show = Item("tt0903747", "series", "Breaking Bad", "", "", "", "")
         i.getStringExtra("testPlay")?.let { url ->
             val vid = "tt0903747:1:${i.getIntExtra("testEp", 1)}"

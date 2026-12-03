@@ -77,10 +77,9 @@ object Session {
     /** The last 150 titles' details, kept while the app runs (the disk cache keeps them a day) */
     private val metas = android.util.LruCache<String, JSONObject>(150)
 
-    /** Under a poster: one score, the IMDb rating or the Rotten Tomatoes score as chosen in Settings (Bikram, 2026-11-30: one, IMDb) */
+    /** Under a poster: one score, the IMDb rating (Bikram, 2026-11-30: one, IMDb) */
     fun scoresLine(item: Item): String =
-        if (Prefs.underPosters == 1) Omdb.known(item.id)?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty()
-        else ratingOf(item).takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "★ $it" }.orEmpty()
+        ratingOf(item).takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "★ $it" }.orEmpty()
 
     fun trailerId(meta: JSONObject?): String? {
         meta ?: return null
@@ -260,7 +259,6 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             fillWide()
             if (item.type != Collections.TYPE) {
                 Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
-                if (Prefs.underPosters == 1) Omdb.fetch(item.id) { if (holder.bindingAdapterPosition == position) fillWide() }
             }
             holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (holder.card.layoutParams.width * item.progress).toInt() }
             holder.image.load(backdropFor(item))
@@ -276,7 +274,6 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             }
             fill()
             Session.caption(item) { if (holder.bindingAdapterPosition == position) fill() }
-            if (Prefs.underPosters == 1) Omdb.fetch(item.id) { if (holder.bindingAdapterPosition == position) fill() }
         }
         holder.card.setOnClickListener { onOpen(item) }
         // the same three keys on every poster in the app: OK opens, ▶ plays, Hold OK the quick menu

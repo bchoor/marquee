@@ -1204,7 +1204,6 @@ open class TitleActivity : PageActivity() {
                 plot.text = item.description
                 facts.text = factLines(listOf("Starring" to names(m, "cast", 3)), listOf("Director" to names(m, "director", 2), "Awards" to awards(m)))
                 paintMeta()
-                Omdb.fetch(item.id) { if (!isDestroyed) paintMeta() }
             }
             Mode.EPISODE -> {
                 val ep = m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId }
@@ -1220,7 +1219,6 @@ open class TitleActivity : PageActivity() {
             Mode.SHOW -> {
                 sdesc.text = item.description
                 paintMeta()
-                Omdb.fetch(item.id) { if (!isDestroyed) paintMeta() }
                 loadEpisodes(m)
             }
             Mode.COLLECTION -> {}
@@ -1397,7 +1395,7 @@ open class TitleActivity : PageActivity() {
         rowsList.post { if (untouched()) { if (!playButton.requestFocus()) rowsList.post { if (untouched()) playButton.requestFocus() } } }
         // the ring follows focus changes, and the remote may already sit on Play with no change to report: paint it once
         rowsList.postDelayed({ currentFocus?.let { filmRows.ring(inside(rowsList, it), rowsList) } }, 300)
-        // each film's details (plot, cast, IMDb, running time, trailer) and its RT score (the server's OMDb),
+        // each film's details (plot, cast, IMDb, running time, trailer),
         // painted as each comes in: until then its card shows skeletons, and the remote never waits on them
         val slow = debugProp("slow").toLongOrNull() ?: 0L // debug builds: hold the details back N seconds (the skeleton check)
         films.map { f -> lifecycleScope.async {
@@ -1410,7 +1408,6 @@ open class TitleActivity : PageActivity() {
             }
             if (!isDestroyed) traced("mq.detailsIn") { paintFilms() }
         } }.awaitAll()
-        for (f in films) Omdb.fetch(f.id) { if (!isDestroyed) traced("mq.ratingsIn") { paintFilms() } }
         adapter.runtimeMin = filmMinutes[target.id] ?: 0
         paintTrailer()
         paintFilms()
@@ -1453,11 +1450,8 @@ open class TitleActivity : PageActivity() {
         filmRows.set(films.map { f ->
             val m = filmMeta[f.id]
             fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
-            val o = Omdb.known(f.id)
             FilmRow(f.id, f.title, f.year, "https://images.metahub.space/poster/medium/${f.id}/img",
-                imdb = text("imdbRating").ifEmpty { f.rating }.takeIf { it != "null" }.orEmpty().ifEmpty { o?.imdb.orEmpty() }.takeIf { Prefs.showImdb }.orEmpty(),
-                rt = o?.rt?.takeIf { it.isNotEmpty() && Prefs.showRt }?.let { "🍅 $it" }.orEmpty(),
-                mc = o?.mc?.takeIf { it.isNotEmpty() && Prefs.showMc }?.let { "Metacritic $it" }.orEmpty(),
+                imdb = text("imdbRating").ifEmpty { f.rating }.takeIf { it != "null" }.orEmpty().takeIf { Prefs.showImdb }.orEmpty(),
                 runtime = runtimeText(filmMinutes[f.id] ?: 0), ext = filmExt[f.id],
                 starring = m?.let { names(it, "cast", 3) }.orEmpty(), desc = text("description"),
                 progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty(),
