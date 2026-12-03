@@ -86,14 +86,12 @@ echo "$mig"
 # S3 (first half): the moved spot
 r3=$(elog | grep -o 'resume .* tt0903747:1:3 ms=[0-9]*' | tail -1 | grep -o 'ms=[0-9]*' | cut -d= -f2)
 
-# --- signed in to the stand-in Trakt as Living room: the moved send goes out
-$A shell am start -n $HOME_ACT --es testTrakt $TRAKT --es testTraktId cid-test --es testTraktSecret sec-test --ez testTraktSignIn true >/dev/null
-waitlog "signed in" 10 >/dev/null
-
-# --- S1, S10, S6: E1 plays 15 s with Stats for nerds open, then Back
-$A logcat -c
-$A shell am start -n $HOME_ACT --es testPlay http://10.0.2.2:8096/test.mp4 --ei testEp 1 --el testFrom 61000 >/dev/null
-sleep 16
+# --- S1, S10, S6: signed in to the stand-in Trakt as Living room (the moved send goes out), E1 plays 15 s with
+# Stats for nerds open, then Back (debug hooks run only when the app starts, so each step starts it afresh)
+$A shell am force-stop $PKG; $A logcat -c
+$A shell am start -n $HOME_ACT --es testProfile living-room --es testTrakt $TRAKT --es testTraktId cid-test --es testTraktSecret sec-test \
+  --ez testTraktSignIn true --es testPlay http://10.0.2.2:8096/test.mp4 --ei testEp 1 --el testFrom 61000 >/dev/null
+sleep 18
 $A shell input keyevent 4; waitlog "exit start" 1 || $A shell input keyevent 4
 sleep 2
 L=$(elog)
@@ -109,7 +107,8 @@ row=$(echo "$L" | grep -o 'CONTINUE tt0903747:1:1 [0-9]*' | tail -1 | awk '{prin
 
 # --- S4: Trakt down, three sends made (watched, watchlist, rating); back up, after a restart they go in order
 kill $TP 2>/dev/null; wait $TP 2>/dev/null; : > "$TL"
-$A shell am start -n $HOME_ACT --ez testMark true >/dev/null
+$A shell am force-stop $PKG
+$A shell am start -n $HOME_ACT --es testProfile living-room --ez testMark true >/dev/null
 sleep 2
 qd=$(db sql "SELECT count(*) FROM trakt_queue")
 trakt; sleep 0.5
