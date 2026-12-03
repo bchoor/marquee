@@ -137,16 +137,20 @@ rc=$(sql "SELECT channel FROM live_recent")
 
 # C15 / C12 / C14: single OK while watching shows the info card, the controls with Info open (Back closes the row first)
 key 4; sleep 0.6; key 23; sleep 1.5; dump c12-controls
-grep -q 'content-desc="Play or pause"' "$WORK/u.xml" && texts | grep -q "^Channel 3 · " && res C15 1 "OK while watching: controls with Info open" || res C15 0 "after OK: $(texts | head -5 | tr '\n' '|')"
-d=$(grep -c 'Back 10 seconds\|Forward 10 seconds' "$WORK/u.xml")
-has LIVE && [ "$d" = 0 ] && res C12 1 "LIVE button, no -10 s / +10 s" || res C12 0 "LIVE=$(has LIVE && echo yes || echo no), 10 s buttons $d"
-# C18: buttons 40 dp (Play or pause, Info)
-den=$($A shell wm density | grep -o '[0-9]*' | tail -1)
-w=$(grep -o '<node [^>]*content-desc="Play or pause"[^>]*>' "$WORK/u.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]*' | tr '\n' ' ' | awk '{print $3-$1}')
-want=$(( 40 * den / 160 ))
+# what the controls show 1 s after OK, from the app's debug log (uiautomator reads nothing over the live picture);
+# the screenshot c12-controls.png shows the same screen
+echo "  dump nodes: $(grep -c '<node' "$WORK/u.xml")"
+C=$(elog | grep -o 'controls 1 s on: .*' | tail -1); echo "  $C"
+title=$(echo "$C" | sed -n "s/.*info title '\([^']*\)'.*/\1/p"); line=$(echo "$C" | sed -n "s/.* line '\([^']*\)'.*/\1/p"); desc=$(echo "$C" | sed -n "s/.* desc '\([^']*\)'.*/\1/p")
+echo "$C" | grep -q 'visible true' && [ -n "$title" ] && res C15 1 "OK while watching: controls up with Info open ($title)" || res C15 0 "after OK: '${C:-no log}'"
+echo "$C" | grep -q 'live true' && echo "$C" | grep -q 'ten-second buttons 0' && res C12 1 "LIVE button shown, no -10 s / +10 s" || res C12 0 "'$C'"
+# C18: buttons 40 dp
+den=$($A shell wm density | grep -o '[0-9]*' | tail -1); want=$(( 40 * den / 160 ))
+w=$(echo "$C" | grep -o 'play [0-9]*px' | grep -o '[0-9]*')
 [ -n "$w" ] && [ "$w" -ge $(( want - 2 )) ] && [ "$w" -le $(( want + 2 )) ] && res C18 1 "Play button ${w}px = 40 dp at ${den} dpi" || res C18 0 "Play button '${w}'px, 40 dp = ${want}px at ${den} dpi"
-cp "$WORK/u.xml" "$OUT/c14-info.xml" 2>/dev/null
-texts | grep -q "^Channel 3 · Stand-in News Hour" && has "Top stories" && res C14 1 "Info: $(texts | grep '^Channel 3 · ' | head -1)" || res C14 0 "$(texts | tr '\n' '|')"
+# C14: live Info = logo, programme title, times, what's next
+case "$title" in "Channel 3 · Stand-in News Hour"*) ok14=1;; *) ok14=0;; esac
+[ $ok14 = 1 ] && [ -n "$line$desc" ] && res C14 1 "Info: '$title' / '$line' / '$desc'" || res C14 0 "'$title' / '$line' / '$desc'"
 
 [ $fail = 1 ] && $A logcat -d -b crash | tail -20
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"

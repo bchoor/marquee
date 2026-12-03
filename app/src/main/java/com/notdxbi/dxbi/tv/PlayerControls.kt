@@ -364,7 +364,14 @@ class PlayerControls(
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "controls with info")
         show()
         if (infoBox.visibility != View.VISIBLE) toggleInfo()
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) handler.postDelayed({ android.util.Log.i("MarqueeLive", "controls 1 s on: visible $visible, info ${infoBox.visibility == View.VISIBLE}, focus ${activity.currentFocus?.javaClass?.simpleName}") }, 1000)
+        // debug: what the screen shows 1 s on, for the emulator test (tools/screens/tests/live-redesign.sh)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) handler.postDelayed({
+            fun shown(id: Int) = activity.findViewById<View>(id)?.let { it.isShown } == true
+            fun text(id: Int) = activity.findViewById<TextView>(id)?.takeIf { it.isShown }?.text?.toString().orEmpty()
+            val ten = listOf("ctl_rewind", "ctl_forward").count { activity.resources.getIdentifier(it, "id", activity.packageName) != 0 }
+            android.util.Log.i("MarqueeLive", "controls 1 s on: visible $visible, play ${play.width}px, live ${shown(R.id.ctl_live)}, ten-second buttons $ten, " +
+                "info title '${text(R.id.info_title)}' line '${text(R.id.info_line)}' desc '${text(R.id.info_desc)}'")
+        }, 1000)
     }
 
     override fun show() {
