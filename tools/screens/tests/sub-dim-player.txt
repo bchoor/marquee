@@ -1,0 +1,2 @@
+# Player subtitles dimming: the checks (C1-C6) are in tools/screens/tests/sub-dim-player.sh, run by the Test workflow.
+# No screen walk here: nothing else is a criterion.

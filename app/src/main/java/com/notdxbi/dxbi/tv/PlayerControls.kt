@@ -653,6 +653,19 @@ class PlayerControls(
             shown(subtitleDelay(0))
             row("Show 0.25 s earlier", false, keepOpen = true) { shown(subtitleDelay(-250)) }
             row("Show 0.25 s later", false, keepOpen = true) { shown(subtitleDelay(+250)) }
+            // dimming works on HDR and Dolby Vision only, so it shows only there (kept for this film or episode)
+            if (activity.hdrVideo) {
+                heading("Appearance")
+                lateinit var dim: TextView
+                dim = row("Enable dimming", activity.subDimOn(), keepOpen = true) {
+                    val on = !activity.subDimOn()
+                    activity.setSubDim(on)
+                    dim.text = if (on) "✓  Enable dimming" else "Enable dimming"
+                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "panel dim ${if (on) "on" else "off"}")
+                }
+                // (the panel still opens on the subtitle track that is on, not on this switch)
+                dim.tag = null
+            }
         }
         if (type == C.TRACK_TYPE_TEXT) {
             if (anySelected) heading("Track")
@@ -696,6 +709,8 @@ class PlayerControls(
             heading("More")
             row("Find subtitles…", false, keepOpen = true) { showSubtitleSearch(from) }
         }
+        if (BuildConfig.DEBUG && type == C.TRACK_TYPE_TEXT) android.util.Log.i("MarqueeSubs", "panel " +
+            (0 until panelRows.childCount).joinToString("|") { (panelRows.getChildAt(it) as TextView).text })
         focusFirst()
     }
 
