@@ -1,0 +1,2 @@
+# Profiles come only from accounts: Home still opens as before (the agreed checks P1-P6 are tools/screens/tests/accounts.sh, Test workflow).
+home: START READY:Popular_Movies

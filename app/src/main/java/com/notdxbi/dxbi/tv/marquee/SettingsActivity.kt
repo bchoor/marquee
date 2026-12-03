@@ -196,11 +196,10 @@ open class SettingsActivity : PageActivity() {
             if (Tmdb.enabled) Row.Sw("Browse rows on Home", "Trending, top rated, the best of each genre, and season trailers", "tmdb_rows", true) else null,
         ) },
         Section("Account & app", R.drawable.ic_mq_settings, "") { listOf(
-            if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: sign in to use your add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
-            else Row.Action("Stremio account", "Signed in on this TV", "Sign out") { signOut() },
             if (!Nuvio.signedIn) Row.Action("Nuvio account", "Not signed in: up to 6 profiles, each with its own add-ons", "Sign in") { startActivity(Intent(this, NuvioLoginActivity::class.java)) }
             else Row.Action("Nuvio account", "Signed in as ${Nuvio.email.ifEmpty { "your account" }} · profiles and add-ons from Nuvio", "Sign out") { nuvioSignOut() },
-            *profileRows().toTypedArray(),
+            if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: one profile, with the account's add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
+            else Row.Action("Stremio account", "Signed in on this TV · one profile, its add-ons", "Sign out") { signOut() },
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Soon("Send log", "For a bug report: coming in a later release"),
@@ -310,6 +309,8 @@ open class SettingsActivity : PageActivity() {
         // debug: what the Trakt rows say and which users this TV knows, for tools/screens/tests/trakt-app.sh
         if (BuildConfig.DEBUG) sections.firstOrNull { it.name == "Trakt & TMDB" }?.let { s -> android.util.Log.i("MarqueeTrakt", "settings: " +
             s.rows().filter { it.title.startsWith("Trakt") }.joinToString(" | ") { "${it.title}=${it.desc}" } + " | profiles=" + (listOf("") + Plugins.profiles).joinToString(",") { Plugins.profileLabel(it) }) }
+        // debug: the Account & app rows in order, for tools/screens/tests/accounts.sh (P5)
+        if (BuildConfig.DEBUG) sections.firstOrNull { it.name == "Account & app" }?.let { s -> android.util.Log.i("MarqueeProfile", "account rows: " + s.rows().joinToString(" | ") { it.title }) }
         if (BuildConfig.DEBUG && rows.any { it is Row.AddonLine }) android.util.Log.i("MarqueeOrder", "rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
             val n = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == r.addon.id }
             "${if (n >= 0) "${n + 1}" else "·"} ${r.addon.name}${if (moving == r.addon.id) " (moving)" else ""}" })
@@ -682,10 +683,6 @@ open class SettingsActivity : PageActivity() {
         return out
     }
 
-    /** Settings → Account & app → Profiles: this TV's profile, and the manager */
-    private fun profileRows(): List<Row> =
-        listOf(Row.Action("Profiles", "Names, Trakt accounts, add and remove · shared with the server", Plugins.profileLabel(Plugins.profile)) { ProfileUi.manage(this) { render() } })
-
     private fun traktSignIn() = lifecycleScope.launch {
         val c = Trakt.startSignIn() ?: run {
             Toast.makeText(this@SettingsActivity, "Trakt didn't give a sign-in code. Check the Trakt app's Client ID.", Toast.LENGTH_LONG).show(); return@launch
@@ -867,9 +864,10 @@ open class SettingsActivity : PageActivity() {
             .setMessage("Your account, add-ons and library stay as they are. You'll sign in again with your phone.")
             .setPositiveButton("Sign out") { _, _ ->
                 Api.authKey = null
+                if (Plugins.profile == Plugins.STREMIO) Prefs.setText("profile", "")
                 Play.library.clear()
                 Session.addons = emptyList()
-                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) HomeActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)
@@ -879,10 +877,10 @@ open class SettingsActivity : PageActivity() {
     private fun nuvioSignOut() {
         AlertDialog.Builder(this)
             .setTitle("Sign out of Nuvio on this TV?")
-            .setMessage("Your Nuvio account, profiles and add-ons stay as they are. This TV goes back to its own profiles and the Stremio account's add-ons.")
+            .setMessage("Your Nuvio account, profiles and add-ons stay as they are. This TV keeps only the Stremio account's profile and add-ons.")
             .setPositiveButton("Sign out") { _, _ ->
                 Nuvio.signOut()
-                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) HomeActivity::class.java else LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) HomeActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)

@@ -4,19 +4,18 @@
 #  C1 TV code sign-in: the code shows, and once approved the TV is signed in with the account's profiles
 #  C2 email sign-in: a wrong password is refused (app still running), the right one signs in
 #  C4 each profile gets its own add-ons in the account's order (Kids shares Bikram's; switched-off ones left out)
-#  C5 signing out of Nuvio brings back the Stremio add-ons and this TV's own profiles
+#  C5 signing out of Nuvio brings back the Stremio add-ons
 #  C6 a restarted app keeps the Nuvio session (token refresh, no new sign-in)
 #  C7 screenshots of the sign-in screens
 # Nuvio's startup and profile selection (the approved mockup):
 #  D1 opened from the TV home screen: MARQUEE, "Who's watching?", "Select a profile to continue", round avatars in the
-#     account's order with names (pictures; Kids its letter), a gold star and PRIMARY on Bikram, "Hold to manage profile",
+#     account's order with names (pictures; Kids its letter), a gold star and PRIMARY on Bikram,
 #     the remote on the profile in use
 #  D2 the focused avatar grows and gets its ring; the background tint follows the focused profile's colour
 #  D3 Kids asks for its PIN on Nuvio's PIN screen (texts verbatim); 0000 shows "Current PIN is incorrect." and clears
 #     the boxes; Back returns to the avatars; 1234 continues
 #  D4 after the pick: MARQUEE and a spinner on the profile's colour until Home's first row is in; Kids' add-ons load
-#  D5 the old cards and their "Manage profiles" card are gone; without a Nuvio account this TV's own profiles use
-#     the same screen and holding OK opens Manage profiles
+#  (D5, this TV's own profiles, went with them: profiles come only from accounts, tools/screens/tests/accounts.sh)
 #  D6 screenshots of the three screens and of Home after them
 # Prints PASS/FAIL per check.
 set -u
@@ -77,7 +76,7 @@ for m in re.finditer(r"<node [^>]*>", x):
     b = re.search(r"bounds=\"\[(\d+),", n); cards.append((int(b.group(1)), d.group(1)))
     if "focused=\"true\"" in n: focused = d.group(1)
 texts = {t.replace("&apos;", "\x27") for t in texts}
-need = ["MARQUEE", "Who\x27s watching?", "Select a profile to continue", "Hold to manage profile", "PRIMARY", "★"]
+need = ["MARQUEE", "Who\x27s watching?", "Select a profile to continue", "PRIMARY", "★"]
 miss = [w for w in need if w not in texts]
 print(",".join(c[1] for c in sorted(set(cards))) + "|" + focused + "|" + ";".join(miss))' "$WORK/u.xml"; }
 w=$(who); order=${w%%|*}; rest=${w#*|}; foc=${rest%%|*}; miss=${rest#*|}
@@ -127,21 +126,10 @@ waitlog "addons Bikram:" 12 && b=$(log | grep "addons Bikram:" | tail -1 | sed '
 refresh=$(grep -c "grant_type=refresh_token" "$SLOG"); again=$(grep -cE "grant_type=password|start_device_login|tv-logins-exchange" "$SLOG")
 res C6 $([ "$b" = "Stand-in Cinemeta,Alpha" ] && [ "$refresh" -ge 1 ] && [ "$again" = 0 ] && echo 1 || echo 0) "after restart: add-ons $b, refreshes $refresh, new sign-ins $again"
 
-# --- C5: sign out of Nuvio: the Stremio add-ons (the debug build's preview set) and this TV's own profiles
+# --- C5: sign out of Nuvio: the Stremio add-ons (the debug build's preview set)
 go --es testProfile mom --ez testNuvioSignOut true
 waitlog "addons stremio:" 12 && s=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || s=none
 res C5 $([ "$s" != none ] && [ -z "$(pref nuvio_refresh)" ] && [ -z "$(pref profile)" ] && ! log | grep -q "addons Mom:" && echo 1 || echo 0) "signed out: Stremio add-ons back ($s), profile back to main '$(pref profile)'"
-
-# --- D5: no old cards; this TV's own profiles (no Nuvio account) on the same screen, holding OK opens Manage profiles
-oldcards=$(grep -c "content-desc=\"Manage profiles\"" "$OUT/d1-who.xml")
-go --es testProfiles mom --es testMainName Bikram
-sleep 1; main
-waitlog "cards t=" 8 || true
-sleep 0.8; dump d5-local
-lw=$(who); lorder=${lw%%|*}
-$A shell input keyevent --longpress 23
-waittext "Manage profiles" 5 d5-manage && man=1 || man=0
-res D5 $([ "$oldcards" = 0 ] && [ "$lorder" = "Bikram,Mom" ] && [ $man = 1 ] && echo 1 || echo 0) "old Manage profiles card on the Nuvio screen: $oldcards; local profiles: $lorder; hold OK opened Manage profiles=$man"
 
 # --- C2: email sign-in, a wrong password then the right one (the TV code is never approved here)
 approve false

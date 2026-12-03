@@ -39,19 +39,27 @@ object Live {
 
     private fun cache(ctx: Context) = File(ctx.filesDir, "live-playlist.m3u")
 
-    /** The playlist from the last run at once (if any), then a fresh copy from the server */
-    fun load(ctx: Context, done: (fresh: Boolean) -> Unit) {
+    /**
+     * The playlist from the last run (if any; [cached] runs once it is read), then a fresh copy from the server.
+     * Both are read and parsed off the main thread (Bikram, 2026-12-03: the main thread only draws).
+     */
+    fun load(ctx: Context, cached: () -> Unit = {}, done: (fresh: Boolean) -> Unit) {
         val file = cache(ctx)
-        if (channels.isEmpty() && file.exists()) parse(file.readText())
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
         Thread {
+            if (channels.isEmpty() && file.exists()) {
+                try { parse(file.readText()) } catch (_: Exception) {}
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
+                main.post { cached() }
+            }
             val ok = try {
                 http.newCall(Request.Builder().url(playlist).build()).execute().use { r ->
                     val body = r.body?.string()
                     if (r.isSuccessful && body != null && body.contains("#EXTINF")) { file.writeText(body); parse(body); true } else false
                 }
             } catch (_: Exception) { false }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { done(ok) }
-        }.start()
+            main.post { done(ok) }
+        }.apply { name = "marquee-live-load" }.start()
     }
 
     private val resRx = Regex("""\[(\d{3,4})p]""")

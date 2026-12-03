@@ -48,7 +48,10 @@ class NuvioLoginActivity : AppCompatActivity() {
         code = label("····", 40f, Ui.ACCENT, bold = true).apply { letterSpacing = 0.3f }
         words.addView(code, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
         val email = pillButton(null, "Use email and password").apply { isFocusable = true; setOnClickListener { askEmail() } }
-        words.addView(email, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
+        // a Stremio account instead (or as well): its one profile and its add-ons
+        val stremio = pillButton(null, "Use a Stremio account").apply { isFocusable = true; setOnClickListener { startActivity(Intent(this@NuvioLoginActivity, LoginActivity::class.java)) } }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; addView(email); addView(stremio, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(16) }) }
+        words.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
         root.addView(words, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(56) })
         qr = ImageView(this).apply { setBackgroundColor(Color.WHITE); val p = dp(10); setPadding(p, p, p, p) }
         root.addView(qr, LinearLayout.LayoutParams(dp(260), dp(260)))

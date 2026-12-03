@@ -8,7 +8,6 @@ import android.os.Build
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
 import com.notdxbi.dxbi.tv.BuildConfig
-import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
@@ -23,7 +22,6 @@ import java.util.concurrent.Executors
  */
 object WatchNext {
     const val ACTION = "com.bchoor.marquee.WATCH_NEXT"
-    private const val KEY = "watch_next"
     private const val TAG = "MarqueeWatchNext"
     private val worker = Executors.newSingleThreadExecutor()
     private var app: Context? = null
@@ -48,17 +46,11 @@ object WatchNext {
     fun remove(videoId: String) {
         if (!on || videoId.isEmpty()) return
         run {
-            val map = cards()
-            val title = map.keys().asSequence().firstOrNull { map.optJSONObject(it)?.optString("v") == videoId } ?: return@run
-            map.optJSONObject(title)?.optLong("p")?.takeIf { it > 0 }?.let { id ->
-                app!!.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(id), null, null)
-            }
-            map.remove(title)
-            Prefs.setText(KEY, map.toString())
+            val (title, card) = Store.cards().entries.firstOrNull { it.value.second == videoId } ?: return@run
+            card.first.takeIf { it > 0 }?.let { id -> app!!.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(id), null, null) }
+            Store.removeCard(title)
         }
     }
-
-    private fun cards(): JSONObject = try { JSONObject(Prefs.text(KEY).ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
 
     private fun run(work: () -> Unit) = worker.execute {
         try { work(); if (BuildConfig.DEBUG) logRows() } catch (t: Throwable) { if (BuildConfig.DEBUG) android.util.Log.w(TAG, "failed: $t") }
@@ -91,13 +83,11 @@ object WatchNext {
         if (art != null) b.setPosterArtUri(Uri.parse(art)).setPosterArtAspectRatio(
             if (art == item.poster) TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3 else TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)
         val values = b.build().toContentValues()
-        val map = cards()
-        val known = map.optJSONObject(item.id)?.optLong("p") ?: 0L
+        val known = Store.cards()[item.id]?.first ?: 0L
         // the card already there is updated; one removed from the home screen (or never made) is made again
         val updated = known > 0 && ctx.contentResolver.update(TvContractCompat.buildWatchNextProgramUri(known), values, null, null) > 0
         val id = if (updated) known else ctx.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)?.let { ContentUris.parseId(it) } ?: return
-        map.put(item.id, JSONObject().put("p", id).put("v", videoId))
-        Prefs.setText(KEY, map.toString())
+        Store.putCard(item.id, id, videoId)
         if (BuildConfig.DEBUG) android.util.Log.i(TAG, "intent ${intent.toUri(Intent.URI_INTENT_SCHEME)}")
     }
 

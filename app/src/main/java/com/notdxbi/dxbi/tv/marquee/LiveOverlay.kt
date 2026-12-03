@@ -80,7 +80,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     /** Loads the playlist and starts the last channel watched */
     fun start() {
         val first = Live.channels.isEmpty()
-        Live.load(act) { fresh ->
+        Live.load(act, cached = { if (playing == null) startFirst() }) { fresh ->
             if (playing == null) startFirst()
             else if (!fresh && Live.channels.isEmpty()) host.flash("Couldn't load the live playlist")
         }
