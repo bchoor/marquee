@@ -302,7 +302,8 @@ class PlayerControls(
     /** Upright on a phone: the title moves above the buttons, and they share the width */
     override fun fit(widthDp: Int, upright: Boolean) {
         val shown = buttons.count { it.visibility != View.GONE }
-        val size = dp(minOf(52, (widthDp - 16) / shown - 2))
+        // 40 dp on a TV (Bikram, 2026-12-03: smaller, they took too much space)
+        val size = dp(minOf(40, (widthDp - 16) / shown - 2))
         for (button in buttons) {
             button.layoutParams = (button.layoutParams as ViewGroup.MarginLayoutParams).apply { width = size; height = size; marginEnd = dp(if (upright) 2 else 4) }
             button.setPadding(size / 4, size / 4, size / 4, size / 4)
