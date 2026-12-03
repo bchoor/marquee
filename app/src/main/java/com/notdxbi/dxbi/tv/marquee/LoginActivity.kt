@@ -39,9 +39,6 @@ class LoginActivity : AppCompatActivity() {
         words.addView(hint, LinearLayout.LayoutParams(dp(380), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
         code = label("····", 40f, Ui.ACCENT, bold = true).apply { letterSpacing = 0.3f }
         words.addView(code, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
-        // a Nuvio account instead (or as well): its profiles and their add-ons
-        val nuvio = pillButton(null, "Use a Nuvio account").apply { isFocusable = true; setOnClickListener { startActivity(Intent(this@LoginActivity, NuvioLoginActivity::class.java)) } }
-        words.addView(nuvio, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
         root.addView(words, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(56) })
         qr = ImageView(this).apply { setBackgroundColor(Color.WHITE); val p = dp(10); setPadding(p, p, p, p) }
         root.addView(qr, LinearLayout.LayoutParams(dp(260), dp(260)))
@@ -63,7 +60,9 @@ class LoginActivity : AppCompatActivity() {
                 delay(3000)
                 val key = Api.linkRead(link.code) ?: continue
                 Api.authKey = key
-                startActivity(Intent(this@LoginActivity, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                Session.addons = emptyList()
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "stremio signed in")
+                startActivity(Intent(this@LoginActivity, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
                 return@launch
             }

@@ -139,7 +139,9 @@ data class Row(val title: String, val items: List<Item>, val wide: Boolean = fal
 
 /** Stremio's account services and the add-ons' own APIs, called directly: no web page in between */
 object Api {
-    private const val API = "https://api.strem.io/api"
+    private const val STREMIO_API = "https://api.strem.io/api"
+    /** Stremio's API; debug builds can point it at a stand-in ("testStremio", tools/screens/tests/accounts.sh) */
+    private val API get() = if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Prefs.text("test_stremio").ifEmpty { STREMIO_API } else STREMIO_API
     private const val LINK = "https://link.stremio.com/api/v2"
     private val JSON = "application/json".toMediaType()
 
@@ -288,15 +290,15 @@ object Api {
     suspend fun addons(): List<Addon> {
         if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
             .also { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Plugins.addons()
-        // a Nuvio account gives each profile its own add-ons, in the account's order
-        if (Nuvio.signedIn) return Nuvio.addons(Plugins.profile) + Plugins.addons()
+        // a Nuvio profile has its own add-ons, in the account's order; the Stremio profile has the Stremio account's
+        if (!Plugins.isStremio(Plugins.profile)) return Nuvio.addons(Plugins.profile) + Plugins.addons()
         val key = authKey ?: throw ApiError("signed out")
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
             val url = a.optString("transportUrl")
             val manifest = a.optJSONObject("manifest") ?: return@mapNotNull null
             if (url.startsWith("http")) Addon(url, manifest) else null
-        } + Plugins.addons()
+        }.also { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Plugins.addons()
     }
 
     suspend fun library(): List<JSONObject> {

@@ -5,7 +5,8 @@
 
 Serves what Marquee calls: the discovery file, TV code sign-in (approved on a poll once /test/approve is on), email sign-in
 (test@example.com / right-pass), token refresh, the account's profiles (Bikram, Mom, Kids; Kids PIN 1234),
-PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests. Tokens last 1 s, so a
+PIN checks, the sync owner, each profile's add-ons and those add-ons' manifests. Also a stand-in Stremio API (/api/...):
+the account's add-ons (Gamma) and an empty library. Tokens last 1 s, so a
 restarted app must refresh. Every request is logged as "METHOD PATH" (grant type included).
 """
 import json, sys, threading, time
@@ -77,6 +78,10 @@ class H(BaseHTTPRequestHandler):
         self.note()
         u = urlparse(self.path)
         b = self.body()
+        if u.path == "/api/addonCollectionGet":
+            m = {"id": "standin.gamma", "name": "Gamma", "version": "1.0.0", "resources": ["stream"], "types": ["movie", "series"], "catalogs": []}
+            return self.send(200, {"result": {"addons": [{"transportUrl": BASE + "/addon/gamma/manifest.json", "manifest": m}]}})
+        if u.path == "/api/datastoreGet": return self.send(200, {"result": []})
         if u.path == "/test/slow":
             slow[0] = bool(b.get("on"))
             return self.send(200, {"slow": slow[0]})

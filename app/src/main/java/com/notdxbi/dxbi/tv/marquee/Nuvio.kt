@@ -167,7 +167,7 @@ object Nuvio {
         pullProfiles()
     }
 
-    /** Signs this TV out of Nuvio: Marquee's own profiles and the Stremio account's add-ons are back */
+    /** Signs this TV out of Nuvio: the Stremio account (if signed in) is its one profile again */
     fun signOut() {
         val was = Plugins.profile
         forget()
