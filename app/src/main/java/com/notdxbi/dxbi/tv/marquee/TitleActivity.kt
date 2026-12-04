@@ -1429,6 +1429,19 @@ open class TitleActivity : PageActivity() {
 
     private var filmsPending = false
 
+    /** An episode's sources without the files that name another episode or another day ([Source.otherEpisode]); a film's as they are */
+    private suspend fun thisEpisode(list: List<Source>): List<Source> {
+        val (s, e) = seasonEpisode(videoId).let { (s, e) -> (s.toIntOrNull() ?: 0) to (e.toIntOrNull() ?: 0) }
+        if (s == 0 || e == 0) return list
+        // the air date as Cinemeta has it (Jeopardy: "2026-12-02T03:00:00.000Z" for Dec 1's show) on the Pacific calendar;
+        // an episode page asks for sources before its episodes are filled in, so the show's meta (cached) is read then
+        val eps = episodes.ifEmpty { Session.meta(item.type, item.id)?.optJSONArray("videos").objects() }
+        val airDay = eps.firstOrNull { it.optString("id") == videoId }?.optString("released").orEmpty().let { r ->
+            try { java.time.Instant.parse(r).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() } catch (_: Exception) { "" }
+        }
+        return list.filterNot { it.otherEpisode(s, e, airDay) }
+    }
+
     /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
     /** One add-on's sources for [id]: fetched on the IO threads, parsed on the others, never on the main thread */
     private suspend fun askAddon(a: Addon, type: String, id: String): List<Source> =
@@ -1745,6 +1758,27 @@ open class TitleActivity : PageActivity() {
             if (autoplay) { autoplay = false; pick()?.let { play(it) } }
             return
         }
+        // debug builds only: tools/screens/tests/daily-show.sh's stand-in add-on, its rows through the same episode filter.
+        // Jeopardy (tt0159881) gets dated files, another episode S03E05-style names, a film three plain files
+        if (BuildConfig.DEBUG && Prefs.text("test_daily").isNotEmpty()) {
+            val a = Addon("http://10.0.2.2:8096/daily/manifest.json", JSONObject().put("id", "test.daily").put("name", "Daily"))
+            val (s, e) = seasonEpisode(id).let { (s, e) -> (s.toIntOrNull() ?: 0) to (e.toIntOrNull() ?: 0) }
+            fun se(s: Int, e: Int) = "S%02dE%02d".format(s, e)
+            val files = when {
+                id.startsWith("tt0159881:") -> listOf("Jeopardy 2026.12.01 720p HDTV H264", "Jeopardy.2026.12.01.1080p.WEB.h264", "Jeopardy 2026.11.30 720p HDTV",
+                    "Jeopardy 2026.12.02 720p HDTV", "Jeopardy 2025.12.01 720p HDTV", "Jeopardy.Special.720p.HDTV")
+                s > 0 -> listOf("Show.${se(s, e)}.1080p.WEB", "Show.${se(s, e + 1)}.1080p.WEB", "Show.${se(s - 1, e)}.1080p.WEB", "Show.S%02d.Complete.1080p".format(s))
+                else -> listOf("Film.2160p.WEB.mkv", "Film.1080p.BluRay.mkv", "Film.720p.WEB.mkv")
+            }.map { f -> Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$f").put("name", "Daily").put("title", f).put("behaviorHints", JSONObject().put("filename", f))) }
+            loadJob = lifecycleScope.launch {
+                // "raw": the rows as the add-on sent them, for the fail-first run
+                val kept = if (Prefs.text("test_daily") == "raw") files else thisEpisode(files)
+                merge(kept)
+                android.util.Log.i("MarqueeDaily", "video=$id sent=${files.size} kept=${kept.size}: ${kept.joinToString(" | ") { it.fileName }}")
+                paintPlay()
+            }
+            return
+        }
         // debug builds only: tools/screens/tests/addon-order.sh's stand-in add-ons. AIOStreams answers at once
         // (4K DV, 1080p); Torrentio answers 6 s later (4K SDR), as a slow add-on higher in the order would
         if (BuildConfig.DEBUG && Prefs.on("test_addons", false)) {
@@ -1829,6 +1863,7 @@ open class TitleActivity : PageActivity() {
                     val playable = got.orEmpty().filter { it.url.isNotEmpty() }
                         // Easynews searches by words: drop another film that merely ends in this title
                         .filterNot { it.provider.startsWith("Easynews") && it.otherFilm(t.name) }
+                        .let { thisEpisode(it) }
                     asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
                     val local = android.net.Uri.parse(a.base).host.let { it == "127.0.0.1" || it == "localhost" }
