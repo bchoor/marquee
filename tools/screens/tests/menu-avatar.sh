@@ -61,7 +61,7 @@ waitlog "signed in as test@example.com profiles=Ann,Bea,Kids" 15 && in=1 || in=0
 [ $in = 1 ] || echo "note: stand-in sign-in not seen in the log"
 
 # C1: Ann (Nuvio picture) -> the picture
-go --es testProfile ann
+go --es testProfile "''"
 s=$(judge Ann c1-ann 12 picture); v=${s%% *}
 res C1 $([ "$v" != none ] && awk "BEGIN{exit !($v >= 0.55)}" && echo 1 || echo 0) "Ann's menu avatar bright share=$v (picture >= 0.55) at ${s#* }"
 
