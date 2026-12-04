@@ -250,6 +250,9 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = 0 }
             holder.image.load(item.poster.ifEmpty { null })
         } else if (wide) {
+            // the name shows once, in the card's bottom line: the loading title under the picture would show
+            // through as a second, offset copy on a card with no picture (Sports)
+            holder.title.text = ""
             (holder.card.tag as android.widget.TextView).text = item.name
             // Continue watching: "94 min left · 2006 · ★ 8.0" (collections keep their own line)
             fun fillWide() {
