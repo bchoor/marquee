@@ -36,6 +36,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
+        // a Sports folder: its grid page, in place
+        Sports.FOLDER -> { remember(it); showPage(SPORTS + "/" + it.id) }
         // a plugin's Up next card plays its episode
         else -> { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
     } })
@@ -95,7 +97,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         setFrame(browseLayout(null, hero, body))
         zones(rowsZone)
         // a page the menu no longer has (an old link to the removed Hub) opens Home
-        intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST) || it in Plugins.on.map { p -> Plugins.PAGE + p.first } }?.let { page = it; menu.mark(it) }
+        intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS) || it in Plugins.on.map { p -> Plugins.PAGE + p.first } }?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
     }
 
@@ -225,7 +227,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The menu's pages switch in place here; Search keeps the page it came from; over Live TV, Live TV returns to the channel */
     override fun showArea(key: String): Boolean {
         when (key) {
-            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST -> showPage(key)
+            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS -> showPage(key)
             in Plugins.on.map { Plugins.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
             "live" -> if (overLive) backToLive() else return false
@@ -241,6 +243,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      */
     override fun back() {
         if (overLive && menu.isOpen) { backToLive(); return }
+        // Back on a Sports folder: page 1 of Sports, on that folder's card
+        if (!menu.isOpen && page.startsWith(SPORTS + "/")) {
+            val key = page.substringAfter('/')
+            showPage(SPORTS)
+            rowsView.post { focusSportsFolder(key) }
+            return
+        }
         super.back()
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeHome", "back: page=$page menu open=${menu.isOpen}")
     }
@@ -277,7 +286,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 MY_LIST -> MY_LIST_EMPTY
                 COLLECTIONS -> "Couldn't load collections. Open the page again to retry."
                 ANIME -> "None of your add-ons has anime catalogs"
-                else -> "Nothing here yet"
+                SPORTS -> if (Sports.present == false) "Add SerioussportSync to your account to see sports" else "Loading sports…"
+                else -> if (p.startsWith(SPORTS + "/")) "No ${Sports.name(p.substringAfter('/'))} events yet" else "Nothing here yet"
             }
         }
     }
@@ -305,6 +315,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
             page == ANIME -> allRows.filter { it.kind == ANIME }
+            page == SPORTS -> Sports.hubRows(sportsCols())
+            page.startsWith(SPORTS + "/") -> Sports.folderRows(page.substringAfter('/'), sportsCols())
             // a plugin's own page (Hulu): its rows only
             page in Plugins.on.map { Plugins.PAGE + it.first } -> allRows.filter { it.kind == page }
             else -> {
@@ -315,7 +327,22 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             }
         })
 
-    private fun menuKey(p: String) = p
+    /** Sports finished loading while its page shows: the page again (its first card focused when it was empty) */
+    private fun showPageAgain() { if (rows.rows.isEmpty()) showPage(page) else render() }
+
+    private fun menuKey(p: String) = if (p.startsWith(SPORTS + "/")) SPORTS else p
+
+    /** Wide cards a Sports grid line holds: the list starts at the rail, cards 16 dp in, 48 dp kept at the end, a card 176 dp + 12 dp gap */
+    private fun sportsCols(): Int {
+        val widthDp = (if (::rowsView.isInitialized && rowsView.width > 0) rowsView.width / resources.displayMetrics.density else resources.configuration.screenWidthDp - Ui.RAIL.toFloat()).toInt()
+        return ((widthDp - 16 - 48 + 12) / 188).coerceAtLeast(1)
+    }
+
+    /** The remote on a Sports folder's card on page 1 */
+    private fun focusSportsFolder(key: String) {
+        val r = rows.rows.indexOfFirst { row -> row.items.any { it.type == Sports.FOLDER && it.id == key } }
+        if (r >= 0) focusCard(r, rows.rows[r].items.indexOfFirst { it.id == key })
+    }
 
 
     // ---- Rows in their final order from the first frame (Bikram, 2026-11-30: nothing pops in above, the remote never jumps) ----
@@ -493,7 +520,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         launch { loadPlugins(addons) }
         // up to 20 add-on catalogs for Movies and Shows; a streaming service's catalog (Netflix, HBO Max…) is never
         // loaded (Bikram, 2026-12-03: one consolidated view, whichever service a title is on)
-        val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) }.flatMap { it.homeCatalogs() }
+        // Sports: SerioussportSync's events, for the Sports page only (never Home, Shows or Movies)
+        launch { Sports.load(addons); if (page == SPORTS || page.startsWith(SPORTS + "/")) showPageAgain() }
+        val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) && !Sports.owns(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
         val catalogs = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
         // every catalog is asked at once; rows still appear in the add-ons' order
@@ -687,6 +716,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val ANIME = "anime"
         const val MY_LIST = "mylist"
         const val COLLECTIONS = "collections"
+        const val SPORTS = "sports"
         const val KEEP_GOING = "Keep going"
         /** Add-on catalogs (none of a streaming service's) loaded for Movies and Shows */
         private const val OTHER_CATALOGS = 20
