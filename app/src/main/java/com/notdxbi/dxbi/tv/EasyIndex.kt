@@ -60,6 +60,9 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
 
     /** The film's final index is in ([own] or [exact]): until then every seek waits for its spot, and no scrub pictures are made */
     val ready get() = exact != null || own
+    /** The index read ended with no index: the file has none (or it could not be found) */
+    @Volatile var missing = false
+        private set
 
     private val waiting = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
@@ -168,14 +171,14 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                     val map = found
                     if (map != null) {
                         if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed() }
-                        else log("the file has no index: seeks stay by byte position")
+                        else { missing = true; log("the file has no index: seeks stay by byte position") }
                         return@thread
                     }
-                    if (seekTo < 0) { log("the index was not found: seeks stay by byte position"); return@thread }
+                    if (seekTo < 0) { missing = true; log("the index was not found: seeks stay by byte position"); return@thread }
                     log("index: its Cues are at byte $seekTo")
                     at = seekTo
                 }
-                if (!closed) log("the index pointed back to a spot already read: seeks stay by byte position")
+                if (!closed) { missing = true; log("the index pointed back to a spot already read: seeks stay by byte position") }
             } catch (e: Exception) { if (!closed) log("index read failed after ${SystemClock.elapsedRealtime() - t} ms: ${e.javaClass.simpleName}") }
         }
     }

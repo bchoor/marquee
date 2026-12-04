@@ -139,6 +139,8 @@ class PlayerControls(
     var seekTo: (Long) -> Unit = { exo.seekTo(it) }
     /** What the timeline says in place of a picture while there can be none yet ("waiting on end index"); null: nothing */
     var barNote: String? = null
+    /** Easynews: whether the film's end index is in ("Waiting", "Ready", "None in file"), for the Connection column; null: no row */
+    var endIndex: (() -> String?)? = null
     /** True while the timeline is being moved (a spot chosen, not yet played) */
     val scrubbing get() = scrubTo != null
     /** Called when the timeline starts being moved */
@@ -1036,6 +1038,8 @@ class PlayerControls(
                 "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
+                // Easynews: whether the whole file's index (at its end) has come yet
+                "End index" to endIndex?.invoke(),
                 "From" to from,
             ),
             raw = listOfNotNull(

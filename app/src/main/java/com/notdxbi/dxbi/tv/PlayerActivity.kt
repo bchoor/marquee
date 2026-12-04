@@ -779,6 +779,8 @@ class PlayerActivity : AppCompatActivity() {
         // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
         // every seek the timeline makes waits for its spot on an Easynews film (goTo)
         (controls as? PlayerControls)?.seekTo = { goTo(it) }
+        // Nerd tools > Connection: the end index's state (Easynews films only)
+        (controls as? PlayerControls)?.endIndex = { easy?.let { if (it.ready) "Ready" else if (it.missing) "None in file" else "Waiting" } }
         if (!isLive) (controls as? PlayerControls)?.let { c ->
             val scrubKey = stream.optString("scrubKey")
             val r = reads
