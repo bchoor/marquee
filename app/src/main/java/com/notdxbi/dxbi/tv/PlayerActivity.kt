@@ -81,6 +81,11 @@ class PlayerActivity : AppCompatActivity() {
     private val subSeen = mutableSetOf<String>()
     private var subSearch: org.json.JSONArray? = null
     private var separateAudio = false
+    /** A trailer's sound tracks' names, in the order they were merged after the picture (source 1 = the original) */
+    private var audioLabels: List<String> = emptyList()
+    /** The name of one of a trailer's sound tracks (merged tracks' ids start "<source>:"), else null */
+    fun trackLabel(f: androidx.media3.common.Format): String? =
+        if (audioLabels.isEmpty()) null else f.id?.substringBefore(':')?.toIntOrNull()?.let { audioLabels.getOrNull(it - 1) }
 
     /** Whether the subtitles menu can offer "Find more subtitles" (the page sent where to ask) */
     fun canFindSubtitles() = !separateAudio && (subSearch?.length() ?: 0) > 0
@@ -820,7 +825,7 @@ class PlayerActivity : AppCompatActivity() {
                 val subUrl = s.optString("url").takeIf { it.isNotEmpty() } ?: continue
                 subtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
                     .setId((extras?.subtitleId(s.optString("source", "addon"), i) ?: "start-$i").also { subIds[subUrl] = it })
-                    .setMimeType(subtitleMime(subUrl))
+                    .setMimeType(s.optString("mime").ifEmpty { subtitleMime(subUrl) })
                     .setLanguage(s.optString("lang").ifEmpty { null })
                     .setLabel(s.optString("label").ifEmpty { s.optString("lang") })
                     .setSelectionFlags(if (s.optBoolean("start")) C.SELECTION_FLAG_DEFAULT else 0)
@@ -850,8 +855,12 @@ class PlayerActivity : AppCompatActivity() {
         if (audioUrl.isNotEmpty()) {
             // picture and sound from separate addresses (YouTube trailers), played together
             val factory = DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(errors)
+            // a trailer with dubs: every sound track, the original first, named in the Audio list by its place
+            val tracks = stream.optJSONArray("audioTracks")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            audioLabels = tracks.map { it.optString("label") }
+            val sounds = tracks.map { it.optString("url") }.ifEmpty { listOf(audioUrl) }
             exo.setMediaSource(androidx.media3.exoplayer.source.MergingMediaSource(
-                factory.createMediaSource(item), factory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))), startMs)
+                factory.createMediaSource(item), *sounds.map { factory.createMediaSource(MediaItem.fromUri(Uri.parse(it))) }.toTypedArray()), startMs)
         } else if (!isLive) exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
             // one line per play when the first subtitle words reach the screen (no text, no address): screenshots
@@ -903,7 +912,12 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 if (!audioRestored && tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                     audioRestored = true
-                    if (AudioMemory.has(this@PlayerActivity, sourceKey)) AudioMemory.restore(this@PlayerActivity, sourceKey, exo, tracks)
+                    if (audioLabels.isNotEmpty()) tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.mediaTrackGroup.id.startsWith("1:") }?.let { g ->
+                        // a trailer starts on its original sound (source 1), whatever the player would have picked
+                        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+                    }
+                    else if (AudioMemory.has(this@PlayerActivity, sourceKey)) AudioMemory.restore(this@PlayerActivity, sourceKey, exo, tracks)
                     else AudioMemory.preferDolby(exo, tracks)
                 }
                 pendingSub?.let { id -> if (selectSubtitle(id, tracks)) pendingSub = null }

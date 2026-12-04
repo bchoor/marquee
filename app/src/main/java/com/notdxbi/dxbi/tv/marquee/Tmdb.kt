@@ -100,15 +100,42 @@ object Tmdb {
 
     private val tvIds = ConcurrentHashMap<String, Int>()
 
-    /** One season's trailers and teasers on YouTube (trailers first, oldest first), as YouTube ids */
-    suspend fun seasonTrailers(imdb: String, season: Int): kotlin.collections.List<String> = offMain {
+    private val titleTrailers = ConcurrentHashMap<String, String>()
+
+    /**
+     * A film's or show's own official trailer on YouTube (Bikram, 2026-12-04: "TMDB as the official one"): in the
+     * title's own language first (a Hindi film's in Hindi), else English; official before fan uploads; the oldest
+     * first, so a re-release or a later season's trailer never stands for the title. "" when TMDB has none.
+     */
+    suspend fun trailer(imdb: String, type: String): String = offMain {
+        val key = "$type/$imdb"
+        titleTrailers[key]?.let { return@offMain it }
+        if (!enabled || !imdb.startsWith("tt")) return@offMain ""
+        val kind = if (type == "movie") "movie" else "tv"
+        val id = call("/find/$imdb?external_source=imdb_id")?.optJSONArray(if (kind == "movie") "movie_results" else "tv_results")
+            .objects().firstOrNull()?.optInt("id") ?: return@offMain ""
+        val lang = call("/$kind/$id")?.optString("original_language").orEmpty().ifEmpty { "en" }
+        val found = (call("/$kind/$id/videos?include_video_language=$lang,en") ?: return@offMain "").optJSONArray("results").objects()
+            .filter { it.optString("site") == "YouTube" && it.optString("type") == "Trailer" && it.optString("key").isNotEmpty() }
+            .sortedWith(compareBy({ if (it.optString("iso_639_1") == lang) 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 }, { it.optString("published_at") }))
+            .firstOrNull()?.optString("key").orEmpty()
+        titleTrailers[key] = found
+        found
+    }
+
+    /** A season video that isn't a look at the show: announcements, cast news, critics' quotes */
+    private val notATrailer = Regex("announce|critics|review", RegexOption.IGNORE_CASE)
+
+    /** One season's trailers and teasers on YouTube (trailers first, oldest first), as YouTube id and TMDB's own name */
+    suspend fun seasonTrailers(imdb: String, season: Int): kotlin.collections.List<Pair<String, String>> = offMain {
         if (!enabled || !imdb.startsWith("tt") || season < 1) return@offMain emptyList()
         val id = tvIds[imdb] ?: call("/find/$imdb?external_source=imdb_id")?.optJSONArray("tv_results").objects().firstOrNull()?.optInt("id")
             ?.also { tvIds[imdb] = it } ?: return@offMain emptyList()
         return@offMain call("/tv/$id/season/$season/videos?include_video_language=en,null")?.optJSONArray("results").objects()
             .filter { it.optString("site") == "YouTube" && it.optString("type") in setOf("Trailer", "Teaser") && it.optString("key").isNotEmpty() }
+            .filterNot { notATrailer.containsMatchIn(it.optString("name")) }
             .sortedWith(compareBy({ if (it.optString("type") == "Trailer") 0 else 1 }, { it.optString("published_at") }))
-            .map { it.optString("key") }.distinct()
+            .map { it.optString("key") to it.optString("name") }.distinctBy { it.first }
     }
 
     /** One episode as TMDB has it: its plot ("" when none) and its score ("8.4", "" when nobody has voted) */

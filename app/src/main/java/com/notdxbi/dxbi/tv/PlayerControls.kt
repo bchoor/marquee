@@ -709,7 +709,7 @@ class PlayerControls(
             if (!supported && type != C.TRACK_TYPE_AUDIO) continue
             number++
             val format = group.getTrackFormat(i)
-            val name = format.label ?: format.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage }?.takeIf { it.isNotEmpty() } ?: "Track $number"
+            val name = activity.trackLabel(format) ?: format.label ?: format.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage }?.takeIf { it.isNotEmpty() } ?: "Track $number"
             val channels = if (type == C.TRACK_TYPE_AUDIO && format.channelCount > 0) " · ${channelName(format.channelCount)}" else ""
             val kind = if (type == C.TRACK_TYPE_AUDIO) audioKind(format.sampleMimeType) else ""
             if (!supported) {
