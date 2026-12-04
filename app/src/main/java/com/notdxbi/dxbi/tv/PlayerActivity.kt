@@ -392,6 +392,8 @@ class PlayerActivity : AppCompatActivity() {
     /** The next seek is the resume's own jump, not the viewer moving the timeline */
     private var jumping = false
     private var easyFirstPicture = false
+    /** Debug builds: the next frame shown is a seek's first, logged with its own time (where the seek really landed) */
+    @Volatile private var easyLanding = false
     /** A stream that says how to get its scrub pictures ([com.notdxbi.dxbi.tv.marquee.ScrubImages]), and whether playback has room for them now */
     private var images: com.notdxbi.dxbi.tv.marquee.ScrubImages? = null
     @Volatile private var roomNow = false
@@ -885,6 +887,8 @@ class PlayerActivity : AppCompatActivity() {
                 android.util.Log.i("MarqueeSubs", "first subtitle cue shown: ${cueGroup.cues.size} line(s)")
             }
             override fun onPlaybackStateChanged(state: Int) {
+                // debug builds, Easynews: every wait for data after the first picture, for the emulator checks (a rebuffer)
+                if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 if (state == Player.STATE_READY) {
                     if (!isLive) showRuntime(exo.duration)
                     // a file that is only a short clip of a longer title is Real-Debrid's failed-file clip, whatever its address
@@ -963,6 +967,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 // the viewer moved the timeline while the resume's spot loads: it stays where they put it (R7)
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) { if (!jumping && goingTo >= 0) cancelResume("the timeline was moved"); jumping = false }
+                if (BuildConfig.DEBUG && easy != null) { EasyIndex.log("position ${oldPosition.positionMs} -> ${newPosition.positionMs} ms (reason $reason)"); easyLanding = true }
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && early()) armDeadWatch()
                 // the film was moved: playback needs the line at once
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) reads?.hold("seek")
@@ -1023,6 +1028,7 @@ class PlayerActivity : AppCompatActivity() {
             exo.prepare()
             exo.playWhenReady = true
             easy?.start()
+            if (BuildConfig.DEBUG && easy != null) exo.setVideoFrameMetadataListener { pts, _, _, _ -> if (easyLanding) { easyLanding = false; EasyIndex.log("seek landed: first frame shown is ${pts / 1000} ms") } }
             armDeadWatch()
         }
         handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
