@@ -299,6 +299,8 @@ open class SettingsActivity : PageActivity() {
 
     /** Builds the section's rows again (after a change that alters them), keeping the remote's place */
     private fun render() {
+        // a load that finishes inside onCreate, before the page is built (Plugins.list() with no server returns at once): onCreate draws it
+        if (!::list.isInitialized) return
         val focusedIndex = rowViews.indexOfFirst { it?.isFocused == true }
         val stay = inRows && focusedIndex >= 0
         rebuilding = stay
