@@ -1,0 +1,30 @@
+# One-off measurement: size of libdovi + our thin DV 7 -> 8.1 wrapper, built with the runner's NDK.
+name: DV size
+on:
+  push:
+    branches: [claude/project-thread-pknx6r]
+    paths: [tools/dv-size/**, .github/workflows/dv-size.yml]
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and measure
+        run: |
+          cd tools/dv-size
+          git clone -q --depth 1 https://github.com/quietvoid/dovi_tool.git
+          git -C dovi_tool log -1 --format='dovi_tool %H %cs'
+          rustup target add armv7-linux-androideabi aarch64-linux-android
+          BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi24-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android24-clang"
+          echo "NDK: $ANDROID_NDK_LATEST_HOME"; rustc --version
+          for t in armv7-linux-androideabi aarch64-linux-android; do
+            cargo build -q --release --target $t
+            f=target/$t/release/libdvwrap.so
+            raw=$(stat -c %s $f)
+            z=$(python3 -c "import zlib,sys;print(len(zlib.compress(open(sys.argv[1],'rb').read(),9)))" $f)
+            echo "RESULT $t so=$raw deflate9=$z"
+            "$BIN/llvm-nm" -D --defined-only $f | grep -E 'Java_|dv_convert'
+            "$BIN/llvm-nm" -D --undefined-only $f | tr '\n' ' '; echo
+          done
