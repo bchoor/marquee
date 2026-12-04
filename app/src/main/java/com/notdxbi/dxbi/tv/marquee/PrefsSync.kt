@@ -93,6 +93,9 @@ object PrefsSync {
 
     // ---- the server's copy ----
 
+    /** [pull] in the background (a profile switched) */
+    fun pullSoon() { if (MarqueeServer.connected) scope.launch { pull() } }
+
     /** Sends what waits, then takes the server's copy for this profile and the household; true when this TV's own changed */
     suspend fun pull(): Boolean = withContext(Dispatchers.IO) {
         val b = base() ?: return@withContext false
