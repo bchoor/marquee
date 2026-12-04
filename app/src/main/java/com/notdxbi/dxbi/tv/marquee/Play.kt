@@ -387,6 +387,7 @@ object Play : PlaybackBus.Listener {
 
     /** In Marquee's own player; in the YouTube app only when YouTube's addresses can't be read */
     fun trailer(activity: Activity, ytId: String, title: String = "") = scope.launch {
+        android.util.Log.i("MarqueeTrailer", "play $ytId") // which trailer a button chose, in our player or YouTube's
         val note = Toast.makeText(activity, "Loading the trailer…", Toast.LENGTH_SHORT).apply { show() }
         val s = Trailer.streams(ytId)
         note.cancel()
@@ -401,6 +402,10 @@ object Play : PlaybackBus.Listener {
                 .put("plain", true)
                 .put("trailer", true)
             s.audio?.let { stream.put("audioUrl", it) }
+            // every sound track (the original first) for the Audio list, and YouTube's subtitles for the Subtitles list
+            if (s.tracks.size > 1) stream.put("audioTracks", org.json.JSONArray(s.tracks.map { JSONObject().put("url", it.url).put("label", it.label) }))
+            if (s.subs.isNotEmpty()) stream.put("subtitles", org.json.JSONArray(s.subs.map {
+                JSONObject().put("url", it.url).put("lang", it.lang).put("label", it.label).put("mime", "application/ttml+xml") }))
             playing = null // a trailer's position isn't saved to the library
             activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, stream.toString()))
             return@launch

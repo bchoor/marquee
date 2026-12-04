@@ -91,7 +91,7 @@ open class TitleActivity : PageActivity() {
     private var episodes: List<JSONObject> = emptyList()
     private var seasons: List<Int> = emptyList()
     /** Each season's trailers (YouTube ids), seasons without one left out; the "Trailers" chip lists them all */
-    private var trailers: List<Pair<Int, List<String>>> = emptyList()
+    private var trailers: List<Pair<Int, List<Pair<String, String>>>> = emptyList()
     private var season = 1
     private var films: List<Collections.Film> = emptyList()
     private val filmMinutes = HashMap<String, Int>()
@@ -777,7 +777,7 @@ open class TitleActivity : PageActivity() {
         }
         if (mode == Mode.MOVIE || mode == Mode.SHOW) list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
-            setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, item.name) } }
+            setOnClickListener { officialTrailer(item, trailerYt) }
             trailerButton = this
         }
         if (mode != Mode.EPISODE && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
@@ -810,7 +810,7 @@ open class TitleActivity : PageActivity() {
         // no Replace your copy here: its ↺ looked the same as From the start (mock A2 has no such button)
         list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
-            setOnClickListener { trailerYt?.let { Play.trailer(this@TitleActivity, it, target.name) } }
+            setOnClickListener { officialTrailer(target, trailerYt) }
             trailerButton = this
         }
         list += icon(R.drawable.ic_mq_info, "Movie page").apply { setOnClickListener { Session.open(this@TitleActivity, target) } }
@@ -1349,7 +1349,8 @@ open class TitleActivity : PageActivity() {
         if (s == TRAILERS) {
             // every season's trailers in season order, the same rows as an episode's (Bikram, 2026-12-02)
             rows.set(trailers.flatMap { (n, ids) ->
-                ids.mapIndexed { i, yt -> TitleRow("trailer:$n:$yt", "Season $n · Trailer ${i + 1}", "YouTube", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) }
+                // TMDB's own name for each video, so what plays is clear (Bikram, 2026-12-04: trailers didn't match)
+                ids.mapIndexed { i, (yt, title) -> TitleRow("trailer:$n:$yt", title.ifEmpty { "Season $n · Trailer ${i + 1}" }, "Season $n", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) }
             })
             return
         }
@@ -1470,6 +1471,12 @@ open class TitleActivity : PageActivity() {
                 progress = progressOf(f.id), watched = watchedText(f.id), done = Collections.watched(f.id), lib = filmLib[f.id].orEmpty(),
                 loading = f.id !in filmAsked)
         })
+    }
+
+    /** TMDB's official trailer for the title (Bikram, 2026-12-04), else the add-on's ([fallback]) */
+    private fun officialTrailer(title: Item, fallback: String?) = lifecycleScope.launch {
+        val yt = Tmdb.trailer(title.id.substringBefore(':'), if (mode == Mode.SHOW) "series" else "movie").ifEmpty { fallback.orEmpty() }
+        if (yt.isNotEmpty()) Play.trailer(this@TitleActivity, yt, title.name)
     }
 
     /** The chosen film's trailer, from its details */
