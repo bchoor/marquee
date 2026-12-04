@@ -58,8 +58,18 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
         return if (t == 0L) s else s + ((l - s).toDouble() * t / d).toLong()
     }
 
-    /** On the loading thread: the index is in ([own] or [exact]); null while it is not */
-    @Volatile var onIndex: (() -> Unit)? = null
+    /** The film's final index is in ([own] or [exact]): until then every seek waits for its spot, and no scrub pictures are made */
+    val ready get() = exact != null || own
+
+    private val waiting = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    /** [f] runs once the index is in (on the loading thread), or now when it already is */
+    fun whenIndexed(f: () -> Unit) { if (ready) f() else { waiting += f; if (ready && waiting.remove(f)) f() } }
+
+    private fun indexed() { if (closed) return; val all = waiting.toList(); waiting.clear(); all.forEach { it() } }
+
+    /** The byte a seek to [timeMs] reads first: the index's own when it is in, else the front reader's guess; -1 when neither */
+    fun byteAt(timeMs: Long): Long = exact?.getSeekPoints(timeMs * 1000)?.first?.position ?: byteFor(timeMs)
 
     fun extractors(inner: ExtractorsFactory): ExtractorsFactory {
         if (inner is androidx.media3.extractor.DefaultExtractorsFactory) inner.setMatroskaExtractorFlags(MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES)
@@ -102,7 +112,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
     /** The resume's jump is off: its early read stops (the index read goes on) */
     fun cancelEarly() { early?.let { it.cancel(); calls -= it }; early = null }
 
-    fun close() { closed = true; onIndex = null; calls.forEach { it.cancel() }; calls.clear() }
+    fun close() { closed = true; waiting.clear(); calls.forEach { it.cancel() }; calls.clear() }
 
     /** Where the link's redirects end (the file on one of Easynews' servers), once a read has followed them: later reads go straight there */
     @Volatile private var direct: okhttp3.HttpUrl? = null
@@ -157,7 +167,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                     calls -= call
                     val map = found
                     if (map != null) {
-                        if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); onIndex?.invoke() }
+                        if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed() }
                         else log("the file has no index: seeks stay by byte position")
                         return@thread
                     }
@@ -185,7 +195,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 val start = input?.position ?: 0L
                 val dur = seekMap.durationUs
                 if (seekMap.isSeekable || inner !is MatroskaExtractor || len <= 0 || dur == C.TIME_UNSET || dur <= 0) {
-                    if (seekMap.isSeekable) { own = true; log("the file's own index came with its front"); onIndex?.invoke() }
+                    if (seekMap.isSeekable) { own = true; log("the file's own index came with its front"); indexed() }
                     output.seekMap(seekMap); return
                 }
                 this@EasyIndex.start = start; this@EasyIndex.length = len; this@EasyIndex.durationUs = dur
