@@ -11,8 +11,6 @@ on:
       test:
         description: test name in tools/screens/tests (without .sh)
         required: true
-  push:
-    paths: ["tools/screens/tests/**"]
 
 jobs:
   # Which test: the dispatch input, else the test whose <name>.sh, .before.py or .before-ref this push changed
