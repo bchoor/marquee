@@ -25,7 +25,6 @@ import {
   ImagesIcon,
   InfoIcon,
   KeyRoundIcon,
-  LogInIcon,
   PuzzleIcon,
   ServerIcon,
   TvIcon,
@@ -40,7 +39,6 @@ type ScrubReport = { count: number; bytes: number; sets: PictureSet[] };
 type TV = { name: string; app?: string; address?: string; lastSeen: string; live: boolean };
 type Overview = {
   version: string;
-  trakt?: { user?: string; watchlist?: number };
   library: { server: string; movies: number; shows: number }[];
   notes: { title: string; note: string }[] | null;
 };
@@ -49,7 +47,6 @@ type Test = { ok: boolean; detail: string; at: string };
 type Settings = {
   integrations: Record<string, { fields: Record<string, Field>; test?: Test }>;
   scrub: { on: boolean };
-  trakt: { signedIn: boolean; user?: string; pending?: { userCode: string; verificationUrl: string; expires: string }; error?: string };
 };
 
 const useScrub = () => useQuery({ queryKey: ['scrub'], queryFn: () => api<ScrubReport>('/admin/scrub'), refetchInterval: 30_000 });
@@ -57,7 +54,7 @@ const useTVs = () => useQuery({ queryKey: ['tvs'], queryFn: () => api<{ tvs: TV[
 const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () => api<Overview>('/admin/overview') });
 const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('/admin/settings') });
 
-/** The warnings the Overview and the status bar show (MDBList has no key, …). */
+/** The warnings the Overview and the status bar show (TMDB has no key, …). */
 export function useNotes() {
   return useOverview().data?.notes ?? [];
 }
@@ -164,7 +161,6 @@ export function Overview() {
           children: (
             <div className="flex flex-col gap-3">
               <TileRow>
-                <Tile label="Trakt" value={o.data?.trakt?.user ?? 'Signed out'} caption={o.data?.trakt?.watchlist != null ? `${o.data.trakt.watchlist} on the watchlist` : 'Sign in under Settings'} />
                 <Tile label="Library" value={lib.length ? `${movies.toLocaleString()} films` : 'None'} caption={lib.length ? `${shows.toLocaleString()} shows on ${lib.map((l) => l.server).join(' and ')}` : 'Add Jellyfin under Settings'} />
                 <Tile label="Scrub pictures" value={`${films.toLocaleString()} stored`} caption="Made by the TVs" />
                 <Tile label="Cache" value={bytes(sc.data?.bytes ?? 0)} caption={`${films} ${films === 1 ? 'file' : 'files'}`} />
@@ -233,80 +229,6 @@ function useFirstTests(s?: Settings) {
       qc.invalidateQueries({ queryKey: ['settings'] }),
     );
   }, [s, done, qc]);
-}
-
-function Trakt({ s }: { s: Settings }) {
-  const qc = useQueryClient();
-  const it = s.integrations.trakt;
-  const id = it.fields.TRAKT_CLIENT_ID;
-  const save = useSave('trakt');
-  const test = useTest('trakt');
-  const watch = useOverview().data?.trakt?.watchlist;
-  const signed = s.trakt.signedIn;
-  return (
-    <LumenConnection
-      id="trakt"
-      name="Trakt"
-      logo={<ConnectionLogo text="T" />}
-      use={signed || !isSet(id) ? 'account' : 'app'}
-      ways={[
-        {
-          id: 'account',
-          label: 'Household account',
-          icon: LogInIcon,
-          info: 'One Trakt account for every TV. Home shows its watchlist, lists, picks and trending.',
-          set: signed,
-          ident: s.trakt.user,
-          test: signed ? { at: Date.now(), ok: true, detail: `Signed in as ${s.trakt.user}${watch != null ? ` · ${watch} on the watchlist` : ''}` } : s.trakt.error ? { at: Date.now(), ok: false, error: s.trakt.error } : null,
-          note: isSet(id) ? undefined : 'Add the app keys first.',
-          signin: isSet(id)
-            ? {
-                provider: 'Trakt',
-                start: async () => {
-                  const p = await api<{ userCode: string; verificationUrl: string; expires: string }>('/trakt/signin', { method: 'POST' });
-                  return { url: p.verificationUrl, device: { url: p.verificationUrl, code: p.userCode, expires_at: new Date(p.expires).getTime(), interval: 3 } };
-                },
-                poll: async () => {
-                  const st = await api<Settings['trakt']>('/trakt/status');
-                  if (st.signedIn) {
-                    await qc.invalidateQueries();
-                    return true;
-                  }
-                  if (st.error && !st.pending) throw new Error(st.error);
-                  return false;
-                },
-              }
-            : undefined,
-          onTest: async () => qc.invalidateQueries(),
-          onRemove: async () => {
-            await api('/trakt/signin', { method: 'DELETE' });
-            await qc.invalidateQueries();
-          },
-          removeTitle: 'Sign out of Trakt?',
-          removeText: 'Trakt rows leave Home on every TV, apart from Trending.',
-          removeLabel: 'Sign out',
-        },
-        {
-          id: 'app',
-          label: 'App keys',
-          icon: KeyRoundIcon,
-          info: 'The Client ID and Secret of a Trakt API app. The server signs in with them.',
-          set: isSet(id),
-          ident: id?.ends ? `••••${id.ends}` : undefined,
-          test: asTest(it.test),
-          note: fromEnv(Object.values(it.fields)) ? envNote : undefined,
-          fields: [
-            { id: 'TRAKT_CLIENT_ID', label: 'Client ID', secret: true },
-            { id: 'TRAKT_CLIENT_SECRET', label: 'Client Secret', secret: true },
-          ],
-          getUrl: 'https://trakt.tv/oauth/applications',
-          onSave: save,
-          onTest: test,
-          onRemove: () => save({ TRAKT_CLIENT_ID: '', TRAKT_CLIENT_SECRET: '' }),
-        },
-      ]}
-    />
-  );
 }
 
 function ServerConn({ s, id, name, info, prefix, getUrl }: { s: Settings; id: string; name: string; info: string; prefix: string; getUrl?: string }) {
@@ -382,11 +304,9 @@ function Integrations() {
   if (!q.data) return <p className="text-muted-foreground text-sm">Loading…</p>;
   const s = q.data;
   return (
-    <LumenExpandList defaultOpen="trakt">
-      <Trakt s={s} />
+    <LumenExpandList defaultOpen="jellyfin">
       <ServerConn s={s} id="jellyfin" name="Jellyfin" prefix="JELLYFIN" info="Your film and show library. Its own scrub pictures are passed on to the TVs." />
       <KeyConn s={s} id="tmdb" name="TMDB" env="TMDB_TOKEN" label="TMDB API key or read token" url="https://www.themoviedb.org/settings/api" info="Search, Discover, browsing rows and artwork." />
-      <KeyConn s={s} id="mdblist" name="MDBList" env="MDBLIST_API_KEY" label="MDBList API key" url="https://mdblist.com/preferences/" info="IMDb, Rotten Tomatoes and Metacritic scores, for films and shows. Free key, 1,000 a day." />
       <ServerConn s={s} id="movielib" name="movielib" prefix="movielib" info="Downloads. The server asks movielib; it never talks to download clients." />
     </LumenExpandList>
   );

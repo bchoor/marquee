@@ -1,5 +1,5 @@
 // Package usage counts the server's calls to third-party services (TMDB,
-// MDBList, Trakt) per day, per service and per client, so the free-tier limits
+// Trakt) per day, per service and per client, so the free-tier limits
 // can be watched on the admin page. Counts are kept for today and yesterday
 // (UTC days) and saved to <data>/usage.json.
 package usage
@@ -263,7 +263,7 @@ func WithClient(ctx context.Context, name string) context.Context {
 }
 
 // ClientOf is the client named in ctx, else "server" (the server's own work,
-// such as Trakt's minute check).
+// such as a start-up probe).
 func ClientOf(ctx context.Context) string {
 	if s, ok := ctx.Value(ctxKey{}).(string); ok && s != "" {
 		return s
