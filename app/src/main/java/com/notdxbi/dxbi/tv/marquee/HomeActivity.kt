@@ -304,6 +304,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.title == MY_LIST_ROW || r.kind == MY_LIST) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
             if (sig != lastLogged) { lastLogged = sig; android.util.Log.i("MarqueeHome", "page $sig") } }
         // until the first key the remote stays on the top row's first card, placeholder or not
+        // Sports pages: every card of every row, for tools/screens/tests/sports.sh
+        if (BuildConfig.DEBUG && (page == SPORTS || page.startsWith(SPORTS + "/"))) android.util.Log.i("MarqueeSports",
+            "rows $page: " + shown.joinToString(" | ") { r -> r.title + "=" + r.items.joinToString(",") { it.name } })
         if (!userMoved && shown.isNotEmpty()) landFirst()
     }
 
