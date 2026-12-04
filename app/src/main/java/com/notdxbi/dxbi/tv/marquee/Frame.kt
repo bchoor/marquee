@@ -609,7 +609,7 @@ abstract class PageActivity : AppCompatActivity() {
  * Search, Discover, Home, Live TV, Shows, Movies, Collections, Sports, My List, each plugin turned on in Settings
  * (its first letter in a ring), Settings.
  */
-class SideMenu(private val act: PageActivity, private var here: String, private val pick: (String) -> Unit) {
+class SideMenu(private val act: android.app.Activity, private var here: String, private val pick: (String) -> Unit) {
     class Entry(val key: String, val icon: Int, val name: String, val drawable: android.graphics.drawable.Drawable? = null)
 
     private val entries = listOf(
@@ -726,6 +726,12 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         view.background = if (on) openBackground() else shutBackground()
         for (item in items.values) item.getChildAt(1).visibility = if (on) View.VISIBLE else View.GONE
     }
+
+    /** The item the remote is on (null: none) */
+    fun focused(): View? = items.values.firstOrNull { it.isFocused }
+
+    /** OK on the item the remote is on */
+    fun press() { focused()?.performClick() }
 
     /** The remote goes to the item for this page */
     fun focus() { (items[here]?.takeIf { it.visibility == View.VISIBLE } ?: items.values.first { it.visibility == View.VISIBLE }).requestFocus() }
