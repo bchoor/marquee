@@ -516,11 +516,13 @@ abstract class PageActivity : AppCompatActivity() {
     private fun legacyHold() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && debugProp("legacyhold") == "1"
 
     private var holdReceiver: android.content.BroadcastReceiver? = null
-    override fun onStart() { super.onStart(); if (::menu.isInitialized) menu.shown(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold(); timeResume() }
+    override fun onStart() { super.onStart(); if (::menu.isInitialized) menu.shown(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold() }
+    // measurement only: every page's onResume calls this first, so the timer covers that page's whole onResume
+    override fun onResume() { super.onResume(); timeResume() }
 
     /**
      * Measurement only (debug builds, `setprop debug.marquee.resumetime 1`): the main thread's wall and CPU time from
-     * onStart to the end of the message that runs onStart and onResume, logged as MarqueeResumeTime.
+     * onResume to the end of the message that runs it, logged as MarqueeResumeTime.
      */
     private fun timeResume() {
         if (debugProp("resumetime") != "1") return
