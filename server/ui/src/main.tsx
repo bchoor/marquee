@@ -514,7 +514,6 @@ function useEvents() {
   useEffect(() => {
     const es = new EventSource('/events');
     es.addEventListener('radarr.queue', () => qc.invalidateQueries({ queryKey: ['queue'] }));
-    es.addEventListener('trakt.rows', () => qc.invalidateQueries({ queryKey: ['overview'] }));
     es.onopen = () => qc.invalidateQueries({ queryKey: ['queue'] }); // also after a server restart
     return () => es.close();
   }, [qc]);

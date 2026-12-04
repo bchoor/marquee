@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -21,7 +20,6 @@ import (
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
-	"github.com/bchoor/marquee/server/internal/trakt"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -47,14 +45,10 @@ func main() {
 	defer stop()
 
 	usage.Open(cfg.Data, map[string]usage.Limit{
-		"TMDB":    {Note: "No daily cap. TMDB refuses bursts (429); the server then waits out Retry-After and serves its cache."},
-		"MDBList": {Daily: 1000, Note: fmt.Sprintf("Free key: 1,000 a day (and 1,000 per 5 minutes). The server stops itself at %d.", cfg.MDBListDailyStop)},
-		"Trakt":   {Note: "Refuses bursts (429); the server then waits out Retry-After. It checks for changes once a minute."},
+		"TMDB": {Note: "No daily cap. TMDB refuses bursts (429); the server then waits out Retry-After and serves its cache."},
 	}, log)
 	lib := mediaserver.New(cfg, log)
 	tmdb := meta.NewTMDB(cfg.TMDBToken, cfg.Data, log)
-	tr := trakt.New(cfg.TraktClientID, cfg.TraktClientSecret, cfg.Data, config.Version, log)
-	ratings := meta.NewRatings(cfg.MDBListKey, cfg.MDBListDailyStop, cfg.Data, log)
 	// Start-up probes run beside the server so a slow or dead upstream never
 	// delays listening; /server.json reports each feature as it answers.
 	if lib != nil {
@@ -62,11 +56,6 @@ func main() {
 	}
 	if tmdb != nil {
 		go tmdb.Probe(ctx)
-	}
-	if tr != nil {
-		go tr.Probe(ctx)
-		go tr.Watch(ctx)
-		go tr.Playing(ctx)
 	}
 
 	pluginList, err := plugins.Parse(cfg.Plugins)
@@ -94,12 +83,8 @@ func main() {
 
 			Library: lib,
 			TMDB:    tmdb,
-			Ratings: ratings,
-			Trakt:   tr,
-
-			TraktProfiles: trakt.NewProfiles(ctx, cfg.TraktClientID, cfg.TraktClientSecret, cfg.Data, config.Version, log),
-			Radarr:        radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
-			Scrub:         scrubber,
+			Radarr:  radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
+			Scrub:   scrubber,
 
 			Settings: st,
 			TVs:      tvs.Open(cfg.Data),

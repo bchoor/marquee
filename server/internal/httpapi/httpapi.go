@@ -12,14 +12,12 @@ import (
 	"strings"
 
 	"github.com/bchoor/marquee/server/internal/config"
-	"github.com/bchoor/marquee/server/internal/library"
 	"github.com/bchoor/marquee/server/internal/mediaserver"
 	"github.com/bchoor/marquee/server/internal/meta"
 	"github.com/bchoor/marquee/server/internal/plugins"
 	"github.com/bchoor/marquee/server/internal/radarr"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
-	"github.com/bchoor/marquee/server/internal/trakt"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -57,11 +55,7 @@ type Options struct {
 	// then answer 404 and /server.json reports the feature as false.
 	Library *mediaserver.Library // Jellyfin and/or Emby
 	TMDB    *meta.TMDB
-	Ratings *meta.Ratings
-	Trakt   *trakt.Trakt
-	// TraktProfiles holds the other profiles' Trakt accounts (nil without Trakt keys)
-	TraktProfiles *trakt.Profiles
-	Radarr        *radarr.Client
+	Radarr  *radarr.Client
 
 	Settings *settings.Store // values set on the admin page
 	TVs      *tvs.Book
@@ -92,11 +86,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /scrub/{name}", s.scrub)
 	mux.HandleFunc("DELETE /scrub/{name}", s.scrubCancel)
 	mux.HandleFunc("PUT /scrub/{name}", s.scrubPut)
-	mux.HandleFunc("GET /library/movie/{imdb}", s.libMovie)
-	mux.HandleFunc("GET /library/series/{imdb}/{season}/{episode}", s.libEpisode)
 	mux.HandleFunc("GET /tmdb/3/{path...}", s.tmdb)
 	mux.HandleFunc("GET /search/people", s.searchPeople)
-	mux.HandleFunc("GET /omdb/{name}", s.omdb)
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /jellyfin/{name}", s.pluginFile)
 	mux.HandleFunc("GET /radarr/releases", s.radarrReleases)
@@ -111,17 +102,6 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /{$}", s.uiFile)
 	mux.HandleFunc("GET /ui/{path...}", s.uiFile)
 	mux.HandleFunc("GET /assets/{path...}", s.uiFile)
-	mux.HandleFunc("GET /trakt/status", s.traktStatus)
-	mux.HandleFunc("POST /trakt/signin", s.traktSignIn)
-	mux.HandleFunc("DELETE /trakt/signin", s.traktSignOut)
-	mux.HandleFunc("GET /trakt/rows", s.traktRows)
-	mux.HandleFunc("POST /trakt/watchlist", s.traktWatchlist)
-	mux.HandleFunc("POST /trakt/watched", s.traktWatched)
-	mux.HandleFunc("GET /trakt/progress", s.traktProgress)
-	mux.HandleFunc("POST /trakt/progress", s.traktPause)
-	mux.HandleFunc("POST /trakt/playing", s.traktPlaying)
-	mux.HandleFunc("GET /trakt/ratings", s.traktRatings)
-	mux.HandleFunc("POST /trakt/ratings", s.traktRate)
 
 	mux.HandleFunc("GET /household", s.household)
 	mux.HandleFunc("PUT /household", s.householdPut)
@@ -211,41 +191,18 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"jellyfin": s.Library.Up(mediaserver.Jellyfin),
 			"emby":     s.Library.Up(mediaserver.Emby),
 			"tmdb":     s.TMDB.Up(),
-			// "omdb": the scores route; the name stays for the TVs that read it
-			"omdb":    s.Ratings.Up(),
-			"mdblist": s.Ratings.Up(),
-			"trakt":   s.Trakt.SignedIn(),
-			"events":  true,
-			"radarr":  s.Radarr.Up(),
-			"ui":      s.uiReady(),
+			"events":   true,
+			"radarr":   s.Radarr.Up(),
+			"ui":       s.uiReady(),
 		},
 		"configured": map[string]bool{
 			"jellyfin": c.Jellyfin.Configured(),
 			"emby":     c.Emby.Configured(),
 			"tmdb":     c.TMDBToken != "",
-			"omdb":     c.MDBListKey != "",
-			"mdblist":  c.MDBListKey != "",
-			"trakt":    c.TraktClientID != "",
 			"radarr":   c.RadarrURL != "" && c.RadarrKey != "",
 		},
 	}
 	writeJSON(w, http.StatusOK, "public, max-age=60", doc)
-}
-
-func (s *server) libMovie(w http.ResponseWriter, r *http.Request) {
-	if s.Library == nil {
-		s.notConfigured(w, "media server")
-		return
-	}
-	(&library.Handler{Lib: s.Library}).Movie(w, r)
-}
-
-func (s *server) libEpisode(w http.ResponseWriter, r *http.Request) {
-	if s.Library == nil {
-		s.notConfigured(w, "media server")
-		return
-	}
-	(&library.Handler{Lib: s.Library}).Episode(w, r)
 }
 
 func (s *server) tmdb(w http.ResponseWriter, r *http.Request) {
@@ -268,18 +225,6 @@ func (s *server) searchPeople(w http.ResponseWriter, r *http.Request) {
 		has = s.Library.Has
 	}
 	s.TMDB.ServePeople(w, r, has)
-}
-
-// omdb serves the scores (from MDBList since 2026-11-29; the route keeps its
-// name for the TVs). It answers 404 with the same body as the other routes when
-// MDBLIST_API_KEY is unset; /server.json then reports omdb:false.
-func (s *server) omdb(w http.ResponseWriter, r *http.Request) {
-	id, ok := strings.CutSuffix(r.PathValue("name"), ".json")
-	if s.Ratings == nil || !ok {
-		s.notConfigured(w, "omdb")
-		return
-	}
-	s.Ratings.Serve(w, r, id)
 }
 
 func (s *server) scrubCancel(w http.ResponseWriter, r *http.Request) {
