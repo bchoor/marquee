@@ -64,7 +64,7 @@ type Options struct {
 
 	Plugins *plugins.Host // always set; with no plugins every route answers 404
 
-	Shared *shared.Store // what the TVs share: Trakt app keys and profiles, DOWN marks, spots
+	Shared *shared.Store // what the TVs share: Trakt app keys and profiles, DOWN marks
 	Prefs  *prefs.Store  // favourites, recents and settings per profile (SQLite); nil answers 503
 }
 
@@ -109,8 +109,6 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("PUT /household", s.householdPut)
 	mux.HandleFunc("GET /dead-sources", s.deadSources)
 	mux.HandleFunc("POST /dead-sources", s.deadSourcesAdd)
-	mux.HandleFunc("GET /spots", s.spots)
-	mux.HandleFunc("POST /spots", s.spotsSet)
 	mux.HandleFunc("GET /prefs", s.prefsGet)
 	mux.HandleFunc("PUT /prefs", s.prefsPut)
 

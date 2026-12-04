@@ -97,19 +97,3 @@ func (s *server) deadSourcesAdd(w http.ResponseWriter, r *http.Request) {
 	s.Shared.AddDead(in.Marks)
 	w.WriteHeader(http.StatusNoContent)
 }
-
-// spots serves GET /spots?profile=: that profile's spots, newest first.
-func (s *server) spots(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, "no-store", map[string]any{"spots": s.Shared.Spots(r.URL.Query().Get("profile"))})
-}
-
-// spotsSet serves POST /spots?profile=: one spot, sent every 5 s while a TV plays.
-func (s *server) spotsSet(w http.ResponseWriter, r *http.Request) {
-	var sp shared.Spot
-	if json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&sp) != nil {
-		writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "bad body"})
-		return
-	}
-	s.Shared.SetSpot(r.URL.Query().Get("profile"), sp)
-	w.WriteHeader(http.StatusNoContent)
-}
