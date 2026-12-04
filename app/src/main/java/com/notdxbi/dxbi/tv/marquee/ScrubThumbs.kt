@@ -26,10 +26,10 @@ class ScrubThumbs private constructor(
     private val times: LongArray,
     /** Where the pictures come from, for the stats line ("Jellyfin", "Marquee server") */
     val from: String,
-    /** Decodes picture [n] */
-    private val picture: (Int) -> Bitmap?,
     /** Pictures made on this TV: the maker's own array, one slot per spot, read as it fills (null: not made yet) */
     private val live: Array<ByteArray?>? = null,
+    /** Decodes picture [n] */
+    private val picture: (Int) -> Bitmap?,
 ) {
     private val decoded = LruCache<Int, Bitmap>(12)
 
@@ -203,7 +203,7 @@ class ScrubThumbs private constructor(
 
         /** The maker's pictures as it makes them: [spots]\[i] is the picture at i x [unitMs], read from memory as it fills */
         fun live(spots: Array<ByteArray?>, unitMs: Long, from: String): ScrubThumbs =
-            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }, spots)
+            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
 
         /**
          * The BIF file for [pics] (picture i at i x [unitMs]), laid out as marquee-server writes it: a spot with no
