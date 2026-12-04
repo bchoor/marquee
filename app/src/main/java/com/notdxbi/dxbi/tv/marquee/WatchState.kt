@@ -1,26 +1,17 @@
 package com.notdxbi.dxbi.tv.marquee
 
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.CacheControl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
 
 /**
  * Where you are in every film and episode, and what you've watched, shared by every TV.
  *
  * The Stremio library keeps one spot per title (the last episode stopped), so a show's other episodes
  * lost their bars. This keeps one spot per film or episode ("tt…" or "tt…:season:episode"):
- * - on this TV, in Prefs, written when the player stops (so the bar is right at once, server or not);
- * - on the Marquee server, when there is one: every 5 s while it plays, per profile and cut (GET/POST /spots),
- *   so another TV resumes where this one is even if it never paused;
+ * - on this TV, written about every 90 s while it plays and at once on a pause or a stop (as Nuvio's app does);
  * - on Trakt, for the profile signed in on this TV (start, pause and stop only; Trakt keeps a percent, no cut).
- * The newest wins. With the server down, Trakt's spot stands in. Watched marks come from Trakt plus this TV's.
+ * Another TV resumes from the profile's account (Stremio library or Nuvio progress, sent on a pause and a stop;
+ * Bikram, 2026-12-04: "let Nuvio track progress for us"). The newest wins. Watched marks come from Trakt plus this TV's.
  */
 object WatchState {
     /** [pct] 0..1; [ms] and [durationMs] are 0 when only Trakt knows it (Trakt keeps a percent) */
@@ -35,8 +26,6 @@ object WatchState {
     /** What Trakt and the server said, for the profile it was read for; another profile starts empty */
     private class Seen(val profile: String) {
         @Volatile var remote: Map<String, Spot> = emptyMap()
-        /** The Marquee server's spots for this profile, by "id" or "id#CUT" */
-        @Volatile var serverCuts: Map<String, Spot> = emptyMap()
         /** Trakt's id for each paused spot, so a watched title's spot can be taken off */
         @Volatile var remoteIds: Map<String, Long> = emptyMap()
     }
@@ -45,9 +34,6 @@ object WatchState {
     private var remote: Map<String, Spot>
         get() = seen.remote
         set(v) { seen.remote = v }
-    private var serverCuts: Map<String, Spot>
-        get() = seen.serverCuts
-        set(v) { seen.serverCuts = v }
     private var remoteIds: Map<String, Long>
         get() = seen.remoteIds
         set(v) { seen.remoteIds = v }
@@ -69,12 +55,10 @@ object WatchState {
     private fun key(id: String, cut: String) = if (cut.isEmpty()) id else "$id#$cut"
     private fun localCuts(all: Map<String, Spot>, id: String) = all.keys.filter { it == id || it.startsWith("$id#") }
 
-    /** Every cut's spot of [id], this TV's and the server's (the newer of the two), by key */
+    /** Every cut's spot of [id] on this TV, by key */
     private fun cutSpots(id: String): Map<String, Spot> {
         val all = local()
-        val out = serverCuts.filterKeys { it == id || it.startsWith("$id#") }.toMutableMap()
-        localCuts(all, id).forEach { k -> all[k]?.let { l -> if ((out[k]?.at ?: 0) <= l.at) out[k] = l } }
-        return out
+        return localCuts(all, id).mapNotNull { k -> all[k]?.let { k to it } }.toMap()
     }
 
     /** The newest spot for [id] in any cut, or null when it isn't part-way (the bars) */
@@ -106,7 +90,7 @@ object WatchState {
 
     /** The episode of [showId] you stopped in most recently, if any */
     fun latestEpisode(showId: String): Pair<String, Long>? {
-        val ids = local().keys.map { it.substringBefore('#') } + remote.keys + serverCuts.keys.map { it.substringBefore('#') }
+        val ids = local().keys.map { it.substringBefore('#') } + remote.keys
         return ids.filter { it.startsWith("$showId:") }.distinct()
             .mapNotNull { id -> spot(id)?.let { id to it.at } }.maxByOrNull { it.second }
     }
@@ -123,12 +107,9 @@ object WatchState {
         else Store.putSpot(profile, key(videoId, cut), Spot((ms.toDouble() / durationMs).toFloat(), ms, durationMs, System.currentTimeMillis()))
         // the TV home screen's Continue watching row follows the same spot
         if (done) WatchNext.remove(videoId) else WatchNext.progress(item, videoId, ms, durationMs)
-        // every report (each 5 s while it plays) goes to the Marquee server, so another TV can resume from it
-        Beat.send(videoId, cut, if (done) 0 else ms, durationMs)
         if (done) {
             Store.addMark(profile, "mine", videoId)
             remote = remote - videoId
-            serverCuts = serverCuts.filterKeys { it != videoId && !it.startsWith("$videoId#") }
         } else if (report != null) Trakt.playing(item, videoId, ms, durationMs, report)
     }
 
@@ -137,8 +118,6 @@ object WatchState {
     fun markedWatched(videoId: String) {
         Store.removeSpots(profile, localCuts(local(), videoId))
         remote = remote - videoId
-        serverCuts = serverCuts.filterKeys { it != videoId && !it.startsWith("$videoId#") }
-        Beat.send(videoId, "", 0, 1)
         Store.addMark(profile, "mine", videoId)
         WatchNext.remove(videoId)
     }
@@ -149,17 +128,10 @@ object WatchState {
         Store.removeMark(profile, "mine", videoId)
     }
 
-    /** Reads the profile's watch state from the Marquee server's spots and from Trakt; true when it changed what a page shows */
+    /** Reads the profile's watch state from Trakt; true when it changed what a page shows */
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         val mine = seen // a profile switch meanwhile must not get this profile's answers
-        val fromServer = Beat.read()?.let { list ->
-            val m = mutableMapOf<String, Spot>()
-            list.forEach { o -> m[key(o.optString("id"), o.optString("cut"))] = Spot((o.optLong("ms").toDouble() / o.optLong("durationMs").coerceAtLeast(1)).toFloat(), o.optLong("ms"), o.optLong("durationMs"), o.optLong("at")) }
-            m
-        }
-        val serverChanged = fromServer != null && fromServer.mapValues { it.value.ms } != mine.serverCuts.mapValues { it.value.ms }
-        if (fromServer != null) mine.serverCuts = fromServer
-        val p = Trakt.progress() ?: return@withContext serverChanged
+        val p = Trakt.progress() ?: return@withContext false
         val spots = mutableMapOf<String, Spot>()
         p.playback.forEach { (id, pct, at) -> spots.putIfAbsent(id, Spot(pct, 0, 0, at)) }
         val w = p.watched
@@ -169,37 +141,10 @@ object WatchState {
             val all = Store.spots(mine.profile)
             Store.removeSpots(mine.profile, fresh.filter { it !in spots }.flatMap { localCuts(all, it) })
         }
-        val changed = serverChanged || fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != mine.remote.mapValues { it.value.pct }
+        val changed = fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != mine.remote.mapValues { it.value.pct }
         mine.remote = spots
         mine.remoteIds = p.playbackIds
         remoteWatched = w
         changed
-    }
-
-    /** The 5 s heartbeat to the Marquee server: this profile's spot in each film or episode, per cut */
-    private object Beat {
-        private val JSON = "application/json".toMediaType()
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private fun url() = MarqueeServer.normal(MarqueeServer.address) + "/spots?profile=" + java.net.URLEncoder.encode(Plugins.profile, "UTF-8")
-
-        /** [ms] 0 forgets it (finished or marked watched) */
-        fun send(id: String, cut: String, ms: Long, durationMs: Long) {
-            if (!MarqueeServer.connected || !id.startsWith("tt")) return
-            val body = JSONObject().put("id", id).put("cut", cut).put("ms", ms).put("durationMs", durationMs).put("at", System.currentTimeMillis()).toString()
-            val u = url()
-            scope.launch { try { MarqueeServer.http.newCall(Request.Builder().url(u).post(body.toRequestBody(JSON)).build()).execute().close() } catch (_: Exception) {} }
-        }
-
-        /** This profile's spots on the server, or null when there is no server or it didn't answer */
-        fun read(): List<JSONObject>? {
-            if (!MarqueeServer.connected) return null
-            return try {
-                MarqueeServer.http.newCall(Request.Builder().url(url()).cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
-                    if (!r.isSuccessful) return null
-                    val a = JSONObject(r.body?.string().orEmpty()).optJSONArray("spots") ?: return null
-                    (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optLong("ms") > 0 && it.optLong("durationMs") > 0 }
-                }
-            } catch (_: Exception) { null }
-        }
     }
 }

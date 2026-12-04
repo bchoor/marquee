@@ -563,11 +563,11 @@ object Play : PlaybackBus.Listener {
         wasPaused = paused
         if (durationMs <= 0 || positionMs < 60_000 || positionMs > durationMs * 0.9) return
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!pausedNow && now - savedAt < 5_000) return
+        // while it plays the spot is kept on this TV about every 90 s, as Nuvio's app does; a pause keeps it at once
+        if (!pausedNow && now - savedAt < 90_000) return
         savedAt = now
-        // kept on this TV at every report; the Marquee server hears every 10 s while it plays and at once on a
-        // pause (Home and TV off pause the player too) and tells Trakt. Buffering reads as paused too, so a
-        // pause is sent at most every 30 s.
+        // Trakt hears start once, then each pause (Home and TV off pause the player too); the account (Stremio
+        // library or Nuvio) gets the spot on a pause. Buffering reads as paused too, so a pause is sent at most every 30 s.
         val pauseSent = pausedNow && now - pausedAt > 30_000
         if (pauseSent) pausedAt = now
         val report = when { pauseSent -> "paused"; !paused && now - sentAt >= 10_000 -> "playing"; else -> null }
