@@ -218,6 +218,19 @@ class Source(val addon: Addon, val json: JSONObject) {
         return at > 0
     }
 
+    /**
+     * True when the file name plainly names another episode (Bikram, 2026-12-04: Jeopardy listed "sources that are
+     * outside of the dates"): a date ("Jeopardy 2026.11.30") that isn't [airDay] ("2026-12-01"), or an SxxExx that isn't
+     * this one. A name with neither is kept (season packs, odd names); an empty [airDay] skips the date check.
+     */
+    fun otherEpisode(season: Int, episode: Int, airDay: String): Boolean {
+        Regex("""\b((?:19|20)\d{2})[. _-](0[1-9]|1[0-2])[. _-](0[1-9]|[12]\d|3[01])\b""").find(fileName)?.let { m ->
+            if (airDay.isNotEmpty()) return m.groupValues.drop(1).joinToString("-") != airDay
+        }
+        val se = Regex("""\bS(\d{1,4})[ ._-]?E(\d{1,4})\b""", RegexOption.IGNORE_CASE).find(fileName) ?: return false
+        return season > 0 && (se.groupValues[1].toInt() != season || se.groupValues[2].toInt() != episode)
+    }
+
     /** Which add-on it came from, and the service inside it where it says (searchsrc, RD) */
     val from: String = run {
         val first = name.lines().firstOrNull().orEmpty().replace(Regex("""\s+"""), " ").trim()
