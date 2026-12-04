@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 object ProfileUi {
     /** Who's watching? from the menu's profile name: the start page again */
     fun picker(act: AppCompatActivity) {
-        act.startActivity(Intent(act, ProfilePickerActivity::class.java)
+        act.startActivity(Intent(act, ProfilePickerActivity::class.java).putExtra(ProfilePickerActivity.SWITCH, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 

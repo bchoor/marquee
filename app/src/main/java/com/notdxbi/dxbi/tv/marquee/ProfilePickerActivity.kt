@@ -5,30 +5,72 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Marquee's start page, Who's watching? (Bikram, 2026-12-04: "The profile checker should be for booting the app").
- * The launcher's entry and the task's root: a pick opens Home; Back ends Marquee.
+ * The launcher's entry and the task's root: a pick opens Home; Back ends Marquee ([SWITCH], from the menu: keeps the
+ * last profile). A Play Next card that names its profile plays on it without asking.
  */
 class ProfilePickerActivity : AppCompatActivity() {
     private lateinit var gate: StartGate
+    private var picked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         gate = StartGate(this)
         setContentView(FrameLayout(this).apply { addView(gate.view, match()) })
-        gate.showPicker(listOf("") + Plugins.profiles, Plugins.profile, { name ->
-            Plugins.useProfile(name)
-            startActivity(Intent(this, HomeActivity::class.java))
-        }) { ProfileUi.manage(this) { recreate() } }
+        Play.catchUp()
+        intent.takeIf { it.action == WatchNext.ACTION }?.getStringExtra(PROFILE)?.takeIf { it in names() }?.let { open(it); return }
+        show()
+        // the household's and the Nuvio account's profiles as they are now: Who's watching? shows them if they changed
+        lifecycleScope.launch {
+            withTimeoutOrNull(3_000) { Household.pull() }
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
+            DeadSources.pull()
+            if (!picked && !gate.pinShown) show()
+        }
+    }
+
+    private fun names() = listOf("") + Plugins.profiles
+    private fun show() = gate.showPicker(names(), Plugins.profile, { open(it) }) { ProfileUi.manage(this) { show() } }
+
+    /** A profile picked: its own sign-ins from the Nuvio account, then Home, then a Play Next card's title or a video cut off by a crash */
+    private fun open(name: String) {
+        if (picked) return
+        picked = true
+        Plugins.useProfile(name)
+        gate.release(name)
+        lifecycleScope.launch {
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } }
+            startActivity(Intent(this@ProfilePickerActivity, HomeActivity::class.java))
+            val c = intent.takeIf { it.action == WatchNext.ACTION }
+            if (c == null) Play.resumeInterrupted(this@ProfilePickerActivity)
+            else Session.open(this@ProfilePickerActivity, Item(c.getStringExtra("id").orEmpty(), c.getStringExtra("type").orEmpty(), c.getStringExtra("name").orEmpty(),
+                c.getStringExtra("poster").orEmpty(), c.getStringExtra("background").orEmpty(), c.getStringExtra("description").orEmpty(),
+                c.getStringExtra("year").orEmpty(), videoId = c.getStringExtra("videoId").orEmpty()), autoplay = true)
+        }
     }
 
     /** Back on screen after a launch from the TV's home screen (clearTaskOnLaunch removed Home): the picker again */
-    override fun onRestart() { super.onRestart(); recreate() }
+    override fun onRestart() { super.onRestart(); intent = Intent(Intent.ACTION_MAIN); recreate() }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
-        if (event.action == KeyEvent.ACTION_UP) { if (gate.pinShown) gate.closePin() else quitMarquee() }
+        if (event.keyCode != KeyEvent.KEYCODE_BACK || picked) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP) when {
+            gate.pinShown -> gate.closePin()
+            intent.getBooleanExtra(SWITCH, false) -> open(Plugins.profile)
+            else -> quitMarquee()
+        }
         return true
+    }
+
+    companion object {
+        /** Opened from the menu's profile name: Back keeps the last profile */
+        const val SWITCH = "switch"
+        /** On a Play Next card: the profile it was watched on */
+        const val PROFILE = "profile"
     }
 }
