@@ -162,7 +162,8 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
     }
 
     override fun getItemCount() = items.size
-    override fun getItemViewType(position: Int) = if (wide) 1 else 0
+    // Sports cards (name under the picture) are their own type: rows share one pool, and a recycled wide card would bring its words on the picture
+    override fun getItemViewType(position: Int) = if (wide) (if (below) 2 else 1) else 0
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
@@ -318,7 +319,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
                   /** Home's posters (100 dp), on every page of rows */
                   private val compact: Boolean = true) : RecyclerView.Adapter<RowsAdapter.Holder>() {
     val rows = mutableListOf<Row>()
-    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16) }
+    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16) }
 
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = rows[position].title.hashCode().toLong()
