@@ -9,6 +9,7 @@
 #  C4 back on Sources: the card reads DOWNLOADING 40%
 #  C6 click the DOWNLOADING 40% card: the screen shows 40%
 #  C3 the stand-in reaches 100%: the film starts with no key press
+# The test film runs 70 s: under a minute, the player takes it for a failed-file clip of the title and calls it DOWN.
 # Prints PASS/FAIL per check.
 set -u
 OUT=${OUT:-screens}
@@ -20,7 +21,7 @@ H=89abcdef0123456789abcdef0123456789abcdef
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$OUT"
 WORK=$(mktemp -d)
-ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=30 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$WORK/film.mp4"
+ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=25:duration=70 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$WORK/film.mp4"
 (cd "$WORK" && exec python3 -m http.server 8096 >/dev/null 2>&1) &
 P1=$!
 python3 -I "$ROOT/tools/screens/torbox-standin.py" 8790 http://10.0.2.2:8096/film.mp4 2>"$WORK/standin.log" &
