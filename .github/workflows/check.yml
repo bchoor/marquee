@@ -4,7 +4,9 @@ name: Check
 # No tests, screens or emulator runs here. Criteria tests run on the Mac mini emulators (REVIEW.md);
 # the emulator workflows (Screens, Test, Playback and the single checks) can only be started by hand.
 on:
+  # Draft PRs skip it: CI runs once a PR is marked ready, after the emulator checks (Bikram, 2026-12-03 build and test flow)
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**/*.md"
       - "docs/**"
@@ -25,6 +27,7 @@ permissions:
 
 jobs:
   lint-build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: lint + build
     runs-on: ubuntu-latest
     timeout-minutes: 20
