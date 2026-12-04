@@ -128,7 +128,9 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 })
                 val holder = PositionHolder()
                 var at = 0L
-                while (!closed) {
+                // each spot read once: a file that points back where it was read stops here
+                val visited = mutableSetOf<Long>()
+                while (!closed && visited.add(at)) {
                     val call = patient.newCall(request(at)); calls += call
                     val seekTo = call.execute().use { r ->
                         val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
@@ -154,6 +156,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                     log("index: its Cues are at byte $seekTo")
                     at = seekTo
                 }
+                if (!closed) log("the index pointed back to a spot already read: seeks stay by byte position")
             } catch (e: Exception) { if (!closed) log("index read failed after ${SystemClock.elapsedRealtime() - t} ms: ${e.javaClass.simpleName}") }
         }
     }
@@ -201,23 +204,23 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
         override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
             this.input = input
             if (resync) {
-                // a guessed byte lands inside a cluster: read on to the next Cluster's ID (1F 43 B6 75), in the same request
-                val buf = ByteArray(BUFFER.toInt()); var carry = 0; var scanned = 0L
+                // a guessed byte lands inside a cluster: read on to the next Cluster's ID (1F 43 B6 75), in the same request.
+                // Bytes before it are skipped as they are looked at, so nothing piles up however far it is
+                val buf = ByteArray(BUFFER.toInt())
                 while (true) {
-                    val n = input.peek(buf, carry, buf.size - carry)
+                    val n = input.peek(buf, 0, buf.size)
                     if (n == C.RESULT_END_OF_INPUT) return Extractor.RESULT_END_OF_INPUT
-                    val have = carry + n
                     var at = -1
-                    for (i in 0..have - 4) if (buf[i] == CLUSTER[0] && buf[i + 1] == CLUSTER[1] && buf[i + 2] == CLUSTER[2] && buf[i + 3] == CLUSTER[3]) { at = i; break }
+                    for (i in 0..n - CLUSTER.size) if (buf[i] == CLUSTER[0] && buf[i + 1] == CLUSTER[1] && buf[i + 2] == CLUSTER[2] && buf[i + 3] == CLUSTER[3]) { at = i; break }
+                    input.resetPeekPosition()
                     if (at >= 0) {
-                        input.resetPeekPosition(); input.skipFully((scanned + at).toInt())
+                        input.skipFully(at)
                         resync = false
                         inner.seek(input.position, 0)
                         break
                     }
-                    val keep = minOf(CLUSTER.size - 1, have)
-                    System.arraycopy(buf, have - keep, buf, 0, keep)
-                    scanned += have - keep; carry = keep
+                    // keep the last 3 bytes: an ID may straddle two looks
+                    input.skipFully(maxOf(1, n - (CLUSTER.size - 1)))
                 }
             }
             return inner.read(input, seekPosition)
