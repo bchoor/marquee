@@ -33,8 +33,14 @@ object UrlLogin {
         return chain.proceed(req.newBuilder().url(bare).build())
     }
 
-    private fun sign(chain: Interceptor.Chain, logins: Map<String, String>): Response {
-        val req = chain.request()
+    // every hop, redirects included: SerioussportSync's /resolve answers with a redirect whose
+    // address carries the login, which the first half never sees
+    private fun sign(chain: Interceptor.Chain, logins: MutableMap<String, String>): Response {
+        var req = chain.request()
+        if (req.url.username.isNotEmpty()) {
+            logins[site(req.url.host)] = Credentials.basic(req.url.username, req.url.password)
+            req = req.newBuilder().url(req.url.newBuilder().username("").password("").build()).build()
+        }
         val login = logins[site(req.url.host)]
         if (login == null || req.header("Authorization") != null) return chain.proceed(req)
         return chain.proceed(req.newBuilder().header("Authorization", login).build())
