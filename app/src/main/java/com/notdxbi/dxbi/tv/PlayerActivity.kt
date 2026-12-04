@@ -1310,7 +1310,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun armDeadWatch() {
         handler.removeCallbacks(deadWatchdog)
-        if (early()) handler.postDelayed(deadWatchdog, deadAfterMs)
+        // PROPOSED (change 4): an Easynews file is not judged dead by the clock; a cold spot can take minutes (R7)
+        if (early() && easy == null) handler.postDelayed(deadWatchdog, deadAfterMs)
     }
 
     private fun note(text: String) { if (BuildConfig.DEBUG) android.util.Log.i("MarqueeFallback", text) }
