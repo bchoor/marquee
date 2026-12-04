@@ -1923,7 +1923,11 @@ open class TitleActivity : PageActivity() {
         val will = adapter.willPlay
         if (onCard != null && (onCard == wasWill || onCard == before.firstOrNull()?.s?.key) && will != null) {
             val at = shown.indexOfFirst { it.key == will }
-            if (at >= 0) sourcesList.post { sourcesList.scrollToPosition(0); itemAt(sourcesList, at) }
+            if (at >= 0) {
+                // the layout that lays out the new cards starts at the top (same frame, never drawn scrolled)
+                (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+                afterLayout(sourcesList) { itemAt(sourcesList, at) }
+            }
         }
         // the remote elsewhere on the page (Play, the buttons, a sheet): after every update the list is at its top, sorted
         // best first, with WILL PLAY in view, however it was scrolled before; the remote comes back into it at the top
