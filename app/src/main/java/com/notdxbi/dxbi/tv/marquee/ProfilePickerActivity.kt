@@ -52,6 +52,8 @@ class ProfilePickerActivity : AppCompatActivity() {
         gate.release(name)
         lifecycleScope.launch {
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } }
+            // this profile's favourites, recents and settings from the server (none, or down: this TV's own)
+            withTimeoutOrNull(3_000) { PrefsSync.pull() }
             startActivity(Intent(this@ProfilePickerActivity, HomeActivity::class.java))
             val c = intent.takeIf { it.action == WatchNext.ACTION }
             if (c == null) Play.resumeInterrupted(this@ProfilePickerActivity)
