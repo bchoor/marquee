@@ -328,12 +328,32 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (item.id.isNotEmpty()) Session.open(this, item, autoplay = true)
     }
 
+    /** Who's watching? was asked for on this Home (it starts over as a new Home) */
+    private var pickerAsked = false
+
+    /**
+     * Back on screen after the whole app was in the background (the TV's Home button, another app): Who's watching?
+     * (Bikram, 2026-12-04: "when the app starts, I need to have my profile selection, point blank"). The TV's launcher
+     * can bring Marquee back without a new launch intent, so [onNewIntent] alone never sees it.
+     */
+    override fun onRestart() {
+        super.onRestart()
+        if (MarqueeApp.wasAway && !overLive && Api.signedIn) askPicker()
+    }
+
+    private fun askPicker() {
+        if (pickerAsked || isFinishing) return
+        pickerAsked = true
+        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "back from the background: Who's watching?")
+        ProfileUi.picker(this)
+    }
+
     /** A page picked in the menu of another screen (Discover, a title page): shown here, in place */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // opened again from the TV's home screen: every start shows Who's watching?, so Home starts over
         if (intent.action == Intent.ACTION_MAIN && (intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) || intent.hasCategory(Intent.CATEGORY_LAUNCHER))) {
-            ProfileUi.picker(this)
+            askPicker()
             return
         }
         fromHomeScreen(intent)
