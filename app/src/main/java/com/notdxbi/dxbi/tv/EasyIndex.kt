@@ -19,6 +19,7 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import okhttp3.Call
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 
 /**
@@ -103,8 +104,11 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
 
     fun close() { closed = true; onIndex = null; calls.forEach { it.cancel() }; calls.clear() }
 
+    /** Where the link's redirects end (the file on one of Easynews' servers), once a read has followed them: later reads go straight there */
+    @Volatile private var direct: okhttp3.HttpUrl? = null
+
     private fun request(from: Long): Request {
-        val b = Request.Builder().url(url).header("Range", "bytes=$from-")
+        val b = Request.Builder().url(direct ?: url.toHttpUrl()).header("Range", "bytes=$from-")
         for ((k, v) in headers) b.header(k, v)
         return b.build()
     }
@@ -137,6 +141,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 while (!closed && visited.add(at)) {
                     val call = patient.newCall(request(at)); calls += call
                     val seekTo = call.execute().use { r ->
+                        if (r.isSuccessful) direct = r.request.url
                         val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
                         val from = at
                         val input = DefaultExtractorInput(DataReader { b, o, n -> src.read(b, o, n).let { if (it < 0) C.RESULT_END_OF_INPUT else it } }, from, length)
