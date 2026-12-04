@@ -645,7 +645,8 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         val img = items["profile"]?.getChildAt(0) as? ImageView ?: return
         coil3.SingletonImageLoader.get(act).enqueue(coil3.request.ImageRequest.Builder(act).data(url).size(act.dp(24))
             .transformations(coil3.transform.CircleCropTransformation())
-            .target(onSuccess = { i -> img.setImageDrawable(i.asDrawable(act.resources)); img.imageTintList = null }).build())
+            // only if the profile still has this picture: a switch while it loads must not get the last profile's picture
+            .target(onSuccess = { i -> if (pic() == url) { img.setImageDrawable(i.asDrawable(act.resources)); img.imageTintList = null } }).build())
     }
 
     private fun shutBackground() = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.MENU_SHUT, Color.TRANSPARENT))
