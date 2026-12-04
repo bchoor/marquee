@@ -610,7 +610,8 @@ class PlayerActivity : AppCompatActivity() {
         // Addons can ask for headers on their links (Stremio's proxyHeaders)
         val headers = mutableMapOf<String, String>()
         stream.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
-        val http = OkHttpClient.Builder()
+        // a link with its login in the address (Easynews) sends it as a header (UrlLogin)
+        val http = com.notdxbi.dxbi.tv.marquee.UrlLogin.on(OkHttpClient.Builder())
             .connectTimeout(20, TimeUnit.SECONDS)
             // a torrent's first bytes wait for its details and first pieces to come from peers
             .readTimeout(if (torrent) 150L else 30L, TimeUnit.SECONDS)
