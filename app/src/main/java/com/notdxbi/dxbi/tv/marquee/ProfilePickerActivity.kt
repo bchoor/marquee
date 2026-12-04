@@ -35,7 +35,7 @@ class ProfilePickerActivity : AppCompatActivity() {
     }
 
     private fun names() = listOf("") + Plugins.profiles
-    private fun show() = gate.showPicker(names(), Plugins.profile, { open(it) }) { ProfileUi.manage(this) { show() } }
+    private fun show(): List<String> = gate.showPicker(names(), Plugins.profile, { open(it) }) { ProfileUi.manage(this) { show() } }
 
     /** A profile picked: its own sign-ins from the Nuvio account, then Home, then a Play Next card's title or a video cut off by a crash */
     private fun open(name: String) {
