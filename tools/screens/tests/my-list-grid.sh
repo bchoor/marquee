@@ -84,9 +84,9 @@ $A logcat -d -s Marquee > "$OUT/smooth.txt"
 bad=$(grep "main busy" "$OUT/smooth.txt" | grep -c "mq.bind.same \|mq.parse ")
 res C9 $([ "$bad" = 0 ] && echo 1 || echo 0) "main-thread messages over 16 ms holding a redraw of an unchanged card or a parse: $bad (all over 16 ms: $(grep -c 'main busy' "$OUT/smooth.txt"))"
 
-# --- Home: My List row unchanged
+# --- Home: My List row unchanged (Home first shows its last layout as placeholder cards with no names: wait for the real row)
 go 9,9
-h=$(waitpage home "My List:" 20); sleep 1; h=$(pageline home)
+h=$(waitpage home "My List:Film 1" 20); sleep 1; h=$(pageline home)
 ml=$(printf '%s' "$h" | tr '|' '\n' | grep '^ *My List:' | sed 's/^ *My List://; s/ *$//')
 res C7 $([ "$ml" = "Film 1,Film 2,Film 3,Film 4,Film 5,Film 6,Film 7,Film 8,Film 9,Show 1,Show 2,Show 3,Show 4,Show 5,Show 6,Show 7,Show 8,Show 9" ] && echo 1 || echo 0) "Home My List row: $ml"
 
