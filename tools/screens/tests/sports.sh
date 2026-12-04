@@ -27,7 +27,7 @@ API=http://10.0.2.2:$PORT/api
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
 log() { $A logcat -d -s MarqueeSports:I 2>/dev/null; }
-rowsof() { log | grep -F "rows $1: " | tail -1 | sed "s/.*rows $1: //"; }
+rowsof() { log | grep -F "rows $1: " | tail -1 | sed "s#.*rows $1: ##"; }
 waitrows() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do [ -n "$(rowsof "$1")" ] && break; sleep 0.3; done; rowsof "$1"; }
 key() { $A shell input keyevent "$1"; sleep 0.35; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; [ -n "${1:-}" ] && { cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }; return 0; }
@@ -57,6 +57,15 @@ for part in [p for p in sys.argv[1].split(" | ") if p]:
     if out and m and m.group(1) == out[-1][0]: out[-1][1].extend(cards.split(",")); continue
     out.append([t, cards.split(",") if cards else []])
 print(" | ".join(h + "=" + ",".join(c) for h, c in out))' "$1"; }
+# the remote onto the UFC card wherever the page put it: Up x4 (to the folder lines, same column), then Left by its index
+toufc() {
+    LANDED=$(focused); for _ in 1 2 3 4; do key 19; done
+    local on; on=$(focused)
+    local i; i=$(python3 -I -c 'import sys; t=["UFC","F1","Premier League","NBA","NFL","Tennis","More"]; print(t.index(sys.argv[1]) % int(sys.argv[2]) if sys.argv[1] in t else -1)' "$on" "${cols:-1}")
+    [ "$i" -ge 0 ] 2>/dev/null || return 1
+    for _ in $(seq 1 "$i"); do key 21; done
+    [ "$(focused)" = UFC ]
+}
 hub() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT --es testStremio $API --es page sports >/dev/null; waitrows sports 15 >/dev/null; sleep 1; }
 
 $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
@@ -65,17 +74,17 @@ $A shell pm clear $PKG >/dev/null
 # --- C1: Home, Back opens the side menu, Sports is in it, picking it opens the Sports page
 $A logcat -c; $A shell am start -n $HOME_ACT --es testStremio $API >/dev/null; sleep 4
 key 4; dump c1-menu
-grep -qF 'text="Sports"' "$WORK/u.xml" && inmenu=1 || inmenu=0
+grep -qF 'content-desc="Sports"' "$WORK/u.xml" && inmenu=1 || inmenu=0
 tap "Sports" || true
 r1=$(waitrows sports 15)
 res C1 $([ $inmenu = 1 ] && [ -n "$r1" ] && echo 1 || echo 0) "Sports in menu=$inmenu, page rows='${r1:0:80}'"
 
 # --- C2, C3: page 1
 hub; r=$(grids "$(rowsof sports)"); dump c2-hub
-tiles=$(echo "$r" | tr '|' '\n' | sed 's/^ *//' | grep '^Sports=' | sed 's/^Sports=//')
+tiles=$(echo "$r" | tr '|' '\n' | sed 's/^ *//; s/ *$//' | grep '^Sports=' | sed 's/^Sports=//')
 res C2 $([ "$tiles" = "UFC,F1,Premier League,NBA,NFL,Tennis,More" ] && echo 1 || echo 0) "'$tiles'"
-latest=$(echo "$r" | tr '|' '\n' | sed 's/^ *//' | grep '^Latest=' | sed 's/^Latest=//')
-cols=$(rowsof sports | tr '|' '\n' | sed 's/^ *//' | grep '^Sports=' | sed 's/^Sports=//' | tr ',' '\n' | wc -l | tr -d ' ')
+latest=$(echo "$r" | tr '|' '\n' | sed 's/^ *//; s/ *$//' | grep '^Latest=' | sed 's/^Latest=//')
+cols=$(rowsof sports | tr '|' '\n' | sed 's/^ *//; s/ *$//' | grep '^Sports=' | sed 's/^Sports=//' | tr ',' '\n' | wc -l | tr -d ' ')
 order=$(python3 -I - "$latest" "$cols" <<'PY'
 import sys
 d = {"UFC 334": "2026-11-29", "UFC Fight Night 294": "2026-11-22", "UFC 322": "2025-11-15", "UFC 313": "2025-03-08",
@@ -93,6 +102,7 @@ PY
 )
 # Down past the folder lines to Latest's first card, then Right one more than a line holds
 tilelines=$(( (7 + cols - 1) / ${cols:-1} ))
+toufc || true; echo "landed on '$LANDED'" | tee -a "$OUT/result.txt"
 for _ in $(seq 1 $tilelines); do key 20; done
 first=$(focused)
 for _ in $(seq 1 $(( cols + 1 ))); do key 22; done
@@ -103,6 +113,7 @@ res C3 $([ "${order%% *}" = ok ] && [ "$first" = "$(echo "$latest" | cut -d, -f1
 # --- C4-C7: OK on each folder card (Down/Right from UFC to it), its grid page
 folder() {  # $1 index in the folder grid, $2 card name, $3 folder key
     hub
+    toufc || { echo "not on UFC: landed '$LANDED', now '$(focused)'"; return; }
     local i=$1; for _ in $(seq 1 $(( i / cols ))); do key 20; done; for _ in $(seq 1 $(( i % cols ))); do key 22; done
     local on; on=$(focused)
     [ "$on" = "$2" ] || { echo "focus='$on'"; return; }

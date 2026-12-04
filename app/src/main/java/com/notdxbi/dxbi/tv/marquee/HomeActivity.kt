@@ -389,7 +389,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!Prefs.hideWatched) return list
         fun watched(id: String) = Play.library[id]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
         return list.mapNotNull { r ->
-            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW || r.kind == MY_LIST) r
+            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW || r.kind == MY_LIST || r.kind == Sports.KIND) r
             else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
         }
     }
