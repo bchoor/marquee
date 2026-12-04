@@ -38,10 +38,10 @@ check() { # $1 name, $2 expected card count, $3 expected kept names joined by " 
   if [ "$n" = "$2" ] && [ "${k#*: }" = "$3" ]; then res "$1" 1 "$n cards; $k"; else res "$1" 0 "$n cards (want $2); $k"; fi
 }
 open tt0159881 series tt0159881:2026:204
-check C1 3 "Jeopardy 2026.12.01 720p HDTV H264 | Jeopardy.2026.12.01.1080p.WEB.h264 | Jeopardy.Special.720p.HDTV"
+check C1 3 "Jeopardy 2026.12.01 1080p HDTV H264 | Jeopardy.2026.12.01.1080p.WEB.h264 | Jeopardy.Special.1080p.HDTV"
 open tt0098904 series tt0098904:3:5
 check C2 2 "Show.S03E05.1080p.WEB | Show.S03.Complete.1080p"
 open tt0111161 movie ""
-check C3 3 "Film.2160p.WEB.mkv | Film.1080p.BluRay.mkv | Film.720p.WEB.mkv"
+check C3 3 "Film.2160p.WEB.mkv | Film.1080p.BluRay.mkv | Film.1080p.WEB.mkv"
 $A shell am start -n $HOME_ACT --es testDaily "''" >/dev/null
 echo "time $(( $(date +%s) - T1 )) s"; exit $fail

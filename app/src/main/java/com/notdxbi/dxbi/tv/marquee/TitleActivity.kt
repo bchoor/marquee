@@ -1759,16 +1759,17 @@ open class TitleActivity : PageActivity() {
             return
         }
         // debug builds only: tools/screens/tests/daily-show.sh's stand-in add-on, its rows through the same episode filter.
-        // Jeopardy (tt0159881) gets dated files, another episode S03E05-style names, a film three plain files
+        // Jeopardy (tt0159881) gets dated files, another episode S03E05-style names, a film three plain files; no 720p, which
+        // Settings > Sources hides next to a 1080p by default (it would take cards off screen that the filter kept)
         if (BuildConfig.DEBUG && Prefs.text("test_daily").isNotEmpty()) {
             val a = Addon("http://10.0.2.2:8096/daily/manifest.json", JSONObject().put("id", "test.daily").put("name", "Daily"))
             val (s, e) = seasonEpisode(id).let { (s, e) -> (s.toIntOrNull() ?: 0) to (e.toIntOrNull() ?: 0) }
             fun se(s: Int, e: Int) = "S%02dE%02d".format(s, e)
             val files = when {
-                id.startsWith("tt0159881:") -> listOf("Jeopardy 2026.12.01 720p HDTV H264", "Jeopardy.2026.12.01.1080p.WEB.h264", "Jeopardy 2026.11.30 720p HDTV",
-                    "Jeopardy 2026.12.02 720p HDTV", "Jeopardy 2025.12.01 720p HDTV", "Jeopardy.Special.720p.HDTV")
+                id.startsWith("tt0159881:") -> listOf("Jeopardy 2026.12.01 1080p HDTV H264", "Jeopardy.2026.12.01.1080p.WEB.h264", "Jeopardy 2026.11.30 1080p HDTV",
+                    "Jeopardy 2026.12.02 1080p HDTV", "Jeopardy 2025.12.01 1080p HDTV", "Jeopardy.Special.1080p.HDTV")
                 s > 0 -> listOf("Show.${se(s, e)}.1080p.WEB", "Show.${se(s, e + 1)}.1080p.WEB", "Show.${se(s - 1, e)}.1080p.WEB", "Show.S%02d.Complete.1080p".format(s))
-                else -> listOf("Film.2160p.WEB.mkv", "Film.1080p.BluRay.mkv", "Film.720p.WEB.mkv")
+                else -> listOf("Film.2160p.WEB.mkv", "Film.1080p.BluRay.mkv", "Film.1080p.WEB.mkv")
             }.map { f -> Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$f").put("name", "Daily").put("title", f).put("behaviorHints", JSONObject().put("filename", f))) }
             loadJob = lifecycleScope.launch {
                 // "raw": the rows as the add-on sent them, for the fail-first run
