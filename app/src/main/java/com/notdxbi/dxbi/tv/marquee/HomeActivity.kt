@@ -73,29 +73,15 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var userMoved = false
     /** Home's Live TV row: the channels watched most recently (none over Live TV, whose own Down strip has them) */
     private var liveCards: List<Item> = emptyList()
-    private var gate: StartGate? = null
-    private val bornAt = android.os.SystemClock.uptimeMillis()
-
-    /** The start gate is the page's cover: it takes every key while it loads (never longer than 8 s), bar Who's watching and the PIN on it */
-    override fun covered() = !choosing && gate?.view?.isAttachedToWindow == true && android.os.SystemClock.uptimeMillis() - bornAt < 8_000
-    /** Who's watching? (or a profile's PIN) is up on the start gate */
-    private val choosing get() = gate?.let { it.pickerShown || it.pinShown } == true
-    /** A profile was picked on the start gate */
-    private var picked = false
     /** The profile Home's rows were loaded for */
     private var loadedFor = ""
     private var loadJob: Job? = null
-    private var shownNames = listOf<String>()
-    private fun cardNames() = (listOf("") + Plugins.profiles).map { Plugins.profileLabel(it) }
     private val prefs by lazy { getSharedPreferences("marquee", MODE_PRIVATE) }
     /** Anime rows and the Anime page; off unless turned on in Settings */
     private val showAnime: Boolean get() = prefs.getBoolean("anime", false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // a start: a new Home, or Home restored by Android after the app's process ended (never a recreate while running)
-        val fresh = savedInstanceState == null || !running
-        running = true
         // debug builds: every main-thread message over 16 ms for the page's first 15 s (tools/screens/smooth.sh)
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.watch(15_000)
         hero = Hero(this)
@@ -108,98 +94,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         setFrame(browseLayout(null, hero, body))
         zones(rowsZone)
-        // the start gate (Nuvio's startup: Who's watching?, then MARQUEE and a spinner) covers Home until its first row is in
-        // (debug: "testSplash" shows it in the signed-out preview too, as on the TV)
-        if (fresh && (Api.signedIn || BuildConfig.DEBUG && intent.hasExtra("testSplash")) && !overLive) gate = StartGate(this).also {
-            overlay(it.view)
-            it.hideBehind()
-            // Home was hidden under the gate, so the remote lands once it shows
-            // (it was hidden, so no row could take the remote before; rows inserted meanwhile can have moved it)
-            it.onRevealed = { if (!userMoved && rows.rows.isNotEmpty()) focusRow(0) }
-            it.start()
-        }
-        // opened from the TV's home screen with an account signed in: Who's watching? first, with one profile or many
-        if (gate != null && intent.action == Intent.ACTION_MAIN && Api.signedIn) showPicker()
         // a page the menu no longer has (an old link to the removed Hub) opens Home
         intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST) || it in Plugins.on.map { p -> Plugins.PAGE + p.first } }?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
-        // opened from the TV's home screen on a TV with more than one profile: who's watching (Back keeps the last one)
-        // (a Marquee server passes on the household's profiles and Trakt app first: a new TV knows them at once)
-        if (fresh && intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
-            withTimeoutOrNull(3_000) { Household.pull() }
-            // a Nuvio account's profiles (names, pictures, PIN locks) as the account has them now
-            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
-            // the account's Jellyfin sign-in and Marquee server for this profile: a new TV has them at once
-            val synced = Nuvio.signedIn && withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } } == true
-            if (synced && loadedFor == Plugins.profile) { gate?.takeIf { it.open }?.reloading(); reloadForProfile() }
-            refreshMenu()
-            launch { DeadSources.pull() }
-            if (!Api.signedIn) return@launch
-            val g = gate?.takeIf { it.open } // (may run before the gate is first drawn)
-            when {
-                // the gate already closed: its Who's watching? was shown
-                g == null -> {}
-                g.pinShown -> {}
-                // the household's profiles may have changed meanwhile: Who's watching? shows them
-                g.pickerShown -> if (cardNames() != shownNames) showPicker() else {}
-                picked -> {}
-                // a new TV that learned its profiles from the server: Who's watching? too, while the gate is up
-                else -> showPicker()
-            }
-        }
-        if (fresh) Play.catchUp()
-        if (fresh) fromHomeScreen(intent)
-        // launched from the TV's home screen after the app died mid-video: straight back into that video
-        if (fresh && intent.action == Intent.ACTION_MAIN) Play.resumeInterrupted(this)
-    }
-
-    /** Who's watching? on the start gate (again when the accounts' profiles changed meanwhile) */
-    private fun showPicker() {
-        val g = gate ?: return
-        if (isFinishing || !g.open || picked) return
-        shownNames = g.showPicker(listOf("") + Plugins.profiles, Plugins.profile, { n -> pickProfile(n) }) { ProfileUi.manage(this) { showPicker() } }
-        blockBehind(g.view, true)
-    }
-
-    /** A profile picked (Back: the last profile): the gate loads in its colour; another profile reloads Home under it */
-    private fun pickProfile(name: String) {
-        val g = gate ?: return
-        if (picked) return
-        picked = true
-        blockBehind(g.view, false)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "picked ${Plugins.profileLabel(name)} t=${g.elapsed()}")
-        if (name != Plugins.profile) Plugins.useProfile(name)
-        if (name != loadedFor) { g.reloading(); reloadForProfile() }
-        g.release(name)
-    }
-
-    /** While Who's watching? is up, nothing in hidden Home can take the remote from it */
-    private val blocked = HashMap<ViewGroup, Int>()
-    private fun blockBehind(cover: View, block: Boolean) {
-        if (!block) { for ((g, was) in blocked) g.descendantFocusability = was; blocked.clear(); return }
-        val parent = cover.parent as? ViewGroup ?: return
-        for (i in 0 until parent.childCount) {
-            val c = parent.getChildAt(i) as? ViewGroup ?: continue
-            if (c === cover || c in blocked) continue
-            blocked[c] = c.descendantFocusability
-            c.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        }
-    }
-
-    /** Home's rows again, for the profile just picked (still hidden under the start gate) */
-    private fun reloadForProfile() {
-        loadJob?.cancel()
-        Session.addons = emptyList()
-        allRows.clear(); traktTitles = listOf(); frontTitles.clear(); liveCards = emptyList(); libraryRead = false; Play.forgetLists()
-        settled = false; userMoved = false; collectionRows.clear(); candidates = emptyList()
-        render()
-        refreshMenu()
-        lifecycleScope.launch {
-            // the profile's own Jellyfin sign-in from the Nuvio account, before its rows load
-            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } }
-            startLoad()
-            if (Trakt.signedIn || MarqueeServer.connected) WatchState.refresh()
-        }
     }
 
     /** Loads every row; once all are in, each page's layout is kept (a load cut short by a profile change keeps nothing) */
@@ -319,44 +216,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
     }
 
-    /** A Continue watching card on the TV's home screen (WatchNext): that title's page, playing where it stopped */
-    private fun fromHomeScreen(i: Intent) {
-        if (i.action != WatchNext.ACTION) return
-        val item = Item(i.getStringExtra("id").orEmpty(), i.getStringExtra("type").orEmpty(), i.getStringExtra("name").orEmpty(),
-            i.getStringExtra("poster").orEmpty(), i.getStringExtra("background").orEmpty(), i.getStringExtra("description").orEmpty(),
-            i.getStringExtra("year").orEmpty(), videoId = i.getStringExtra("videoId").orEmpty())
-        if (item.id.isNotEmpty()) Session.open(this, item, autoplay = true)
-    }
-
-    /** Who's watching? was asked for on this Home (it starts over as a new Home) */
-    private var pickerAsked = false
-
-    /**
-     * Back on screen after the whole app was in the background (the TV's Home button, another app): Who's watching?
-     * (Bikram, 2026-12-04: "when the app starts, I need to have my profile selection, point blank"). The TV's launcher
-     * can bring Marquee back without a new launch intent, so [onNewIntent] alone never sees it.
-     */
-    override fun onRestart() {
-        super.onRestart()
-        if (MarqueeApp.wasAway && !overLive && Api.signedIn) askPicker()
-    }
-
-    private fun askPicker() {
-        if (pickerAsked || isFinishing) return
-        pickerAsked = true
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "back from the background: Who's watching?")
-        ProfileUi.picker(this)
-    }
-
     /** A page picked in the menu of another screen (Discover, a title page): shown here, in place */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // opened again from the TV's home screen: every start shows Who's watching?, so Home starts over
-        if (intent.action == Intent.ACTION_MAIN && (intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) || intent.hasCategory(Intent.CATEGORY_LAUNCHER))) {
-            askPicker()
-            return
-        }
-        fromHomeScreen(intent)
         intent.getStringExtra("page")?.let { k -> rowsView.post { showArea(k) } }
     }
 
@@ -599,7 +461,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             else {
                 if (!Api.signedIn) { signIn(); return@launch }
                 status.text = if (Nuvio.signedIn) "Couldn't reach Nuvio (${e.message}). Open Home again to retry." else "Couldn't reach Stremio (${e.message}). Open Home again to retry."
-                gate?.done()
                 loaded = false
                 return@launch
             }
@@ -665,7 +526,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             else "None of your add-ons had a catalog to show"
         // My List opened directly (or left empty once loading ended): its own empty text, never "Loading…" forever
         if (rowsFor(page).isEmpty() && page == MY_LIST) { status.visibility = View.VISIBLE; status.text = MY_LIST_EMPTY }
-        gate?.done()
     }
 
     /**
@@ -774,21 +634,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      * row at the top, however the rows load in or move (Bikram, 2026-11-30: Home opened on a lower row)
      */
     private fun landFirst() {
-        if (rows.rows.isNotEmpty()) gate?.done()
-        // never while Who's watching? is up: Home's rows are hidden, but a card in them can still take the remote
-        if (userMoved || rows.rows.isEmpty() || choosing) return
-        rowsView.postDelayed({ if (!userMoved && !choosing) focusRow(0) }, 150)
+        if (userMoved || rows.rows.isEmpty()) return
+        rowsView.postDelayed({ if (!userMoved) focusRow(0) }, 150)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Who's watching? takes the remote: Left, Right and OK move between and pick the profiles, Back keeps the last
-        // profile; on the PIN screen the digits go to it and Back returns to the profiles
-        val g = gate
-        if (g != null && choosing) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_UP) { if (g.pinShown) g.closePin() else pickProfile(Plugins.profile) }; return true }
-            // unhandled (Left, Right): the window moves the focus between the profiles
-            return window.superDispatchKeyEvent(event)
-        }
         if (event.action == KeyEvent.ACTION_DOWN && !covered()) userMoved = true
         return super.dispatchKeyEvent(event)
     }
@@ -824,8 +674,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Keeps the focused row at the top, as Netflix does */
     companion object {
-        /** A Home ran in this process: a Home created with saved state while false is a fresh start after the process ended */
-        private var running = false
         const val CONTINUE = "Continue watching"
         const val MY_LIST_ROW = "My List"
         const val MY_LIST_MOVIES = "Movies"
