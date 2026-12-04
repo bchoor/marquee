@@ -472,7 +472,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // reads what the server offers (downloads, ratings) before a title page asks
         MarqueeServer.has("radarr")
         // back on Home: Trakt's rows and watch state again (another TV may have changed them); keys and profiles from the server
-        if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull() } }
+        if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull(); if (PrefsSync.pull()) render() } }
         if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }
         loadedOnce = true
         // a page picked from Live TV's side menu opens once Live has closed

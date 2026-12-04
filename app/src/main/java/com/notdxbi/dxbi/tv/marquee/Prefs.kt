@@ -21,7 +21,12 @@ object Prefs {
     fun on(key: String, default: Boolean) = if (ready) p.getBoolean(key, default) else default
     fun setOn(key: String, v: Boolean) = p.edit().putBoolean(key, v).apply()
     fun text(key: String) = if (ready) p.getString(key, "").orEmpty() else ""
-    fun setText(key: String, v: String) = p.edit().putString(key, v).apply()
+    /** A setting the server keeps for every TV (the playlist, pins, the add-on order) is passed on to it too (PrefsSync) */
+    fun setText(key: String, v: String) { p.edit().putString(key, v).apply(); PrefsSync.setting(key, v) }
+    /** Kept on this TV only: the server's own copy taken, or sync bookkeeping */
+    fun setTextQuiet(key: String, v: String) { p.edit().putString(key, v).apply(); rankCache = null }
+    fun setSetQuiet(key: String, v: Set<String>) = p.edit().putStringSet(key, v).apply()
+    fun setOnQuiet(key: String, v: Boolean) = p.edit().putBoolean(key, v).apply()
     /** Written to disk before it returns (off the main thread only): a sign-in kept this way survives the app being killed at once */
     fun setTextNow(key: String, v: String) = p.edit().putString(key, v).commit()
     fun set(key: String): Set<String> = if (ready) p.getStringSet(key, emptySet()).orEmpty() else emptySet()
