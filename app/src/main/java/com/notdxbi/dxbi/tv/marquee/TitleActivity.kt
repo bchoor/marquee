@@ -1861,10 +1861,11 @@ open class TitleActivity : PageActivity() {
                         got = ask() ?: got
                     }
                     if (got == null && http == "ok") http = "timed out"
-                    val playable = got.orEmpty().filter { it.url.isNotEmpty() }
+                    fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
                         // searchsrc searches by words: drop another film that merely ends in this title
                         .filterNot { it.provider.startsWith("searchsrc") && it.otherFilm(t.name) }
                         .let { thisEpisode(it) }
+                    val playable = playableOf(got)
                     asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
                     val local = android.net.Uri.parse(a.base).host.let { it == "127.0.0.1" || it == "localhost" }
@@ -1873,6 +1874,22 @@ open class TitleActivity : PageActivity() {
                     if (got != null) SourceCache.put(cacheKey, playable)
                     merge(playable)
                     playFirstAnswer()
+                    // SerioussportSync answers in a few seconds with what it has ready, and asked again at once it searches
+                    // live (swarms) before answering: its later rows join this list as they come, no reopening
+                    if (got != null && Sports.owns(a)) {
+                        asking++
+                        paintHeading()
+                        val more = playableOf(ask())
+                        asking--
+                        if (more.isNotEmpty()) {
+                            val all = (playable + more).distinctBy { it.same }
+                            counts[a.name] = all.size
+                            SourceCache.put(cacheKey, all)
+                        }
+                        merge(more)
+                        paintPlay()
+                        playFirstAnswer()
+                    }
                 }
             }
             // a film Emby doesn't have can be downloaded through movielib: the ⬇ button shows once Emby has answered
