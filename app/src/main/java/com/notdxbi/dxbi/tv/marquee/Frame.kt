@@ -47,8 +47,18 @@ import kotlinx.coroutines.launch
  *   at a zone's edge         -> that zone's exit: a neighbour zone, the side menu (◀), the filter sheet (▶), or nothing
  *   menu / sheet             -> each owns the remote while open; closing puts it back exactly where it was
  *   Back -> closes the sheet or menu; leaves a title page; on a browse page opens the menu,
- *           and from the menu exits Marquee (the app's process ends, so the next launch starts at Who's watching?)
+ *           from the menu shows "Press Back again to exit", and Back again ends Marquee
  */
+
+/**
+ * Marquee closes for real: every screen and the task go and the process ends, so the next launch is a cold start
+ * on Who's watching?. The kill runs on the main looper, not on a view of the closing window (#225 never ran it).
+ */
+fun android.app.Activity.quitMarquee() {
+    finishAffinity()
+    finishAndRemoveTask()
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
+}
 
 /** What a direction (or Back) does where a zone runs out of room (nav-spec.md, section 3) */
 sealed interface Exit {
@@ -117,6 +127,7 @@ abstract class PageActivity : AppCompatActivity() {
         private set
     private lateinit var root: FrameLayout
     private lateinit var shade: View
+    private lateinit var exitNote: TextView
     private var sheet: Sheet? = null
     /** When the remote last moved: the menu opens on a fresh ◀ only, never while racing along a row */
     private var movedAt = 0L
@@ -144,6 +155,13 @@ abstract class PageActivity : AppCompatActivity() {
         root.addView(shade, match())
         menu = SideMenu(this, area) { go(it) }
         root.addView(menu.view, FrameLayout.LayoutParams(dp(Ui.RAIL), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
+        exitNote = label("Press Back again to exit Marquee", 16f, Ui.TEXT, bold = true).apply {
+            background = round(Ui.SURFACE, 24, this@PageActivity, 1, Ui.ACCENT)
+            setPadding(dp(26), dp(14), dp(26), dp(14))
+            visibility = View.GONE
+            elevation = dp(12).toFloat()
+        }
+        root.addView(exitNote, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(56) })
         setContentView(root)
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
             movedAt = android.os.SystemClock.uptimeMillis()
@@ -432,7 +450,7 @@ abstract class PageActivity : AppCompatActivity() {
         when {
             sheet != null -> closeSheet()
             menu.isOpen && !topLevel -> closeMenu()
-            menu.isOpen -> exitApp()
+            menu.isOpen -> askExit()
             else -> {
                 val z = f?.let { zoneOf(it) }
                 val b = z?.back
@@ -445,16 +463,27 @@ abstract class PageActivity : AppCompatActivity() {
         }
     }
 
+    private val hideExit = Runnable { exitNote.animate().alpha(0f).setDuration(200).withEndAction { exitNote.visibility = View.GONE }.start() }
+
     /**
-     * Back from the open menu: Marquee closes for real (Bikram, 2026-12-04: "exit out by double clicking back",
-     * "if I exit with back, then it should kill the app"). The task goes and the process ends, so the next launch
-     * is a cold start with Who's watching?. The kill runs on the main looper, not on a view of the closing window.
+     * Back on the open menu (Bikram, 2026-12-04, "Three from rows"): from the rows Back opens the menu, the next Back
+     * shows "Press Back again to exit", and a Back while it shows ends Marquee
      */
-    private fun exitApp() {
-        finishAffinity()
-        finishAndRemoveTask()
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
+    private fun askExit() {
+        if (exitNote.visibility == View.VISIBLE) { exitApp(); return }
+        exitNote.alpha = 0f
+        exitNote.visibility = View.VISIBLE
+        exitNote.animate().alpha(1f).setDuration(150).start()
+        exitNote.removeCallbacks(hideExit)
+        exitNote.postDelayed(hideExit, 3_000)
     }
+
+    /**
+     * Marquee closes for real (Bikram: "if I exit with back, then it should kill the app"): the task goes and the
+     * process ends, so the next start is a cold start on Who's watching?. The kill runs on the main looper, never on a
+     * view of the closing window (#225 posted it on one and it never ran).
+     */
+    private fun exitApp() = quitMarquee()
 
     /**
      * Every arrow press is decided here, from the declared zones (nav-spec.md): inside a zone the remote

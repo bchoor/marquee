@@ -20,9 +20,9 @@ import kotlinx.coroutines.launch
  * Profiles come only from the signed-in accounts: a change is made on the account, never kept on the TV alone.
  */
 object ProfileUi {
-    /** Who's watching?: Home starts over on the launch screen's picker, as when the app starts */
+    /** Who's watching? from the menu's profile name: the start page again, where Back keeps the last profile */
     fun picker(act: AppCompatActivity) {
-        act.startActivity(Intent(act, HomeActivity::class.java).setAction(Intent.ACTION_MAIN)
+        act.startActivity(Intent(act, ProfilePickerActivity::class.java).putExtra(ProfilePickerActivity.SWITCH, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 
