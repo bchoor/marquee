@@ -1022,6 +1022,7 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             exo.prepare()
             exo.playWhenReady = true
+            easy?.start()
             armDeadWatch()
         }
         handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)

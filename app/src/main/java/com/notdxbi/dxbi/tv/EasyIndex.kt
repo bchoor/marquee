@@ -28,7 +28,8 @@ import okhttp3.Request
  *   lands by byte position, read on to the next cluster (R3);
  * - the index is read on its own thread by one patient request, and swaps in quietly: later seeks use it, nothing
  *   playing is touched (R2, R4);
- * - whichever comes first, the index or the first picture, decides how a resume starts (R9, R5): see [PlayerActivity].
+ * - whichever comes first, the index or the first picture, decides how a resume starts (R9, R5): both start together
+ *   ([start] as the player opens the file), see [PlayerActivity].
  * TorBox, AltMount and every other source play as before (R6): this is made only for Easynews links.
  */
 class EasyIndex(http: OkHttpClient, private val url: String, private val headers: Map<String, String>) {
@@ -115,6 +116,9 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
      * says where the Cues are, and reads them from there. The front is the part the player has just read (warm);
      * the Cues are the one patient request.
      */
+    /** The race starts with playback: the index read goes out as the player opens the file (R9) */
+    fun start() = readIndex(C.LENGTH_UNSET.toLong())
+
     private fun readIndex(length: Long) {
         kotlin.concurrent.thread(name = "marquee-easy-index") {
             val t = SystemClock.elapsedRealtime()
@@ -181,7 +185,6 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 }
                 this@EasyIndex.start = start; this@EasyIndex.length = len; this@EasyIndex.durationUs = dur
                 log("playing from the front; the index is read on its own (${len / 1_000_000} MB)")
-                readIndex(len)
                 output.seekMap(object : SeekMap {
                     override fun isSeekable() = true
                     override fun getDurationUs() = dur
