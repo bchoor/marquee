@@ -134,8 +134,13 @@ data class Item(
     }
 }
 
-/** A row of cards. A data class: [swapIn] redraws a row only when its title, cards or look changed */
-data class Row(val title: String, val items: List<Item>, val wide: Boolean = false, val kind: String = "")
+/**
+ * A row of cards. A data class: [swapIn] redraws a row only when its title, cards or look changed.
+ * A grid (My List's Movies and TV Shows) is a run of rows: the first shows the heading with the grid's
+ * [count], the rest have no heading ([heading] false) and a title of their own only as their key.
+ */
+data class Row(val title: String, val items: List<Item>, val wide: Boolean = false, val kind: String = "",
+               val heading: Boolean = true, val count: Int = -1)
 
 /** Stremio's account services and the add-ons' own APIs, called directly: no web page in between */
 object Api {

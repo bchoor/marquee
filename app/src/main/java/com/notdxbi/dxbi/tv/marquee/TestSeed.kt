@@ -36,6 +36,16 @@ object TestSeed {
             .put(JSONObject().put("_id", "tt30144839").put("type", "movie").put("name", "Film In Cinemas").put("poster", "").put("removed", false).put("temp", false).put("_mtime", "2026-11-30T10:00:00.000Z"))
             .put(JSONObject().put("_id", "tt26581740").put("type", "movie").put("name", "Film Streaming").put("poster", "").put("removed", false).put("temp", false).put("_mtime", "2026-11-29T10:00:00.000Z"))
             .toString())
+        // "testMyList": "films,shows" on My List, named Film 1.. and Show 1.., newest first (tools/screens/tests/my-list-grid.sh)
+        i.getStringExtra("testMyList")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 2 }?.let { (films, shows) ->
+            val list = JSONArray()
+            // each one a minute older than the one before, so the list keeps this order
+            fun put(type: String, name: String, id: String) = list.put(JSONObject().put("_id", id).put("type", type).put("name", name).put("poster", "")
+                .put("removed", false).put("temp", false).put("_mtime", "2026-11-28T10:%02d:00.000Z".format(59 - list.length())))
+            for (n in 1..films) put("movie", "Film $n", "tt91%05d".format(n))
+            for (n in 1..shows) put("series", "Show $n", "tt92%05d".format(n))
+            Prefs.setText("test_library", list.toString())
+        }
         // "testLive": a base URL serving test.mp4 and logo.png; four channels, three of them watched (C3 newest)
         i.getStringExtra("testLive")?.let { base ->
             val m3u = StringBuilder("#EXTM3U\n")
