@@ -57,12 +57,15 @@ for part in [p for p in sys.argv[1].split(" | ") if p]:
     if out and m and m.group(1) == out[-1][0]: out[-1][1].extend(cards.split(",")); continue
     out.append([t, cards.split(",") if cards else []])
 print(" | ".join(h + "=" + ",".join(c) for h, c in out))' "$1"; }
-# the remote onto the UFC card wherever the page put it: Up x4 (to the folder lines, same column), then Left by its index
+# the remote onto the UFC card wherever the page put it: wait for a focused card, Up one line at a time only
+# while it is not a folder card (Up from the top line leaves the rows), then Left by its column
+tileidx() { python3 -I -c 'import sys; t=["UFC","F1","Premier League","NBA","NFL","Tennis","More"]; print(t.index(sys.argv[1]) % int(sys.argv[2]) if sys.argv[1] in t else -1)' "$1" "$cols"; }
 toufc() {
-    LANDED=$(focused); for _ in 1 2 3 4; do key 19; done
-    local on; on=$(focused)
-    local i; i=$(python3 -I -c 'import sys; t=["UFC","F1","Premier League","NBA","NFL","Tennis","More"]; print(t.index(sys.argv[1]) % int(sys.argv[2]) if sys.argv[1] in t else -1)' "$on" "${cols:-1}")
-    [ "$i" -ge 0 ] 2>/dev/null || return 1
+    local on="" n=0
+    while [ $n -lt 10 ]; do on=$(focused); [ -n "$on" ] && break; sleep 0.3; n=$((n + 1)); done
+    LANDED=$on; n=0
+    while [ "$(tileidx "$on")" -lt 0 ] && [ $n -lt 4 ]; do key 19; on=$(focused); n=$((n + 1)); done
+    local i; i=$(tileidx "$on"); [ "$i" -ge 0 ] || return 1
     for _ in $(seq 1 "$i"); do key 21; done
     [ "$(focused)" = UFC ]
 }
@@ -85,6 +88,7 @@ tiles=$(echo "$r" | tr '|' '\n' | sed 's/^ *//; s/ *$//' | grep '^Sports=' | sed
 res C2 $([ "$tiles" = "UFC,F1,Premier League,NBA,NFL,Tennis,More" ] && echo 1 || echo 0) "'$tiles'"
 latest=$(echo "$r" | tr '|' '\n' | sed 's/^ *//; s/ *$//' | grep '^Latest=' | sed 's/^Latest=//')
 cols=$(rowsof sports | tr '|' '\n' | sed 's/^ *//; s/ *$//' | grep '^Sports=' | sed 's/^Sports=//' | tr ',' '\n' | wc -l | tr -d ' ')
+[ "${cols:-0}" -gt 0 ] 2>/dev/null || cols=1
 order=$(python3 -I - "$latest" "$cols" <<'PY'
 import sys
 d = {"UFC 334": "2026-11-29", "UFC Fight Night 294": "2026-11-22", "UFC 322": "2025-11-15", "UFC 313": "2025-03-08",
