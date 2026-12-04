@@ -64,7 +64,7 @@ def check(name, ok, text):
     print(('PASS ' if ok else 'FAIL ') + name + ': ' + text)
     fail = fail or not ok
 for t, x in a:
-    if x.startswith(('mp4:', 'several', 'reads:', 'failed', 'cannot', 'index:', 'CRASH')): print('  a ' + x)
+    if x.startswith(('generic:', 'several', 'reads:', 'failed', 'cannot', 'index:', 'CRASH')): print('  a ' + x)
 g = [e for e in ev if e['what'] == 'get' and e['file'] == 'a.mp4' and e['bounded']]
 pics = sum(1 for t, x in a if x.startswith('made spot '))
 multi = [e for e in g if e['ranges'] > 1]

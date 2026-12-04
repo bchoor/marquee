@@ -50,8 +50,8 @@ import kotlin.concurrent.thread
  * The pictures made so far go to it too (a part set), about once a minute and when the film closes, so none are
  * lost: the next play of the film, on any TV, starts from them and makes only the spots they lack.
  *
- * MKV: the Cues say where each keyframe's block is, down to the byte. MP4: Media3's own reader, whose index
- * knows every keyframe. Anything else, a codec other than HEVC or H.264, or a TV with no decoder to spare:
+ * MKV: the Cues say where each keyframe's block is, down to the byte. Any other file (MP4, TS, ...): Media3's own
+ * readers (an MP4's index knows every keyframe; a TS has none, so its reader searches). A TV with no decoder to spare:
  * [onCannot]: the film has no scrub pictures. The server is never asked to make them. The film's address is never logged.
  */
 @OptIn(UnstableApi::class)
@@ -327,8 +327,8 @@ class ScrubMaker(
         val head = turn { fetch(0, HEAD) }
         val keys: Keys = when {
             head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte() -> mkv(head)
-            head.size >= 8 && String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp" -> mp4()
-            else -> throw Cannot("not an MKV or MP4 file")
+            // everything else (MP4, TS, ...): Media3's own readers, whichever knows the file
+            else -> generic()
         }
         val indexBytes = reads.scrubBytes.get()
         log("index: $indexBytes bytes in ${reads.scrubOpens.get()} opens")
@@ -1022,7 +1022,7 @@ class ScrubMaker(
         }
     }
 
-    private fun mp4(): Keys {
+    private fun generic(): Keys {
         var ex: MediaExtractorCompat? = null
         // the MP4 reader knows where each keyframe starts (its index): the next ones are asked for with this one
         var mp4x: Mp4Extractor? = null
@@ -1037,7 +1037,7 @@ class ScrubMaker(
         val x = ex!!
         var track = -1
         for (i in 0 until x.trackCount) if (x.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/")) { track = i; break }
-        if (track < 0) { x.release(); throw Cannot("an MP4 with no video track") }
+        if (track < 0) { x.release(); throw Cannot("no video track") }
         val made = x.getTrackFormat(track)
         val mime = made.getString(MediaFormat.KEY_MIME).orEmpty()
         // a Dolby Vision track is decoded as the HEVC it carries; profile 5 has no picture an ordinary decoder can colour right
@@ -1046,10 +1046,9 @@ class ScrubMaker(
                 if (dvDecoders().isEmpty()) { x.release(); throw Cannot("Dolby Vision profile 5") }
             } else made.setString(MediaFormat.KEY_MIME, "video/hevc")
         }
-        else if (mime != "video/hevc" && mime != "video/avc") { x.release(); throw Cannot("the codec $mime") }
         x.selectTrack(track)
         val transfer = if (made.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) made.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else 0
-        log("mp4: $mime ${made.getInteger(MediaFormat.KEY_WIDTH)}x${made.getInteger(MediaFormat.KEY_HEIGHT)} transfer=$transfer")
+        log("generic: $mime ${made.getInteger(MediaFormat.KEY_WIDTH)}x${made.getInteger(MediaFormat.KEY_HEIGHT)} transfer=$transfer")
         val sample = ByteBuffer.allocateDirect(MAX_BLOCK)
         return object : Keys {
             override val format = made
