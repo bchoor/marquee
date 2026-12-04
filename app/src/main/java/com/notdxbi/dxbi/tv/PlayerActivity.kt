@@ -278,12 +278,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 controls.party(on, c.optString("code"), c.optJSONArray("people")?.let { list -> (0 until list.length()).map { list.optString(it) } } ?: emptyList())
             }
-            "toast" -> {
-                seekFlash.text = c.optString("text")
-                seekFlash.visibility = View.VISIBLE
-                handler.removeCallbacks(hideToast)
-                handler.postDelayed(hideToast, 3500)
-            }
+            "toast" -> toast(c.optString("text"))
         }
     }
     private val sound = SoundMode()
@@ -389,6 +384,16 @@ class PlayerActivity : AppCompatActivity() {
     /** A film played from a link: the one reader every read of it goes through, and the scrub pictures made on this TV */
     private var reads: com.notdxbi.dxbi.tv.marquee.SourceReads? = null
     private var maker: com.notdxbi.dxbi.tv.marquee.ScrubMaker? = null
+    /** An searchsrc film: played from the front at once, its index read on its own (EasyIndex); null for any other source */
+    private var easy: EasyIndex? = null
+    /** An searchsrc resume not reached yet: where it goes (ms), -1 when none (R7) */
+    private var goingTo = -1L
+    private var goingSince = 0L
+    /** The next seek is the resume's own jump, not the viewer moving the timeline */
+    private var jumping = false
+    private var easyFirstPicture = false
+    /** Debug builds: the next frame shown is a seek's first, logged with its own time (where the seek really landed) */
+    @Volatile private var easyLanding = false
     /** A stream that says how to get its scrub pictures ([com.notdxbi.dxbi.tv.marquee.ScrubImages]), and whether playback has room for them now */
     private var images: com.notdxbi.dxbi.tv.marquee.ScrubImages? = null
     @Volatile private var roomNow = false
@@ -619,6 +624,10 @@ class PlayerActivity : AppCompatActivity() {
             .build()
         // (an addon's own User-Agent replaces ours: Media3 would send both)
         val ownAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
+        // searchsrc films (not clouddl, streammount or any other source): the picture first, the index on its own (EasyIndex)
+        easy?.close()
+        easy = if (fromsearchsrc && !isLive && !swarm && extras == null) EasyIndex(http, url, headers.toMutableMap().apply {
+            if (!ownAgent) put("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
         val online = OkHttpDataSource.Factory(http)
             .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
@@ -718,7 +727,7 @@ class PlayerActivity : AppCompatActivity() {
             .setLoadControl(StreamBuffer.make(this))
             // the stats panel's measured bitrates count samples as they're read (Bitrates)
             // (every subtitle track kept loaded, so picking one doesn't stop the picture: KeepText)
-            .setMediaSourceFactory(KeepTextFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory())).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() }))
+            .setMediaSourceFactory(KeepTextFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: f })).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() }))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(SEEK_STEP_MS)
@@ -862,6 +871,11 @@ class PlayerActivity : AppCompatActivity() {
             val sounds = tracks.map { it.optString("url") }.ifEmpty { listOf(audioUrl) }
             exo.setMediaSource(androidx.media3.exoplayer.source.MergingMediaSource(
                 factory.createMediaSource(item), *sounds.map { factory.createMediaSource(MediaItem.fromUri(Uri.parse(it))) }.toTypedArray()), startMs)
+        } else if (!isLive && easy != null && startMs > 0) {
+            // an searchsrc resume starts at the front: the index or the first picture, whichever comes first, decides (R7, R9)
+            goingTo = startMs
+            easy?.onIndex = { runOnUiThread { indexIn() } }
+            exo.setMediaItem(item, 0)
         } else if (!isLive) exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
             // one line per play when the first subtitle words reach the screen (no text, no address): screenshots
@@ -873,6 +887,8 @@ class PlayerActivity : AppCompatActivity() {
                 android.util.Log.i("MarqueeSubs", "first subtitle cue shown: ${cueGroup.cues.size} line(s)")
             }
             override fun onPlaybackStateChanged(state: Int) {
+                // debug builds, searchsrc: every wait for data after the first picture, for the emulator checks (a rebuffer)
+                if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 if (state == Player.STATE_READY) {
                     if (!isLive) showRuntime(exo.duration)
                     // a file that is only a short clip of a longer title is Real-cachesvc's failed-file clip, whatever its address
@@ -949,6 +965,9 @@ class PlayerActivity : AppCompatActivity() {
 
             // a seek before the first picture starts the wait again
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                // the viewer moved the timeline while the resume's spot loads: it stays where they put it (R7)
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) { if (!jumping && goingTo >= 0) cancelResume("the timeline was moved"); jumping = false }
+                if (BuildConfig.DEBUG && easy != null) { EasyIndex.log("position ${oldPosition.positionMs} -> ${newPosition.positionMs} ms (reason $reason)"); easyLanding = true }
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && early()) armDeadWatch()
                 // the film was moved: playback needs the line at once
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) reads?.hold("seek")
@@ -957,6 +976,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onVideoSizeChanged(videoSize: VideoSize) { extras?.changed() }
             override fun onRenderedFirstFrame() {
                 firstPicture()
+                easyPicture()
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
                 if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
                 if (isLive && BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live first frame at ${android.os.SystemClock.uptimeMillis()}")
@@ -1007,6 +1027,8 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             exo.prepare()
             exo.playWhenReady = true
+            easy?.start()
+            if (BuildConfig.DEBUG && easy != null) exo.setVideoFrameMetadataListener { pts, _, _, _ -> if (easyLanding) { easyLanding = false; EasyIndex.log("seek landed: first frame shown is ${pts / 1000} ms") } }
             armDeadWatch()
         }
         handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
@@ -1052,6 +1074,11 @@ class PlayerActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { exo.pause(); controls.show(); return true }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seek(+1); return true }
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-1); return true }
+            }
+            // OK while the resume's spot loads: stay here (R7)
+            if (goingTo >= 0 && goingSince > 0 && !controls.visible && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                cancelResume("OK")
+                return true
             }
             // OK presses Skip while it's up (and the controls aren't)
             if (showing != null && !controls.visible && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -1189,6 +1216,68 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.scrub()
     }
 
+    // ---- searchsrc: a resume to a spot the server has not read lately (R7, R8, R9) ----
+
+    /** The index came: before the first picture, the resume goes straight to its spot, as any file does (R9) */
+    private fun indexIn() {
+        val exo = player ?: return
+        if (closed || goingTo < 0 || goingSince > 0) return
+        EasyIndex.log("the index came before the first picture: straight to ${goingTo} ms")
+        jumping = true
+        exo.seekTo(goingTo)
+        goingTo = -1
+    }
+
+    /** Every first picture after a load; the film's first one decides an searchsrc resume (the index did not come first) */
+    private fun easyPicture() {
+        val exo = player ?: return
+        val e = easy ?: return
+        if (easyFirstPicture) { if (goingSince == -1L) { goingSince = 0; EasyIndex.log("picture at ${exo.currentPosition} ms") }; return }
+        easyFirstPicture = true
+        EasyIndex.log("first picture at ${exo.currentPosition} ms")
+        val to = goingTo
+        if (to < 0) return
+        val byte = e.byteFor(to)
+        if (byte < 0) { EasyIndex.log("no byte position for the resume: straight to $to ms"); jumping = true; exo.seekTo(to); goingTo = -1; return }
+        // it plays here, says where it's going, and reads the spot on its own; it jumps when the spot's first bytes come
+        goingSince = android.os.SystemClock.elapsedRealtime()
+        val words = "Getting you to ${clockOf(to)}\nStarting here while it loads…  OK = skip"
+        seekFlash.text = words
+        seekFlash.visibility = View.VISIBLE
+        handler.removeCallbacks(hideToast)
+        e.readAt(byte) { runOnUiThread { landResume() } }
+    }
+
+    /** The resume's spot is ready: jump there (the jump is quick now: the server has it) */
+    private fun landResume() {
+        val exo = player ?: return
+        val to = goingTo
+        if (closed || to < 0) return
+        EasyIndex.log("jump to $to ms, ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the first picture")
+        goingTo = -1; goingSince = -1L
+        jumping = true
+        exo.seekTo(to)
+        toast("Back at ${clockOf(to)}")
+    }
+
+    /** OK or the timeline moved: the resume's jump is off, the film plays on from here */
+    private fun cancelResume(why: String) {
+        if (goingTo < 0) return
+        EasyIndex.log("resume jump cancelled: $why")
+        goingTo = -1; goingSince = 0
+        easy?.cancelEarly()
+        seekFlash.visibility = View.GONE
+    }
+
+    private fun clockOf(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
+
+    private fun toast(text: String) {
+        seekFlash.text = text
+        seekFlash.visibility = View.VISIBLE
+        handler.removeCallbacks(hideToast)
+        handler.postDelayed(hideToast, 3500)
+    }
+
     private fun report() {
         if (live != null) return
         val exo = player ?: return
@@ -1228,7 +1317,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun armDeadWatch() {
         handler.removeCallbacks(deadWatchdog)
-        if (early()) handler.postDelayed(deadWatchdog, deadAfterMs)
+        // PROPOSED (change 4): an searchsrc file is not judged dead by the clock; a cold spot can take minutes (R7)
+        if (early() && easy == null) handler.postDelayed(deadWatchdog, deadAfterMs)
     }
 
     private fun note(text: String) { if (BuildConfig.DEBUG) android.util.Log.i("MarqueeFallback", text) }
@@ -1366,6 +1456,7 @@ class PlayerActivity : AppCompatActivity() {
         maker?.stop()
         images?.stop()
         reads?.close()
+        easy?.close()
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
         if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
