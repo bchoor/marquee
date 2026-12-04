@@ -516,7 +516,24 @@ abstract class PageActivity : AppCompatActivity() {
     private fun legacyHold() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && debugProp("legacyhold") == "1"
 
     private var holdReceiver: android.content.BroadcastReceiver? = null
-    override fun onStart() { super.onStart(); if (::menu.isInitialized) menu.shown(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold() }
+    override fun onStart() { super.onStart(); if (::menu.isInitialized) menu.shown(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold(); timeResume() }
+
+    /**
+     * Measurement only (debug builds, `setprop debug.marquee.resumetime 1`): the main thread's wall and CPU time from
+     * onStart to the end of the message that runs onStart and onResume, logged as MarqueeResumeTime.
+     */
+    private fun timeResume() {
+        if (debugProp("resumetime") != "1") return
+        val wall = System.nanoTime()
+        val cpu = android.os.Debug.threadCpuTimeNanos()
+        val name = javaClass.simpleName
+        android.os.Looper.getMainLooper().setMessageLogging { line ->
+            if (line.startsWith("<<<<<")) {
+                android.os.Looper.getMainLooper().setMessageLogging(null)
+                android.util.Log.i("MarqueeResumeTime", "$name wall_us=${(System.nanoTime() - wall) / 1000} cpu_us=${(android.os.Debug.threadCpuTimeNanos() - cpu) / 1000}")
+            }
+        }
+    }
     override fun onStop() { holdReceiver?.let { unregisterReceiver(it) }; holdReceiver = null; super.onStop() }
 
     private fun registerHold() {
