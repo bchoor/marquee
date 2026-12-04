@@ -43,6 +43,7 @@ object PlaybackBus {
     fun started(json: String) {
         activePlayback = json
         pendingClose = null
+        com.notdxbi.dxbi.tv.marquee.Changed.bump()
     }
 
     fun closed(positionMs: Long, durationMs: Long, ended: Boolean, error: String?, next: Boolean = false, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
@@ -62,6 +63,7 @@ object PlaybackBus {
             .put("videoId", stream.optString("videoId"))
             .toString()
         activePlayback = null
+        com.notdxbi.dxbi.tv.marquee.Changed.bump()
         listener?.onClosed()
     }
 

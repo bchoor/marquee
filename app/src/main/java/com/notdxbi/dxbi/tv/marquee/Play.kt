@@ -77,6 +77,10 @@ object Play : PlaybackBus.Listener {
 
     /** The account's library, kept for progress and the watchlist */
     var library: MutableMap<String, JSONObject> = mutableMapOf()
+        set(v) { val n = sig(v); if (n != librarySig) Changed.bump(); librarySig = n; field = v }
+    private var librarySig: Map<String, String> = emptyMap()
+    /** What a page shows from the library: each title's spot, watched count and whether it is on the list */
+    private fun sig(m: Map<String, JSONObject>) = m.mapValues { (_, e) -> e.optJSONObject("state").let { st -> "${e.optBoolean("removed")}/${st?.optLong("timeOffset")}/${st?.optInt("timesWatched")}/${st?.optInt("flaggedWatched")}/${st?.optString("video_id")}" } }
 
     /** The episode after the one playing, for autoplay */
     class Next(val videoId: String, val label: String, val thumbnail: String)
@@ -429,7 +433,9 @@ object Play : PlaybackBus.Listener {
      * [nuvioList] and [traktList] are what those two last answered; null = not read (or not used).
      */
     @Volatile var nuvioList: List<Item>? = null
+        set(v) { if (v != field) Changed.bump(); field = v }
     @Volatile var traktList: List<Item>? = null
+        set(v) { if (v != field) Changed.bump(); field = v }
 
     private val onNuvio: Boolean get() = Nuvio.signedIn && !Plugins.isStremio(Plugins.profile)
 
@@ -484,7 +490,7 @@ object Play : PlaybackBus.Listener {
             else {
                 val entry = Api.libraryItem(library[item.id], item).put("removed", !on).put("temp", false)
                 Api.libraryPut(entry)
-                library[item.id] = entry
+                library[item.id] = entry; Changed.bump()
             }
             done(true)
         } catch (_: Exception) { done(false) }
@@ -539,11 +545,11 @@ object Play : PlaybackBus.Listener {
     private fun save(entry: JSONObject, done: (Boolean) -> Unit) {
         val id = entry.optString("_id")
         val before = library[id]
-        library[id] = entry
+        library[id] = entry; Changed.bump()
         toNuvio(entry)
         scope.launch {
             try { Api.libraryPut(entry); done(true) }
-            catch (_: Exception) { before?.let { library[id] = it }; done(false) }
+            catch (_: Exception) { before?.let { library[id] = it; Changed.bump() }; done(false) }
         }
     }
 
@@ -578,7 +584,7 @@ object Play : PlaybackBus.Listener {
         val entry = Api.libraryItem(library[item.id], item).put("removed", false)
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
-        library[item.id] = entry
+        library[item.id] = entry; Changed.bump()
         if (pauseSent) { note("library put (pause)"); scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }; toNuvio(entry) }
     }
     override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
@@ -695,7 +701,7 @@ object Play : PlaybackBus.Listener {
         if (done) state.put("timesWatched", state.optInt("timesWatched") + 1).put("flaggedWatched", if (item.type == "movie") 1 else state.optInt("flaggedWatched"))
         // a finished film (ended, or past 90%) leaves My List: the list is for what is still unwatched
         if (done && item.type == "movie") entry.put("removed", true)
-        library[item.id] = entry
+        library[item.id] = entry; Changed.bump()
         note("library put (close)")
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
         toNuvio(entry)

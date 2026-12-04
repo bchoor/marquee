@@ -130,6 +130,7 @@ object WatchState {
             remote = remote - videoId
             serverCuts = serverCuts.filterKeys { it != videoId && !it.startsWith("$videoId#") }
         } else if (report != null) Trakt.playing(item, videoId, ms, durationMs, report)
+        Changed.bump()
     }
 
     /** Marked watched by hand: no bar left */
@@ -141,12 +142,14 @@ object WatchState {
         Beat.send(videoId, "", 0, 1)
         Store.addMark(profile, "mine", videoId)
         WatchNext.remove(videoId)
+        Changed.bump()
     }
 
     /** Marked watched by mistake: no longer watched */
     fun unmarkedWatched(videoId: String) {
         remoteWatched = remoteWatched - videoId
         Store.removeMark(profile, "mine", videoId)
+        Changed.bump()
     }
 
     /** Reads the profile's watch state from the Marquee server's spots and from Trakt; true when it changed what a page shows */
@@ -159,7 +162,7 @@ object WatchState {
         }
         val serverChanged = fromServer != null && fromServer.mapValues { it.value.ms } != mine.serverCuts.mapValues { it.value.ms }
         if (fromServer != null) mine.serverCuts = fromServer
-        val p = Trakt.progress() ?: return@withContext serverChanged
+        val p = Trakt.progress() ?: return@withContext serverChanged.also { if (it) Changed.bump() }
         val spots = mutableMapOf<String, Spot>()
         p.playback.forEach { (id, pct, at) -> spots.putIfAbsent(id, Spot(pct, 0, 0, at)) }
         val w = p.watched
@@ -173,6 +176,7 @@ object WatchState {
         mine.remote = spots
         mine.remoteIds = p.playbackIds
         remoteWatched = w
+        if (changed) Changed.bump()
         changed
     }
 

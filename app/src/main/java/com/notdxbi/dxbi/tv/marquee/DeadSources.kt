@@ -38,12 +38,14 @@ object DeadSources {
         val now = System.currentTimeMillis()
         map()[key] = now
         Store.putDead(key, now)
+        Changed.bump()
         send(JSONObject().put(key, JSONObject().put("at", now).put("dead", true)))
     }
 
     @Synchronized fun clear(key: String) {
         if (map().remove(key) != null) {
             Store.removeDead(listOf(key))
+            Changed.bump()
             send(JSONObject().put(key, JSONObject().put("at", System.currentTimeMillis()).put("dead", false)))
         }
     }
@@ -93,6 +95,7 @@ object DeadSources {
             before.keys != mine.keys
         }
         send(missing)
+        if (changed) Changed.bump()
         changed
     }
 
