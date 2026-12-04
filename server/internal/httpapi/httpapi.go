@@ -15,6 +15,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/mediaserver"
 	"github.com/bchoor/marquee/server/internal/meta"
 	"github.com/bchoor/marquee/server/internal/plugins"
+	"github.com/bchoor/marquee/server/internal/prefs"
 	"github.com/bchoor/marquee/server/internal/movielib"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
@@ -64,6 +65,7 @@ type Options struct {
 	Plugins *plugins.Host // always set; with no plugins every route answers 404
 
 	Shared *shared.Store // what the TVs share: Trakt app keys and profiles, DOWN marks, spots
+	Prefs  *prefs.Store  // favourites, recents and settings per profile (SQLite); nil answers 503
 }
 
 var fileKeyRE = regexp.MustCompile(`^(bt|fn|jf|em)-[A-Za-z0-9_-]{1,96}$`)
@@ -109,6 +111,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("POST /dead-sources", s.deadSourcesAdd)
 	mux.HandleFunc("GET /spots", s.spots)
 	mux.HandleFunc("POST /spots", s.spotsSet)
+	mux.HandleFunc("GET /prefs", s.prefsGet)
+	mux.HandleFunc("PUT /prefs", s.prefsPut)
 
 	mux.HandleFunc("GET /plugins", s.pluginList)
 	mux.HandleFunc("/plugins/{id}/{op}", s.pluginCall)

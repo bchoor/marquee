@@ -16,6 +16,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/mediaserver"
 	"github.com/bchoor/marquee/server/internal/meta"
 	"github.com/bchoor/marquee/server/internal/plugins"
+	"github.com/bchoor/marquee/server/internal/prefs"
 	"github.com/bchoor/marquee/server/internal/movielib"
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
@@ -75,6 +76,14 @@ func main() {
 		}
 	}
 
+	db, err := prefs.Open(cfg.Data)
+	if err != nil {
+		log.Error("prefs: open database; /prefs answers 503", "err", err)
+		db = nil
+	} else {
+		defer db.Close()
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.New(httpapi.Options{
@@ -91,6 +100,7 @@ func main() {
 			Grabs:    httpapi.OpenGrabs(cfg.Data),
 			Plugins:  ext,
 			Shared:   shared.Open(cfg.Data),
+			Prefs:    db,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
