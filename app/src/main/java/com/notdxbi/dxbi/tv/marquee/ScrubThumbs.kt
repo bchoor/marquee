@@ -26,12 +26,14 @@ class ScrubThumbs private constructor(
     private val times: LongArray,
     /** Where the pictures come from, for the stats line ("Jellyfin", "Marquee server") */
     val from: String,
+    /** Pictures made on this TV: the maker's own array, one slot per spot, read as it fills (null: not made yet) */
+    private val live: Array<ByteArray?>? = null,
     /** Decodes picture [n] */
     private val picture: (Int) -> Bitmap?,
 ) {
     private val decoded = LruCache<Int, Bitmap>(12)
 
-    val count get() = times.size
+    val count get() = live?.count { it != null } ?: times.size
 
     /** Picture [want] is the one asked for last; one decode runs at a time, always for the newest ask */
     @Volatile private var want = -1
@@ -51,6 +53,8 @@ class ScrubThumbs private constructor(
             val mid = (lo + hi + 1) / 2
             if (times[mid] <= ms) lo = mid else hi = mid - 1
         }
+        // a spot not made yet shows the nearest earlier one that is
+        if (live != null) { while (lo >= 0 && live[lo] == null) lo--; if (lo < 0) return null }
         decoded.get(lo)?.let { shown = it; return it }
         ask(lo, ready)
         return shown
@@ -86,11 +90,23 @@ class ScrubThumbs private constructor(
      * Found once from a few pictures across the film: the thinnest dark edge any of them has, so a dark scene can't
      * make it bigger. The scrub card then sizes itself to what's left, so it shows the film's own shape, no bars.
      */
-    private val bars: Int by lazy {
-        val n = times.size
+    private val bars: Int get() {
+        if (barsFound >= 0) return barsFound
+        val have = live?.let { l -> l.indices.filter { l[it] != null } } ?: times.indices.toList()
+        val b = findBars(have)
+        // pictures still being made: a guess from a few is not kept, and pictures cut by an older guess are cut again
+        if (live == null || have.size >= 9 || have.size == live.size) { if (b != guess) decoded.evictAll(); barsFound = b } else guess = b
+        return b
+    }
+    @Volatile private var barsFound = -1
+    @Volatile private var guess = 0
+
+    private fun findBars(have: List<Int>): Int {
+        val n = have.size
+        if (n == 0) return 0
         var best = Int.MAX_VALUE
         var height = 0
-        for (i in (1..9).map { (n * it / 10).coerceIn(0, n - 1) }.distinct()) {
+        for (i in (1..9).map { have[(n * it / 10).coerceIn(0, n - 1)] }.distinct()) {
             val b = try { picture(i) } catch (_: Exception) { null } ?: continue
             height = b.height
             val top = darkRows(b, top = true)
@@ -99,7 +115,7 @@ class ScrubThumbs private constructor(
             best = minOf(best, top, darkRows(b, top = false))
         }
         // under 3% of the height is JPEG edge noise, not bars
-        if (best == Int.MAX_VALUE || best * 100 < height * 3) 0 else best
+        return if (best == Int.MAX_VALUE || best * 100 < height * 3) 0 else best
     }
 
     /** How many rows from the top (or bottom) of [b] are near black */
@@ -184,6 +200,10 @@ class ScrubThumbs private constructor(
         /** Pictures made on this TV ([ScrubMaker]): [jpegs]\[i] is shown from [times]\[i] ms */
         fun of(times: LongArray, jpegs: Array<ByteArray>, from: String): ScrubThumbs =
             ScrubThumbs(times, from) { n -> BitmapFactory.decodeByteArray(jpegs[n], 0, jpegs[n].size) }
+
+        /** The maker's pictures as it makes them: [spots]\[i] is the picture at i x [unitMs], read from memory as it fills */
+        fun live(spots: Array<ByteArray?>, unitMs: Long, from: String): ScrubThumbs =
+            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
 
         /**
          * The BIF file for [pics] (picture i at i x [unitMs]), laid out as marquee-server writes it: a spot with no

@@ -351,11 +351,14 @@ class ScrubMaker(
         }
     }
 
-    /** Puts [pics] (one per 10 s spot, null where there is none) on the timeline */
+    /** The array the timeline reads its pictures from: handed over once, then read in place as it fills */
+    private var shownSpots: Array<ByteArray?>? = null
+
+    /** Puts [pics] (one per 10 s spot, null where there is none) on the timeline, once: the timeline reads it from memory */
     private fun showSpots(pics: Array<ByteArray?>) {
-        val have = pics.indices.filter { pics[it] != null }
-        if (have.isEmpty()) return
-        onPictures(ScrubThumbs.of(LongArray(have.size) { have[it] * UNIT_MS }, Array(have.size) { pics[have[it]]!! }, "This TV"))
+        if (pics === shownSpots || pics.none { it != null }) return
+        shownSpots = pics
+        onPictures(ScrubThumbs.live(pics, UNIT_MS, "This TV"))
     }
 
     private fun make(keys: Keys, codec: MediaCodec, gl: GlOut, length: Long, indexBytes: Long, start: Array<ByteArray?>?) {
