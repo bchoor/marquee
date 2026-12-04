@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
  * - a film or episode left part-way is a Continue card at its spot;
  * - an episode finished becomes a Next card for the episode after it;
  * - a film finished (90%) or marked Watched, or an episode marked watched, loses its card.
- * The card opens Marquee on that title and plays it (HomeActivity, [ACTION]), where the title page resumes at the spot.
+ * The card opens Marquee on that title and plays it (the start page, [ACTION]), where the title page resumes at the spot.
  * Android 8 and newer only. Every provider call runs off the main thread and any failure is ignored, so a TV
  * without the provider (Fire OS) is left as it was.
  */
@@ -60,7 +60,7 @@ object WatchNext {
         val ctx = app ?: return
         val episode = item.type == "series"
         val parts = videoId.split(':')
-        val intent = Intent(ctx, HomeActivity::class.java).setAction(ACTION)
+        val intent = Intent(ctx, ProfilePickerActivity::class.java).setAction(ACTION).putExtra(ProfilePickerActivity.PROFILE, Plugins.profile)
             .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
             .putExtra("poster", item.poster).putExtra("background", item.background)
             .putExtra("description", item.description).putExtra("year", item.year).putExtra("videoId", if (episode) videoId else "")

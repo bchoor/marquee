@@ -24,26 +24,8 @@ import java.util.Locale
 import okio.Path.Companion.toPath
 
 class MarqueeApp : Application() {
-    companion object {
-        /** Marquee's screens now on screen (started); 0 = the app is in the background */
-        private var shown = 0
-        /** Every screen went to the background (the TV's Home button, another app); cleared once one shows again */
-        var wasAway = false
-            private set
-    }
-
     override fun onCreate() {
         super.onCreate()
-        // the app leaving the screen and coming back: Home reads [wasAway] in its onRestart (which runs before this onStart)
-        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a: android.app.Activity) { shown++; wasAway = false }
-            override fun onActivityStopped(a: android.app.Activity) { shown--; if (shown <= 0 && !a.isChangingConfigurations) { shown = 0; wasAway = true } }
-            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
-            override fun onActivityResumed(a: android.app.Activity) {}
-            override fun onActivityPaused(a: android.app.Activity) {}
-            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
-            override fun onActivityDestroyed(a: android.app.Activity) {}
-        })
         Api.init(this)
         Play.init(this)
         Prefs.init(this)
