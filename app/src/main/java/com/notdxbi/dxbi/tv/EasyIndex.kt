@@ -1,0 +1,234 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
+package com.notdxbi.dxbi.tv
+
+import android.os.SystemClock
+import android.util.Log
+import androidx.media3.common.C
+import androidx.media3.common.DataReader
+import androidx.media3.extractor.DefaultExtractorInput
+import androidx.media3.extractor.DiscardingTrackOutput
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorInput
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.PositionHolder
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.SeekPoint
+import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/**
+ * Easynews files (Bikram, 2026-12-04): a cold Easynews file answers its first bytes fast but takes 1 to 3 minutes to
+ * answer a read far into it, the index at the end of a Matroska file (its Cues) included. So:
+ * - the picture starts at once, without the index (R1): the file is read from the front, and a seek before the index
+ *   lands by byte position, read on to the next cluster (R3);
+ * - the index is read on its own thread by one patient request, and swaps in quietly: later seeks use it, nothing
+ *   playing is touched (R2, R4);
+ * - whichever comes first, the index or the first picture, decides how a resume starts (R9, R5): see [PlayerActivity].
+ * TorBox, AltMount and every other source play as before (R6): this is made only for Easynews links.
+ */
+class EasyIndex(http: OkHttpClient, private val url: String, private val headers: Map<String, String>) {
+    /** Patient: a cold far read can take minutes, so no read timeout (a close cancels the calls instead) */
+    private val patient = http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+    private val calls = java.util.concurrent.CopyOnWriteArrayList<Call>()
+    @Volatile private var closed = false
+
+    /** The file's own index (from its Cues): every seek uses it once it is in */
+    @Volatile var exact: SeekMap? = null
+        private set
+    /** The front reader's own index (its Cues came before the clusters, or the file is not Matroska) */
+    @Volatile var own = false
+        private set
+    /** Where the front reader's byte positions come from: the first cluster, the file's length and its duration */
+    @Volatile private var start = -1L
+    @Volatile private var length = -1L
+    @Volatile private var durationUs = -1L
+
+    /** The byte a seek to [timeMs] asks for before the index is in (the same guess the front reader makes); -1: no guess */
+    fun byteFor(timeMs: Long): Long {
+        val s = start; val l = length; val d = durationUs
+        if (s < 0 || l <= 0 || d <= 0) return -1L
+        val t = (timeMs * 1000).coerceIn(0, d)
+        return if (t == 0L) s else s + ((l - s).toDouble() * t / d).toLong()
+    }
+
+    /** On the loading thread: the index is in ([own] or [exact]); null while it is not */
+    @Volatile var onIndex: (() -> Unit)? = null
+
+    fun extractors(inner: ExtractorsFactory): ExtractorsFactory {
+        if (inner is androidx.media3.extractor.DefaultExtractorsFactory) inner.setMatroskaExtractorFlags(MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES)
+        return object : ExtractorsFactory by inner {
+            override fun createExtractors(): Array<Extractor> = inner.createExtractors().map { Front(it) }.toTypedArray()
+            override fun createExtractors(uri: android.net.Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
+                inner.createExtractors(uri, responseHeaders).map { Front(it) }.toTypedArray()
+        }
+    }
+
+    /**
+     * One read from [byte] on its own thread; [onFirstBytes] runs (on that thread) when its first bytes come.
+     * It reads on a little after them, so the spot the player asks for next is the one the server has ready.
+     */
+    fun readAt(byte: Long, onFirstBytes: () -> Unit) {
+        val call = patient.newCall(request(byte))
+        calls += call
+        early = call
+        val t = SystemClock.elapsedRealtime()
+        log("early read sent at byte $byte")
+        call.enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: Call, e: java.io.IOException) { calls -= call; if (!closed) log("early read failed: ${e.javaClass.simpleName}") }
+            override fun onResponse(call: Call, response: okhttp3.Response) {
+                response.use { r ->
+                    val src = r.body?.source() ?: return
+                    val buf = okio.Buffer()
+                    // its first bytes: the server has the spot ready; then one buffer more, so the spot stays warm
+                    if (src.read(buf, BUFFER) < 0) { calls -= call; return }
+                    log("early read: first bytes after ${SystemClock.elapsedRealtime() - t} ms (${r.request.url.host})")
+                    onFirstBytes()
+                    src.read(buf, BUFFER)
+                }
+                calls -= call
+            }
+        })
+    }
+
+    @Volatile private var early: Call? = null
+
+    /** The resume's jump is off: its early read stops (the index read goes on) */
+    fun cancelEarly() { early?.let { it.cancel(); calls -= it }; early = null }
+
+    fun close() { closed = true; onIndex = null; calls.forEach { it.cancel() }; calls.clear() }
+
+    private fun request(from: Long): Request {
+        val b = Request.Builder().url(url).header("Range", "bytes=$from-")
+        for ((k, v) in headers) b.header(k, v)
+        return b.build()
+    }
+
+    // ---- the index, on its own thread ----
+
+    /**
+     * The file's index, read by Media3's own Matroska reader (nothing parsed here): it reads the front of the file,
+     * says where the Cues are, and reads them from there. The front is the part the player has just read (warm);
+     * the Cues are the one patient request.
+     */
+    private fun readIndex(length: Long) {
+        kotlin.concurrent.thread(name = "marquee-easy-index") {
+            val t = SystemClock.elapsedRealtime()
+            try {
+                val reader = MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED)
+                var found: SeekMap? = null
+                reader.init(object : ExtractorOutput {
+                    override fun track(id: Int, type: Int): TrackOutput = DiscardingTrackOutput()
+                    override fun endTracks() = Unit
+                    override fun seekMap(seekMap: SeekMap) { found = seekMap }
+                })
+                val holder = PositionHolder()
+                var at = 0L
+                while (!closed) {
+                    val call = patient.newCall(request(at)); calls += call
+                    val seekTo = call.execute().use { r ->
+                        val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
+                        val from = at
+                        val input = DefaultExtractorInput(DataReader { b, o, n -> src.read(b, o, n).let { if (it < 0) C.RESULT_END_OF_INPUT else it } }, from, length)
+                        var next = -1L
+                        while (!closed) {
+                            val res = reader.read(input, holder)
+                            if (found != null) break
+                            if (res == Extractor.RESULT_SEEK) { next = holder.position; break }
+                            if (res == Extractor.RESULT_END_OF_INPUT) break
+                        }
+                        next
+                    }
+                    calls -= call
+                    val map = found
+                    if (map != null) {
+                        if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); onIndex?.invoke() }
+                        else log("the file has no index: seeks stay by byte position")
+                        return@thread
+                    }
+                    if (seekTo < 0) { log("the index was not found: seeks stay by byte position"); return@thread }
+                    log("index: its Cues are at byte $seekTo")
+                    at = seekTo
+                }
+            } catch (e: Exception) { if (!closed) log("index read failed after ${SystemClock.elapsedRealtime() - t} ms: ${e.javaClass.simpleName}") }
+        }
+    }
+
+    // ---- the front reader ----
+
+    /** Playback's reader: Matroska read from the front; until the index is in, its seeks land by byte position */
+    private inner class Front(private val inner: Extractor) : Extractor by inner {
+        private var input: ExtractorInput? = null
+        /** A byte position this reader guessed: the seek there is read on to the next cluster */
+        @Volatile private var guessed = -1L
+        private var resync = false
+
+        override fun init(output: ExtractorOutput) = inner.init(object : ExtractorOutput by output {
+            override fun seekMap(seekMap: SeekMap) {
+                val len = input?.length ?: C.LENGTH_UNSET.toLong()
+                val start = input?.position ?: 0L
+                val dur = seekMap.durationUs
+                if (seekMap.isSeekable || inner !is MatroskaExtractor || len <= 0 || dur == C.TIME_UNSET || dur <= 0) {
+                    if (seekMap.isSeekable) { own = true; log("the file's own index came with its front"); onIndex?.invoke() }
+                    output.seekMap(seekMap); return
+                }
+                this@EasyIndex.start = start; this@EasyIndex.length = len; this@EasyIndex.durationUs = dur
+                log("playing from the front; the index is read on its own (${len / 1_000_000} MB)")
+                readIndex(len)
+                output.seekMap(object : SeekMap {
+                    override fun isSeekable() = true
+                    override fun getDurationUs() = dur
+                    override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
+                        exact?.let { return it.getSeekPoints(timeUs) }
+                        val t = timeUs.coerceIn(0, dur)
+                        val byte = byteFor(t / 1000).takeIf { it >= 0 } ?: start
+                        if (t > 0) guessed = byte
+                        return SeekMap.SeekPoints(SeekPoint(t, byte))
+                    }
+                })
+            }
+        })
+
+        override fun seek(position: Long, timeUs: Long) {
+            inner.seek(position, timeUs)
+            resync = position > 0 && timeUs > 0 && position == guessed
+        }
+
+        override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+            this.input = input
+            if (resync) {
+                // a guessed byte lands inside a cluster: read on to the next Cluster's ID (1F 43 B6 75), in the same request
+                val buf = ByteArray(BUFFER.toInt()); var carry = 0; var scanned = 0L
+                while (true) {
+                    val n = input.peek(buf, carry, buf.size - carry)
+                    if (n == C.RESULT_END_OF_INPUT) return Extractor.RESULT_END_OF_INPUT
+                    val have = carry + n
+                    var at = -1
+                    for (i in 0..have - 4) if (buf[i] == CLUSTER[0] && buf[i + 1] == CLUSTER[1] && buf[i + 2] == CLUSTER[2] && buf[i + 3] == CLUSTER[3]) { at = i; break }
+                    if (at >= 0) {
+                        input.resetPeekPosition(); input.skipFully((scanned + at).toInt())
+                        resync = false
+                        inner.seek(input.position, 0)
+                        break
+                    }
+                    val keep = minOf(CLUSTER.size - 1, have)
+                    System.arraycopy(buf, have - keep, buf, 0, keep)
+                    scanned += have - keep; carry = keep
+                }
+            }
+            return inner.read(input, seekPosition)
+        }
+    }
+
+    companion object {
+        const val TAG = "MarqueeEasy"
+        private const val BUFFER = 65_536L
+        private val CLUSTER = byteArrayOf(0x1F, 0x43, 0xB6.toByte(), 0x75)
+        /** Debug builds: what happened, for the emulator checks (byte positions and hosts, never addresses) */
+        fun log(s: String) { if (BuildConfig.DEBUG) Log.i(TAG, s) }
+    }
+}
