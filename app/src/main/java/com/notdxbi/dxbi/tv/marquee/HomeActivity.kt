@@ -450,10 +450,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     override fun listChanged() { placeLibraryRows(); render() }
 
-    /** [Changed.version] and the page when Home last redrew on coming back */
-    private var drawnAt = -1L
-    private var drawnPage = ""
-
     override fun onResume() {
         super.onResume()
         // debug builds: when Home's next frame is drawn, back from the player (tools/screens/tests/player-exit.sh C1)
@@ -465,16 +461,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             menu.shown()
             if (!menu.visible(menuKey(page))) page = HOME
             menu.mark(menuKey(page))
-            // nothing Home shows changed since it last drew (progress, My List, the library, what plays): no redraw
-            val now = Changed.version
-            val moved = now != drawnAt || page != drawnPage
-            drawnAt = now
-            drawnPage = page
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeResume", "home moved=$moved")
-            if (moved) {
-                render()
-                placeLibraryRows()
-            }
+            render()
+            placeLibraryRows()
             refocusOpened()
             lifecycleScope.launch { refreshLibrary(); refreshLive(); refreshKeepGoing() }
             // My List from Trakt or the Nuvio profile: another TV (or Nuvio's own app) may have changed it

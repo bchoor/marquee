@@ -517,25 +517,6 @@ abstract class PageActivity : AppCompatActivity() {
 
     private var holdReceiver: android.content.BroadcastReceiver? = null
     override fun onStart() { super.onStart(); if (::menu.isInitialized) menu.shown(); if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) registerHold() }
-    // measurement only: every page's onResume calls this first, so the timer covers that page's whole onResume
-    override fun onResume() { super.onResume(); timeResume() }
-
-    /**
-     * Measurement only (debug builds, `setprop debug.marquee.resumetime 1`): the main thread's wall and CPU time from
-     * onResume to the end of the message that runs it, logged as MarqueeResumeTime.
-     */
-    private fun timeResume() {
-        if (debugProp("resumetime") != "1") return
-        val wall = System.nanoTime()
-        val cpu = android.os.Debug.threadCpuTimeNanos()
-        val name = javaClass.simpleName
-        android.os.Looper.getMainLooper().setMessageLogging { line ->
-            if (line.startsWith("<<<<<")) {
-                android.os.Looper.getMainLooper().setMessageLogging(null)
-                android.util.Log.i("MarqueeResumeTime", "$name wall_us=${(System.nanoTime() - wall) / 1000} cpu_us=${(android.os.Debug.threadCpuTimeNanos() - cpu) / 1000}")
-            }
-        }
-    }
     override fun onStop() { holdReceiver?.let { unregisterReceiver(it) }; holdReceiver = null; super.onStop() }
 
     private fun registerHold() {

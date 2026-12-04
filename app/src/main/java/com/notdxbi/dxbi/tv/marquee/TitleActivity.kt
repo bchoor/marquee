@@ -2582,19 +2582,13 @@ open class TitleActivity : PageActivity() {
     override fun onResume() {
         super.onResume()
         if (!::playButton.isInitialized || asOverlay) return
+        // back from the player: sources found dead meanwhile say so on their cards, and move to the end
+        if (sources.isNotEmpty() && !downloading) render()
         updateListButton()
         if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
         // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
         lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season) }
-        // nothing this page shows changed since it last drew (DOWN marks, progress, My List, what plays): nothing to redraw
-        val now = Changed.version
-        val moved = now != drawnAt
-        drawnAt = now
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeResume", "title moved=$moved")
-        if (!moved) return
-        // back from the player: sources found dead meanwhile say so on their cards, and move to the end
-        if (sources.isNotEmpty() && !downloading) render()
         // back from the player: the rows' progress and ticks
         when (mode) {
             Mode.SHOW -> if (episodes.isNotEmpty()) showSeason(season)
@@ -2602,8 +2596,6 @@ open class TitleActivity : PageActivity() {
             else -> paintMeta(showMeta?.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId })
         }
     }
-    /** [Changed.version] when this page last repainted on coming back */
-    private var drawnAt = -1L
 
     companion object {
         /** The "season" the Trailers chip stands for */
