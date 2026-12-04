@@ -126,7 +126,7 @@ class NuvioLoginActivity : AppCompatActivity() {
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "signed in as ${Nuvio.email} profiles=${Nuvio.profiles.joinToString(",") { it.name }}")
         Toast.makeText(this, "Signed in as ${Nuvio.email.ifEmpty { "your Nuvio account" }}", Toast.LENGTH_LONG).show()
         Session.addons = emptyList()
-        startActivity(Intent(this, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        startActivity(Intent(this, ProfilePickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
 
