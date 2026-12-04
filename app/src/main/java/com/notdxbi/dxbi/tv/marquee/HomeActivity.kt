@@ -336,8 +336,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun menuKey(p: String) = if (p.startsWith(SPORTS + "/")) SPORTS else p
 
     /** Wide cards a Sports grid line holds: the list starts at the rail, cards 16 dp in, 48 dp kept at the end, a card 176 dp + 12 dp gap */
+    // From the screen's width only, never the list's measured width: the list is 0 wide before its first layout, and a
+    // column count that changes between two renders re-cuts every line and drops the remote out of the rows
     private fun sportsCols(): Int {
-        val widthDp = (if (::rowsView.isInitialized && rowsView.width > 0) rowsView.width / resources.displayMetrics.density else resources.configuration.screenWidthDp - Ui.RAIL.toFloat()).toInt()
+        val widthDp = resources.configuration.screenWidthDp - Ui.RAIL
         return ((widthDp - 16 - 48 + 12) / 188).coerceAtLeast(1)
     }
 
