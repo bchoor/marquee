@@ -606,7 +606,7 @@ abstract class PageActivity : AppCompatActivity() {
 
 /**
  * The side menu: icons on every page; ◀ at the left edge opens it with names. The current area is gold.
- * Search, Discover, Home, Live TV, Shows, Movies, Collections, My List, each plugin turned on in Settings
+ * Search, Discover, Home, Live TV, Shows, Movies, Collections, Sports, My List, each plugin turned on in Settings
  * (its first letter in a ring), Settings.
  */
 class SideMenu(private val act: PageActivity, private var here: String, private val pick: (String) -> Unit) {
@@ -621,6 +621,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         Entry(HomeActivity.SHOWS, R.drawable.ic_mq_tv, "Shows"),
         Entry(HomeActivity.MOVIES, R.drawable.ic_mq_movie, "Movies"),
         Entry(HomeActivity.COLLECTIONS, R.drawable.ic_mq_collections, "Collections"),
+        Entry(HomeActivity.SPORTS, R.drawable.ic_mq_sports, "Sports"),
         Entry(HomeActivity.ANIME, R.drawable.ic_mq_anime, "Anime"),
         Entry(HomeActivity.MY_LIST, Icons.MY_LIST, "My List"),
     ) + Plugins.on.map { (id, name) -> Entry(Plugins.PAGE + id, 0, name, LetterIcon(name, act)) } + listOf(
