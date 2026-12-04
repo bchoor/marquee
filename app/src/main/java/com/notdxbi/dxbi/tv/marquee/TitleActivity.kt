@@ -1159,6 +1159,19 @@ open class TitleActivity : PageActivity() {
 
     private fun rowView(pos: Int): View? = if (::rowsList.isInitialized) rowsList.findViewHolderForAdapterPosition(pos)?.itemView else null
 
+    /** Runs [block] once, just before the next frame is drawn (after the layout that frame needs) */
+    private fun afterLayout(v: View, block: () -> Unit) {
+        val vto = v.viewTreeObserver
+        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                v.viewTreeObserver.removeOnPreDrawListener(this)
+                block()
+                return true
+            }
+        })
+        v.invalidate()
+    }
+
     private fun itemAt(list: RecyclerView, pos: Int) {
         val n = list.adapter?.itemCount ?: 0
         if (pos !in 0 until n) return
@@ -1910,16 +1923,27 @@ open class TitleActivity : PageActivity() {
         val will = adapter.willPlay
         if (onCard != null && (onCard == wasWill || onCard == before.firstOrNull()?.s?.key) && will != null) {
             val at = shown.indexOfFirst { it.key == will }
-            if (at >= 0) sourcesList.post { sourcesList.scrollToPosition(0); itemAt(sourcesList, at) }
+            if (at >= 0) {
+                // the layout that lays out the new cards starts at the top (same frame, never drawn scrolled)
+                (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+                afterLayout(sourcesList) { itemAt(sourcesList, at) }
+            }
         }
         // the remote elsewhere on the page (Play, the buttons, a sheet): after every update the list is at its top, sorted
         // best first, with WILL PLAY in view, however it was scrolled before; the remote comes back into it at the top
         else if (onCard == null && ::sourcesList.isInitialized) {
             forgetSources()
             val at = will?.let { k -> shown.indexOfFirst { it.key == k } } ?: -1
-            sourcesList.post { sourcesList.scrollToPosition(0); if (at > 0) sourcesList.post { sourcesList.scrollToPosition(at) } }
+            // now, not posted: the next layout (the one that lays out the new cards) starts at the top
+            sourcesList.stopScroll()
+            (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+            // once laid out: a WILL PLAY card further down than the screen shows is brought into view
+            if (at > 0) afterLayout(sourcesList) {
+                val lm = sourcesList.layoutManager as? LinearLayoutManager
+                if (lm != null && at > lm.findLastCompletelyVisibleItemPosition()) sourcesList.scrollToPosition(at)
+            }
         }
-        if (BuildConfig.DEBUG && ::sourcesList.isInitialized) sourcesList.post {
+        if (BuildConfig.DEBUG && ::sourcesList.isInitialized) afterLayout(sourcesList) {
             val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
             val top = (sourcesList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
             android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
