@@ -7,8 +7,6 @@
 //     updatedAt wins.
 //   - dead-sources.json: sources marked DOWN (or cleared), by source key, for
 //     every TV and profile. Marks older than a week are dropped.
-//   - spots.json: each profile's spot in a film or episode, per cut, sent by a
-//     TV every 5 s while it plays.
 //
 // The Trakt client secret sits here like the server's other keys: on a server
 // meant for the home network only. It is never logged.
@@ -18,25 +16,22 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 )
 
 const (
 	deadKeep  = 7 * 24 * time.Hour
-	spotsMax  = 500 // per profile, the newest kept
 	maxKeyLen = 512
 )
 
-// Store holds the three documents.
+// Store holds the two documents.
 type Store struct {
 	dir string
 	mu  sync.Mutex
 
 	household json.RawMessage
 	dead      map[string]Mark
-	spots     map[string]map[string]Spot // profile → "id#cut" → spot
 }
 
 // Mark is one source's DOWN mark (Dead) or clear, at ms since 1970.
@@ -45,27 +40,17 @@ type Mark struct {
 	Dead bool  `json:"dead"`
 }
 
-// Spot is where a profile is in a film or episode ("tt…" or "tt…:season:episode").
-type Spot struct {
-	ID         string `json:"id"`
-	Cut        string `json:"cut"`
-	Ms         int64  `json:"ms"`
-	DurationMs int64  `json:"durationMs"`
-	At         int64  `json:"at"`
-}
-
 // Open reads what was kept in dir.
 func Open(dir string) *Store {
-	s := &Store{dir: dir, dead: map[string]Mark{}, spots: map[string]map[string]Spot{}}
+	s := &Store{dir: dir, dead: map[string]Mark{}}
 	if b, err := os.ReadFile(s.file("household.json")); err == nil && json.Valid(b) {
 		s.household = b
 	}
 	if b, err := os.ReadFile(s.file("dead-sources.json")); err == nil {
 		_ = json.Unmarshal(b, &s.dead)
 	}
-	if b, err := os.ReadFile(s.file("spots.json")); err == nil {
-		_ = json.Unmarshal(b, &s.spots)
-	}
+	// progress lives on the TV and in the account now (Nuvio's way); an older server's spots file goes
+	_ = os.Remove(s.file("spots.json"))
 	return s
 }
 
@@ -149,57 +134,4 @@ func (s *Store) AddDead(in map[string]Mark) {
 	}
 	s.dropOld()
 	s.write("dead-sources.json", s.dead)
-}
-
-// Spots returns a profile's spots, newest first.
-func (s *Store) Spots(profile string) []Spot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]Spot, 0, len(s.spots[profile]))
-	for _, sp := range s.spots[profile] {
-		out = append(out, sp)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].At > out[j].At })
-	return out
-}
-
-// SetSpot keeps a profile's spot; Ms 0 forgets that title in every cut (finished or marked watched).
-func (s *Store) SetSpot(profile string, sp Spot) {
-	if sp.ID == "" || len(sp.ID) > 64 || len(sp.Cut) > 32 || len(profile) > 32 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	m := s.spots[profile]
-	if m == nil {
-		m = map[string]Spot{}
-		s.spots[profile] = m
-	}
-	if sp.Ms <= 0 {
-		for k, held := range m {
-			if held.ID == sp.ID {
-				delete(m, k)
-			}
-		}
-	} else {
-		k := sp.ID
-		if sp.Cut != "" {
-			k += "#" + sp.Cut
-		}
-		if held, ok := m[k]; !ok || held.At <= sp.At {
-			m[k] = sp
-		}
-		if len(m) > spotsMax {
-			all := make([]string, 0, len(m))
-			for k := range m {
-				all = append(all, k)
-			}
-			sort.Slice(all, func(i, j int) bool { return m[all[i]].At < m[all[j]].At })
-			for _, k := range all[:len(m)-spotsMax] {
-				delete(m, k)
-			}
-		}
-	}
-	// the 5 s heartbeat writes often: the file is small, and a rename keeps it whole
-	s.write("spots.json", s.spots)
 }
