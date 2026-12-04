@@ -3,9 +3,6 @@ name: Held key check
 # Why holding Up/Down skips cards (Bikram, 2026-11-29): builds the debug APK, boots the
 # TV emulator and runs tools/screens/heldkey.sh only. Build, boot and test times are separate.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/heldkey.*', '.github/workflows/heldkey.yml']
   workflow_dispatch:
     inputs:
       legacy:

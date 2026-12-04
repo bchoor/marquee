@@ -1159,6 +1159,19 @@ open class TitleActivity : PageActivity() {
 
     private fun rowView(pos: Int): View? = if (::rowsList.isInitialized) rowsList.findViewHolderForAdapterPosition(pos)?.itemView else null
 
+    /** Runs [block] once, just before the next frame is drawn (after the layout that frame needs) */
+    private fun afterLayout(v: View, block: () -> Unit) {
+        val vto = v.viewTreeObserver
+        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                v.viewTreeObserver.removeOnPreDrawListener(this)
+                block()
+                return true
+            }
+        })
+        v.invalidate()
+    }
+
     private fun itemAt(list: RecyclerView, pos: Int) {
         val n = list.adapter?.itemCount ?: 0
         if (pos !in 0 until n) return
@@ -1732,7 +1745,9 @@ open class TitleActivity : PageActivity() {
             fun src(a: Addon, name: String, file: String) = Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$file").put("name", name).put("title", file))
             loadJob = lifecycleScope.launch {
                 // testAddonsEmpty (autoplay-first.sh): AIOStreams answers with nothing, so autoplay waits for Torrentio
-                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")))
+                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")) +
+                    // testAddonsMany (will-focus.sh W4): enough cards that the list scrolls
+                    if (!Prefs.on("test_addons_many", false)) emptyList() else listOf("1080p", "720p", "480p").flatMap { r -> (1..3).map { n -> src(aio, "AIO $r $n", "aio.$r.$n.mkv") } })
                 android.util.Log.i("MarqueeOrder", "answered aio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
                 playFirstAnswer()
@@ -1887,6 +1902,8 @@ open class TitleActivity : PageActivity() {
         val wasWill = adapter.willPlay
         // the card the remote is on, if it is in the list
         val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
+        // debug log: whether the list showed its top before the update
+        val atTop = ::sourcesList.isInitialized && !sourcesList.canScrollVertically(-1) && !sourcesList.canScrollHorizontally(-1)
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
@@ -1900,17 +1917,36 @@ open class TitleActivity : PageActivity() {
             overlayFocused = true
             sourcesList.post { if (!sheetOpen && currentFocus.let { it == null || it === summary }) focus(sourcesZone) }
         }
-        // a better source arrived late (an add-on higher in Settings → Add-ons answered after the list drew):
-        // the remote still on the old WILL PLAY card goes with the star to the new one; a remote that moved
+        // sources arriving late never move the remote off WILL PLAY: a remote on the WILL PLAY card (or on the top
+        // card) stays on the WILL PLAY card, with the list at its top so the card is in view; a remote that moved
         // to another card stays on it (the card slides to its new place)
         val will = adapter.willPlay
-        if (onCard != null && onCard == wasWill && will != null && will != wasWill) {
+        if (onCard != null && (onCard == wasWill || onCard == before.firstOrNull()?.s?.key) && will != null) {
             val at = shown.indexOfFirst { it.key == will }
-            if (at >= 0) sourcesList.post { itemAt(sourcesList, at) }
+            if (at >= 0) {
+                // the layout that lays out the new cards starts at the top (same frame, never drawn scrolled)
+                (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+                afterLayout(sourcesList) { itemAt(sourcesList, at) }
+            }
         }
-        if (BuildConfig.DEBUG && ::sourcesList.isInitialized) sourcesList.post {
+        // the remote elsewhere on the page (Play, the buttons, a sheet): after every update the list is at its top, sorted
+        // best first, with WILL PLAY in view, however it was scrolled before; the remote comes back into it at the top
+        else if (onCard == null && ::sourcesList.isInitialized) {
+            forgetSources()
+            val at = will?.let { k -> shown.indexOfFirst { it.key == k } } ?: -1
+            // now, not posted: the next layout (the one that lays out the new cards) starts at the top
+            sourcesList.stopScroll()
+            (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+            // once laid out: a WILL PLAY card further down than the screen shows is brought into view
+            if (at > 0) afterLayout(sourcesList) {
+                val lm = sourcesList.layoutManager as? LinearLayoutManager
+                if (lm != null && at > lm.findLastCompletelyVisibleItemPosition()) sourcesList.scrollToPosition(at)
+            }
+        }
+        if (BuildConfig.DEBUG && ::sourcesList.isInitialized) afterLayout(sourcesList) {
             val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
-            android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will")
+            val top = (sourcesList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
+            android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
         }
         paintHeading()
         waiting()

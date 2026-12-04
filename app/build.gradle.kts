@@ -130,6 +130,8 @@ android {
     // runner, measured 2026-12-02); lint still runs on its own with ./gradlew lint
     lint {
         checkReleaseBuilds = false
+        // the 80 errors on main when lint joined CI (2026-12-03) are listed here; only new ones fail the Check workflow
+        baseline = file("lint-baseline.xml")
     }
 }
 

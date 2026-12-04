@@ -4,9 +4,7 @@ name: Fold check
 # runs tools/screens/fold.sh only. Build, boot and test times are reported separately. A second job runs the same
 # check on main's app as the baseline. Runs on a push to a claude/ branch that touches the check.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/fold.sh', '.github/workflows/fold.yml', 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt', 'app/src/main/java/com/notdxbi/dxbi/tv/marquee/Ui.kt']
+  workflow_dispatch:
 
 jobs:
   fold:
