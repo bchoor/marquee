@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -20,6 +21,12 @@ class ProfilePickerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // nobody signed in (Bikram, 2026-12-04: "if there are nothing logged in ... It should just go to the sign in to Nuvio"):
+        // Nuvio's sign-in at once, no Who's watching?; debug builds show the preview unless "testSignedOut"
+        if (!Api.signedIn && !BuildConfig.PLAY && (!Api.preview || intent.hasExtra("testSignedOut"))) {
+            startActivity(Intent(this, NuvioLoginActivity::class.java))
+            finish(); return
+        }
         gate = StartGate(this)
         setContentView(FrameLayout(this).apply { addView(gate.view, match()) })
         Play.catchUp()
