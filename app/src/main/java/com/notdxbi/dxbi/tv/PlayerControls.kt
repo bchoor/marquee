@@ -135,6 +135,12 @@ class PlayerControls(
     var makerProgress: (() -> com.notdxbi.dxbi.tv.marquee.ScrubMaker.Progress)? = null
     /** Why this TV makes no scrub pictures for this film ("Not made: live TV", "Failed: no length"), for the stats line */
     var makerNote: String? = null
+    /** Every seek the controls make goes through here (searchsrc: a seek waits for its spot, see PlayerActivity.goTo) */
+    var seekTo: (Long) -> Unit = { exo.seekTo(it) }
+    /** What the timeline says in place of a picture while there can be none yet ("waiting on end index"); null: nothing */
+    var barNote: String? = null
+    /** searchsrc: whether the film's end index is in ("Waiting", "Ready", "None in file"), for the Connection column; null: no row */
+    var endIndex: (() -> String?)? = null
     /** True while the timeline is being moved (a spot chosen, not yet played) */
     val scrubbing get() = scrubTo != null
     /** Called when the timeline starts being moved */
@@ -261,7 +267,7 @@ class PlayerControls(
         handler.post(rxTick)
         click(R.id.ctl_back) { leave(false) }
         click(R.id.ctl_play) { exo.playWhenReady = !exo.playWhenReady; paint() }
-        click(R.id.ctl_restart) { exo.seekTo(0L); exo.play(); paint() }
+        click(R.id.ctl_restart) { seekTo(0L); exo.play(); paint() }
         click(R.id.ctl_next) { leave(true) }
         click(R.id.ctl_live) { leave(true) }
         click(R.id.ctl_info) { toggleInfo() }
@@ -280,7 +286,7 @@ class PlayerControls(
         root.setOnClickListener { hide() }
         line.setOnTouchListener { view, event ->
             val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return@setOnTouchListener false
-            exo.seekTo((duration * (event.x / view.width).coerceIn(0f, 1f)).toLong())
+            seekTo((duration * (event.x / view.width).coerceIn(0f, 1f)).toLong())
             paint()
             poke()
             true
@@ -369,7 +375,7 @@ class PlayerControls(
         val to = scrubTo ?: return
         scrubTo = null
         android.util.Log.i("MarqueeScrub", "seek $to")
-        exo.seekTo(to)
+        seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
     }
     private val settle = Runnable { commitScrub(); exo.play(); paint() }
@@ -471,7 +477,7 @@ class PlayerControls(
         if (picture != null) fitScrubPic(picture.width, picture.height)
         // the picture says where you are (the clock sits under the timeline); the time only stands in for a missing picture
         scrubTime.visibility = if (picture != null) View.GONE else View.VISIBLE
-        scrubTime.text = time(at)
+        scrubTime.text = barNote?.let { "${time(at)}\n$it" } ?: time(at)
         scrubLane.visibility = View.VISIBLE
         // (the timeline's row is laid out even before the lane, so its sizes are always there)
         val row = line.parent as View
@@ -1032,6 +1038,8 @@ class PlayerControls(
                 "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
+                // searchsrc: whether the whole file's index (at its end) has come yet
+                "End index" to endIndex?.invoke(),
                 "From" to from,
             ),
             raw = listOfNotNull(

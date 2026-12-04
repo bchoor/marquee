@@ -266,7 +266,7 @@ class PlayerActivity : AppCompatActivity() {
         when (c.optString("cmd")) {
             "play" -> exo.play()
             "pause" -> exo.pause()
-            "seek" -> exo.seekTo(c.optLong("ms"))
+            "seek" -> goTo(c.optLong("ms"))
             "rate" -> exo.setPlaybackSpeed(c.optDouble("rate", 1.0).toFloat())
             "close" -> finishWith()
             "party" -> {
@@ -340,6 +340,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var clock: TextView
     private var showClock = true
     private lateinit var seekFlash: TextView
+    /** The top banner of a seek that waits for its spot (searchsrc) */
+    private lateinit var seekWait: TextView
     private lateinit var loading: View
     private lateinit var loadingWords: TextView
     @Volatile private var busyUntil = 0L
@@ -386,10 +388,15 @@ class PlayerActivity : AppCompatActivity() {
     private var maker: com.notdxbi.dxbi.tv.marquee.ScrubMaker? = null
     /** An searchsrc film: played from the front at once, its index read on its own (EasyIndex); null for any other source */
     private var easy: EasyIndex? = null
-    /** An searchsrc resume not reached yet: where it goes (ms), -1 when none (R7) */
+    /** An searchsrc resume before the first picture: where it goes (ms), -1 when none (R7) */
+    private var resumeTo = -1L
+    /** An searchsrc seek waiting for its spot: where it goes and where it was asked from (ms), -1 when none */
     private var goingTo = -1L
+    private var goingFrom = 0L
     private var goingSince = 0L
-    /** The next seek is the resume's own jump, not the viewer moving the timeline */
+    /** The player was sent to [goingTo] at once (the index is in); it comes back to [goingFrom] if the spot is not there in a frame */
+    private var goingSent = false
+    /** The next seek is our own jump, not the viewer moving the timeline */
     private var jumping = false
     private var easyFirstPicture = false
     /** Debug builds: the next frame shown is a seek's first, logged with its own time (where the seek really landed) */
@@ -539,6 +546,7 @@ class PlayerActivity : AppCompatActivity() {
         playerView = findViewById(R.id.player_view)
         clock = findViewById(R.id.clock)
         seekFlash = findViewById(R.id.seek_flash)
+        seekWait = findViewById(R.id.seek_wait)
         run {
             val d = resources.displayMetrics.density
             loadingWords = TextView(this).apply {
@@ -769,16 +777,27 @@ class PlayerActivity : AppCompatActivity() {
         }
         // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
         // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
+        // every seek the timeline makes waits for its spot on an searchsrc film (goTo)
+        (controls as? PlayerControls)?.seekTo = { goTo(it) }
+        // Nerd tools > Connection: the end index's state (searchsrc films only)
+        (controls as? PlayerControls)?.endIndex = { easy?.let { if (it.ready) "Ready" else if (it.missing) "None in file" else "Waiting" } }
         if (!isLive) (controls as? PlayerControls)?.let { c ->
             val scrubKey = stream.optString("scrubKey")
             val r = reads
             val hint = stream.optJSONObject("scrub")
             if (r != null) {
-                maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
+                val make = { maker = com.notdxbi.dxbi.tv.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: com.notdxbi.dxbi.tv.marquee.ScrubMaker.PART_EVERY_MS)
-                    .also { m -> c.makerProgress = { m.shown }; m.start() }
+                    .also { m -> c.makerProgress = { m.shown }; m.start() } }
+                // searchsrc: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
+                val e = easy
+                if (e != null && !e.ready) {
+                    c.makerNote = WAITING_INDEX; c.barNote = WAITING_INDEX
+                    EasyIndex.log("scrub pictures: $WAITING_INDEX")
+                    e.whenIndexed { runOnUiThread { if (!closed && maker == null) { c.makerNote = null; c.barNote = null; EasyIndex.log("scrub pictures: started, the index is in"); make() } } }
+                } else make()
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
@@ -873,8 +892,8 @@ class PlayerActivity : AppCompatActivity() {
                 factory.createMediaSource(item), *sounds.map { factory.createMediaSource(MediaItem.fromUri(Uri.parse(it))) }.toTypedArray()), startMs)
         } else if (!isLive && easy != null && startMs > 0) {
             // an searchsrc resume starts at the front: the index or the first picture, whichever comes first, decides (R7, R9)
-            goingTo = startMs
-            easy?.onIndex = { runOnUiThread { indexIn() } }
+            resumeTo = startMs
+            easy?.whenIndexed { runOnUiThread { indexIn() } }
             exo.setMediaItem(item, 0)
         } else if (!isLive) exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
@@ -889,6 +908,8 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 // debug builds, searchsrc: every wait for data after the first picture, for the emulator checks (a rebuffer)
                 if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
+                // the player reached a seek's spot before a frame went by: it was ready, no banner, nothing more to wait for
+                if (state == Player.STATE_READY && goingSent && goingTo >= 0) arrived()
                 if (state == Player.STATE_READY) {
                     if (!isLive) showRuntime(exo.duration)
                     // a file that is only a short clip of a longer title is Real-cachesvc's failed-file clip, whatever its address
@@ -966,7 +987,7 @@ class PlayerActivity : AppCompatActivity() {
             // a seek before the first picture starts the wait again
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 // the viewer moved the timeline while the resume's spot loads: it stays where they put it (R7)
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) { if (!jumping && goingTo >= 0) cancelResume("the timeline was moved"); jumping = false }
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) { if (!jumping && goingTo >= 0) cancelWait("another seek"); jumping = false }
                 if (BuildConfig.DEBUG && easy != null) { EasyIndex.log("position ${oldPosition.positionMs} -> ${newPosition.positionMs} ms (reason $reason)"); easyLanding = true }
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && early()) armDeadWatch()
                 // the film was moved: playback needs the line at once
@@ -1039,6 +1060,8 @@ class PlayerActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             // Back closes an open panel, then hides the controls, then leaves the player (the position is kept)
             override fun handleOnBackPressed() {
+                // a seek waiting for its spot: Back stays here (a second Back leaves as usual)
+                if (goingTo >= 0) { cancelWait("Back"); if (controls.visible) controls.hide(); return }
                 if (controls.closePanel()) return
                 if (controls.visible) { controls.hide(); return }
                 // a Back meant for the controls that lands just after they hid on their own does nothing
@@ -1074,11 +1097,6 @@ class PlayerActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { exo.pause(); controls.show(); return true }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seek(+1); return true }
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-1); return true }
-            }
-            // OK while the resume's spot loads: stay here (R7)
-            if (goingTo >= 0 && goingSince > 0 && !controls.visible && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                cancelResume("OK")
-                return true
             }
             // OK presses Skip while it's up (and the controls aren't)
             if (showing != null && !controls.visible && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -1199,7 +1217,7 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player ?: return
         val s = seg ?: return
         val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: return
-        exo.seekTo(segmentEnd(s, duration).coerceAtMost(duration))
+        goTo(segmentEnd(s, duration).coerceAtMost(duration))
         showing = null
         skipButton.visibility = View.GONE
         playerView.requestFocus()
@@ -1211,62 +1229,121 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player ?: return
         val duration = exo.duration.takeIf { it != C.TIME_UNSET }
         val target = (exo.currentPosition + direction * stepMs).coerceAtLeast(0L).let { if (duration != null) it.coerceAtMost(duration) else it }
-        exo.seekTo(target)
+        goTo(target)
         // No pop-up: the controls come up with the timeline, which shows where it went
         if (::controls.isInitialized) controls.scrub()
     }
 
-    // ---- searchsrc: a resume to a spot the server has not read lately (R7, R8, R9) ----
+    // ---- searchsrc: every seek waits for its spot (Bikram, 2026-12-04) ----
 
-    /** The index came: before the first picture, the resume goes straight to its spot, as any file does (R9) */
+    /**
+     * Every seek goes here. Not searchsrc: straight there. searchsrc: the spot is read early while the film plays on;
+     * a spot already in the player's buffer goes straight there. With the index in, the player goes at once too.
+     * If the spot's first bytes (or, with the index in, the player) are not there within one frame of the video,
+     * the banner says where it's going (the player is brought back here to play on) and the jump comes when they are.
+     */
+    private fun goTo(to: Long) {
+        val exo = player ?: return
+        val e = easy
+        if (goingTo >= 0) cancelWait("a new seek")
+        if (e == null) { exo.seekTo(to); return }
+        val from = exo.currentPosition
+        // already in the player's buffer: ready
+        if (to >= from && to <= exo.bufferedPosition) { EasyIndex.log("seek to $to ms: in the buffer, straight there"); jumping = true; exo.seekTo(to); return }
+        val byte = e.byteAt(to)
+        if (byte < 0) { EasyIndex.log("seek to $to ms: no byte for it, straight there"); jumping = true; exo.seekTo(to); return }
+        goingTo = to; goingFrom = from; goingSince = android.os.SystemClock.elapsedRealtime()
+        goingSent = e.ready
+        EasyIndex.log("seek to $to ms from $from ms: ${if (e.ready) "index in, the player goes now" else "final index not available yet, the spot is read first"}")
+        e.readAt(byte) { runOnUiThread { spotAnswered(to) } }
+        if (goingSent) { jumping = true; exo.seekTo(to) }
+        handler.postDelayed(late, frameMs())
+    }
+
+    /** One frame of the video (its own frame rate); 0 when the player does not know it yet */
+    private fun frameMs(): Long = player?.videoFormat?.frameRate?.takeIf { it > 0f }?.let { (1000f / it).toLong() } ?: 0L
+
+    /** A frame went by and the spot is not there: the film plays on here, the banner says where it's going */
+    private val late = Runnable {
+        val exo = player ?: return@Runnable
+        val to = goingTo
+        if (closed || to < 0) return@Runnable
+        if (goingSent) {
+            if (exo.playbackState == Player.STATE_READY) { arrived(); return@Runnable }
+            EasyIndex.log("the player is buffering at $to ms: back to $goingFrom ms while the spot is read")
+            goingSent = false
+            jumping = true
+            exo.seekTo(goingFrom)
+        }
+        EasyIndex.log("banner: getting you to $to ms")
+        showWait(to)
+    }
+
+    /** The spot's first bytes came: jump there (quick now: the server has it) */
+    private fun spotAnswered(to: Long) {
+        val exo = player ?: return
+        if (closed || goingTo != to) return
+        handler.removeCallbacks(late)
+        val banner = seekWait.visibility == View.VISIBLE
+        EasyIndex.log("spot answered ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek: ${if (goingSent) "the player is there" else "jump to $to ms"}${if (banner) " (banner was up)" else " (no banner)"}")
+        val sent = goingSent
+        goingTo = -1; goingSent = false
+        hideWait()
+        if (!sent) { jumping = true; exo.seekTo(to) }
+    }
+
+    /** The player reached the spot itself, inside a frame */
+    private fun arrived() {
+        EasyIndex.log("the player reached $goingTo ms ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek (no banner)")
+        handler.removeCallbacks(late)
+        goingTo = -1; goingSent = false
+        easy?.cancelEarly()
+        hideWait()
+    }
+
+    /** Back (or another seek): the jump is off, the film plays on from here */
+    private fun cancelWait(why: String) {
+        if (goingTo < 0) return
+        EasyIndex.log("seek to $goingTo ms cancelled: $why")
+        handler.removeCallbacks(late)
+        if (goingSent) { jumping = true; player?.seekTo(goingFrom) }
+        goingTo = -1; goingSent = false
+        easy?.cancelEarly()
+        hideWait()
+    }
+
+    private fun showWait(to: Long) {
+        seekWait.animate().cancel()
+        seekWait.text = "Getting you to ${clockOf(to)}...   Back = stay here"
+        seekWait.alpha = 1f
+        seekWait.visibility = View.VISIBLE
+        // bright when it comes, then a little faded while the film plays under it
+        seekWait.animate().alpha(0.55f).setStartDelay(1500).setDuration(1500).start()
+    }
+
+    private fun hideWait() { seekWait.animate().cancel(); seekWait.visibility = View.GONE }
+
+    /** The index came before the first picture: a resume goes straight to its spot, as any file does (R9) */
     private fun indexIn() {
         val exo = player ?: return
-        if (closed || goingTo < 0 || goingSince > 0) return
-        EasyIndex.log("the index came before the first picture: straight to ${goingTo} ms")
+        if (closed || resumeTo < 0 || easyFirstPicture) return
+        EasyIndex.log("the index came before the first picture: straight to $resumeTo ms")
         jumping = true
-        exo.seekTo(goingTo)
-        goingTo = -1
+        exo.seekTo(resumeTo)
+        resumeTo = -1
     }
 
-    /** Every first picture after a load; the film's first one decides an searchsrc resume (the index did not come first) */
+    /** Every first picture after a load; the film's first one starts an searchsrc resume that the index did not beat */
     private fun easyPicture() {
         val exo = player ?: return
-        val e = easy ?: return
-        if (easyFirstPicture) { if (goingSince == -1L) { goingSince = 0; EasyIndex.log("picture at ${exo.currentPosition} ms") }; return }
+        if (easy == null) return
+        if (easyFirstPicture) { EasyIndex.log("picture at ${exo.currentPosition} ms"); return }
         easyFirstPicture = true
         EasyIndex.log("first picture at ${exo.currentPosition} ms")
-        val to = goingTo
+        val to = resumeTo
         if (to < 0) return
-        val byte = e.byteFor(to)
-        if (byte < 0) { EasyIndex.log("no byte position for the resume: straight to $to ms"); jumping = true; exo.seekTo(to); goingTo = -1; return }
-        // it plays here, says where it's going, and reads the spot on its own; it jumps when the spot's first bytes come
-        goingSince = android.os.SystemClock.elapsedRealtime()
-        val words = "Getting you to ${clockOf(to)}\nStarting here while it loads…  OK = skip"
-        seekFlash.text = words
-        seekFlash.visibility = View.VISIBLE
-        handler.removeCallbacks(hideToast)
-        e.readAt(byte) { runOnUiThread { landResume() } }
-    }
-
-    /** The resume's spot is ready: jump there (the jump is quick now: the server has it) */
-    private fun landResume() {
-        val exo = player ?: return
-        val to = goingTo
-        if (closed || to < 0) return
-        EasyIndex.log("jump to $to ms, ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the first picture")
-        goingTo = -1; goingSince = -1L
-        jumping = true
-        exo.seekTo(to)
-        toast("Back at ${clockOf(to)}")
-    }
-
-    /** OK or the timeline moved: the resume's jump is off, the film plays on from here */
-    private fun cancelResume(why: String) {
-        if (goingTo < 0) return
-        EasyIndex.log("resume jump cancelled: $why")
-        goingTo = -1; goingSince = 0
-        easy?.cancelEarly()
-        seekFlash.visibility = View.GONE
+        resumeTo = -1
+        goTo(to)
     }
 
     private fun clockOf(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
@@ -1816,6 +1893,8 @@ class PlayerActivity : AppCompatActivity() {
         val liveOpen get() = liveOne?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
+        /** The film's final index is not in yet: the seek bar and the stats say so, and no scrub pictures are made */
+        private const val WAITING_INDEX = "waiting on end index"
         /** How long after the controls hide a Back still only counts as "hide the controls" */
         private const val BACK_GRACE_MS = 3_000L
     }
