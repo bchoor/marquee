@@ -21,6 +21,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/torbox"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -93,6 +94,7 @@ func main() {
 			Library: lib,
 			TMDB:    tmdb,
 			Radarr:  radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
+			TorBox:  torbox.New(cfg.TorBoxURL, cfg.TorBoxKey, log),
 			Scrub:   scrubber,
 
 			Settings: st,
