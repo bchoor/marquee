@@ -409,7 +409,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         rows.swapIn(before, shown, Row::title)
         if (shown.isNotEmpty()) status.visibility = View.GONE
         // debug: the page's rows and each one's first title, for tools/screens/tests/home-hub.sh
-        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.title == MY_LIST_ROW) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
+        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.title == MY_LIST_ROW || r.kind == MY_LIST) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
             if (sig != lastLogged) { lastLogged = sig; android.util.Log.i("MarqueeHome", "page $sig") } }
         // until the first key the remote stays on the top row's first card, placeholder or not
         if (!userMoved && shown.isNotEmpty()) landFirst()
@@ -419,7 +419,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun rowsFor(page: String): List<Row> = watchedHidden(when {
             // Home: your own rows only, at most six, always in this order (Bikram, 2026-12-03: "too many carousels")
             page == HOME -> allRows.filter { it.title in LIBRARY_ROWS } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t } }
-            page == MY_LIST -> allRows.filter { it.title == MY_LIST_ROW } + pinnedRow()
+            page == MY_LIST -> myListGrids() + pinnedRow()
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
             page == ANIME -> allRows.filter { it.kind == ANIME }
@@ -477,7 +477,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!Prefs.hideWatched) return list
         fun watched(id: String) = Play.library[id]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
         return list.mapNotNull { r ->
-            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW) r
+            if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW || r.kind == MY_LIST) r
             else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
         }
     }
@@ -779,6 +779,23 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The hero follows the remote: the focused title's logo, meta, plot and art */
     private fun show(item: Item) = if (item.type == RowPlan.TYPE) hero.clear() else hero.show(item)
 
+    /**
+     * The My List page (Bikram, 2026-12-04: "separate it by movies and TV shows ... have it in a grid form"):
+     * My List's films, then its shows, each a grid of poster lines as wide as the page fits, never scrolling
+     * sideways. Only a grid's first line has its heading, with the grid's count. An empty grid is left out.
+     */
+    private fun myListGrids(): List<Row> {
+        val list = allRows.firstOrNull { it.title == MY_LIST_ROW }?.items.orEmpty()
+        // the rows list starts at the rail, its cards 16 dp in, 48 dp kept at the end; a poster is 100 dp + 12 dp gap
+        val widthDp = (if (::rowsView.isInitialized && rowsView.width > 0) rowsView.width / resources.displayMetrics.density else resources.configuration.screenWidthDp - Ui.RAIL.toFloat()).toInt()
+        val cols = ((widthDp - 16 - 48 + 12) / 112).coerceAtLeast(1)
+        fun grid(title: String, items: List<Item>) = items.chunked(cols).mapIndexed { i, line ->
+            Row(if (i == 0) title else "$title ${i + 1}", line, kind = MY_LIST, heading = i == 0, count = items.size)
+        }
+        val (films, shows) = list.partition { it.type == "movie" }
+        return grid(MY_LIST_MOVIES, films) + grid(MY_LIST_SHOWS, shows)
+    }
+
     /** Your pinned collections, newest pin first */
     private fun pinnedRow(): List<Row> = Collections.pinned().takeIf { it.isNotEmpty() }
         ?.let { listOf(Row(PINNED, it.map(Collections::marked), wide = true, kind = COLLECTIONS)) }.orEmpty()
@@ -789,6 +806,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         private var running = false
         const val CONTINUE = "Continue watching"
         const val MY_LIST_ROW = "My List"
+        const val MY_LIST_MOVIES = "Movies"
+        const val MY_LIST_SHOWS = "TV Shows"
         const val LIVE_ROW = "Live TV"
         const val PINNED = "Pinned collections"
         const val HOME = "home"

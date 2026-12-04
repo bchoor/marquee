@@ -337,13 +337,15 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         return Holder(box, title, list)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.items) }) {
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.items, it.heading, it.count) }) {
         val row = rows[position]
-        // "Movies  4": the row's name, and how many it holds in small muted figures
+        // a grid's later lines have no heading: their cards sit right under the line above
+        holder.title.visibility = if (row.heading) View.VISIBLE else View.GONE
+        // "Movies  4": the row's name, and how many it holds (a grid: the whole grid) in small muted figures
         holder.title.text = android.text.SpannableStringBuilder(row.title).apply {
             if (row.items.isNotEmpty() && row.items[0].type != RowPlan.TYPE) {
                 val a = length
-                append("   ${row.items.size}")
+                append("   ${if (row.count >= 0) row.count else row.items.size}")
                 setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(android.text.style.AbsoluteSizeSpan(12, true), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
