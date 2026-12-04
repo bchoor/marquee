@@ -1861,7 +1861,7 @@ open class TitleActivity : PageActivity() {
                         got = ask() ?: got
                     }
                     if (got == null && http == "ok") http = "timed out"
-                    fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
+                    suspend fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
                         // searchsrc searches by words: drop another film that merely ends in this title
                         .filterNot { it.provider.startsWith("searchsrc") && it.otherFilm(t.name) }
                         .let { thisEpisode(it) }
