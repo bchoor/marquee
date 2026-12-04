@@ -35,7 +35,9 @@ import okhttp3.Request
  */
 class EasyIndex(http: OkHttpClient, private val url: String, private val headers: Map<String, String>) {
     /** Patient: a cold far read can take minutes, so no read timeout (a close cancels the calls instead) */
-    private val patient = http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+    // its own connections (as the scrub reader has), so the side reads never queue behind or share the player's
+    private val patient = http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(2, 30, java.util.concurrent.TimeUnit.SECONDS)).build()
     private val calls = java.util.concurrent.CopyOnWriteArrayList<Call>()
     @Volatile private var closed = false
 
@@ -94,23 +96,31 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
         val t = SystemClock.elapsedRealtime()
         log("early read sent at byte $byte")
         call.enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: Call, e: java.io.IOException) { calls -= call; if (!closed) log("early read failed: ${e.javaClass.simpleName}") }
+            override fun onFailure(call: Call, e: java.io.IOException) { calls -= call; done(call); if (!closed && !call.isCanceled()) log("early read failed: ${e.javaClass.simpleName}") }
             override fun onResponse(call: Call, response: okhttp3.Response) {
                 response.use { r ->
                     val src = r.body?.source() ?: return
                     val buf = okio.Buffer()
                     // its first bytes: the server has the spot ready; then one buffer more, so the spot stays warm
-                    if (src.read(buf, BUFFER) < 0) { calls -= call; return }
+                    if (src.read(buf, BUFFER) < 0) { calls -= call; done(call); return }
                     log("early read: first bytes after ${SystemClock.elapsedRealtime() - t} ms (${r.request.url.host})")
                     onFirstBytes()
                     src.read(buf, BUFFER)
                 }
                 calls -= call
+                done(call)
             }
         })
     }
 
     @Volatile private var early: Call? = null
+    private fun done(call: Call) { if (early === call) early = null }
+
+    /** The player is waiting for data (after the first picture): the side reads step aside until it plays again */
+    @Volatile var hold = false
+
+    /** One side read at a time, and none while the player waits: the index read pauses here */
+    private fun gate() { while (!closed && (hold || early != null)) Thread.sleep(100) }
 
     /** The resume's jump is off: its early read stops (the index read goes on) */
     fun cancelEarly() { early?.let { it.cancel(); calls -= it }; early = null }
@@ -152,12 +162,13 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 // each spot read once: a file that points back where it was read stops here
                 val visited = mutableSetOf<Long>()
                 while (!closed && visited.add(at)) {
+                    gate()
                     val call = patient.newCall(request(at)); calls += call
                     val seekTo = call.execute().use { r ->
                         if (r.isSuccessful) direct = r.request.url
                         val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
                         val from = at
-                        val input = DefaultExtractorInput(DataReader { b, o, n -> src.read(b, o, n).let { if (it < 0) C.RESULT_END_OF_INPUT else it } }, from, length)
+                        val input = DefaultExtractorInput(DataReader { b, o, n -> gate(); src.read(b, o, n).let { if (it < 0) C.RESULT_END_OF_INPUT else it } }, from, length)
                         var next = -1L
                         while (!closed) {
                             val res = reader.read(input, holder)
