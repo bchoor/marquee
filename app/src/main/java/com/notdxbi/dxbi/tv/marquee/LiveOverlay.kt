@@ -57,6 +57,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     /** Long OK: fired once per press */
     private var longFired = false
     private var sideIdx = 0
+    private var railIdx = 0
     /** The Sources panel: whose sources, the one the remote is on, and where Back returns */
     private var srcChannel: Live.Channel? = null
     private var srcIdx = 0
@@ -71,8 +72,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val listBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE_2); setPadding(act.dp(12), act.dp(24), act.dp(12), act.dp(20)); clipToPadding = false; visibility = View.GONE }
     private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ui.SHEET, 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
     private val sideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(18), act.dp(28), act.dp(18), act.dp(20)); visibility = View.GONE }
-    /** Marquee's own side menu (Frame.kt), the one every page uses: one component, so a change is made once */
-    private val menu = SideMenu(act, "live") { key -> close(); if (key != "live") host.browse(key) }
+    private val railBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Ui.MENU_SHUT); setPadding(act.dp(14), act.dp(24), act.dp(14), act.dp(24)); visibility = View.GONE }
     private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.SHEET); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
 
@@ -88,8 +88,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val w = act.resources.displayMetrics.widthPixels
         root.addView(groupsBox, FrameLayout.LayoutParams((w * 0.2).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
         root.addView(listBox, FrameLayout.LayoutParams((w * 0.36).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
-        root.addView(menu.view, FrameLayout.LayoutParams(act.dp(Ui.RAIL_OPEN), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
-        menu.view.visibility = View.GONE
+        root.addView(railBox, FrameLayout.LayoutParams(act.dp(240), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
         root.addView(sideBox, FrameLayout.LayoutParams((w * 0.26).toInt(), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         root.addView(guideBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(banner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(act.dp(40), 0, act.dp(40), act.dp(32)) })
@@ -207,16 +206,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun openRail(fromPlayback: Boolean) {
         railFromPlayback = fromPlayback
-        showRail()
-        render()
-    }
-
-    private fun showRail() {
+        railIdx = railItems().indexOfFirst { it.first == "home" }.coerceAtLeast(0)
         s = S.RAIL
-        menu.shown()
-        menu.open(true)
-        menu.view.visibility = View.VISIBLE
-        menu.focus()
+        render()
     }
 
     /** The remote while the player menu is down. True when the key was Live's */
@@ -342,7 +334,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                         }
                     }
                     // Left from the groups: Marquee's side menu, over the channel that keeps playing
-                    code == KeyEvent.KEYCODE_DPAD_LEFT -> { railFromPlayback = false; showRail() }
+                    code == KeyEvent.KEYCODE_DPAD_LEFT -> { railFromPlayback = false; railIdx = railItems().indexOfFirst { it.first == "home" }.coerceAtLeast(0); s = S.RAIL }
                     else -> return ok || code in DPAD
                 }
                 render()
@@ -361,11 +353,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 render()
             }
             S.RAIL -> {
-                // the main side menu's own keys; OK picks a page (only that closes Live), Right goes back to the page
-                if (menu.focused() == null) menu.focus()
+                val items = railItems()
                 when {
-                    ok -> { if (repeat == 0) menu.press(); return true }
-                    menu.key(code) { if (railFromPlayback) { close() } else { s = S.GROUPS } } -> Unit
+                    code == KeyEvent.KEYCODE_DPAD_UP -> railIdx = (railIdx - 1).coerceAtLeast(0)
+                    code == KeyEvent.KEYCODE_DPAD_DOWN -> railIdx = (railIdx + 1).coerceAtMost(items.size - 1)
+                    // only picking a page closes Live
+                    ok -> { if (repeat == 0) { close(); host.browse(items[railIdx].first) }; return true }
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (railFromPlayback) { close(); return true }; s = S.GROUPS }
+                    code == KeyEvent.KEYCODE_DPAD_LEFT -> Unit
                     else -> return false
                 }
                 render()
@@ -470,6 +465,18 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             .setNegativeButton("Cancel", null).show()
     }
 
+    /** Marquee's side menu, the pages shown on Home (Live TV itself left out) */
+    private fun railItems(): List<Triple<String, Int, String>> = listOfNotNull(
+        Triple("search", R.drawable.ic_mq_search, "Search"),
+        Triple("discover", R.drawable.ic_mq_discover, "Discover"),
+        Triple("home", R.drawable.ic_mq_home, "Home"),
+        Triple("shows", R.drawable.ic_mq_tv, "Shows").takeIf { Prefs.showShows },
+        Triple("movies", R.drawable.ic_mq_movie, "Movies").takeIf { Prefs.showMovies },
+        Triple("collections", R.drawable.ic_mq_collections, "Collections").takeIf { Prefs.showMovies },
+        Triple("mylist", Icons.MY_LIST, "My List").takeIf { Prefs.showLibrary },
+        Triple("settings", R.drawable.ic_mq_settings, "Settings"),
+    )
+
     /** The Down row's cards: recent channels (the playing one left out) or favourites */
     private fun downList() = if (downTab == 1) Live.favorites() else Live.recent().filter { it.id != playing?.id }
 
@@ -516,7 +523,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         guideBox.visibility = if (s == S.GUIDE) View.VISIBLE else View.GONE
         // the Sources panel opened from the list keeps the list beside it
         if (s == S.SOURCES && srcFrom == S.LIST) { listBox.visibility = View.VISIBLE; drawList() }
-        if (s != S.RAIL) menu.view.visibility = View.GONE
+        railBox.visibility = if (s == S.RAIL) View.VISIBLE else View.GONE
         banner.visibility = if (s == S.BANNER) View.VISIBLE else View.GONE
         recentBox.visibility = if (s == S.RECENT) View.VISIBLE else View.GONE
         when (s) {
@@ -526,7 +533,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             S.SIDE -> drawSide()
             S.SOURCES -> drawSources()
             S.GUIDE -> drawGuide()
-            S.RAIL, S.NONE -> Unit
+            S.RAIL -> drawRail()
+            S.NONE -> Unit
         }
     }
 
@@ -639,6 +647,18 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         banner.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val clock = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
         banner.addView(act.label(clock, 20f, Ui.TEXT, bold = true))
+    }
+
+    private fun drawRail() {
+        railBox.removeAllViews()
+        railItems().forEachIndexed { i, (_, icon, name) ->
+            val f = i == railIdx
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
+            row.addView(ImageView(act).apply { setImageResource(icon); if (f) setColorFilter(Ui.BG) }, LinearLayout.LayoutParams(act.dp(24), act.dp(24)))
+            row.addView(act.label(name, 17f, if (f) Ui.BG else Ui.TEXT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = act.dp(18) })
+            focusBg(row, f)
+            railBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(4); bottomMargin = act.dp(4) })
+        }
     }
 
     private fun drawSide() {

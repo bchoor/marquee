@@ -133,12 +133,7 @@ object Plugins {
     fun isStremio(name: String) = !Nuvio.signedIn || name == STREMIO
 
     /** Sets this TV's profile */
-    fun useProfile(name: String) {
-        val changed = name != profile
-        Prefs.setText("profile", name)
-        // that profile's favourites, recents and settings from the server, whichever screen switched it
-        if (changed) PrefsSync.pullSoon()
-    }
+    fun useProfile(name: String) = Prefs.setText("profile", name)
 
     /** How a profile reads on screen: its Nuvio name, else "Stremio" */
     fun profileLabel(name: String) = Nuvio.profile(name)?.name ?: "Stremio"

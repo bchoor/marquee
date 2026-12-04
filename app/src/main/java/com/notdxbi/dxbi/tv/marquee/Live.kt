@@ -62,7 +62,6 @@ object Live {
     fun toggleFavorite(c: Channel): Boolean {
         val on = !isFavorite(c)
         Store.setLiveFav(c.id, on)
-        PrefsSync.favourite(c.id, on, System.currentTimeMillis())
         return on
     }
     /** Favourites in the order they were added */
@@ -173,22 +172,14 @@ object Live {
     /** The channel watched last: the newest recent one */
     var lastId: String
         get() = Store.liveRecent().maxByOrNull { it.value }?.key.orEmpty()
-        set(v) { if (v.isNotEmpty()) seen(v) }
+        set(v) { if (v.isNotEmpty()) Store.putLiveRecent(v) }
 
     fun recent(): List<Channel> = Store.liveRecent().entries.sortedByDescending { it.value }.mapNotNull { byId(it.key) }.filter { isOn(it.playlist) }
 
     /** Clears the recent channels (Live TV's Down row and Home's Live TV row) */
-    fun clearRecent() { val all = Store.liveRecent().keys.toList(); Store.clearLiveRecent(); PrefsSync.recentGone(all) }
+    fun clearRecent() = Store.clearLiveRecent()
 
-    fun watched(c: Channel) = seen(c.id)
-
-    /** A channel watched now: on this TV's recents and the server's (the oldest past the limit leave both) */
-    private fun seen(id: String) {
-        val at = System.currentTimeMillis()
-        val gone = Store.putLiveRecent(id, at)
-        PrefsSync.recent(id, at)
-        PrefsSync.recentGone(gone)
-    }
+    fun watched(c: Channel) = Store.putLiveRecent(c.id)
 
     /**
      * Home's Live TV row: the channels watched most recently, newest first (up to 10), as cards.

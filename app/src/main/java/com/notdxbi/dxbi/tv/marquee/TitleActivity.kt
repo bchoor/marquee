@@ -1209,7 +1209,7 @@ open class TitleActivity : PageActivity() {
         m.optString("logo").takeIf { it.startsWith("http") }?.let { url ->
             logo.load(url) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE }) }
         }
-        runtimeMinutes(m.optString("runtime")).let { if (it in 1..600 && it != adapter.runtimeMin) { adapter.runtimeMin = it; adapter.show(); if (sources.isNotEmpty()) render() } }
+        runtimeMinutes(m.optString("runtime")).let { if (it in 1..600 && it != adapter.runtimeMin) { val before = adapter.cards(); adapter.runtimeMin = it; adapter.show(before); if (sources.isNotEmpty()) render() } }
         trailerYt = Session.trailerId(m)
         trailerButton?.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
         when (mode) {
@@ -1958,8 +1958,8 @@ open class TitleActivity : PageActivity() {
             val seen = HashMap<Int, Int>()
             all.filter { s -> s.key == playing || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
+        val before = adapter.cards()
         val wasWill = adapter.willPlay
-        val wasFirst = adapter.firstDrawn()
         // the card the remote is on, if it is in the list
         val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
         // debug log: whether the list showed its top before the update
@@ -1971,7 +1971,7 @@ open class TitleActivity : PageActivity() {
         adapter.willPlay = if (!downloading && playing == null) pick()?.key else null
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
-        adapter.show()
+        adapter.show(before)
         // over the player: the remote goes to the first card once, when the sources first show
         if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
             overlayFocused = true
@@ -1981,7 +1981,7 @@ open class TitleActivity : PageActivity() {
         // card) stays on the WILL PLAY card, with the list at its top so the card is in view; a remote that moved
         // to another card stays on it (the card slides to its new place)
         val will = adapter.willPlay
-        if (onCard != null && (onCard == wasWill || onCard == wasFirst) && will != null) {
+        if (onCard != null && (onCard == wasWill || onCard == before.firstOrNull()?.s?.key) && will != null) {
             val at = shown.indexOfFirst { it.key == will }
             if (at >= 0) {
                 // the layout that lays out the new cards starts at the top (same frame, never drawn scrolled)
