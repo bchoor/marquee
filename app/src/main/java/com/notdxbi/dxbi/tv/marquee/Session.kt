@@ -142,7 +142,9 @@ private val EPISODE = Regex("""S\d+ E\d+""")
 /** One row of posters (or wide pictures with progress, for Continue watching) */
 class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
                    /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
-                   private val compact: Boolean = false) :
+                   private val compact: Boolean = false,
+                   /** Sports: the name and date go under the picture, never over its art (Bikram, 2026-12-04) */
+                   val below: Boolean = false) :
     RecyclerView.Adapter<CardsAdapter.Holder>() {
     private var items: List<Item> = items
 
@@ -167,7 +169,7 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         val w = ctx.dp(if (wide) (if (compact) 176 else 200) else (if (compact) 100 else 112))
         val h = ctx.dp(if (wide) (if (compact) 99 else 112) else (if (compact) 150 else 168))
         val card = FrameLayout(ctx).apply {
-            layoutParams = if (wide) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
+            layoutParams = if (wide && !below) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
             background = round(Ui.SURFACE_2, 8, ctx)
             foreground = icon(ctx, com.notdxbi.dxbi.tv.R.drawable.mq_focus)
             clipToOutline = true
@@ -182,16 +184,27 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         var sub: android.widget.TextView? = null
         var bar: View? = null
         if (wide) {
-            val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
-            val t2 = ctx.label("", 13f, bold = true)
-            sub = ctx.label("", 11f, Ui.MUTED)
+            val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL
+                if (below) setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) else setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
+            val t2 = ctx.label("", 13f, bold = true).apply { if (below) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
+            sub = ctx.label("", 11f, Ui.MUTED).apply { if (below) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
             words.addView(t2); words.addView(sub)
-            card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            if (!below) card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             card.tag = t2
             val track = View(ctx).apply { setBackgroundColor(Ui.HERO_TRACK) }
             card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
             bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
             card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
+        }
+        if (wide && below) {
+            val box = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                clipChildren = false
+                layoutParams = RecyclerView.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(12) }
+            }
+            box.addView(card)
+            box.addView((card.tag as View).parent as View, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            return Holder(box, card, image, title, sub, bar, null, null)
         }
         if (wide) return Holder(card, card, image, title, sub, bar, null, null)
         // posters: the year on the left under the picture, the IMDb rating on the right
@@ -342,7 +355,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         return Holder(box, title, list)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.items, it.heading, it.count) }) {
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.kind, it.items, it.heading, it.count) }) {
         val row = rows[position]
         // a grid's later lines have no heading: their cards sit right under the line above
         holder.title.visibility = if (row.heading) View.VISIBLE else View.GONE
@@ -357,8 +370,9 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         }
         // the same row with new cards: only the changed cards are drawn again, and the row keeps its place
         val cards = holder.list.adapter as? CardsAdapter
-        if (cards != null && holder.shows == row.title && cards.wide == row.wide) cards.set(row.items)
-        else holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact)
+        val below = row.kind == Sports.KIND
+        if (cards != null && holder.shows == row.title && cards.wide == row.wide && cards.below == below) cards.set(row.items)
+        else holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact, below = below)
         holder.shows = row.title
     }
 }
