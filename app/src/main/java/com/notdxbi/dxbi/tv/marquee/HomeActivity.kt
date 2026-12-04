@@ -392,7 +392,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         else {
             status.visibility = View.VISIBLE
             status.text = when (p) {
-                MY_LIST -> "My List is empty. Hold OK on any title, then My List."
+                MY_LIST -> MY_LIST_EMPTY
                 COLLECTIONS -> "Couldn't load collections. Open the page again to retry."
                 ANIME -> "None of your add-ons has anime catalogs"
                 else -> "Nothing here yet"
@@ -643,6 +643,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         if (rowsFor(page).isEmpty() && page == HOME) status.text = if (!Api.signedIn) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
+        // My List opened directly (or left empty once loading ended): its own empty text, never "Loading…" forever
+        if (rowsFor(page).isEmpty() && page == MY_LIST) { status.visibility = View.VISIBLE; status.text = MY_LIST_EMPTY }
         gate?.done()
     }
 
@@ -808,6 +810,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val MY_LIST_ROW = "My List"
         const val MY_LIST_MOVIES = "Movies"
         const val MY_LIST_SHOWS = "TV Shows"
+        const val MY_LIST_EMPTY = "My List is empty. Hold OK on any title, then My List."
         const val LIVE_ROW = "Live TV"
         const val PINNED = "Pinned collections"
         const val HOME = "home"

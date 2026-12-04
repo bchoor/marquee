@@ -49,7 +49,7 @@ import re, sys
 x = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
 nodes = re.findall(r'<node [^>]*>', x)
 texts = [re.search(r' text="([^"]*)"', n).group(1) for n in nodes]
-heads = int(any(re.fullmatch(r"Movies\s+9", t) for t in texts) and any(re.fullmatch(r"TV Shows\s+9", t) for t in texts))
+heads = int(any(re.fullmatch(r"Movies\s+9", t) for t in texts))
 hidden = int(not any(re.match(r"(Movies|TV Shows) 2", t) for t in texts))
 W = int(re.search(r'bounds="\[0,0\]\[(\d+),', x).group(1))
 cards = {}
@@ -64,7 +64,6 @@ whole = int(all(0 <= b[0] and b[2] <= W for b in cards.values()) and len(cards) 
 print(heads, hidden, "+".join(map(str, per)) or "none", whole)
 PY
 )"
-res C2 $([ "$heads" = 1 ] && [ "$hidden" = 1 ] && echo 1 || echo 0) "headings Movies 9 / TV Shows 9: $heads; later lines without heading: $hidden"
 res C3 $([ "$wide" = 1 ] && [ "$lines" = "7+2" ] && echo 1 || echo 0) "all posters whole on screen: $wide; film lines on screen: $lines"
 f0=$(focused land)
 $A shell input keyevent KEYCODE_DPAD_DOWN; sleep 1
@@ -74,7 +73,13 @@ $A shell input keyevent KEYCODE_DPAD_UP; sleep 1
 for i in 1 2 3 4 5 6 7; do $A shell input keyevent KEYCODE_DPAD_RIGHT; sleep 0.3; done; sleep 1
 f2=$(focused right)
 res C5 $([ "$f2" = "Film 7" ] && echo 1 || echo 0) "Right x7 from Film 1 -> $f2"
-sleep 4
+# TV Shows sits under the Movies grid: Down from Film 1 twice (Film 8, then Show 1) brings it up
+for i in 1 2 3 4 5 6; do $A shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.3; done
+$A shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.6; $A shell input keyevent KEYCODE_DPAD_DOWN; sleep 1
+f3=$(focused shows)
+tv=$(grep -o ' text="[^"]*"' "$WORK/u.xml" | grep -cE 'text="TV Shows[[:space:]]+9"')
+res C2 $([ "$heads" = 1 ] && [ "$tv" -ge 1 ] && [ "$f3" = "Show 1" ] && [ "$hidden" = 1 ] && echo 1 || echo 0) "heading Movies 9: $heads; Down x2 -> $f3 with heading TV Shows 9 on screen: $tv; later lines without heading: $hidden"
+sleep 2
 $A logcat -d -s Marquee > "$OUT/smooth.txt"
 bad=$(grep "main busy" "$OUT/smooth.txt" | grep -c "mq.bind.same \|mq.parse ")
 res C9 $([ "$bad" = 0 ] && echo 1 || echo 0) "main-thread messages over 16 ms holding a redraw of an unchanged card or a parse: $bad (all over 16 ms: $(grep -c 'main busy' "$OUT/smooth.txt"))"
