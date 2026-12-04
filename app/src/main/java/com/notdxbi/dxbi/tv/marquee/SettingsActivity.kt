@@ -251,7 +251,7 @@ open class SettingsActivity : PageActivity() {
         if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name == "Add-ons") render() }
     }
 
-    /** Back: from a section's rows to its name; from the names, the side menu (then "Press Back again to exit") */
+    /** Back: from a section's rows to its name; from the names, the side menu (then Back exits Marquee) */
 
 
     private fun railItem(i: Int, s: Section): LinearLayout = LinearLayout(this).apply {
