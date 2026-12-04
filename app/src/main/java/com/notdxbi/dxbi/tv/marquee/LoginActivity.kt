@@ -62,7 +62,7 @@ class LoginActivity : AppCompatActivity() {
                 Api.authKey = key
                 Session.addons = emptyList()
                 if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "stremio signed in")
-                startActivity(Intent(this@LoginActivity, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this@LoginActivity, ProfilePickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
                 return@launch
             }

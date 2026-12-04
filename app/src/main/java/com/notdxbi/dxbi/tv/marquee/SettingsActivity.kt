@@ -299,6 +299,8 @@ open class SettingsActivity : PageActivity() {
 
     /** Builds the section's rows again (after a change that alters them), keeping the remote's place */
     private fun render() {
+        // a load that finishes inside onCreate, before the page is built (Plugins.list() with no server returns at once): onCreate draws it
+        if (!::list.isInitialized) return
         val focusedIndex = rowViews.indexOfFirst { it?.isFocused == true }
         val stay = inRows && focusedIndex >= 0
         rebuilding = stay
@@ -836,7 +838,7 @@ open class SettingsActivity : PageActivity() {
                 if (Plugins.profile == Plugins.STREMIO) Prefs.setText("profile", "")
                 Play.library.clear()
                 Session.addons = emptyList()
-                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) HomeActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) ProfilePickerActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)
@@ -849,7 +851,7 @@ open class SettingsActivity : PageActivity() {
             .setMessage("Your Nuvio account, profiles and add-ons stay as they are. This TV keeps only the Stremio account's profile and add-ons.")
             .setPositiveButton("Sign out") { _, _ ->
                 Nuvio.signOut()
-                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) HomeActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) ProfilePickerActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)
