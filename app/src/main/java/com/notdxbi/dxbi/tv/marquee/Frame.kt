@@ -665,13 +665,17 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
         avatar()
     }
 
-    /** The active profile's Trakt picture in place of its letter ring */
+    /** The active profile's picture: its Nuvio one, else its Trakt one ("" none), as on Who's watching? */
+    private fun pic() = Nuvio.avatar(Plugins.profile).ifEmpty { Trakt.avatar(Plugins.profile) }
+
+    /** The active profile's picture in place of its letter ring */
     private fun avatar() {
-        val url = Trakt.avatar(Plugins.profile).takeIf { it.isNotEmpty() } ?: return
+        val url = pic().takeIf { it.isNotEmpty() } ?: return
         val img = items["profile"]?.getChildAt(0) as? ImageView ?: return
         coil3.SingletonImageLoader.get(act).enqueue(coil3.request.ImageRequest.Builder(act).data(url).size(act.dp(24))
             .transformations(coil3.transform.CircleCropTransformation())
-            .target(onSuccess = { i -> img.setImageDrawable(i.asDrawable(act.resources)); img.imageTintList = null }).build())
+            // only if the profile still has this picture: a switch while it loads must not get the last profile's picture
+            .target(onSuccess = { i -> if (pic() == url) { img.setImageDrawable(i.asDrawable(act.resources)); img.imageTintList = null } }).build())
     }
 
     private fun shutBackground() = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.MENU_SHUT, Color.TRANSPARENT))
@@ -685,7 +689,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
             val label = Plugins.profileLabel(Plugins.profile)
             item.contentDescription = label
             (item.getChildAt(1) as TextView).text = label
-            if (Trakt.avatar(Plugins.profile).isEmpty()) (item.getChildAt(0) as ImageView).setImageDrawable(LetterIcon(label, act))
+            if (pic().isEmpty()) (item.getChildAt(0) as ImageView).setImageDrawable(LetterIcon(label, act))
             else avatar()
         }
         for ((key, on) in listOf(HomeActivity.MOVIES to Prefs.showMovies, HomeActivity.COLLECTIONS to Prefs.showMovies, HomeActivity.SHOWS to Prefs.showShows,
@@ -702,7 +706,7 @@ class SideMenu(private val act: PageActivity, private var here: String, private 
     private fun paint() {
         for ((key, item) in items) {
             val gold = key == here
-            if (!(key == "profile" && Trakt.avatar(Plugins.profile).isNotEmpty())) (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.WARN else Color.WHITE)
+            if (!(key == "profile" && pic().isNotEmpty())) (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.WARN else Color.WHITE)
             (item.getChildAt(1) as TextView).setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                 intArrayOf(Color.WHITE, if (gold) Ui.WARN else Ui.MUTED)))
         }
