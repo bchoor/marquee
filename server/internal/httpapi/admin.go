@@ -128,34 +128,17 @@ func (s *server) adminTVForget(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// adminOverview gathers the Overview tiles: Trakt, library, pictures, notes.
+// adminOverview gathers the Overview tiles: library, pictures, notes.
 func (s *server) adminOverview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	out := map[string]any{"version": config.Version}
-	if s.Trakt.SignedIn() {
-		t := map[string]any{"user": s.Trakt.Status()["user"]}
-		for _, row := range s.Trakt.Rows(ctx) {
-			if row.Title == "Trakt Watchlist" {
-				t["watchlist"] = len(row.Items)
-			}
-		}
-		out["trakt"] = t
-	}
 	out["library"] = s.Library.Counts(ctx)
 	var notes []map[string]string
 	note := func(title, text string) { notes = append(notes, map[string]string{"title": title, "note": text}) }
 	c := s.Config
-	if c.MDBListKey == "" {
-		note("MDBList has no key.", "Rotten Tomatoes and Metacritic scores stay hidden on the TVs.")
-	}
 	if c.TMDBToken == "" {
 		note("TMDB has no key.", "Search, Discover and artwork need it.")
-	}
-	if c.TraktClientID == "" {
-		note("Trakt has no app keys.", "Trakt rows stay off Home.")
-	} else if !s.Trakt.SignedIn() {
-		note("Trakt is not signed in.", "Sign in under Settings, Integrations.")
 	}
 	if c.RadarrURL == "" || c.RadarrKey == "" {
 		note("Radarr is not set up.", "Downloads stay off.")
@@ -181,10 +164,8 @@ type integration struct {
 }
 
 var integrations = []integration{
-	{"trakt", []string{"TRAKT_CLIENT_ID", "TRAKT_CLIENT_SECRET"}, testTrakt},
 	{"jellyfin", []string{"JELLYFIN_URL", "JELLYFIN_API_KEY"}, testJellyfin},
 	{"tmdb", []string{"TMDB_TOKEN"}, testTMDB},
-	{"mdblist", []string{"MDBLIST_API_KEY"}, testMDBList},
 	{"radarr", []string{"RADARR_URL", "RADARR_API_KEY"}, testRadarr},
 }
 
@@ -244,15 +225,7 @@ func (s *server) adminSettings(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, "no-store", map[string]any{
 		"integrations": out,
 		"scrub":        map[string]any{"on": s.Scrub != nil},
-		"trakt":        s.traktState(),
 	})
-}
-
-func (s *server) traktState() map[string]any {
-	if s.Trakt == nil {
-		return map[string]any{"signedIn": false}
-	}
-	return s.Trakt.Status()
 }
 
 // adminTest runs an integration's test with the values the server runs with.
@@ -406,22 +379,6 @@ func testTMDB(ctx context.Context, v func(string) string) (bool, string) {
 
 var hex32 = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
 
-// testMDBList asks for the key's own account (GET /user), not a title.
-func testMDBList(ctx context.Context, v func(string) string) (bool, string) {
-	key := v("MDBLIST_API_KEY")
-	if key == "" {
-		return false, "No key"
-	}
-	code, err := call(ctx, "MDBList", http.MethodGet, "https://api.mdblist.com/user?apikey="+url.QueryEscape(key), nil, nil)
-	if err != nil {
-		return false, err.Error()
-	}
-	if code >= 300 {
-		return false, refused(code)
-	}
-	return true, "The key works"
-}
-
 func testJellyfin(ctx context.Context, v func(string) string) (bool, string) {
 	b, ok := base(v("JELLYFIN_URL"))
 	if !ok {
@@ -460,20 +417,4 @@ func testRadarr(ctx context.Context, v func(string) string) (bool, string) {
 		return false, refused(code)
 	}
 	return true, "Radarr " + st.Version
-}
-
-func testTrakt(ctx context.Context, v func(string) string) (bool, string) {
-	id := v("TRAKT_CLIENT_ID")
-	if id == "" {
-		return false, "No app keys"
-	}
-	code, err := call(ctx, "Trakt", http.MethodGet, "https://api.trakt.tv/movies/trending?limit=1",
-		map[string]string{"trakt-api-key": id, "trakt-api-version": "2", "Content-Type": "application/json"}, nil)
-	if err != nil {
-		return false, err.Error()
-	}
-	if code >= 300 {
-		return false, refused(code)
-	}
-	return true, "The app keys work"
 }

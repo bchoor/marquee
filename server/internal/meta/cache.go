@@ -1,4 +1,4 @@
-// Package meta holds the metadata routes: TMDB pass-through and MDBList scores,
+// Package meta holds the metadata routes: TMDB pass-through and person search,
 // with a memory and disk cache under <data>/meta.
 package meta
 

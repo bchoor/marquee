@@ -5,12 +5,11 @@ The [Marquee](https://github.com/bchoor/marquee) TV app works on its own against
 - scrub pictures (BIF): a TV makes them while it plays a film and hands them in; the server keeps them and gives them to the next TV. The server makes none itself and never reads a stream
 - your Emby or Jellyfin library (Plex later)
 - Radarr (Sonarr later)
-- TMDB lookups and MDBList scores (IMDb, Rotten Tomatoes, Metacritic), with the keys held on the server
-- one Trakt account for the household: curated Home rows, watchlist and watched history
+- TMDB lookups, with the key held on the server
 
 The app talks to the server directly over plain HTTP routes; it is not a Stremio add-on. marquee-server never touches torrents, Usenet or indexers.
 
-Status: skeleton plus library, TMDB and scores routes. `/server.json` reports a feature `true` only when this build implements it.
+Status: `/server.json` reports a feature `true` only when this build implements it.
 
 ## Routes
 
@@ -18,21 +17,9 @@ Status: skeleton plus library, TMDB and scores routes. `/server.json` reports a 
 |---|---|
 | `GET /healthz` | `ok`, always open |
 | `GET /server.json` | capability document |
-| `GET /library/movie/{imdb}` | `{"sources":[{server,fileKey,title,url,size,resolution,hdr,audio}]}` (404 until Jellyfin or Emby is configured) |
-| `GET /library/series/{imdb}/{season}/{episode}` | same shape for one episode |
 | `GET /icon.png` | the app icon, for the Unraid template (always open) |
-| `GET /tmdb/3/...`, `GET /omdb/{imdb}.json` | cached TMDB lookups / MDBList scores (the scores route keeps its old name for the TVs) |
-| `GET /events` | server-sent events: `trakt.rows` when the Trakt rows change, `trakt.progress` when the watch state changes; a `: ping` comment every 25 s |
-| `GET /trakt/status` | `{signedIn,user,pending,error}` (404 until `TRAKT_CLIENT_ID` is set) |
-| `POST /trakt/signin` / `DELETE /trakt/signin` | start a device-code sign-in (`{userCode,verificationUrl,expires}`; the server polls Trakt itself) / sign out |
-| `GET /trakt/rows` | `{"rows":[{title,kind,items:[{id,type,name,year,description,poster,background}]}]}`: Watchlist, the account's own lists, Recommended, Trending; rebuilt when Trakt shows activity (checked once a minute; Trakt has no webhooks) and every 6 h |
-| `POST /trakt/watchlist` | `{id,type,on}` adds to or takes off the watchlist |
-| `POST /trakt/watched` | `{id,type,season,episode}` marks a film or episode watched |
-| `GET /trakt/progress` | the shared watch state: `playback` (paused films and episodes, percent, newest first), `watched` (ids, episodes as `tt…:season:episode`) and `spots` (where each cut was left, ms, as the TVs reported it; Trakt keeps no cut); event `trakt.progress` when it changes |
-| `POST /trakt/progress` | `{id,type,season,episode,progress}` saves where it stopped (percent); `progress: 0` forgets it |
-| `POST /trakt/playing` | `{id,type,season,episode,progress,state,cut,ms,durationMs}` a TV report, every 10 s while it plays and at once on `paused` or `stopped`; the server sends the spot to Trakt on a pause or a stop, and for a TV that goes quiet while `playing` (crash, power off) after 60 s; a spot Trakt refused is tried again every 15 s |
-| `GET /trakt/ratings` | thumbs on films and whole shows: `{"ratings": {"tt…": "up" \| "down"}}`, from Trakt ratings (7-10 up, 1-4 down) |
-| `POST /trakt/ratings` | `{id,type,thumb}` sets thumbs up (Trakt 10), down (Trakt 1), or `thumb: ""` clears the rating |
+| `GET /tmdb/3/...` | cached TMDB lookups |
+| `GET /events` | server-sent events: `radarr.queue` when the download queue changes; a `: ping` comment every 25 s |
 | `GET /household` / `PUT /household` | what every TV shares: `{traktClientId,traktClientSecret,mainName,profiles:[{name,avatar}],updatedAt}`; a PUT older than the held copy answers 409; a PUT with a new Trakt Client ID that Trakt refuses answers 422 (502 when Trakt can't be reached) and nothing is kept. The app calls Trakt itself; the server only keeps this copy for new TVs |
 | `GET /dead-sources` / `POST /dead-sources` | sources marked DOWN on any TV: `{"marks":{key:{at,dead}}}` (`dead: false` is a clear; the newer wins; a week kept) |
 | `GET /spots?profile=` / `POST /spots?profile=` | a profile's spot in each film or episode, per cut (`{id,cut,ms,durationMs,at}`), sent every 5 s while a TV plays; `ms: 0` forgets the title |
@@ -45,9 +32,7 @@ Status: skeleton plus library, TMDB and scores routes. `/server.json` reports a 
 | `/plugins/{id}/{op}/...` | passed through to a plugin; see [docs/plugins.md](docs/plugins.md) |
 | `GET /plugins/{id}/stremio/manifest.json` | the same plugin as a Stremio add-on (rows, meta, streams with DRM details) |
 
-Library routes answer an empty list with `X-Server-Error` when the media server is down, and send `Cache-Control: private` (URLs carry the server key). Other headers: `X-Server-Cache`.
-
-Trakt routes serve one account per app profile: no `X-Marquee-Profile` header (or `main`) is the main account; any other profile name (lower-case letters, digits, dashes) has its own sign-in, rows and progress, kept in `<SERVER_DATA>/trakt/profile-<name>.json`. (Newer apps call Trakt themselves; these routes stay for older ones.)
+TMDB answers carry `X-Server-Cache` (hit, miss or stale).
 
 What the TVs share (`/household`, `/dead-sources`, `/spots`) is kept in `<SERVER_DATA>` (mode 600). The household's Trakt client secret sits there like the server's other keys, so the server belongs on the home network only (or behind `SERVER_TOKEN`). It is never logged.
 
@@ -68,8 +53,6 @@ The admin page (Settings, Integrations) can set the keys and addresses too. It k
 | `JELLYFIN_PUBLIC_URL` | = `JELLYFIN_URL` | base put in stream URLs |
 | `EMBY_URL`, `EMBY_API_KEY`, `EMBY_USER_ID`, `EMBY_PUBLIC_URL` | unset | |
 | `TMDB_TOKEN` | unset | read token or API key |
-| `MDBLIST_API_KEY`, `MDBLIST_DAILY_STOP` | unset, `900` | free key at mdblist.com Preferences: 1,000 requests a day |
-| `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET` | unset | from trakt.tv/oauth/applications; the secret is optional (newer apps sign in without one). The sign-in is kept in `<data>/trakt/default.json` (mode 600) |
 | `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
 | `RADARR_URL`, `RADARR_API_KEY` | unset | downloads go through Radarr; its Connect, Webhook can call `POST /radarr/webhook` so the queue updates at once |
 | `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | content-source plugins, each its own HTTP service: `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the reference [example plugin](examples/plugin-example/main.go) |

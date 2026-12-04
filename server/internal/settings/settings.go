@@ -17,14 +17,11 @@ import (
 
 // Keys are the variables the admin page may set; Secret ones are never sent back.
 var Keys = map[string]bool{ // name -> secret
-	"JELLYFIN_URL":        false,
-	"JELLYFIN_API_KEY":    true,
-	"TMDB_TOKEN":          true,
-	"MDBLIST_API_KEY":     true,
-	"RADARR_URL":          false,
-	"RADARR_API_KEY":      true,
-	"TRAKT_CLIENT_ID":     true,
-	"TRAKT_CLIENT_SECRET": true,
+	"JELLYFIN_URL":     false,
+	"JELLYFIN_API_KEY": true,
+	"TMDB_TOKEN":       true,
+	"RADARR_URL":       false,
+	"RADARR_API_KEY":   true,
 }
 
 // Store is the file and the environment under it.
