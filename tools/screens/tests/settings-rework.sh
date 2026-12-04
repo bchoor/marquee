@@ -48,7 +48,7 @@ chk Player "Load ahead|Memory cap|Start playing after|Scrub steps|Autoplay next 
 chk "Audio & subtitles" "Audio language|Convert TrueHD|Convert DTS|Sound output|Night mode|Subtitles|Subtitle language|In the file first|SDH first|Size|Background|Match frame rate"
 chk "Stream list" "Resolution|Must have|Sources per resolution|Largest 4K file|Largest 1080p file|Hide CAM, TS and screeners|Hide 720p when 1080p exists|Instant sources first"
 chk Home "Pages|Continue watching first|Rows on Home|Hide what I've watched|Play the trailer in the banner"
-chk "Local library" "Media server|Media server account|Show Jellyfin rows on Home|Prefer my copy|Server address|Channel playlist|Channel guide"
+chk "Local library" "Media server|Media server account|Show Jellyfin rows on Home|Server address|Channel playlist|Channel guide"
 chk App "Screensaver|Stream stats overlay|Send log|Version"
 res C10 $ok "rows as v0.2.49 minus Trakt app, TMDB key, Arrange rows$detail"
 

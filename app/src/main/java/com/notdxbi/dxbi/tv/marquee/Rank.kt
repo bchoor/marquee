@@ -285,7 +285,8 @@ class Source(val addon: Addon, val json: JSONObject) {
         fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = ""): List<Source> {
             val has1080 = list.any { it.res in 1080..2159 }
             val kept = list.filter { s ->
-                (keep.isNotEmpty() && s.key == keep) || !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
+                // your own library's files are never hidden (Bikram, 2026-12-04: "all local stuff should show")
+                s.local || (keep.isNotEmpty() && s.key == keep) || !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
                     !(Prefs.hide720 && has1080 && s.res in 720..1079)
             }
             // files over the size limits are never hidden: they go after the rest (so behind More)
@@ -325,16 +326,10 @@ class Source(val addon: Addon, val json: JSONObject) {
         }
 
         /**
-         * Settings → Local library → Prefer my copy. "When as good": an Emby file goes first when its
-         * resolution and picture are at least those of the best add-on source. "Always": Emby files go first.
+         * Your own library's files go first, whatever their resolution or picture (Bikram, 2026-12-04: "all local stuff
+         * should show all the way at the top, regardless of resolution"); each side keeps its order (the sort is stable)
          */
-        private fun preferMine(list: List<Source>): List<Source> {
-            val mine = list.filter { it.local }
-            if (mine.isEmpty() || Prefs.embyPrefer == 0) return list
-            val best = list.firstOrNull { !it.local } ?: return list
-            val first = if (Prefs.embyPrefer == 2) mine else mine.filter { it.resTier >= best.resTier && it.picture >= best.picture }
-            return first + (list - first.toSet())
-        }
+        private fun preferMine(list: List<Source>): List<Source> = list.sortedBy { !it.local }
     }
 }
 

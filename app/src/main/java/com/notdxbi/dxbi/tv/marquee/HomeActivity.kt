@@ -174,8 +174,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (i.hasExtra("testDaily")) Prefs.setText("test_daily", i.getStringExtra("testDaily").orEmpty())
         if (i.hasExtra("testAddonsEmpty")) Prefs.setOn("test_addons_empty", i.getBooleanExtra("testAddonsEmpty", false))
         // "testProviders": stand-in sources from four add-ons and five providers (tools/screens/tests/providers.sh), "1" with
-        // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
-        if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }
+        // a Jellyfin copy, "2" without, "3" with a 720p Jellyfin copy, "" off (no source remembered for the test film); "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
+        if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset(); Prefs.setTextQuiet("last_source:tt0111161", "") }
         i.getStringExtra("testDead")?.split(',')?.filter { it.isNotEmpty() }?.forEach { DeadSources.mark(it) }
         // "testPickTitle": whose From filter testPick sets (the test film tt0111161 when not given)
         i.getStringExtra("testPick")?.let { TitleFilters.set(i.getStringExtra("testPickTitle") ?: "tt0111161", "From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }

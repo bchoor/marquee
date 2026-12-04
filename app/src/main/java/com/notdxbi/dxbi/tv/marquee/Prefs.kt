@@ -151,8 +151,6 @@ object Prefs {
 
     // ---- Local library (Emby; the server, token and user are kept by [Emby]) ----
     val embyRows get() = on("emby_rows", true)
-    /** 0 off, 1 when as good as the best add-on source, 2 always */
-    val embyPrefer get() = choice("emby_prefer", 1).coerceIn(0, 2)
 
     // ---- Account & app ----
     val SCREENSAVER = listOf(0, 5, 10)

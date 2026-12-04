@@ -158,7 +158,6 @@ open class SettingsActivity : PageActivity() {
             if (Emby.signedIn) Row.Action("${Emby.serverName} account", "Signed in as ${Emby.userName} · stored on this TV only", "Sign out") { embySignOut() }
             else Row.Action("Media server account", "Sign in to Jellyfin to list your copies as sources and show their rows", "Sign in") { embySignIn() },
             Row.Sw("Show ${Emby.serverName} rows on Home", "Recently added movies and shows", "emby_rows", true),
-            Row.Opt("Prefer my copy", "Put your own file first: when its resolution and picture match the best source, or always", "emby_prefer", listOf("Off", "When as good", "Always"), 1),
             Row.Head("Marquee server"),
             Row.Action("Server address", MarqueeServer.address.removePrefix("https://").removePrefix("http://").let { a ->
                 if (a.isEmpty()) "Not set · your own Marquee server adds preview pictures to streams" else "$a · preview pictures for streams"

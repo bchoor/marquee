@@ -1736,6 +1736,7 @@ open class TitleActivity : PageActivity() {
         showAll = false
         // debug builds only: tools/screens/tests/providers.sh's stand-ins, one release on Real-Debrid (from Torrentio and
         // AIOStreams) and on TorBox, an Easynews++ file, an altmount file (it names only its indexer) and, with "1", a Jellyfin copy
+        // (1080p; "3": 720p)
         if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) {
             val base = "http://10.0.2.2:8096"
             fun addon(id: String, name: String) = Addon("$base/$id/manifest.json", JSONObject().put("id", "test.$id").put("name", name))
@@ -1750,8 +1751,13 @@ open class TitleActivity : PageActivity() {
                 src(addon("aio", "AIOStreams"), "[RD⚡] AIOStreams 4K", "$uhd\n💾 20 GB", uhd),
                 src(addon("en", "Easynews++"), "Easynews++\n1080p", "Film.1080p.WEB.mkv\n💾 8 GB", "Film.1080p.WEB.mkv"),
                 src(addon("alt", "AltMount"), "AltMount FHD - Film [1080p]", "Film.1080p.BluRay.mkv\n💾 9 GB 🌐 NZBHydra2", "Film.1080p.BluRay.mkv"),
-            ) + if (Prefs.text("test_providers") != "1") emptyList() else listOf(Source(Emby.addon, JSONObject().put("url", "$base/film.mp4")
-                .put("name", "Jellyfin").put("title", "Film.1080p.Remux.mkv").put("behaviorHints", JSONObject().put("filename", "Film.1080p.Remux.mkv"))))
+            ) + when (Prefs.text("test_providers")) {
+                // "3" (local-first.sh C2): the Jellyfin copy is a 720p file, below every other source's resolution
+                "1", "3" -> (if (Prefs.text("test_providers") == "3") "Film.720p.WEB.mkv" else "Film.1080p.Remux.mkv").let { f ->
+                    listOf(Source(Emby.addon, JSONObject().put("url", "$base/film.mp4").put("name", "Jellyfin").put("title", f)
+                        .put("behaviorHints", JSONObject().put("filename", f)))) }
+                else -> emptyList()
+            }
             merge(list)
             android.util.Log.i("MarqueeProvider", "keys: ${sources.joinToString(" ") { it.key }}")
             paintPlay()
