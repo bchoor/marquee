@@ -11,7 +11,7 @@ RUN bunx --bun vite build
 
 FROM golang:1.24-bookworm AS build
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=0.1.0
