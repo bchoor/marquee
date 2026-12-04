@@ -304,7 +304,7 @@ object Store {
     const val MAX_RECENT = 12
     fun liveRecent(): Map<String, Long> { loaded(); return liveRecent }
     /** A channel watched now: it goes first, the oldest past [MAX_RECENT] go */
-    fun putLiveRecent(channel: String, at: Long = System.currentTimeMillis()) {
+    fun putLiveRecent(channel: String, at: Long = System.currentTimeMillis()): List<String> {
         loaded()
         liveRecent[channel] = at
         val old = if (liveRecent.size > MAX_RECENT) liveRecent.entries.sortedBy { it.value }.take(liveRecent.size - MAX_RECENT).map { it.key } else emptyList()
@@ -313,6 +313,24 @@ object Store {
             d.insertWithOnConflict("live_recent", null, ContentValues().apply { put("channel", channel); put("at", at) }, SQLiteDatabase.CONFLICT_REPLACE)
             old.forEach { d.delete("live_recent", "channel = ?", arrayOf(it)) }
         }
+        return old
+    }
+
+    /**
+     * The server's favourite and recent channels for this profile (PrefsSync), in place of this TV's;
+     * true when they differ. Recents past [MAX_RECENT] are left out.
+     */
+    fun replaceLive(fav: Map<String, Long>, recent: Map<String, Long>): Boolean {
+        loaded()
+        val rec = recent.entries.sortedByDescending { it.value }.take(MAX_RECENT).associate { it.key to it.value }
+        if (fav == HashMap(liveFav) && rec == HashMap(liveRecent)) return false
+        liveFav.clear(); liveFav.putAll(fav); liveRecent.clear(); liveRecent.putAll(rec)
+        write("live fav+recent from the server") { d ->
+            d.delete("live_fav", null, null); d.delete("live_recent", null, null)
+            fav.forEach { (c, at) -> d.insert("live_fav", null, ContentValues().apply { put("channel", c); put("at", at) }) }
+            rec.forEach { (c, at) -> d.insert("live_recent", null, ContentValues().apply { put("channel", c); put("at", at) }) }
+        }
+        return true
     }
     fun clearLiveRecent() { loaded(); liveRecent.clear(); write("live recent cleared") { d -> d.delete("live_recent", null, null) } }
 
