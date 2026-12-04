@@ -405,6 +405,7 @@ object Play : PlaybackBus.Listener {
 
     /** In Marquee's own player; in the YouTube app only when YouTube's addresses can't be read */
     fun trailer(activity: Activity, ytId: String, title: String = "") = scope.launch {
+        android.util.Log.i("MarqueeTrailer", "play $ytId") // which trailer a button chose, in our player or YouTube's
         val note = Toast.makeText(activity, "Loading the trailer…", Toast.LENGTH_SHORT).apply { show() }
         val s = Trailer.streams(ytId)
         note.cancel()
