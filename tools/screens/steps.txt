@@ -74,10 +74,8 @@ nav-disc-menu-right: RIGHT WAIT1
 nav-disc-grid-down: DOWN DOWN DOWN WAIT2
 # expect: menu open (Back on a top-level page)
 nav-disc-back: BACK WAIT1
-# expect: "Press Back again to exit" shown
-nav-disc-back-note: BACK WAIT1
-# expect: note gone, menu shut, focus on the poster it left
-nav-disc-back-return: WAIT4 RIGHT WAIT1
+# expect: menu shut, focus on the poster it left (a second Back here would exit Marquee)
+nav-disc-back-return: RIGHT WAIT1
 # expect: quick menu beside the poster; arrows sideways do nothing; Back returns to the same poster
 nav-disc-quick: START WAIT20 LEFT UP OK WAIT8 DOWN HOLD LEFT RIGHT WAIT1
 nav-disc-quick-back: BACK WAIT1
