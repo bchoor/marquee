@@ -5,9 +5,7 @@ name: Runtime check
 # separately. It runs on main's app only, as the before (C1 and C2 should fail there); the after is the Screens
 # check with tools/screens/tests/runtime.txt.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['tools/screens/runtime.sh', '.github/workflows/runtime.yml', 'app/src/main/java/com/notdxbi/dxbi/tv/PlayerActivity.kt']
+  workflow_dispatch:
 
 jobs:
   runtime:

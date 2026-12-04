@@ -106,4 +106,4 @@ A small change that passed its criteria goes straight to the release thread. No 
 
 ## Status
 
-This is the spec. `.github/workflows/screens.yml` still runs the 25-minute full walk until Bikram approves the change to CI.
+CI is lint and build only (Bikram, 2026-12-03): `.github/workflows/check.yml` runs on every PR. Tests run on the Mac mini emulators; Screens, Test, Playback and the single emulator checks start only by hand.

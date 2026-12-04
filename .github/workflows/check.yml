@@ -1,0 +1,57 @@
+name: Check
+
+# The only check on a pull request: lint and build (Bikram, 2026-12-03: "CI is lint and build only").
+# No tests, screens or emulator runs here. Criteria tests run on the Mac mini emulators (REVIEW.md);
+# the emulator workflows (Screens, Test, Playback and the single checks) can only be started by hand.
+on:
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "server/**"
+      - ".github/workflows/server.yml"
+      - "LICENSE"
+      - "LICENSES/**"
+      - "REUSE.toml"
+      - "site/**"
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint-build:
+    name: lint + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Tokens only (no colour typed outside Ui.kt)
+        run: |
+          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/com/notdxbi/dxbi/tv/marquee --include=*.kt | grep -v "/Ui.kt:"; then
+            echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
+          fi
+
+      - name: Smooth lists (no full-list redraw, no add-on answer read on the main thread)
+        run: |
+          # CLAUDE.md "Smooth lists": every list changes through swapIn() in Ui.kt
+          if grep -rnE "notifyDataSetChanged|notifyItemRangeChanged" app/src --include=*.kt; then
+            echo "::error::A list redraws every card. Change it with swapIn() (Ui.kt) instead; see CLAUDE.md, Smooth lists"; exit 1
+          fi
+          if grep -rn "Api\.get(" app/src --include=*.kt; then
+            echo "::error::Use Api.read(url) { parse }, so the answer is parsed off the main thread; see CLAUDE.md, Smooth lists"; exit 1
+          fi
+
+      - name: Android lint and debug APK
+        run: ./gradlew lintFullDebug assembleFullDebug --no-daemon

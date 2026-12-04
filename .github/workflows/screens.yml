@@ -20,17 +20,6 @@ on:
         description: "Steps files to run, or full"
         required: true
         default: full
-  pull_request:
-    types: [opened, synchronize, reopened, edited]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "server/**"
-      - ".github/workflows/server.yml"
-      - "LICENSE"
-      - "LICENSES/**"
-      - "REUSE.toml"
-      - "site/**"
 
 jobs:
   screens:
