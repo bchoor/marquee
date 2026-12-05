@@ -88,6 +88,14 @@ android {
             // the emulator is x86 (left off while the release splits are on: the two can't be set together)
             if (!releaseSplits) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
         }
+        // Marquee Dev: the debug build as its own app (com.bchoor.marquee.dev), so a test build installs beside
+        // Marquee on the Cube without replacing it. One fixed ID: every Dev build updates the same Dev app.
+        // Its label comes from src/dev/res. assembleFullDev builds it; debug (the emulator tests) is unchanged.
+        create("dev") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".dev"
+            matchingFallbacks += listOf("debug")
+        }
         release {
             // one APK per processor (splits below), so each carries only its own native code
             isMinifyEnabled = true
@@ -95,6 +103,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (signingValue("storeFile", "DXBI_TV_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")
         }
+    }
+
+    // Marquee Dev carries the debug build's extras too (its sample add-ons and adb-openable pages)
+    sourceSets.getByName("dev") {
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+        assets.srcDir("src/debug/assets")
     }
 
     // Release builds come out as two APKs, one per processor: marquee-arm32 (armeabi-v7a, the Bravia and the

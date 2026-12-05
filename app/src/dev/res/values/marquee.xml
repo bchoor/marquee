@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Marquee Dev: the test app's name on the TV's home screen. -->
+<resources>
+    <string name="marquee_name">Marquee Dev</string>
+</resources>
