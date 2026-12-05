@@ -888,12 +888,16 @@ open class TitleActivity : PageActivity() {
         words.addView(headNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         summary = pill(listOf("All", "Any quality"), arrow = false, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
+        // Refresh asks every add-on again, past the 10-minute list, and lets this title's DOWN sources be tried again (Bikram, 2026-12-05)
+        val refresh = pill(listOf("Refresh"), arrow = false, sizeSp = 10f, quiet = true).apply { setOnClickListener { refreshSources() } }
+        head.addView(refresh, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         head.addView(summary)
         // the summary pill's middle lines up with the note's (the count, what the indexers are doing), not the big heading's
         head.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val noteMid = words.top + headNote.top + headNote.height / 2f
             val dy = noteMid - (summary.top + summary.height / 2f)
             if (kotlin.math.abs(summary.translationY - dy) > 0.5f) summary.translationY = dy
+            if (kotlin.math.abs(refresh.translationY - dy) > 0.5f) refresh.translationY = dy
         }
         p.addView(head)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
@@ -1442,7 +1446,7 @@ open class TitleActivity : PageActivity() {
     /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
     /** One add-on's sources for [id]: fetched on the IO threads, parsed on the others, never on the main thread */
     private suspend fun askAddon(a: Addon, type: String, id: String): List<Source> =
-        Api.read(a.streamUrl(type, id)) { j -> j.optJSONArray("streams").objects().map { s -> Source(a, s) } }
+        Api.read(a.streamUrl(type, id)) { j -> j.optJSONArray("streams").objects().mapNotNull { s -> try { Source(a, s) } catch (_: Exception) { null } } }
 
     /** Add-on answers asked for ahead of time (the films after the chosen one), by the same key as [SourceCache] */
     private val ahead = HashMap<String, Deferred<List<Source>?>>()
@@ -1715,6 +1719,18 @@ open class TitleActivity : PageActivity() {
     /** Every add-on with streams is asked at once; the list fills in as each one answers */
     private fun loadSources() = traced("mq.loadSources") { askSources() }
 
+    /** Drops this title's kept answers (every add-on and the library) and its DOWN marks, then asks everything again */
+    private fun refreshSources() {
+        val id = videoId
+        val t = target
+        SourceCache.drop("emby|${t.type}|$id")
+        for (a in Session.addons) SourceCache.drop("${a.id}|${t.type}|$id")
+        ahead.clear()
+        sources.forEach { DeadSources.clear(it.key) }
+        android.util.Log.i("MarqueeSources", "refresh: ${sources.size} sources dropped, asking again")
+        askSources()
+    }
+
     private fun askSources() {
         loadJob?.cancel()
         pendingLoad = false
@@ -1869,7 +1885,7 @@ open class TitleActivity : PageActivity() {
                     val local = android.net.Uri.parse(a.base).host.let { it == "127.0.0.1" || it == "localhost" }
                     if (got == null && !local) failed[a.name] = http
                     if (playable.isNotEmpty()) counts[a.name] = playable.size
-                    if (got != null) SourceCache.put(cacheKey, playable)
+                    if (playable.isNotEmpty()) SourceCache.put(cacheKey, playable)
                     merge(playable)
                     playFirstAnswer()
                     // SerioussportSync answers in a few seconds with what it has ready, and asked again at once it searches

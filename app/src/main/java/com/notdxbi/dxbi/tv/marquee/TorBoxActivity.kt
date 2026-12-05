@@ -105,6 +105,7 @@ class TorBoxActivity : AppCompatActivity() {
         percent.text = "${st.percent}%"
         heading.text = when {
             st.ready -> "Ready, starting…"
+            st.noSeeds -> "No seeds: nobody is sharing this one. It will be cancelled."
             st.percent == 0 && st.speed == 0L -> "TorBox is finding peers…"
             else -> "TorBox is downloading this one"
         }
@@ -113,7 +114,7 @@ class TorBoxActivity : AppCompatActivity() {
             if (st.size > 0) "${gb(st.done)} of ${gb(st.size)} GB" else null,
             if (st.eta in 1 until 7 * 86_400) "~${minutes(st.eta)}" else null,
         ).joinToString("  ·  ")
-        note("shows ${st.percent}% ready=${st.ready}")
+        note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds}")
     }
 
     private fun ready() {

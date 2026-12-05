@@ -32,7 +32,9 @@ object MarqueeServer {
     /** Whether the server said it has [name]; reads /server.json again in the background every few minutes */
     fun has(name: String): Boolean {
         if (!connected) return false
-        val stale = featuresFor != address || System.currentTimeMillis() - featuresAt > 5 * 60_000L
+        // a feature it lacked is asked again after 30 s, so one added by a deploy (torbox) shows at once
+        val keep = if (features?.optBoolean(name) == true) 5 * 60_000L else 30_000L
+        val stale = featuresFor != address || System.currentTimeMillis() - featuresAt > keep
         if (stale) Thread { refreshFeatures() }.start()
         return featuresFor == address && features?.optBoolean(name) == true
     }

@@ -39,6 +39,9 @@ func main() {
 		log.Error("config", "err", err)
 		os.Exit(2)
 	}
+	if d, err := time.ParseDuration(os.Getenv("TORBOX_NOSEED_AFTER")); err == nil && d > 0 {
+		torbox.NoSeedAfter = d
+	}
 	if cfg.Token == "" {
 		log.Warn("SERVER_TOKEN unset: API is open; keep the server on the LAN only")
 	}
