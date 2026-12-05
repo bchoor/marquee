@@ -205,9 +205,6 @@ open class TitleActivity : PageActivity() {
     private val movieLock = kotlinx.coroutines.sync.Mutex()
     private var movielibId = 0
     private var movielibTmdb = 0
-    /** The server looked and movielib didn't have the film: listing its releases adds it, so leaving takes it back */
-    private var movielibAbsent = false
-    private var addedHere = false
     private var sent = false
     /** The film is in the library already: the release picked in Download replaces that copy */
     private var redownload = false
@@ -1702,16 +1699,13 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Another film chosen: the last one's Download state goes (a film this page added to movielib, unpicked, goes again) */
+    /** Another film chosen: the last one's Download state goes. A film listing its releases added to movielib stays there,
+     *  unmonitored, so it downloads nothing (Bikram: never auto-remove; removing it raced a send in flight) */
     private fun resetDownload() {
-        if (addedHere && movielibId > 0) {
-            val id = movielibId
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { movielib.remove(id) } catch (_: Exception) {} }
-        }
         followJob?.cancel(); embyJob?.cancel(); releaseJob?.cancel()
         downloading = false; searching = false; indexersDone = false
         releases.clear(); releaseCounts.clear(); releaseStatus = ""
-        movielibId = 0; movielibTmdb = 0; movielibAbsent = false; addedHere = false; sent = false; redownload = false
+        movielibId = 0; movielibTmdb = 0; sent = false; redownload = false
         downloadButton?.visibility = View.GONE; cancelButton?.visibility = View.GONE; replaceButton?.visibility = View.GONE
         dlLine = ""; dlPct = -1
     }
@@ -2477,7 +2471,7 @@ open class TitleActivity : PageActivity() {
         if (movielibTmdb == 0) {
             val m = movielib.lookup(target.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
             movielibTmdb = m.tmdb
-            if (m.id > 0) movielibId = m.id else movielibAbsent = m.checked
+            if (m.id > 0) movielibId = m.id
         }
         movielibId
     }
@@ -2487,7 +2481,7 @@ open class TitleActivity : PageActivity() {
         movielibMovie()
         val (id, got) = movielib.releases(movielibTmdb)
         movieLock.withLock {
-            if (movielibId == 0 && id > 0) { movielibId = id; addedHere = movielibAbsent }
+            if (movielibId == 0 && id > 0) movielibId = id
         }
         return got
     }
@@ -2564,7 +2558,6 @@ open class TitleActivity : PageActivity() {
             }
             sent = true
             redownload = false
-            addedHere = false
             Toast.makeText(this@TitleActivity, "Sent to $client via movielib. ${Emby.serverName} adds it when it lands.", Toast.LENGTH_LONG).show()
             note("Sent to $client via movielib · waiting for it to start")
             movielib.markSent(target.id.substringBefore(':'), movielibMovie())
@@ -2573,15 +2566,6 @@ open class TitleActivity : PageActivity() {
             downloadButton?.visibility = View.GONE
             replaceButton?.visibility = View.GONE
             playButton.requestFocus()
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        // nothing was picked: the film this page added to movielib goes again (unmonitored, so it downloaded nothing)
-        if (addedHere && movielibId > 0) {
-            val id = movielibId
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { movielib.remove(id) } catch (_: Exception) {} }
         }
     }
 
