@@ -12,8 +12,9 @@ import java.util.Locale
 
 /**
  * The Sports page (Bikram, 2026-12-03: "two layers"): past events from the SerioussportSync add-on in the account.
- * Page 1 is a grid of folders (UFC, F1) and a Latest grid; a folder is a grid split into headed parts
- * (UFC by year, F1 by season).
+ * Page 1 is a grid of folders, one per catalog SerioussportSync serves, in its order, and a Latest grid; a folder is a
+ * grid split into headed parts (UFC by year, F1 by season, Premier League and NFL by week, others by month). Which
+ * leagues show is managed in SerioussportSync (Bikram, 2026-12-05: turn a league off there, never in the app).
  * Its catalogs never show on Home, Shows or Movies. Everything here is fetched and grouped off the main thread.
  */
 object Sports {
@@ -26,14 +27,20 @@ object Sports {
 
     enum class Group { YEAR, SEASON, WEEK, MONTH, NONE }
 
-    /** A folder: its catalogs by id (or, for More, every past catalog no other folder takes) */
-    class Folder(val key: String, val name: String, val catalogs: List<String>, val group: Group)
+    /** A folder: one catalog of SerioussportSync (its key is the catalog's id) */
+    class Folder(val key: String, val name: String, val group: Group)
 
-    /** Replays are UFC and F1 only (Bikram, 2026-12-05: other leagues go live instead) */
-    val FOLDERS = listOf(
-        Folder("ufc", "UFC", listOf("ufc-recent"), Group.YEAR),
-        Folder("f1", "F1", listOf("f1-race"), Group.SEASON),
-    )
+    /** The folders, from SerioussportSync's own catalogs (empty until [load]) */
+    @Volatile private var folders: List<Folder> = emptyList()
+
+    /** A catalog's folder: its name without "Recent" / "Race" ("UFC Recent" is UFC), parts by its league's rhythm */
+    private fun folderFor(c: Catalog) = Folder(c.id, c.name.removeSuffix(" Recent").removeSuffix(" Race").trim().ifEmpty { c.id },
+        when {
+            c.id.startsWith("ufc") -> Group.YEAR
+            c.id.startsWith("f1") -> Group.SEASON
+            c.id.startsWith("epl") || c.id.startsWith("nfl") -> Group.WEEK
+            else -> Group.MONTH
+        })
 
     /** One past event and its day */
     private class Event(val item: Item, val day: LocalDate)
@@ -49,21 +56,17 @@ object Sports {
     /** A catalog id no folder should show: upcoming events and the F1/MotoGP side sessions */
     private fun skipped(id: String) = listOf("upcoming", "qualifying", "sprint", "practice").any { id.contains(it) }
 
-    /** The folder a catalog belongs to; catalogs of any other league are not shown */
-    private fun folderOf(catalogId: String): String? =
-        if (skipped(catalogId)) null else FOLDERS.firstOrNull { catalogId in it.catalogs }?.key
-
     /** Reads every past catalog of SerioussportSync in [addons], a few pages each, all at once */
     suspend fun load(addons: List<Addon>) = offMain {
         val addon = addons.firstOrNull(::owns)
         present = addon != null
-        if (addon == null) { events = emptyMap(); return@offMain }
+        if (addon == null) { events = emptyMap(); folders = emptyList(); return@offMain }
         val today = LocalDate.now()
+        val catalogs = addon.homeCatalogs().filterNot { skipped(it.id) }
         val got = coroutineScope {
-            addon.homeCatalogs().mapNotNull { c -> folderOf(c.id)?.let { f -> f to c } }.map { (f, c) ->
-                async { f to catalog(c, today) }
-            }.awaitAll()
+            catalogs.map { c -> async { c.id to catalog(c, today) } }.awaitAll()
         }
+        folders = catalogs.map(::folderFor)
         events = got.groupBy({ it.first }, { it.second }).mapValues { (_, lists) ->
             lists.flatten().distinctBy { it.item.id }.sortedByDescending { it.day }
         }
@@ -100,19 +103,20 @@ object Sports {
     /** Page 1: the folders, then the newest events of every folder, as grids [cols] wide */
     fun hubRows(cols: Int): List<Row> {
         if (present != true) return emptyList()
-        val folders = FOLDERS.map { f ->
+        val shelf = folders
+        val tiles = shelf.map { f ->
             val first = events[f.key].orEmpty().firstOrNull()?.item
             val n = events[f.key].orEmpty().size
             Item(f.key, FOLDER, f.name, first?.background.orEmpty(), first?.background.orEmpty(), "", "",
                 subtitle = if (n == 0) "No events yet" else "$n events")
         }
         val latest = events.values.flatten().distinctBy { it.item.id }.sortedByDescending { it.day }.take(cols * LATEST_LINES).map { it.item }
-        return grid(FOLDERS_ROW, folders, cols, FOLDERS.size) + grid(LATEST, latest, cols, latest.size)
+        return grid(FOLDERS_ROW, tiles, cols, shelf.size) + grid(LATEST, latest, cols, latest.size)
     }
 
     /** A folder's page: a headed grid per year, season, week or month, newest first */
     fun folderRows(key: String, cols: Int): List<Row> {
-        val f = FOLDERS.firstOrNull { it.key == key } ?: return emptyList()
+        val f = folders.firstOrNull { it.key == key } ?: return emptyList()
         val list = events[key].orEmpty()
         val parts: List<Pair<String, List<Item>>> = when (f.group) {
             Group.NONE -> listOf(f.name to list.map { it.item })
@@ -121,7 +125,7 @@ object Sports {
         return parts.flatMap { (h, items) -> grid(h, items, cols, items.size) }
     }
 
-    fun name(key: String) = FOLDERS.firstOrNull { it.key == key }?.name.orEmpty()
+    fun name(key: String) = folders.firstOrNull { it.key == key }?.name.orEmpty()
 
     /** "2026", "2026 season", "Week of Dec 2" (Tuesday to Monday: a weekend round and its Monday game together), "December 2026" */
     private fun heading(g: Group, d: LocalDate): String = when (g) {
