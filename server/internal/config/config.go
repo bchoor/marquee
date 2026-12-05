@@ -33,6 +33,9 @@ type Config struct {
 	TMDBToken            string
 	RadarrURL, RadarrKey string
 
+	// TorBox: progress of "download first" sources (TORBOX_API_KEY; TORBOX_URL for a stand-in)
+	TorBoxURL, TorBoxKey string
+
 	// UIDir holds the admin web page (index.html + assets); empty or missing = no page.
 	UIDir string
 
@@ -87,6 +90,8 @@ func Load(getenv func(string) string) (Config, error) {
 		TMDBToken:        str("TMDB_TOKEN", ""),
 		RadarrURL:        strings.TrimRight(str("RADARR_URL", ""), "/"),
 		RadarrKey:        str("RADARR_API_KEY", ""),
+		TorBoxURL:        strings.TrimRight(str("TORBOX_URL", "https://api.torbox.app"), "/"),
+		TorBoxKey:        str("TORBOX_API_KEY", ""),
 		UIDir:            str("SERVER_UI", "/app/ui"),
 		ScrubEnabled:     flag("SCRUB_ENABLED", true),
 		Plugins:          str("MARQUEE_PLUGINS", ""),

@@ -184,7 +184,8 @@ class Source(val addon: Addon, val json: JSONObject) {
     /** The flags on the card's top line, in reading order (resolution, picture and sound are on the tile) */
     fun badges(): List<Pair<String, Badge>> = buildList {
         if (local) add("IN YOUR LIBRARY" to Badge.LIB)
-        if (pending) add("DOWNLOAD FIRST" to Badge.WARN)
+        // a TorBox download already under way says how far it has got (TorBox.kt)
+        if (pending) add((TorBox.status(this@Source)?.let { "DOWNLOADING ${it.percent}%" } ?: "DOWNLOAD FIRST") to Badge.WARN)
         if (edition.isNotEmpty()) add(edition to when (edition) {
             "EXTENDED" -> Badge.EXTENDED
             "THEATRICAL" -> Badge.THEATRICAL

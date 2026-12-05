@@ -22,6 +22,7 @@ var Keys = map[string]bool{ // name -> secret
 	"TMDB_TOKEN":       true,
 	"RADARR_URL":       false,
 	"RADARR_API_KEY":   true,
+	"TORBOX_API_KEY":   true,
 }
 
 // Store is the file and the environment under it.

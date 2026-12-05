@@ -19,6 +19,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/radarr"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/torbox"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -57,6 +58,7 @@ type Options struct {
 	Library *mediaserver.Library // Jellyfin and/or Emby
 	TMDB    *meta.TMDB
 	Radarr  *radarr.Client
+	TorBox  *torbox.Client
 
 	Settings *settings.Store // values set on the admin page
 	TVs      *tvs.Book
@@ -101,6 +103,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /radarr/movie", s.radarrMovie)
 	mux.HandleFunc("DELETE /radarr/movie/{movieId}", s.radarrRemove)
 	mux.HandleFunc("POST /radarr/webhook", s.radarrWebhook)
+	mux.HandleFunc("GET /torbox/status", s.torboxStatus)
 	mux.HandleFunc("GET /{$}", s.uiFile)
 	mux.HandleFunc("GET /ui/{path...}", s.uiFile)
 	mux.HandleFunc("GET /assets/{path...}", s.uiFile)
@@ -195,6 +198,7 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"tmdb":     s.TMDB.Up(),
 			"events":   true,
 			"radarr":   s.Radarr.Up(),
+			"torbox":   s.TorBox.Up(),
 			"ui":       s.uiReady(),
 		},
 		"configured": map[string]bool{
@@ -202,6 +206,7 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"emby":     c.Emby.Configured(),
 			"tmdb":     c.TMDBToken != "",
 			"radarr":   c.RadarrURL != "" && c.RadarrKey != "",
+			"torbox":   c.TorBoxKey != "",
 		},
 	}
 	writeJSON(w, http.StatusOK, "public, max-age=60", doc)
