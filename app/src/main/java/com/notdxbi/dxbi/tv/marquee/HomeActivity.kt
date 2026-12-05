@@ -334,13 +334,15 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** New events in: the open section (the first with games until the remote opens one), and the same line kept */
     private fun refreshPanel() {
         val was = paneLines().getOrNull(paneIdx)
+        // the remote waited on a header while its section had no sports: it lands on the first one once they load
+        val hadPick = picked != null
         if (!sectionPicked) openSection = Sports.Section.values().firstOrNull { Sports.entries(it).isNotEmpty() } ?: Sports.Section.LIVE
         val lines = paneLines()
         val p = picked
         picked = Sports.entries(openSection).firstOrNull { it.section == p?.section && it.key == p?.key } ?: Sports.entries(openSection).firstOrNull()
         val stay = if (was == null) -1 else lines.indexOfFirst { it.section == was.section && it.entry?.key == was.entry?.key }
         paneIdx = when {
-            stay >= 0 && (was?.entry == null || was?.section == openSection) -> stay
+            stay >= 0 && (was?.entry == null || was?.section == openSection) && (hadPick || picked == null) -> stay
             else -> lines.indexOfFirst { it.entry != null && it.entry.key == picked?.key }.takeIf { it >= 0 } ?: 0
         }
         drawPanel()
