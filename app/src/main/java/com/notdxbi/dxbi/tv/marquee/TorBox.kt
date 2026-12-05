@@ -18,9 +18,36 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object TorBox {
     /** One torrent as TorBox last said */
-    data class Status(val percent: Int, val speed: Long, val size: Long, val done: Long, val eta: Long, val ready: Boolean, val state: String, val seeds: Int = -1, val peers: Int = -1) {
-        /** Nobody is sharing it: it will never finish (TorBox shows 0 seeds); the server cancels it after 2 minutes */
-        val noSeeds get() = !ready && seeds == 0 && state != "cached" && state != "completed"
+    data class Status(val percent: Int, val speed: Long, val size: Long, val done: Long, val eta: Long, val ready: Boolean, val state: String, val seeds: Int = -1, val peers: Int = -1, val cancelIn: Long = -1) {
+        /** Nobody is sharing it: it will never finish (TorBox shows 0 seeds); the server cancels it after [cancelIn] s */
+        val noSeeds get() = !ready && seeds == 0 && state != "cached" && state != "completed" && state != SENT
+        /** Sent from this TV, not on TorBox's list yet (Bikram, 2026-12-05: "at least acknowledge locally") */
+        val sent get() = state == SENT
+        /** Minutes until the server cancels a torrent without seeds, rounded up; null when it hasn't said */
+        val cancelMin get() = if (cancelIn >= 0) (cancelIn + 59) / 60 else null
+        /** The Sources card's flag */
+        val badge get() = when {
+            sent -> "SENT TO TORBOX · WAITING"
+            noSeeds -> "NO SEEDS FOUND" + (cancelMin?.let { " · CANCELLING IN $it MIN" } ?: "")
+            else -> "DOWNLOADING $percent%"
+        }
+    }
+
+    private const val SENT = "sent"
+    /** How long a Download this TV sent is remembered while TorBox doesn't list it (debug builds: testTorboxSentMs) */
+    @Volatile internal var sentFor = 30 * 60_000L
+
+    /** By lower-case info hash: when this TV sent it, until TorBox lists it, it is stopped, or [sentFor] passes (memory only) */
+    private val sent = ConcurrentHashMap<String, Long>()
+
+    /** Download was pressed: the card says SENT TO TORBOX at once and picking it again never offers Download */
+    fun markSent(hash: String) { sent[hash] = System.currentTimeMillis(); note("sent $hash: remembered locally") }
+
+    /** The local entry, while it is fresh */
+    private fun sentStatus(hash: String): Status? {
+        val at = sent[hash] ?: return null
+        if (System.currentTimeMillis() - at > sentFor) { sent.remove(hash); note("sent $hash: dropped, TorBox never listed it in ${sentFor / 1000} s"); return null }
+        return Status(0, 0, 0, 0, 0, false, SENT)
     }
 
     /** By lower-case info hash: every download this TV has seen on the account */
@@ -37,7 +64,10 @@ object TorBox {
     fun waits(s: Source): Boolean = s.pending && s.provider == "TorBox" && hashOf(s) != null && MarqueeServer.has("torbox")
 
     /** TorBox's progress for a source, as last read; null when it isn't downloading on the account */
-    fun status(s: Source): Status? = if (s.pending && s.provider == "TorBox") hashOf(s)?.let { known[it] } else null
+    fun status(s: Source): Status? = if (s.pending && s.provider == "TorBox") hashOf(s)?.let { statusOf(it) } else null
+
+    /** TorBox's word on a hash, else this TV's own note that it was sent */
+    private fun statusOf(hash: String): Status? = known[hash] ?: sentStatus(hash)
 
     /** Reads the given hashes from the server (blocking, off the main thread); what it says is kept for [status] */
     fun fetch(hashes: Collection<String>): Map<String, Status> {
@@ -50,10 +80,15 @@ object TorBox {
             for (h in all.keys()) {
                 val o = all.optJSONObject(h) ?: continue
                 val s = Status(o.optDouble("percent", 0.0).toInt().coerceIn(0, 100), o.optLong("speed"), o.optLong("size"),
-                    o.optLong("done"), o.optLong("eta"), o.optBoolean("ready"), o.optString("state"), o.optInt("seeds", -1), o.optInt("peers", -1))
+                    o.optLong("done"), o.optLong("eta"), o.optBoolean("ready"), o.optString("state"), o.optInt("seeds", -1), o.optInt("peers", -1),
+                    o.optLong("cancelIn", -1))
                 out[h] = s
                 known[h] = s
+                // TorBox lists it now: the local entry has done its job
+                if (sent.remove(h) != null) note("sent $h: TorBox lists it, local entry dropped")
             }
+            // asked about and not on the account (stopped, or cancelled for no seeds): back to DOWNLOAD FIRST
+            for (h in hashes) if (h !in out) known.remove(h)
             return out
         }
     }
@@ -64,7 +99,7 @@ object TorBox {
         val body = with(okhttp3.RequestBody.Companion) { ByteArray(0).toRequestBody(null) }
         MarqueeServer.http.newCall(Request.Builder().url(url).post(body).build()).execute().use { r ->
             // 404: TorBox no longer holds it, which is what Stop asked for
-            if (r.isSuccessful || r.code == 404) { known.remove(hash); null } else "TorBox HTTP ${r.code}"
+            if (r.isSuccessful || r.code == 404) { known.remove(hash); sent.remove(hash); null } else "TorBox HTTP ${r.code}"
         }
     } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
 
@@ -79,7 +114,8 @@ object TorBox {
         if (now - askedAt < 4_000L) return
         askedAt = now
         scope.launch {
-            val before = hashes.associateWith { known[it] }
+            // the local notes count too: one that runs out (TorBox never listed it) redraws its card as DOWNLOAD FIRST
+            val before = hashes.associateWith { known[it] to sent.containsKey(it) }
             try {
                 withContext(Dispatchers.IO) {
                     // the first look after the app starts: read the server's features now, never skip because they aren't in yet
@@ -87,7 +123,8 @@ object TorBox {
                     if (MarqueeServer.has("torbox")) fetch(hashes)
                 }
             } catch (_: Exception) { return@launch }
-            if (hashes.any { known[it] != before[it] }) changed()
+            hashes.forEach { sentStatus(it) } // drops the notes that ran out
+            if (hashes.any { (known[it] to sent.containsKey(it)) != before[it] }) changed()
         }
     }
 
@@ -105,4 +142,6 @@ object TorBox {
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }
+
+    private fun note(text: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeTorBox", text) }
 }

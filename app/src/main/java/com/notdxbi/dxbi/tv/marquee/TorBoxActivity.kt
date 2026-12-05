@@ -33,6 +33,8 @@ class TorBoxActivity : AppCompatActivity() {
     private var done = false
     private lateinit var source: Source
     private var hash = ""
+    /** TorBox has listed it at least once while this screen was up */
+    private var listed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +83,7 @@ class TorBoxActivity : AppCompatActivity() {
             val seeds = source.seeds?.let { " · 👤 $it" }.orEmpty()
             android.app.AlertDialog.Builder(this).setTitle("Download this with TorBox?")
                 .setMessage("${TorBox.waitingTitle} · ${source.resLabel}$seeds\nIt isn't ready to play yet.")
-                .setPositiveButton("Download") { _, _ -> note("confirm: download"); follow(kick = true) }
+                .setPositiveButton("Download") { _, _ -> note("confirm: download"); TorBox.markSent(hash); paint(TorBox.status(source)); follow(kick = true) }
                 .setNegativeButton("Not now") { _, _ -> note("confirm: not now"); leave() }
                 .setOnCancelListener { leave() }
                 .show()
@@ -94,8 +96,12 @@ class TorBoxActivity : AppCompatActivity() {
             if (kick) withContext(Dispatchers.IO) { kick(source.url, source.headers) }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (!done) {
-                    val st = try { withContext(Dispatchers.IO) { TorBox.fetch(listOf(hash)) }[hash] } catch (_: Exception) { null }
-                    if (st != null) paint(st)
+                    val read = try { withContext(Dispatchers.IO) { TorBox.fetch(listOf(hash)) }; true } catch (_: Exception) { false }
+                    // TorBox's word, else this TV's own note that it was sent (TorBox can take a while to list it)
+                    val st = TorBox.status(source)
+                    if (st != null && !st.sent) listed = true
+                    if (read && st == null && listed) { gone(); return@repeatOnLifecycle }
+                    if (read) paint(st)
                     if (st?.ready == true) { ready(); return@repeatOnLifecycle }
                     delay(5_000)
                 }
@@ -114,8 +120,8 @@ class TorBoxActivity : AppCompatActivity() {
     }
 
     private fun paint(st: TorBox.Status?) {
-        if (st == null) {
-            heading.text = "Asking TorBox to download this one…"
+        if (st == null || st.sent) {
+            heading.text = if (st == null) "Asking TorBox to download this one…" else "Sent to TorBox · waiting for TorBox to pick it up…"
             bar.isIndeterminate = true
             percent.text = ""
             stats.text = ""
@@ -127,7 +133,7 @@ class TorBoxActivity : AppCompatActivity() {
         percent.text = "${st.percent}%"
         heading.text = when {
             st.ready -> "Ready, starting…"
-            st.noSeeds -> "No seeds: nobody is sharing this one. It will be cancelled."
+            st.noSeeds -> "No seeds found, so TorBox will cancel this" + (st.cancelMin?.let { " in $it min" } ?: "")
             st.percent == 0 && st.speed == 0L -> "TorBox is finding peers…"
             else -> "TorBox is downloading this one"
         }
@@ -139,6 +145,17 @@ class TorBoxActivity : AppCompatActivity() {
         swarm.text = if (st.ready || st.seeds < 0) "" else "Seeds ${st.seeds}  ·  Peers ${st.peers.coerceAtLeast(0)}"
         swarm.setTextColor(if (st.seeds == 0) Ui.DOWN else Ui.MUTED)
         note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds} peers=${st.peers}")
+    }
+
+    /** TorBox listed it, then stopped (the server cancels a torrent without seeds): say so, then close */
+    private fun gone() {
+        if (done) return
+        done = true
+        note("gone from TorBox: cancelled")
+        heading.text = "Cancelled · no seeds found"
+        bar.isIndeterminate = false; bar.progress = 0; percent.text = ""; stats.text = ""; swarm.text = ""
+        TorBox.onReady = null
+        lifecycleScope.launch { delay(2_000); finish() }
     }
 
     private fun ready() {
