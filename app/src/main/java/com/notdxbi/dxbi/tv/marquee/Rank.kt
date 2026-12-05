@@ -190,8 +190,8 @@ class Source(val addon: Addon, val json: JSONObject) {
         if (pending) {
             val st = TorBox.status(this@Source)
             when {
-                st?.noSeeds == true -> add("NO SEEDS" to Badge.DOWN)
-                st != null -> add("DOWNLOADING ${st.percent}%" to Badge.WARN)
+                st?.noSeeds == true -> add(st.badge to Badge.DOWN)
+                st != null -> add(st.badge to Badge.WARN)
                 else -> add("DOWNLOAD FIRST" to Badge.WARN)
             }
             // how many share it (Torrentio's 👤 N): 0 never downloads, so it shows red (Bikram, 2026-12-05)

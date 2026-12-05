@@ -58,10 +58,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     override fun getItemCount() = items.size + if (more > 0) 1 else 0
 
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
-    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: Int = -1)
+    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "")
 
     /** The cards as they are now (DOWN marks read live) */
-    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, TorBox.status(s)?.let { if (it.noSeeds) -2 else it.percent } ?: -1) } +
+    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, TorBox.status(s)?.badge.orEmpty()) } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
     /**
