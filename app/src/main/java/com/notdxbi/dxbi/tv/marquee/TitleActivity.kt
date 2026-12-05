@@ -166,6 +166,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var heading: TextView
     private lateinit var headNote: TextView
     private lateinit var summary: TextView
+    /** The row over the sources: Refresh and the filter summary, one zone so ◀ ▶ move between them */
+    private lateinit var sourcesHead: LinearLayout
     private lateinit var sourcesList: RecyclerView
     private lateinit var sheet: Sheet
     private var waitBox: View? = null
@@ -881,6 +883,7 @@ open class TitleActivity : PageActivity() {
             clipToPadding = false
         }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        sourcesHead = head
         val words = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = true }
         heading = label("Sources", 18f, bold = true)
         words.addView(heading)
@@ -1106,7 +1109,8 @@ open class TitleActivity : PageActivity() {
             right = toRight
             entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
         }
-        filterZone = zone("filter", summary) { left = Exit.Do { toLeft() }; right = Exit.ToSheet; sheet = filters }
+        // the zone is the whole head row, so ◀ from the summary reaches Refresh (it sat outside every zone in 0.2.82)
+        filterZone = zone("filter", sourcesHead) { left = Exit.Do { toLeft() }; right = Exit.ToSheet; sheet = filters; entry = { summary } }
         sourcesZone = zone("sources", sourcesList) {
             left = toLeftSide; right = Exit.ToSheet; sheet = filters
             entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: sourcesList.getChildAt(0) }
