@@ -269,7 +269,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
 
     /** The rows (nav-spec.md). ◀ at a row's start opens the menu (on Sports, panel 1 first); nothing else leaves them. */
-    private val rowsZone by lazy { rowsZone("rows", rowsView) { left = Exit.To { panelZone } } }
+    private val rowsZone: Zone by lazy { rowsZone("rows", rowsView) { left = Exit.To { panelZone } } }
 
     // ---- Sports' two panels (Bikram, 2026-12-05: "the same 2 panels setup" as Live TV) ----
     private lateinit var sportsPanel: FrameLayout
@@ -289,7 +289,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
 
     /** Panel 1: ▲ ▼ move along it, panel 2 showing the sport under the remote; ◀ the menu; ▶ panel 2 */
-    private val panelZone by lazy { zone("sports-panel", sportsPanel) {
+    private val panelZone: Zone by lazy { zone("sports-panel", sportsPanel) {
         entry = { sportsPanel }
         right = Exit.To { rowsZone }
         step = { _, dir, _ ->
