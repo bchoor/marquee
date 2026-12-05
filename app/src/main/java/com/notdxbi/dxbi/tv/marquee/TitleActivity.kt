@@ -1830,7 +1830,7 @@ open class TitleActivity : PageActivity() {
             val embyJob = if (!emby) null else launch {
                 val embyKey = "emby|${t.type}|$id"
                 val got = SourceCache.get(embyKey) ?: withTimeoutOrNull(15_000) {
-                    try { Emby.sources(t.type, id) } catch (e: Exception) { failed[EMBY] = e.message ?: "error"; null }
+                    try { Emby.sources(t, id) } catch (e: Exception) { failed[EMBY] = e.message ?: "error"; null }
                 }
                 if (got == null && EMBY !in failed) failed[EMBY] = "timed out"
                 if (got != null) SourceCache.put(embyKey, got)
@@ -2359,8 +2359,7 @@ open class TitleActivity : PageActivity() {
             try {
                 val until = System.currentTimeMillis() + 15 * 60_000
                 while (System.currentTimeMillis() < until) {
-                    Emby.reload()
-                    val got = try { Emby.sources(t.type, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                    val got = try { Emby.sources(t, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
                     if (got.isNotEmpty()) {
                         SourceCache.drop("emby|${t.type}|$id")
                         note("")
