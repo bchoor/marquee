@@ -427,6 +427,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Fills the rows for the chosen page (with the rows still loading as placeholders, in their place) */
     private fun render() {
+        // Sports' panel 1 shows on Sports however the page was reached (the menu, a link, rows arriving)
+        val onSports = page == SPORTS
+        if ((sportsPanel.visibility == View.VISIBLE) != onSports) {
+            sportsPanel.visibility = if (onSports) View.VISIBLE else View.GONE
+            if (onSports) refreshPanel()
+        }
         val shown = withPlaceholders(page, rowsFor(page))
         val before = rows.rows.toList()
         rows.rows.clear()
@@ -465,7 +471,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Sports finished loading while its page shows: the page again (its first card focused when it was empty) */
     private fun showPageAgain() {
-        if (page == SPORTS) { refreshPanel(); render(); if (rows.rows.isEmpty()) { status.visibility = View.VISIBLE; status.text = sportsEmpty() } else status.visibility = View.GONE; return }
+        if (page == SPORTS) { render(); refreshPanel(); render(); if (!userMoved) sportsPanel.post { if (page == SPORTS && !userMoved) sportsPanel.requestFocus() }; if (rows.rows.isEmpty()) { status.visibility = View.VISIBLE; status.text = sportsEmpty() } else status.visibility = View.GONE; return }
         if (rows.rows.isEmpty()) showPage(page) else render()
     }
 
