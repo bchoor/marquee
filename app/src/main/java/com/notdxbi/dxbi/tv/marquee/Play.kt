@@ -203,8 +203,16 @@ object Play : PlaybackBus.Listener {
         scope.launch { start(app, item, playingVideo, playingLabel, next, Session.addons, positionMs, nextUp, fallback = true) }
     }
 
-    suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false, fallback: Boolean = false, sameSpot: Boolean = false) {
+    suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false, fallback: Boolean = false, sameSpot: Boolean = false, downloaded: Boolean = false) {
         if (source.url.isEmpty()) { Toast.makeText(context, "This source has no link to play", Toast.LENGTH_SHORT).show(); return }
+        // a clouddl "download first" source: its progress in the player's place until it is ready, never DOWN (clouddl.kt)
+        if (!downloaded && clouddl.waits(source)) {
+            note("clouddl: waiting for ${source.addon.name} ${source.resLabel}")
+            clouddl.open(context, source, item.name) { screen ->
+                scope.launch { start(screen, item, videoId, episodeLabel, source, addons, resumeMs, next, auto, fallback, sameSpot, downloaded = true) }
+            }
+            return
+        }
         if (!auto) autoInARow = 0
         // a fresh play (not a fallback of the last one) starts a new run of tries
         if (!fallback) { deadRun = 0; tried.clear(); announce = null }

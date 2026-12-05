@@ -1,0 +1,89 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * clouddl "download first" sources (Bikram, 2026-12-04): playing one asks clouddl to download it, which takes a while.
+ * Instead of the player calling it DOWN, a screen in the player's place shows clouddl's progress (marquee-server's
+ * GET /clouddl/status) and plays it when it is ready; the Sources cards say DOWNLOADING 42% meanwhile.
+ */
+object clouddl {
+    /** One swarm as clouddl last said */
+    data class Status(val percent: Int, val speed: Long, val size: Long, val done: Long, val eta: Long, val ready: Boolean, val state: String)
+
+    /** By lower-case info hash: every download this TV has seen on the account */
+    private val known = ConcurrentHashMap<String, Status>()
+    @Volatile private var askedAt = 0L
+
+    private val HASH = Regex("""(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])""")
+
+    /** The swarm's info hash: the add-on's, else the one in swarmio's link (/resolve/clouddl/<key>/<hash>/…) */
+    fun hashOf(s: Source): String? =
+        s.json.optString("infoHash").lowercase().takeIf { it.length == 40 } ?: HASH.find(s.url)?.value?.lowercase()
+
+    /** A clouddl source that isn't cached yet, with a server that can say how it is going */
+    fun waits(s: Source): Boolean = s.pending && s.provider == "clouddl" && hashOf(s) != null && MarqueeServer.has("clouddl")
+
+    /** clouddl's progress for a source, as last read; null when it isn't downloading on the account */
+    fun status(s: Source): Status? = if (s.pending && s.provider == "clouddl") hashOf(s)?.let { known[it] } else null
+
+    /** Reads the given hashes from the server (blocking, off the main thread); what it says is kept for [status] */
+    fun fetch(hashes: Collection<String>): Map<String, Status> {
+        if (hashes.isEmpty() || !MarqueeServer.connected) return emptyMap()
+        val url = MarqueeServer.normal(MarqueeServer.address) + "/clouddl/status?hash=" + hashes.joinToString(",")
+        MarqueeServer.http.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+            if (!r.isSuccessful) throw java.io.IOException("clouddl status ${r.code}")
+            val all = JSONObject(r.body?.string().orEmpty()).optJSONObject("swarms") ?: JSONObject()
+            val out = HashMap<String, Status>()
+            for (h in all.keys()) {
+                val o = all.optJSONObject(h) ?: continue
+                val s = Status(o.optDouble("percent", 0.0).toInt().coerceIn(0, 100), o.optLong("speed"), o.optLong("size"),
+                    o.optLong("done"), o.optLong("eta"), o.optBoolean("ready"), o.optString("state"))
+                out[h] = s
+                known[h] = s
+            }
+            return out
+        }
+    }
+
+    /**
+     * The Sources cards: reads the progress of the clouddl downloads among [sources] in the background (at most once
+     * every 5 s) and calls [changed] on the main thread when any of them says something new.
+     */
+    fun refresh(scope: CoroutineScope, sources: List<Source>, changed: () -> Unit) {
+        val hashes = sources.filter { it.pending && it.provider == "clouddl" }.mapNotNull { hashOf(it) }.distinct()
+        if (hashes.isEmpty() || !MarqueeServer.has("clouddl")) return
+        val now = System.currentTimeMillis()
+        if (now - askedAt < 5_000L) return
+        askedAt = now
+        scope.launch {
+            val before = hashes.associateWith { known[it] }
+            try { withContext(Dispatchers.IO) { fetch(hashes) } } catch (_: Exception) { return@launch }
+            if (hashes.any { known[it] != before[it] }) changed()
+        }
+    }
+
+    /** What the screen plays once the download is ready (Play.start again, past this screen); kept while it is up */
+    @Volatile internal var onReady: ((Activity) -> Unit)? = null
+    @Volatile internal var waiting: Source? = null
+    @Volatile internal var waitingTitle = ""
+
+    /** Opens the screen for [source] in the player's place */
+    fun open(context: Context, source: Source, title: String, play: (Activity) -> Unit) {
+        waiting = source
+        waitingTitle = title
+        onReady = play
+        val intent = Intent(context, clouddlActivity::class.java)
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+}

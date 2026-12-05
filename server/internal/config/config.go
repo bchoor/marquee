@@ -33,6 +33,9 @@ type Config struct {
 	TMDBToken            string
 	movielibURL, movielibKey string
 
+	// clouddl: progress of "download first" sources (clouddl_API_KEY; clouddl_URL for a stand-in)
+	clouddlURL, clouddlKey string
+
 	// UIDir holds the admin web page (index.html + assets); empty or missing = no page.
 	UIDir string
 
@@ -87,6 +90,8 @@ func Load(getenv func(string) string) (Config, error) {
 		TMDBToken:        str("TMDB_TOKEN", ""),
 		movielibURL:        strings.TrimRight(str("movielib_URL", ""), "/"),
 		movielibKey:        str("movielib_API_KEY", ""),
+		clouddlURL:        strings.TrimRight(str("clouddl_URL", "https://api.clouddl.app"), "/"),
+		clouddlKey:        str("clouddl_API_KEY", ""),
 		UIDir:            str("SERVER_UI", "/app/ui"),
 		ScrubEnabled:     flag("SCRUB_ENABLED", true),
 		Plugins:          str("MARQUEE_PLUGINS", ""),

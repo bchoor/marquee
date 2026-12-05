@@ -1752,7 +1752,11 @@ open class TitleActivity : PageActivity() {
                 src(addon("alt", "streammount"), "streammount FHD - Film [1080p]", "Film.1080p.BluRay.mkv\n💾 9 GB 🌐 dlfileHydra2", "Film.1080p.BluRay.mkv"),
             ) + if (Prefs.text("test_providers") != "1") emptyList() else listOf(Source(Emby.addon, JSONObject().put("url", "$base/film.mp4")
                 .put("name", "Jellyfin").put("title", "Film.1080p.Remux.mkv").put("behaviorHints", JSONObject().put("filename", "Film.1080p.Remux.mkv"))))
-            merge(list)
+            // "clouddl" (tools/screens/tests/clouddl-download.sh): only a clouddl release not cached yet, through the stand-in clouddl on 8790
+            val clouddl = Source(tor, JSONObject().put("url", "http://10.0.2.2:8790/resolve/clouddl/test/89abcdef0123456789abcdef0123456789abcdef/null/0/Film.2160p.mkv")
+                .put("name", "[C2 download] swarmio\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
+                .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
+            merge(if (Prefs.text("test_providers") == "clouddl") listOf(clouddl) else list)
             android.util.Log.i("MarqueeProvider", "keys: ${sources.joinToString(" ") { it.key }}")
             paintPlay()
             if (autoplay) { autoplay = false; pick()?.let { play(it) } }
@@ -1972,6 +1976,8 @@ open class TitleActivity : PageActivity() {
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
         adapter.show()
+        // clouddl downloads under way: their cards say DOWNLOADING 42% once the server answers (clouddl.kt)
+        if (!downloading) clouddl.refresh(lifecycleScope, shown) { adapter.show() }
         // over the player: the remote goes to the first card once, when the sources first show
         if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
             overlayFocused = true

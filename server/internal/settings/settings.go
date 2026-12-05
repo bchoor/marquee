@@ -22,6 +22,7 @@ var Keys = map[string]bool{ // name -> secret
 	"TMDB_TOKEN":       true,
 	"movielib_URL":       false,
 	"movielib_API_KEY":   true,
+	"clouddl_API_KEY":   true,
 }
 
 // Store is the file and the environment under it.
