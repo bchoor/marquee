@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit
  */
 class TorBoxActivity : AppCompatActivity() {
     private lateinit var heading: android.widget.TextView
+    private lateinit var swarm: android.widget.TextView
     private lateinit var bar: ProgressBar
     private lateinit var percent: android.widget.TextView
     private lateinit var stats: android.widget.TextView
@@ -56,6 +57,9 @@ class TorBoxActivity : AppCompatActivity() {
         col.addView(line, below(22))
         stats = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
         col.addView(stats, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+        // TorBox's live count (Bikram, 2026-12-05: "show it on screen. Number of seeds and peers")
+        swarm = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
+        col.addView(swarm, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         col.addView(label("Plays by itself when ready", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, below(22))
         val cancel = pillButton(null, "Cancel").apply { isFocusable = true; setOnClickListener { leave() } }
         col.addView(cancel, below(30))
@@ -98,6 +102,7 @@ class TorBoxActivity : AppCompatActivity() {
             bar.isIndeterminate = true
             percent.text = ""
             stats.text = ""
+            swarm.text = ""
             return
         }
         bar.isIndeterminate = false
@@ -114,7 +119,9 @@ class TorBoxActivity : AppCompatActivity() {
             if (st.size > 0) "${gb(st.done)} of ${gb(st.size)} GB" else null,
             if (st.eta in 1 until 7 * 86_400) "~${minutes(st.eta)}" else null,
         ).joinToString("  ·  ")
-        note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds}")
+        swarm.text = if (st.ready || st.seeds < 0) "" else "Seeds ${st.seeds}  ·  Peers ${st.peers.coerceAtLeast(0)}"
+        swarm.setTextColor(if (st.seeds == 0) Ui.DOWN else Ui.MUTED)
+        note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds} peers=${st.peers}")
     }
 
     private fun ready() {

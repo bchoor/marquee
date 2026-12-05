@@ -26,6 +26,7 @@ type Status struct {
 	ETA     int64   `json:"eta"`     // seconds, 0 when not known
 	Ready   bool    `json:"ready"`   // downloaded and present: plays now
 	Seeds   int     `json:"seeds"`
+	Peers   int     `json:"peers"`
 	id      int64
 }
 
@@ -170,6 +171,7 @@ func (c *Client) all(ctx context.Context) (map[string]Status, error) {
 			Size             int64   `json:"size"`
 			ETA              int64   `json:"eta"`
 			Seeds            int     `json:"seeds"`
+			Peers            int     `json:"peers"`
 			DownloadPresent  bool    `json:"download_present"`
 			DownloadFinished bool    `json:"download_finished"`
 		} `json:"data"`
@@ -200,7 +202,7 @@ func (c *Client) all(ctx context.Context) (map[string]Status, error) {
 		}
 		list[h] = Status{
 			Hash: h, State: t.DownloadState, Percent: p, Speed: t.DownloadSpeed, Size: t.Size,
-			Done: int64(float64(t.Size) * p / 100), ETA: t.ETA, Ready: ready, Seeds: t.Seeds, id: t.ID,
+			Done: int64(float64(t.Size) * p / 100), ETA: t.ETA, Ready: ready, Seeds: t.Seeds, Peers: t.Peers, id: t.ID,
 		}
 	}
 	c.list, c.at = list, time.Now()

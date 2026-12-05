@@ -168,6 +168,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var summary: TextView
     /** The row over the sources: Refresh and the filter summary, one zone so ◀ ▶ move between them */
     private lateinit var sourcesHead: LinearLayout
+    /** Every source the list could show: Sources asks TorBox about these every 5 s while the page is up */
+    private var torboxWatch: List<Source> = emptyList()
     private lateinit var sourcesList: RecyclerView
     private lateinit var sheet: Sheet
     private var waitBox: View? = null
@@ -226,6 +228,15 @@ open class TitleActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // TorBox downloads among the sources: asked about every 5 s while the page is up, so DOWNLOADING n% stays current
+        lifecycleScope.launch {
+            androidx.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(5_000)
+                    if (!downloading && torboxWatch.isNotEmpty()) TorBox.refresh(lifecycleScope, torboxWatch) { render() }
+                }
+            }
+        }
         if (BuildConfig.DEBUG) { MainWatch.watch(15_000); MainWatch.frames(window, 15_000); android.util.Log.i("Marquee", "page created at ${android.os.SystemClock.uptimeMillis()}") }
         // DOWN marks other TVs made (through the Marquee server) before the sources are ranked
         lifecycleScope.launch { if (DeadSources.pull()) render() }
@@ -1957,7 +1968,12 @@ open class TitleActivity : PageActivity() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
         if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) android.util.Log.i("MarqueeProvider", "from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
-        val all = ranked().let { l -> l.filter { it.key == playing } + l.filter { it.key != playing && matches(it) } }
+        // a TorBox download under way comes right after the one playing, never hidden behind "More" (Bikram, 2026-12-05)
+        val all = ranked().let { l ->
+            val dl = l.filter { it.key != playing && TorBox.status(it) != null && matches(it) }
+            l.filter { it.key == playing } + dl + l.filter { it.key != playing && it !in dl && matches(it) }
+        }
+        torboxWatch = all
         // a default filter (Settings > Sources) never hides every source: it gives way
         if (all.isEmpty() && !filtersTouched && listed().isNotEmpty() && on()) {
             givenWay = true
@@ -1974,7 +1990,7 @@ open class TitleActivity : PageActivity() {
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
-            all.filter { s -> s.key == playing || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
+            all.filter { s -> s.key == playing || TorBox.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
         val wasWill = adapter.willPlay
         val wasFirst = adapter.firstDrawn()
@@ -1991,7 +2007,7 @@ open class TitleActivity : PageActivity() {
         adapter.compact = mode == Mode.COLLECTION
         adapter.show()
         // TorBox downloads under way: their cards say DOWNLOADING 42% once the server answers (TorBox.kt)
-        if (!downloading) TorBox.refresh(lifecycleScope, shown) { adapter.show() }
+        if (!downloading) TorBox.refresh(lifecycleScope, all) { render() }
         // over the player: the remote goes to the first card once, when the sources first show
         if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
             overlayFocused = true
