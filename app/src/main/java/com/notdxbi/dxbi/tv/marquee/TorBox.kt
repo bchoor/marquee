@@ -64,7 +64,10 @@ object TorBox {
     fun waits(s: Source): Boolean = s.pending && s.provider == "TorBox" && hashOf(s) != null && MarqueeServer.has("torbox")
 
     /** TorBox's progress for a source, as last read; null when it isn't downloading on the account */
-    fun status(s: Source): Status? = if (s.pending && s.provider == "TorBox") hashOf(s)?.let { known[it] ?: sentStatus(it) } else null
+    fun status(s: Source): Status? = if (s.pending && s.provider == "TorBox") hashOf(s)?.let { statusOf(it) } else null
+
+    /** TorBox's word on a hash, else this TV's own note that it was sent */
+    private fun statusOf(hash: String): Status? = known[hash] ?: sentStatus(hash)
 
     /** Reads the given hashes from the server (blocking, off the main thread); what it says is kept for [status] */
     fun fetch(hashes: Collection<String>): Map<String, Status> {
@@ -111,7 +114,8 @@ object TorBox {
         if (now - askedAt < 4_000L) return
         askedAt = now
         scope.launch {
-            val before = hashes.associateWith { known[it] }
+            // the local notes count too: one that runs out (TorBox never listed it) redraws its card as DOWNLOAD FIRST
+            val before = hashes.associateWith { known[it] to sent.containsKey(it) }
             try {
                 withContext(Dispatchers.IO) {
                     // the first look after the app starts: read the server's features now, never skip because they aren't in yet
@@ -119,7 +123,8 @@ object TorBox {
                     if (MarqueeServer.has("torbox")) fetch(hashes)
                 }
             } catch (_: Exception) { return@launch }
-            if (hashes.any { known[it] != before[it] }) changed()
+            hashes.forEach { sentStatus(it) } // drops the notes that ran out
+            if (hashes.any { (known[it] to sent.containsKey(it)) != before[it] }) changed()
         }
     }
 
