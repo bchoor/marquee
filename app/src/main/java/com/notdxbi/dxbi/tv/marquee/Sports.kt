@@ -112,19 +112,28 @@ object Sports {
         if (now != null || next != null) liveAt = System.currentTimeMillis()
     }
 
-    /** One live catalog's events (no 24/7 channels), or null when the add-on didn't answer */
-    private suspend fun liveCatalog(addon: Addon, id: String): List<LiveEvent>? = withTimeoutOrNull(20_000) {
-        try {
-            Api.read(addon.url("catalog", "tv", id)) { j ->
-                j.optJSONArray("metas").objects().filter { it.optString("releaseInfo") != "24/7" }.map { m ->
-                    val item = Item.from(m)
-                    val start = try { Instant.parse(m.optString("released")) } catch (_: Exception) { null }
-                    val sport = m.optJSONArray("genres")?.optString(0).orEmpty().lowercase().split(' ')
-                        .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
-                    LiveEvent(item.copy(type = item.type.ifEmpty { "tv" }, name = liveName(item.name), background = item.background.ifEmpty { item.poster }), start, sport)
-                }.distinctBy { it.item.id }
+    /** One live catalog's events, every page (Stremio's skip, 100 a page) up to [LIVE_MAX] (no 24/7 channels), or null when its first page didn't answer */
+    private suspend fun liveCatalog(addon: Addon, id: String): List<LiveEvent>? {
+        val out = mutableListOf<LiveEvent>()
+        var read = 0
+        while (read < LIVE_MAX) {
+            val extra = if (read == 0) "" else "skip=$read"
+            val page = withTimeoutOrNull(20_000) {
+                try { Api.read(addon.url("catalog", "tv", id, extra)) { j -> j.optJSONArray("metas").objects() } } catch (_: Exception) { null }
+            } ?: if (read == 0) return null else break
+            if (page.isEmpty()) break
+            read += page.size
+            out += page.filter { it.optString("releaseInfo") != "24/7" }.map { m ->
+                val item = Item.from(m)
+                val start = try { Instant.parse(m.optString("released")) } catch (_: Exception) { null }
+                val sport = m.optJSONArray("genres")?.optString(0).orEmpty().lowercase().split(' ')
+                    .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                LiveEvent(item.copy(type = item.type.ifEmpty { "tv" }, name = liveName(item.name), background = item.background.ifEmpty { item.poster }), start, sport)
             }
-        } catch (_: Exception) { null }
+            // a page short of a full one is the last
+            if (page.size < LIVE_PAGE) break
+        }
+        return out.distinctBy { it.item.id }
     }
 
     /** The event's name without the add-on's own marker ("🔴 LIVE: ", "⏱️ ") */
@@ -211,4 +220,7 @@ object Sports {
     private const val LATEST_LINES = 3
     /** How long the live rows are kept before opening the page reads them again */
     private const val LIVE_FRESH_MS = 2 * 60_000L
+    /** The live add-on's page size (its catalog.js), and the most live events read per catalog */
+    private const val LIVE_PAGE = 100
+    private const val LIVE_MAX = 500
 }
