@@ -5,7 +5,8 @@
   mapMatchToMetaPreview): type tv, ids nuvio_sport_*, names prefixed "🔴 LIVE: " / "⏱️ ", genres [CATEGORY],
   releaseInfo LIVE / 24/7 / a time, released = the start (ISO). nuvio_sports_live holds two live games and one 24/7
   network (never shown); nuvio_sports_upcoming holds one game starting in 10 minutes (Later today) and one in 30 hours
-  (never shown). Every live event's stream is /test.mp4 here (made by the test with ffmpeg).
+  (never shown). Every live event's stream is the HLS playlist /media/live.m3u8 here (made by the test with ffmpeg, as the
+  real add-on hands over HLS; a small .mp4 would be judged a fake file by the player).
 Usage: sports-live-standin.py PORT LOGFILE MEDIA_DIR"""
 import datetime, json, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,10 +52,14 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         LOG.write("GET %s\n" % self.path); LOG.flush()
         p = unquote(urlparse(self.path).path)
-        if p == "/test.mp4":
-            f = os.path.join(MEDIA, "test.mp4"); n = os.path.getsize(f)
-            self.send_response(200); self.send_header("Content-Type", "video/mp4"); self.send_header("Content-Length", str(n)); self.end_headers()
-            with open(f, "rb") as fh: self.wfile.write(fh.read())
+        if p.startswith("/media/"):
+            name = os.path.basename(p)
+            f = os.path.join(MEDIA, name)
+            if not (name.endswith(".m3u8") or name.endswith(".ts")) or not os.path.isfile(f): return self.send(404, {})
+            data = open(f, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp2t")
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
             return
         if p == "/sss/manifest.json": return self.send(200, sss_manifest())
         if p.startswith("/sss/catalog/movie/"):
@@ -67,7 +72,7 @@ class H(BaseHTTPRequestHandler):
             c = p[len("/live/catalog/tv/"):-len(".json")].partition("/")[0]
             return self.send(200, {"metas": LIVE.get(c, [])})
         if p.startswith("/live/stream/tv/nuvio_sport_"):
-            return self.send(200, {"streams": [{"name": "Stand-in HD", "title": "Stand-in live feed", "url": BASE + "/test.mp4"}]})
+            return self.send(200, {"streams": [{"name": "Stand-in HD", "title": "Stand-in live feed", "url": BASE + "/media/live.m3u8"}]})
         if p.startswith("/sss/stream/") or p.startswith("/live/stream/"): return self.send(200, {"streams": []})
         return self.send(404, {"message": "not found"})
     def do_POST(self):
