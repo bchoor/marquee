@@ -34,10 +34,10 @@ object TorBox {
     }
 
     private const val SENT = "sent"
-    /** How long a Download this TV sent is remembered while TorBox doesn't list it */
-    private const val SENT_FOR = 30 * 60_000L
+    /** How long a Download this TV sent is remembered while TorBox doesn't list it (debug builds: testTorboxSentMs) */
+    @Volatile internal var sentFor = 30 * 60_000L
 
-    /** By lower-case info hash: when this TV sent it, until TorBox lists it, it is stopped, or [SENT_FOR] passes (memory only) */
+    /** By lower-case info hash: when this TV sent it, until TorBox lists it, it is stopped, or [sentFor] passes (memory only) */
     private val sent = ConcurrentHashMap<String, Long>()
 
     /** Download was pressed: the card says SENT TO TORBOX at once and picking it again never offers Download */
@@ -46,7 +46,7 @@ object TorBox {
     /** The local entry, while it is fresh */
     private fun sentStatus(hash: String): Status? {
         val at = sent[hash] ?: return null
-        if (System.currentTimeMillis() - at > SENT_FOR) { sent.remove(hash); note("sent $hash: dropped, TorBox never listed it in 30 min"); return null }
+        if (System.currentTimeMillis() - at > sentFor) { sent.remove(hash); note("sent $hash: dropped, TorBox never listed it in ${sentFor / 1000} s"); return null }
         return Status(0, 0, 0, 0, 0, false, SENT)
     }
 
