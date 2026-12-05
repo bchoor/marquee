@@ -12,10 +12,9 @@ Releases are cut by hand, with notes, whenever a batch of work is ready for the 
 ## Cutting a release
 
 1. Merge the work to `main`.
-2. On `main`, set `version.txt` to the new version.
-3. Write `docs/releases/vX.Y.Z.md`, following the shape of the earlier notes.
-4. Merge both to `main` in one commit (the release PR). That is the cut: a push to `main` that changes `version.txt` starts exactly one Build run, which tags that commit `v<version.txt>` itself and refuses a version that's already released. Other merges start no build (Bikram, 2026-12-03). Don't push a tag, and don't run the Build workflow by hand as well; run it on `main` with **release** ticked only to re-try a cut whose build failed.
-5. The Build workflow checks that the tag matches `version.txt` and that the notes exist. It builds two signed APKs, one per processor, and publishes the GitHub release with the notes and both attached: `marquee-arm32-vX.Y.Z.apk` (32-bit ARM: the Bravia, the Fire TV Cube and most TVs) and `marquee-arm64-vX.Y.Z.apk` (64-bit ARM).
+2. Run the **Release** workflow on `main` (Actions, Run workflow) with the new `version` (e.g. `0.2.88`) and the release notes in `notes`, or leave `notes` empty if `docs/releases/vX.Y.Z.md` is already on `main`. From the CLI: `gh workflow run release.yml -f version=0.2.88 -f notes="$(cat notes.md)"`.
+3. That one run commits `version.txt` and `docs/releases/vX.Y.Z.md` straight to `main` (no release PR), builds the two signed APKs, tags the commit `vX.Y.Z` and publishes the GitHub release with the notes and both attached: `marquee-arm32-vX.Y.Z.apk` (32-bit ARM: the Bravia, the Fire TV Cube and most TVs) and `marquee-arm64-vX.Y.Z.apk` (64-bit ARM). It refuses a version that isn't higher than `version.txt` or is already released. The commit is pushed with the workflow token, so no second run starts. Pushing a bump to `main` by hand builds nothing. Don't push a tag.
+4. If the build fails after the commit, run the Build workflow on `main` with **release** ticked to re-try the cut.
 
 ## Notes shape
 
