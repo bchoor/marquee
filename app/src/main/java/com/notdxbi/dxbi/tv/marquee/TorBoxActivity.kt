@@ -1,0 +1,142 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
+
+/**
+ * In the player's place while TorBox downloads a "download first" source (Bikram, 2026-12-04): its progress, read
+ * every 5 s, and the film starts by itself when it is ready. Cancel (or Back) only closes this screen: TorBox keeps
+ * downloading, the Sources card says DOWNLOADING 42%, and picking it again comes back here.
+ */
+class TorBoxActivity : AppCompatActivity() {
+    private lateinit var heading: android.widget.TextView
+    private lateinit var bar: ProgressBar
+    private lateinit var percent: android.widget.TextView
+    private lateinit var stats: android.widget.TextView
+    private var done = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val source = TorBox.waiting
+        val hash = source?.let { TorBox.hashOf(it) }
+        if (source == null || hash == null) { finish(); return }
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val wrap = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        fun below(dp: Int) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(dp) }
+        col.addView(label(listOf(TorBox.waitingTitle, listOf(source.resLabel, source.pictureLabel).filter { it.isNotEmpty() }.joinToString(" ")).filter { it.isNotEmpty() }.joinToString(" · "), 22f, bold = true).apply { gravity = Gravity.CENTER }, wrap)
+        heading = label("", 16f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
+        col.addView(heading, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Ui.TRACK_ON_PICTURE)
+        }
+        line.addView(bar, LinearLayout.LayoutParams(dp(420), dp(10)))
+        percent = label("", 16f, bold = true, reserve = true).apply { gravity = Gravity.END }
+        line.addView(percent, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        col.addView(line, below(22))
+        stats = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
+        col.addView(stats, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+        col.addView(label("Plays by itself when ready", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, below(22))
+        val cancel = pillButton(null, "Cancel").apply { isFocusable = true; setOnClickListener { leave() } }
+        col.addView(cancel, below(30))
+
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        })
+        cancel.requestFocus()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = leave() })
+        paint(TorBox.status(source))
+
+        lifecycleScope.launch {
+            // the first time: open the add-on's link once, which asks TorBox to start the download (nothing is played)
+            if (TorBox.status(source) == null) withContext(Dispatchers.IO) { kick(source.url, source.headers) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (!done) {
+                    val st = try { withContext(Dispatchers.IO) { TorBox.fetch(listOf(hash)) }[hash] } catch (_: Exception) { null }
+                    if (st != null) paint(st)
+                    if (st?.ready == true) { ready(); return@repeatOnLifecycle }
+                    delay(5_000)
+                }
+            }
+        }
+    }
+
+    /** One request to the link, not followed and not read: Torrentio adds the torrent to TorBox when it is asked */
+    private fun kick(url: String, headers: org.json.JSONObject?) {
+        try {
+            val http = Api.http.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(20, TimeUnit.SECONDS).build()
+            val b = Request.Builder().url(url)
+            headers?.keys()?.forEach { k -> b.header(k, headers.optString(k)) }
+            http.newCall(b.build()).execute().use { r -> note("asked the add-on: HTTP ${r.code}") }
+        } catch (e: Exception) { note("asked the add-on: ${e.javaClass.simpleName}") }
+    }
+
+    private fun paint(st: TorBox.Status?) {
+        if (st == null) {
+            heading.text = "Asking TorBox to download this one…"
+            bar.isIndeterminate = true
+            percent.text = ""
+            stats.text = ""
+            return
+        }
+        bar.isIndeterminate = false
+        bar.progress = st.percent
+        percent.text = "${st.percent}%"
+        heading.text = when {
+            st.ready -> "Ready, starting…"
+            st.percent == 0 && st.speed == 0L -> "TorBox is finding peers…"
+            else -> "TorBox is downloading this one"
+        }
+        stats.text = if (st.ready) "" else listOfNotNull(
+            if (st.speed > 0) "${mb(st.speed)} MB/s" else null,
+            if (st.size > 0) "${gb(st.done)} of ${gb(st.size)} GB" else null,
+            if (st.eta in 1 until 7 * 86_400) "~${minutes(st.eta)}" else null,
+        ).joinToString("  ·  ")
+        note("shows ${st.percent}% ready=${st.ready}")
+    }
+
+    private fun ready() {
+        if (done) return
+        done = true
+        note("ready: playing")
+        TorBox.onReady?.invoke(this)
+        TorBox.onReady = null
+        finish()
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    /** Cancel and Back: this screen closes, TorBox keeps downloading */
+    private fun leave() {
+        if (done) return
+        done = true
+        note("cancel: screen closed, download left running")
+        TorBox.onReady = null
+        finish()
+    }
+
+    private fun mb(b: Long) = "%.0f".format(b / 1_000_000.0)
+    private fun gb(b: Long) = if (b >= 10_000_000_000) "%.0f".format(b / 1e9) else "%.1f".format(b / 1e9)
+    private fun minutes(s: Long) = if (s < 3600) "${(s + 59) / 60} min" else "${s / 3600} h ${(s % 3600) / 60} min"
+    private fun note(text: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeTorBox", text) }
+}

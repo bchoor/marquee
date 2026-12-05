@@ -1752,7 +1752,11 @@ open class TitleActivity : PageActivity() {
                 src(addon("alt", "AltMount"), "AltMount FHD - Film [1080p]", "Film.1080p.BluRay.mkv\n💾 9 GB 🌐 NZBHydra2", "Film.1080p.BluRay.mkv"),
             ) + if (Prefs.text("test_providers") != "1") emptyList() else listOf(Source(Emby.addon, JSONObject().put("url", "$base/film.mp4")
                 .put("name", "Jellyfin").put("title", "Film.1080p.Remux.mkv").put("behaviorHints", JSONObject().put("filename", "Film.1080p.Remux.mkv"))))
-            merge(list)
+            // "torbox" (tools/screens/tests/torbox-download.sh): only a TorBox release not cached yet, through the stand-in TorBox on 8790
+            val torbox = Source(tor, JSONObject().put("url", "http://10.0.2.2:8790/resolve/torbox/test/89abcdef0123456789abcdef0123456789abcdef/null/0/Film.2160p.mkv")
+                .put("name", "[TB download] Torrentio\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
+                .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
+            merge(if (Prefs.text("test_providers") == "torbox") listOf(torbox) else list)
             android.util.Log.i("MarqueeProvider", "keys: ${sources.joinToString(" ") { it.key }}")
             paintPlay()
             if (autoplay) { autoplay = false; pick()?.let { play(it) } }
@@ -1972,6 +1976,8 @@ open class TitleActivity : PageActivity() {
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
         adapter.show()
+        // TorBox downloads under way: their cards say DOWNLOADING 42% once the server answers (TorBox.kt)
+        if (!downloading) TorBox.refresh(lifecycleScope, shown) { adapter.show() }
         // over the player: the remote goes to the first card once, when the sources first show
         if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
             overlayFocused = true
