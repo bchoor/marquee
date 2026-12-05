@@ -270,11 +270,11 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             (holder.card.tag as android.widget.TextView).text = item.name
             // Continue watching: "94 min left · 2006 · ★ 8.0" (collections keep their own line)
             fun fillWide() {
-                holder.sub?.text = if (item.type == Collections.TYPE || item.type == Sports.FOLDER) item.subtitle
+                holder.sub?.text = if (item.type == Collections.TYPE) item.subtitle
                     else listOf(item.subtitle, Session.yearOf(item), Session.scoresLine(item)).filter { it.isNotEmpty() }.joinToString("  ·  ")
             }
             fillWide()
-            if (item.type != Collections.TYPE && item.type != Sports.FOLDER) {
+            if (item.type != Collections.TYPE) {
                 Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
             }
             holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (holder.card.layoutParams.width * item.progress).toInt() }
@@ -294,12 +294,10 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         }
         holder.card.setOnClickListener { onOpen(item) }
         // the same three keys on every poster in the app: OK opens, ▶ plays, Hold OK the quick menu
-        // a Sports folder is a page, not a title: no quick menu, ▶ opens it
-        val folder = item.type == Sports.FOLDER
-        holder.card.setOnLongClickListener { v -> if (!channel && !folder) v.context.activity()?.let { QuickMenu.show(it, v, item) }; true }
+        holder.card.setOnLongClickListener { v -> if (!channel) v.context.activity()?.let { QuickMenu.show(it, v, item) }; true }
         holder.card.setOnKeyListener { v, code, e ->
             if (code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY && code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return@setOnKeyListener false
-            if (e.action == android.view.KeyEvent.ACTION_UP) { if (channel || folder) onOpen(item) else v.context.activity()?.let { QuickMenu.play(it, item) } }
+            if (e.action == android.view.KeyEvent.ACTION_UP) { if (channel) onOpen(item) else v.context.activity()?.let { QuickMenu.play(it, item) } }
             true
         }
         holder.card.setOnFocusChangeListener { v, has ->
