@@ -12,8 +12,8 @@ import java.util.Locale
 
 /**
  * The Sports page (Bikram, 2026-12-03: "two layers"): past events from the SerioussportSync add-on in the account.
- * Page 1 is a grid of folders (UFC, F1, Premier League, NBA, NFL, Tennis, More) and a Latest grid; a folder is
- * a grid split into headed parts (UFC by year, F1 by season, Premier League and NFL by week, NBA by month).
+ * Page 1 is a grid of folders (UFC, F1) and a Latest grid; a folder is a grid split into headed parts
+ * (UFC by year, F1 by season).
  * Its catalogs never show on Home, Shows or Movies. Everything here is fetched and grouped off the main thread.
  */
 object Sports {
@@ -29,15 +29,10 @@ object Sports {
     /** A folder: its catalogs by id (or, for More, every past catalog no other folder takes) */
     class Folder(val key: String, val name: String, val catalogs: List<String>, val group: Group)
 
+    /** Replays are UFC and F1 only (Bikram, 2026-12-05: other leagues go live instead) */
     val FOLDERS = listOf(
         Folder("ufc", "UFC", listOf("ufc-recent"), Group.YEAR),
         Folder("f1", "F1", listOf("f1-race"), Group.SEASON),
-        Folder("epl", "Premier League", listOf("epl-recent"), Group.WEEK),
-        Folder("nba", "NBA", listOf("nba-recent"), Group.MONTH),
-        Folder("nfl", "NFL", listOf("nfl-recent"), Group.WEEK),
-        // no built-in tennis catalog: a tennis one added in SerioussportSync (a custom promotion) lands here
-        Folder("tennis", "Tennis", emptyList(), Group.MONTH),
-        Folder("more", "More", emptyList(), Group.NONE),
     )
 
     /** One past event and its day */
@@ -54,12 +49,9 @@ object Sports {
     /** A catalog id no folder should show: upcoming events and the F1/MotoGP side sessions */
     private fun skipped(id: String) = listOf("upcoming", "qualifying", "sprint", "practice").any { id.contains(it) }
 
-    private fun folderOf(catalogId: String): String? {
-        FOLDERS.firstOrNull { catalogId in it.catalogs }?.let { return it.key }
-        if (catalogId.contains("tennis")) return "tennis"
-        if (skipped(catalogId)) return null
-        return "more"
-    }
+    /** The folder a catalog belongs to; catalogs of any other league are not shown */
+    private fun folderOf(catalogId: String): String? =
+        if (skipped(catalogId)) null else FOLDERS.firstOrNull { catalogId in it.catalogs }?.key
 
     /** Reads every past catalog of SerioussportSync in [addons], a few pages each, all at once */
     suspend fun load(addons: List<Addon>) = offMain {
