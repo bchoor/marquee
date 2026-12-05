@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stand-in Stremio API for tools/screens/tests/sports-live.sh, with two add-ons:
-- SerioussportSync (community.serioussportsync): ufc-recent and f1-race, two past events each.
+- SerioussportSync (community.serioussportsync): serves ufc-recent and f1-race only (the other leagues turned off
+  in SSS), two past events each; the app's folders must be exactly these.
 - Nuvio Live Sports (community.nuvio.live-sports): its own ids and shape (src/manifest.js, src/catalog.js
   mapMatchToMetaPreview): type tv, ids nuvio_sport_*, names prefixed "🔴 LIVE: " / "⏱️ ", genres [CATEGORY],
   releaseInfo LIVE / 24/7 / a time, released = the start (ISO). nuvio_sports_live holds two live games and one 24/7
@@ -20,9 +21,11 @@ iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 SSS = {"ufc-recent": [("UFC 334", "2026-11-29"), ("UFC 322", "2025-11-15")],
        "f1-race": [("Qatar Grand Prix", "2026-11-29"), ("Abu Dhabi Grand Prix", "2025-12-07")]}
 
+SSS_NAMES = {"ufc-recent": "UFC Recent", "f1-race": "F1 Race"}  # SSS's own catalog names (lib/promotions.js)
+
 def sss_manifest():
     return {"id": "community.serioussportsync", "version": "1.4.1", "name": "SeriousSportSync", "types": ["movie"],
-            "catalogs": [{"type": "movie", "id": c, "name": c, "extra": [{"name": "skip"}]} for c in SSS],
+            "catalogs": [{"type": "movie", "id": c, "name": SSS_NAMES[c], "extra": [{"name": "skip"}]} for c in SSS],
             "resources": ["catalog", "meta", "stream"], "idPrefixes": ["ufc:", "f1:"]}
 
 def live_meta(i, name, cat, info, prefix, start):
