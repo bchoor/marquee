@@ -205,9 +205,6 @@ open class TitleActivity : PageActivity() {
     private val movieLock = kotlinx.coroutines.sync.Mutex()
     private var radarrId = 0
     private var radarrTmdb = 0
-    /** The server looked and Radarr didn't have the film: listing its releases adds it, so leaving takes it back */
-    private var radarrAbsent = false
-    private var addedHere = false
     private var sent = false
     /** The film is in the library already: the release picked in Download replaces that copy */
     private var redownload = false
@@ -1702,16 +1699,13 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Another film chosen: the last one's Download state goes (a film this page added to Radarr, unpicked, goes again) */
+    /** Another film chosen: the last one's Download state goes. A film listing its releases added to Radarr stays there,
+     *  unmonitored, so it downloads nothing (Bikram: never auto-remove; removing it raced a send in flight) */
     private fun resetDownload() {
-        if (addedHere && radarrId > 0) {
-            val id = radarrId
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { Radarr.remove(id) } catch (_: Exception) {} }
-        }
         followJob?.cancel(); embyJob?.cancel(); releaseJob?.cancel()
         downloading = false; searching = false; indexersDone = false
         releases.clear(); releaseCounts.clear(); releaseStatus = ""
-        radarrId = 0; radarrTmdb = 0; radarrAbsent = false; addedHere = false; sent = false; redownload = false
+        radarrId = 0; radarrTmdb = 0; sent = false; redownload = false
         downloadButton?.visibility = View.GONE; cancelButton?.visibility = View.GONE; replaceButton?.visibility = View.GONE
         dlLine = ""; dlPct = -1
     }
@@ -2471,7 +2465,7 @@ open class TitleActivity : PageActivity() {
         if (radarrTmdb == 0) {
             val m = Radarr.lookup(target.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
             radarrTmdb = m.tmdb
-            if (m.id > 0) radarrId = m.id else radarrAbsent = m.checked
+            if (m.id > 0) radarrId = m.id
         }
         radarrId
     }
@@ -2481,7 +2475,7 @@ open class TitleActivity : PageActivity() {
         radarrMovie()
         val (id, got) = Radarr.releases(radarrTmdb)
         movieLock.withLock {
-            if (radarrId == 0 && id > 0) { radarrId = id; addedHere = radarrAbsent }
+            if (radarrId == 0 && id > 0) radarrId = id
         }
         return got
     }
@@ -2558,7 +2552,6 @@ open class TitleActivity : PageActivity() {
             }
             sent = true
             redownload = false
-            addedHere = false
             Toast.makeText(this@TitleActivity, "Sent to $client via Radarr. ${Emby.serverName} adds it when it lands.", Toast.LENGTH_LONG).show()
             note("Sent to $client via Radarr · waiting for it to start")
             Radarr.markSent(target.id.substringBefore(':'), radarrMovie())
@@ -2567,15 +2560,6 @@ open class TitleActivity : PageActivity() {
             downloadButton?.visibility = View.GONE
             replaceButton?.visibility = View.GONE
             playButton.requestFocus()
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        // nothing was picked: the film this page added to Radarr goes again (unmonitored, so it downloaded nothing)
-        if (addedHere && radarrId > 0) {
-            val id = radarrId
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { try { Radarr.remove(id) } catch (_: Exception) {} }
         }
     }
 

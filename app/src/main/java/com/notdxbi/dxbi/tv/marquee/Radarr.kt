@@ -153,9 +153,6 @@ object Radarr {
         return o.optString("client").ifEmpty { "your download client" }
     }
 
-    /** Takes back a film the server added only to list its releases (no files yet, so none are touched) */
-    suspend fun remove(id: Int) { try { call("/radarr/movie/$id", "DELETE") } catch (_: Unsupported) {} }
-
     // ---- films sent from this TV: only these are ever asked about (Bikram: no calls for every film) ----
     private fun sentList() = try { JSONObject(Prefs.text("radarr_sent").ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
     /** The Radarr id of a film sent from this TV, or 0 */
