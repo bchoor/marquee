@@ -104,6 +104,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("DELETE /radarr/movie/{movieId}", s.radarrRemove)
 	mux.HandleFunc("POST /radarr/webhook", s.radarrWebhook)
 	mux.HandleFunc("GET /torbox/status", s.torboxStatus)
+	mux.HandleFunc("POST /torbox/cancel", s.torboxCancel)
 	mux.HandleFunc("GET /{$}", s.uiFile)
 	mux.HandleFunc("GET /ui/{path...}", s.uiFile)
 	mux.HandleFunc("GET /assets/{path...}", s.uiFile)

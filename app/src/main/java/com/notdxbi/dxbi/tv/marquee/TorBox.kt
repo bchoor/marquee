@@ -58,6 +58,16 @@ object TorBox {
         }
     }
 
+    /** Deletes the download on TorBox (POST /torbox/cancel); null when done, else what went wrong */
+    fun cancel(hash: String): String? = try {
+        val url = MarqueeServer.normal(MarqueeServer.address) + "/torbox/cancel?hash=" + hash
+        val body = with(okhttp3.RequestBody.Companion) { ByteArray(0).toRequestBody(null) }
+        MarqueeServer.http.newCall(Request.Builder().url(url).post(body).build()).execute().use { r ->
+            // 404: TorBox no longer holds it, which is what Stop asked for
+            if (r.isSuccessful || r.code == 404) { known.remove(hash); null } else "TorBox HTTP ${r.code}"
+        }
+    } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+
     /**
      * The Sources cards: reads the progress of the TorBox downloads among [sources] in the background (at most once
      * every 5 s) and calls [changed] on the main thread when any of them says something new.

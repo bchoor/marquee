@@ -208,3 +208,27 @@ func (c *Client) all(ctx context.Context) (map[string]Status, error) {
 	c.list, c.at = list, time.Now()
 	return list, nil
 }
+
+// Cancel deletes the torrent with this hash from the account. found is false
+// when the account doesn't hold it.
+func (c *Client) Cancel(ctx context.Context, hash string) (found bool, err error) {
+	c.mu.Lock()
+	c.list = nil // read the account afresh: the id must be current
+	c.mu.Unlock()
+	all, err := c.all(ctx)
+	if err != nil {
+		return false, err
+	}
+	s, ok := all[strings.ToLower(hash)]
+	if !ok || s.id == 0 {
+		return false, nil
+	}
+	if err := c.delete(ctx, s.id); err != nil {
+		return true, err
+	}
+	c.mu.Lock()
+	delete(c.list, s.Hash)
+	delete(c.zero, s.Hash)
+	c.mu.Unlock()
+	return true, nil
+}
