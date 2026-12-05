@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object TorBox {
     /** One torrent as TorBox last said */
-    data class Status(val percent: Int, val speed: Long, val size: Long, val done: Long, val eta: Long, val ready: Boolean, val state: String, val seeds: Int = -1) {
+    data class Status(val percent: Int, val speed: Long, val size: Long, val done: Long, val eta: Long, val ready: Boolean, val state: String, val seeds: Int = -1, val peers: Int = -1) {
         /** Nobody is sharing it: it will never finish (TorBox shows 0 seeds); the server cancels it after 2 minutes */
         val noSeeds get() = !ready && seeds == 0 && state != "cached" && state != "completed"
     }
@@ -50,7 +50,7 @@ object TorBox {
             for (h in all.keys()) {
                 val o = all.optJSONObject(h) ?: continue
                 val s = Status(o.optDouble("percent", 0.0).toInt().coerceIn(0, 100), o.optLong("speed"), o.optLong("size"),
-                    o.optLong("done"), o.optLong("eta"), o.optBoolean("ready"), o.optString("state"), o.optInt("seeds", -1))
+                    o.optLong("done"), o.optLong("eta"), o.optBoolean("ready"), o.optString("state"), o.optInt("seeds", -1), o.optInt("peers", -1))
                 out[h] = s
                 known[h] = s
             }
@@ -58,19 +58,35 @@ object TorBox {
         }
     }
 
+    /** Deletes the download on TorBox (POST /torbox/cancel); null when done, else what went wrong */
+    fun cancel(hash: String): String? = try {
+        val url = MarqueeServer.normal(MarqueeServer.address) + "/torbox/cancel?hash=" + hash
+        val body = with(okhttp3.RequestBody.Companion) { ByteArray(0).toRequestBody(null) }
+        MarqueeServer.http.newCall(Request.Builder().url(url).post(body).build()).execute().use { r ->
+            // 404: TorBox no longer holds it, which is what Stop asked for
+            if (r.isSuccessful || r.code == 404) { known.remove(hash); null } else "TorBox HTTP ${r.code}"
+        }
+    } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+
     /**
      * The Sources cards: reads the progress of the TorBox downloads among [sources] in the background (at most once
      * every 5 s) and calls [changed] on the main thread when any of them says something new.
      */
     fun refresh(scope: CoroutineScope, sources: List<Source>, changed: () -> Unit) {
         val hashes = sources.filter { it.pending && it.provider == "TorBox" }.mapNotNull { hashOf(it) }.distinct()
-        if (hashes.isEmpty() || !MarqueeServer.has("torbox")) return
+        if (hashes.isEmpty() || !MarqueeServer.connected) return
         val now = System.currentTimeMillis()
-        if (now - askedAt < 5_000L) return
+        if (now - askedAt < 4_000L) return
         askedAt = now
         scope.launch {
             val before = hashes.associateWith { known[it] }
-            try { withContext(Dispatchers.IO) { fetch(hashes) } } catch (_: Exception) { return@launch }
+            try {
+                withContext(Dispatchers.IO) {
+                    // the first look after the app starts: read the server's features now, never skip because they aren't in yet
+                    if (!MarqueeServer.has("torbox")) MarqueeServer.refreshFeatures()
+                    if (MarqueeServer.has("torbox")) fetch(hashes)
+                }
+            } catch (_: Exception) { return@launch }
             if (hashes.any { known[it] != before[it] }) changed()
         }
     }

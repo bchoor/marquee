@@ -26,6 +26,7 @@ type Status struct {
 	ETA     int64   `json:"eta"`     // seconds, 0 when not known
 	Ready   bool    `json:"ready"`   // downloaded and present: plays now
 	Seeds   int     `json:"seeds"`
+	Peers   int     `json:"peers"`
 	id      int64
 }
 
@@ -170,6 +171,7 @@ func (c *Client) all(ctx context.Context) (map[string]Status, error) {
 			Size             int64   `json:"size"`
 			ETA              int64   `json:"eta"`
 			Seeds            int     `json:"seeds"`
+			Peers            int     `json:"peers"`
 			DownloadPresent  bool    `json:"download_present"`
 			DownloadFinished bool    `json:"download_finished"`
 		} `json:"data"`
@@ -200,9 +202,33 @@ func (c *Client) all(ctx context.Context) (map[string]Status, error) {
 		}
 		list[h] = Status{
 			Hash: h, State: t.DownloadState, Percent: p, Speed: t.DownloadSpeed, Size: t.Size,
-			Done: int64(float64(t.Size) * p / 100), ETA: t.ETA, Ready: ready, Seeds: t.Seeds, id: t.ID,
+			Done: int64(float64(t.Size) * p / 100), ETA: t.ETA, Ready: ready, Seeds: t.Seeds, Peers: t.Peers, id: t.ID,
 		}
 	}
 	c.list, c.at = list, time.Now()
 	return list, nil
+}
+
+// Cancel deletes the torrent with this hash from the account. found is false
+// when the account doesn't hold it.
+func (c *Client) Cancel(ctx context.Context, hash string) (found bool, err error) {
+	c.mu.Lock()
+	c.list = nil // read the account afresh: the id must be current
+	c.mu.Unlock()
+	all, err := c.all(ctx)
+	if err != nil {
+		return false, err
+	}
+	s, ok := all[strings.ToLower(hash)]
+	if !ok || s.id == 0 {
+		return false, nil
+	}
+	if err := c.delete(ctx, s.id); err != nil {
+		return true, err
+	}
+	c.mu.Lock()
+	delete(c.list, s.Hash)
+	delete(c.zero, s.Hash)
+	c.mu.Unlock()
+	return true, nil
 }
