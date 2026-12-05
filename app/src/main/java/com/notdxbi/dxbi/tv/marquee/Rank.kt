@@ -14,6 +14,8 @@ class Source(val addon: Addon, val json: JSONObject) {
     val url: String = json.optString("url")
     val name: String = json.optString("name")
     private val text: String = listOf(name, json.optString("title"), json.optString("description")).joinToString("\n")
+    /** swarmio's "👤 14": how many seed this swarm, null when the add-on doesn't say */
+    val seeds: Int? = Regex("""👤\s*(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
     val fileName: String = json.optJSONObject("behaviorHints")?.optString("filename")?.ifEmpty { null }
         ?: text.lines().map { it.trim() }.firstOrNull { Regex("""\.(mkv|mp4|avi|ts|m2ts)\b""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
         ?: json.optString("title").lines().firstOrNull().orEmpty().ifEmpty { json.optString("description").lines().firstOrNull().orEmpty() }
@@ -185,7 +187,16 @@ class Source(val addon: Addon, val json: JSONObject) {
     fun badges(): List<Pair<String, Badge>> = buildList {
         if (local) add("IN YOUR LIBRARY" to Badge.LIB)
         // a clouddl download already under way says how far it has got (clouddl.kt)
-        if (pending) add((clouddl.status(this@Source)?.let { "DOWNLOADING ${it.percent}%" } ?: "DOWNLOAD FIRST") to Badge.WARN)
+        if (pending) {
+            val st = clouddl.status(this@Source)
+            when {
+                st?.noSeeds == true -> add("NO SEEDS" to Badge.DOWN)
+                st != null -> add("DOWNLOADING ${st.percent}%" to Badge.WARN)
+                else -> add("DOWNLOAD FIRST" to Badge.WARN)
+            }
+            // how many share it (swarmio's 👤 N): 0 never downloads, so it shows red (Bikram, 2026-12-05)
+            seeds?.let { add("👤 $it" to if (it == 0) Badge.DOWN else Badge.TAG) }
+        }
         if (edition.isNotEmpty()) add(edition to when (edition) {
             "EXTENDED" -> Badge.EXTENDED
             "THEATRICAL" -> Badge.THEATRICAL

@@ -18,7 +18,10 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object clouddl {
     /** One swarm as clouddl last said */
-    data class Status(val percent: Int, val speed: Long, val size: Long, val done: Long, val eta: Long, val ready: Boolean, val state: String)
+    data class Status(val percent: Int, val speed: Long, val size: Long, val done: Long, val eta: Long, val ready: Boolean, val state: String, val seeds: Int = -1) {
+        /** Nobody is sharing it: it will never finish (clouddl shows 0 seeds); the server cancels it after 2 minutes */
+        val noSeeds get() = !ready && seeds == 0 && state != "cached" && state != "completed"
+    }
 
     /** By lower-case info hash: every download this TV has seen on the account */
     private val known = ConcurrentHashMap<String, Status>()
@@ -47,7 +50,7 @@ object clouddl {
             for (h in all.keys()) {
                 val o = all.optJSONObject(h) ?: continue
                 val s = Status(o.optDouble("percent", 0.0).toInt().coerceIn(0, 100), o.optLong("speed"), o.optLong("size"),
-                    o.optLong("done"), o.optLong("eta"), o.optBoolean("ready"), o.optString("state"))
+                    o.optLong("done"), o.optLong("eta"), o.optBoolean("ready"), o.optString("state"), o.optInt("seeds", -1))
                 out[h] = s
                 known[h] = s
             }

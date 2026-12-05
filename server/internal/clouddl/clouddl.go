@@ -26,6 +26,16 @@ type Status struct {
 	ETA     int64   `json:"eta"`     // seconds, 0 when not known
 	Ready   bool    `json:"ready"`   // downloaded and present: plays now
 	Seeds   int     `json:"seeds"`
+	id      int64
+}
+
+// NoSeedAfter is how long a swarm nobody seeds may sit on the account
+// before it is deleted (Bikram, 2026-12-05: "cancel those when there aren't
+// any seeds"). clouddl_NOSEED_AFTER overrides it (tests).
+var NoSeedAfter = 2 * time.Minute
+
+func (s Status) noSeeds() bool {
+	return !s.Ready && s.Seeds == 0 && s.State != "cached" && s.State != "completed"
 }
 
 // Client asks clouddl; nil when no key is set.
@@ -37,6 +47,7 @@ type Client struct {
 	mu   sync.Mutex
 	at   time.Time
 	list map[string]Status
+	zero map[string]time.Time // when each asked-about swarm was first seen with 0 seeds
 }
 
 // New returns nil when key is empty.
@@ -66,10 +77,67 @@ func (c *Client) Statuses(ctx context.Context, hashes []string) (map[string]Stat
 	out := map[string]Status{}
 	for _, h := range hashes {
 		if s, ok := all[strings.ToLower(h)]; ok {
+			if c.cancelIfSeedless(s) {
+				continue // deleted: the TV sees it as not on clouddl (DOWNLOAD FIRST again)
+			}
 			out[s.Hash] = s
 		}
 	}
 	return out, nil
+}
+
+// cancelIfSeedless deletes a swarm that has had 0 seeds for NoSeedAfter.
+func (c *Client) cancelIfSeedless(s Status) bool {
+	c.mu.Lock()
+	if c.zero == nil {
+		c.zero = map[string]time.Time{}
+	}
+	if !s.noSeeds() {
+		delete(c.zero, s.Hash)
+		c.mu.Unlock()
+		return false
+	}
+	first, ok := c.zero[s.Hash]
+	if !ok {
+		c.zero[s.Hash] = time.Now()
+		c.mu.Unlock()
+		return false
+	}
+	c.mu.Unlock()
+	if time.Since(first) < NoSeedAfter || s.id == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := c.delete(ctx, s.id); err != nil {
+		c.log.Warn("clouddl: cancel without seeds failed", "hash", s.Hash, "err", err)
+		return false
+	}
+	c.log.Info("clouddl: cancelled, no seeds", "hash", s.Hash, "after", time.Since(first).Round(time.Second).String())
+	c.mu.Lock()
+	delete(c.zero, s.Hash)
+	delete(c.list, s.Hash)
+	c.mu.Unlock()
+	return true
+}
+
+func (c *Client) delete(ctx context.Context, id int64) error {
+	b, _ := json.Marshal(map[string]any{"swarm_id": id, "operation": "delete"})
+	req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/v1/api/swarms/controlswarm", strings.NewReader(string(b)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("controlswarm: HTTP %d", res.StatusCode)
+	}
+	return nil
 }
 
 func (c *Client) all(ctx context.Context) (map[string]Status, error) {
@@ -94,6 +162,7 @@ func (c *Client) all(ctx context.Context) (map[string]Status, error) {
 	var body struct {
 		Success bool `json:"success"`
 		Data    []struct {
+			ID               int64   `json:"id"`
 			Hash             string  `json:"hash"`
 			DownloadState    string  `json:"download_state"`
 			Progress         float64 `json:"progress"`
@@ -131,7 +200,7 @@ func (c *Client) all(ctx context.Context) (map[string]Status, error) {
 		}
 		list[h] = Status{
 			Hash: h, State: t.DownloadState, Percent: p, Speed: t.DownloadSpeed, Size: t.Size,
-			Done: int64(float64(t.Size) * p / 100), ETA: t.ETA, Ready: ready, Seeds: t.Seeds,
+			Done: int64(float64(t.Size) * p / 100), ETA: t.ETA, Ready: ready, Seeds: t.Seeds, id: t.ID,
 		}
 	}
 	c.list, c.at = list, time.Now()
