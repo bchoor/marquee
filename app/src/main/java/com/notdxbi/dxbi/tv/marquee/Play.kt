@@ -331,7 +331,7 @@ object Play : PlaybackBus.Listener {
                 withTimeoutOrNull(20_000) { try { Api.read(a.streamUrl(item.type, videoId)) { j -> j.optJSONArray("streams").objects().map { Source(a, it) } } } catch (_: Exception) { null } }.orEmpty()
             }
         }.awaitAll().flatten().filter { it.url.isNotEmpty() } +
-            withTimeoutOrNull(15_000) { try { Emby.sources(item.type, videoId) } catch (_: Exception) { null } }.orEmpty()
+            withTimeoutOrNull(15_000) { try { Emby.sources(item, videoId) } catch (_: Exception) { null } }.orEmpty()
     }
 
     /**
@@ -525,7 +525,7 @@ object Play : PlaybackBus.Listener {
         WatchState.markedWatched(video)
         save(entry, done)
         Trakt.watched(item, video)
-        scope.launch { Emby.markPlayed(item.type, video) }
+        scope.launch { Emby.markPlayed(item, video) }
     }
 
     /** The Watched chip pressed again: the film is unwatched again, here and on Trakt (it does not go back on My List) */

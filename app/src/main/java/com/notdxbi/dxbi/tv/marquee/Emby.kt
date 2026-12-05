@@ -2,8 +2,6 @@ package com.notdxbi.dxbi.tv.marquee
 
 import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -103,7 +101,6 @@ object Emby {
         userName = u.optString("Name", typed)
         kind = "jellyfin"
         fromNuvio = ""
-        index = null
     }
 
     // ---- Quick Connect: a code approved on a phone signed in to Jellyfin ----
@@ -167,7 +164,6 @@ object Emby {
         userName = s.optString("user_name")
         kind = "jellyfin"
         fromNuvio = profile.ifEmpty { "main" }
-        index = null
     }
 
     /** Whether this TV was signed out of that sign-in by hand */
@@ -183,11 +179,7 @@ object Emby {
         token = ""
         userId = ""
         userName = ""
-        index = null
     }
-
-    /** Forget the library read, so the next look asks Jellyfin again (a download just landed) */
-    fun reload() { index = null }
 
     /**
      * Jellyfin's own push: calls [changed] whenever the library changes (its "LibraryChanged" message, at
@@ -220,62 +212,51 @@ object Emby {
     }
 
     // ---- IMDb id to Emby items ----
-    private class Entry(val id: String, val type: String)
-    private var index: Map<String, List<Entry>>? = null
-    private var indexAt = 0L
-    private val indexLock = Mutex()
-
     private fun imdbOf(o: JSONObject): String {
         val ids = o.optJSONObject("ProviderIds") ?: return ""
         for (k in ids.keys()) if (k.equals("imdb", true)) return ids.optString(k).trim()
         return ""
     }
 
-    /** Every movie and show Emby has, by IMDb id (read again after 10 minutes) */
-    private suspend fun index(): Map<String, List<Entry>> = indexLock.withLock {
-        index?.takeIf { System.currentTimeMillis() - indexAt < 10 * 60_000 }?.let { return it }
-        val r = obj("/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds&EnableImages=false&EnableUserData=false")
-        val map = HashMap<String, MutableList<Entry>>()
-        for (o in r.optJSONArray("Items").objects()) {
-            val imdb = imdbOf(o)
-            if (imdb.startsWith("tt")) map.getOrPut(imdb) { mutableListOf() } += Entry(o.optString("Id"), o.optString("Type"))
-        }
-        index = map
-        indexAt = System.currentTimeMillis()
-        map
-    }
-
     /**
      * The files Emby has for this title (a movie's id, or an episode's "tt…:season:episode"), as sources.
      * Empty when signed out or when Emby doesn't have it; throws when Emby can't be reached.
      */
-    suspend fun sources(type: String, videoId: String): List<Source> {
-        return itemIds(type, videoId).flatMap { id ->
-            val item = obj("/Users/$userId/Items/$id?Fields=MediaSources,Path")
-            item.optJSONArray("MediaSources").objects().map { source(id, item, it) }
+    suspend fun sources(item: Item, videoId: String): List<Source> {
+        return itemIds(item, videoId).flatMap { id ->
+            val one = obj("/Users/$userId/Items/$id?Fields=MediaSources,Path")
+            one.optJSONArray("MediaSources").objects().map { source(id, one, it) }
         }
     }
 
-    /** The server's own item ids for a movie ("tt…") or an episode ("tt…:season:episode"); empty when it doesn't have it */
-    private suspend fun itemIds(type: String, videoId: String): List<String> {
-        if (!signedIn || !videoId.startsWith("tt")) return emptyList()
+    /**
+     * The server's own item ids for a movie ("tt…") or an episode ("tt…:season:episode"); empty when it doesn't have it.
+     * Asked per title when it opens, never by reading the whole library (Bikram, 2026-12-04): Jellyfin 12 has no
+     * IMDb filter (AnyProviderIdEquals is ignored, a "tt…" search finds nothing), so it searches the title's name
+     * and keeps only the hits whose IMDb id matches.
+     */
+    private suspend fun itemIds(item: Item, videoId: String): List<String> {
+        if (!signedIn || !videoId.startsWith("tt") || item.name.isBlank()) return emptyList()
         val parts = videoId.split(':')
-        val entries = index()[parts[0]].orEmpty()
-        val items = if (type == "series" && parts.size >= 3) {
-            val season = parts[parts.size - 2].toIntOrNull() ?: return emptyList()
-            val episode = parts.last().toIntOrNull() ?: return emptyList()
-            entries.filter { it.type == "Series" }.flatMap { s ->
-                obj("/Shows/${s.id}/Episodes?UserId=$userId&EnableImages=false&EnableUserData=false").optJSONArray("Items").objects()
-                    .filter { it.optInt("ParentIndexNumber", -1) == season && it.optInt("IndexNumber", -1) == episode }
-                    .map { it.optString("Id") }
-            }
-        } else entries.filter { it.type == "Movie" }.map { it.id }
-        return items
+        val series = item.type == "series"
+        val kind = if (series) "Series" else "Movie"
+        val found = obj("/Users/$userId/Items?Recursive=true&IncludeItemTypes=$kind&SearchTerm=" +
+            URLEncoder.encode(item.name, "UTF-8") + "&Fields=ProviderIds&EnableImages=false&EnableUserData=false")
+            .optJSONArray("Items").objects().filter { imdbOf(it) == parts[0] }.map { it.optString("Id") }
+        if (!series) return found
+        if (parts.size < 3) return emptyList()
+        val season = parts[parts.size - 2].toIntOrNull() ?: return emptyList()
+        val episode = parts.last().toIntOrNull() ?: return emptyList()
+        return found.flatMap { s ->
+            obj("/Shows/$s/Episodes?UserId=$userId&EnableImages=false&EnableUserData=false").optJSONArray("Items").objects()
+                .filter { it.optInt("ParentIndexNumber", -1) == season && it.optInt("IndexNumber", -1) == episode }
+                .map { it.optString("Id") }
+        }
     }
 
     /** Marks a movie or an episode played on the server, so its own Continue watching drops it too. Quiet when it isn't there */
-    suspend fun markPlayed(type: String, videoId: String) {
-        try { for (id in itemIds(type, videoId)) call("/Users/$userId/PlayedItems/$id", JSONObject()) } catch (_: Exception) { }
+    suspend fun markPlayed(item: Item, videoId: String) {
+        try { for (id in itemIds(item, videoId)) call("/Users/$userId/PlayedItems/$id", JSONObject()) } catch (_: Exception) { }
     }
 
     /** One Emby file as a source: its streams written out the way add-ons describe theirs, so the same ranking reads it */
