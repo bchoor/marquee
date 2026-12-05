@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Stand-in Stremio API for tools/screens/tests/sports-live.sh, with two add-ons:
+- SerioussportSync (community.serioussportsync): ufc-recent and f1-race, two past events each.
+- Nuvio Live Sports (community.nuvio.live-sports): its own ids and shape (src/manifest.js, src/catalog.js
+  mapMatchToMetaPreview): type tv, ids nuvio_sport_*, names prefixed "🔴 LIVE: " / "⏱️ ", genres [CATEGORY],
+  releaseInfo LIVE / 24/7 / a time, released = the start (ISO). nuvio_sports_live holds two live games and one 24/7
+  network (never shown); nuvio_sports_upcoming holds one game starting in 10 minutes (Later today) and one in 30 hours
+  (never shown). Every live event's stream is /test.mp4 here (made by the test with ffmpeg).
+Usage: sports-live-standin.py PORT LOGFILE MEDIA_DIR"""
+import datetime, json, os, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, unquote
+
+PORT = int(sys.argv[1]); LOG = open(sys.argv[2], "a"); MEDIA = sys.argv[3]
+BASE = "http://10.0.2.2:%d" % PORT
+NOW = datetime.datetime.now(datetime.timezone.utc)
+iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+SSS = {"ufc-recent": [("UFC 334", "2026-11-29"), ("UFC 322", "2025-11-15")],
+       "f1-race": [("Qatar Grand Prix", "2026-11-29"), ("Abu Dhabi Grand Prix", "2025-12-07")]}
+
+def sss_manifest():
+    return {"id": "community.serioussportsync", "version": "1.4.1", "name": "SeriousSportSync", "types": ["movie"],
+            "catalogs": [{"type": "movie", "id": c, "name": c, "extra": [{"name": "skip"}]} for c in SSS],
+            "resources": ["catalog", "meta", "stream"], "idPrefixes": ["ufc:", "f1:"]}
+
+def live_meta(i, name, cat, info, prefix, start):
+    return {"id": "nuvio_sport_%s" % i, "type": "tv", "name": prefix + name, "genres": [cat], "poster": "",
+            "posterShape": "landscape", "background": "", "releaseInfo": info, "released": iso(start),
+            "description": "stand-in"}
+
+LIVE = {
+    "nuvio_sports_live": [live_meta("lal-bos", "Lakers @ Celtics", "BASKETBALL", "LIVE", "🔴 LIVE: ", NOW - datetime.timedelta(hours=1)),
+                          live_meta("buf-kc", "Bills @ Chiefs", "AMERICAN FOOTBALL", "LIVE", "🔴 LIVE: ", NOW - datetime.timedelta(minutes=40)),
+                          live_meta("espn", "ESPN", "NETWORKS", "24/7", "📺 ", NOW - datetime.timedelta(days=1))],
+    "nuvio_sports_upcoming": [live_meta("gsw-phx", "Warriors @ Suns", "BASKETBALL", "soon", "⏱️ ", NOW + datetime.timedelta(minutes=10)),
+                              live_meta("gb-chi", "Packers @ Bears", "AMERICAN FOOTBALL", "tomorrow", "⏱️ ", NOW + datetime.timedelta(hours=30))],
+}
+
+def live_manifest():
+    return {"id": "community.nuvio.live-sports", "version": "3.1.3", "name": "🏆 Nuvio Live Sports", "types": ["tv", "series", "channel"],
+            "catalogs": [{"type": "tv", "id": c, "name": c, "extra": [{"name": "search", "isRequired": False}]} for c in LIVE],
+            "resources": ["catalog", "meta", "stream"], "idPrefixes": ["nuvio_sport_"]}
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
+        self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        LOG.write("GET %s\n" % self.path); LOG.flush()
+        p = unquote(urlparse(self.path).path)
+        if p == "/test.mp4":
+            f = os.path.join(MEDIA, "test.mp4"); n = os.path.getsize(f)
+            self.send_response(200); self.send_header("Content-Type", "video/mp4"); self.send_header("Content-Length", str(n)); self.end_headers()
+            with open(f, "rb") as fh: self.wfile.write(fh.read())
+            return
+        if p == "/sss/manifest.json": return self.send(200, sss_manifest())
+        if p.startswith("/sss/catalog/movie/"):
+            c = p[len("/sss/catalog/movie/"):-len(".json")].partition("/")[0]
+            if c not in SSS or "skip=" in p: return self.send(200, {"metas": []})
+            return self.send(200, {"metas": [{"id": "%s:%d" % (c.split("-")[0], i), "type": "movie", "name": n, "poster": "",
+                                              "posterShape": "landscape", "background": "", "releaseInfo": d} for i, (n, d) in enumerate(SSS[c])]})
+        if p == "/live/manifest.json": return self.send(200, live_manifest())
+        if p.startswith("/live/catalog/tv/"):
+            c = p[len("/live/catalog/tv/"):-len(".json")].partition("/")[0]
+            return self.send(200, {"metas": LIVE.get(c, [])})
+        if p.startswith("/live/stream/tv/nuvio_sport_"):
+            return self.send(200, {"streams": [{"name": "Stand-in HD", "title": "Stand-in live feed", "url": BASE + "/test.mp4"}]})
+        if p.startswith("/sss/stream/") or p.startswith("/live/stream/"): return self.send(200, {"streams": []})
+        return self.send(404, {"message": "not found"})
+    def do_POST(self):
+        LOG.write("POST %s\n" % self.path); LOG.flush()
+        p = urlparse(self.path).path
+        if p == "/api/addonCollectionGet":
+            return self.send(200, {"result": {"addons": [
+                {"transportUrl": BASE + "/sss/manifest.json", "manifest": sss_manifest()},
+                {"transportUrl": BASE + "/live/manifest.json", "manifest": live_manifest()}]}})
+        if p == "/api/datastoreGet": return self.send(200, {"result": []})
+        return self.send(200, {"result": {}})
+
+ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

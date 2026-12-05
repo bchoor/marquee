@@ -273,6 +273,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun showPage(p: String) {
         page = p
         menu.mark(menuKey(p))
+        // the live rows go stale within minutes: opening Sports reads them again (drawn when they arrive)
+        if (p == SPORTS && Sports.liveStale()) lifecycleScope.launch {
+            Sports.loadLive(Session.addons)
+            if (page == SPORTS) showPageAgain()
+        }
         if (p == COLLECTIONS && collectionRows.isEmpty()) {
             render()
             status.visibility = View.VISIBLE
@@ -290,7 +295,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 MY_LIST -> MY_LIST_EMPTY
                 COLLECTIONS -> "Couldn't load collections. Open the page again to retry."
                 ANIME -> "None of your add-ons has anime catalogs"
-                SPORTS -> if (Sports.present == false) "Add SerioussportSync to your account to see sports" else "Loading sports…"
+                SPORTS -> if (Sports.present == false) "Add SerioussportSync or Nuvio Live Sports to your account to see sports" else "Loading sports…"
                 else -> if (p.startsWith(SPORTS + "/")) "No ${Sports.name(p.substringAfter('/'))} events yet" else "Nothing here yet"
             }
         }
@@ -531,7 +536,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // loaded (Bikram, 2026-12-03: one consolidated view, whichever service a title is on)
         // Sports: SerioussportSync's events, for the Sports page only (never Home, Shows or Movies)
         launch { Sports.load(addons); if (page == SPORTS || page.startsWith(SPORTS + "/")) showPageAgain() }
-        val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) && !Sports.owns(it) }.flatMap { it.homeCatalogs() }
+        launch { Sports.loadLive(addons); if (page == SPORTS) showPageAgain() }
+        val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) && !Sports.owns(it) && !Sports.live(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
         val catalogs = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
         // every catalog is asked at once; rows still appear in the add-ons' order

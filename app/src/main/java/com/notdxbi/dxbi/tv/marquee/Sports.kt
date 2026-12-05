@@ -5,7 +5,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -14,7 +16,9 @@ import java.util.Locale
  * The Sports page (Bikram, 2026-12-03: "two layers"): past events from the SerioussportSync add-on in the account.
  * Page 1 is a grid of folders (UFC, F1) and a Latest grid; a folder is a grid split into headed parts
  * (UFC by year, F1 by season).
- * Its catalogs never show on Home, Shows or Movies. Everything here is fetched and grouped off the main thread.
+ * Above them (Bikram, 2026-12-05: other leagues live, not replays): Live now and Later today, from the Nuvio Live
+ * Sports add-on in the account. Neither add-on's catalogs show on Home, Shows or Movies. Everything here is fetched
+ * and grouped off the main thread.
  */
 object Sports {
     /** SerioussportSync's manifest id (its config.js addonId) */
@@ -22,6 +26,12 @@ object Sports {
     /** A folder card on page 1 (its id is the folder's key) */
     const val FOLDER = "sports-folder"
     const val LATEST = "Latest"
+    /** Nuvio Live Sports' manifest id (its src/manifest.js) */
+    const val LIVE_ADDON_ID = "community.nuvio.live-sports"
+    const val LIVE_NOW = "Live now"
+    const val LATER_TODAY = "Later today"
+    private const val LIVE_CATALOG = "nuvio_sports_live"
+    private const val UPCOMING_CATALOG = "nuvio_sports_upcoming"
     const val FOLDERS_ROW = "Sports"
 
     enum class Group { YEAR, SEASON, WEEK, MONTH, NONE }
@@ -45,6 +55,15 @@ object Sports {
         private set
 
     fun owns(a: Addon) = a.id == ADDON_ID
+    /** The live add-on: its catalogs are for this page only */
+    fun live(a: Addon) = a.id == LIVE_ADDON_ID
+
+    /** Live now and Later today, as cards (empty until [loadLive]) */
+    @Volatile private var liveNow: List<Item> = emptyList()
+    @Volatile private var laterToday: List<Item> = emptyList()
+    @Volatile private var liveAt = 0L
+    /** Whether the live rows are over [LIVE_FRESH_MS] old, so opening the page reads them again */
+    fun liveStale() = System.currentTimeMillis() - liveAt > LIVE_FRESH_MS
 
     /** A catalog id no folder should show: upcoming events and the F1/MotoGP side sessions */
     private fun skipped(id: String) = listOf("upcoming", "qualifying", "sprint", "practice").any { id.contains(it) }
@@ -56,7 +75,7 @@ object Sports {
     /** Reads every past catalog of SerioussportSync in [addons], a few pages each, all at once */
     suspend fun load(addons: List<Addon>) = offMain {
         val addon = addons.firstOrNull(::owns)
-        present = addon != null
+        present = addon != null || addons.any(::live)
         if (addon == null) { events = emptyMap(); return@offMain }
         val today = LocalDate.now()
         val got = coroutineScope {
@@ -68,6 +87,48 @@ object Sports {
             lists.flatten().distinctBy { it.item.id }.sortedByDescending { it.day }
         }
     }
+
+    /** A live event: its card, and its start (null for one already on) */
+    private class LiveEvent(val item: Item, val start: Instant?, val sport: String)
+
+    /** Reads the live add-on's Live now and Upcoming catalogs; Later today keeps what starts before midnight here */
+    suspend fun loadLive(addons: List<Addon>) = offMain {
+        val addon = addons.firstOrNull(::live)
+        if (addon == null) { liveNow = emptyList(); laterToday = emptyList(); return@offMain }
+        val (now, next) = coroutineScope {
+            val a = async { liveCatalog(addon, LIVE_CATALOG) }
+            val b = async { liveCatalog(addon, UPCOMING_CATALOG) }
+            a.await() to b.await()
+        }
+        val zone = ZoneId.systemDefault()
+        val nowAt = Instant.now()
+        val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant()
+        if (now != null) liveNow = now.map { it.item.copy(year = "● LIVE  ·  ${it.sport}") }
+        if (next != null) laterToday = next.filter { val t = it.start; t != null && t.isAfter(nowAt) && t.isBefore(midnight) }
+            .sortedBy { it.start }
+            .map { it.item.copy(year = TIME.format(it.start!!.atZone(zone)) + "  ·  " + it.sport) }
+        if (now != null || next != null) liveAt = System.currentTimeMillis()
+    }
+
+    /** One live catalog's events (no 24/7 channels), or null when the add-on didn't answer */
+    private suspend fun liveCatalog(addon: Addon, id: String): List<LiveEvent>? = withTimeoutOrNull(20_000) {
+        try {
+            Api.read(addon.url("catalog", "tv", id)) { j ->
+                j.optJSONArray("metas").objects().filter { it.optString("releaseInfo") != "24/7" }.map { m ->
+                    val item = Item.from(m)
+                    val start = try { Instant.parse(m.optString("released")) } catch (_: Exception) { null }
+                    val sport = m.optJSONArray("genres")?.optString(0).orEmpty().lowercase().split(' ')
+                        .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                    LiveEvent(item.copy(type = item.type.ifEmpty { "tv" }, name = liveName(item.name), background = item.background.ifEmpty { item.poster }), start, sport)
+                }.distinctBy { it.item.id }
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /** The event's name without the add-on's own marker ("🔴 LIVE: ", "⏱️ ") */
+    private fun liveName(s: String) = s.removePrefix("🔴 LIVE: ").removePrefix("⏱️ ").removePrefix("📺 ").trim()
+
+    private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
     /** A catalog's past events, page after page (Stremio's skip) until it runs out or [MAX] are in */
     private suspend fun catalog(c: Catalog, today: LocalDate): List<Event> {
@@ -107,7 +168,10 @@ object Sports {
                 subtitle = if (n == 0) "No events yet" else "$n events")
         }
         val latest = events.values.flatten().distinctBy { it.item.id }.sortedByDescending { it.day }.take(cols * LATEST_LINES).map { it.item }
-        return grid(FOLDERS_ROW, folders, cols, FOLDERS.size) + grid(LATEST, latest, cols, latest.size)
+        val now = liveNow
+        val later = laterToday
+        return grid(LIVE_NOW, now, cols, now.size) + grid(LATER_TODAY, later, cols, later.size) +
+            grid(FOLDERS_ROW, folders, cols, FOLDERS.size) + grid(LATEST, latest, cols, latest.size)
     }
 
     /** A folder's page: a headed grid per year, season, week or month, newest first */
@@ -142,4 +206,6 @@ object Sports {
     private const val MAX = 400
     /** Lines in page 1's Latest grid */
     private const val LATEST_LINES = 3
+    /** How long the live rows are kept before opening the page reads them again */
+    private const val LIVE_FRESH_MS = 2 * 60_000L
 }
