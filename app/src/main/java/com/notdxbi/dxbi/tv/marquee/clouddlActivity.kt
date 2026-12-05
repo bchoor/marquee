@@ -26,16 +26,21 @@ import java.util.concurrent.TimeUnit
  */
 class clouddlActivity : AppCompatActivity() {
     private lateinit var heading: android.widget.TextView
+    private lateinit var swarm: android.widget.TextView
     private lateinit var bar: ProgressBar
     private lateinit var percent: android.widget.TextView
     private lateinit var stats: android.widget.TextView
     private var done = false
+    private lateinit var source: Source
+    private var hash = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val source = clouddl.waiting
-        val hash = source?.let { clouddl.hashOf(it) }
-        if (source == null || hash == null) { finish(); return }
+        val s = clouddl.waiting
+        val h = s?.let { clouddl.hashOf(it) }
+        if (s == null || h == null) { finish(); return }
+        source = s
+        hash = h
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -56,8 +61,11 @@ class clouddlActivity : AppCompatActivity() {
         col.addView(line, below(22))
         stats = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
         col.addView(stats, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+        // clouddl's live count (Bikram, 2026-12-05: "show it on screen. Number of seeds and peers")
+        swarm = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
+        col.addView(swarm, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         col.addView(label("Plays by itself when ready", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, below(22))
-        val cancel = pillButton(null, "Cancel").apply { isFocusable = true; setOnClickListener { leave() } }
+        val cancel = pillButton(null, "Cancel").apply { isFocusable = true; setOnClickListener { askCancel() } }
         col.addView(cancel, below(30))
 
         setContentView(FrameLayout(this).apply {
@@ -65,12 +73,25 @@ class clouddlActivity : AppCompatActivity() {
             addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         })
         cancel.requestFocus()
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = leave() })
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = askCancel() })
         paint(clouddl.status(source))
 
+        // not on clouddl yet: ask first (Bikram, 2026-12-05: "do you want clouddl download this")
+        if (clouddl.status(source) == null) {
+            val seeds = source.seeds?.let { " · 👤 $it" }.orEmpty()
+            android.app.AlertDialog.Builder(this).setTitle("Download this with clouddl?")
+                .setMessage("${clouddl.waitingTitle} · ${source.resLabel}$seeds\nIt isn't ready to play yet.")
+                .setPositiveButton("Download") { _, _ -> note("confirm: download"); follow(kick = true) }
+                .setNegativeButton("Not now") { _, _ -> note("confirm: not now"); leave() }
+                .setOnCancelListener { leave() }
+                .show()
+        } else follow(kick = false)
+    }
+
+    /** Watches clouddl every 5 s until it can play; [kick] first opens the add-on's link once, which starts the download */
+    private fun follow(kick: Boolean) {
         lifecycleScope.launch {
-            // the first time: open the add-on's link once, which asks clouddl to start the download (nothing is played)
-            if (clouddl.status(source) == null) withContext(Dispatchers.IO) { kick(source.url, source.headers) }
+            if (kick) withContext(Dispatchers.IO) { kick(source.url, source.headers) }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (!done) {
                     val st = try { withContext(Dispatchers.IO) { clouddl.fetch(listOf(hash)) }[hash] } catch (_: Exception) { null }
@@ -98,6 +119,7 @@ class clouddlActivity : AppCompatActivity() {
             bar.isIndeterminate = true
             percent.text = ""
             stats.text = ""
+            swarm.text = ""
             return
         }
         bar.isIndeterminate = false
@@ -114,7 +136,9 @@ class clouddlActivity : AppCompatActivity() {
             if (st.size > 0) "${gb(st.done)} of ${gb(st.size)} GB" else null,
             if (st.eta in 1 until 7 * 86_400) "~${minutes(st.eta)}" else null,
         ).joinToString("  ·  ")
-        note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds}")
+        swarm.text = if (st.ready || st.seeds < 0) "" else "Seeds ${st.seeds}  ·  Peers ${st.peers.coerceAtLeast(0)}"
+        swarm.setTextColor(if (st.seeds == 0) Ui.DOWN else Ui.MUTED)
+        note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds} peers=${st.peers}")
     }
 
     private fun ready() {
@@ -127,7 +151,37 @@ class clouddlActivity : AppCompatActivity() {
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    /** Cancel and Back: this screen closes, clouddl keeps downloading */
+    /** Cancel and Back ask first (Bikram, 2026-12-05): stop it on clouddl, keep it going, or stay here */
+    private fun askCancel() {
+        if (done) return
+        android.app.AlertDialog.Builder(this).setTitle("Cancel this download?")
+            .setPositiveButton("Stop download") { _, _ -> stop() }
+            .setNegativeButton("Keep downloading") { _, _ -> leave() }
+            .setNeutralButton("Stay", null)
+            .show()
+    }
+
+    /** Deletes it on clouddl, says so once clouddl confirms, then closes; a refusal stays on screen ("I can't tell if a cancel actually went through") */
+    private fun stop() {
+        heading.text = "Cancelling…"
+        lifecycleScope.launch {
+            val err = withContext(Dispatchers.IO) { clouddl.cancel(hash) }
+            if (err == null) {
+                done = true
+                note("cancel: removed from clouddl")
+                heading.text = "Cancelled · removed from clouddl"
+                bar.progress = 0; percent.text = ""; stats.text = ""; swarm.text = ""
+                clouddl.onReady = null
+                delay(2_000)
+                finish()
+            } else {
+                note("cancel: failed $err")
+                heading.text = "Couldn't cancel: $err"
+            }
+        }
+    }
+
+    /** Keep downloading: this screen closes, clouddl keeps downloading */
     private fun leave() {
         if (done) return
         done = true

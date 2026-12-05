@@ -104,6 +104,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("DELETE /movielib/movie/{movieId}", s.movielibRemove)
 	mux.HandleFunc("POST /movielib/webhook", s.movielibWebhook)
 	mux.HandleFunc("GET /clouddl/status", s.clouddlStatus)
+	mux.HandleFunc("POST /clouddl/cancel", s.clouddlCancel)
 	mux.HandleFunc("GET /{$}", s.uiFile)
 	mux.HandleFunc("GET /ui/{path...}", s.uiFile)
 	mux.HandleFunc("GET /assets/{path...}", s.uiFile)
