@@ -1,0 +1,60 @@
+name: Release
+
+# One run cuts a release (Bikram, 2026-12-05): commits version.txt and docs/releases/v<version>.md
+# straight to main, then builds and publishes through build.yml, which tags that commit and creates
+# the GitHub release. No release PR. The commit is pushed with the workflow token, so it starts no
+# other workflow. See RELEASING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New version, e.g. 0.2.88 (must be higher than version.txt)"
+        type: string
+        required: true
+      notes:
+        description: "Release notes (markdown). Empty: use docs/releases/v<version>.md already on main"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  commit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Commit the version and notes to main
+        id: push
+        env:
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$VERSION' is not MAJOR.MINOR.PATCH"; exit 1; }
+          cur="$(cat version.txt)"
+          [ "$(printf '%s\n%s\n' "$cur" "$VERSION" | sort -V | tail -1)" = "$VERSION" ] && [ "$cur" != "$VERSION" ] || { echo "::error::$VERSION is not higher than $cur"; exit 1; }
+          ! git ls-remote --exit-code --tags origin "v$VERSION" >/dev/null || { echo "::error::v$VERSION is already released"; exit 1; }
+          if [ -n "$NOTES" ]; then printf '%s\n' "$NOTES" > "docs/releases/v$VERSION.md"; fi
+          [ -s "docs/releases/v$VERSION.md" ] || { echo "::error::no notes: fill in 'notes' or add docs/releases/v$VERSION.md to main"; exit 1; }
+          echo "$VERSION" > version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.txt "docs/releases/v$VERSION.md"
+          git commit -m "Release v$VERSION"
+          git push origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: commit
+    uses: ./.github/workflows/build.yml
+    with:
+      release: true
+      ref: ${{ needs.commit.outputs.sha }}
+    secrets: inherit

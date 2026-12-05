@@ -7,11 +7,11 @@ name: Build
 # app/build.gradle.kts) as the artifact "marquee-play":
 #   marquee-play.aab        the app bundle to upload to Play Console
 #   marquee-play-arm32.apk  the same build as an APK, to try on a TV before uploading
-# Cutting a version builds it, once: merging a commit that changes version.txt into main starts
-# exactly one run, which tags that commit v<version.txt> and publishes the GitHub release, with
-# docs/releases/vX.Y.Z.md as its notes and both APKs attached (Bikram, 2026-12-03: "Every time a
-# version is cut, that automatically creates the build"). Other merges to main start no build.
-# Running the workflow by hand on main with "release" ticked does the same, for a re-try. See RELEASING.md.
+# A release is cut by the Release workflow (release.yml), which commits version.txt and the notes to
+# main and then calls this workflow with release=true: one run per release, which tags that commit
+# v<version.txt> and publishes the GitHub release, with docs/releases/vX.Y.Z.md as its notes and both
+# APKs attached. Nothing here starts on a push. Running this by hand on main with "release" ticked
+# re-tries a cut whose build failed. See RELEASING.md.
 #
 # Signed with Marquee's key, kept in the repository's secrets:
 #   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
@@ -20,9 +20,15 @@ name: Build
 #
 # Pull requests are not built here: only release builds go on the TVs.
 on:
-  push:
-    branches: [main]
-    paths: [version.txt]
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+      ref:
+        description: "Commit to build (default: the run's own)"
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       release:
@@ -46,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.DXBI_TV_KEYSTORE_B64 != '' }}
-      RELEASE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release) && inputs.debug != true }}
+      RELEASE: ${{ github.ref == 'refs/heads/main' && inputs.release == true && inputs.debug != true }}
       DEBUG: ${{ inputs.debug == true }}
       PLAY: ${{ inputs.play == true }}
     steps:
@@ -57,6 +63,8 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Release tag matches version.txt and has notes
         if: env.RELEASE == 'true'
@@ -71,7 +79,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+
+      # Gradle's caches (dependencies, build cache, configuration cache), kept between runs; only main writes them
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Signing key
         run: echo "${{ secrets.DXBI_TV_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/marquee.jks"
@@ -93,18 +103,18 @@ jobs:
           files="marquee-arm32.apk marquee-arm64.apk"
           if [ "$DEBUG" = true ]; then
             # one debug APK (arm and x86), for the emulators; its test hooks are debug-only
-            ./gradlew assembleFullDebug --no-daemon
+            ./gradlew assembleFullDebug
             cp app/build/outputs/apk/full/debug/app-full-debug.apk marquee-debug.apk
             echo "| marquee-debug.apk | $(stat -c %s marquee-debug.apk) |" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ "$PLAY" = true ]; then
-            ./gradlew assembleFullRelease assemblePlayRelease bundlePlayRelease --no-daemon
+            ./gradlew assembleFullRelease assemblePlayRelease bundlePlayRelease
             cp app/build/outputs/apk/play/release/app-play-armeabi-v7a-release.apk marquee-play-arm32.apk
             cp app/build/outputs/bundle/playRelease/app-play-release.aab marquee-play.aab
             files="$files marquee-play-arm32.apk marquee-play.aab"
           else
-            ./gradlew assembleFullRelease --no-daemon
+            ./gradlew assembleFullRelease
           fi
           cp app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk marquee-arm32.apk
           cp app/build/outputs/apk/full/release/app-full-arm64-v8a-release.apk marquee-arm64.apk
@@ -168,6 +178,6 @@ jobs:
           cp marquee-arm32.apk "marquee-arm32-${TAG}.apk"
           cp marquee-arm64.apk "marquee-arm64-${TAG}.apk"
           # --target tags this commit when the tag doesn't exist yet (a hand-run release)
-          gh release create "$TAG" "marquee-arm32-${TAG}.apk" "marquee-arm64-${TAG}.apk" --target "$GITHUB_SHA" --title "Marquee $TAG" --notes-file "docs/releases/$TAG.md"
+          gh release create "$TAG" "marquee-arm32-${TAG}.apk" "marquee-arm64-${TAG}.apk" --target "$(git rev-parse HEAD)" --title "Marquee $TAG" --notes-file "docs/releases/$TAG.md"
         env:
           GH_TOKEN: ${{ github.token }}

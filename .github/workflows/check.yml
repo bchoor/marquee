@@ -38,7 +38,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+
+      # Gradle's caches (dependencies, build cache, configuration cache), kept between runs; only main writes them
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Tokens only (no colour typed outside Ui.kt)
         run: |
@@ -57,4 +59,4 @@ jobs:
           fi
 
       - name: Android lint and debug APK
-        run: ./gradlew lintFullDebug assembleFullDebug --no-daemon
+        run: ./gradlew lintFullDebug assembleFullDebug
