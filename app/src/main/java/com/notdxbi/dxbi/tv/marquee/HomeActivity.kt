@@ -8,7 +8,10 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.text.TextUtils
+import android.view.Gravity
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
@@ -36,8 +39,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
-        // a Sports folder: its grid page, in place
-        Sports.FOLDER -> { remember(it); showPage(SPORTS + "/" + it.id) }
         // a plugin's Up next card plays its episode
         else -> { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
     } })
@@ -90,12 +91,28 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         status = label("Loading your catalogs…", 14f, Ui.MUTED)
         // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
         rowsView = rowsList(this, rows)
-        val body = FrameLayout(this).apply {
+        val main = FrameLayout(this).apply {
             addView(rowsView, match())
             addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(Ui.EDGE - Ui.RAIL) })
         }
+        // Sports: panel 1 (its sections and sports) left of the rows, which are panel 2; shown on Sports only
+        sportsPanel = FrameLayout(this).apply {
+            visibility = View.GONE
+            isFocusable = true
+            isClickable = true
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            setPadding(dp(Ui.EDGE - Ui.RAIL), dp(4), dp(10), dp(12))
+            addView(sportsPane.view, match())
+            setOnClickListener { panelOk() }
+            setOnFocusChangeListener { _, _ -> drawPanel() }
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(sportsPanel, LinearLayout.LayoutParams(dp(SPORTS_PANEL_W), LinearLayout.LayoutParams.MATCH_PARENT))
+            addView(main, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        }
         setFrame(browseLayout(null, hero, body))
-        zones(rowsZone)
+        zones(rowsZone, panelZone)
         // a page the menu no longer has (an old link to the removed Hub) opens Home
         intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS) || it in Plugins.on.map { p -> Plugins.PAGE + p.first } }?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
@@ -247,19 +264,122 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      */
     override fun back() {
         if (overLive && menu.isOpen) { backToLive(); return }
-        // Back on a Sports folder: page 1 of Sports, on that folder's card
-        if (!menu.isOpen && page.startsWith(SPORTS + "/")) {
-            val key = page.substringAfter('/')
-            showPage(SPORTS)
-            rowsView.post { focusSportsFolder(key) }
-            return
-        }
         super.back()
         if (BuildConfig.DEBUG) android.util.Log.i("MarqueeHome", "back: page=$page menu open=${menu.isOpen}")
     }
 
-    /** One zone: the rows (nav-spec.md). ◀ at a row's start opens the menu; nothing else leaves them. */
-    private val rowsZone by lazy { rowsZone("rows", rowsView) }
+    /** The rows (nav-spec.md). ◀ at a row's start opens the menu (on Sports, panel 1 first); nothing else leaves them. */
+    private val rowsZone: Zone by lazy { rowsZone("rows", rowsView) { left = Exit.To { panelZone } } }
+
+    // ---- Sports' two panels (Bikram, 2026-12-05: "the same 2 panels setup" as Live TV) ----
+    private lateinit var sportsPanel: FrameLayout
+    private val sportsPane by lazy { PaneList(this, "sports") }
+    /** The section shown open (only one at a time), and whether the remote opened it (else the first with games is) */
+    private var openSection = Sports.Section.LIVE
+    private var sectionPicked = false
+    /** The line of panel 1 the remote is on, and the line whose games panel 2 shows */
+    private var paneIdx = 0
+    private var picked: Sports.Entry? = null
+
+    /** A line of panel 1: a section's header (no entry) or one of its sports or folders */
+    private class PaneLine(val section: Sports.Section, val entry: Sports.Entry?)
+
+    private fun paneLines(): List<PaneLine> = Sports.Section.values().flatMap { s ->
+        listOf(PaneLine(s, null)) + if (s == openSection) Sports.entries(s).map { PaneLine(s, it) } else emptyList()
+    }
+
+    /** Panel 1: ▲ ▼ move along it, panel 2 showing the sport under the remote; ◀ the menu; ▶ panel 2 */
+    private val panelZone: Zone by lazy { zone("sports-panel", sportsPanel) {
+        entry = { sportsPanel }
+        right = Exit.To { rowsZone }
+        step = { _, dir, _ ->
+            val n = paneLines().size
+            when (dir) {
+                View.FOCUS_UP -> (paneIdx > 0).also { if (it) movePane(paneIdx - 1) }
+                View.FOCUS_DOWN -> (paneIdx < n - 1).also { if (it) movePane(paneIdx + 1) }
+                else -> false
+            }
+        }
+    } }
+
+    /** The remote moved in panel 1: on a sport (or folder), panel 2 shows it, from what is already loaded */
+    private fun movePane(i: Int) {
+        paneIdx = i
+        paneLines().getOrNull(i)?.entry?.let { pick(it) }
+        drawPanel()
+    }
+
+    private fun pick(e: Sports.Entry?) {
+        picked = e
+        rowsView.scrollToPosition(0)
+        render()
+        rows.rows.firstOrNull()?.items?.firstOrNull()?.let { show(it) }
+        status.visibility = if (rows.rows.isEmpty()) View.VISIBLE else View.GONE
+        if (rows.rows.isEmpty()) status.text = sportsEmpty()
+    }
+
+    /** OK in panel 1: on a header, that section opens (the others shut) on its first sport; on a sport, panel 2 */
+    private fun panelOk() {
+        val line = paneLines().getOrNull(paneIdx) ?: return
+        if (line.entry != null) { focus(rowsZone); return }
+        openSection = line.section
+        sectionPicked = true
+        val lines = paneLines()
+        val first = lines.indexOfFirst { it.section == openSection && it.entry != null }
+        paneIdx = if (first >= 0) first else lines.indexOfFirst { it.section == openSection && it.entry == null }
+        pick(lines.getOrNull(first)?.entry)
+        drawPanel()
+    }
+
+    /** New events in: the open section (the first with games until the remote opens one), and the same line kept */
+    private fun refreshPanel() {
+        val was = paneLines().getOrNull(paneIdx)
+        // the remote waited on a header while its section had no sports: it lands on the first one once they load
+        val hadPick = picked != null
+        if (!sectionPicked) openSection = Sports.Section.values().firstOrNull { Sports.entries(it).isNotEmpty() } ?: Sports.Section.LIVE
+        val lines = paneLines()
+        val p = picked
+        picked = Sports.entries(openSection).firstOrNull { it.section == p?.section && it.key == p?.key } ?: Sports.entries(openSection).firstOrNull()
+        val stay = if (was == null) -1 else lines.indexOfFirst { it.section == was.section && it.entry?.key == was.entry?.key }
+        paneIdx = when {
+            stay >= 0 && (was?.entry == null || was?.section == openSection) && (hadPick || picked == null) -> stay
+            else -> lines.indexOfFirst { it.entry != null && it.entry.key == picked?.key }.takeIf { it >= 0 } ?: 0
+        }
+        drawPanel()
+    }
+
+    private fun sportsEmpty() = when {
+        Sports.present == false -> "Add SerioussportSync or Nuvio Live Sports to your account to see sports"
+        Sports.present == null -> "Loading sports…"
+        else -> "Nothing in ${openSection.title.lowercase()} right now"
+    }
+
+    /** Panel 1, painted from memory: the line under the remote white, the one panel 2 shows tinted when the remote is in panel 2 */
+    private fun drawPanel() {
+        if (!::sportsPanel.isInitialized || sportsPanel.visibility != View.VISIBLE) return
+        val lines = paneLines()
+        val on = sportsPanel.hasFocus()
+        sportsPane.clear()
+        lines.forEachIndexed { i, l ->
+            val here = on && i == paneIdx
+            val shown = !on && l.entry != null && l.entry.key == picked?.key && l.section == picked?.section
+            val head = l.entry == null
+            val fg = if (here) Ui.BG else if (head && l.section != openSection) Ui.MUTED else Ui.TEXT
+            val v = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (head) 10 else 22), dp(8), dp(10), dp(8)) }
+            val text = if (head) (if (l.section == openSection) "▼  " else "▸  ") + l.section.title else l.entry!!.name
+            v.addView(label(text, if (head) 13f else 15f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            v.addView(label((l.entry?.count ?: Sports.total(l.section)).toString(), 13f, if (here) Ui.BG else Ui.MUTED))
+            v.background = when { here -> round(android.graphics.Color.WHITE, 8, this); shown -> round(Ui.SURFACE_2, 8, this); else -> null }
+            sportsPane.add(v, focus = i == paneIdx)
+        }
+        sportsPane.show()
+        // debug: panel 1's lines and where the remote is, for tools/screens/tests/sports-panels.sh
+        if (BuildConfig.DEBUG) ("panel: " + lines.joinToString(" | ") { l -> if (l.entry == null) "${if (l.section == openSection) "v" else ">"} ${l.section.title}=${Sports.total(l.section)}" else "${l.entry.name}=${l.entry.count}" } +
+            " @ " + (lines.getOrNull(paneIdx)?.let { it.entry?.name ?: it.section.title } ?: "") + " focus=$on").let { sig ->
+            if (sig != lastPanel) { lastPanel = sig; android.util.Log.i("MarqueeSports", sig) } }
+    }
+    private var lastPanel = ""
 
     private fun backToLive() {
         finish()
@@ -273,6 +393,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun showPage(p: String) {
         page = p
         menu.mark(menuKey(p))
+        sportsPanel.visibility = if (p == SPORTS) View.VISIBLE else View.GONE
+        if (p == SPORTS) refreshPanel()
         // the live rows go stale within minutes: opening Sports reads them again (drawn when they arrive)
         if (p == SPORTS && Sports.liveStale()) lifecycleScope.launch {
             Sports.loadLive(Session.addons)
@@ -288,14 +410,18 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         render()
         val first = rows.rows.firstOrNull()?.items?.firstOrNull()
         // the new page's first title goes up top, and the remote lands on it once the rows are laid out
-        if (first != null) { show(first); rowsView.scrollToPosition(0); rowsView.post { focusRow(0) } }
+        // Sports: the remote starts in panel 1
+        if (p == SPORTS) {
+            if (first != null) { show(first); rowsView.scrollToPosition(0) } else { status.visibility = View.VISIBLE; status.text = sportsEmpty() }
+            sportsPanel.post { if (page == SPORTS) sportsPanel.requestFocus() }
+        }
+        else if (first != null) { show(first); rowsView.scrollToPosition(0); rowsView.post { focusRow(0) } }
         else {
             status.visibility = View.VISIBLE
             status.text = when (p) {
                 MY_LIST -> MY_LIST_EMPTY
                 COLLECTIONS -> "Couldn't load collections. Open the page again to retry."
                 ANIME -> "None of your add-ons has anime catalogs"
-                SPORTS -> if (Sports.present == false) "Add SerioussportSync or Nuvio Live Sports to your account to see sports" else "Loading sports…"
                 else -> if (p.startsWith(SPORTS + "/")) "No ${Sports.name(p.substringAfter('/'))} events yet" else "Nothing here yet"
             }
         }
@@ -303,6 +429,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Fills the rows for the chosen page (with the rows still loading as placeholders, in their place) */
     private fun render() {
+        // Sports' panel 1 shows on Sports however the page was reached (the menu, a link, rows arriving)
+        val onSports = page == SPORTS
+        if ((sportsPanel.visibility == View.VISIBLE) != onSports) {
+            sportsPanel.visibility = if (onSports) View.VISIBLE else View.GONE
+            if (onSports) refreshPanel()
+        }
         val shown = withPlaceholders(page, rowsFor(page))
         val before = rows.rows.toList()
         rows.rows.clear()
@@ -327,7 +459,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
             page == ANIME -> allRows.filter { it.kind == ANIME }
-            page == SPORTS -> Sports.hubRows(sportsCols())
+            page == SPORTS -> picked?.let { Sports.entryRows(it, sportsCols()) }.orEmpty()
             page.startsWith(SPORTS + "/") -> Sports.folderRows(page.substringAfter('/'), sportsCols())
             // a plugin's own page (Hulu): its rows only
             page in Plugins.on.map { Plugins.PAGE + it.first } -> allRows.filter { it.kind == page }
@@ -340,7 +472,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         })
 
     /** Sports finished loading while its page shows: the page again (its first card focused when it was empty) */
-    private fun showPageAgain() { if (rows.rows.isEmpty()) showPage(page) else render() }
+    private fun showPageAgain() {
+        if (page == SPORTS) { render(); refreshPanel(); render(); if (!userMoved) sportsPanel.post { if (page == SPORTS && !userMoved) sportsPanel.requestFocus() }; if (rows.rows.isEmpty()) { status.visibility = View.VISIBLE; status.text = sportsEmpty() } else status.visibility = View.GONE; return }
+        if (rows.rows.isEmpty()) showPage(page) else render()
+    }
 
     private fun menuKey(p: String) = if (p.startsWith(SPORTS + "/")) SPORTS else p
 
@@ -348,15 +483,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     // From the screen's width only, never the list's measured width: the list is 0 wide before its first layout, and a
     // column count that changes between two renders re-cuts every line and drops the remote out of the rows
     private fun sportsCols(): Int {
-        val widthDp = resources.configuration.screenWidthDp - Ui.RAIL
+        val widthDp = resources.configuration.screenWidthDp - Ui.RAIL - SPORTS_PANEL_W
         return ((widthDp - 16 - 48 + 12) / 188).coerceAtLeast(1)
     }
 
-    /** The remote on a Sports folder's card on page 1 */
-    private fun focusSportsFolder(key: String) {
-        val r = rows.rows.indexOfFirst { row -> row.items.any { it.type == Sports.FOLDER && it.id == key } }
-        if (r >= 0) focusCard(r, rows.rows[r].items.indexOfFirst { it.id == key })
-    }
 
 
     // ---- Rows in their final order from the first frame (Bikram, 2026-11-30: nothing pops in above, the remote never jumps) ----
@@ -679,7 +809,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      */
     private fun landFirst() {
         if (userMoved || rows.rows.isEmpty()) return
-        rowsView.postDelayed({ if (!userMoved) focusRow(0) }, 150)
+        rowsView.postDelayed({ if (!userMoved) { if (page == SPORTS) sportsPanel.requestFocus() else focusRow(0) } }, 150)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -732,6 +862,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val MY_LIST = "mylist"
         const val COLLECTIONS = "collections"
         const val SPORTS = "sports"
+        /** Sports' panel 1, in dp */
+        private const val SPORTS_PANEL_W = 240
         const val KEEP_GOING = "Keep going"
         /** Add-on catalogs (none of a streaming service's) loaded for Movies and Shows */
         private const val OTHER_CATALOGS = 20

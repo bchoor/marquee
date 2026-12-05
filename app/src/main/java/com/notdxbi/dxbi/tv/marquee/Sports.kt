@@ -13,26 +13,23 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /**
- * The Sports page (Bikram, 2026-12-03: "two layers"): past events from the SerioussportSync add-on in the account.
- * Page 1 is a grid of folders, one per catalog SerioussportSync serves, in its order, and a Latest grid; a folder is a
- * grid split into headed parts (UFC by year, F1 by season, Premier League and NFL by week, others by month). Which
- * leagues show is managed in SerioussportSync (Bikram, 2026-12-05: turn a league off there, never in the app).
- * Above them: Live now and Later today, from the Nuvio Live Sports add-on in the account. Neither add-on's catalogs
- * show on Home, Shows or Movies. Everything here is fetched and grouped off the main thread.
+ * The Sports page (Bikram, 2026-12-05: "the same 2 panels setup" as Live TV). Panel 1 has three sections, one open at
+ * a time: LIVE and UPCOMING (today and tomorrow) list the sports found in the Nuvio Live Sports add-on's own events,
+ * each with its count (a sport with no games is not listed); RERUNS lists the catalogs SerioussportSync serves, in its
+ * order. Panel 2 shows the line under the remote: a sport's games, or a folder's events in headed grids (UFC by year,
+ * F1 by season, Premier League and NFL by week, others by month). Which leagues show is managed in SerioussportSync
+ * (Bikram, 2026-12-05: turn a league off there, never in the app). Neither add-on's catalogs show on Home, Shows or
+ * Movies. Everything here is fetched and grouped off the main thread.
  */
 object Sports {
     /** SerioussportSync's manifest id (its config.js addonId) */
     const val ADDON_ID = "community.serioussportsync"
-    /** A folder card on page 1 (its id is the folder's key) */
-    const val FOLDER = "sports-folder"
-    const val LATEST = "Latest"
     /** Nuvio Live Sports' manifest id (its src/manifest.js) */
     const val LIVE_ADDON_ID = "community.nuvio.live-sports"
-    const val LIVE_NOW = "Live now"
-    const val LATER_TODAY = "Later today"
     private const val LIVE_CATALOG = "nuvio_sports_live"
     private const val UPCOMING_CATALOG = "nuvio_sports_upcoming"
-    const val FOLDERS_ROW = "Sports"
+    /** A live event with no sport given */
+    private const val OTHER = "Other"
 
     enum class Group { YEAR, SEASON, WEEK, MONTH, NONE }
 
@@ -64,11 +61,11 @@ object Sports {
     /** The live add-on: its catalogs are for this page only */
     fun live(a: Addon) = a.id == LIVE_ADDON_ID
 
-    /** Live now and Later today, as cards (empty until [loadLive]) */
-    @Volatile private var liveNow: List<Item> = emptyList()
-    @Volatile private var laterToday: List<Item> = emptyList()
+    /** The live add-on's events on now, and those starting today or tomorrow (empty until [loadLive]) */
+    @Volatile private var liveNow: List<LiveEvent> = emptyList()
+    @Volatile private var upcoming: List<LiveEvent> = emptyList()
     @Volatile private var liveAt = 0L
-    /** Whether the live rows are over [LIVE_FRESH_MS] old, so opening the page reads them again */
+    /** Whether the live events are over [LIVE_FRESH_MS] old, so opening the page reads them again */
     fun liveStale() = System.currentTimeMillis() - liveAt > LIVE_FRESH_MS
 
     /** A catalog id no folder should show: upcoming events and the F1/MotoGP side sessions */
@@ -93,10 +90,10 @@ object Sports {
     /** A live event: its card, and its start (null for one already on) */
     private class LiveEvent(val item: Item, val start: Instant?, val sport: String)
 
-    /** Reads the live add-on's Live now and Upcoming catalogs; Later today keeps what starts before midnight here */
+    /** Reads the live add-on's Live now and Upcoming catalogs; Upcoming keeps what starts from now to the end of tomorrow here */
     suspend fun loadLive(addons: List<Addon>) = offMain {
         val addon = addons.firstOrNull(::live)
-        if (addon == null) { liveNow = emptyList(); laterToday = emptyList(); return@offMain }
+        if (addon == null) { liveNow = emptyList(); upcoming = emptyList(); return@offMain }
         val (now, next) = coroutineScope {
             val a = async { liveCatalog(addon, LIVE_CATALOG) }
             val b = async { liveCatalog(addon, UPCOMING_CATALOG) }
@@ -104,27 +101,36 @@ object Sports {
         }
         val zone = ZoneId.systemDefault()
         val nowAt = Instant.now()
-        val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant()
-        if (now != null) liveNow = now.map { it.item.copy(year = "● LIVE  ·  ${it.sport}") }
-        if (next != null) laterToday = next.filter { val t = it.start; t != null && t.isAfter(nowAt) && t.isBefore(midnight) }
+        val end = LocalDate.now(zone).plusDays(2).atStartOfDay(zone).toInstant()
+        if (now != null) liveNow = now.map { LiveEvent(it.item.copy(year = "● LIVE  ·  ${it.sport}"), it.start, it.sport) }
+        if (next != null) upcoming = next.filter { val t = it.start; t != null && t.isAfter(nowAt) && t.isBefore(end) }
             .sortedBy { it.start }
-            .map { it.item.copy(year = TIME.format(it.start!!.atZone(zone)) + "  ·  " + it.sport) }
+            .map { LiveEvent(it.item.copy(year = TIME.format(it.start!!.atZone(zone)) + "  ·  " + it.sport), it.start, it.sport) }
         if (now != null || next != null) liveAt = System.currentTimeMillis()
     }
 
-    /** One live catalog's events (no 24/7 channels), or null when the add-on didn't answer */
-    private suspend fun liveCatalog(addon: Addon, id: String): List<LiveEvent>? = withTimeoutOrNull(20_000) {
-        try {
-            Api.read(addon.url("catalog", "tv", id)) { j ->
-                j.optJSONArray("metas").objects().filter { it.optString("releaseInfo") != "24/7" }.map { m ->
-                    val item = Item.from(m)
-                    val start = try { Instant.parse(m.optString("released")) } catch (_: Exception) { null }
-                    val sport = m.optJSONArray("genres")?.optString(0).orEmpty().lowercase().split(' ')
-                        .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
-                    LiveEvent(item.copy(type = item.type.ifEmpty { "tv" }, name = liveName(item.name), background = item.background.ifEmpty { item.poster }), start, sport)
-                }.distinctBy { it.item.id }
+    /** One live catalog's events, every page (Stremio's skip, 100 a page) up to [LIVE_MAX] (no 24/7 channels), or null when its first page didn't answer */
+    private suspend fun liveCatalog(addon: Addon, id: String): List<LiveEvent>? {
+        val out = mutableListOf<LiveEvent>()
+        var read = 0
+        while (read < LIVE_MAX) {
+            val extra = if (read == 0) "" else "skip=$read"
+            val page = withTimeoutOrNull(20_000) {
+                try { Api.read(addon.url("catalog", "tv", id, extra)) { j -> j.optJSONArray("metas").objects() } } catch (_: Exception) { null }
+            } ?: if (read == 0) return null else break
+            if (page.isEmpty()) break
+            read += page.size
+            out += page.filter { it.optString("releaseInfo") != "24/7" }.map { m ->
+                val item = Item.from(m)
+                val start = try { Instant.parse(m.optString("released")) } catch (_: Exception) { null }
+                val sport = m.optJSONArray("genres")?.optString(0).orEmpty().trim().lowercase().split(' ')
+                    .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }.ifEmpty { OTHER }
+                LiveEvent(item.copy(type = item.type.ifEmpty { "tv" }, name = liveName(item.name), background = item.background.ifEmpty { item.poster }), start, sport)
             }
-        } catch (_: Exception) { null }
+            // a page short of a full one is the last
+            if (page.size < LIVE_PAGE) break
+        }
+        return out.distinctBy { it.item.id }
     }
 
     /** The event's name without the add-on's own marker ("🔴 LIVE: ", "⏱️ ") */
@@ -160,21 +166,42 @@ object Sports {
     private fun card(m: Item, type: String, day: LocalDate) =
         m.copy(type = m.type.ifEmpty { type }, year = day.format(SHORT), background = m.background.ifEmpty { m.poster })
 
-    /** Page 1: the folders, then the newest events of every folder, as grids [cols] wide */
-    fun hubRows(cols: Int): List<Row> {
-        if (present != true) return emptyList()
-        val shelf = folders
-        val tiles = shelf.map { f ->
-            val first = events[f.key].orEmpty().firstOrNull()?.item
-            val n = events[f.key].orEmpty().size
-            Item(f.key, FOLDER, f.name, first?.background.orEmpty(), first?.background.orEmpty(), "", "",
-                subtitle = if (n == 0) "No events yet" else "$n events")
+    /** Panel 1's sections (Bikram, 2026-12-05: "the same 2 panels setup [as] live" TV) */
+    enum class Section(val title: String) { LIVE("LIVE"), UPCOMING("UPCOMING"), RERUNS("RERUNS") }
+
+    /** A line of panel 1 under a section: a sport (its name is its key) or a SerioussportSync folder, and its count */
+    data class Entry(val section: Section, val key: String, val name: String, val count: Int)
+
+    /** A section's lines: the sports in the live add-on's own events (only those with games, most games first), or SerioussportSync's folders */
+    fun entries(s: Section): List<Entry> = when (s) {
+        Section.LIVE -> bySport(s, liveNow)
+        Section.UPCOMING -> bySport(s, upcoming)
+        Section.RERUNS -> if (present != true) emptyList() else folders.map { Entry(s, it.key, it.name, events[it.key].orEmpty().size) }
+    }
+
+    /** All of a section's games (for its header's count) */
+    fun total(s: Section): Int = when (s) {
+        Section.LIVE -> liveNow.size
+        Section.UPCOMING -> upcoming.size
+        Section.RERUNS -> entries(s).sumOf { it.count }
+    }
+
+    private fun bySport(s: Section, list: List<LiveEvent>) = list.groupingBy { it.sport }.eachCount().entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .map { Entry(s, it.key, it.key, it.value) }
+
+    /** Panel 2 for a line of panel 1: a sport's games (Upcoming split into Today and Tomorrow), or a folder's events by year, season, week or month */
+    fun entryRows(e: Entry, cols: Int): List<Row> = when (e.section) {
+        Section.LIVE -> liveNow.filter { it.sport == e.key }.map { it.item }.let { grid(e.name, it, cols, it.size) }
+        Section.UPCOMING -> {
+            val zone = ZoneId.systemDefault()
+            val today = LocalDate.now(zone)
+            upcoming.filter { it.sport == e.key }.groupBy { it.start!!.atZone(zone).toLocalDate() }.toSortedMap().flatMap { (d, es) ->
+                val h = if (d == today) "${e.name} · Today" else "${e.name} · Tomorrow"
+                grid(h, es.map { it.item }, cols, es.size)
+            }
         }
-        val latest = events.values.flatten().distinctBy { it.item.id }.sortedByDescending { it.day }.take(cols * LATEST_LINES).map { it.item }
-        val now = liveNow
-        val later = laterToday
-        return grid(LIVE_NOW, now, cols, now.size) + grid(LATER_TODAY, later, cols, later.size) +
-            grid(FOLDERS_ROW, tiles, cols, shelf.size) + grid(LATEST, latest, cols, latest.size)
+        Section.RERUNS -> folderRows(e.key, cols)
     }
 
     /** A folder's page: a headed grid per year, season, week or month, newest first */
@@ -207,8 +234,9 @@ object Sports {
     const val KIND = "sports"
     /** Events read per catalog at most */
     private const val MAX = 400
-    /** Lines in page 1's Latest grid */
-    private const val LATEST_LINES = 3
-    /** How long the live rows are kept before opening the page reads them again */
+    /** How long the live events are kept before opening the page reads them again */
     private const val LIVE_FRESH_MS = 2 * 60_000L
+    /** The live add-on's page size (its catalog.js), and the most live events read per catalog */
+    private const val LIVE_PAGE = 100
+    private const val LIVE_MAX = 500
 }

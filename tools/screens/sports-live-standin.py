@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand-in Stremio API for tools/screens/tests/sports-live.sh, with two add-ons:
+"""Stand-in Stremio API for tools/screens/tests/sports-live.sh and sports-panels.sh (PANELS=1), with two add-ons:
 - SerioussportSync (community.serioussportsync): serves ufc-recent and f1-race only (the other leagues turned off
   in SSS), two past events each; the app's folders must be exactly these.
 - Nuvio Live Sports (community.nuvio.live-sports): its own ids and shape (src/manifest.js, src/catalog.js
@@ -8,6 +8,10 @@
   network (never shown); nuvio_sports_upcoming holds one game starting in 10 minutes (Later today) and one in 30 hours
   (never shown). Every live event's stream is the HLS playlist /media/live.m3u8 here (made by the test with ffmpeg, as the
   real add-on hands over HLS; a small .mp4 would be judged a fake file by the player).
+With PANELS=1 in the environment (sports-panels.sh): nuvio_sports_live holds 150 events served 100 a page (Stremio's
+skip): page 1 Basketball 60 (Lakers @ Celtics first) and American Football 40, page 2 Soccer 30, Curling 19 (a made-up
+sport the app can only know from the events) and one 24/7 network; nuvio_sports_upcoming holds Warriors @ Suns in 10
+minutes, Packers @ Bears in 24 hours (tomorrow) and a Tennis match in 3 days (out of range: Tennis must not be listed).
 Usage: sports-live-standin.py PORT LOGFILE MEDIA_DIR"""
 import datetime, json, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,9 +45,28 @@ LIVE = {
                               live_meta("gb-chi", "Packers @ Bears", "AMERICAN FOOTBALL", "tomorrow", "⏱️ ", NOW + datetime.timedelta(hours=30))],
 }
 
+if os.environ.get("PANELS") == "1":
+    ago = NOW - datetime.timedelta(minutes=30)
+    games = [live_meta("lal-bos", "Lakers @ Celtics", "BASKETBALL", "LIVE", "🔴 LIVE: ", ago)]
+    games += [live_meta("bk%d" % i, "Basketball game %d" % i, "BASKETBALL", "LIVE", "🔴 LIVE: ", ago) for i in range(2, 61)]
+    games += [live_meta("af%d" % i, "American Football game %d" % i, "AMERICAN FOOTBALL", "LIVE", "🔴 LIVE: ", ago) for i in range(1, 41)]
+    games += [live_meta("sc%d" % i, "Soccer game %d" % i, "SOCCER", "LIVE", "🔴 LIVE: ", ago) for i in range(1, 31)]
+    games += [live_meta("cu%d" % i, "Curling game %d" % i, "CURLING", "LIVE", "🔴 LIVE: ", ago) for i in range(1, 20)]
+    games += [live_meta("espn", "ESPN", "NETWORKS", "24/7", "📺 ", NOW - datetime.timedelta(days=1))]
+    LIVE = {"nuvio_sports_live": games,
+            "nuvio_sports_upcoming": [live_meta("gsw-phx", "Warriors @ Suns", "BASKETBALL", "soon", "⏱️ ", NOW + datetime.timedelta(minutes=10)),
+                                      live_meta("gb-chi", "Packers @ Bears", "AMERICAN FOOTBALL", "tomorrow", "⏱️ ", NOW + datetime.timedelta(hours=24)),
+                                      live_meta("ten", "Tennis final", "TENNIS", "later", "⏱️ ", NOW + datetime.timedelta(days=3))]}
+
+def page(metas, path):
+    """Stremio's skip: /catalog/tv/<id>/skip=N.json; 100 a page, as the real add-on (src/catalog.js)"""
+    rest = path[:-len(".json")].partition("/")[2]
+    skip = int(rest.split("skip=")[1].split("&")[0]) if "skip=" in rest else 0
+    return metas[skip:skip + 100]
+
 def live_manifest():
     return {"id": "community.nuvio.live-sports", "version": "3.1.3", "name": "🏆 Nuvio Live Sports", "types": ["tv", "series", "channel"],
-            "catalogs": [{"type": "tv", "id": c, "name": c, "extra": [{"name": "search", "isRequired": False}]} for c in LIVE],
+            "catalogs": [{"type": "tv", "id": c, "name": c, "extra": [{"name": "search", "isRequired": False}, {"name": "skip"}]} for c in LIVE],
             "resources": ["catalog", "meta", "stream"], "idPrefixes": ["nuvio_sport_"]}
 
 class H(BaseHTTPRequestHandler):
@@ -73,7 +96,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/live/manifest.json": return self.send(200, live_manifest())
         if p.startswith("/live/catalog/tv/"):
             c = p[len("/live/catalog/tv/"):-len(".json")].partition("/")[0]
-            return self.send(200, {"metas": LIVE.get(c, [])})
+            return self.send(200, {"metas": page(LIVE.get(c, []), p[len("/live/catalog/tv/"):])})
         if p.startswith("/live/stream/tv/nuvio_sport_"):
             return self.send(200, {"streams": [{"name": "Stand-in HD", "title": "Stand-in live feed", "url": BASE + "/media/live.m3u8"}]})
         if p.startswith("/sss/stream/") or p.startswith("/live/stream/"): return self.send(200, {"streams": []})
