@@ -176,6 +176,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testProviders": stand-in sources from four add-ons and five providers (tools/screens/tests/providers.sh), "1" with
         // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
         if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }
+        // "testclouddlSentMs": how long a sent clouddl download is remembered while clouddl doesn't list it (30 min without it)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && i.hasExtra("testclouddlSentMs")) clouddl.sentFor = i.getLongExtra("testclouddlSentMs", 30 * 60_000L)
         i.getStringExtra("testDead")?.split(',')?.filter { it.isNotEmpty() }?.forEach { DeadSources.mark(it) }
         // "testPickTitle": whose From filter testPick sets (the test film tt0111161 when not given)
         i.getStringExtra("testPick")?.let { TitleFilters.set(i.getStringExtra("testPickTitle") ?: "tt0111161", "From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }

@@ -27,13 +27,19 @@ type Status struct {
 	Ready   bool    `json:"ready"`   // downloaded and present: plays now
 	Seeds   int     `json:"seeds"`
 	Peers   int     `json:"peers"`
-	id      int64
+	// CancelIn is how many seconds are left before a swarm without seeds is
+	// deleted; only set while it has none (the TV's "cancelling in N min").
+	CancelIn *int64 `json:"cancelIn,omitempty"`
+	id       int64
 }
 
 // NoSeedAfter is how long a swarm nobody seeds may sit on the account
 // before it is deleted (Bikram, 2026-12-05: "cancel those when there aren't
-// any seeds"). clouddl_NOSEED_AFTER overrides it (tests).
-var NoSeedAfter = 2 * time.Minute
+// any seeds"). 10 minutes, because clouddl can show 0 seeds for a while after
+// it takes a new swarm (Bikram, 2026-12-05: "there's a latency"). The count
+// starts when a TV first asks about it with 0 seeds. clouddl_NOSEED_AFTER
+// overrides it (tests).
+var NoSeedAfter = 10 * time.Minute
 
 func (s Status) noSeeds() bool {
 	return !s.Ready && s.Seeds == 0 && s.State != "cached" && s.State != "completed"
@@ -78,8 +84,13 @@ func (c *Client) Statuses(ctx context.Context, hashes []string) (map[string]Stat
 	out := map[string]Status{}
 	for _, h := range hashes {
 		if s, ok := all[strings.ToLower(h)]; ok {
-			if c.cancelIfSeedless(s) {
+			gone, left := c.cancelIfSeedless(s)
+			if gone {
 				continue // deleted: the TV sees it as not on clouddl (DOWNLOAD FIRST again)
+			}
+			if s.noSeeds() {
+				secs := int64(left.Round(time.Second) / time.Second)
+				s.CancelIn = &secs
 			}
 			out[s.Hash] = s
 		}
@@ -88,7 +99,8 @@ func (c *Client) Statuses(ctx context.Context, hashes []string) (map[string]Stat
 }
 
 // cancelIfSeedless deletes a swarm that has had 0 seeds for NoSeedAfter.
-func (c *Client) cancelIfSeedless(s Status) bool {
+// When it is kept, left is the time before that happens.
+func (c *Client) cancelIfSeedless(s Status) (gone bool, left time.Duration) {
 	c.mu.Lock()
 	if c.zero == nil {
 		c.zero = map[string]time.Time{}
@@ -96,30 +108,30 @@ func (c *Client) cancelIfSeedless(s Status) bool {
 	if !s.noSeeds() {
 		delete(c.zero, s.Hash)
 		c.mu.Unlock()
-		return false
+		return false, 0
 	}
 	first, ok := c.zero[s.Hash]
 	if !ok {
 		c.zero[s.Hash] = time.Now()
 		c.mu.Unlock()
-		return false
+		return false, NoSeedAfter
 	}
 	c.mu.Unlock()
-	if time.Since(first) < NoSeedAfter || s.id == 0 {
-		return false
+	if left = NoSeedAfter - time.Since(first); left > 0 || s.id == 0 {
+		return false, max(left, 0)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := c.delete(ctx, s.id); err != nil {
 		c.log.Warn("clouddl: cancel without seeds failed", "hash", s.Hash, "err", err)
-		return false
+		return false, 0
 	}
 	c.log.Info("clouddl: cancelled, no seeds", "hash", s.Hash, "after", time.Since(first).Round(time.Second).String())
 	c.mu.Lock()
 	delete(c.zero, s.Hash)
 	delete(c.list, s.Hash)
 	c.mu.Unlock()
-	return true
+	return true, 0
 }
 
 func (c *Client) delete(ctx context.Context, id int64) error {

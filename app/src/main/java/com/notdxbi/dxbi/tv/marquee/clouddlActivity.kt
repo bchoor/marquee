@@ -33,6 +33,8 @@ class clouddlActivity : AppCompatActivity() {
     private var done = false
     private lateinit var source: Source
     private var hash = ""
+    /** clouddl has listed it at least once while this screen was up */
+    private var listed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +83,7 @@ class clouddlActivity : AppCompatActivity() {
             val seeds = source.seeds?.let { " · 👤 $it" }.orEmpty()
             android.app.AlertDialog.Builder(this).setTitle("Download this with clouddl?")
                 .setMessage("${clouddl.waitingTitle} · ${source.resLabel}$seeds\nIt isn't ready to play yet.")
-                .setPositiveButton("Download") { _, _ -> note("confirm: download"); follow(kick = true) }
+                .setPositiveButton("Download") { _, _ -> note("confirm: download"); clouddl.markSent(hash); paint(clouddl.status(source)); follow(kick = true) }
                 .setNegativeButton("Not now") { _, _ -> note("confirm: not now"); leave() }
                 .setOnCancelListener { leave() }
                 .show()
@@ -94,8 +96,12 @@ class clouddlActivity : AppCompatActivity() {
             if (kick) withContext(Dispatchers.IO) { kick(source.url, source.headers) }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (!done) {
-                    val st = try { withContext(Dispatchers.IO) { clouddl.fetch(listOf(hash)) }[hash] } catch (_: Exception) { null }
-                    if (st != null) paint(st)
+                    val read = try { withContext(Dispatchers.IO) { clouddl.fetch(listOf(hash)) }; true } catch (_: Exception) { false }
+                    // clouddl's word, else this TV's own note that it was sent (clouddl can take a while to list it)
+                    val st = clouddl.status(source)
+                    if (st != null && !st.sent) listed = true
+                    if (read && st == null && listed) { gone(); return@repeatOnLifecycle }
+                    if (read) paint(st)
                     if (st?.ready == true) { ready(); return@repeatOnLifecycle }
                     delay(5_000)
                 }
@@ -114,8 +120,8 @@ class clouddlActivity : AppCompatActivity() {
     }
 
     private fun paint(st: clouddl.Status?) {
-        if (st == null) {
-            heading.text = "Asking clouddl to download this one…"
+        if (st == null || st.sent) {
+            heading.text = if (st == null) "Asking clouddl to download this one…" else "Sent to clouddl · waiting for clouddl to pick it up…"
             bar.isIndeterminate = true
             percent.text = ""
             stats.text = ""
@@ -127,7 +133,7 @@ class clouddlActivity : AppCompatActivity() {
         percent.text = "${st.percent}%"
         heading.text = when {
             st.ready -> "Ready, starting…"
-            st.noSeeds -> "No seeds: nobody is sharing this one. It will be cancelled."
+            st.noSeeds -> "No seeds found, so clouddl will cancel this" + (st.cancelMin?.let { " in $it min" } ?: "")
             st.percent == 0 && st.speed == 0L -> "clouddl is finding peers…"
             else -> "clouddl is downloading this one"
         }
@@ -139,6 +145,17 @@ class clouddlActivity : AppCompatActivity() {
         swarm.text = if (st.ready || st.seeds < 0) "" else "Seeds ${st.seeds}  ·  Peers ${st.peers.coerceAtLeast(0)}"
         swarm.setTextColor(if (st.seeds == 0) Ui.DOWN else Ui.MUTED)
         note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds} peers=${st.peers}")
+    }
+
+    /** clouddl listed it, then stopped (the server cancels a swarm without seeds): say so, then close */
+    private fun gone() {
+        if (done) return
+        done = true
+        note("gone from clouddl: cancelled")
+        heading.text = "Cancelled · no seeds found"
+        bar.isIndeterminate = false; bar.progress = 0; percent.text = ""; stats.text = ""; swarm.text = ""
+        clouddl.onReady = null
+        lifecycleScope.launch { delay(2_000); finish() }
     }
 
     private fun ready() {
