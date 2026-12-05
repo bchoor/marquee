@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
@@ -230,7 +231,7 @@ open class TitleActivity : PageActivity() {
         super.onCreate(savedInstanceState)
         // TorBox downloads among the sources: asked about every 5 s while the page is up, so DOWNLOADING n% stays current
         lifecycleScope.launch {
-            androidx.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 while (true) {
                     kotlinx.coroutines.delay(5_000)
                     if (!downloading && torboxWatch.isNotEmpty()) TorBox.refresh(lifecycleScope, torboxWatch) { render() }
