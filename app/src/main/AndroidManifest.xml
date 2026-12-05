@@ -49,14 +49,11 @@
             android:theme="@style/Theme.Marquee.OverLive" />
 
         <!-- The start page, Who's watching?: the launcher's entry and the task's root. clearTaskOnLaunch: every
-             start from the TV's home screen lands on it, also while Marquee runs in the background.
-             Its icon is the landscape banner: the Fire TV home row ignores android:banner for sideloaded apps
-             and draws the launcher entry's icon in a 16:9 tile, so a square icon there gets grey side bars.
-             Android TV / Google TV draw android:banner, which is unchanged. -->
+             start from the TV's home screen lands on it, also while Marquee runs in the background. -->
         <activity
             android:name="com.notdxbi.dxbi.tv.marquee.ProfilePickerActivity"
             android:banner="@drawable/marquee_banner"
-            android:icon="@drawable/marquee_banner"
+            android:icon="@mipmap/marquee_launcher"
             android:clearTaskOnLaunch="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
