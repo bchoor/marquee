@@ -396,6 +396,8 @@ class PlayerActivity : AppCompatActivity() {
     private var goingSince = 0L
     /** The player was sent to [goingTo] at once (the index is in); it comes back to [goingFrom] if the spot is not there in a frame */
     private var goingSent = false
+    /** The jump's early read stepped aside while the player waited for data; it goes again when the film plays */
+    private var stepped = false
     /** The next seek is our own jump, not the viewer moving the timeline */
     private var jumping = false
     private var easyFirstPicture = false
@@ -910,6 +912,20 @@ class PlayerActivity : AppCompatActivity() {
                 if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 // the player reached a seek's spot before a frame went by: it was ready, no banner, nothing more to wait for
                 if (state == Player.STATE_READY && goingSent && goingTo >= 0) arrived()
+                // searchsrc, after the first picture: while the film waits for data, the side reads step aside (EasyIndex.hold)
+                easy?.takeIf { easyFirstPicture }?.let { e ->
+                    if (state == Player.STATE_BUFFERING) {
+                        e.hold = true
+                        if (goingTo >= 0 && !goingSent && !stepped) { stepped = true; e.cancelEarly(); EasyIndex.log("the film is waiting: the jump's read steps aside") }
+                    } else if (state == Player.STATE_READY) {
+                        e.hold = false
+                        if (stepped) {
+                            stepped = false
+                            val to = goingTo
+                            if (to >= 0 && !goingSent) { EasyIndex.log("the film plays again: the jump's read goes again"); e.readAt(e.byteAt(to)) { runOnUiThread { spotAnswered(to) } } }
+                        }
+                    }
+                }
                 if (state == Player.STATE_READY) {
                     if (!isLive) showRuntime(exo.duration)
                     // a file that is only a short clip of a longer title is Real-cachesvc's failed-file clip, whatever its address
@@ -1287,7 +1303,7 @@ class PlayerActivity : AppCompatActivity() {
         val banner = seekWait.visibility == View.VISIBLE
         EasyIndex.log("spot answered ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek: ${if (goingSent) "the player is there" else "jump to $to ms"}${if (banner) " (banner was up)" else " (no banner)"}")
         val sent = goingSent
-        goingTo = -1; goingSent = false
+        goingTo = -1; goingSent = false; stepped = false
         hideWait()
         if (!sent) { jumping = true; exo.seekTo(to) }
     }
@@ -1296,7 +1312,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun arrived() {
         EasyIndex.log("the player reached $goingTo ms ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek (no banner)")
         handler.removeCallbacks(late)
-        goingTo = -1; goingSent = false
+        goingTo = -1; goingSent = false; stepped = false
         easy?.cancelEarly()
         hideWait()
     }
@@ -1307,7 +1323,7 @@ class PlayerActivity : AppCompatActivity() {
         EasyIndex.log("seek to $goingTo ms cancelled: $why")
         handler.removeCallbacks(late)
         if (goingSent) { jumping = true; player?.seekTo(goingFrom) }
-        goingTo = -1; goingSent = false
+        goingTo = -1; goingSent = false; stepped = false
         easy?.cancelEarly()
         hideWait()
     }
