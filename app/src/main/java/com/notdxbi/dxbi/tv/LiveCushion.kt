@@ -83,13 +83,19 @@ object LiveCushion {
         // never more than Load ahead lets the buffer hold, or it would wait for ever
         .coerceAtMost(StreamBuffer.maxMs - 2_000L)
 
-    /** Live's load control: as [inner], but after a stall it plays again only once [rebuildMs] is ready */
-    fun loadControl(inner: androidx.media3.exoplayer.LoadControl): androidx.media3.exoplayer.LoadControl =
-        object : androidx.media3.exoplayer.LoadControl by inner {
-            override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
-                if (parameters.rebuffering && aimMs >= 0) parameters.bufferedDurationUs >= rebuildMs() * 1000
-                else inner.shouldStartPlayback(parameters)
-        }
+    /**
+     * Live's load control: Media3's own with the same settings, but after a stall it plays again only once [rebuildMs]
+     * is ready. A subclass, not a `by` wrapper: Kotlin doesn't pass Media3's default methods on, and they throw.
+     */
+    class Load(min: Int, max: Int, start: Int, rebuild: Int, bytes: Int) : androidx.media3.exoplayer.DefaultLoadControl(
+        androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+        min, max, start, rebuild, bytes, false,
+        DEFAULT_BACK_BUFFER_DURATION_MS, DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME,
+    ) {
+        override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
+            if (parameters.rebuffering && aimMs >= 0) parameters.bufferedDurationUs >= rebuildMs() * 1000
+            else super.shouldStartPlayback(parameters)
+    }
 
     @Suppress("UNUSED_PARAMETER")
     fun targetMs(exo: Player): Long? = aimMs.takeIf { it >= 0 }
