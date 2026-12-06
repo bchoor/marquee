@@ -1122,7 +1122,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
      * [lead]: the first part (a year, "8 films") in white; an episode's running time stays muted.
      * [genres]: up to 3 chips after the parts; a chip that does not fit the line is dropped.
      */
-    fun set(parts: List<String>, lead: Boolean = true, genres: List<String> = emptyList()) {
+    fun set(parts: List<String>, lead: Boolean = true, genres: List<String> = emptyList(), language: String = "") {
         view.removeAllViews()
         fun lp(first: Boolean) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (!first) marginStart = ctx.dp(9) }
         var n = 0
@@ -1148,6 +1148,11 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             view.addView(t, lp(i == 0))
             n++
         }
+        // the title's original language as an outlined tag before the genres (Bikram, 2026-12-06: Hindi, English)
+        // the tag is hidden for the viewer's own language: Settings audio, else Settings subtitles, else the system's
+        // (Bikram, 2026-12-06: globe tag, hide the default language so it scales)
+        val home = Tmdb.languageName(Prefs.homeLanguage)
+        if (language.isNotBlank() && !language.equals(home, true)) { view.addView(langTag(language), lp(view.childCount == 0).apply { if (view.childCount > 0) marginStart = ctx.dp(10) }); n++ }
         line.chipStart = if (genres.isEmpty()) Int.MAX_VALUE else n   // other code adds children to some lines: only our chips are ever dropped
         // chips in the line's own size, like "IMDb", close together, a little after the rest (Bikram, 2026-12-06)
         genres.take(3).forEachIndexed { i, g ->
@@ -1155,6 +1160,21 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
                 if (view.childCount > 0) marginStart = ctx.dp(if (i == 0) 10 else 5)
             })
         }
+    }
+
+    /** The original language: a small globe, then muted capitals in a thin outline, no fill, the chips' height at most */
+    private fun langTag(name: String) = ctx.label(name.uppercase(), sizeSp - 2f, Ui.MUTED, bold = true).apply {
+        isSingleLine = true
+        letterSpacing = 0.06f
+        icon(ctx, com.notdxbi.dxbi.tv.R.drawable.ic_mq_globe)?.mutate()?.let { g ->
+            val px = (textSize * 0.95f).toInt()
+            g.setBounds(0, 0, px, px)
+            g.setTint(Ui.MUTED)
+            setCompoundDrawables(g, null, null, null)
+            compoundDrawablePadding = ctx.dp(4)
+        }
+        background = round(Ui.CLEAR, 4, ctx, 1, Ui.MUTED)
+        setPadding(ctx.dp(6), ctx.dp(CHIP_PAD_TOP), ctx.dp(6), ctx.dp(CHIP_PAD_BOTTOM))
     }
 
     /** One genre: its short name on a soft rounded fill, tinted by its family so they are told apart at a glance */
@@ -1273,14 +1293,18 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
             val m = Session.meta(item.type, item.id) ?: return@launch
             if (shown != key) return@launch
             // the card's own note (the episode, "Coming") stays after the details arrive
+            var lang = ""
             fun paint() {
                 meta.set(MetaLine.of(m.optString("releaseInfo", m.optString("year")).takeIf { it != "null" }.orEmpty().ifEmpty { Session.yearOf(item) },
                     m.optString("runtime").takeIf { it != "null" }.orEmpty(), "",
-                    if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle, genres = MetaLine.genres(m))
+                    if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle, genres = MetaLine.genres(m), language = lang)
             }
             paint()
             people.text = peopleLine(m)
             if (plot.text.isNullOrEmpty()) m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
+            // the original language comes from TMDB (cached): the line is drawn again with it, same height
+            lang = Tmdb.language(id, item.type)
+            if (lang.isNotEmpty() && shown == key) paint()
         }
     }
 

@@ -171,6 +171,8 @@ open class TitleActivity : PageActivity() {
     private var castShown: List<Tmdb.Person>? = null
     /** TMDB's story and people are on the page: a later fill leaves them */
     private var aboutIn = false
+    /** The title's original language from TMDB ("Hindi"), on the meta line once known */
+    private var language = ""
     /** The skeleton has been replaced by real faces: only then does ▼ go to the row */
     private var castReady = false
     private lateinit var pills: PillRow
@@ -355,7 +357,10 @@ open class TitleActivity : PageActivity() {
                 // a little room on every side, so a focused card grows whole inside the row
                 castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(3), dp(4), dp(3)) }
                 repeat(6) { i -> castRow!!.addView(View(this).apply { background = round(Ui.SURFACE_2, CAST_FACE / 2, this@TitleActivity) },
-                    LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply { marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
+                    LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply {
+                        // where a real face sits: the cell's own 5 dp top padding (the emulator showed faces dropping 10 px on load)
+                        topMargin = dp(5)
+                        marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
                 left.addView(hScroll(this, castRow!!, edge = 0).apply { tag = "cast" },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H + 6)).apply { topMargin = dp(8) })
                 left.addView(libraryLine(), column(top = 8))
@@ -1305,6 +1310,7 @@ open class TitleActivity : PageActivity() {
             val a = Tmdb.about(imdb, item.type, s, e) ?: return@launch
             if (item.id + "|" + videoId != shown || isFinishing) return@launch
             aboutIn = true
+            (show ?: a).language.takeIf { it.isNotEmpty() && it != language }?.let { language = it; paintMeta(if (mode == Mode.EPISODE) m.optJSONArray("videos").objects().firstOrNull { e -> e.optString("id") == videoId } else null) }
             fun names(list: List<String>, n: Int) = list.take(n).joinToString(", ")
             when (mode) {
                 Mode.MOVIE -> {
@@ -1393,17 +1399,17 @@ open class TitleActivity : PageActivity() {
                 // a longer cut only when a source is tagged Extended and says how long it runs; never guessed
                 val base = runtimeMinutes(m.optString("runtime"))
                 val ext = sources.filter { it.edition == "EXTENDED" && it.minutes > base + 2 }.maxOfOrNull { it.minutes } ?: 0
-                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""), genres = MetaLine.genres(m))
+                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""), genres = MetaLine.genres(m), language = language)
             }
             Mode.SHOW -> {
                 val n = m.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
-                meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item), genres = MetaLine.genres(m))
+                meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item), genres = MetaLine.genres(m), language = language)
             }
             Mode.EPISODE -> {
                 val mins = episodeMinutes(ep)
                 val left = minutesLeft(videoId)
                 meta.set(listOf(runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "",
-                    ep?.optString("imdbRating")?.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty()), lead = false, genres = MetaLine.genres(m))
+                    ep?.optString("imdbRating")?.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty()), lead = false, genres = MetaLine.genres(m), language = language)
             }
             Mode.COLLECTION -> {}
         }

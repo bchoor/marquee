@@ -130,7 +130,7 @@ object Tmdb {
     /** A title's (or an episode's) story and people from TMDB, for its page (Bikram, 2026-12-06: the full story, more cast) */
     class About(val overview: String, val tagline: String, val cast: kotlin.collections.List<Person>,
                 val directors: kotlin.collections.List<String>, val writers: kotlin.collections.List<String>,
-                val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>)
+                val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>, val language: String = "")
 
     private val abouts = ConcurrentHashMap<String, About>()
 
@@ -166,9 +166,29 @@ object Tmdb {
         val about = About(text(m, "overview"), text(m, "tagline"), cast,
             job("Director"), job("Screenplay", "Writer", "Teleplay"),
             m.optJSONArray("created_by").objects().map { text(it, "name") }.filter { it.isNotEmpty() },
-            m.optJSONArray("guest_stars").objects().sortedBy { it.optInt("order", 999) }.take(12).map { Person(text(it, "name"), text(it, "character"), photo(it)) })
+            m.optJSONArray("guest_stars").objects().sortedBy { it.optInt("order", 999) }.take(12).map { Person(text(it, "name"), text(it, "character"), photo(it)) },
+            languageName(text(m, "original_language")))
         abouts[key] = about
         about
+    }
+
+    /** "hi" → "Hindi", "en" → "English": a language code as its English name, "" when unknown */
+    fun languageName(code: String): String = code.takeIf { it.length in 2..3 && it != "xx" }
+        ?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH) }?.takeIf { it.isNotEmpty() && !it.equals(code, true) }.orEmpty()
+
+    private val languages = ConcurrentHashMap<String, String>()
+
+    /** A film's or show's original language by IMDb id ("Hindi"), one TMDB lookup each, kept; "" without TMDB */
+    suspend fun language(imdb: String, type: String): String = offMain {
+        languages["$type/$imdb"]?.let { return@offMain it }
+        if (!enabled || !imdb.startsWith("tt")) return@offMain ""
+        val kind = if (type == "movie") "movie" else "tv"
+        val r = call("/find/$imdb?external_source=imdb_id")?.optJSONArray(if (kind == "movie") "movie_results" else "tv_results").objects().firstOrNull()
+            ?: return@offMain ""
+        // /find answers with the title's original_language already: no second call
+        val name = languageName(r.optString("original_language"))
+        languages["$type/$imdb"] = name
+        name
     }
 
     /** A season video that isn't a look at the show: announcements, cast news, critics' quotes */
