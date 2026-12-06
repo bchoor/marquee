@@ -20,7 +20,7 @@ $A shell monkey -p $P -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 
 sleep 8
 ask() { $A shell am start -a android.intent.action.SEARCH -n $S --es query "'$1'" >/dev/null 2>&1; }
 $A logcat -c
-ask dune; sleep 4; $A shell input keyevent 4 >/dev/null 2>&1; ask dune; sleep 4
+ask dune; sleep 6
 for d in 0 0.3 0.6 0.9 1.2 1.5; do
   ask qqxjzv; sleep 2.5
   $A shell log -t MarqueeDown "trial empty d=$d"
