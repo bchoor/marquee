@@ -71,6 +71,8 @@ object Session {
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
             try { Api.read(a.url("meta", type, id), 10_000) { it.optJSONObject("meta") }?.let { metas.put(key, it); return it } } catch (_: Exception) { }
         }
+        // the emulator walk (debug build, signed out): the sample add-ons have no details, so a sample film's come from the debug assets (cast-profile.sh)
+        if (Api.preview) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.previewAsset("meta.json")?.optJSONObject(id) }?.let { metas.put(key, it); return it }
         return null
     }
 
