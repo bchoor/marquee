@@ -497,7 +497,7 @@ object Tmdb {
     private suspend fun traktIds(person: Int) {
         if (!Trakt.available) return
         val nm = call("/person/$person/external_ids")?.optString("imdb_id")?.takeIf { it.startsWith("nm") } ?: return
-        val found = Trakt.personIds(nm).filterKeys { it !in imdbMemory }
+        val found = Trakt.personIds(nm).filterKeys { !imdbMemory.containsKey(it) }
         if (found.isEmpty()) return
         imdbMemory.putAll(found)
         cache?.edit()?.apply { for ((k, v) in found) putString(k, v) }?.apply()
