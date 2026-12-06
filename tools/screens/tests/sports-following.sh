@@ -68,7 +68,7 @@ follow() {  # long OK on the focused card, then the menu's 2nd entry; prints the
 $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
 $A shell pm clear $PKG >/dev/null
 $A shell setprop debug.marquee.sportsfresh 5
-$A logcat -c; : > "$WORK/sports.log"; $A logcat -s MarqueeSports:I >> "$WORK/sports.log" 2>/dev/null & LC=$!
+$A logcat -c; : > "$WORK/sports.log"; $A logcat -s MarqueeSports:D >> "$WORK/sports.log" 2>/dev/null & LC=$!
 trap 'kill $PS $LC 2>/dev/null' EXIT
 open_sports
 p0=$(waitpanel "v LIVE=149 | Basketball=60 | American Football=40 | Soccer=30 | Curling=19 | > UPCOMING=2 | > RERUNS=4 @ Basketball focus=true" 25)
