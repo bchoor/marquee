@@ -181,16 +181,26 @@ abstract class PageActivity : AppCompatActivity() {
                 // the card under the remote was removed or hidden (rows replaced as new ones load): Android drops the
                 // remote on whatever it finds first in the window (Discover's Browse tab). That is not a move of the
                 // user's: it is not remembered, and the remote goes back into the zone the card was in.
-                old != null && (!old.isAttachedToWindow || !old.isShown) -> keepZone(old, now)
+                // Android often reports such a drop as coming from nothing (old = null: the card had already been taken
+                // off the window), so the view that last had the remote is kept here and checked the same way
+                // (emulator trace, 2026-12-06: old=null now=search box, 3 of 5 runs, the card swapped out under the remote)
+                gone(old, now)?.let { !it.isAttachedToWindow || !it.isShown } == true -> keepZone(gone(old, now)!!, now)
                 // only moves on the page itself are remembered, never the menu's or a sheet's
                 else -> zoneOf(now)?.let { remember(it, now) }
             }
+            if (now != null) hadFocus = now
             paintShade()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
     }
+
+    /** The view that last had the remote, as this page saw it */
+    private var hadFocus: View? = null
+
+    /** The view the remote just left: Android's [old], else the one this page last saw with it */
+    private fun gone(old: View?, now: View): View? = old ?: hadFocus?.takeIf { it !== now }
 
     /**
      * The remote's card [old] went away under it and Android put the remote on [dropped]. If [old] was in a
@@ -203,10 +213,11 @@ abstract class PageActivity : AppCompatActivity() {
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone zone=${z?.name} lasts=${zoneList.joinToString { "${it.name}:${who(it.last)}" }} dropped=${who(dropped)}")
         if (z == null) return
         if (z.contains(dropped)) return
-        root.post {
+        // once the layout that removed [old] is done: the rows it swapped in (and their own cards) are laid out by then
+        afterLayout(z.root) {
             if (sheet != null || menuOpen || (currentFocus != null && currentFocus !== dropped)) {
                 if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone skipped: sheet=${sheet != null} menu=$menuOpen focus=${who(currentFocus)}")
-                return@post
+                return@afterLayout
             }
             val ok = focus(z)
             if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone focus(${z.name})=$ok now=${who(currentFocus)}")
@@ -371,15 +382,8 @@ abstract class PageActivity : AppCompatActivity() {
         val list = z.root as? androidx.recyclerview.widget.RecyclerView
         if (!waited && list != null && (list.adapter?.itemCount ?: 0) > 0 && (list.isLayoutRequested || list.hasPendingAdapterUpdates())) {
             val from = currentFocus
-            list.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnPreDrawListener(this)
-                    // only if the remote is still where the key found it: a newer move wins
-                    if (currentFocus === from && sheet == null && !menuOpen) focus(z, waited = true)
-                    return true
-                }
-            })
-            list.requestLayout()
+            // only if the remote is still where the key found it: a newer move wins
+            afterLayout(list) { if (currentFocus === from && sheet == null && !menuOpen) focus(z, waited = true) }
             return true
         }
         val l = z.last
@@ -390,7 +394,7 @@ abstract class PageActivity : AppCompatActivity() {
             val pos = z.lastPos
             rv.findViewHolderForAdapterPosition(pos)?.itemView?.let { if (it.requestFocus()) return true }
             rv.scrollToPosition(pos)
-            rv.post { rv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: z.entry()?.requestFocus() }
+            rv.post { if (rv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() != true) z.entry()?.requestFocus() }
             return true
         }
         return z.entry()?.requestFocus() == true
@@ -408,6 +412,19 @@ abstract class PageActivity : AppCompatActivity() {
         root.postDelayed({ Timber.tag("MarqueeDown").i("#$n after300 focus=${who(currentFocus)} ${downState()}") }, 300)
     }
     private var downN = 0
+
+    /** Runs [run] once, just before the next frame is drawn, when the layout asked for now is done */
+    private fun afterLayout(v: View, run: () -> Unit) {
+        var done = false
+        v.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnPreDrawListener(this)
+                if (!done) { done = true; run() }
+                return true
+            }
+        })
+        v.requestLayout()
+    }
 
     /** Takes [exit] from zone [from] going [dir]; [fresh] is a first press (not a held key) */
     private fun take(exit: Exit, dir: Int, from: Zone?, fresh: Boolean, depth: Int = 0) {
@@ -571,10 +588,12 @@ abstract class PageActivity : AppCompatActivity() {
         android.os.Trace.beginSection("mq.key ${event.keyCode} wait=${wait}ms"); android.os.Trace.endSection()
         val root = window.decorView
         val cookie = (now % Int.MAX_VALUE).toInt()
-        android.os.Trace.beginAsyncSection("mq.keyToDraw", cookie)
+        // Async trace sections exist from API 29; the Cube runs 28 (NoSuchMethodError on every key)
+        val async = android.os.Build.VERSION.SDK_INT >= 29
+        if (async) android.os.Trace.beginAsyncSection("mq.keyToDraw", cookie)
         val l = object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
-                android.os.Trace.endAsyncSection("mq.keyToDraw", cookie)
+                if (async) android.os.Trace.endAsyncSection("mq.keyToDraw", cookie)
                 Timber.tag("Marquee").i("key ${event.keyCode} pressed at ${event.eventTime}: waited $wait ms, drawn ${android.os.SystemClock.uptimeMillis() - event.eventTime} ms after the press")
                 root.post { root.viewTreeObserver.removeOnDrawListener(this) }
             }
