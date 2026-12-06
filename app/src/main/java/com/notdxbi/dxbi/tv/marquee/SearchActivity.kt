@@ -258,8 +258,6 @@ class SearchActivity : PageActivity() {
         // collections come after, in rows of their own that say they are still searching (Bikram, 2026-12-06)
         val held = rows.rows.isNotEmpty() && q.length >= 2
         var titlesIn = false
-        // a title called what you typed AND a person called it: that title leads, the person's rows follow it
-        var personAhead = false
         // the sources still out: a row each, of pulsing cards, until their answer takes its place
         var peopleOut = !pick && q.length >= 3
         var collectionsOut = !pick && q.length >= 2
@@ -270,7 +268,7 @@ class SearchActivity : PageActivity() {
         }
         fun show(done: Boolean) {
             if (held && !done && !titlesIn) return
-            val next = ranked(fresh + (if (done) emptyList() else pending()), q, personAhead)
+            val next = ranked(fresh + (if (done) emptyList() else pending()), q)
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
@@ -364,7 +362,6 @@ class SearchActivity : PageActivity() {
         } else if (!exact || who?.strong == true) {
             // a loose name match ("300" finds André 3000) only when no title is called what you typed; a strong match
             // (the typed words are nearly the person's whole name) always shows, a same-named title only leads it
-            personAhead = exact
             for (r in rows) { fresh.add(r); found += r.items.size }
         }
         finished = true
@@ -375,24 +372,26 @@ class SearchActivity : PageActivity() {
     }
 
     /**
-     * Row order: the row holding the title you typed exactly first (the film "300"), then Movies,
-     * Shows and other titles, then a person's rows, then Collections. Collections never lead.
+     * Row order: the row holding the title you typed exactly first (the film "300"), else Movies; then a person's
+     * rows; then Shows and other titles, then Collections. Collections never lead.
      */
-    private fun ranked(rows: List<Row>, q: String, personAhead: Boolean = false): List<Row> {
+    private fun ranked(rows: List<Row>, q: String): List<Row> {
         val n = norm(q)
         fun exact(r: Row) = r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n }
         val person = rows.filter { it.title.contains(" · ") }
         if (person.isNotEmpty() && rows.indexOf(person.first()) == 0) return rows // strong person search: their work leads, as built
-        return rows.sortedBy { r ->
+        val titles = (rows - person.toSet()).sortedBy { r ->
             when {
                 exact(r) -> 0
-                r.kind == "collections" || r.title == COLLECTIONS_PENDING -> 4
-                // people (and the row saying they're still coming) right under the titles, on screen (Bikram's mockup, 2026-12-06)
-                r in person -> if (personAhead) 2 else 3
+                r.kind == "collections" || r.title == COLLECTIONS_PENDING -> 3
                 r.title == "Movies" -> 1
                 else -> 2
             }
         }
+        // people (and the row saying they're still coming) second, under the first row: the screen shows two rows, and
+        // the cue must be on it (Bikram's mockup, 2026-12-06; emulator dump: Movies and Shows fill the screen)
+        val at = minOf(1, titles.size)
+        return titles.take(at) + person + titles.drop(at)
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */

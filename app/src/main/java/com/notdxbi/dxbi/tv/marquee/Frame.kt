@@ -213,7 +213,8 @@ abstract class PageActivity : AppCompatActivity() {
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone zone=${z?.name} lasts=${zoneList.joinToString { "${it.name}:${who(it.last)}" }} dropped=${who(dropped)}")
         if (z == null) return
         if (z.contains(dropped)) return
-        root.post {
+        // once the layout that removed [old] is done: the rows it swapped in (and their own cards) are laid out by then
+        afterLayout(z.root) {
             if (sheet != null || menuOpen || (currentFocus != null && currentFocus !== dropped)) {
                 if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone skipped: sheet=${sheet != null} menu=$menuOpen focus=${who(currentFocus)}")
                 return@post
@@ -381,15 +382,8 @@ abstract class PageActivity : AppCompatActivity() {
         val list = z.root as? androidx.recyclerview.widget.RecyclerView
         if (!waited && list != null && (list.adapter?.itemCount ?: 0) > 0 && (list.isLayoutRequested || list.hasPendingAdapterUpdates())) {
             val from = currentFocus
-            list.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnPreDrawListener(this)
-                    // only if the remote is still where the key found it: a newer move wins
-                    if (currentFocus === from && sheet == null && !menuOpen) focus(z, waited = true)
-                    return true
-                }
-            })
-            list.requestLayout()
+            // only if the remote is still where the key found it: a newer move wins
+            afterLayout(list) { if (currentFocus === from && sheet == null && !menuOpen) focus(z, waited = true) }
             return true
         }
         val l = z.last
@@ -400,7 +394,7 @@ abstract class PageActivity : AppCompatActivity() {
             val pos = z.lastPos
             rv.findViewHolderForAdapterPosition(pos)?.itemView?.let { if (it.requestFocus()) return true }
             rv.scrollToPosition(pos)
-            rv.post { rv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() ?: z.entry()?.requestFocus() }
+            rv.post { if (rv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() != true) z.entry()?.requestFocus() }
             return true
         }
         return z.entry()?.requestFocus() == true
@@ -418,6 +412,19 @@ abstract class PageActivity : AppCompatActivity() {
         root.postDelayed({ Timber.tag("MarqueeDown").i("#$n after300 focus=${who(currentFocus)} ${downState()}") }, 300)
     }
     private var downN = 0
+
+    /** Runs [run] once, just before the next frame is drawn, when the layout asked for now is done */
+    private fun afterLayout(v: View, run: () -> Unit) {
+        var done = false
+        v.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnPreDrawListener(this)
+                if (!done) { done = true; run() }
+                return true
+            }
+        })
+        v.requestLayout()
+    }
 
     /** Takes [exit] from zone [from] going [dir]; [fresh] is a first press (not a held key) */
     private fun take(exit: Exit, dir: Int, from: Zone?, fresh: Boolean, depth: Int = 0) {
