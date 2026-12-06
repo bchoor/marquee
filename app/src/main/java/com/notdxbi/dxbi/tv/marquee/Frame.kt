@@ -1111,8 +1111,10 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
     private val line = Line(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        // its height is kept while empty, so nothing under it moves
-        minimumHeight = (sizeSp * ctx.resources.displayMetrics.scaledDensity * 1.2f).toInt()
+        // its height is kept while empty, and is a genre chip's height from the start, so chips that arrive with the
+        // details never make it taller and nothing under it moves (Bikram, 2026-12-06: the rows jumped 7 px on every move)
+        minimumHeight = maxOf((sizeSp * ctx.resources.displayMetrics.scaledDensity * 1.2f).toInt(),
+            ((sizeSp - 1f) * ctx.resources.displayMetrics.scaledDensity * 1.3f).toInt() + ctx.dp(CHIP_PAD_TOP + CHIP_PAD_BOTTOM) + ctx.dp(1))
     }
     val view: LinearLayout get() = line
 
@@ -1159,10 +1161,13 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
     private fun chip(genre: String) = ctx.label(short(genre), sizeSp - 1f, tint(genre).first).apply {
         isSingleLine = true
         background = round(tint(genre).second, 5, ctx)
-        setPadding(ctx.dp(7), ctx.dp(2), ctx.dp(7), ctx.dp(3))
+        setPadding(ctx.dp(7), ctx.dp(CHIP_PAD_TOP), ctx.dp(7), ctx.dp(CHIP_PAD_BOTTOM))
     }
 
     companion object Chips {
+        private const val CHIP_PAD_TOP = 0
+        private const val CHIP_PAD_BOTTOM = 1
+
         /** TMDB's long genre names, shortened so three fit */
         fun short(g: String): String = when (g.trim().lowercase()) {
             "science fiction", "sci-fi & fantasy" -> "Sci-Fi"
