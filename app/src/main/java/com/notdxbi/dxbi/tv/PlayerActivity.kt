@@ -425,8 +425,17 @@ class PlayerActivity : AppCompatActivity() {
         val w = androidx.media3.common.Timeline.Window()
         if (exo.currentTimeline.isEmpty) return 0L
         exo.currentTimeline.getWindow(exo.currentMediaItemIndex, w)
-        val target = w.liveConfiguration?.targetOffsetMs?.takeIf { it != C.TIME_UNSET } ?: 0L
+        // where it aims to sit now (LiveCushion grows it on a stall): the cushion isn't "behind", only a pause or rewind is
+        val target = LiveCushion.targetMs(exo) ?: w.liveConfiguration?.targetOffsetMs?.takeIf { it != C.TIME_UNSET } ?: 0L
         return (off - target).coerceAtLeast(0L)
+    }
+
+    /** Live: once a second, the cushion keeps its aim (LiveCushion.tick), and debug builds log it every 5 s */
+    private val cushionTick = object : Runnable {
+        override fun run() {
+            player?.let { LiveCushion.tick(it) }
+            handler.postDelayed(this, 1_000)
+        }
     }
 
     /**
@@ -735,7 +744,9 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
 
         val exo = ExoPlayer.Builder(this, renderers)
-            .setLoadControl(StreamBuffer.make(this))
+            .setLoadControl(StreamBuffer.make(this, isLive))
+            // live: each stall moves the channel further behind live, so the next gap plays through (LiveCushion)
+            .apply { if (isLive) setLivePlaybackSpeedControl(LiveCushion.speedControl()) }
             // the stats panel's measured bitrates count samples as they're read (Bitrates)
             // (every subtitle track kept loaded, so picking one doesn't stop the picture: KeepText)
             .setMediaSourceFactory(KeepTextFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: f })).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() }))
@@ -909,6 +920,7 @@ class PlayerActivity : AppCompatActivity() {
                 Timber.tag("MarqueeSubs").i("first subtitle cue shown: ${cueGroup.cues.size} line(s)")
             }
             override fun onPlaybackStateChanged(state: Int) {
+                if (live != null) LiveCushion.onState(exo, state)
                 // debug builds, Easynews: every wait for data after the first picture, for the emulator checks (a rebuffer)
                 if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 // the player reached a seek's spot before a frame went by: it was ready, no banner, nothing more to wait for
@@ -1039,9 +1051,12 @@ class PlayerActivity : AppCompatActivity() {
                     // stop() releases it; the last frame stays up until the new channel's first one.
                     exo.stop()
                     liveSubtitles(exo)
-                    exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+                    exo.setMediaItem(LiveCushion.item(url))
+                    LiveCushion.reset()
                     exo.prepare()
                     exo.playWhenReady = true
+                    handler.removeCallbacks(cushionTick)
+                    handler.postDelayed(cushionTick, 1_000)
                 }
                 override fun behindMs() = behindLive()
                 override fun showMenu() { controls.show() }
@@ -1919,7 +1934,7 @@ object StreamBuffer {
     var capBytes = 0
         private set
 
-    fun make(context: android.content.Context): androidx.media3.exoplayer.DefaultLoadControl {
+    fun make(context: android.content.Context, live: Boolean = false): androidx.media3.exoplayer.DefaultLoadControl {
         com.notdxbi.dxbi.tv.marquee.Prefs.init(context)
         val prefs = com.notdxbi.dxbi.tv.marquee.Prefs
         maxMs = prefs.loadAheadS * 1000
@@ -1929,7 +1944,8 @@ object StreamBuffer {
         capBytes = minOf(prefs.memoryCapMb * 1024L * 1024, room).toInt()
         val startMs = prefs.startAfterS * 1000
         return androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(maxMs, maxMs, startMs, maxOf(startMs, 5_000))
+            // live: 10 s ready after a stall, so one stall doesn't become five (LiveCushion.REBUILD_MS)
+            .setBufferDurationsMs(maxMs, maxMs, startMs, if (live) minOf(LiveCushion.REBUILD_MS, maxMs) else maxOf(startMs, 5_000))
             .setTargetBufferBytes(capBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build().also { control = it }
