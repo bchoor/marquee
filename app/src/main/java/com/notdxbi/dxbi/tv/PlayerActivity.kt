@@ -1080,10 +1080,10 @@ class PlayerActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             // Back closes an open panel, then hides the controls, then leaves the player (the position is kept)
             override fun handleOnBackPressed() {
-                // a seek waiting for its spot: Back stays here (a second Back leaves as usual)
-                if (goingTo >= 0) { cancelWait("Back"); if (controls.visible) controls.hide(); return }
                 if (controls.closePanel()) return
                 if (controls.visible) { controls.hide(); return }
+                // a seek waiting for its spot, its banner the only thing left on screen: Back stays here (a second Back leaves as usual)
+                if (goingTo >= 0) { cancelWait("Back"); return }
                 // a Back meant for the controls that lands just after they hid on their own does nothing
                 // (Bikram, 2026-11-27: like a TOTP code's grace window); a second Back leaves as usual
                 if (controls.hiddenAt != graceUsed && android.os.SystemClock.uptimeMillis() - controls.hiddenAt < BACK_GRACE_MS) { graceUsed = controls.hiddenAt; return }
@@ -1334,7 +1334,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showWait(to: Long) {
         seekWait.animate().cancel()
-        seekWait.text = "Getting you to ${clockOf(to)}...   Back = stay here"
+        seekWait.text = "Getting you to ${clockOf(to)}...    [ ◀ Back ]  Stay here"
         seekWait.alpha = 1f
         seekWait.visibility = View.VISIBLE
         // bright when it comes, then a little faded while the film plays under it
