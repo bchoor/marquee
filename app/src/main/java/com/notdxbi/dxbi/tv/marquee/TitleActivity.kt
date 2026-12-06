@@ -171,6 +171,8 @@ open class TitleActivity : PageActivity() {
     private var castShown: List<Tmdb.Person>? = null
     /** TMDB's story and people are on the page: a later fill leaves them */
     private var aboutIn = false
+    /** The title's original language from TMDB ("Hindi"), on the meta line once known */
+    private var language = ""
     /** The skeleton has been replaced by real faces: only then does ▼ go to the row */
     private var castReady = false
     private lateinit var pills: PillRow
@@ -1305,6 +1307,7 @@ open class TitleActivity : PageActivity() {
             val a = Tmdb.about(imdb, item.type, s, e) ?: return@launch
             if (item.id + "|" + videoId != shown || isFinishing) return@launch
             aboutIn = true
+            (show ?: a).language.takeIf { it.isNotEmpty() && it != language }?.let { language = it; paintMeta(if (mode == Mode.EPISODE) m.optJSONArray("videos").objects().firstOrNull { e -> e.optString("id") == videoId } else null) }
             fun names(list: List<String>, n: Int) = list.take(n).joinToString(", ")
             when (mode) {
                 Mode.MOVIE -> {
@@ -1393,17 +1396,17 @@ open class TitleActivity : PageActivity() {
                 // a longer cut only when a source is tagged Extended and says how long it runs; never guessed
                 val base = runtimeMinutes(m.optString("runtime"))
                 val ext = sources.filter { it.edition == "EXTENDED" && it.minutes > base + 2 }.maxOfOrNull { it.minutes } ?: 0
-                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""), genres = MetaLine.genres(m))
+                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""), genres = MetaLine.genres(m), language = language)
             }
             Mode.SHOW -> {
                 val n = m.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
-                meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item), genres = MetaLine.genres(m))
+                meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item), genres = MetaLine.genres(m), language = language)
             }
             Mode.EPISODE -> {
                 val mins = episodeMinutes(ep)
                 val left = minutesLeft(videoId)
                 meta.set(listOf(runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "",
-                    ep?.optString("imdbRating")?.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty()), lead = false, genres = MetaLine.genres(m))
+                    ep?.optString("imdbRating")?.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty()), lead = false, genres = MetaLine.genres(m), language = language)
             }
             Mode.COLLECTION -> {}
         }
