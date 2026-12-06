@@ -524,6 +524,28 @@ fun paneSeen(name: String, v: View, index: Int, count: Int) {
     }, 400)
 }
 
+/**
+ * Every sideways row of cards scrolls one way (Bikram, 2026-12-06: "one scroll rule"): the row moves only when the
+ * focused card would leave it, and then just enough to show that card whole plus a third of the next one, so
+ * Left/Right never makes the row jump and the card under the remote is always whole.
+ */
+class CardRowLayout(ctx: Context) : androidx.recyclerview.widget.LinearLayoutManager(ctx, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false) {
+    override fun requestChildRectangleOnScreen(parent: androidx.recyclerview.widget.RecyclerView, child: View, rect: android.graphics.Rect,
+                                               immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+        val peek = child.width / 3
+        val start = parent.paddingLeft
+        val end = parent.width - parent.paddingRight
+        val dx = when {
+            child.left - peek < start -> child.left - peek - start
+            child.right + peek > end -> child.right + peek - end
+            else -> 0
+        }
+        if (dx == 0) return false
+        if (immediate) parent.scrollBy(dx, 0) else parent.smoothScrollBy(dx, 0)
+        return true
+    }
+}
+
 /** A list or row of cards */
 fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).clipsOwnEdges()
 

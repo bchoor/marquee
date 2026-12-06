@@ -369,7 +369,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         // the row's name sits 12 dp above its cards (6 here and 6 of the list's room for the focus)
         val title = ctx.label("", 16f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(6)) }
         val list = scrollList(ctx).apply {
-            layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false).apply { initialPrefetchItemCount = 6 }
+            layoutManager = CardRowLayout(ctx).apply { initialPrefetchItemCount = 6 }
             setRecycledViewPool(pool)
             // room for the focused card to grow and show its whole ring
             setPadding(ctx.dp(16), ctx.dp(6), ctx.dp(48), ctx.dp(6))
