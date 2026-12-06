@@ -358,12 +358,20 @@ object Trakt {
     /** "up", "down" or "" for a film or a whole show */
     fun thumb(id: String): String = thumbs[id.substringBefore(':')].orEmpty()
 
+    /** Poster rows that show thumbs: told (on the main thread) which IMDb ids changed, so only those cards redraw */
+    val thumbWatchers = java.util.concurrent.CopyOnWriteArraySet<(Set<String>) -> Unit>()
+    private fun thumbsChanged(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        android.os.Handler(android.os.Looper.getMainLooper()).post { thumbWatchers.forEach { it(ids) } }
+    }
+
     /** Sets thumbs up or down, or clears it (""): here at once, and on Trakt as a rating */
     fun setThumb(item: Item, value: String) {
         val tt = item.id.substringBefore(':')
         if (!tt.startsWith("tt")) return
         if (value.isEmpty()) thumbs.remove(tt) else thumbs[tt] = value
         saveThumbs()
+        thumbsChanged(setOf(tt))
         val one = ids(item).apply { if (value.isNotEmpty()) put("rating", if (value == "up") 10 else 1) }
         val b = JSONObject().put(if (item.type == "movie") "movies" else "shows", JSONArray().put(one))
         queue("POST", if (value.isEmpty()) "/sync/ratings/remove" else "/sync/ratings", b)
@@ -384,7 +392,9 @@ object Trakt {
                 if (tt.startsWith("tt") && (r >= 7 || r in 1..4)) fresh[tt] = if (r >= 7) "up" else "down"
             }
         }
+        val before = thumbs.toMap()
         thumbs.let { it.clear(); it.putAll(fresh) }; saveThumbs()
+        thumbsChanged((before.keys + fresh.keys).filter { before[it] != fresh[it] }.toSet())
         true
     }
 
