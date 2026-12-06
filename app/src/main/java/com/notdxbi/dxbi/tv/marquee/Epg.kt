@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import timber.log.Timber
 
 /**
  * What's on now and next for Live TV, from the free playlist's own guide (XMLTV, gzipped).
@@ -68,7 +69,7 @@ object Epg {
                     }
                 }
             } catch (_: Exception) { }
-            if (BuildConfig.DEBUG && force) android.util.Log.i("MarqueeLive", "guide refreshed: ${file.lastModified() != before}")
+            if (LogFile.debugLogging && force) Timber.tag("MarqueeLive").d("guide refreshed: ${file.lastModified() != before}")
             if (file.exists() && (byChannel.isEmpty() || System.currentTimeMillis() > keptUntil || (force && file.lastModified() != before))) {
                 try { parse(file) } catch (_: Exception) { }
             }

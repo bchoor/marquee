@@ -19,7 +19,7 @@ WORK=$(mktemp -d); mkdir -p "$OUT"; : > "$OUT/result.txt"
 T0=$(date +%s)
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeHome:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeHome:D 2>/dev/null; }
 pageline() { log | grep -F "page $1: " | tail -1 | sed "s/.*page $1: //"; }
 waitpage() { local until=$(( $(date +%s) + $3 )); while [ "$(date +%s)" -lt "$until" ]; do pageline "$1" | grep -qF -- "$2" && break; sleep 0.3; done; pageline "$1"; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }

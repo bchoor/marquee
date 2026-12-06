@@ -31,7 +31,7 @@ open() { # $1 show id, $2 type, $3 videoId (empty for a film)
   else $A shell am start -n $TITLE_ACT --es id "$1" --es type "$2" --es name "'Test'" >/dev/null; fi
   sleep 6
 }
-kept() { $A logcat -d -s MarqueeDaily:I | grep -o 'video=.*' | tail -1; }
+kept() { $A logcat -d -s MarqueeDaily:D | grep -o 'video=.*' | tail -1; }
 check() { # $1 name, $2 expected card count, $3 expected kept names joined by " | "
   local c n k; c=$(cards); n=$(printf '%s\n' "$c" | grep -c .); k=$(kept)
   $A shell screencap -p /sdcard/d.png; $A pull /sdcard/d.png "$OUT/$1-$MODE.png" >/dev/null

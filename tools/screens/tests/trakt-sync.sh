@@ -37,7 +37,7 @@ fail=0
 # stops before a step that could end past the approved 45 s ($2: the step's longest run, in s)
 cap() { [ $(( $(date +%s) - T0 + $2 )) -le 45 ] || { echo "FAIL time: $1 could end past 45 s ($(( $(date +%s) - T0 )) s used, up to $2 s more)" | tee -a "$OUT/result.txt"; exit 1; }; }
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeTrakt:I MarqueeProvider:I | grep -v '^-'; }
+log() { $A logcat -d -s MarqueeTrakt:D MarqueeProvider:D | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do log | grep -q -- "$1" && { log | grep -- "$1" | tail -1; return 0; }; sleep 0.5; done; return 1; }
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 launch() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $HOME_ACT >/dev/null; }

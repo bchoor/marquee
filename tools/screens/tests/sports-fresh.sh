@@ -19,7 +19,7 @@ trap 'kill $PS 2>/dev/null' EXIT
 API=http://10.0.2.2:$PORT/api
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeSports:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeSports:D 2>/dev/null; }
 rowsof() { log | grep -F "rows $1: " | tail -1 | sed "s#.*rows $1: ##"; }
 key() { $A shell input keyevent "$1"; sleep 0.35; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; [ -n "${1:-}" ] && { cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }; return 0; }
@@ -71,7 +71,7 @@ g2=$(ufcgets)
 dump f2-after
 res F2 $(case "$p2" in *"RERUNS=5"*) [ "$g2" -gt "$g1" ] && echo 1 || echo 0;; *) echo 0;; esac) "panel='$p2' ufc catalog GETs=$g2"
 $A shell setprop debug.marquee.sportsfresh "''"
-$A logcat -d -s MarqueeSports:I > "$OUT/logcat.txt" 2>/dev/null
+$A logcat -d -s MarqueeSports:D > "$OUT/logcat.txt" 2>/dev/null
 
 echo "took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail

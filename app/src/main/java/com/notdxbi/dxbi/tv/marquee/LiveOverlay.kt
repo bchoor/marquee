@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import com.notdxbi.dxbi.tv.R
 import android.widget.TextView
 import coil3.load
+import timber.log.Timber
 
 /**
  * Live TV's own layers over the full-screen channel, worked with TiviMate's keys:
@@ -261,7 +262,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun favorite(c: Live.Channel) {
         val on = Live.toggleFavorite(c)
         android.widget.Toast.makeText(act, if (on) "★ ${c.name} added to Favorites" else "☆ ${c.name} removed from Favorites", android.widget.Toast.LENGTH_SHORT).show()
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "favorite ${c.id} $on")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("favorite ${c.id} $on")
         if (s != S.NONE && s != S.BANNER) render()
     }
 
@@ -437,7 +438,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val on = Live.isOn(pl)
             out += Side(pl, "$n channels", if (on) "ON" else "OFF", head = if (i == 0) "PLAYLISTS" else null) {
                 Live.setOn(pl, !on)
-                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "playlist $pl ${!on}")
+                if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("playlist $pl ${!on}")
                 if (group != FAV && group != Live.RECENT && Live.groups.none { it.name == group }) group = playing?.group ?: ""
                 render()
             }
@@ -483,13 +484,13 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /** Down from the Down row: the player menu (play, pause, back to live, audio, subtitles) */
     private fun toMenu(from: String) {
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row to player menu from $from")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("down row to player menu from $from")
         close(); host.showMenu()
     }
 
     private fun clearRecent() {
         android.app.AlertDialog.Builder(act).setTitle("Clear recent channels?")
-            .setPositiveButton("Yes") { _, _ -> Live.clearRecent(); recentIdx = 0; downRow = 0; if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "recent cleared"); render() }
+            .setPositiveButton("Yes") { _, _ -> Live.clearRecent(); recentIdx = 0; downRow = 0; if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("recent cleared"); render() }
             .setNegativeButton("No", null).show()
     }
 
@@ -767,8 +768,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val keys = if (downRow == 1 && list.isNotEmpty()) listOf("OK" to "Tune", "Hold OK" to "Favorite", "▲" to "Buttons", "▼" to "Player", "BACK" to "Close")
             else listOf("OK" to "Open", "▼" to if (list.isNotEmpty()) "Channels" else "Player", "▲" to "Close")
         recentBox.addView(act.keyHints(*keys.toTypedArray()).apply { setPadding(0, act.dp(12), 0, 0) })
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row hint " + keys.joinToString(" · ") { "${it.first} ${it.second}" })
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "down row tab $downTab cards ${list.size} at $recentIdx")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("down row hint " + keys.joinToString(" · ") { "${it.first} ${it.second}" })
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("down row tab $downTab cards ${list.size} at $recentIdx")
     }
 
     private companion object {

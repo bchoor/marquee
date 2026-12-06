@@ -2,6 +2,7 @@ package com.notdxbi.dxbi.tv.marquee
 
 import org.json.JSONArray
 import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * Each browse page's rows as it last showed them (name, card shape, how many cards), kept on the TV so the
@@ -27,7 +28,7 @@ object RowPlan {
         val a = JSONArray()
         for (r in rows) a.put(JSONObject().put("t", r.title).put("w", r.wide).put("k", r.kind).put("n", r.items.size.coerceIn(1, 8)))
         Prefs.setText("row_plan_$page", a.toString())
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueePlan", "kept $page: ${rows.joinToString(";") { it.title }}")
+        if (LogFile.debugLogging) Timber.tag("MarqueePlan").d("kept $page: ${rows.joinToString(";") { it.title }}")
     }
 
     /**

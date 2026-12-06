@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * A Nuvio account, beside the Stremio one: sign in (TV code or email), the account's profiles (names,
@@ -251,7 +252,7 @@ object Nuvio {
             .put("avatar_id", if (r.v("avatar_url") == JSONObject.NULL) r.v("avatar_id") else JSONObject.NULL).put("avatar_url", r.v("avatar_url"))
             .put("profile_background_id", r.v("profile_background_id")).put("profile_background_url", r.v("profile_background_url")))
         rpc("sync_push_profiles", JSONObject().put("p_client_max_profiles", MAX_PROFILES).put("p_profiles", out))
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "pushed profiles: ${rows.joinToString(",") { it.optString("name") }}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("pushed profiles: ${rows.joinToString(",") { it.optString("name") }}")
         pullProfiles()
     }
 
@@ -291,7 +292,7 @@ object Nuvio {
             .map { u -> if (u.substringBefore('?').endsWith("/manifest.json")) u else u.substringBefore('?').trimEnd('/') + "/manifest.json" + u.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" } }
             .map { u -> async { try { Addon(u, Api.read(u, 10_000) { it }) } catch (_: Exception) { null } } }
             .awaitAll().filterNotNull()
-            .also { list -> if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
+            .also { list -> if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
     }
 
     // ---- My List (the profile's library in the account, as Nuvio's own apps keep it: sync_*_library RPCs) ----

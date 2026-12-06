@@ -24,6 +24,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import timber.log.Timber
+import com.notdxbi.dxbi.tv.marquee.LogFile
 
 /** What the player needs from its controls: the remote's ([PlayerControls]) or a phone's ([PhoneControls]) */
 interface Controls {
@@ -91,7 +93,7 @@ class PlayerControls(
             val want = maxOf(base, bottom - top + past)
             if (scrim.layoutParams.height != want) scrim.post {
                 scrim.layoutParams = scrim.layoutParams.apply { height = want }
-                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "scrim ${want}px for controls ${bottom - top}px")
+                if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("scrim ${want}px for controls ${bottom - top}px")
             }
         }
     }
@@ -124,7 +126,7 @@ class PlayerControls(
         infoOn = on
         infoBox.visibility = if (on) View.VISIBLE else View.GONE
         activity.findViewById<android.widget.ImageView>(R.id.ctl_info).setImageResource(if (on) R.drawable.ic_info_on else R.drawable.ic_info)
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "info button " + if (on) "on" else "off")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("info button " + if (on) "on" else "off")
     }
 
     /** Live TV: how far behind live (the time on the right reads LIVE or -m:ss) */
@@ -317,7 +319,7 @@ class PlayerControls(
                     if (duration != null) target = target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
                     if (scrubTo == null) onScrub?.invoke()
                     scrubTo = target
-                    android.util.Log.i("MarqueeScrub", "head $target")
+                    Timber.tag("MarqueeScrub").d("head $target")
                 }
                 KeyEvent.ACTION_UP -> {
                     handler.removeCallbacks(settle)
@@ -356,7 +358,7 @@ class PlayerControls(
             setOnClickListener { action(it) }
             setOnFocusChangeListener { view, has ->
                 if (has) lastFocus = view
-                if (has && com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueePane", "button ${view.contentDescription}")
+                if (has && LogFile.debugLogging) Timber.tag("MarqueePane").d("button ${view.contentDescription}")
                 // (each icon's name shows while it has focus)
                 activity.findViewById<TextView>(R.id.ctl_hint)?.takeIf { it.tag != "plain" }?.apply {
                     text = if (has) view.contentDescription else ""
@@ -374,7 +376,7 @@ class PlayerControls(
         handler.removeCallbacks(settle)
         val to = scrubTo ?: return
         scrubTo = null
-        android.util.Log.i("MarqueeScrub", "seek $to")
+        Timber.tag("MarqueeScrub").i("seek $to")
         seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
     }
@@ -392,7 +394,7 @@ class PlayerControls(
     }
 
     override fun showInfo() {
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "controls with info")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("controls with info")
         show()
         if (infoBox.visibility != View.VISIBLE) toggleInfo()
         // debug: what the screen shows 1 s on, for the emulator test (tools/screens/tests/live-redesign.sh)
@@ -400,7 +402,7 @@ class PlayerControls(
             fun shown(id: Int) = activity.findViewById<View>(id)?.let { it.isShown } == true
             fun text(id: Int) = activity.findViewById<TextView>(id)?.takeIf { it.isShown }?.text?.toString().orEmpty()
             val ten = listOf("ctl_rewind", "ctl_forward").count { activity.resources.getIdentifier(it, "id", activity.packageName) != 0 }
-            android.util.Log.i("MarqueeLive", "controls 1 s on: visible $visible, play ${play.width}px, live ${shown(R.id.ctl_live)}, ten-second buttons $ten, " +
+            Timber.tag("MarqueeLive").i("controls 1 s on: visible $visible, play ${play.width}px, live ${shown(R.id.ctl_live)}, ten-second buttons $ten, " +
                 "info title '${text(R.id.info_title)}' line '${text(R.id.info_line)}' desc '${text(R.id.info_desc)}', info button ${if (infoOn) "on" else "off"}")
         }, 1000)
     }
@@ -427,7 +429,7 @@ class PlayerControls(
         private set
 
     override fun hide() {
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && visible) android.util.Log.i("MarqueeLive", "controls hidden by " + Throwable().stackTrace.drop(1).take(3).joinToString(" < ") { it.methodName + ":" + it.lineNumber })
+        if (LogFile.debugLogging && visible) Timber.tag("MarqueeLive").d("controls hidden by " + Throwable().stackTrace.drop(1).take(3).joinToString(" < ") { it.methodName + ":" + it.lineNumber })
         // (a spot chosen but not yet settled is not lost)
         commitScrub()
         closePanel()
@@ -470,7 +472,7 @@ class PlayerControls(
         // decoded off the main thread: the card repaints once the picture is in
         val picture = thumbs?.at(at) { if (scrubTo != null || android.os.SystemClock.uptimeMillis() < cardUntil) paint() }
         // (one line each time the card's picture changes, so a test can see it follow the head)
-        if (picture != null && picture !== lastPicture) android.util.Log.i("MarqueeScrub", "picture at $at")
+        if (picture != null && picture !== lastPicture) Timber.tag("MarqueeScrub").d("picture at $at")
         lastPicture = picture
         scrubPic.setImageBitmap(picture)
         scrubPic.visibility = if (picture != null) View.VISIBLE else View.GONE
@@ -693,7 +695,7 @@ class PlayerControls(
                     val on = !activity.subDimOn()
                     activity.setSubDim(on)
                     dim.text = if (on) "✓  Enable dimming" else "Enable dimming"
-                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "panel dim ${if (on) "on" else "off"}")
+                    if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("panel dim ${if (on) "on" else "off"}")
                 }
                 // (the panel still opens on the subtitle track that is on, not on this switch)
                 dim.tag = null
@@ -741,7 +743,7 @@ class PlayerControls(
             heading("More")
             row("Find subtitles…", false, keepOpen = true) { showSubtitleSearch(from) }
         }
-        if (BuildConfig.DEBUG && type == C.TRACK_TYPE_TEXT) android.util.Log.i("MarqueeSubs", "panel " +
+        if (LogFile.debugLogging && type == C.TRACK_TYPE_TEXT) Timber.tag("MarqueeSubs").d("panel " +
             (0 until panelRows.childCount).joinToString("|") { (panelRows.getChildAt(it) as TextView).text })
         focusFirst()
     }
@@ -1083,7 +1085,7 @@ class PlayerControls(
             }
             if (cpuTicks < 0 || t - cpuAt >= 1000) { cpuTicks = ticks; cpuAt = t }
         } catch (_: Exception) { cpuText = null }
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeStats", "memory and CPU read on ${Thread.currentThread().name}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeStats").d("memory and CPU read on ${Thread.currentThread().name}")
     }
 
     private fun tvColumn(): StatsPanel.Column {

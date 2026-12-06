@@ -22,14 +22,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import okio.Path.Companion.toPath
+import timber.log.Timber
 
 class MarqueeApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Prefs.init(this) // first: the log reads its Debug logging switch from it
         LogFile.init(this)
         Api.init(this)
         Play.init(this)
-        Prefs.init(this)
         Store.init(this)
         Tmdb.init(this)
         DoneWatch.init(this)
@@ -68,7 +69,7 @@ object Play : PlaybackBus.Listener {
     private val keeper = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "marquee-close").apply { isDaemon = true } }
     private fun keep(what: String, work: () -> Unit) = keeper.execute {
         // debug: which thread each step ran on (tools/screens/tests/player-exit.sh C4)
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "keep $what on ${Thread.currentThread().name}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("keep $what on ${Thread.currentThread().name}")
         try { work() } catch (e: Exception) { note("keep $what failed: ${e.javaClass.simpleName}") }
     }
     private var playing: Item? = null
@@ -107,7 +108,7 @@ object Play : PlaybackBus.Listener {
     private const val MAX_DEAD = 3
     private const val TAG = "MarqueeFallback"
 
-    private fun note(text: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i(TAG, text) }
+    private fun note(text: String) { if (LogFile.debugLogging) Timber.tag(TAG).d(text) }
 
     /**
      * The player's Info: poster, the date it ran, the rating when there is one, description and starring,
@@ -286,7 +287,7 @@ object Play : PlaybackBus.Listener {
         // Settings → Playback: the next episode's countdown, or "Still watching?" after a few in a row
         this.next = if (Prefs.autoplayNext) next else null
         nextUp = next
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeWatchNext", "play $videoId from ${if (resumeMs > 30_000) resumeMs else 0}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeWatchNext").d("play $videoId from ${if (resumeMs > 30_000) resumeMs else 0}")
         this.next?.let { n ->
             stream.put("next", JSONObject().put("title", n.label).put("thumbnail", n.thumbnail))
             stream.put("upNext", "10")
@@ -306,7 +307,7 @@ object Play : PlaybackBus.Listener {
         armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
             .put("label", episodeLabel).put("cut", playingCut).put("profile", Plugins.profile).put("pid", android.os.Process.myPid()).toString()
         Prefs.setText(INTERRUPTED, armed)
-        android.util.Log.i("MarqueeLog", "playback start ${item.name} host ${LogFile.host(source.url)} from ${resumeMs / 1000}s")
+        Timber.tag("MarqueeLog").i("playback start ${item.name} host ${LogFile.host(source.url)} from ${resumeMs / 1000}s")
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -397,7 +398,7 @@ object Play : PlaybackBus.Listener {
 
     /** In Marquee's own player; in the YouTube app only when YouTube's addresses can't be read */
     fun trailer(activity: Activity, ytId: String, title: String = "") = scope.launch {
-        android.util.Log.i("MarqueeTrailer", "play $ytId") // which trailer a button chose, in our player or YouTube's
+        Timber.tag("MarqueeTrailer").i("play $ytId") // which trailer a button chose, in our player or YouTube's
         val note = Toast.makeText(activity, "Loading the trailer…", Toast.LENGTH_SHORT).apply { show() }
         val s = Trailer.streams(ytId)
         note.cancel()
@@ -421,7 +422,7 @@ object Play : PlaybackBus.Listener {
             return@launch
         }
         // YouTube's own player, inside Marquee
-        android.util.Log.w("MarqueeTrailer", "falling back to the embedded player: ${Trailer.lastError}")
+        Timber.tag("MarqueeTrailer").w("falling back to the embedded player: ${Trailer.lastError}")
         activity.startActivity(Intent(activity, TrailerActivity::class.java).putExtra("yt", ytId))
     }
 
@@ -622,7 +623,7 @@ object Play : PlaybackBus.Listener {
             else -> null
         }
         // debug: what the catch-up does, for tools/screens/tests/trakt-sync.sh C1
-        fun note(m: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "catch-up: $m") }
+        fun note(m: String) { if (LogFile.debugLogging) Timber.tag("MarqueeTrakt").d("catch-up: $m") }
         if (j == null || skip != null) { note(skip.orEmpty()); return }
         val o = j.optJSONObject("item") ?: return note("no title")
         val item = Item(o.optString("id"), o.optString("type"), o.optString("name"), "", "", "", "")
@@ -658,7 +659,7 @@ object Play : PlaybackBus.Listener {
         // armed again for a later crash (its catch-up is due again then)
         armed = JSONObject(saved).apply { remove("caughtUp"); put("pid", android.os.Process.myPid()) }.toString(); left = false
         Prefs.setText(INTERRUPTED, armed)
-        android.util.Log.i("MarqueeLog", "playback resume ${item.name} (after an interrupted run)")
+        Timber.tag("MarqueeLog").i("playback resume ${item.name} (after an interrupted run)")
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

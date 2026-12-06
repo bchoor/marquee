@@ -7,7 +7,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -20,6 +19,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * The start of the app, as Nuvio has it (Bikram, 2026-12-03: "the exact nuvio ui ux for start up and profile
@@ -78,7 +78,7 @@ class StartGate(private val activity: AppCompatActivity) {
     private fun leave() {
         if (gone || view.parent == null) return
         gone = true
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeSplash", "reveal t=${elapsed()}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeSplash").d("reveal t=${elapsed()}")
         behind.forEach { it.visibility = View.VISIBLE }
         behind.clear()
         onRevealed()
@@ -127,7 +127,7 @@ class StartGate(private val activity: AppCompatActivity) {
         picker = page
         val first = start ?: row.getChildAt(0)
         first?.post { first.requestFocus() }
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "cards t=${elapsed()} names=${names.joinToString(",") { Plugins.profileLabel(it) + "/" + Plugins.accountLabel(it) }}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("cards t=${elapsed()} names=${names.joinToString(",") { Plugins.profileLabel(it) + "/" + Plugins.accountLabel(it) }}")
         return names.map { Plugins.profileLabel(it) }
     }
 
@@ -184,7 +184,7 @@ class StartGate(private val activity: AppCompatActivity) {
         box.setOnFocusChangeListener { _, has ->
             box.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f).setDuration(160).withEndAction {
                 // debug: what the focus shows once it has grown, for tools/screens/tests/nuvio-account.sh (D2)
-                if (has && box.isFocused && com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "focus $label scale=${box.scaleX} ring=${ring.scaleX > 1f} tint=${hex(shownColor)}")
+                if (has && box.isFocused && LogFile.debugLogging) Timber.tag("MarqueeProfile").d("focus $label scale=${box.scaleX} ring=${ring.scaleX > 1f} tint=${hex(shownColor)}")
             }.start()
             (ring.background as GradientDrawable).setStroke(ctx.dp(if (has) 3 else 1), if (has) Color.WHITE else Ui.GATE_RING)
             // the avatar grows from 98 to 104 dp inside its ring, as Nuvio's does
@@ -269,7 +269,7 @@ class StartGate(private val activity: AppCompatActivity) {
                 draw()
                 activity.lifecycleScope.launch {
                     val wrong = try { Nuvio.checkPin(name, typed) } catch (e: Exception) { "Couldn't check the PIN (${e.message})" }
-                    if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "pin $label: ${wrong ?: "ok"}")
+                    if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("pin $label: ${wrong ?: "ok"}")
                     working = false
                     typed = ""
                     if (wrong == null) { closePin(); pick(name) }
@@ -287,7 +287,7 @@ class StartGate(private val activity: AppCompatActivity) {
         view.addView(page, match())
         pin = page
         page.post { page.requestFocus() }
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "pin screen $label")
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("pin screen $label")
     }
 
     /** Back on the PIN screen: the avatars again, the remote on the one it came from */
@@ -308,7 +308,7 @@ class StartGate(private val activity: AppCompatActivity) {
         paint(colorOf(name), true)
         loading.visibility = View.VISIBLE
         // debug: what the loading screen shows, for tools/screens/tests/nuvio-account.sh (D4)
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Log.i("MarqueeProfile", "loading ${Plugins.profileLabel(name)} tint=${hex(colorOf(name))} shown=${loading.isShown}" +
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("loading ${Plugins.profileLabel(name)} tint=${hex(colorOf(name))} shown=${loading.isShown}" +
             " word=${(loading.getChildAt(0) as? TextView)?.text} spinner=${loading.getChildAt(1) is ProgressBar && loading.getChildAt(1).isShown} t=${elapsed()}")
         holding = false
         if (ready) leave()

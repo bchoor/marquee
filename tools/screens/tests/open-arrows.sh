@@ -24,7 +24,7 @@ echo "film ready in $(( $(date +%s) - T0 )) s"
 URL="http://10.0.2.2:8096/jf/Videos/scrubtest/stream.mp4?Static=true&ApiKey=test"
 fail=0
 check() { if [ "$2" = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
-log() { $A logcat -d -s MarqueeFocus:I MarqueeScrub:I | grep -E 'Marquee(Focus|Scrub)' | sed 's/.*Marquee[A-Za-z]*: //'; }
+log() { $A logcat -d -s MarqueeFocus:D MarqueeScrub:D | grep -E 'Marquee(Focus|Scrub)' | sed 's/.*Marquee[A-Za-z]*: //'; }
 open() {
   $A shell am force-stop com.bchoor.marquee
   $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \

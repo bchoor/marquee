@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * Every title page, one frame (the mock-up's movie, show, episode and collection pages):
@@ -238,7 +239,7 @@ open class TitleActivity : PageActivity() {
                 }
             }
         }
-        if (BuildConfig.DEBUG) { MainWatch.watch(15_000); MainWatch.frames(window, 15_000); android.util.Log.i("Marquee", "page created at ${android.os.SystemClock.uptimeMillis()}") }
+        if (BuildConfig.DEBUG) { MainWatch.watch(15_000); MainWatch.frames(window, 15_000); Timber.tag("Marquee").i("page created at ${android.os.SystemClock.uptimeMillis()}") }
         // DOWN marks other TVs made (through the Marquee server) before the sources are ranked
         lifecycleScope.launch { if (DeadSources.pull()) render() }
         val x = intent
@@ -361,7 +362,7 @@ open class TitleActivity : PageActivity() {
                         layoutManager = CentreLayout(context)
                         adapter = filmRows
                         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) filmRows.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-                            fun log(what: String) { if (CentreLayout.watchFrom > 0) android.util.Log.i("Marquee", "fold: adapter $what at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms") }
+                            fun log(what: String) { if (CentreLayout.watchFrom > 0) Timber.tag("Marquee").i("fold: adapter $what at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms") }
                             override fun onChanged() = log("all changed")
                             override fun onItemRangeChanged(a: Int, n: Int) = log("changed $a+$n")
                             override fun onItemRangeChanged(a: Int, n: Int, payload: Any?) = log("changed $a+$n")
@@ -419,7 +420,7 @@ open class TitleActivity : PageActivity() {
         // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
         if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             val inList = now != null && inside(rowsList, now)
-            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("Marquee", "fold: focus ${now?.javaClass?.simpleName} ${(now as? TextView)?.text ?: now?.contentDescription ?: ""} inList=$inList")
+            if (LogFile.debugLogging) Timber.tag("Marquee").d("fold: focus ${now?.javaClass?.simpleName} ${(now as? TextView)?.text ?: now?.contentDescription ?: ""} inList=$inList")
             filmRows.ring(inList, rowsList)
             if (inList) rowsList.post { centre() }
         }
@@ -507,7 +508,7 @@ open class TitleActivity : PageActivity() {
                 val l = View.OnLayoutChangeListener { w, l, t, r, b, ol, ot, or, ob ->
                     if (CentreLayout.watchFrom > 0 && (r - l != or - ol || b - t != ob - ot || l != ol || t != ot)) {
                         val name = try { resources.getResourceEntryName(w.id) } catch (_: Exception) { "" }
-                        android.util.Log.i("Marquee", "fold: view ${w.javaClass.simpleName}$name ${or - ol}x${ob - ot}@$ol,$ot -> ${r - l}x${b - t}@$l,$t at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms")
+                        Timber.tag("Marquee").i("fold: view ${w.javaClass.simpleName}$name ${or - ol}x${ob - ot}@$ol,$ot -> ${r - l}x${b - t}@$l,$t at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms")
                     }
                 }
                 v.addOnLayoutChangeListener(l); v to l
@@ -520,7 +521,7 @@ open class TitleActivity : PageActivity() {
                     CentreLayout.watchFrom = 0
                     LayoutWatch.from = 0
                     for ((v, l) in watchers) v.removeOnLayoutChangeListener(l)
-                    if (base >= 0) android.util.Log.i("Marquee", "fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
+                    if (base >= 0) Timber.tag("Marquee").i("fold ${if (open) "open" else "shut"}: list layouts during the move ${CentreLayout.passes - base}")
                 }
                 // what waited for the move (the chosen card's source line) runs once it has ended, not on a parallel timer
                 afterMove?.let { afterMove = null; it() }
@@ -877,7 +878,7 @@ open class TitleActivity : PageActivity() {
         val i = films.indexOfFirst { it.id == target.id }
         val f = films.getOrNull(i + by) ?: return false
         selectFilm(f, load = false)
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeHold", "film ${i + by + 1} of ${films.size}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeHold").d("film ${i + by + 1} of ${films.size}")
         prefetchAfter(f)
         playButton.requestFocus()
         rowFocus?.cancel()
@@ -935,7 +936,7 @@ open class TitleActivity : PageActivity() {
             // 2026-11-29); no change cross-fade, so a card whose text changes repaints in place
             itemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
                 override fun onMoveFinished(item: RecyclerView.ViewHolder) {
-                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "anim move ${this@TitleActivity.adapter.items.getOrNull(item.bindingAdapterPosition)?.key}")
+                    if (LogFile.debugLogging) Timber.tag("MarqueeOrder").d("anim move ${this@TitleActivity.adapter.items.getOrNull(item.bindingAdapterPosition)?.key}")
                 }
             }.apply { supportsChangeAnimations = false }
             setPadding(0, dp(2), 0, dp(12))
@@ -999,7 +1000,7 @@ open class TitleActivity : PageActivity() {
                     if (kids.isEmpty()) asked.add(v.javaClass.simpleName + ((v as? TextView)?.text?.let { " '" + it.take(24) + "'" } ?: "")) else kids.forEach { walk(it) }
                 }
                 for (i in 0 until childCount) getChildAt(i)?.let { walk(it) }
-                android.util.Log.i("Marquee", "fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms via $via; asked by ${asked.joinToString().ifEmpty { "the list or a parent" }}")
+                Timber.tag("Marquee").i("fold: list layout at +${android.os.SystemClock.uptimeMillis() - watchFrom} ms via $via; asked by ${asked.joinToString().ifEmpty { "the list or a parent" }}")
             }
             super.onLayoutChildren(recycler, state)
         }
@@ -1418,7 +1419,7 @@ open class TitleActivity : PageActivity() {
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
         paintFilmsNow()
-        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "films shown at ${android.os.SystemClock.uptimeMillis()}")
+        if (LogFile.debugLogging) Timber.tag("Marquee").d("films shown at ${android.os.SystemClock.uptimeMillis()}")
         // the film you'd watch next is chosen, in the middle, with the remote on its Resume/Play
         val untouched = { currentFocus.let { it == null || !inside(panel, it) } }
         jumpTo(films.indexOf(next).coerceAtLeast(0))
@@ -1674,7 +1675,7 @@ open class TitleActivity : PageActivity() {
     private fun markUnwatched(r: TitleRow) {
         WatchState.unmarkedWatched(r.id)
         Trakt.watched(item, r.id, on = false)
-        if (BuildConfig.DEBUG) android.util.Log.i("Marquee", "show: ${r.id} unwatched, trakt on=false")
+        if (LogFile.debugLogging) Timber.tag("Marquee").d("show: ${r.id} unwatched, trakt on=false")
         showSeason(season)
         paintPlay()
     }
@@ -1695,7 +1696,7 @@ open class TitleActivity : PageActivity() {
         videoId = f.id
         val folding = mode == Mode.COLLECTION && (films.indexOf(f) <= 0) != headOpen
         // the fold check reads which film the remote reached, so a walk that never folds says so
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && mode == Mode.COLLECTION) android.util.Log.i("Marquee", "fold: chose film ${films.indexOf(f)} of ${films.size}, folding $folding")
+        if (LogFile.debugLogging && mode == Mode.COLLECTION) Timber.tag("Marquee").d("fold: chose film ${films.indexOf(f)} of ${films.size}, folding $folding")
         foldHead(open = films.indexOf(f) <= 0)
         episodeLabel = f.title
         startOver = false
@@ -1743,7 +1744,7 @@ open class TitleActivity : PageActivity() {
         for (a in Session.addons) SourceCache.drop("${a.id}|${t.type}|$id")
         ahead.clear()
         sources.forEach { DeadSources.clear(it.key) }
-        android.util.Log.i("MarqueeSources", "refresh: ${sources.size} sources dropped, asking again")
+        Timber.tag("MarqueeSources").i("refresh: ${sources.size} sources dropped, asking again")
         askSources()
     }
 
@@ -1783,7 +1784,7 @@ open class TitleActivity : PageActivity() {
                 .put("name", "[TB download] Torrentio\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
                 .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
             merge(if (Prefs.text("test_providers") == "torbox") listOf(torbox) else list)
-            android.util.Log.i("MarqueeProvider", "keys: ${sources.joinToString(" ") { it.key }}")
+            Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
             paintPlay()
             if (autoplay) { autoplay = false; pick()?.let { play(it) } }
             return
@@ -1805,7 +1806,7 @@ open class TitleActivity : PageActivity() {
                 // "raw": the rows as the add-on sent them, for the fail-first run
                 val kept = if (Prefs.text("test_daily") == "raw") files else thisEpisode(files)
                 merge(kept)
-                android.util.Log.i("MarqueeDaily", "video=$id sent=${files.size} kept=${kept.size}: ${kept.joinToString(" | ") { it.fileName }}")
+                Timber.tag("MarqueeDaily").i("video=$id sent=${files.size} kept=${kept.size}: ${kept.joinToString(" | ") { it.fileName }}")
                 paintPlay()
             }
             return
@@ -1820,12 +1821,12 @@ open class TitleActivity : PageActivity() {
                 merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")) +
                     // testAddonsMany (will-focus.sh W4): enough cards that the list scrolls
                     if (!Prefs.on("test_addons_many", false)) emptyList() else listOf("1080p", "720p", "480p").flatMap { r -> (1..3).map { n -> src(aio, "AIO $r $n", "aio.$r.$n.mkv") } })
-                android.util.Log.i("MarqueeOrder", "answered aio, listed: ${sources.joinToString(" ") { it.key }}")
+                Timber.tag("MarqueeOrder").i("answered aio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
                 playFirstAnswer()
                 kotlinx.coroutines.delay(6_000)
                 merge(listOf(src(tor, "Torrentio 4K", "torrentio.2160p.mkv")))
-                android.util.Log.i("MarqueeOrder", "answered torrentio, listed: ${sources.joinToString(" ") { it.key }}")
+                Timber.tag("MarqueeOrder").i("answered torrentio, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
                 playFirstAnswer()
             }
@@ -1967,7 +1968,7 @@ open class TitleActivity : PageActivity() {
 
     private fun render() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
-        if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) android.util.Log.i("MarqueeProvider", "from: ${fromOptions().joinToString("|")}")
+        if (LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
         // a TorBox download under way comes right after the one playing, never hidden behind "More" (Bikram, 2026-12-05)
         val all = ranked().let { l ->
@@ -2043,7 +2044,7 @@ open class TitleActivity : PageActivity() {
         if (BuildConfig.DEBUG && ::sourcesList.isInitialized) afterLayout(sourcesList) {
             val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
             val top = (sourcesList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
-            android.util.Log.i("MarqueeOrder", "focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
+            Timber.tag("MarqueeOrder").i("focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
         }
         paintHeading()
         waiting()
@@ -2063,7 +2064,7 @@ open class TitleActivity : PageActivity() {
         }
         summary.setPillText(if (parts.isEmpty()) listOf("All", "Any quality") else parts, on = parts.isNotEmpty())
         // debug builds: whose filter and what's ticked (tools/screens/tests/title-filter.sh)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeFilter", "key=${filterKey()} on=${parts.joinToString(",")}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeFilter").d("key=${filterKey()} on=${parts.joinToString(",")}")
         heading.text = when { !downloading -> if (autoplay) "Starting…" else "Sources"; redownload -> "Replace your copy"; else -> "Download" }
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {
@@ -2179,7 +2180,7 @@ open class TitleActivity : PageActivity() {
     private fun playFirstAnswer() {
         if (!autoplay || sources.isEmpty()) return
         val p = pick() ?: return
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "autoplay ${p.key} of ${sources.size}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeOrder").d("autoplay ${p.key} of ${sources.size}")
         play(p)
     }
 

@@ -9,6 +9,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * Live TV: the free live channel playlist only (never the paid one, never movies or shows).
@@ -115,7 +116,7 @@ object Live {
                 texts.clear()
                 for ((url, file) in all) if (file.exists()) try { texts[url] = (if (url == playlist) OURS else extraName(url)) to file.readText() } catch (_: Exception) {}
                 try { reparse() } catch (_: Exception) {}
-                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
+                if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
                 main.post { cached() }
             }
             var ok = false

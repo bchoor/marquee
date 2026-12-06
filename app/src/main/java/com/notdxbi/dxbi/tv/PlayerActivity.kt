@@ -50,6 +50,8 @@ import androidx.media3.ui.SubtitleView
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
+import com.notdxbi.dxbi.tv.marquee.LogFile
 
 /**
  * The native player: plays the stream Stremio picked (MKV, HEVC, HDR and surround sound included,
@@ -444,14 +446,14 @@ class PlayerActivity : AppCompatActivity() {
             .setPreferredTextLanguage(com.notdxbi.dxbi.tv.marquee.Prefs.subtitleLanguage)
             .setSelectUndeterminedTextLanguage(on)
             .build()
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live subtitles ${if (on) "on" else "off"} for $id")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live subtitles ${if (on) "on" else "off"} for $id")
     }
 
     /** A subtitle track or Off was picked in the Subtitles menu: on Live TV, remembered for this channel */
     fun subtitlesPicked(shown: Boolean) {
         val id = live?.playing?.id ?: return
         com.notdxbi.dxbi.tv.marquee.Store.setLiveSubs(id, shown)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live subtitles remembered ${if (shown) "on" else "off"} for $id")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live subtitles remembered ${if (shown) "on" else "off"} for $id")
     }
 
     private fun goLive() { player?.let { it.seekToDefaultPosition(); it.play() }; if (::controls.isInitialized) (controls as? PlayerControls)?.paint() }
@@ -578,7 +580,7 @@ class PlayerActivity : AppCompatActivity() {
         val stream = JSONObject(intent.getStringExtra(EXTRA_STREAM) ?: "{}")
         currentStream = stream
         // debug builds: what Stats for nerds names as From (tools/screens/tests/providers.sh)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProvider", "stats from=${statsFrom(stream)}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeProvider").d("stats from=${statsFrom(stream)}")
         // dx.bi for phones: its controls, gestures, small window and downloads (none in dx.bi TV)
         extras = Phone.player(host, stream)
         segments = stream.optJSONArray("skips")?.let { list ->
@@ -639,7 +641,7 @@ class PlayerActivity : AppCompatActivity() {
         easy = if ((fromEasynews || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !torrent && extras == null) EasyIndex(http, url, headers.toMutableMap().apply {
             if (!ownAgent) put("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
         // one line per play (host only): whether this film starts early, for the checks
-        android.util.Log.i(EasyIndex.TAG, "early start ${if (easy != null) "on" else "off"} (${if (fromEasynews) "Easynews" else if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
+        Timber.tag(EasyIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (fromEasynews) "Easynews" else if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
         val online = OkHttpDataSource.Factory(http)
             .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
@@ -691,7 +693,7 @@ class PlayerActivity : AppCompatActivity() {
             stream.optString("audioUrl").isNotEmpty() -> "sound and picture in separate files"
             else -> null
         }
-        if (noMaker != null) android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "skipped: $noMaker")
+        if (noMaker != null) Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("skipped: $noMaker")
         else {
             // its own calls, so cutting them never touches playback's; one connection kept open between its reads
             val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
@@ -763,7 +765,7 @@ class PlayerActivity : AppCompatActivity() {
         upNextCard = findViewById(R.id.up_next)
         // debug builds: every focus change in the player, for the emulator tests (tools/screens/tests)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
-            window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> android.util.Log.i("MarqueeFocus", "focus " + focusName(v)) }
+            window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> Timber.tag("MarqueeFocus").i("focus " + focusName(v)) }
         controls = extras?.controls(exo, sound, zoom, accent, next != null, showClock)
             ?: PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null || isLive, ::seek, { PlaybackBus.listener?.onPartyLeave() }) { go -> if (isLive && go) goLive() else finishWith(next = go) }
         // Sources: for a film or episode only (a trailer or a live channel has none to pick)
@@ -811,9 +813,9 @@ class PlayerActivity : AppCompatActivity() {
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = "Failed: $why" } },
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: com.notdxbi.dxbi.tv.marquee.ScrubMaker.PART_EVERY_MS)
                 if (m == null) {
-                    android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "skipped: $why")
+                    Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("skipped: $why")
                     c.makerNote = "Not made: $why"
-                    android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}")
+                    Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}")
                 } else {
                     images = m
                     c.makerProgress = { m.progress }
@@ -821,7 +823,7 @@ class PlayerActivity : AppCompatActivity() {
                     gateImages(exo, c)
                 }
             } else {
-                noMaker?.let { c.makerNote = "Not made: $it"; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}") }
+                noMaker?.let { c.makerNote = "Not made: $it"; Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}") }
                 lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
             }
         }
@@ -907,7 +909,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 if (cuesSeen || cueGroup.cues.isEmpty()) return
                 cuesSeen = true
-                android.util.Log.i("MarqueeSubs", "first subtitle cue shown: ${cueGroup.cues.size} line(s)")
+                Timber.tag("MarqueeSubs").i("first subtitle cue shown: ${cueGroup.cues.size} line(s)")
             }
             override fun onPlaybackStateChanged(state: Int) {
                 // debug builds, Easynews: every wait for data after the first picture, for the emulator checks (a rebuffer)
@@ -962,7 +964,7 @@ class PlayerActivity : AppCompatActivity() {
                         // HDR10, HLG or Dolby Vision: subtitles may be dimmed (Settings → Subtitles)
                         val hdr = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || f.codecs?.startsWith("dv") == true ||
                             f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG
-                        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "video hdr=$hdr transfer=${f.colorInfo?.colorTransfer} mime=${f.sampleMimeType}")
+                        if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("video hdr=$hdr transfer=${f.colorInfo?.colorTransfer} mime=${f.sampleMimeType}")
                         if (hdr != hdrVideo) { hdrVideo = hdr; subBase?.let { subStyle(it) } }
                     }
                 }
@@ -1018,7 +1020,7 @@ class PlayerActivity : AppCompatActivity() {
                 easyPicture()
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
                 if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
-                if (isLive && BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live first frame at ${android.os.SystemClock.uptimeMillis()}")
+                if (isLive && LogFile.debugLogging) Timber.tag("MarqueeLive").d("live first frame at ${android.os.SystemClock.uptimeMillis()}")
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 extras?.changed()
@@ -1033,7 +1035,7 @@ class PlayerActivity : AppCompatActivity() {
             playerView.setKeepContentOnPlayerReset(true)
             live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
                 override fun play(url: String, title: String) {
-                    if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live tune $title at ${android.os.SystemClock.uptimeMillis()}")
+                    if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live tune $title at ${android.os.SystemClock.uptimeMillis()}")
                     findViewById<TextView>(R.id.top_title_name)?.text = title
                     // A fresh decoder for every channel: the TV's decoder, reused across a change of
                     // resolution (SD to HD), kept the old picture frozen while the new sound played.
@@ -1097,7 +1099,7 @@ class PlayerActivity : AppCompatActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
-            android.util.Log.i("MarqueeFocus", "key ${event.keyCode} on " + focusName(currentFocus) + (if (::controls.isInitialized) " controls=${controls.visible} panel=${controls.panelOpen}" else ""))
+            Timber.tag("MarqueeFocus").i("key ${event.keyCode} on " + focusName(currentFocus) + (if (::controls.isInitialized) " controls=${controls.visible} panel=${controls.panelOpen}" else ""))
         val exo = player ?: return super.dispatchKeyEvent(event)
         // any key wakes the screen from the screensaver (and the key does nothing else)
         if ((dim?.alpha ?: 0f) > 0f) {
@@ -1416,7 +1418,7 @@ class PlayerActivity : AppCompatActivity() {
         if (early() && easy == null) handler.postDelayed(deadWatchdog, deadAfterMs)
     }
 
-    private fun note(text: String) { if (BuildConfig.DEBUG) android.util.Log.i("MarqueeFallback", text) }
+    private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("MarqueeFallback").d(text) }
 
     /** The Sources button, and a last try found dead: the title page's Sources panel opens over the video */
     fun openSources() {
@@ -1474,7 +1476,7 @@ class PlayerActivity : AppCompatActivity() {
                 // what the stats line says about the pictures, in the log each time its wording changes (as for ScrubMaker)
                 val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
                 val kind = row.replace(digits, "#")
-                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: $row") }
+                if (kind != rowKind) { rowKind = kind; Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("scrubbing rows: $row") }
                 handler.postDelayed(this, 500)
             }
         }
@@ -1508,10 +1510,10 @@ class PlayerActivity : AppCompatActivity() {
                 val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
                 // while making waits, a changed count is logged too (none should be made then)
                 val kind = if (row.endsWith("waiting for buffer")) row else row.replace(digits, "#")
-                if (kind != rowKind) { rowKind = kind; android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "scrubbing rows: $row") }
+                if (kind != rowKind) { rowKind = kind; Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("scrubbing rows: $row") }
                 // the maker's wait is never silent: how far the buffer is when it starts waiting, then every 15 s
                 if (!r.clear && exo.playbackState == Player.STATE_READY && !c.scrubbing && waitTicks++ % 60 == 0)
-                    android.util.Log.i(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG, "waiting: buffer $ahead ms of $target, memory $used of $cap bytes")
+                    Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("waiting: buffer $ahead ms of $target, memory $used of $cap bytes")
                 val paused = !exo.playWhenReady && exo.playbackState == Player.STATE_READY && !c.scrubbing
                 if (paused) { full = 0; if (!r.clear) { r.free("paused"); byPause = true } }
                 else if (why != null) { full = 0; byPause = false; r.hold(why) }
@@ -1533,7 +1535,7 @@ class PlayerActivity : AppCompatActivity() {
         if (closed) return
         closed = true
         val exitAt = android.os.SystemClock.uptimeMillis()
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit start at $exitAt")
+        if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit start at $exitAt")
         val exo = player
         val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
@@ -1547,7 +1549,7 @@ class PlayerActivity : AppCompatActivity() {
             exo.stop()
             if (next || switch || dead) { player = null; android.os.Handler(mainLooper).post { exo.release() } }
         }
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "player stopped at ${android.os.SystemClock.uptimeMillis()}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("player stopped at ${android.os.SystemClock.uptimeMillis()}")
         maker?.stop()
         images?.stop()
         reads?.close()
@@ -1557,13 +1559,13 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         val finishAt = android.os.SystemClock.uptimeMillis()
         finish()
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit work ${finishAt - exitAt} ms, then finish() ${android.os.SystemClock.uptimeMillis() - finishAt} ms")
+        if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit work ${finishAt - exitAt} ms, then finish() ${android.os.SystemClock.uptimeMillis() - finishAt} ms")
     }
 
     override fun onPause() {
         val t = android.os.SystemClock.uptimeMillis()
         super.onPause()
-        try { paused() } finally { if (closed && BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit pause ${android.os.SystemClock.uptimeMillis() - t} ms") }
+        try { paused() } finally { if (closed && LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit pause ${android.os.SystemClock.uptimeMillis() - t} ms") }
     }
     private fun paused() {
         // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
@@ -1585,7 +1587,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         val t = android.os.SystemClock.uptimeMillis()
         super.onStop()
-        try { stopped() } finally { if (closed && BuildConfig.DEBUG) android.util.Log.i("MarqueeExit", "exit stop ${android.os.SystemClock.uptimeMillis() - t} ms") }
+        try { stopped() } finally { if (closed && LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit stop ${android.os.SystemClock.uptimeMillis() - t} ms") }
     }
     private fun stopped() {
         if (live != null) { player?.pause(); liveLeft = true }
@@ -1606,7 +1608,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null) return
         if (liveLeft) {
             liveLeft = false
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live resumed at live")
+            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live resumed at live")
             if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
             exo.seekToDefaultPosition()
             exo.play()
@@ -1637,7 +1639,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun unloadLive() {
         if (live == null || liveReleased) return
         liveReleased = true
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live unload at ${android.os.SystemClock.uptimeMillis()}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live unload at ${android.os.SystemClock.uptimeMillis()}")
         val exo = player ?: return
         player = null
         exo.stop()
@@ -1646,7 +1648,7 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.release()
         android.os.Handler(mainLooper).post {
             exo.release()
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeLive", "live player released at ${android.os.SystemClock.uptimeMillis()}")
+            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live player released at ${android.os.SystemClock.uptimeMillis()}")
         }
     }
 
@@ -1704,7 +1706,7 @@ class PlayerActivity : AppCompatActivity() {
         val same = display.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
         val pick = same.firstOrNull { kotlin.math.abs(it.refreshRate - fps) < 0.05f }
             ?: same.firstOrNull { kotlin.math.abs(it.refreshRate - fps * 2) < 0.1f } ?: return
-        android.util.Log.i("MarqueeFrameRate", "video ${fps} fps: mode ${now.refreshRate} Hz -> ${pick.refreshRate} Hz")
+        Timber.tag("MarqueeFrameRate").i("video ${fps} fps: mode ${now.refreshRate} Hz -> ${pick.refreshRate} Hz")
         if (pick.modeId != now.modeId) window.attributes = window.attributes.apply { preferredDisplayModeId = pick.modeId }
     }
 
@@ -1804,7 +1806,7 @@ class PlayerActivity : AppCompatActivity() {
         val factor = if (hdrVideo && subDimOn()) HDR_SUB_DIM else 1f
         fun dim(c: Int) = if (factor == 1f) c else Color.argb(Color.alpha(c), (Color.red(c) * factor).toInt(), (Color.green(c) * factor).toInt(), (Color.blue(c) * factor).toInt())
         view.setStyle(CaptionStyleCompat(dim(base.foregroundColor), dim(base.backgroundColor), dim(base.windowColor), base.edgeType, dim(base.edgeColor), base.typeface))
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSubs", "dim factor=$factor hdr=$hdrVideo text=#%08X".format(dim(base.foregroundColor)))
+        if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("dim factor=$factor hdr=$hdrVideo text=#%08X".format(dim(base.foregroundColor)))
     }
 
     private fun styleSubtitles(style: JSONObject) {

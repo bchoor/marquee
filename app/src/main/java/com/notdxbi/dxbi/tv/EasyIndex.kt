@@ -3,7 +3,6 @@
 package com.notdxbi.dxbi.tv
 
 import android.os.SystemClock
-import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.DataReader
 import androidx.media3.extractor.DefaultExtractorInput
@@ -21,6 +20,8 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import timber.log.Timber
+import com.notdxbi.dxbi.tv.marquee.LogFile
 
 /**
  * Easynews files (Bikram, 2026-12-04): a cold Easynews file answers its first bytes fast but takes 1 to 3 minutes to
@@ -264,6 +265,6 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
         private const val BUFFER = 65_536L
         private val CLUSTER = byteArrayOf(0x1F, 0x43, 0xB6.toByte(), 0x75)
         /** Debug builds: what happened, for the emulator checks (byte positions and hosts, never addresses) */
-        fun log(s: String) { if (BuildConfig.DEBUG) Log.i(TAG, s) }
+        fun log(s: String) { if (LogFile.debugLogging) Timber.tag(TAG).d(s) }
     }
 }

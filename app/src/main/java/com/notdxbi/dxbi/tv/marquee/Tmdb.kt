@@ -13,6 +13,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * Browsing rows from TMDB: trending, popular, top rated and the best of a genre, plus
@@ -199,7 +200,7 @@ object Tmdb {
                 .filter { closeness(typed, it.optString("name").lowercase()) >= 0.5 }
         }
         val strong = found.firstOrNull()?.let { isName(typed, it) } == true
-        android.util.Log.i("Marquee", "people \"$typed\": ${found.size} found, strong=$strong, ${found.take(3).joinToString { it.optString("name") }}")
+        Timber.tag("Marquee").i("people \"$typed\": ${found.size} found, strong=$strong, ${found.take(3).joinToString { it.optString("name") }}")
         // a clear match shows that one person; otherwise up to two
         val shown = if (strong) found.take(1) + found.drop(1).take(1).filter { isName(typed, it) } else found.take(2)
         People(shown.map { p -> async { personRows(p) } }.awaitAll().flatten(), strong)
@@ -230,7 +231,7 @@ object Tmdb {
                 if (items.isEmpty()) null else Row("${p.optString("name")} · $label", items, kind = "person")
             }
         }
-        android.util.Log.i("Marquee", "people \"$text\" from server: ${rows.size} rows, strong=${j.optBoolean("strong")}")
+        Timber.tag("Marquee").i("people \"$text\" from server: ${rows.size} rows, strong=${j.optBoolean("strong")}")
         People(rows, j.optBoolean("strong"))
     }
 

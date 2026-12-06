@@ -17,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
+import timber.log.Timber
 
 /**
  * Search, as in the UI system (Bikram, 2026-11-27): the browse frame. The page line holds the search
@@ -154,7 +155,7 @@ class SearchActivity : PageActivity() {
 
     /** Words from the mic: into the box, searched at once, keyboard closed, the remote on the box */
     private fun ask(q: String) {
-        android.util.Log.i("MarqueeVoice", "search intent (${q.length} chars)")
+        Timber.tag("MarqueeVoice").i("search intent (${q.length} chars)")
         box.setText(q)
         box.setSelection(q.length)
         box.requestFocus()
@@ -316,7 +317,7 @@ class SearchActivity : PageActivity() {
         // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
         val titled = fresh.filter { it.kind != "collections" }
         val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
-        android.util.Log.i("Marquee", "search \"$q\": rows=${fresh.map { "${it.title}:${it.items.size}" }} people=${who?.rows?.size} strong=${who?.strong} exact=$exact held=$held")
+        Timber.tag("Marquee").i("search \"$q\": rows=${fresh.map { "${it.title}:${it.items.size}" }} people=${who?.rows?.size} strong=${who?.strong} exact=$exact held=$held")
         if (who != null && who.strong && !exact && rows.isNotEmpty()) {
             val matches = titled.flatMap { it.items }.distinctBy { it.id }
             // the person's rows, then the word matches, then any collections
@@ -333,7 +334,7 @@ class SearchActivity : PageActivity() {
             for (r in rows) { fresh.add(r); found += r.items.size }
         }
         show(true)
-        android.util.Log.i("Marquee", "search \"$q\": shown=${this.rows.rows.map { "${it.title}:${it.items.size}" }} found=$found")
+        Timber.tag("Marquee").i("search \"$q\": shown=${this.rows.rows.map { "${it.title}:${it.items.size}" }} found=$found")
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
         if (!pick) { last = Kept(q, fresh.toList(), count.text.toString()); prefs.edit().putString("last_search", q).apply() }
     }

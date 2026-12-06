@@ -42,7 +42,7 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 fail=0
 res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; echo "  front: $($A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[A-Za-z]*Activity' | tail -1); log: $(elog | tail -4 | tr '\n' ';')"; fi; echo "$r" | tee -a "$OUT/result.txt"; }
-elog() { $A logcat -d -s MarqueeLive:I | grep -v '^-'; }
+elog() { $A logcat -d -s MarqueeLive:D | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 key() { $A shell input keyevent "$@"; }
 dump() { $A shell rm -f /sdcard/u.xml; local m; m=$($A shell uiautomator dump /sdcard/u.xml 2>&1); echo "$m" | grep -q 'dumped to' || echo "  dump $1: $m"; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }

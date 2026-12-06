@@ -21,6 +21,7 @@ import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * Sign in to a Nuvio account, the same way as Stremio's: scan the code with a phone signed in to Nuvio and
@@ -71,7 +72,7 @@ class NuvioLoginActivity : AppCompatActivity() {
             code.text = c.userCode
             hint.text = "Scan the code with your phone's camera, or go to ${c.shortUrl.removePrefix("https://")} and enter the code. Approve it while signed in to Nuvio."
             qr.setImageBitmap(qrBitmap(c.url.ifEmpty { c.shortUrl }, dp(240)))
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "code shown")
+            if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("code shown")
             while (System.currentTimeMillis() < c.expiresAt) {
                 delay(c.every)
                 when (Nuvio.pollTvLogin(c, nonce)) {
@@ -99,20 +100,20 @@ class NuvioLoginActivity : AppCompatActivity() {
             .setPositiveButton("Sign in", null).setNegativeButton("Cancel", null).create()
         d.setOnShowListener {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "email sign-in tried (email ${mail.text.length} chars, password ${pass.text.length})")
+                if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("email sign-in tried (email ${mail.text.length} chars, password ${pass.text.length})")
                 if (mail.text.isBlank() || pass.text.isEmpty()) return@setOnClickListener
                 lifecycleScope.launch {
                     try {
                         Nuvio.signIn(mail.text.toString(), pass.text.toString())
                         d.dismiss(); done()
                     } catch (e: Exception) {
-                        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "email sign-in refused")
+                        if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("email sign-in refused")
                         Toast.makeText(this@NuvioLoginActivity, "Couldn't sign in: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
             mail.requestFocus()
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "email dialog shown")
+            if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("email dialog shown")
         }
         // Done on the password signs in, as the button does
         pass.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
@@ -123,7 +124,7 @@ class NuvioLoginActivity : AppCompatActivity() {
     /** Signed in: Home opens for the account's profiles and add-ons */
     private fun done() {
         polling?.cancel()
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "signed in as ${Nuvio.email} profiles=${Nuvio.profiles.joinToString(",") { it.name }}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("signed in as ${Nuvio.email} profiles=${Nuvio.profiles.joinToString(",") { it.name }}")
         Toast.makeText(this, "Signed in as ${Nuvio.email.ifEmpty { "your Nuvio account" }}", Toast.LENGTH_LONG).show()
         Session.addons = emptyList()
         startActivity(Intent(this, ProfilePickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

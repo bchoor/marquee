@@ -26,7 +26,7 @@ trap 'kill $SERVER 2>/dev/null' EXIT
 T1=$(date +%s)
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }
-log() { $A logcat -d -s MarqueeProvider:I | grep MarqueeProvider; }
+log() { $A logcat -d -s MarqueeProvider:D | grep MarqueeProvider; }
 stop() { $A shell am force-stop $PKG; $A logcat -c; }
 home() { $A shell am start -n $HOME_ACT "$@" >/dev/null; sleep 2; }
 title() { $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null; sleep 3; }

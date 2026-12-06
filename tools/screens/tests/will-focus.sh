@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 T1=$(date +%s)
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }
-log() { $A logcat -d -s MarqueeOrder:I | grep MarqueeOrder | sed "s/@[A-Za-z0-9+]*//g"; }
+log() { $A logcat -d -s MarqueeOrder:D | grep MarqueeOrder | sed "s/@[A-Za-z0-9+]*//g"; }
 key() { $A shell input keyevent "$1"; sleep 0.4; }
 focused() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep 'focused="true"' | head -1; }
 stop() { $A shell am force-stop $PKG; $A logcat -c; }

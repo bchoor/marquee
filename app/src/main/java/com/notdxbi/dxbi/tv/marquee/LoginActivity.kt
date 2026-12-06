@@ -16,6 +16,7 @@ import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** Sign in with a phone: scan the code, approve it in Stremio, and the TV is signed in. No typing. */
 class LoginActivity : AppCompatActivity() {
@@ -61,7 +62,7 @@ class LoginActivity : AppCompatActivity() {
                 val key = Api.linkRead(link.code) ?: continue
                 Api.authKey = key
                 Session.addons = emptyList()
-                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "stremio signed in")
+                if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("stremio signed in")
                 startActivity(Intent(this@LoginActivity, ProfilePickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
                 return@launch

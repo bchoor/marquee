@@ -34,7 +34,7 @@ trap 'kill $SERVER 2>/dev/null' EXIT
 echo "ready in $(( $(date +%s) - T0 )) s"
 fail=0
 res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; fi; echo "$r" | tee -a "$OUT/result.txt"; }
-elog() { $A logcat -d -s MarqueeLive:I MarqueeSubs:I MarqueeStore:I MarqueeFocus:I | grep -v '^-'; }
+elog() { $A logcat -d -s MarqueeLive:D MarqueeSubs:D MarqueeStore:D MarqueeFocus:D | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 key() { $A shell input keyevent "$@"; }
 cue() { elog | grep -q "first subtitle cue shown"; }
