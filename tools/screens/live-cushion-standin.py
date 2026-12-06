@@ -6,10 +6,12 @@ is the one "airing" now), keeps the last 40 segments (80 s), and has no end tag.
 - /c2.m3u8: without (most IPTV playlists: Media3 knows no live offset, Marquee's own control works)
 - /c3.m3u8, /c4.m3u8: same as c1 (the app's test playlist has four channels)
 - /playlist.m3u, /logo.png: the app's channel list and logo
+A line speed (optional 4th argument, Mbps a second in turn, e.g. "15,15,15,2,0" spiky or "4" steady): segment bytes
+are sent no faster than that, all connections together, the pattern repeating every len(pattern) seconds.
 A gap (the line giving nothing): while MEDIA_DIR/gap holds a time (epoch seconds) in the future, every request waits
 until then before it is answered. Every request is logged with the time it was answered.
-Usage: live-cushion-standin.py PORT LOGFILE MEDIA_DIR"""
-import os, sys, time
+Usage: live-cushion-standin.py PORT LOGFILE MEDIA_DIR [MBPS_PATTERN]"""
+import os, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]); LOG = open(sys.argv[2], "a"); MEDIA = os.path.abspath(sys.argv[3])
@@ -17,6 +19,24 @@ BASE = "http://10.0.2.2:%d" % PORT
 SEG = 2; WINDOW = 40
 COUNT = len([f for f in os.listdir(os.path.join(MEDIA, "h")) if f.endswith(".ts")])
 T0 = time.time()
+RATE = [float(x) for x in sys.argv[4].split(",")] if len(sys.argv) > 4 and sys.argv[4] else None
+LOCK = threading.Lock(); SLOT = [0, 0]  # the current second, bytes sent in it
+
+def send_paced(w, body):
+    # 8 KB at a time, within the second's allowance (the whole server's), else wait for the next second
+    i = 0
+    while i < len(body):
+        chunk = body[i:i + 8192]
+        with LOCK:
+            now = int(time.time())
+            if SLOT[0] != now: SLOT[0], SLOT[1] = now, 0
+            allow = RATE[now % len(RATE)] * 1e6 / 8
+            ok = SLOT[1] + len(chunk) <= allow
+            if ok: SLOT[1] += len(chunk)
+        if ok:
+            w.write(chunk); i += len(chunk)
+        else:
+            time.sleep(max(0.005, now + 1 - time.time()))
 
 def gap_until():
     try:
@@ -54,7 +74,10 @@ class H(BaseHTTPRequestHandler):
             if p.endswith(".ts"): kind = "video/mp2t"
         self.send_response(200)
         self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.end_headers()
-        self.wfile.write(body)
-        LOG.write("%.1f %s\n" % (time.time(), p)); LOG.flush()
+        began = time.time()
+        if RATE and p.endswith(".ts"): send_paced(self.wfile, body)
+        else: self.wfile.write(body)
+        # when it was answered, how long sending took, and its size (the checks work delivery out from these)
+        LOG.write("%.1f %s %.3f %d\n" % (time.time(), p, time.time() - began, len(body))); LOG.flush()
 
 ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
