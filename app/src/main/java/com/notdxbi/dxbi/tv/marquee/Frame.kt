@@ -282,7 +282,15 @@ abstract class PageActivity : AppCompatActivity() {
         val box = rows.layoutManager?.findViewByPosition(row)
         if (box != null && box.top == rows.paddingTop) innerList(box)?.let { if (land(it)) return }
         (rows.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
-        rows.post { innerList(rows.layoutManager?.findViewByPosition(row))?.let { if (!land(it)) it.getChildAt(0)?.requestFocus() } }
+        // land once the frame's layout is finished: a row coming back on screen is laid out more than once in that frame,
+        // and between passes reads as scrolled to its start (emulator trace, 2026-12-06: offset 0 -> 1762 -> 0 -> 1762)
+        rows.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (rows.viewTreeObserver.isAlive) rows.viewTreeObserver.removeOnPreDrawListener(this)
+                innerList(rows.layoutManager?.findViewByPosition(row))?.let { if (!land(it)) it.getChildAt(0)?.requestFocus() }
+                return true
+            }
+        })
     }
 
     /** Puts the remote on item [pos] of [list], scrolling to it first when it isn't laid out */
