@@ -100,6 +100,9 @@ object LiveCushion {
     @Suppress("UNUSED_PARAMETER")
     fun targetMs(exo: Player): Long? = aimMs.takeIf { it >= 0 }
 
+    /** How long it has played without a stall (0 before the first picture and while stalled): the source checks wait for 20 s */
+    fun smoothMs(): Long = if (started && !stalled) android.os.SystemClock.elapsedRealtime() - smoothSince else 0L
+
     fun onState(exo: Player, state: Int) {
         if (state == Player.STATE_READY && !started) {
             started = true

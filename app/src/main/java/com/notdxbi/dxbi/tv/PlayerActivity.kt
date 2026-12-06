@@ -1057,6 +1057,14 @@ class PlayerActivity : AppCompatActivity() {
                     handler.postDelayed(cushionTick, 1_000)
                 }
                 override fun behindMs() = behindLive()
+                override fun smoothMs() = LiveCushion.smoothMs()
+                override fun now(): com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now {
+                    val exo = player
+                    val audio = exo?.currentTracks?.groups?.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                    val lang = audio?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
+                    return com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now(exo?.videoFormat?.height?.takeIf { it > 0 }, lang ?: exo?.audioFormat?.language,
+                        (controls as? PlayerControls)?.liveDelivery())
+                }
                 override fun showMenu() { controls.show() }
                 override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
@@ -1623,6 +1631,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun yieldDecoder() {
         if (live == null || liveReleased) return
         liveReleased = true
+        live?.release()
         playerView.player = null
         player?.release()
         player = null
@@ -1635,6 +1644,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun unloadLive() {
         if (live == null || liveReleased) return
         liveReleased = true
+        live?.release()
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live unload at ${android.os.SystemClock.uptimeMillis()}")
         val exo = player ?: return
         player = null
@@ -1762,6 +1772,7 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.release()
         if (::zoom.isInitialized) zoom.release()
         extras?.release()
+        live?.release()
         overlay?.release()
         overlay = null
         player?.release()

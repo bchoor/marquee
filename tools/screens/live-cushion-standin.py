@@ -9,9 +9,14 @@ is the one "airing" now), keeps the last 40 segments (80 s), and has no end tag.
 A line speed (optional 4th argument, Mbps a second in turn, e.g. "15,15,15,2,0" spiky or "4" steady): segment bytes
 are sent no faster than that, all connections together, the pattern repeating every len(pattern) seconds.
 A gap (the line giving nothing): while MEDIA_DIR/gap holds a time (epoch seconds) in the future, every request waits
-until then before it is answered. Every request is logged with the time it was answered.
+until then before it is answered (with a path prefix after the time, only that source's requests wait). Every request is logged with the time it was answered.
+Sources for the source checks (tools/screens/tests/live-probe.sh), each its own address:
+- /m/<height>-<lang>-<mbps>/index.m3u8: a multivariant playlist (RESOLUTION, BANDWIDTH, the sound's LANGUAGE), its
+  live.m3u8 (with clock times) and segments from MEDIA_DIR/h<height> (720: MEDIA_DIR/h), each sent at <mbps> (0: as fast as it goes)
+- /one/<...>: the same, on a host that allows one stream: the first source asked for owns it, any other gets 429
+- MEDIA_DIR/playlist.m3u, when there, is the channel list served
 Usage: live-cushion-standin.py PORT LOGFILE MEDIA_DIR [MBPS_PATTERN]"""
-import os, sys, threading, time
+import os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]); LOG = open(sys.argv[2], "a"); MEDIA = os.path.abspath(sys.argv[3])
@@ -38,12 +43,26 @@ def send_paced(w, body):
         else:
             time.sleep(max(0.005, now + 1 - time.time()))
 
-def gap_until():
+def send_at(w, body, mbps):
+    # one connection held to mbps
+    began = time.time(); i = 0
+    while i < len(body):
+        w.write(body[i:i + 8192]); i += 8192
+        ahead = began + i * 8 / (mbps * 1e6) - time.time()
+        if ahead > 0: time.sleep(ahead)
+
+OWNER = [None]
+SRC = re.compile(r"^/(m|one)/(\d+)-([a-z]{2,3})-(\d+)/(index\.m3u8|live\.m3u8|s(\d+)\.ts)$")
+
+def gap_until(p):
+    # "TIME" holds every request; "TIME PREFIX" only those whose path starts with PREFIX (one source)
     try:
-        with open(os.path.join(MEDIA, "gap")) as f: return float(f.read().strip() or 0)
+        with open(os.path.join(MEDIA, "gap")) as f: parts = f.read().split()
+        if len(parts) > 1 and not p.startswith(parts[1]): return 0.0
+        return float(parts[0]) if parts else 0.0
     except (OSError, ValueError): return 0.0
 
-def media_playlist(clock):
+def media_playlist(clock, seg_dir="h/"):
     # starts with a full window, so a channel opens like a real one
     newest = min(WINDOW + int((time.time() - T0) / SEG), COUNT)
     first = max(0, newest - WINDOW)
@@ -52,17 +71,42 @@ def media_playlist(clock):
         if clock:
             at = T0 + (i - WINDOW) * SEG
             lines.append("#EXT-X-PROGRAM-DATE-TIME:" + time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at)) + ".%03dZ" % int((at % 1) * 1000))
-        lines += ["#EXTINF:%d.0," % SEG, "h/s%d.ts" % i]
+        lines += ["#EXTINF:%d.0," % SEG, "%ss%d.ts" % (seg_dir, i)]
     return "\n".join(lines) + "\n"
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_GET(self):
-        while time.time() < gap_until(): time.sleep(0.1)
         p = self.path.split("?")[0]
+        while time.time() < gap_until(p): time.sleep(0.1)
         kind = "application/octet-stream"
-        if p in ("/c1.m3u8", "/c2.m3u8", "/c3.m3u8", "/c4.m3u8"):
+        m = SRC.match(p); pace = 0
+        if m:
+            host, h, lang, mbps, leaf, n = m.group(1), int(m.group(2)), m.group(3), int(m.group(4)), m.group(5), m.group(6)
+            spec = "%s-%s-%s" % (h, lang, mbps)
+            if host == "one":
+                with LOCK:
+                    if OWNER[0] is None: OWNER[0] = spec
+                    owner = OWNER[0]
+                if spec != owner:
+                    self.send_error(429)
+                    LOG.write("%.1f %s 429 0\n" % (time.time(), p)); LOG.flush(); return
+            if leaf == "index.m3u8":
+                body = ("#EXTM3U\n#EXT-X-VERSION:3\n"
+                        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="%s",NAME="%s",DEFAULT=YES,AUTOSELECT=YES\n'
+                        '#EXT-X-STREAM-INF:BANDWIDTH=8200000,RESOLUTION=%dx%d,AUDIO="a"\nlive.m3u8\n' % (lang, lang, h * 16 // 9, h)).encode()
+                kind = "application/vnd.apple.mpegurl"
+            elif leaf == "live.m3u8":
+                body = media_playlist(True, "").encode(); kind = "application/vnd.apple.mpegurl"
+            else:
+                path = os.path.join(MEDIA, "h" if h == 720 else "h%d" % h, "s%s.ts" % n)
+                if not os.path.isfile(path): self.send_error(404); return
+                with open(path, "rb") as f: body = f.read()
+                kind = "video/mp2t"; pace = mbps
+        elif p == "/playlist.m3u" and os.path.isfile(os.path.join(MEDIA, "playlist.m3u")):
+            with open(os.path.join(MEDIA, "playlist.m3u"), "rb") as f: body = f.read()
+        elif p in ("/c1.m3u8", "/c2.m3u8", "/c3.m3u8", "/c4.m3u8"):
             body = media_playlist(p != "/c2.m3u8").encode(); kind = "application/vnd.apple.mpegurl"
         elif p == "/playlist.m3u":
             body = ("#EXTM3U\n" + "".join('#EXTINF:-1 tvg-id="c%d" tvg-logo="%s/logo.png" group-title="US News",Channel %d\n%s/c%d.m3u8\n' % (n, BASE, n, BASE, n) for n in range(1, 5))).encode()
@@ -75,7 +119,8 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.end_headers()
         began = time.time()
-        if RATE and p.endswith(".ts"): send_paced(self.wfile, body)
+        if pace: send_at(self.wfile, body, pace)
+        elif RATE and p.endswith(".ts"): send_paced(self.wfile, body)
         else: self.wfile.write(body)
         # when it was answered, how long sending took, and its size (the checks work delivery out from these)
         LOG.write("%.1f %s %.3f %d\n" % (time.time(), p, time.time() - began, len(body))); LOG.flush()

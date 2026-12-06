@@ -1081,6 +1081,9 @@ class PlayerControls(
     private fun needsBits(): Long? = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
         ?: Bitrates.of(v.id).takeIf { it > 0 } } ?: link.neededBits()
 
+    /** Live: the median delivery of the last segments (× real time), for the source checks' comparison */
+    fun liveDelivery(): Float? = link.median()
+
     private fun linkStatus() = link.verdict(exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady)
 
     /**
