@@ -35,4 +35,18 @@ $A logcat -d -s MarqueeDown Marquee > "$OUT/log.txt"
 grep -E "trial|press|after300|entry" "$OUT/log.txt" | sed 's/^.*MarqueeDown: //; s/^.*Marquee: //' > "$OUT/summary.txt"
 echo "--- where the remote ended (after300):"
 grep -o "after300 focus=[A-Za-z]*" "$OUT/summary.txt" | sort | uniq -c
+# C1: no press may end on the bare list or nowhere, and none with rows already given may stay on the box
+python3 - "$OUT/summary.txt" <<'PY' | tee "$OUT/c1.txt"
+import re, sys
+lines = open(sys.argv[1]).read().splitlines()
+press = {m.group(1): m for l in lines if (m := re.match(r"#(\d+) press .* rows=(\d+)", l))}
+bad = stuck = 0; n = 0
+for l in lines:
+    m = re.match(r"#(\d+) after300 focus=(\w+)", l)
+    if not m: continue
+    n += 1
+    if m.group(2) in ("RecyclerView", "null"): bad += 1
+    elif m.group(2) == "SearchAutoComplete" and m.group(1) in press and int(press[m.group(1)].group(2)) > 0: stuck += 1
+print(f"{'PASS' if n and not bad and not stuck else 'FAIL'} C1: presses={n} bare-list/nowhere={bad} stayed-on-box-with-rows={stuck}")
+PY
 echo "test_s=$(( $(date +%s) - t0 ))"

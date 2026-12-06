@@ -45,6 +45,8 @@ object TestSeed {
                 "emby_user_name" to "test", "emby_kind" to "jellyfin")) Prefs.setText(k, v)
         }
         if (i.hasExtra("testSlowMs")) Prefs.setText("test_slow", i.getIntExtra("testSlowMs", 0).toString())
+        // "testPeopleMs": Search's people answer comes this much later (tools/screens/tests/search-cue.sh)
+        if (i.hasExtra("testPeopleMs")) Prefs.setText("test_people_ms", i.getIntExtra("testPeopleMs", 0).toString())
         // "testLibrary": two titles part-way through, so Home has a Continue watching row
         // "testShowType": the kind the show's entry was written with (tools/screens/tests/cw-show.sh: not "series")
         if (i.hasExtra("testLibrary")) Prefs.setText("test_library", JSONArray()

@@ -351,9 +351,28 @@ abstract class PageActivity : AppCompatActivity() {
         lastZone = z
     }
 
-    /** Puts the remote in [z]: where it was, else the zone's entry. False when the zone has nothing to land on. */
-    fun focus(z: Zone): Boolean {
+    /**
+     * Puts the remote in [z]: where it was, else the zone's entry. False when the zone has nothing to land on.
+     * A list whose cards are changing (new rows given, not yet laid out) is landed on once its layout is done, by
+     * position in its data, never on whatever views the last frame left (Bikram, 2026-12-06: Search's Down pressed
+     * the frame its first row came in found no card and did nothing; emulator proof, 1 of 36 presses).
+     */
+    fun focus(z: Zone, waited: Boolean = false): Boolean {
         if (!z.root.isShown) return false
+        val list = z.root as? androidx.recyclerview.widget.RecyclerView
+        if (!waited && list != null && (list.adapter?.itemCount ?: 0) > 0 && (list.isLayoutRequested || list.hasPendingAdapterUpdates())) {
+            val from = currentFocus
+            list.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnPreDrawListener(this)
+                    // only if the remote is still where the key found it: a newer move wins
+                    if (currentFocus === from && sheet == null && !menuOpen) focus(z, waited = true)
+                    return true
+                }
+            })
+            list.requestLayout()
+            return true
+        }
         val l = z.last
         if (l != null && l.isAttachedToWindow && l.isShown && z.contains(l) && l.requestFocus()) return true
         val rv = z.root as? androidx.recyclerview.widget.RecyclerView
@@ -368,7 +387,7 @@ abstract class PageActivity : AppCompatActivity() {
         return z.entry()?.requestFocus() == true
     }
 
-    /** Proof run (debug builds, temporary): the page's own state for the Down trace */
+    /** Debug builds: the page's own state for the Down trace (tools/screens/search-down-proof.sh) */
     protected open fun downState(): String = ""
 
     private fun who(v: View?): String = if (v == null) "null" else "${v.javaClass.simpleName}(${v.contentDescription ?: ""})"
@@ -611,12 +630,10 @@ abstract class PageActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
             else -> return super.dispatchKeyEvent(event)
         }
-        // proof run (debug builds, temporary): where each Down starts and where the remote ends up
+        // debug builds (tools/screens/search-down-proof.sh): where each Down starts and where the remote ends up
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && dir == View.FOCUS_DOWN && event.repeatCount == 0) downTrace()
         // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
         var f = currentFocus
-        // the remote on a bare list (Android parks it there while a card hands over its buttons) is as good as nowhere
-        if (f is androidx.recyclerview.widget.RecyclerView && event.repeatCount > 0 && !legacyHold()) f = null
         if (f == null) {
             if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
             back2page()

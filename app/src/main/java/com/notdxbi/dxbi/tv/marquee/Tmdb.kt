@@ -255,6 +255,7 @@ object Tmdb {
      */
     suspend fun people(text: String): People = offMain {
         if (!enabled || text.trim().length < 3) return@offMain People(emptyList(), false)
+        if (Api.preview) Prefs.text("test_people_ms").toLongOrNull()?.takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) }
         // worked out here, off the main thread: TMDB finds the person and their billing, Trakt gives every title's
         // IMDb id in two calls (Bikram, 2026-12-06). marquee-server's /search/people is no longer asked.
         suspend fun find(q: String) = call("/search/person?query=${java.net.URLEncoder.encode(q, "UTF-8")}&include_adult=false")

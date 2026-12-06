@@ -96,17 +96,8 @@ class SearchActivity : PageActivity() {
         val lineZone = zone("line", line.view) { entry = { box } }
         results = rowsZone("results", list)
         stack(lineZone, results)
-        // ▼ from the search line goes to the results on screen now: Android's own pick, never a spot remembered from
-        // earlier results (the frame takes ▼ before the box sees it, so a key listener on the box never ran)
-        val firstOnScreen = results.entry
-        results.entry = {
-            val guess = currentFocus?.takeIf { lineZone.contains(it) }?.focusSearch(View.FOCUS_DOWN)
-            val pick = guess?.takeIf { results.contains(it) } ?: firstOnScreen()
-            // proof run (debug builds, temporary)
-            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeDown").i("entry guess=${guess?.let { "${it.javaClass.simpleName}(${it.contentDescription ?: ""})" }} inResults=${guess?.let { results.contains(it) }} pick=${pick?.let { "${it.javaClass.simpleName}(${it.contentDescription ?: ""})" }} ${downState()}")
-            pick
-        }
-        lineZone.down = Exit.To { results.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
+        // ▼ from the search line: the frame's rule for every page (the results' first card, once laid out). A new answer
+        // forgets where the remote was in the old one (show, clearResults).
         zones(lineZone, lineZone, results)
 
         // the last search is still there when you come back to Search (Bikram, 2026-11-28)
@@ -192,6 +183,7 @@ class SearchActivity : PageActivity() {
 
     private fun clearResults(status: String) {
         shownQuery = ""
+        forget(results)
         val before = rows.rows.toList()
         rows.rows.clear()
         rows.swapIn(before, emptyList(), Row::title)
@@ -283,9 +275,8 @@ class SearchActivity : PageActivity() {
             rows.rows.clear()
             rows.rows.addAll(next)
             rows.swapIn(before, next, Row::title)
-            // a new answer starts at its first row: the list otherwise keeps the old answer's scroll, and a row
-            // put in above it sits off screen, where Down from the box cannot reach it
-            if (list.focusedChild == null) list.scrollToPosition(0)
+            // a new answer starts at its first row, and the remote's spot in the old one is forgotten
+            if (list.focusedChild == null) { list.scrollToPosition(0); forget(results) }
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull { it.kind != "pending" }?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
