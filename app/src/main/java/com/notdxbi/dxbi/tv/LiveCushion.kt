@@ -14,8 +14,9 @@ import timber.log.Timber
  * Think of a tank fed by a hose that gushes and stops: the tank is sized by the longest dry spell.
  *
  * The channel starts where its playlist says (HLS: HOLD-BACK, or 3 segments). Each stall moves the aim [STALL_STEP_MS]
- * further back, so the next gap of that length plays through. On a steady line it drifts back toward the start by
- * playing up to 3 % fast, never by a jump, and it never aims more than [MAX_MS] behind.
+ * further back (and at least as far back as the stall left it), so the next gap of that length plays through. After a
+ * minute with no stall it drifts back toward the start by playing up to 3 % fast, never by a jump, and it never aims
+ * more than [MAX_MS] behind.
  *
  * [tick] does it, once a second, for every live stream. How far behind the edge it is: Media3's live offset when the
  * stream gives clock times (HLS with PROGRAM-DATE-TIME, DASH), else the playlist's length minus the position (most IPTV
@@ -30,7 +31,9 @@ object LiveCushion {
     const val MAX_MS = 60_000L
     /** After a stall, seconds ready before it plays again (Media3 caps this at half the distance behind live) */
     const val REBUILD_MS = 10_000
-    /** Our own way: the aim comes back toward the start by 1 s for every [EASE_EVERY_MS] without a stall */
+    /** After a stall the aim holds this long before it eases: gaps on a spiky line come again within a minute or so */
+    private const val HOLD_MS = 60_000L
+    /** Then it comes back toward the start by 1 s for every [EASE_EVERY_MS] without a stall */
     private const val EASE_EVERY_MS = 20_000L
     private const val FAST = 1.03f
     private const val SLOW = 0.97f
@@ -46,6 +49,8 @@ object LiveCushion {
     private var baseMs = -1L
     private var aimMs = -1L
     private var smoothSince = 0L
+    private var easedAt = 0L
+    private var stalled = false
     private var ticks = 0
     private var lastLogged = -1L
     // the last 4 readings of how far behind (without clock times it saws by a segment as the playlist grows), and for
@@ -55,7 +60,7 @@ object LiveCushion {
     private var loggedAt = 0L
 
     /** A new channel: start over */
-    fun reset() { started = false; baseMs = -1L; aimMs = -1L; smoothSince = 0L; ticks = 0; lastLogged = -1L; recent.clear(); loggedBehind = -1L }
+    fun reset() { started = false; baseMs = -1L; aimMs = -1L; smoothSince = 0L; easedAt = 0L; stalled = false; ticks = 0; lastLogged = -1L; recent.clear(); loggedBehind = -1L }
 
     /** Whether the stream gives clock times, so Media3 knows the live offset */
     private fun clock(exo: Player) = exo.currentLiveOffset != C.TIME_UNSET
@@ -79,9 +84,17 @@ object LiveCushion {
             behindMs(exo)?.let { baseMs = it; aimMs = it }
             smoothSince = android.os.SystemClock.elapsedRealtime()
             log(exo, ", started")
+        } else if (state == Player.STATE_READY && stalled) {
+            // playing again: the stall already put it further back; the aim keeps at least that, so the speed doesn't
+            // spend the cushion the stall just built (emulator, 2026-12-06: easing at once left 5 s for the next 10 s gap)
+            stalled = false
+            behindMs(exo)?.let { aimMs = minOf(maxOf(aimMs, it), MAX_MS) }
+            smoothSince = android.os.SystemClock.elapsedRealtime()
+            log(exo, ", playing again")
         }
         if (state == Player.STATE_BUFFERING && exo.playWhenReady && started) {
             recent.clear()
+            stalled = true
             if (aimMs >= 0) aimMs = minOf(aimMs + STALL_STEP_MS, MAX_MS)
             smoothSince = android.os.SystemClock.elapsedRealtime()
             log(exo, ", stall")
@@ -96,7 +109,7 @@ object LiveCushion {
         while (recent.size > 4) recent.removeFirst()
         val behind = recent.sum() / recent.size
         val now = android.os.SystemClock.elapsedRealtime()
-        if (aimMs > baseMs && now - smoothSince >= EASE_EVERY_MS) { aimMs = maxOf(baseMs, aimMs - 1_000); smoothSince = now }
+        if (aimMs > baseMs && now - smoothSince >= HOLD_MS && now - easedAt >= EASE_EVERY_MS) { aimMs = maxOf(baseMs, aimMs - 1_000); easedAt = now }
         val speed = exo.playbackParameters.speed
         // 1.5 s either side before it acts, and it stops once within 0.3 s, so the speed doesn't flutter
         val want = when {
