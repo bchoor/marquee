@@ -745,8 +745,6 @@ class PlayerActivity : AppCompatActivity() {
 
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(StreamBuffer.make(this, isLive))
-            // live: each stall moves the channel further behind live, so the next gap plays through (LiveCushion)
-            .apply { if (isLive) setLivePlaybackSpeedControl(LiveCushion.speedControl()) }
             // the stats panel's measured bitrates count samples as they're read (Bitrates)
             // (every subtitle track kept loaded, so picking one doesn't stop the picture: KeepText)
             .setMediaSourceFactory(KeepTextFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: f })).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() }))

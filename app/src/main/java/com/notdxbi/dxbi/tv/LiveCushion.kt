@@ -5,7 +5,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import com.notdxbi.dxbi.tv.marquee.LogFile
 import timber.log.Timber
 
@@ -18,10 +17,10 @@ import timber.log.Timber
  * further back, so the next gap of that length plays through. On a steady line it drifts back toward the start by
  * playing up to 3 % fast, never by a jump, and it never aims more than [MAX_MS] behind.
  *
- * Two ways, the same rule:
- * - the stream gives clock times (HLS with PROGRAM-DATE-TIME, DASH): Media3's own speed control does it, set up here;
- * - it doesn't (most IPTV playlists): Media3 has no live offset and does nothing, so [tick] does it itself, measuring
- *   how far behind the edge it is as the playlist's length minus the position.
+ * [tick] does it, once a second, for every live stream. How far behind the edge it is: Media3's live offset when the
+ * stream gives clock times (HLS with PROGRAM-DATE-TIME, DASH), else the playlist's length minus the position (most IPTV
+ * playlists, where Media3 knows no live offset). Media3's own speed control is turned off (speeds 1.0 to 1.0 in the
+ * item), so the two never pull against each other: on the emulator it never reported an aim for a stream with clock times.
  */
 @UnstableApi
 object LiveCushion {
@@ -36,18 +35,10 @@ object LiveCushion {
     private const val FAST = 1.03f
     private const val SLOW = 0.97f
 
-    @Volatile private var control: DefaultLivePlaybackSpeedControl? = null
-
-    fun speedControl(): DefaultLivePlaybackSpeedControl = DefaultLivePlaybackSpeedControl.Builder()
-        .setTargetLiveOffsetIncrementOnRebufferMs(STALL_STEP_MS)
-        .setFallbackMinPlaybackSpeed(SLOW)
-        .setFallbackMaxPlaybackSpeed(FAST)
-        .build().also { control = it }
-
-    /** A live channel's item: its distance behind live is capped at [MAX_MS] */
+    /** A live channel's item: at most [MAX_MS] behind live, and Media3's own speed changes off ([tick] makes them) */
     fun item(url: String): MediaItem = MediaItem.Builder()
         .setUri(Uri.parse(url))
-        .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMaxOffsetMs(MAX_MS).build())
+        .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMaxOffsetMs(MAX_MS).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
         .build()
 
     // our own way's state, for the channel playing now (main thread only)
@@ -57,8 +48,8 @@ object LiveCushion {
     private var smoothSince = 0L
     private var ticks = 0
     private var lastLogged = -1L
-    // our own way: the last 4 readings of how far behind (it saws by a segment as the playlist grows), and for the
-    // log, the last reading and when, to measure the speed Media3 plays at (it doesn't report its own adjustments)
+    // the last 4 readings of how far behind (without clock times it saws by a segment as the playlist grows), and for
+    // the log, the last reading and when, to measure the speed it really plays at
     private val recent = ArrayDeque<Long>()
     private var loggedBehind = -1L
     private var loggedAt = 0L
@@ -66,8 +57,8 @@ object LiveCushion {
     /** A new channel: start over */
     fun reset() { started = false; baseMs = -1L; aimMs = -1L; smoothSince = 0L; ticks = 0; lastLogged = -1L; recent.clear(); loggedBehind = -1L }
 
-    /** Whether Media3 knows the live offset (the stream gives clock times), so its speed control is the one at work */
-    private fun media3(exo: Player) = exo.currentLiveOffset != C.TIME_UNSET
+    /** Whether the stream gives clock times, so Media3 knows the live offset */
+    private fun clock(exo: Player) = exo.currentLiveOffset != C.TIME_UNSET
 
     /** How far behind the live edge it plays: Media3's live offset, or else the playlist's length minus the position */
     fun behindMs(exo: Player): Long? {
@@ -78,20 +69,20 @@ object LiveCushion {
     }
 
     /** Where it aims to play now, in ms behind live (grows on a stall, drifts back), or null before it knows */
-    fun targetMs(exo: Player): Long? =
-        if (media3(exo)) control?.targetLiveOffsetUs?.takeIf { it != C.TIME_UNSET }?.let { it / 1000 } else aimMs.takeIf { it >= 0 }
+    @Suppress("UNUSED_PARAMETER")
+    fun targetMs(exo: Player): Long? = aimMs.takeIf { it >= 0 }
 
     fun onState(exo: Player, state: Int) {
         if (state == Player.STATE_READY && !started) {
             started = true
             logKind(exo)
-            if (!media3(exo)) behindMs(exo)?.let { baseMs = it; aimMs = it }
+            behindMs(exo)?.let { baseMs = it; aimMs = it }
             smoothSince = android.os.SystemClock.elapsedRealtime()
             log(exo, ", started")
         }
         if (state == Player.STATE_BUFFERING && exo.playWhenReady && started) {
             recent.clear()
-            if (!media3(exo) && aimMs >= 0) aimMs = minOf(aimMs + STALL_STEP_MS, MAX_MS)
+            if (aimMs >= 0) aimMs = minOf(aimMs + STALL_STEP_MS, MAX_MS)
             smoothSince = android.os.SystemClock.elapsedRealtime()
             log(exo, ", stall")
         }
@@ -100,7 +91,7 @@ object LiveCushion {
     /** Every second while a channel plays */
     fun tick(exo: Player) {
         if (++ticks % 5 == 0) log(exo)
-        if (media3(exo) || aimMs < 0 || exo.playbackState != Player.STATE_READY || !exo.playWhenReady) return
+        if (aimMs < 0 || exo.playbackState != Player.STATE_READY || !exo.playWhenReady) return
         recent.addLast(behindMs(exo) ?: return)
         while (recent.size > 4) recent.removeFirst()
         val behind = recent.sum() / recent.size
@@ -125,12 +116,12 @@ object LiveCushion {
             null -> "no playlist (${(exo as? androidx.media3.exoplayer.ExoPlayer)?.videoFormat?.containerMimeType ?: "?"})"
             else -> m.javaClass.simpleName
         }
-        Timber.tag("MarqueeLive").d("cushion kind $kind, ${if (media3(exo)) "media3" else "own"} control, host $host")
+        Timber.tag("MarqueeLive").d("cushion kind $kind, offset from ${if (clock(exo)) "clock" else "playlist length"}, host $host")
     }
 
     /**
-     * Debug log: the aim, where it really is, and the speed (no URL). Our own way: the speed it set. Media3's: measured,
-     * from how far behind it fell or caught up since the last line while playing ("-" across a stall or pause).
+     * Debug log (no URL): the aim, where it really is, the speed it set, and with clock times the speed it really
+     * played at since the last line, from how far behind it fell or caught up ("-" without, or across a stall or pause).
      */
     fun log(exo: Player, reason: String = "") {
         if (!LogFile.debugLogging) return
@@ -138,11 +129,9 @@ object LiveCushion {
         val behind = behindMs(exo) ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         val playing = exo.playbackState == Player.STATE_READY && exo.playWhenReady
-        val speed = when {
-            !media3(exo) -> "%.3f".format(exo.playbackParameters.speed)
-            playing && loggedBehind >= 0 && now - loggedAt >= 2_000 -> "%.3f".format(1.0 - (behind - loggedBehind).toDouble() / (now - loggedAt))
-            else -> "-"
-        }
+        val measured = if (clock(exo) && playing && loggedBehind >= 0 && now - loggedAt >= 2_000)
+            "%.3f".format(1.0 - (behind - loggedBehind).toDouble() / (now - loggedAt)) else "-"
+        val speed = "%.3f (measured $measured), buffered ${exo.totalBufferedDuration} ms".format(exo.playbackParameters.speed)
         loggedBehind = if (playing) behind else -1L; loggedAt = now
         val grew = if (lastLogged >= 0 && target > lastLogged + 1_000) " (grew ${target - lastLogged} ms)" else ""
         lastLogged = target
