@@ -185,7 +185,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         return com.notdxbi.dxbi.tv.PlayerControls.Info(
             poster = c.logo,
             title = listOfNotNull(c.name, now?.title).joinToString(" · "),
-            line = listOfNotNull(now?.let { "${Epg.clock(it.start)}–${Epg.clock(it.stop)}" }, next?.let { "Next · ${it.title} · ${Epg.clock(it.start)}" }).joinToString("  ·  "),
+            parts = listOfNotNull(now?.let { "${Epg.clock(it.start)}–${Epg.clock(it.stop)}" }, next?.let { "Next · ${it.title} · ${Epg.clock(it.start)}" }),
             desc = now?.sub.orEmpty(),
             people = "",
             logo = true)
