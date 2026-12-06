@@ -368,6 +368,19 @@ abstract class PageActivity : AppCompatActivity() {
         return z.entry()?.requestFocus() == true
     }
 
+    /** Proof run (debug builds, temporary): the page's own state for the Down trace */
+    protected open fun downState(): String = ""
+
+    private fun who(v: View?): String = if (v == null) "null" else "${v.javaClass.simpleName}(${v.contentDescription ?: ""})"
+
+    private fun downTrace() {
+        val n = ++downN
+        Timber.tag("MarqueeDown").i("#$n press from=${who(currentFocus)} ${downState()}")
+        root.post { Timber.tag("MarqueeDown").i("#$n after1 focus=${who(currentFocus)} ${downState()}") }
+        root.postDelayed({ Timber.tag("MarqueeDown").i("#$n after300 focus=${who(currentFocus)} ${downState()}") }, 300)
+    }
+    private var downN = 0
+
     /** Takes [exit] from zone [from] going [dir]; [fresh] is a first press (not a held key) */
     private fun take(exit: Exit, dir: Int, from: Zone?, fresh: Boolean, depth: Int = 0) {
         when (exit) {
@@ -598,6 +611,8 @@ abstract class PageActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
             else -> return super.dispatchKeyEvent(event)
         }
+        // proof run (debug builds, temporary): where each Down starts and where the remote ends up
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && dir == View.FOCUS_DOWN && event.repeatCount == 0) downTrace()
         // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
         var f = currentFocus
         // the remote on a bare list (Android parks it there while a card hands over its buttons) is as good as nowhere

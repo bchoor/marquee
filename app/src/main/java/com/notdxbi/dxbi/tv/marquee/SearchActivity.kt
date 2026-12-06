@@ -99,7 +99,13 @@ class SearchActivity : PageActivity() {
         // ▼ from the search line goes to the results on screen now: Android's own pick, never a spot remembered from
         // earlier results (the frame takes ▼ before the box sees it, so a key listener on the box never ran)
         val firstOnScreen = results.entry
-        results.entry = { currentFocus?.takeIf { lineZone.contains(it) }?.focusSearch(View.FOCUS_DOWN)?.takeIf { results.contains(it) } ?: firstOnScreen() }
+        results.entry = {
+            val guess = currentFocus?.takeIf { lineZone.contains(it) }?.focusSearch(View.FOCUS_DOWN)
+            val pick = guess?.takeIf { results.contains(it) } ?: firstOnScreen()
+            // proof run (debug builds, temporary)
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeDown").i("entry guess=${guess?.let { "${it.javaClass.simpleName}(${it.contentDescription ?: ""})" }} inResults=${guess?.let { results.contains(it) }} pick=${pick?.let { "${it.javaClass.simpleName}(${it.contentDescription ?: ""})" }} ${downState()}")
+            pick
+        }
         lineZone.down = Exit.To { results.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
         zones(lineZone, lineZone, results)
 
@@ -173,6 +179,10 @@ class SearchActivity : PageActivity() {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(box, InputMethodManager.SHOW_FORCED)
         }
     }
+
+    override fun downState(): String =
+        "rows=${rows.rows.size} children=${list.childCount} layoutReq=${list.isLayoutRequested} pending=${list.hasPendingAdapterUpdates()} " +
+            "firstVis=${(list.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)?.findFirstVisibleItemPosition()} count='${count.text}'"
 
     /** The query whose results are on screen */
     private var shownQuery = ""
