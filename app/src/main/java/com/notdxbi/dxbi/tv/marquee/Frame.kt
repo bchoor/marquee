@@ -280,9 +280,12 @@ abstract class PageActivity : AppCompatActivity() {
         }
         // the row goes to the top as before (scrolling the page up or down moves no row sideways)
         val box = rows.layoutManager?.findViewByPosition(row)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("R1B").i("near row $row x $x box ${box != null} top ${box?.top} pad ${rows.paddingTop} off ${innerList(box)?.computeHorizontalScrollOffset()}")
         if (box != null && box.top == rows.paddingTop) innerList(box)?.let { if (land(it)) return }
         (rows.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
-        rows.post { innerList(rows.layoutManager?.findViewByPosition(row))?.let { if (!land(it)) it.getChildAt(0)?.requestFocus() } }
+        rows.post { innerList(rows.layoutManager?.findViewByPosition(row))?.let {
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("R1B").i("near row $row after scroll off ${it.computeHorizontalScrollOffset()} kids ${it.childCount}")
+            if (!land(it)) it.getChildAt(0)?.requestFocus() } }
     }
 
     /** Puts the remote on item [pos] of [list], scrolling to it first when it isn't laid out */

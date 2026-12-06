@@ -351,7 +351,16 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
     override fun getItemId(position: Int) = rows[position].title.hashCode().toLong()
 
     private fun keep(holder: Holder) { if (holder.shows.isNotEmpty()) scrolls[holder.shows] = holder.list.layoutManager?.onSaveInstanceState() }
-    override fun onViewRecycled(holder: Holder) { keep(holder) }
+    override fun onViewRecycled(holder: Holder) {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) timber.log.Timber.tag("R1B").i("recycled ${holder.hashCode()} ${holder.shows} off ${holder.list.computeHorizontalScrollOffset()}")
+        keep(holder)
+    }
+    override fun onViewAttachedToWindow(holder: Holder) {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) timber.log.Timber.tag("R1B").i("attach ${holder.hashCode()} ${holder.shows} off ${holder.list.computeHorizontalScrollOffset()}")
+    }
+    override fun onViewDetachedFromWindow(holder: Holder) {
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) timber.log.Timber.tag("R1B").i("detach ${holder.hashCode()} ${holder.shows} off ${holder.list.computeHorizontalScrollOffset()}")
+    }
 
     class Holder(view: LinearLayout, val title: android.widget.TextView, val list: RecyclerView) : RecyclerView.ViewHolder(view) {
         /** The row this holder shows: the same row again keeps its cards and only redraws the changed ones */
@@ -379,6 +388,12 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
             itemAnimator = null
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    if (dx < -100 || (dx == 0 && dy == 0)) timber.log.Timber.tag("R1B").i("row scrolled $dx to ${rv.computeHorizontalScrollOffset()} by " +
+                        Throwable().stackTrace.filter { it.className.startsWith("com.notdxbi") }.take(6).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+                }
+            })
         }
         box.addView(title)
         box.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -401,6 +416,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         // the same row with new cards: only the changed cards are drawn again, and the row keeps its place
         val cards = holder.list.adapter as? CardsAdapter
         val below = row.kind == Sports.KIND
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) timber.log.Timber.tag("R1B").i("bind $position ${row.title} holder ${holder.hashCode()} shows ${holder.shows} saved ${scrolls.containsKey(row.title)} off ${holder.list.computeHorizontalScrollOffset()}")
         if (cards != null && holder.shows == row.title && cards.wide == row.wide && cards.below == below) cards.set(row.items)
         else {
             if (holder.shows != row.title) keep(holder)
