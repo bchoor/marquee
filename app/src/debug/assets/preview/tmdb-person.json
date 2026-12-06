@@ -1,56 +1,162 @@
 {
- "search": {
-  "results": [
-   {
-    "id": 9001,
-    "name": "Zendaya",
-    "known_for_department": "Acting",
-    "popularity": 60.0
-   }
-  ]
- },
- "credits": {
-  "cast": [
-   {
-    "id": 693134,
-    "media_type": "movie",
-    "title": "Dune: Part Two",
-    "release_date": "2024-02-27",
-    "poster_path": "/preview-693134.jpg",
-    "vote_average": 8.0,
-    "order": 1,
-    "character": "Chani",
-    "genre_ids": [
-     878
+  "search": {
+    "results": [
+      {
+        "id": 9001,
+        "name": "Zendaya",
+        "known_for_department": "Acting",
+        "popularity": 60.0
+      }
     ]
-   },
-   {
-    "id": 438631,
-    "media_type": "movie",
-    "title": "Dune",
-    "release_date": "2021-09-15",
-    "poster_path": "/preview-438631.jpg",
-    "vote_average": 8.0,
-    "order": 2,
-    "character": "Chani",
-    "genre_ids": [
-     878
+  },
+  "credits": {
+    "cast": [
+      {
+        "id": 693134,
+        "media_type": "movie",
+        "title": "Dune: Part Two",
+        "release_date": "2024-02-27",
+        "poster_path": "/preview-693134.jpg",
+        "vote_average": 8.0,
+        "order": 1,
+        "character": "Chani",
+        "genre_ids": [
+          878
+        ]
+      },
+      {
+        "id": 438631,
+        "media_type": "movie",
+        "title": "Dune",
+        "release_date": "2021-09-15",
+        "poster_path": "/preview-438631.jpg",
+        "vote_average": 8.0,
+        "order": 2,
+        "character": "Chani",
+        "genre_ids": [
+          878
+        ]
+      },
+      {
+        "id": 872585,
+        "media_type": "movie",
+        "title": "Oppenheimer",
+        "release_date": "2023-07-19",
+        "poster_path": "/preview-872585.jpg",
+        "vote_average": 8.0,
+        "order": 5,
+        "character": "Extra",
+        "genre_ids": [
+          18
+        ]
+      }
+    ],
+    "crew": []
+  },
+  "details": {
+    "9001": {
+      "id": 9001,
+      "name": "Zendaya",
+      "known_for_department": "Acting",
+      "birthday": "1996-09-01",
+      "place_of_birth": "Oakland, California, USA",
+      "deathday": null,
+      "profile_path": "/preview-person-9001.jpg",
+      "biography": "Zendaya is an American actress and singer. Stand-in biography for the emulator checks: it runs long enough to fill the five lines kept for it on the person's page, so the check can see that the text is cut at five lines and that nothing under it moves when it arrives. Zendaya is an American actress and singer. Stand-in biography for the emulator checks: it runs long enough to fill the five lines kept for it on the person's page, so the check can see that the text is cut at five lines and that nothing under it moves when it arrives. "
+    },
+    "9002": {
+      "id": 9002,
+      "name": "Stand-in Director",
+      "known_for_department": "Directing",
+      "birthday": "1970-07-30",
+      "place_of_birth": "London, England, UK",
+      "deathday": null,
+      "profile_path": "",
+      "biography": ""
+    },
+    "9003": {
+      "id": 9003,
+      "name": "Stand-in Actor-Director",
+      "known_for_department": "Acting",
+      "birthday": "1956-07-09",
+      "place_of_birth": "Concord, California, USA",
+      "deathday": null,
+      "profile_path": "/preview-person-9003.jpg",
+      "biography": "Stand-in actor who also directed."
+    }
+  },
+  "credits_9002": {
+    "cast": [],
+    "crew": [
+      {
+        "id": 872585,
+        "media_type": "movie",
+        "title": "Oppenheimer",
+        "release_date": "2023-07-19",
+        "poster_path": "/preview-872585.jpg",
+        "vote_average": 8.0,
+        "job": "Director",
+        "genre_ids": [
+          18
+        ]
+      }
     ]
-   },
-   {
-    "id": 872585,
-    "media_type": "movie",
-    "title": "Oppenheimer",
-    "release_date": "2023-07-19",
-    "poster_path": "/preview-872585.jpg",
-    "vote_average": 8.0,
-    "order": 5,
-    "character": "Extra",
-    "genre_ids": [
-     18
+  },
+  "credits_9003": {
+    "cast": [
+      {
+        "id": 693134,
+        "media_type": "movie",
+        "title": "Dune: Part Two",
+        "release_date": "2024-02-27",
+        "poster_path": "/preview-693134.jpg",
+        "vote_average": 8.0,
+        "order": 1,
+        "character": "Chani",
+        "genre_ids": [
+          878
+        ]
+      },
+      {
+        "id": 438631,
+        "media_type": "movie",
+        "title": "Dune",
+        "release_date": "2021-09-15",
+        "poster_path": "/preview-438631.jpg",
+        "vote_average": 8.0,
+        "order": 2,
+        "character": "Chani",
+        "genre_ids": [
+          878
+        ]
+      },
+      {
+        "id": 872585,
+        "media_type": "movie",
+        "title": "Oppenheimer",
+        "release_date": "2023-07-19",
+        "poster_path": "/preview-872585.jpg",
+        "vote_average": 8.0,
+        "order": 5,
+        "character": "Extra",
+        "genre_ids": [
+          18
+        ]
+      }
+    ],
+    "crew": [
+      {
+        "id": 872585,
+        "media_type": "movie",
+        "title": "Oppenheimer",
+        "release_date": "2023-07-19",
+        "poster_path": "/preview-872585.jpg",
+        "vote_average": 8.0,
+        "job": "Director",
+        "genre_ids": [
+          18
+        ]
+      }
     ]
-   }
-  ],
-  "crew": []
- }
+  }
 }

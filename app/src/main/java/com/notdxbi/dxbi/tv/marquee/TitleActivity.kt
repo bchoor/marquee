@@ -165,7 +165,7 @@ open class TitleActivity : PageActivity() {
     private var tagline: TextView? = null
     /** A show's people, under its description */
     private var showCast: TextView? = null
-    /** The movie page's cast: photo, name and part, ◀ ▶ along it; OK finds that person's titles */
+    /** The movie page's cast: photo, name and part, ◀ ▶ along it; OK opens that person's page */
     private var castRow: LinearLayout? = null
     private var castZone: Zone? = null
     private var castShown: List<Tmdb.Person>? = null
@@ -1292,7 +1292,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** The movie's cast as faces: a round photo, the name, the part; OK searches the person (their titles, as in Search) */
+    /** The movie's cast as faces: a round photo, the name, the part; OK opens the person's own page */
     private fun fillCast(cast: List<Tmdb.Person>) {
         val row = castRow ?: return
         // the same cast again (the page fills more than once): left alone, never rebuilt
@@ -1311,10 +1311,8 @@ open class TitleActivity : PageActivity() {
                 contentDescription = p.name
                 isFocusable = true
                 isClickable = true
-                setOnClickListener {
-                    startActivity(android.content.Intent(this@TitleActivity, SearchActivity::class.java)
-                        .setAction(android.content.Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY, p.name))
-                }
+                // their own page (Bikram, 2026-12-06: "no need to go to search for that")
+                setOnClickListener { PersonActivity.open(this@TitleActivity, p) }
             }
             val face = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
