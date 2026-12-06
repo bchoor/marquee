@@ -1267,17 +1267,17 @@ open class TitleActivity : PageActivity() {
                 // a longer cut only when a source is tagged Extended and says how long it runs; never guessed
                 val base = runtimeMinutes(m.optString("runtime"))
                 val ext = sources.filter { it.edition == "EXTENDED" && it.minutes > base + 2 }.maxOfOrNull { it.minutes } ?: 0
-                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""))
+                meta.set(MetaLine.of(year, runtimeText(base), cert, imdb, item) + listOf(if (ext > 0) "EXT ${runtimeText(ext)}" else ""), genres = MetaLine.genres(m))
             }
             Mode.SHOW -> {
                 val n = m.optJSONArray("videos").objects().map { it.optInt("season") }.filter { it > 0 }.distinct().size
-                meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item))
+                meta.set(MetaLine.of(year, if (n > 0) "$n season${if (n == 1) "" else "s"}" else "", cert, imdb, item), genres = MetaLine.genres(m))
             }
             Mode.EPISODE -> {
                 val mins = episodeMinutes(ep)
                 val left = minutesLeft(videoId)
                 meta.set(listOf(runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "",
-                    ep?.optString("imdbRating")?.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty()), lead = false)
+                    ep?.optString("imdbRating")?.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty()), lead = false, genres = MetaLine.genres(m))
             }
             Mode.COLLECTION -> {}
         }

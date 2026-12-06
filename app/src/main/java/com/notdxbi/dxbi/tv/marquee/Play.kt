@@ -127,13 +127,15 @@ object Play : PlaybackBus.Listener {
             com.notdxbi.dxbi.tv.PlayerControls.Info(
                 poster = m.optString("poster").ifEmpty { poster },
                 title = listOf(show, se, ep.optString("name", ep.optString("title"))).filter { it.isNotEmpty() }.joinToString(" · "),
-                line = listOf(day(ep.optString("released")).let { if (it.isEmpty()) "" else "First aired $it" }, rating(ep.optString("rating"))).filter { it.isNotEmpty() }.joinToString("  ·  "),
+                parts = listOf(day(ep.optString("released")).let { if (it.isEmpty()) "" else "First aired $it" }, rating(ep.optString("rating"))).filter { it.isNotEmpty() },
+                genres = MetaLine.genres(m),
                 desc = ep.optString("overview").ifEmpty { ep.optString("description") },
                 people = cast(ep).ifEmpty { cast(m) }.let { if (it.isEmpty()) "" else "Starring $it" })
         } else com.notdxbi.dxbi.tv.PlayerControls.Info(
             poster = m.optString("poster").ifEmpty { poster },
             title = show,
-            line = listOf(day(m.optString("released")).ifEmpty { m.optString("releaseInfo") }, rating(m.optString("imdbRating")), m.optString("runtime")).filter { it.isNotEmpty() }.joinToString("  ·  "),
+            parts = listOf(day(m.optString("released")).ifEmpty { m.optString("releaseInfo") }, rating(m.optString("imdbRating")), m.optString("runtime")).filter { it.isNotEmpty() },
+            genres = MetaLine.genres(m),
             desc = m.optString("description"),
             people = cast(m).let { if (it.isEmpty()) "" else "Starring $it" })
     }

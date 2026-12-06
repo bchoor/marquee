@@ -81,7 +81,7 @@ class PlayerControls(
     private val timeLeft: TextView = activity.findViewById(R.id.time_left)
     private val handler = Handler(Looper.getMainLooper())
     /** What's playing, for the Info button: read off the main thread, shown when it arrives */
-    class Info(val poster: String, val title: String, val line: String, val desc: String, val people: String, val logo: Boolean = false)
+    class Info(val poster: String, val title: String, val parts: List<String>, val desc: String, val people: String, val logo: Boolean = false, val genres: List<String> = emptyList())
     var info: (suspend () -> Info?)? = null
     private val infoBox: View = activity.findViewById(R.id.info_box)
 
@@ -99,7 +99,17 @@ class PlayerControls(
             }
         }
     }
+    private var lastInfo: Info? = null
     private var infoJob: kotlinx.coroutines.Job? = null
+    /** The Info line (date, rating, runtime, genre chips): the same line as the title pages, in place of the old text line */
+    private val infoMeta: com.notdxbi.dxbi.tv.marquee.MetaLine by lazy {
+        val old = activity.findViewById<TextView>(R.id.info_line)
+        val box = old.parent as ViewGroup
+        com.notdxbi.dxbi.tv.marquee.MetaLine(activity, 14f).also {
+            old.visibility = View.GONE
+            box.addView(it.view, box.indexOfChild(old), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (4 * activity.resources.displayMetrics.density).toInt() })
+        }
+    }
 
     /** Info: the controls grow upward with what's playing (poster, date, rating, description, starring); again shuts it */
     private fun toggleInfo() {
@@ -108,13 +118,15 @@ class PlayerControls(
         infoJob?.cancel()
         infoJob = activity.lifecycleScope.launch {
             val i = try { get() } catch (_: Exception) { null } ?: return@launch
+            lastInfo = i
             val poster = activity.findViewById<android.widget.ImageView>(R.id.info_poster)
             poster.visibility = if (i.poster.isNotEmpty()) View.VISIBLE else View.GONE
             poster.scaleType = if (i.logo) android.widget.ImageView.ScaleType.FIT_CENTER else android.widget.ImageView.ScaleType.CENTER_CROP
             if (i.poster.isNotEmpty()) poster.load(i.poster)
             fun put(id: Int, text: String, color: Int) = activity.findViewById<TextView>(id).apply { this.text = text; setTextColor(color); visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
             put(R.id.info_title, i.title, com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
-            put(R.id.info_line, i.line, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
+            infoMeta.set(i.parts, genres = i.genres)
+            infoMeta.view.visibility = if (i.parts.any { it.isNotBlank() } || i.genres.isNotEmpty()) View.VISIBLE else View.GONE
             put(R.id.info_desc, i.desc, com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
             put(R.id.info_people, i.people, com.notdxbi.dxbi.tv.marquee.Ui.MUTED)
             infoShown(true)
@@ -430,7 +442,7 @@ class PlayerControls(
             fun text(id: Int) = activity.findViewById<TextView>(id)?.takeIf { it.isShown }?.text?.toString().orEmpty()
             val ten = listOf("ctl_rewind", "ctl_forward").count { activity.resources.getIdentifier(it, "id", activity.packageName) != 0 }
             Timber.tag("MarqueeLive").i("controls 1 s on: visible $visible, play ${play.width}px, live ${shown(R.id.ctl_live)}, ten-second buttons $ten, " +
-                "info title '${text(R.id.info_title)}' line '${text(R.id.info_line)}' desc '${text(R.id.info_desc)}', info button ${if (infoOn) "on" else "off"}")
+                "info title '${text(R.id.info_title)}' line '${infoMeta.view.takeIf { it.isShown }?.let { "${lastInfo?.parts?.filter { p -> p.isNotBlank() }} + ${lastInfo?.genres}" }.orEmpty()}' desc '${text(R.id.info_desc)}', info button ${if (infoOn) "on" else "off"}")
         }, 1000)
     }
 

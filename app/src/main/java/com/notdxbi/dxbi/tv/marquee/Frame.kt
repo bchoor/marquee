@@ -1082,16 +1082,48 @@ class Sheet(private val ctx: android.content.Context, title: String) {
  * the rest muted; an IMDb or TMDB score has its number in white; Rotten Tomatoes is red.
  */
 class MetaLine(private val ctx: android.content.Context, private val sizeSp: Float = 13f) {
-    val view: LinearLayout = LinearLayout(ctx).apply {
+    /** One line that never wraps: genre chips that do not fit its width are not drawn (the rest of the line is as before) */
+    private class Line(ctx: android.content.Context) : LinearLayout(ctx) {
+        var chipStart = Int.MAX_VALUE
+        private var shown = Int.MAX_VALUE
+
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            // measured at natural width, so a chip is never squeezed or wrapped; then cut at the width we were given
+            super.onMeasure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), heightSpec)
+            val mode = View.MeasureSpec.getMode(widthSpec)
+            val avail = if (mode == View.MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else View.MeasureSpec.getSize(widthSpec)
+            shown = childCount
+            var end = paddingLeft
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                val lp = c.layoutParams as MarginLayoutParams
+                end += lp.marginStart + c.measuredWidth + lp.marginEnd
+                if (i >= chipStart && end + paddingRight > avail) { shown = i; break }
+            }
+            val natural = measuredWidth
+            setMeasuredDimension(if (mode == View.MeasureSpec.EXACTLY) avail else minOf(natural, avail), measuredHeight)
+        }
+
+        override fun drawChild(canvas: android.graphics.Canvas, child: View, drawingTime: Long): Boolean =
+            if (indexOfChild(child) >= shown) false else super.drawChild(canvas, child, drawingTime)
+    }
+
+    private val line = Line(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         // its height is kept while empty, so nothing under it moves
         minimumHeight = (sizeSp * ctx.resources.displayMetrics.scaledDensity * 1.2f).toInt()
     }
+    val view: LinearLayout get() = line
 
-    /** [lead]: the first part (a year, "8 films") in white; an episode's running time stays muted */
-    fun set(parts: List<String>, lead: Boolean = true) {
+    /**
+     * [lead]: the first part (a year, "8 films") in white; an episode's running time stays muted.
+     * [genres]: up to 3 chips after the parts; a chip that does not fit the line is dropped.
+     */
+    fun set(parts: List<String>, lead: Boolean = true, genres: List<String> = emptyList()) {
         view.removeAllViews()
+        fun lp(first: Boolean) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (!first) marginStart = ctx.dp(9) }
+        var n = 0
         parts.filter { it.isNotBlank() }.forEachIndexed { i, p ->
             val t = when {
                 i == 0 && lead && p.first().isDigit() -> ctx.label(p, sizeSp, Ui.TEXT, bold = true)
@@ -1111,11 +1143,17 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
                 }, sizeSp, Ui.MUTED)
                 else -> ctx.label(p, sizeSp, Ui.MUTED)
             }
-            view.addView(t, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = ctx.dp(9) })
+            view.addView(t, lp(i == 0))
+            n++
         }
+        line.chipStart = if (genres.isEmpty()) Int.MAX_VALUE else n   // other code adds children to some lines: only our chips are ever dropped
+        genres.take(3).forEach { g -> view.addView(ctx.badge(g, Badge.TAG).apply { isSingleLine = true }, lp(view.childCount == 0)) }
     }
 
     companion object {
+        /** Up to 3 genre names from a title's details, for [set] */
+        fun genres(m: org.json.JSONObject?): List<String> = m?.optJSONArray("genres").strings().filter { it.isNotBlank() }.distinct().take(3)
+
         /** "2024 · 2h 46m · PG-13 · IMDb 8.5" from a title's details */
         fun of(year: String, runtime: String, cert: String, imdb: String, item: Item?, scoreName: String = "IMDb"): List<String> {
             // a show's details often carry no IMDb rating: then the catalog's
@@ -1202,7 +1240,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
             fun paint() {
                 meta.set(MetaLine.of(m.optString("releaseInfo", m.optString("year")).takeIf { it != "null" }.orEmpty().ifEmpty { Session.yearOf(item) },
                     m.optString("runtime").takeIf { it != "null" }.orEmpty(), "",
-                    if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle)
+                    if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle, genres = MetaLine.genres(m))
             }
             paint()
             if (plot.text.isNullOrEmpty()) m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
