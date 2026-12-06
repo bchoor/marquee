@@ -53,7 +53,7 @@ echo "films ready in $(( $(date +%s) - T0 )) s: $(ls -l "$WORK/films" | awk 'NR>
 T1=$(date +%s)
 $A shell setprop log.tag.ScrubMaker DEBUG
 $A shell pm clear $P >/dev/null
-lg() { $A logcat -d -v epoch -s ScrubMaker:D MarqueeScrub:I AndroidRuntime:E | grep -E "ScrubMaker|MarqueeScrub|AndroidRuntime"; }
+lg() { $A logcat -d -v epoch -s ScrubMaker:D MarqueeScrub:D AndroidRuntime:E | grep -E "ScrubMaker|MarqueeScrub|AndroidRuntime"; }
 # waits until the app's log has a line matching $1, at most $2 s; says how long it took
 until_log() {
   local s; s=$(date +%s%3N)

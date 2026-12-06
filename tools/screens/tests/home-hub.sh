@@ -34,7 +34,7 @@ trap 'kill $PS $PT 2>/dev/null; cp "$WORK"/*.log "$OUT/" 2>/dev/null' EXIT
 B=http://10.0.2.2:$PORT
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeHome:I MarqueeTrakt:I MarqueeNuvio:I MarqueeSettings:I MarqueeFallback:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeHome:D MarqueeTrakt:D MarqueeNuvio:D MarqueeSettings:D MarqueeFallback:D 2>/dev/null; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do log | grep -qF -- "$1" && return 0; sleep 0.3; done; return 1; }
 # the last "page <p>:" line, without the prefix
 pageline() { log | grep -F "page $1: " | tail -1 | sed "s/.*page $1: //"; }
@@ -54,7 +54,7 @@ n=0; until grep -q "poll_tv_login_session" "$WORK/nuvio.log" || [ $n -ge 40 ]; d
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
 if ! waitlog "signed in as" 15; then
   echo "setup: no Nuvio sign-in; stand-in saw:"; tail -15 "$WORK/nuvio.log"
-  $A logcat -d -s AndroidRuntime:E MarqueeNuvio:I | tail -15
+  $A logcat -d -s AndroidRuntime:E MarqueeNuvio:D | tail -15
   dump setup-nuvio; grep -o ' text="[^"]*"' "$WORK/u.xml" | head -15
 fi
 go --es testStremio $B/api --es testProfile "''" --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \

@@ -9,6 +9,7 @@ import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
 import com.notdxbi.dxbi.tv.BuildConfig
 import java.util.concurrent.Executors
+import timber.log.Timber
 
 /**
  * The TV home screen's Continue watching row (Android TV's Watch Next, which Google TV shows), Bikram 2026-11-29.
@@ -53,7 +54,7 @@ object WatchNext {
     }
 
     private fun run(work: () -> Unit) = worker.execute {
-        try { work(); if (BuildConfig.DEBUG) logRows() } catch (t: Throwable) { if (BuildConfig.DEBUG) android.util.Log.w(TAG, "failed: $t") }
+        try { work(); if (LogFile.debugLogging) logRows() } catch (t: Throwable) { if (LogFile.debugLogging) Timber.tag(TAG).d("failed: $t") }
     }
 
     private fun put(item: Item, videoId: String, kind: Int, ms: Long, durationMs: Long, still: String) {
@@ -88,7 +89,7 @@ object WatchNext {
         val updated = known > 0 && ctx.contentResolver.update(TvContractCompat.buildWatchNextProgramUri(known), values, null, null) > 0
         val id = if (updated) known else ctx.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)?.let { ContentUris.parseId(it) } ?: return
         Store.putCard(item.id, id, videoId)
-        if (BuildConfig.DEBUG) android.util.Log.i(TAG, "intent ${intent.toUri(Intent.URI_INTENT_SCHEME)}")
+        if (LogFile.debugLogging) Timber.tag(TAG).d("intent ${intent.toUri(Intent.URI_INTENT_SCHEME)}")
     }
 
     /** Debug builds: Marquee's own rows, as the provider holds them (tools/screens/tests/watch-next.sh reads this) */
@@ -106,6 +107,6 @@ object WatchNext {
                 rows += "$kind ${p.contentId} ${p.lastPlaybackPositionMillis}"
             }
         }
-        android.util.Log.i(TAG, "rows: ${rows.joinToString(" | ")}")
+        Timber.tag(TAG).d("rows: ${rows.joinToString(" | ")}")
     }
 }

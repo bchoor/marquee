@@ -60,11 +60,11 @@ $A shell am force-stop $PKG; $A logcat -c
 $A shell am start -n $TITLE_ACT --es id example:s1 --es type series --es name "'Test_Pattern'" --es videoId example:s1:1:1 --ez autoplay true >/dev/null
 played=0; until=$(( $(date +%s) + 35 ))
 while [ "$(date +%s)" -lt "$until" ]; do
-  if $A logcat -d -s MarqueeFallback:I | grep -q "first frame"; then played=1; break; fi; sleep 1
+  if $A logcat -d -s MarqueeFallback:D | grep -q "first frame"; then played=1; break; fi; sleep 1
 done
 $A exec-out screencap -p > "$OUT/plugins-c6-play.png"
 res C6b $played "the clear episode's first frame (MarqueeFallback log)"
 # on a failure, what the app said (the run's log is all a reviewer gets)
-[ $played = 1 ] || { $A logcat -d -s MarqueeFallback:I MarqueeWatchNext:I MarqueeProvider:I AndroidRuntime:E ExoPlayerImplInternal:E | tail -30; texts c6-fail | head -20; }
+[ $played = 1 ] || { $A logcat -d -s MarqueeFallback:D MarqueeWatchNext:D MarqueeProvider:D AndroidRuntime:E ExoPlayerImplInternal:E | tail -30; texts c6-fail | head -20; }
 echo "total $(( $(date +%s) - T0 )) s"
 exit $fail

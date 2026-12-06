@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * What playing leaves behind, in a SQLite database on the TV (Bikram, 2026-12-03: "SQLite for all of them"):
@@ -89,7 +90,7 @@ object Store {
                 migrate(d)
                 load(d)
             } catch (t: Throwable) {
-                android.util.Log.w(TAG, "open failed: $t")
+                Timber.tag(TAG).w("open failed: $t")
             } finally { ready.countDown() }
         }
     }
@@ -100,7 +101,7 @@ object Store {
         if (ready.count == 0L) return
         val t = SystemClock.uptimeMillis()
         ready.await(5, TimeUnit.SECONDS)
-        if (BuildConfig.DEBUG && Looper.myLooper() == Looper.getMainLooper()) android.util.Log.w(TAG, "main waited ${SystemClock.uptimeMillis() - t} ms for the store")
+        if (LogFile.debugLogging && Looper.myLooper() == Looper.getMainLooper()) Timber.tag(TAG).d("main waited ${SystemClock.uptimeMillis() - t} ms for the store")
     }
 
     /** One write, on the writer thread, after every write asked before it */
@@ -109,8 +110,8 @@ object Store {
             val d = db ?: return@execute
             try {
                 work(d)
-                if (BuildConfig.DEBUG) android.util.Log.i(TAG, "write $what on ${Thread.currentThread().name}")
-            } catch (t: Throwable) { android.util.Log.w(TAG, "write $what failed: $t") }
+                if (LogFile.debugLogging) Timber.tag(TAG).d("write $what on ${Thread.currentThread().name}")
+            } catch (t: Throwable) { Timber.tag(TAG).w("write $what failed: $t") }
         }
     }
 
@@ -145,7 +146,7 @@ object Store {
         d.rawQuery("SELECT channel, at FROM live_fav", null).use { c -> while (c.moveToNext()) liveFav[c.getString(0)] = c.getLong(1) }
         d.rawQuery("SELECT channel, at FROM live_recent", null).use { c -> while (c.moveToNext()) liveRecent[c.getString(0)] = c.getLong(1) }
         d.rawQuery("SELECT key, value FROM live_option", null).use { c -> while (c.moveToNext()) liveOption[c.getString(0)] = c.getString(1) }
-        if (BuildConfig.DEBUG) android.util.Log.i(TAG, "loaded spots ${spots.values.sumOf { it.size }}, marks ${marks.values.sumOf { it.size }}, " +
+        if (LogFile.debugLogging) Timber.tag(TAG).d("loaded spots ${spots.values.sumOf { it.size }}, marks ${marks.values.sumOf { it.size }}, " +
             "queue ${queue.size}, cards ${cards.size}, dead ${dead.size}")
     }
 
@@ -452,7 +453,7 @@ object Store {
         } finally { d.endTransaction() }
         // only once every row is in: the old lists go
         Prefs.removeWhere { it in old }
-        if (BuildConfig.DEBUG) android.util.Log.i(TAG, "migrated ${old.sorted().joinToString(",")}: $counts")
+        if (LogFile.debugLogging) Timber.tag(TAG).d("migrated ${old.sorted().joinToString(",")}: $counts")
     }
 
     private fun json(t: String) = try { JSONObject(t.ifEmpty { "{}" }) } catch (_: Exception) { null }

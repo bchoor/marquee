@@ -6,6 +6,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.URLDecoder
+import timber.log.Timber
 
 /**
  * A one-field page this TV serves on the home network while a dialog is open, so a phone (by the dialog's QR)
@@ -20,7 +21,7 @@ class PhoneEntry(private val title: String, private val hint: String, private va
     val url: String? = lanAddress()?.let { "http://$it:${socket.localPort}/" }
 
     init {
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeQr", "phone page port ${socket.localPort} url $url")
+        if (LogFile.debugLogging) Timber.tag("MarqueeQr").d("phone page port ${socket.localPort} url $url")
         Thread {
             while (open) {
                 val c = try { socket.accept() } catch (_: Exception) { break }

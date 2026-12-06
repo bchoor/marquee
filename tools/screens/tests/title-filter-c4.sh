@@ -20,7 +20,7 @@ WORK=$(mktemp -d)
 T1=$(date +%s)
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }
-ticked() { $A logcat -d -s MarqueeFilter:I | grep -o 'key=.*' | tail -1; }
+ticked() { $A logcat -d -s MarqueeFilter:D | grep -o 'key=.*' | tail -1; }
 stop() { $A shell am force-stop $PKG; $A logcat -c; }
 home() { $A shell am start -n $HOME_ACT "$@" >/dev/null; sleep 2; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A pull /sdcard/u.xml "$WORK/u.xml" >/dev/null 2>&1; }

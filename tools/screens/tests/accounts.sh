@@ -33,7 +33,7 @@ res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | 
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; [ -n "${1:-}" ] && { cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }; return 0; }
 has() { grep -qiF "$1" "$WORK/u.xml"; }
 waittext() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do dump "${3:-}"; has "$1" && return 0; sleep 0.7; done; return 1; }
-log() { $A logcat -d -s MarqueeNuvio:I MarqueeProfile:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeNuvio:D MarqueeProfile:D 2>/dev/null; }
 waitlog() { local n=0; while [ $n -lt $(( $2 * 5 )) ]; do log | grep -q "$1" && return 0; sleep 0.2; n=$((n + 1)); done; return 1; }
 tap() { dump; python3 -I -c '
 import sys, re, xml.etree.ElementTree as ET

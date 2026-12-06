@@ -10,6 +10,7 @@ import androidx.media3.datasource.HttpDataSource
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import timber.log.Timber
 
 /**
  * The one place every read of a film goes through, so playback and scrub pictures never fight over the source
@@ -67,14 +68,14 @@ class SourceReads(
         clear = false
         holds.incrementAndGet()
         heldAt = SystemClock.elapsedRealtime()
-        Log.i(TAG, "held: $why")
+        Timber.tag(TAG).i("held: $why")
         cut()
     }
 
     /** Playback has what it needs again */
     fun free(why: String) {
         if (clear || closed) return
-        Log.i(TAG, "free: $why")
+        Timber.tag(TAG).i("free: $why")
         synchronized(lock) { clear = true; lock.notifyAll() }
     }
 
@@ -112,7 +113,7 @@ class SourceReads(
                 if (!clear) throw held()
                 scrubOpens.incrementAndGet()
                 // (for the emulator test: `setprop log.tag.ScrubMaker DEBUG`; where in the file, never its address)
-                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "read ${dataSpec.position}+${dataSpec.length}")
+                if (Log.isLoggable(TAG, Log.DEBUG)) Timber.tag(TAG).d("read ${dataSpec.position}+${dataSpec.length}")
                 val length = try { d.open(dataSpec) } catch (e: IOException) {
                     if (!clear) throw held()
                     if (refusal(e)) {
@@ -149,7 +150,7 @@ class SourceReads(
             if (refused != null) return
             refused = host
         }
-        Log.i(TAG, "stopped reading: $host refused")
+        Timber.tag(TAG).i("stopped reading: $host refused")
     }
 
     companion object {

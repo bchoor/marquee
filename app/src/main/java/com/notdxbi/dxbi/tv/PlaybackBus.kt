@@ -3,6 +3,7 @@ package com.notdxbi.dxbi.tv
 import android.content.Context
 import android.content.pm.PackageManager
 import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * The player tells the main screen where it is, so Stremio keeps the watch progress.
@@ -47,6 +48,9 @@ object PlaybackBus {
 
     fun closed(positionMs: Long, durationMs: Long, ended: Boolean, error: String?, next: Boolean = false, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         val stream = try { JSONObject(activePlayback ?: "{}") } catch (_: Exception) { JSONObject() }
+        // release builds too (the persistent log, LogFile.kt); an error text can carry an address, so only its host is kept
+        Timber.tag("MarqueeLog").i("playback stop at ${positionMs / 1000}s of ${durationMs / 1000}s" + if (ended) " ended" else "")
+        if (error != null) Timber.tag("MarqueeLog").w("player error: " + error.replace(Regex("https?://[^/\\s]+\\S*")) { m -> m.value.substringAfter("://").substringBefore('/') }.take(200))
         pendingClose = JSONObject()
             .put("timeMs", positionMs)
             .put("durationMs", durationMs)

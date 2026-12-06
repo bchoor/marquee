@@ -3,7 +3,6 @@ package com.notdxbi.dxbi.tv.marquee
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
-import android.util.Log
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -12,6 +11,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import timber.log.Timber
 
 /**
  * Scrub pictures for a stream that says how to get them (its `scrub` hint, marquee-server docs/plugins.md), for one this
@@ -40,7 +40,7 @@ class ScrubImages private constructor(
     private var worker: Thread? = null
     private val unitMs = everyS * 1000L
 
-    private fun log(s: String) { Log.i(SourceReads.TAG, s) }
+    private fun log(s: String) { Timber.tag(SourceReads.TAG).i(s) }
 
     fun start() {
         worker = thread(name = "ScrubImages") {
