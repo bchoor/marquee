@@ -53,6 +53,8 @@ open class SettingsActivity : PageActivity() {
         class Soon(t: String, d: String) : Row(t, d)
         class AddonLine(val addon: Addon) : Row(addon.name)
         class Meter : Row("")
+        /** A strength bar: 1 to [steps] tenths, greyed and skipped by the remote while [gate] is off; OK grabs it, Left and Right change it, OK or Back lets go */
+        class Slider(t: String, d: String, val key: String, val gate: String, val default: Int, val steps: Int, val after: () -> Unit = {}) : Row(t, d)
     }
 
     private class Section(val name: String, val icon: Int, val lede: String, val rows: () -> List<Row>)
@@ -72,6 +74,8 @@ open class SettingsActivity : PageActivity() {
     private var moving: String? = null
     /** While a section's rows are rebuilt, focus passes through the rail for a moment: ignore that */
     private var rebuilding = false
+    /** Settings → App → Dimmer strength while picked up: Left and Right change it */
+    private var grabbed: String? = null
 
     private val sections by lazy { listOf(
         Section("Profiles", R.drawable.ic_mq_person, "Who is watching, and the accounts their profiles and add-ons come from.") { listOf(
@@ -187,6 +191,8 @@ open class SettingsActivity : PageActivity() {
         ) },
         Section("App", R.drawable.ic_mq_settings, "") { listOf(
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
+            Row.Sw("Night dimmer", "Darkens every screen and the player", Night.ON, false) { grabbed = null; Night.refresh() },
+            Row.Slider("Dimmer strength", "Off to 80% dark. OK to pick it up, Left and Right to change, OK to set", Night.STEP, Night.ON, Night.STEP_DEFAULT, Night.STEPS) { Night.refresh() },
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
             Row.Sw("Debug logging", "Adds debug and verbose lines to the log kept on this TV (for a bug hunt; info, warnings and errors are always kept). Off by default", "debug_logging", BuildConfig.DEBUG) {
                 LogFile.debugLogging = Prefs.on("debug_logging", BuildConfig.DEBUG)
@@ -295,6 +301,7 @@ open class SettingsActivity : PageActivity() {
     private fun show(i: Int) {
         current = i
         moving = null
+        grabbed = null
         titleView.text = sections[i].name
         ledeView.text = sections[i].lede
         ledeView.visibility = if (sections[i].lede.isEmpty()) View.GONE else View.VISIBLE
@@ -323,13 +330,13 @@ open class SettingsActivity : PageActivity() {
         if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("all rows: " + sections.joinToString(" | ") { s -> s.rows().joinToString(" | ") { it.title } })
         // debug: the shown section and its rows, for tools/screens/tests/settings-rework.sh
         if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("section ${sections[current].name}: " + rows.filter { it !is Row.Head && it !is Row.Meter }.joinToString(" | ") { r ->
-            r.title + when (r) { is Row.Opt -> "=" + r.options[Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)]; is Row.Sw -> "=" + (if (Prefs.on(r.key, r.default)) "on" else "off"); else -> "" } })
+            r.title + when (r) { is Row.Opt -> "=" + r.options[Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)]; is Row.Sw -> "=" + (if (Prefs.on(r.key, r.default)) "on" else "off"); is Row.Slider -> "=" + Prefs.choice(r.key, r.default) * 10 + "%" + (if (Prefs.on(r.gate, false)) "" else " (greyed)"); else -> "" } })
         list.removeAllViews()
         rowViews.clear()
         if (rows.any { it is Row.AddonLine }) list.addView(addonHeader())
         for (r in rows) {
             val v = viewFor(r)
-            rowViews.add(if (r is Row.Head || r is Row.Meter) null else v)
+            rowViews.add(if (r is Row.Head || r is Row.Meter || (r is Row.Slider && !Prefs.on(r.gate, false))) null else v)
             if (r is Row.Head && rows.any { it is Row.AddonLine }) continue
             list.addView(v)
         }
@@ -430,6 +437,34 @@ open class SettingsActivity : PageActivity() {
             setOnClickListener { if (!drop()) addonMenu(a, rank >= 0) }
         }
         is Row.Meter -> meterView()
+        is Row.Slider -> sliderView(r)
+    }
+
+    /** The strength row: tenths as blocks, the percent beside them; greyed (and unreachable) while its switch is off */
+    private fun sliderView(r: Row.Slider): View = rowBox().apply {
+        val live = Prefs.on(r.gate, false)
+        val held = live && grabbed == r.key
+        val at = Prefs.choice(r.key, r.default).coerceIn(1, r.steps)
+        words(this, r.title, if (held) "Left and Right change it · OK or Back to set" else r.desc)
+        val bar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        for (n in 1..r.steps) bar.addView(View(context).apply { background = round(if (n <= at) Ui.ACCENT else Ui.SWITCH_OFF, 3, this@SettingsActivity) },
+            LinearLayout.LayoutParams(dp(14), dp(10)).apply { marginEnd = dp(3) })
+        addView(label("◀", 14f, if (held) Ui.ACCENT else Ui.MUTED, bold = true).apply { setPadding(dp(4), 0, dp(8), 0) })
+        addView(bar)
+        addView(label("▶", 14f, if (held) Ui.ACCENT else Ui.MUTED, bold = true).apply { setPadding(dp(8), 0, dp(8), 0) })
+        addView(valueText("${at * 10}%"))
+        if (!live) { alpha = 0.4f; isFocusable = false; isClickable = false }
+        else setOnClickListener { grabbed = if (held) null else r.key; render() }
+    }
+
+    /** Moves the picked-up strength one tenth ([by] -1 or +1), keeps it, and dims the open screens at once */
+    private fun nudge(r: Row.Slider, by: Int) {
+        val now = Prefs.choice(r.key, r.default).coerceIn(1, r.steps)
+        val to = (now + by).coerceIn(1, r.steps)
+        if (to == now) return
+        Prefs.setChoice(r.key, to)
+        r.after()
+        render()
     }
 
     private fun hasSources(a: Addon) = listOf("stream", "subtitles").any { res -> a.manifest.optJSONArray("resources")?.let { arr ->
@@ -460,6 +495,7 @@ open class SettingsActivity : PageActivity() {
 
     /** Drops the add-on being moved where it is (its order was saved at each step); false when none was */
     private fun drop(): Boolean {
+        if (grabbed != null) { grabbed = null; render(); return true }
         if (moving == null) return false
         moving = null
         render()
@@ -597,6 +633,14 @@ open class SettingsActivity : PageActivity() {
         val i = rowViews.indexOf(f)
         if (i < 0) return null
         val r = rows[i]
+        // the dimmer strength picked up: Left and Right change it, Up and Down stay put
+        if (r is Row.Slider && grabbed == r.key) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> nudge(r, -1)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> nudge(r, +1)
+            }
+            return true
+        }
         // an add-on picked up: Up and Down move it, Left and Right do nothing
         if (moving != null && r is Row.AddonLine) {
             when (code) {

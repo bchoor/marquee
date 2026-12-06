@@ -34,6 +34,7 @@ class MarqueeApp : Application() {
         Store.init(this)
         Tmdb.init(this)
         DoneWatch.init(this)
+        Night.init(this)
         WatchNext.init(this)
         PlaybackBus.listener = Play
         // posters: a quarter of memory (32 MB on Android 9 and older), 256 MB on disk, fetched
