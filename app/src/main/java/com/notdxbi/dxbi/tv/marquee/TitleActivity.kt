@@ -348,11 +348,12 @@ open class TitleActivity : PageActivity() {
                 fillIcons()
                 left.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
                 // its space is kept from the start, as a skeleton row the cast fills in place, so nothing on the page moves (Bikram, 2026-12-06)
-                castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
+                // a little room on every side, so a focused card grows whole inside the row
+                castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(3), dp(4), dp(3)) }
                 repeat(6) { i -> castRow!!.addView(View(this).apply { background = round(Ui.SURFACE_2, CAST_FACE / 2, this@TitleActivity) },
                     LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply { marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
                 left.addView(hScroll(this, castRow!!, edge = 0).apply { tag = "cast" },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H)).apply { topMargin = dp(10) })
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H + 6)).apply { topMargin = dp(8) })
                 left.addView(libraryLine(), column(top = 12))
             }
             Mode.EPISODE -> {
@@ -1337,12 +1338,17 @@ open class TitleActivity : PageActivity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(2), dp(4), dp(2), dp(2))
+                // one rounded shape for the card and its ring: the white border is drawn on the card's own edge
+                // (Bikram, 2026-12-06: the ring sat offset from the card), no shadow, no layer
                 background = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL, 8, this@TitleActivity, 2, android.graphics.Color.WHITE))
-                    addState(intArrayOf(), android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL_FOCUSED, 8, this@TitleActivity, 2, android.graphics.Color.WHITE))
+                    addState(intArrayOf(), round(Ui.CLEAR, 8, this@TitleActivity))
                 }
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 contentDescription = p.name
-                focusGrow(1.06f)
+                isFocusable = true
+                isClickable = true
+                setOnFocusChangeListener { v, has -> v.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f).setDuration(120).start() }
                 setOnClickListener {
                     startActivity(android.content.Intent(this@TitleActivity, SearchActivity::class.java)
                         .setAction(android.content.Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY, p.name))
