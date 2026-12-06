@@ -45,7 +45,7 @@ python3 -I "$WORK/addons.py" "$WORK/test.mp4" & AP=$!
 trap 'kill $TP $SP $AP 2>/dev/null' EXIT
 fail=0
 res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; fi; echo "$r" | tee -a "$OUT/result.txt"; }
-elog() { $A logcat -d -s MarqueeExit:I Marquee:I MarqueeFallback:I MarqueeWatchNext:I MarqueeTrakt:I | grep -v '^-'; }
+elog() { $A logcat -d -s MarqueeExit:D Marquee:D MarqueeFallback:D MarqueeWatchNext:D MarqueeTrakt:D | grep -v '^-'; }
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do elog | grep -q -- "$1" && return 0; sleep 0.3; done; return 1; }
 TRAKT=http://10.0.2.2:18300
 FILM=http://10.0.2.2:8096/test.mp4

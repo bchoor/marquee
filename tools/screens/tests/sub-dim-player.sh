@@ -28,10 +28,10 @@ trap 'kill $SP 2>/dev/null; rm -rf "$WORK"' EXIT
 fail=0
 res() { local r; if [ "$2" = 1 ]; then r="PASS $1: $3"; else r="FAIL $1: $3"; fail=1; fi; echo "$r" | tee -a "$OUT/result.txt"; }
 key() { $A shell input keyevent "$1"; sleep 0.5; }
-lg() { $A logcat -d -s MarqueeSubs:I MarqueeFocus:I | sed -n -E 's/.*(MarqueeSubs|MarqueeFocus)[^:]*: //p'; }
+lg() { $A logcat -d -s MarqueeSubs:D MarqueeFocus:D | sed -n -E 's/.*(MarqueeSubs|MarqueeFocus)[^:]*: //p'; }
 dim() { lg | grep '^dim ' | tail -1 | cut -d' ' -f2; }
 panel() { lg | grep '^panel ' | grep -v '^panel dim' | tail -1; }
-global() { $A logcat -d -s MarqueeSettings:I | sed -n -E 's/.*MarqueeSettings[^:]*: //p' | grep '^section Audio & subtitles:' | tail -1 | grep -o 'Dim on HDR and Dolby Vision=[a-z]*'; }
+global() { $A logcat -d -s MarqueeSettings:D | sed -n -E 's/.*MarqueeSettings[^:]*: //p' | grep '^section Audio & subtitles:' | tail -1 | grep -o 'Dim on HDR and Dolby Vision=[a-z]*'; }
 play() { # $1 film id, $2 hdr|sdr: until the video's HDR is known
   $A shell am force-stop $PKG; $A logcat -c
   $A shell am start -n $HOME_ACT --es testMovie "$1" --es testMovieUrl "http://10.0.2.2:8096/$2.mp4" >/dev/null

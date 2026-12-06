@@ -47,7 +47,7 @@ while IFS= read -r line <&3; do
       TRAKTQR) python3 "$(dirname "$0")/trakt-standin.py" trakt 18300 /dev/null "" pending </dev/null >/dev/null 2>&1 & TQP=$!; trap 'kill $TQP 2>/dev/null' EXIT; sleep 1
         $A shell am force-stop com.bchoor.marquee; $A logcat -c
         $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testTrakt http://10.0.2.2:18300 --es testTraktId cid-test --es testTraktSecret sec-test --ez testSettings true --ez testTraktQr true >/dev/null; sleep 6
-        if $A logcat -d -s MarqueeTrakt:I | grep -qF 'qr https://trakt.tv/activate?user_code=CODE1'; then echo "TRAKTQR: QR link logged"; else failed="$failed $name"; echo "$name: QR link https://trakt.tv/activate?user_code=CODE1 not logged"; fi ;;
+        if $A logcat -d -s MarqueeTrakt:D | grep -qF 'qr https://trakt.tv/activate?user_code=CODE1'; then echo "TRAKTQR: QR link logged"; else failed="$failed $name"; echo "$name: QR link https://trakt.tv/activate?user_code=CODE1 not logged"; fi ;;
       OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
       OPENRESUME) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --el testResumeMs 600000 >/dev/null; sleep 6 ;;
       CWSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --ez testLibrary true --es testShowType movie >/dev/null; sleep 6 ;;

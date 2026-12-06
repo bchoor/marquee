@@ -170,6 +170,8 @@ dependencies {
     // posters and backdrops
     implementation("io.coil-kt.coil3:coil:3.0.4")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
+    // the app's own log: every Log call goes through Timber, LogFile.kt plants the logcat and the rotating file trees
+    implementation("com.jakewharton.timber:timber:5.0.1")
     // the sign-in QR code, drawn on the TV
     implementation("com.google.zxing:core:3.5.3")
     // trailers in Marquee's own player: the YouTube trailer's video and sound addresses

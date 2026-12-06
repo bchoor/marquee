@@ -37,6 +37,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
+import timber.log.Timber
 
 /**
  * Scrub pictures made on the TV itself, for a film played from a link (Bikram, 2026-12-01). It reads the film
@@ -106,7 +107,7 @@ class ScrubMaker(
         fun close() {}
     }
 
-    private fun log(s: String) { Log.i(SourceReads.TAG, s) }
+    private fun log(s: String) { Timber.tag(SourceReads.TAG).i(s) }
 
     fun start() {
         worker = thread(name = "ScrubMaker") {
@@ -460,7 +461,7 @@ class ScrubMaker(
                 pics[i] = picture
                 tried[i] = true
                 done++
-                if (picture != null && DEBUG_SPOTS) Log.d(SourceReads.TAG, "made spot $i")
+                if (picture != null && DEBUG_SPOTS) Timber.tag(SourceReads.TAG).d("made spot $i")
                 val coarseDone = (0 until n step each).all { tried[it] }
                 progress = Progress(done, n, coarse = coarseDone)
                 // each picture shows on the timeline as soon as it is made
@@ -1232,8 +1233,8 @@ class ScrubMaker(
                 throw e
             }
             this.plain = plain
-            toned = try { link(TONED) } catch (e: IllegalStateException) { Log.i(SourceReads.TAG, "no HDR shader: ${e.message}"); 0 }
-            hlg = try { link(HLG) } catch (e: IllegalStateException) { Log.i(SourceReads.TAG, "no HLG shader: ${e.message}"); 0 }
+            toned = try { link(TONED) } catch (e: IllegalStateException) { Timber.tag(SourceReads.TAG).i("no HDR shader: ${e.message}"); 0 }
+            hlg = try { link(HLG) } catch (e: IllegalStateException) { Timber.tag(SourceReads.TAG).i("no HLG shader: ${e.message}"); 0 }
             pick("container")
             frames = HandlerThread("ScrubMakerFrames").apply { start() }
             st = SurfaceTexture(texture)
@@ -1270,7 +1271,7 @@ class ScrubMaker(
                 transfer == MediaFormat.COLOR_TRANSFER_HLG && hlg != 0 -> hlg
                 else -> plain
             }
-            Log.i(SourceReads.TAG, "colour: transfer $transfer from the $from, shader ${when (program) { toned -> "pq"; hlg -> "hlg"; else -> "plain" }}")
+            Timber.tag(SourceReads.TAG).i("colour: transfer $transfer from the $from, shader ${when (program) { toned -> "pq"; hlg -> "hlg"; else -> "plain" }}")
         }
 
         /** The decoder's own output format: its transfer (read from the stream itself) wins over the container's */

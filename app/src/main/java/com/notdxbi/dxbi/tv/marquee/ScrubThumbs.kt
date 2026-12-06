@@ -14,6 +14,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * Pictures for the timeline while scrubbing (Netflix-style), read once when playback starts and kept in memory only.
@@ -82,7 +83,7 @@ class ScrubThumbs private constructor(
         val cut = bars
         val pic = if (cut > 0 && raw.height > 2 * cut) Bitmap.createBitmap(raw, 0, cut, raw.width, raw.height - 2 * cut) else raw
         decoded.put(n, pic)
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeScrub", "decoded picture $n on ${Thread.currentThread().name}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeScrub").d("decoded picture $n on ${Thread.currentThread().name}")
     }
 
     /**

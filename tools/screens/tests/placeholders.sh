@@ -59,7 +59,7 @@ cold() { $A shell am force-stop $PKG; sleep 1; $A shell am start -n $HOME_ACT "$
 
 # first opening, not timed: seeds Continue watching, My List and three channels, loads every row, keeps each page's layout
 cold --ez testLibrary true --es testLive "$BASE" --ei testSlowMs 0; sleep 14
-$A logcat -d -s MarqueePlan:I | grep MarqueePlan | sed 's/.*MarqueePlan: //'
+$A logcat -d -s MarqueePlan:D | grep MarqueePlan | sed 's/.*MarqueePlan: //'
 T1=$(date +%s)
 
 # Home with the library 5 s late

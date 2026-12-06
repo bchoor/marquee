@@ -23,7 +23,7 @@ sleep 1
 DISC=http://10.0.2.2:$PORT/.well-known/nuvio
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeNuvio:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeNuvio:D 2>/dev/null; }
 waitlog() { local n=0; while [ $n -lt $(( $2 * 5 )) ]; do log | grep -q "$1" && return 0; sleep 0.2; n=$((n + 1)); done; return 1; }
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
 # bright share inside the menu avatar of profile $1 (its menu row's content-desc), saved as $2.png/.xml

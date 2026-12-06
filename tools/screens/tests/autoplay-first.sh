@@ -18,7 +18,7 @@ T1=$(date +%s)
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }
 # "<epoch seconds> <message>" per MarqueeOrder line, provider part of keys stripped
-log() { $A logcat -d -v epoch -s MarqueeOrder:I | grep MarqueeOrder | sed -E 's/@[A-Za-z0-9+]*//g; s/^ *([0-9.]+) .*MarqueeOrder *: */\1 /'; }
+log() { $A logcat -d -v epoch -s MarqueeOrder:D | grep MarqueeOrder | sed -E 's/@[A-Za-z0-9+]*//g; s/^ *([0-9.]+) .*MarqueeOrder *: */\1 /'; }
 at() { log | grep -m1 "$1" | cut -d' ' -f1; }
 stop() { $A shell am force-stop $PKG; $A logcat -c; }
 home() { $A shell am start -n $HOME_ACT --ez testAddons true --es testProviders "''" "$@" >/dev/null; sleep 2; }

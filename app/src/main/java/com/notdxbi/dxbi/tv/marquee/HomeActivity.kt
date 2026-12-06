@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
 
 /**
  * Home, Shows, Movies, Collections and My List: the browse frame (Bikram, 2026-11-27: as in the UI
@@ -121,7 +122,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** Loads every row; once all are in, each page's layout is kept (a load cut short by a profile change keeps nothing) */
     private fun startLoad() {
         loadedFor = Plugins.profile
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "home rows for ${Plugins.profileLabel(loadedFor)}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("home rows for ${Plugins.profileLabel(loadedFor)}")
         val job = loadAll()
         loadJob = job
         lifecycleScope.launch { job.join(); if (loadJob === job && !job.isCancelled) settle() }
@@ -152,7 +153,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (i.hasExtra("testTraktId")) Trakt.setApp(i.getStringExtra("testTraktId").orEmpty(), i.getStringExtra("testTraktSecret").orEmpty())
         // "testListAdd" / "testListRemove": an IMDb id put on or taken off My List, wherever it lives for the profile (home-hub.sh C6-C8)
         for ((k, on) in listOf("testListAdd" to true, "testListRemove" to false)) i.getStringExtra(k)?.let { id ->
-            Play.setWatchlist(Item(id, "movie", "Test film", "", "", "", ""), on) { ok -> android.util.Log.i("MarqueeHome", "my list ${if (on) "add" else "remove"} $id via ${Play.listSource}: $ok") }
+            Play.setWatchlist(Item(id, "movie", "Test film", "", "", "", ""), on) { ok -> Timber.tag("MarqueeHome").i("my list ${if (on) "add" else "remove"} $id via ${Play.listSource}: $ok") }
         }
         // "testSpot": "id:video:positionMs:durationMs", a spot kept as the player keeps it, for the profile's Nuvio progress (home-hub.sh C19)
         i.getStringExtra("testSpot")?.split(':')?.takeIf { it.size >= 4 }?.let { p ->
@@ -165,8 +166,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testTmdbKey")?.let { Prefs.setText("tmdb_key", it) }
         // "testTraktSignIn": the current profile signs in by device code (the stand-in takes the code at once)
         if (i.getBooleanExtra("testTraktSignIn", false)) lifecycleScope.launch {
-            val c = Trakt.startSignIn() ?: run { android.util.Log.i("MarqueeTrakt", "sign-in: no code"); return@launch }
-            repeat(10) { kotlinx.coroutines.delay(c.intervalS * 1000L); if (Trakt.pollSignIn(c) == "done") { android.util.Log.i("MarqueeTrakt", "signed in: ${Plugins.profileLabel(Plugins.profile)} as ${Trakt.userName}"); return@launch } }
+            val c = Trakt.startSignIn() ?: run { Timber.tag("MarqueeTrakt").i("sign-in: no code"); return@launch }
+            repeat(10) { kotlinx.coroutines.delay(c.intervalS * 1000L); if (Trakt.pollSignIn(c) == "done") { Timber.tag("MarqueeTrakt").i("signed in: ${Plugins.profileLabel(Plugins.profile)} as ${Trakt.userName}"); return@launch } }
         }
         // "testMark": a film marked watched, put on the watchlist and given thumbs up, as the current profile (trakt-app.sh T7)
         if (i.hasExtra("testMark")) Item("tt0111161", "movie", "Test film", "", "", "", "").let { f -> Trakt.watched(f, f.id); Trakt.setWatchlist(f, true); Trakt.setThumb(f, "up") }
@@ -174,7 +175,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testResumeAt")?.let { vid -> lifecycleScope.launch {
             WatchState.refresh()
             val s = WatchState.spotFor(vid, "")
-            android.util.Log.i("MarqueeTrakt", "resume ${Plugins.profileLabel(Plugins.profile)} $vid ms=${s?.ms ?: 0} pct=${s?.let { "%.2f".format(it.pct * 100) } ?: "0"}")
+            Timber.tag("MarqueeTrakt").i("resume ${Plugins.profileLabel(Plugins.profile)} $vid ms=${s?.ms ?: 0} pct=${s?.let { "%.2f".format(it.pct * 100) } ?: "0"}")
         } }
         // "testSources": a base URL whose test.mp4 the title page offers as two test sources
         i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it); Prefs.setText("test_order", i.getStringExtra("testOrder").orEmpty()) }
@@ -265,7 +266,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override fun back() {
         if (overLive && menu.isOpen) { backToLive(); return }
         super.back()
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeHome", "back: page=$page menu open=${menu.isOpen}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeHome").d("back: page=$page menu open=${menu.isOpen}")
     }
 
     /** The rows (nav-spec.md). ◀ at a row's start opens the menu (on Sports, panel 1 first); nothing else leaves them. */
@@ -375,9 +376,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         sportsPane.show()
         // debug: panel 1's lines and where the remote is, for tools/screens/tests/sports-panels.sh
-        if (BuildConfig.DEBUG) ("panel: " + lines.joinToString(" | ") { l -> if (l.entry == null) "${if (l.section == openSection) "v" else ">"} ${l.section.title}=${Sports.total(l.section)}" else "${l.entry.name}=${l.entry.count}" } +
+        if (LogFile.debugLogging) ("panel: " + lines.joinToString(" | ") { l -> if (l.entry == null) "${if (l.section == openSection) "v" else ">"} ${l.section.title}=${Sports.total(l.section)}" else "${l.entry.name}=${l.entry.count}" } +
             " @ " + (lines.getOrNull(paneIdx)?.let { it.entry?.name ?: it.section.title } ?: "") + " focus=$on").let { sig ->
-            if (sig != lastPanel) { lastPanel = sig; android.util.Log.i("MarqueeSports", sig) } }
+            if (sig != lastPanel) { lastPanel = sig; Timber.tag("MarqueeSports").d(sig) } }
     }
     private var lastPanel = ""
 
@@ -447,11 +448,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         rows.swapIn(before, shown, Row::title)
         if (shown.isNotEmpty()) status.visibility = View.GONE
         // debug: the page's rows and each one's first title, for tools/screens/tests/home-hub.sh
-        if (BuildConfig.DEBUG) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.title == MY_LIST_ROW || r.kind == MY_LIST) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
-            if (sig != lastLogged) { lastLogged = sig; android.util.Log.i("MarqueeHome", "page $sig") } }
+        if (LogFile.debugLogging) ("$page: " + shown.joinToString(" | ") { r -> r.title + ":" + if (r.title == MY_LIST_ROW || r.kind == MY_LIST) r.items.joinToString(",") { it.name } else if (r.title == CONTINUE) r.items.joinToString(",") { "${it.name}@${(it.progress * 100).toInt()}" } else r.items.firstOrNull()?.name.orEmpty() }).let { sig ->
+            if (sig != lastLogged) { lastLogged = sig; Timber.tag("MarqueeHome").d("page $sig") } }
         // until the first key the remote stays on the top row's first card, placeholder or not
         // Sports pages: every card of every row, for tools/screens/tests/sports.sh
-        if (BuildConfig.DEBUG && (page == SPORTS || page.startsWith(SPORTS + "/"))) android.util.Log.i("MarqueeSports",
+        if (LogFile.debugLogging && (page == SPORTS || page.startsWith(SPORTS + "/"))) Timber.tag("MarqueeSports").d(
             "rows $page: " + shown.joinToString(" | ") { r -> r.title + "=" + r.items.joinToString(",") { it.name } })
         if (!userMoved && shown.isNotEmpty()) landFirst()
     }
@@ -595,7 +596,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override fun onResume() {
         super.onResume()
         // debug builds: when Home's next frame is drawn, back from the player (tools/screens/tests/player-exit.sh C1)
-        if (BuildConfig.DEBUG) android.view.Choreographer.getInstance().postFrameCallback { android.util.Log.i("MarqueeExit", "home drawn at ${android.os.SystemClock.uptimeMillis()}") }
+        if (LogFile.debugLogging) android.view.Choreographer.getInstance().postFrameCallback { Timber.tag("MarqueeExit").d("home drawn at ${android.os.SystemClock.uptimeMillis()}") }
         // the Play build opens signed out: Stremio add-ons are optional there
         if (!Api.signedIn && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
@@ -653,11 +654,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             addFront(got)
         }
         // Trakt's Recommended and Trending
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "home load: ${Plugins.profileLabel(Plugins.profile)} signed in ${Trakt.signedIn}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeTrakt").d("home load: ${Plugins.profileLabel(Plugins.profile)} signed in ${Trakt.signedIn}")
         if (Trakt.available && Trakt.rowsOn) launch {
             val trakt = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } }.orEmpty()
             traktTitles = trakt.map { it.title }
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "home rows: " + trakt.joinToString(" | ") { "${it.title}:${it.items.firstOrNull()?.name}" })
+            if (LogFile.debugLogging) Timber.tag("MarqueeTrakt").d("home rows: " + trakt.joinToString(" | ") { "${it.title}:${it.items.firstOrNull()?.name}" })
             if (trakt.isNotEmpty()) addFront(trakt)
         }
         // My List from Trakt's watchlist or the Nuvio profile's list (the Stremio library's is placed with the library)

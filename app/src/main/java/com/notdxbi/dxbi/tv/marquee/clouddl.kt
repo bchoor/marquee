@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import timber.log.Timber
 
 /**
  * clouddl "download first" sources (Bikram, 2026-12-04): playing one asks clouddl to download it, which takes a while.
@@ -143,5 +144,5 @@ object clouddl {
         context.startActivity(intent)
     }
 
-    private fun note(text: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("Marqueeclouddl", text) }
+    private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("Marqueeclouddl").d(text) }
 }

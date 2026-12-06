@@ -26,6 +26,7 @@ import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * Settings, as mocked: sections on the left, the chosen section's rows on the right.
@@ -187,6 +188,9 @@ open class SettingsActivity : PageActivity() {
         Section("App", R.drawable.ic_mq_settings, "") { listOf(
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Stream stats overlay", "Open Stream stats when a video starts (also on the player's Info button)", "stats_overlay", false),
+            Row.Sw("Debug logging", "Adds debug and verbose lines to the log kept on this TV (for a bug hunt; info, warnings and errors are always kept). Off by default", "debug_logging", BuildConfig.DEBUG) {
+                LogFile.debugLogging = Prefs.on("debug_logging", BuildConfig.DEBUG)
+            },
             Row.Soon("Send log", "For a bug report: coming in a later release"),
             Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },
         ) },
@@ -229,7 +233,7 @@ open class SettingsActivity : PageActivity() {
             intent.getStringExtra("testQuickConnect")?.let { quickConnect(it) }
             if (intent.hasExtra("testServerPhone")) serverDialog()
             intent.getStringExtra("testJellyfinSignIn")?.split('|')?.takeIf { it.size == 3 }?.let { (sv, u, pw) -> lifecycleScope.launch {
-                try { Emby.signIn(sv, u, pw); android.util.Log.i("MarqueeQr", "password sign-in ok"); shareJellyfin() } catch (e: Exception) { android.util.Log.i("MarqueeQr", "password sign-in failed ${e.message}") }
+                try { Emby.signIn(sv, u, pw); Timber.tag("MarqueeQr").i("password sign-in ok"); shareJellyfin() } catch (e: Exception) { Timber.tag("MarqueeQr").i("password sign-in failed ${e.message}") }
                 render()
             } }
         }
@@ -308,17 +312,17 @@ open class SettingsActivity : PageActivity() {
         rebuilding = stay
         rows = sections[current].rows()
         // debug: what the Trakt rows say and which users this TV knows, for tools/screens/tests/trakt-app.sh
-        if (BuildConfig.DEBUG) sections.firstOrNull { it.name == "Ratings & tracking" }?.let { s -> android.util.Log.i("MarqueeTrakt", "settings: " +
+        if (LogFile.debugLogging) sections.firstOrNull { it.name == "Ratings & tracking" }?.let { s -> Timber.tag("MarqueeTrakt").d("settings: " +
             s.rows().filter { it.title.startsWith("Trakt") }.joinToString(" | ") { "${it.title}=${it.desc}" } + " | profiles=" + (listOf("") + Plugins.profiles).joinToString(",") { Plugins.profileLabel(it) }) }
         // debug: the Profiles rows in order, for tools/screens/tests/accounts.sh (P5)
-        if (BuildConfig.DEBUG) sections.firstOrNull { it.name == "Profiles" }?.let { s -> android.util.Log.i("MarqueeProfile", "account rows: " + s.rows().joinToString(" | ") { it.title }) }
-        if (BuildConfig.DEBUG && rows.any { it is Row.AddonLine }) android.util.Log.i("MarqueeOrder", "rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
+        if (LogFile.debugLogging) sections.firstOrNull { it.name == "Profiles" }?.let { s -> Timber.tag("MarqueeProfile").d("account rows: " + s.rows().joinToString(" | ") { it.title }) }
+        if (LogFile.debugLogging && rows.any { it is Row.AddonLine }) Timber.tag("MarqueeOrder").d("rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
             val n = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == r.addon.id }
             "${if (n >= 0) "${n + 1}" else "·"} ${r.addon.name}${if (moving == r.addon.id) " (moving)" else ""}" })
         // debug: every section's row titles, for tools/screens/tests/home-hub.sh (C10)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSettings", "all rows: " + sections.joinToString(" | ") { s -> s.rows().joinToString(" | ") { it.title } })
+        if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("all rows: " + sections.joinToString(" | ") { s -> s.rows().joinToString(" | ") { it.title } })
         // debug: the shown section and its rows, for tools/screens/tests/settings-rework.sh
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSettings", "section ${sections[current].name}: " + rows.filter { it !is Row.Head && it !is Row.Meter }.joinToString(" | ") { r ->
+        if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("section ${sections[current].name}: " + rows.filter { it !is Row.Head && it !is Row.Meter }.joinToString(" | ") { r ->
             r.title + when (r) { is Row.Opt -> "=" + r.options[Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)]; is Row.Sw -> "=" + (if (Prefs.on(r.key, r.default)) "on" else "off"); else -> "" } })
         list.removeAllViews()
         rowViews.clear()
@@ -471,7 +475,7 @@ open class SettingsActivity : PageActivity() {
         if (at < 0 || to !in order.indices) return
         order.add(to, order.removeAt(at))
         Prefs.setAddonOrder(order)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeOrder", "order: ${order.joinToString(",") { it.id }}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeOrder").d("order: ${order.joinToString(",") { it.id }}")
         render()
     }
 
@@ -521,7 +525,7 @@ open class SettingsActivity : PageActivity() {
                 d.dismiss()
                 if (i == now) return@setSingleChoiceItems
                 Prefs.setChoice(r.key, i)
-                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSettings", "set ${r.key}=${r.options[i]}")
+                if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("set ${r.key}=${r.options[i]}")
                 r.after()
                 render()
             }
@@ -534,7 +538,7 @@ open class SettingsActivity : PageActivity() {
             .setTitle(r.title)
             .setMultiChoiceItems(r.options.toTypedArray(), BooleanArray(r.options.size) { r.get(it) }) { _, i, on ->
                 r.put(i, on)
-                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeSettings", "tick ${r.title}: ${r.options[i]}=$on")
+                if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("tick ${r.title}: ${r.options[i]}=$on")
             }
             .setPositiveButton("OK", null)
             .setOnDismissListener { render() }
@@ -671,7 +675,7 @@ open class SettingsActivity : PageActivity() {
         val d = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage("Scan the code with your phone, or open\n$url\nand enter\n\n$code")
-            .apply { if (qr != null && BuildConfig.DEBUG) { android.util.Log.i("MarqueeTrakt", "qr $qr"); android.util.Log.i("MarqueeQr", "qr $qr") } }
+            .apply { if (qr != null && LogFile.debugLogging) { Timber.tag("MarqueeTrakt").d("qr $qr"); Timber.tag("MarqueeQr").d("qr $qr") } }
             .apply { if (qr != null) setView(ImageView(this@SettingsActivity).apply { setBackgroundColor(Color.WHITE); val q = dp(8); setPadding(q, q, q, q); setImageBitmap(qrBitmap(qr, dp(200))) }) }
             .setNegativeButton("Cancel", null)
             .setOnDismissListener { job?.cancel() }
@@ -748,7 +752,7 @@ open class SettingsActivity : PageActivity() {
 
     /** A Jellyfin sign-in made here goes to the Nuvio profile in use, so the account's other TVs have it too */
     private fun shareJellyfin() = lifecycleScope.launch {
-        try { NuvioSync.pushJellyfin() } catch (e: Exception) { if (BuildConfig.DEBUG) android.util.Log.w("MarqueeNuvioSync", "push failed: ${e.message}") }
+        try { NuvioSync.pushJellyfin() } catch (e: Exception) { if (LogFile.debugLogging) Timber.tag("MarqueeNuvioSync").d("push failed: ${e.message}") }
     }
 
     /** The Marquee server's address: typed here or on a phone (the QR); a Nuvio account keeps it for its other TVs */
@@ -782,7 +786,7 @@ open class SettingsActivity : PageActivity() {
             }
         }
         page?.url?.let { u ->
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeQr", "qr $u")
+            if (LogFile.debugLogging) Timber.tag("MarqueeQr").d("qr $u")
             box.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL

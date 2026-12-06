@@ -17,6 +17,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /** An installed add-on: where it lives and what it says it can do */
 class Addon(val transportUrl: String, val manifest: JSONObject) {
@@ -299,7 +300,7 @@ object Api {
 
     suspend fun addons(): List<Addon> {
         if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
-            .also { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Plugins.addons()
+            .also { if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Plugins.addons()
         // a Nuvio profile has its own add-ons, in the account's order; the Stremio profile has the Stremio account's
         if (!Plugins.isStremio(Plugins.profile)) return Nuvio.addons(Plugins.profile) + Plugins.addons()
         val key = authKey ?: throw ApiError("signed out")
@@ -308,7 +309,7 @@ object Api {
             val url = a.optString("transportUrl")
             val manifest = a.optJSONObject("manifest") ?: return@mapNotNull null
             if (url.startsWith("http")) Addon(url, manifest) else null
-        }.also { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvio", "addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Plugins.addons()
+        }.also { if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Plugins.addons()
     }
 
     suspend fun library(): List<JSONObject> {

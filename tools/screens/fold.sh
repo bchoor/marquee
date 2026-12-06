@@ -22,7 +22,7 @@ key 21; key 20; key 20; key 20; key 20; key 23 10; key 23 0
 # the collection fetches its films from the network; wait for them (debug builds log "films shown"), up to 30 s.
 # A fetch that fails shows "Couldn't load this collection's films", so open the collection once more (Back, OK):
 # an empty answer is not cached, so the second open fetches again. No films after that is a network fault, not a fold result.
-films() { for _ in $(seq 30); do adb logcat -d -s Marquee:I | grep -q "films shown" && return 0; sleep 1; done; return 1; }
+films() { for _ in $(seq 30); do adb logcat -d -s Marquee:D | grep -q "films shown" && return 0; sleep 1; done; return 1; }
 if ! films; then
   echo "the collection's films did not load in 30 s: opening it once more"
   key 4 3; adb logcat -c; key 23 0
@@ -40,7 +40,7 @@ for i in 1 2 3 4 5; do
   key 19 1.4
 done
 adb shell dumpsys gfxinfo $P > "$OUT/gfxinfo.txt"
-adb logcat -d -s Marquee:I | grep " fold" > "$OUT/layouts.txt"
+adb logcat -d -s Marquee:D | grep " fold" > "$OUT/layouts.txt"
 # a crash ends the walk early: show it
 adb logcat -d -b crash > "$OUT/crash.txt"
 [ -s "$OUT/crash.txt" ] && { echo "the app crashed:"; grep -m30 -E "FATAL|Exception|Error|at com\.notdxbi|at com\.bchoor" "$OUT/crash.txt"; }

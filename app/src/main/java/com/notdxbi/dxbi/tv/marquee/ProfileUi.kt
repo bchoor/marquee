@@ -13,6 +13,7 @@ import coil3.asDrawable
 import coil3.request.transformations
 import com.notdxbi.dxbi.tv.BuildConfig
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * Profiles on screen: Who's watching? is the launch screen's (StartGate); stock dialogs for a Nuvio profile's PIN and
@@ -49,7 +50,7 @@ object ProfileUi {
             if (pin.isEmpty()) return
             act.lifecycleScope.launch {
                 val wrong = try { Nuvio.checkPin(name, pin) } catch (e: Exception) { "Couldn't check the PIN (${e.message})" }
-                if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "pin ${Plugins.profileLabel(name)}: ${wrong ?: "ok"}")
+                if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("pin ${Plugins.profileLabel(name)}: ${wrong ?: "ok"}")
                 if (wrong == null) { d.dismiss(); open() }
                 else { field.text.clear(); Toast.makeText(act, wrong, Toast.LENGTH_SHORT).show() }
             }
@@ -66,7 +67,7 @@ object ProfileUi {
         // a Nuvio account's profile shows its Nuvio picture; else its Trakt one
         val url = Nuvio.avatar(name).ifEmpty { Trakt.avatar(name) }
         // debug: what the card or row shows, for tools/screens/tests/accounts.sh and nuvio-account.sh
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("avatar $label: ${if (url.isEmpty()) "letter" else "picture"}")
         if (url.isEmpty()) return
         coil3.SingletonImageLoader.get(act).enqueue(coil3.request.ImageRequest.Builder(act).data(url).size(size)
             .transformations(coil3.transform.CircleCropTransformation())
@@ -80,7 +81,7 @@ object ProfileUi {
             "Nuvio account · " + if (Nuvio.signedIn) Nuvio.email.ifEmpty { "signed in" } else "Sign in",
             "Stremio account · " + if (Api.authKey != null) "signed in" else "Sign in",
         ) + nuvio.map { it.name + " · Nuvio profile" }
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeProfile", "manage rows: " + items.joinToString(" | "))
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("manage rows: " + items.joinToString(" | "))
         val d = AlertDialog.Builder(act)
             .setTitle("Manage profiles")
             .setItems(items.toTypedArray()) { _, i ->

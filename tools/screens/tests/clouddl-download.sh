@@ -38,7 +38,7 @@ res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=
 set_p() { curl -s "localhost:8790/set?hash=$H&p=$1" >/dev/null; }
 top() { $A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[A-Za-z]+Activity' | tail -1; }
 key() { $A shell input keyevent "$1"; }
-tblog() { $A logcat -d -s Marqueeclouddl:I | grep Marqueeclouddl; }
+tblog() { $A logcat -d -s Marqueeclouddl:D | grep Marqueeclouddl; }
 downlog() { $A logcat -d | grep -cE 'gave up after|dead: |source is down'; }
 # every text inside the focused card, "|"-joined (empty when the focus is not on a source card)
 focused() {

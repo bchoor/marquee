@@ -22,9 +22,9 @@ ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=40 -c:v
 trap 'kill $SP 2>/dev/null; rm -rf "$WORK"' EXIT
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }
 key() { $A shell input keyevent "$1"; sleep 0.5; }
-slog() { $A logcat -d -s MarqueeSettings:I | sed -n -E 's/.*MarqueeSettings[^:]*: //p'; }
+slog() { $A logcat -d -s MarqueeSettings:D | sed -n -E 's/.*MarqueeSettings[^:]*: //p'; }
 last() { slog | grep "^section $1:" | tail -1 | sed "s/^section $1: //"; }
-subs() { $A logcat -d -s MarqueeSubs:I | sed -n -E 's/.*MarqueeSubs[^:]*: //p'; }
+subs() { $A logcat -d -s MarqueeSubs:D | sed -n -E 's/.*MarqueeSubs[^:]*: //p'; }
 dim() { subs | grep '^dim ' | tail -1; }
 play() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT --es testMovie tt0111161 --es testMovieUrl "http://10.0.2.2:8096/$1.mp4" >/dev/null
   local until=$(( $(date +%s) + 20 )); while [ "$(date +%s)" -lt "$until" ]; do subs | grep -q '^video hdr=' && { sleep 0.5; break; }; sleep 0.5; done

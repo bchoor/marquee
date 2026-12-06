@@ -14,7 +14,7 @@ WORK=$(mktemp -d)
 mkdir -p "$OUT"
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeVoice:I MarqueeSplash:I 2>/dev/null; }
+log() { $A logcat -d -s MarqueeVoice:D MarqueeSplash:D 2>/dev/null; }
 waitlog() { local n=0; while [ $n -lt $(( $2 * 5 )) ]; do log | grep -q "$1" && return 0; sleep 0.2; n=$((n + 1)); done; return 1; }
 top() { $A shell dumpsys activity activities 2>/dev/null | grep -m1 -E "topResumedActivity|mResumedActivity" | sed 's/.*\///; s/[ }].*//'; }
 # distinct SearchActivity records (dumpsys names each record on several lines, so count unique ids)

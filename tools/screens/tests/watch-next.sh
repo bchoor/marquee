@@ -25,7 +25,7 @@ URL="http://10.0.2.2:8096/test.mp4"
 echo "film ready in $(( $(date +%s) - T0 )) s"
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
-log() { $A logcat -d -s MarqueeWatchNext:I | grep MarqueeWatchNext; }
+log() { $A logcat -d -s MarqueeWatchNext:D | grep MarqueeWatchNext; }
 rows() { log | grep ' rows:' | tail -1 | sed 's/.*rows: *//'; }
 has_rows() { local i; for i in $(seq 1 $(( $1 * 2 ))); do log | grep -q ' rows:' && return 0; sleep 0.5; done; return 1; }
 # wait N seconds for the last rows line to match a regex

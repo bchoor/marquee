@@ -29,6 +29,7 @@ import com.notdxbi.dxbi.tv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /*
  * The frame every screen sits in, as approved in the UI system (Bikram, 2026-11-27):
@@ -500,7 +501,7 @@ abstract class PageActivity : AppCompatActivity() {
         val l = object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
                 android.os.Trace.endAsyncSection("mq.keyToDraw", cookie)
-                android.util.Log.i("Marquee", "key ${event.keyCode} pressed at ${event.eventTime}: waited $wait ms, drawn ${android.os.SystemClock.uptimeMillis() - event.eventTime} ms after the press")
+                Timber.tag("Marquee").i("key ${event.keyCode} pressed at ${event.eventTime}: waited $wait ms, drawn ${android.os.SystemClock.uptimeMillis() - event.eventTime} ms after the press")
                 root.post { root.viewTreeObserver.removeOnDrawListener(this) }
             }
         }
@@ -529,12 +530,12 @@ abstract class PageActivity : AppCompatActivity() {
                 val t0 = android.os.SystemClock.uptimeMillis()
                 for (k in 0..n) h.postDelayed({
                     val f = currentFocus
-                    android.util.Log.i("MarqueeHold", "step $k focus=${if (f == null) "null" else (f.contentDescription ?: f.javaClass.simpleName)}")
+                    Timber.tag("MarqueeHold").i("step $k focus=${if (f == null) "null" else (f.contentDescription ?: f.javaClass.simpleName)}")
                     dispatchKeyEvent(KeyEvent(t0, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, code, k))
                 }, k * ms)
                 h.postDelayed({
                     dispatchKeyEvent(KeyEvent(t0, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
-                    android.util.Log.i("MarqueeHold", "done focus=${currentFocus?.let { it.contentDescription ?: it.javaClass.simpleName }}")
+                    Timber.tag("MarqueeHold").i("done focus=${currentFocus?.let { it.contentDescription ?: it.javaClass.simpleName }}")
                 }, (n + 1) * ms + 300)
             }
         }
@@ -549,7 +550,7 @@ abstract class PageActivity : AppCompatActivity() {
         // the remote's Search key opens Marquee's own Search (on Search it hands the box the remote)
         if (event.keyCode == KeyEvent.KEYCODE_SEARCH) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                android.util.Log.i("MarqueeVoice", "search key on ${javaClass.simpleName}")
+                Timber.tag("MarqueeVoice").i("search key on ${javaClass.simpleName}")
                 if (this is SearchActivity) searchKey() else go("search")
             }
             return true

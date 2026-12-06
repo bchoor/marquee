@@ -5,6 +5,7 @@ import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import timber.log.Timber
 
 /**
  * Debug builds only (tools/screens/tests/home-live.sh): seeds Home with a Continue watching row (the
@@ -19,6 +20,25 @@ object TestSeed {
     suspend fun slow() { Prefs.text("test_slow").toLongOrNull()?.takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) } }
 
     fun apply(ctx: Context, i: Intent) {
+        // "testDebugLogging" (true/false): the Settings > Debug logging switch, set from a test (check C7)
+        if (i.hasExtra("testDebugLogging")) LogFile.debugLogging = i.getBooleanExtra("testDebugLogging", false)
+        // "testDebugLine": one debug-level line, which the log keeps only while Debug logging is on (check C7)
+        if (i.getBooleanExtra("testDebugLine", false)) Timber.tag("MarqueeLog").d("debug probe")
+        // "testLogFill": this many MB of log lines, from a background thread (the persistent log's rotation, check C3)
+        i.getIntExtra("testLogFill", 0).takeIf { it > 0 }?.let { mb ->
+            Thread({
+                val pad = "x".repeat(200)
+                var n = 0
+                var bytes = 0L
+                while (bytes < mb * 1024L * 1024L) {
+                    repeat(500) { Timber.tag("MarqueeLog").i("fill ${n++} $pad"); bytes += 290 }
+                    Thread.sleep(20) // so the writer thread keeps up (a full queue drops lines)
+                }
+                Timber.tag("MarqueeLog").i("fill done $n")
+            }, "testLogFill").start()
+        }
+        // "testCrash": an uncaught exception on the main thread, for the crash line in the log (check C4)
+        if (i.getBooleanExtra("testCrash", false)) android.os.Handler(android.os.Looper.getMainLooper()).post { throw RuntimeException("marquee test crash") }
         // "testJellyfin": a stand-in Jellyfin's address, signed in as a test user ("" signs out) (tools/screens/tests/home-hub.sh)
         i.getStringExtra("testJellyfin")?.let { base ->
             for ((k, v) in listOf("emby_server" to base, "emby_token" to if (base.isEmpty()) "" else "tok", "emby_user_id" to if (base.isEmpty()) "" else "u1",

@@ -17,7 +17,7 @@ fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
 key() { $A shell input keyevent "$1"; sleep 0.5; }
 focus_desc() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep 'focused="true"' | grep -o 'content-desc="[^"]*"' | head -1 | sed 's/content-desc="//; s/"$//'; }
-icons() { $A logcat -d -s MarqueeIcons:I | grep -o "$1 icon=[^ ]* tint=#[0-9A-F]*" | tail -1; }
+icons() { $A logcat -d -s MarqueeIcons:D | grep -o "$1 icon=[^ ]* tint=#[0-9A-F]*" | tail -1; }
 shot() { $A shell screencap -p /sdcard/s.png; $A pull /sdcard/s.png "$OUT/$1.png" >/dev/null; }
 open() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'Test film'" "$@" >/dev/null; sleep 5; }
 # Right from Play until the remote is on the button named [1] (at most 4 presses)

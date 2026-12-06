@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.notdxbi.dxbi.tv.R
+import timber.log.Timber
 
 /** Marquee's look, in one place */
 object Ui {
@@ -494,7 +495,7 @@ class PaneList(ctx: Context, private val name: String, private val horizontal: B
             val s0 = (if (horizontal) loc[0] else loc[1]) + (if (horizontal) view.paddingLeft else view.paddingTop)
             val top = s0 + a - to; val bottom = s0 + b - to
             val whole = top >= s0 && bottom <= s0 + size && top >= 0 && bottom <= screen
-            android.util.Log.i("MarqueePane", "pane $name row ${at + 1} of $count: $top-$bottom in $s0-${s0 + size} of $screen, whole $whole")
+            Timber.tag("MarqueePane").i("pane $name row ${at + 1} of $count: $top-$bottom in $s0-${s0 + size} of $screen, whole $whole")
         }
     }
 }
@@ -507,7 +508,7 @@ fun paneSeen(name: String, v: View, index: Int, count: Int) {
         if (!v.hasFocus()) return@postDelayed
         val loc = IntArray(2).also { v.getLocationOnScreen(it) }
         val sh = v.resources.displayMetrics.heightPixels
-        android.util.Log.i("MarqueePane", "pane $name row ${index + 1} of $count: ${loc[1]}-${loc[1] + v.height} of $sh, whole ${loc[1] >= 0 && loc[1] + v.height <= sh}")
+        Timber.tag("MarqueePane").i("pane $name row ${index + 1} of $count: ${loc[1]}-${loc[1] + v.height} of $sh, whole ${loc[1] >= 0 && loc[1] + v.height <= sh}")
     }, 400)
 }
 
@@ -525,7 +526,7 @@ object LayoutWatch {
     fun note(who: String) {
         if (from == 0L) return
         val why = Throwable().stackTrace.drop(2).firstOrNull { it.className.startsWith("com.notdxbi") }?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-        android.util.Log.i("Marquee", "fold: $who asks for layout at +${android.os.SystemClock.uptimeMillis() - from} ms from $why")
+        Timber.tag("Marquee").i("fold: $who asks for layout at +${android.os.SystemClock.uptimeMillis() - from} ms from $why")
     }
 }
 
@@ -736,7 +737,7 @@ fun IconPill.show(t: Icons.Toggle) {
     setImageResource(t.icon)
     imageTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Ui.BG, t.tint))
     contentDescription = t.name
-    if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeIcons", "${t.name} icon=${t.iconName} tint=#%08X".format(t.tint))
+    if (LogFile.debugLogging) Timber.tag("MarqueeIcons").d("${t.name} icon=${t.iconName} tint=#%08X".format(t.tint))
 }
 
 
@@ -804,7 +805,7 @@ object MainWatch {
             override fun onFrameMetricsAvailable(win: android.view.Window, m: android.view.FrameMetrics, dropped: Int) {
                 fun f(k: Int) = m.getMetric(k) / 1_000_000
                 val total = f(android.view.FrameMetrics.TOTAL_DURATION)
-                if (total > 50) android.util.Log.i("Marquee", "frame $total ms at ${android.os.SystemClock.uptimeMillis()}: " +
+                if (total > 50) Timber.tag("Marquee").i("frame $total ms at ${android.os.SystemClock.uptimeMillis()}: " +
                     "input ${f(android.view.FrameMetrics.INPUT_HANDLING_DURATION)}, animation ${f(android.view.FrameMetrics.ANIMATION_DURATION)}, " +
                     "measure+layout ${f(android.view.FrameMetrics.LAYOUT_MEASURE_DURATION)}, draw ${f(android.view.FrameMetrics.DRAW_DURATION)}, " +
                     "sync ${f(android.view.FrameMetrics.SYNC_DURATION)}, GPU commands ${f(android.view.FrameMetrics.COMMAND_ISSUE_DURATION)}, " +
@@ -822,7 +823,7 @@ object MainWatch {
             if (line.startsWith(">>>>>")) { start = now; what = line; inside.clear() }
             else if (line.startsWith("<<<<<")) {
                 val took = now - start
-                if (took > 16) android.util.Log.i("Marquee", "main busy $took ms at $now: " +
+                if (took > 16) Timber.tag("Marquee").i("main busy $took ms at $now: " +
                     what.substringAfter("} ").take(200) + " | " + inside.entries.joinToString(", ") { (k, v) -> "$k ${v[0] / 1_000_000} ms x${v[1]}" })
                 if (now > until) { until = 0L; android.os.Looper.getMainLooper().setMessageLogging(null) }
             }
@@ -848,7 +849,7 @@ fun TextView.scrollOnce(on: Boolean) {
         if (on && com.notdxbi.dxbi.tv.BuildConfig.DEBUG) postDelayed({
             val at = IntArray(2).also { getLocationOnScreen(it) }
             val need = paint.measureText(text.toString()) + totalPaddingLeft + totalPaddingRight
-            android.util.Log.i("Marquee", "scroll title '$text' at ${at[0]},${at[1]},${at[0] + width},${at[1] + height} " +
+            Timber.tag("Marquee").i("scroll title '$text' at ${at[0]},${at[1]},${at[0] + width},${at[1] + height} " +
                 "fits=${need <= width}")
         }, 400)
     }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * In the player's place while clouddl downloads a "download first" source (Bikram, 2026-12-04): its progress, read
@@ -210,5 +211,5 @@ class clouddlActivity : AppCompatActivity() {
     private fun mb(b: Long) = "%.0f".format(b / 1_000_000.0)
     private fun gb(b: Long) = if (b >= 10_000_000_000) "%.0f".format(b / 1e9) else "%.1f".format(b / 1e9)
     private fun minutes(s: Long) = if (s < 3600) "${(s + 59) / 60} min" else "${s / 3600} h ${(s % 3600) / 60} min"
-    private fun note(text: String) { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("Marqueeclouddl", text) }
+    private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("Marqueeclouddl").d(text) }
 }

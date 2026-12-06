@@ -32,7 +32,7 @@ fail=0
 # stops before a step that would start past the approved 80 s
 cap() { [ $(( $(date +%s) - T0 )) -lt 80 ] || { echo "FAIL time: 80 s used before $1" | tee -a "$OUT/result.txt"; exit 1; }; }
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeTrakt:I MarqueeProfile:I | grep -v '^-'; }
+log() { $A logcat -d -s MarqueeTrakt:D MarqueeProfile:D | grep -v '^-'; }
 # waits up to $2 s for a log line matching $1, prints the last match
 waitlog() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do log | grep -q -- "$1" && { log | grep -- "$1" | tail -1; return 0; }; sleep 0.5; done; return 1; }
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }

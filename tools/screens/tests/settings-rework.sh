@@ -19,7 +19,7 @@ HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 mkdir -p "$OUT"
 T1=$(date +%s)
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }
-log() { $A logcat -d -s MarqueeSettings:I MarqueeOrder:I | sed -n -E 's/.*Marquee(Settings|Order)[^:]*: //p'; }
+log() { $A logcat -d -s MarqueeSettings:D MarqueeOrder:D | sed -n -E 's/.*Marquee(Settings|Order)[^:]*: //p'; }
 last() { log | grep "^section $1:" | tail -1 | sed "s/^section $1: //"; }
 titles() { last "$1" | sed 's/=[^|]*//g; s/ *| */|/g; s/ *$//'; }
 key() { $A shell input keyevent "$1"; sleep 0.5; }

@@ -44,7 +44,7 @@ pass() { log "PASS $1"; }
 fail() { log "FAIL $1"; FAILS=$((FAILS+1)); }
 want() { case "$WANT" in *" $1 "*) return 0;; *) return 1;; esac; }
 
-flog() { $A logcat -d -v epoch MarqueeFallback:I '*:S' 2>/dev/null | tr -d '\r'; }
+flog() { $A logcat -d -v epoch MarqueeFallback:D '*:S' 2>/dev/null | tr -d '\r'; }
 # waitlog PATTERN SECS: until the pattern is in the MarqueeFallback log
 waitlog() { local i; for i in $(seq 1 $(( $2 * 2 ))); do flog | grep -q "$1" && return 0; sleep 0.5; done; return 1; }
 # at PATTERN [N]: the epoch seconds of the Nth match (default the first)

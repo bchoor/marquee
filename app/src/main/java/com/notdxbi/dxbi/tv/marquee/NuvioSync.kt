@@ -3,6 +3,7 @@ package com.notdxbi.dxbi.tv.marquee
 import com.notdxbi.dxbi.tv.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * What a Nuvio account carries to every TV signed in to it, beside profiles and add-ons:
@@ -45,7 +46,7 @@ object NuvioSync {
         }
         val address = try { blob()?.optJSONObject("marquee")?.optString("server_url").orEmpty() } catch (_: Exception) { "" }
         if (address.isNotEmpty() && address != MarqueeServer.address) { Prefs.setText("server_url", address); changed = true }
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvioSync", "pulled profile $i: jellyfin=${jf != null} server=${address.isNotEmpty()} changed=$changed")
+        if (LogFile.debugLogging) Timber.tag("MarqueeNuvioSync").d("pulled profile $i: jellyfin=${jf != null} server=${address.isNotEmpty()} changed=$changed")
         return changed
     }
 
@@ -67,7 +68,7 @@ object NuvioSync {
         out.put(mine)
         Nuvio.rpc("sync_push_media_servers", JSONObject().put("p_profile_id", i).put("p_servers", out))
         Emby.useSynced(mine, key)
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvioSync", "pushed jellyfin to profile $i (${out.length()} servers)")
+        if (LogFile.debugLogging) Timber.tag("MarqueeNuvioSync").d("pushed jellyfin to profile $i (${out.length()} servers)")
     }
 
     /** The first profile's TV settings blob, as the account has it (null when it has none) */
@@ -82,6 +83,6 @@ object NuvioSync {
         val b = blob() ?: JSONObject()
         b.put("marquee", (b.optJSONObject("marquee") ?: JSONObject()).put("server_url", address))
         Nuvio.rpc("sync_push_profile_settings_blob", JSONObject().put("p_profile_id", MAIN).put("p_settings_json", b).put("p_platform", "tv"))
-        if (BuildConfig.DEBUG) android.util.Log.i("MarqueeNuvioSync", "pushed server address")
+        if (LogFile.debugLogging) Timber.tag("MarqueeNuvioSync").d("pushed server address")
     }
 }

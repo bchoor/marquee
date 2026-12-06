@@ -18,6 +18,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import timber.log.Timber
 
 /**
  * Trakt, called by the app itself, one account per profile. Each profile signs in on each TV with a device
@@ -274,7 +275,7 @@ object Trakt {
                 a == null || a.code < 300 || (a.code in 400..499 && a.code != 401 && a.code != 408 && a.code != 429)
             } catch (_: Exception) { false }
             if (!ok) return@withLock
-            if (BuildConfig.DEBUG) android.util.Log.i("MarqueeTrakt", "sent row $n ${job.optString("path")} as ${profile.ifEmpty { "main" }}: ${job.optJSONObject("body")?.toString()?.take(120)}")
+            if (LogFile.debugLogging) Timber.tag("MarqueeTrakt").d("sent row $n ${job.optString("path")} as ${profile.ifEmpty { "main" }}: ${job.optJSONObject("body")?.toString()?.take(120)}")
             Store.queueDone(n)
         }
     }
