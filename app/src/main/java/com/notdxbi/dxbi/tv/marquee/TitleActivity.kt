@@ -169,6 +169,8 @@ open class TitleActivity : PageActivity() {
     private var castRow: LinearLayout? = null
     private var castZone: Zone? = null
     private var castShown: List<Tmdb.Person>? = null
+    /** TMDB's story and people are on the page: a later fill leaves them */
+    private var aboutIn = false
     /** The skeleton has been replaced by real faces: only then does ▼ go to the row */
     private var castReady = false
     private lateinit var pills: PillRow
@@ -338,11 +340,12 @@ open class TitleActivity : PageActivity() {
             Mode.MOVIE -> {
                 // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
                 // Bikram, 2026-12-06: the whole story (TMDB's overview), its tagline, and the cast as a row of faces
-                tagline = label("", 12f, Ui.MUTED, lines = 1).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC); visibility = View.GONE }
+                tagline = label("", 12f, Ui.MUTED, lines = 1, reserve = true).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC) }
                 left.addView(tagline, column(top = 8))
-                plot = label("", 13f, Ui.DESC, lines = 6).apply { setLineSpacing(0f, 1.38f) }
+                // every line keeps its height from the start: the story, its people and the cast fill in, nothing moves
+                plot = label("", 13f, Ui.DESC, lines = 6, reserve = true).apply { setLineSpacing(0f, 1.38f) }
                 left.addView(plot, column(top = 6))
-                facts = label("", 12f, Ui.MUTED, lines = 2).apply { setLineSpacing(0f, 1.45f) }
+                facts = label("", 12f, Ui.MUTED, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.45f) }
                 left.addView(facts, column(top = 8))
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
@@ -357,9 +360,9 @@ open class TitleActivity : PageActivity() {
                 left.addView(libraryLine(), column(top = 12))
             }
             Mode.EPISODE -> {
-                plot = label("", 13f, Ui.DESC, lines = 6).apply { setLineSpacing(0f, 1.42f) }
+                plot = label("", 13f, Ui.DESC, lines = 6, reserve = true).apply { setLineSpacing(0f, 1.42f) }
                 left.addView(plot, column(top = GAP))
-                facts = label("", 12f, Ui.MUTED, lines = 3).apply { setLineSpacing(0f, 1.45f) }
+                facts = label("", 12f, Ui.MUTED, lines = 3, reserve = true).apply { setLineSpacing(0f, 1.45f) }
                 left.addView(facts, column(top = GAP))
                 downloadNote = label("", 12f, Ui.MUTED).apply { visibility = View.GONE }
                 left.addView(downloadNote, column(top = GAP))
@@ -706,7 +709,8 @@ open class TitleActivity : PageActivity() {
 
     /** The movie page's last line: "In Jellyfin · 4K DV · Atmos · 61.2 GB" or the download's state, and "Plays: …" at the right */
     private fun libraryLine(): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.FILL, 6, this@TitleActivity); setPadding(dp(10), dp(6), dp(10), dp(6)); visibility = View.GONE }
+        // hidden, never gone: its space stays, so the page never moves when sources come and go (Bikram, 2026-12-06)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.FILL, 6, this@TitleActivity); setPadding(dp(10), dp(6), dp(10), dp(6)); visibility = View.INVISIBLE }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         movieLibText = label("", 11f, Ui.MUTED)
         row.addView(movieLibText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -737,7 +741,7 @@ open class TitleActivity : PageActivity() {
         }
         val best = pick()
         libPlays?.text = if (best == null || best.local) "" else "Plays: ${Source.chipLabel(best.provider)} ${best.resLabel}"
-        box.visibility = if (movieLibText?.text.isNullOrEmpty() && libPlays?.text.isNullOrEmpty() && downloadNote.visibility != View.VISIBLE) View.GONE else View.VISIBLE
+        box.visibility = if (movieLibText?.text.isNullOrEmpty() && libPlays?.text.isNullOrEmpty() && downloadNote.visibility != View.VISIBLE) View.INVISIBLE else View.VISIBLE
     }
 
     /** The header: the poster, and beside it (to its foot) the logo or name, the lines under it and the round icons */
@@ -778,10 +782,10 @@ open class TitleActivity : PageActivity() {
         progress.addView(track, LinearLayout.LayoutParams(dp(PROGRESS_W), dp(4)).apply { marginStart = dp(10) })
         info.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         // a show: its description (TMDB's whole overview when it has one), and who's in it
-        sdesc = label("", 11f, Ui.SDESC, lines = 3).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
+        sdesc = label("", 11f, Ui.SDESC, lines = 3, reserve = mode == Mode.SHOW).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
         info.addView(sdesc, LinearLayout.LayoutParams(dp(SDESC_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         if (mode == Mode.SHOW) {
-            showCast = label("", 11f, Ui.MUTED, lines = 1)
+            showCast = label("", 11f, Ui.MUTED, lines = 1, reserve = true)
             info.addView(showCast, LinearLayout.LayoutParams(dp(SDESC_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
@@ -1259,6 +1263,8 @@ open class TitleActivity : PageActivity() {
         trailerButton?.visibility = if (trailerYt != null) View.VISIBLE else View.GONE
         when (mode) {
             Mode.MOVIE -> {
+                // the page fills again as details refresh: TMDB's story and people stay once in (they flipped back and forth)
+                if (aboutIn) { paintMeta(); loadAbout(m); return }
                 plot.text = item.description
                 facts.text = factLines(listOf("Starring" to names(m, "cast", 3)), listOf("Director" to names(m, "director", 2), "Awards" to awards(m)))
                 paintMeta()
@@ -1269,13 +1275,13 @@ open class TitleActivity : PageActivity() {
                 val (s, e) = seasonEpisode(videoId)
                 kicker.text = "SEASON $s  ·  EPISODE $e"
                 epTitle.text = ep?.optString("name", ep.optString("title")).orEmpty().ifEmpty { "Episode $e" }
-                plot.text = ep?.optString("overview").orEmpty().ifEmpty { ep?.optString("description").orEmpty() }.ifEmpty { item.description }
-                facts.text = if (ep == null) "" else factLines(listOf("Starring" to names(ep, "cast", 3)), listOf("Directed by" to names(ep, "director", 2), "Written by" to names(ep, "writer", 2)))
+                if (!aboutIn) plot.text = ep?.optString("overview").orEmpty().ifEmpty { ep?.optString("description").orEmpty() }.ifEmpty { item.description }
+                if (!aboutIn) facts.text = if (ep == null) "" else factLines(listOf("Starring" to names(ep, "cast", 3)), listOf("Directed by" to names(ep, "director", 2), "Written by" to names(ep, "writer", 2)))
                 ep?.optString("thumbnail")?.takeIf { it.startsWith("http") }?.let { backdrop.load(it) }
                 paintMeta(ep)
             }
             Mode.SHOW -> {
-                sdesc.text = item.description
+                if (!aboutIn) sdesc.text = item.description
                 paintMeta()
                 loadEpisodes(m)
             }
@@ -1297,11 +1303,12 @@ open class TitleActivity : PageActivity() {
             val show = if (mode == Mode.EPISODE) Tmdb.about(imdb, item.type) else null
             val a = Tmdb.about(imdb, item.type, s, e) ?: return@launch
             if (item.id + "|" + videoId != shown || isFinishing) return@launch
+            aboutIn = true
             fun names(list: List<String>, n: Int) = list.take(n).joinToString(", ")
             when (mode) {
                 Mode.MOVIE -> {
                     if (a.overview.length > plot.text.length) plot.text = a.overview
-                    tagline?.apply { text = a.tagline; visibility = if (a.tagline.isEmpty()) View.GONE else View.VISIBLE }
+                    tagline?.text = a.tagline
                     val cast = a.cast.map { it.name }
                     facts.text = factLines(
                         if (a.cast.isEmpty()) listOf("Starring" to names(m.optJSONArray("cast").strings(), 3)) else emptyList(),
@@ -1796,7 +1803,7 @@ open class TitleActivity : PageActivity() {
 
     private fun select(id: String) {
         if (mode == Mode.COLLECTION) { films.firstOrNull { it.id == id }?.let { selectFilm(it) }; return }
-        videoId = id
+        videoId = id; aboutIn = false
         episodeLabel = labelFor(id)
         rows.choose(id)
         forgetSources()
@@ -1807,7 +1814,7 @@ open class TitleActivity : PageActivity() {
     private fun selectFilm(f: Collections.Film, load: Boolean = true) {
         resetDownload()
         target = f.item()
-        videoId = f.id
+        videoId = f.id; aboutIn = false
         val folding = mode == Mode.COLLECTION && (films.indexOf(f) <= 0) != headOpen
         // the fold check reads which film the remote reached, so a walk that never folds says so
         if (LogFile.debugLogging && mode == Mode.COLLECTION) Timber.tag("Marquee").d("fold: chose film ${films.indexOf(f)} of ${films.size}, folding $folding")
