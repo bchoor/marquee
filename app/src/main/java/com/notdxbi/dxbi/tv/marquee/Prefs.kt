@@ -139,6 +139,13 @@ object Prefs {
     /** 0 off, 1 forced only, 2 always */
     val subtitles get() = choice("subs", 1)
     val subtitleLanguage get() = listOf("en", "hi", "es")[choice("sub_lang", 0).coerceIn(0, 2)]
+    /** The viewer's own language, for the meta line's language tag: the audio language picked in Settings, else the
+     *  subtitle language picked there, else the TV's system language (Bikram, 2026-12-06) */
+    val homeLanguage: String get() = when {
+        has("a_lang") && audioLanguage != null -> audioLanguage!!
+        has("sub_lang") -> subtitleLanguage
+        else -> java.util.Locale.getDefault().language
+    }
     /** Which subtitle starts when several are in the language: one inside the video beats an add-on's; SDH beats plain */
     val subsFileFirst get() = on("sub_file_first", true)
     val subsSdhFirst get() = on("sub_sdh_first", true)
