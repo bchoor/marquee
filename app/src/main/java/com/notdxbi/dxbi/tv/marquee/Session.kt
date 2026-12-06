@@ -199,11 +199,8 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         val h = ctx.dp(if (wide) (if (compact) 99 else 112) else (if (compact) 150 else 168))
         val card = FrameLayout(ctx).apply {
             layoutParams = if (wide && !below) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
-            background = round(Ui.SURFACE_2, 8, ctx)
-            foreground = icon(ctx, com.notdxbi.dxbi.tv.R.drawable.mq_focus)
-            clipToOutline = true
-            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            focusGrow(Ui.GROW)
+            // the one focus card: ring on the card's own 8 dp edge (the old ring was 10 dp on an 8 dp card)
+            focusCard(8, Ui.SURFACE_2)
         }
         // the title shows while the picture loads (or when there is none)
         val title = ctx.label("", 13f, bold = true, lines = 3).apply { setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(14)) }

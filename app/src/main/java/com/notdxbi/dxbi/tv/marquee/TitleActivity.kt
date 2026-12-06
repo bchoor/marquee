@@ -434,6 +434,7 @@ open class TitleActivity : PageActivity() {
         addSheet(sheet)
         buildSheet()
         declareZones()
+        if (!asOverlay) fitCheck(mode.name.lowercase(), page)
         if (!asOverlay) playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
         // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
         if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
@@ -1305,21 +1306,11 @@ open class TitleActivity : PageActivity() {
                 gravity = Gravity.CENTER_HORIZONTAL
                 // the words never reach the ring: room inside on every side
                 setPadding(dp(6), dp(5), dp(6), dp(4))
-                // one rounded shape, same bounds and radius for both: a solid fill under the content, and the white
-                // ring drawn over everything on the card's own edge (Bikram, 2026-12-06: a dark gap between ring and fill)
-                background = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, this@TitleActivity))
-                    addState(intArrayOf(), round(Ui.CLEAR, 8, this@TitleActivity))
-                }
-                foreground = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.CLEAR, 8, this@TitleActivity, 2, android.graphics.Color.WHITE))
-                    addState(intArrayOf(), round(Ui.CLEAR, 8, this@TitleActivity))
-                }
-                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                // the one focus card: filled and ringed only under the remote, on its own 8 dp edge
+                focusCard(8, Ui.CLEAR, Ui.SURFACE_2)
                 contentDescription = p.name
                 isFocusable = true
                 isClickable = true
-                setOnFocusChangeListener { v, has -> v.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f).setDuration(120).start() }
                 setOnClickListener {
                     startActivity(android.content.Intent(this@TitleActivity, SearchActivity::class.java)
                         .setAction(android.content.Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY, p.name))
