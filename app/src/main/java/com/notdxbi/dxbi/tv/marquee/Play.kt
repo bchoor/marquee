@@ -658,6 +658,7 @@ object Play : PlaybackBus.Listener {
         // armed again for a later crash (its catch-up is due again then)
         armed = JSONObject(saved).apply { remove("caughtUp"); put("pid", android.os.Process.myPid()) }.toString(); left = false
         Prefs.setText(INTERRUPTED, armed)
+        android.util.Log.i("MarqueeLog", "playback resume ${item.name} (after an interrupted run)")
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
