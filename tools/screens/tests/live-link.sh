@@ -8,6 +8,8 @@
 #  C3 on the spiky line, Stats > Connection (its rows as logged when the panel draws them, plus a screenshot) shows Cushion, Longest gap, Delivery and a 30 s sparkline; Delivery's median
 #     and worst match the stand-in's own send times (last 10 segments) within 0.1x, Longest gap the line's 1 s gaps
 #     within 1 s, and Cushion the player's cushion log within 1 s
+#  C12 (Bikram, 2026-12-06: "if I need 8 megabits, that I'm able to get uniformly 8 megabits") on the same panel, Stream needs shows the
+#     stand-in's own rate (its segments' average size over 2 s) within 1 Mbps
 set -u
 OUT=${OUT:-screens}
 PORT=${PORT:-8097}
@@ -87,6 +89,10 @@ print("%d panel: Cushion '%s' | Longest gap '%s' | Delivery '%s' | Last 30 s '%s
 PY
 )
 res C3 "${C3%% *}" "${C3#* }"
+NEED=$(grep -o 'Stream needs: [^|]*' "$WORK/panel.txt" | head -1)
+RATE=$(python3 -c "import os,sys; d=sys.argv[1]; f=[os.path.getsize(os.path.join(d,x)) for x in os.listdir(d) if x.endswith('.ts')]; print('%.2f' % (sum(f)/len(f)*8/2/1e6))" "$WORK/h")
+if python3 -c "import re,sys; m=re.search(r'(\d+) Mbps', sys.argv[1]); sys.exit(0 if m and abs(int(m.group(1)) - float(sys.argv[2])) <= 1 else 1)" "$NEED" "$RATE"; then res C12 1 "panel '$NEED'; stand-in $RATE Mbps"
+else res C12 0 "panel '${NEED:-no row}'; stand-in $RATE Mbps"; fi
 
 # C2: a steady 4 Mbps line
 serve "4"

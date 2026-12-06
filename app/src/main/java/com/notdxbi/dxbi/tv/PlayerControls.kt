@@ -1074,9 +1074,12 @@ class PlayerControls(
         )
     }
 
-    /** What the video needs, bits a second: the file's own figure, or measured as it's read */
+    /**
+     * What the video needs, bits a second: the stream's own figure (an HLS master playlist's BANDWIDTH), or measured as
+     * it's read; live HLS often has neither, so then what the last pieces held (LiveLink)
+     */
     private fun needsBits(): Long? = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
-        ?: Bitrates.of(v.id).takeIf { it > 0 } }
+        ?: Bitrates.of(v.id).takeIf { it > 0 } } ?: link.neededBits()
 
     private fun linkStatus() = link.verdict(exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady)
 

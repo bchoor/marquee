@@ -14,12 +14,13 @@ import androidx.media3.exoplayer.source.MediaLoadData
  *   real time. The middle (median) of the last 10, and the worst.
  * - Longest gap: the longest run of whole seconds, in the last 2 minutes, when the player was waiting on a load and
  *   (almost) nothing arrived.
+ * - What the stream needs: the pieces' bytes over the seconds they hold, when the player doesn't know its bitrate.
  * - The last 30 s of what arrived, a second at a time, for the sparkline.
  * Fed by the player's load events and a once-a-second count of the app's received bytes, all on the main thread.
  */
 @UnstableApi
 class LiveLink {
-    private class Piece(val at: Long, val ratio: Float)
+    private class Piece(val at: Long, val ratio: Float, val bytes: Long, val mediaMs: Long)
     private val pieces = ArrayDeque<Piece>()
     private val gaps = ArrayDeque<Pair<Long, Int>>()
     private val perSecond = ArrayDeque<Long>()
@@ -36,7 +37,7 @@ class LiveLink {
             if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || loadEventInfo.loadDurationMs <= 0) return
             val start = mediaLoadData.mediaStartTimeMs; val end = mediaLoadData.mediaEndTimeMs
             if (start == C.TIME_UNSET || end == C.TIME_UNSET || end <= start) return
-            pieces.addLast(Piece(android.os.SystemClock.elapsedRealtime(), (end - start).toFloat() / loadEventInfo.loadDurationMs))
+            pieces.addLast(Piece(android.os.SystemClock.elapsedRealtime(), (end - start).toFloat() / loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded, end - start))
             while (pieces.size > 10) pieces.removeFirst()
         }
     }
@@ -58,6 +59,14 @@ class LiveLink {
     /** The middle of the last 10 pieces' delivery (x real time), or null before any */
     fun median(): Float? = pieces.map { it.ratio }.sorted().takeIf { it.isNotEmpty() }?.let { it[it.size / 2] }
     fun worst(): Float? = pieces.minOfOrNull { it.ratio }
+    /**
+     * What the stream needs, bits a second, measured from the last 10 pieces: their bytes over the seconds of video
+     * they hold (sound included). For HLS live, where the player's own bitrate is often unknown (no master playlist).
+     */
+    fun neededBits(): Long? {
+        val ms = pieces.sumOf { it.mediaMs }.takeIf { it > 0 } ?: return null
+        return pieces.sumOf { it.bytes } * 8 * 1000 / ms
+    }
     /** Seconds, the longest gap in the last 2 minutes (one still going counts) */
     fun longestGapS(): Int = maxOf(gaps.maxOfOrNull { it.second } ?: 0, quiet)
 
