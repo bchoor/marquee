@@ -103,6 +103,7 @@ object Sports {
     suspend fun loadLive(addons: List<Addon>) = offMain {
         val addon = addons.firstOrNull(::live)
         if (addon == null) { liveNow = emptyList(); upcoming = emptyList(); return@offMain }
+        Api.liveBases = setOf(addon.base + "/")
         val (now, next) = coroutineScope {
             val a = async { liveCatalog(addon, LIVE_CATALOG) }
             val b = async { liveCatalog(addon, UPCOMING_CATALOG) }
