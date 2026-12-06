@@ -334,7 +334,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** New events in: the open section (the first with games until the remote opens one), and the same line kept */
     private fun refreshPanel() {
-        val was = paneLines().getOrNull(paneIdx)
+        // the line the remote was on, as last drawn (a follow may have added or removed lines since)
+        val was = drawnLines.getOrNull(paneIdx)
         // the remote waited on a header while its section had no sports: it lands on the first one once they load
         val hadPick = picked != null
         if (!sectionPicked && !userMoved) openSection = Sports.Section.values().firstOrNull { Sports.entries(it).isNotEmpty() } ?: Sports.Section.LIVE
@@ -361,6 +362,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun drawPanel() {
         if (!::sportsPanel.isInitialized || sportsPanel.visibility != View.VISIBLE) return
         val lines = paneLines()
+        drawnLines = lines
         val on = sportsPanel.hasFocus()
         sportsPane.clear()
         lines.forEachIndexed { i, l ->
@@ -383,6 +385,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (sig != lastPanel) { lastPanel = sig; Timber.tag("MarqueeSports").d(sig) } }
     }
     private var lastPanel = ""
+    private var drawnLines: List<PaneLine> = emptyList()
 
     private fun backToLive() {
         finish()
