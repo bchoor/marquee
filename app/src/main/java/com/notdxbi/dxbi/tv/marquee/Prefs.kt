@@ -146,6 +146,8 @@ object Prefs {
     val subtitleSize get() = listOf(0.045f, 0.055f, 0.067f)[choice("sub_size", 0).coerceIn(0, 2)]
     val subtitleBox get() = choice("sub_bg", 0) == 1
     val matchFrameRate get() = on("match_fps", true)
+    /** Settings → Player: every non-live film starts from the front at once, its end index read on the side, as Easynews does (default off) */
+    val earlyStart get() = on("early_start", false)
     /** Settings → Subtitles: subtitles dimmed on HDR10, HLG and Dolby Vision video (as Nuvio does, one fixed level) */
     val subtitleHdrDim get() = on("sub_hdr_dim", false)
 
