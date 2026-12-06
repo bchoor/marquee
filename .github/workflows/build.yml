@@ -53,7 +53,6 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v4
-        with:
 
       - name: Release tag matches version.txt and has notes
         if: env.RELEASE == 'true'
