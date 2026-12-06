@@ -70,10 +70,10 @@ seen=$(python3 -I - "$WORK/u.xml" <<'PY'
 import re, sys
 x = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
 t = set(re.findall(r'text="([^"]*)"', x))
-print(",".join(w for w in ["▼  LIVE", "Basketball", "American Football", "Soccer", "Curling", "▸  UPCOMING", "▸  RERUNS", "Networks", "Tennis"] if w in t))
+print(",".join(w for w in ["▼  LIVE", "Basketball", "American Football", "Soccer", "Curling", "▶  UPCOMING", "▶  RERUNS", "Networks", "Tennis"] if w in t))
 PY
 )
-res P1 $([ "$p" = "$want1" ] && [ "$seen" = "▼  LIVE,Basketball,American Football,Soccer,Curling,▸  UPCOMING,▸  RERUNS" ] && echo 1 || echo 0) "panel='$p' on screen='$seen'"
+res P1 $([ "$p" = "$want1" ] && [ "$seen" = "▼  LIVE,Basketball,American Football,Soccer,Curling,▶  UPCOMING,▶  RERUNS" ] && echo 1 || echo 0) "panel='$p' on screen='$seen'"
 skip=$(grep -c 'GET /live/catalog/tv/nuvio_sports_live/skip=100.json' "$WORK/standin.log")
 res P6 $([ "$p" = "$want1" ] && [ "$skip" -ge 1 ] && echo 1 || echo 0) "LIVE=$(echo "$p" | sed -n 's/^v LIVE=\([0-9]*\).*/\1/p') skip=100 asked=$skip"
 

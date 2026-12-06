@@ -35,6 +35,18 @@ object QuickMenu {
     /** A poster's menu (mock s-quick): Play, Trailer, My List, More like this. A collection's: Play next film, My List, More like this */
     fun show(activity: Activity, anchor: View, item: Item) {
         val list = mutableListOf<Entry>()
+        // a live or upcoming game: Play and Follow (kept apart from My List)
+        if (Sports.isGame(item)) {
+            list += Session.playWord(item).let { w -> Entry(Icons.play(w.startsWith("Resume")), w) { play(activity, item) } }
+            val on = Sports.following(item.id)
+            list += Entry(if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark, if (on) "Unfollow" else "Follow game") {
+                Sports.setFollowing(item.id, !on)
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) android.util.Log.i("MarqueeSports", "follow ${item.name}: ${!on}")
+                (activity as? Listener)?.listChanged()
+            }
+            menu(activity, anchor, list)
+            return
+        }
         val collection = item.type == Collections.TYPE
         list += if (collection) Entry(R.drawable.ic_mq_play, "Play next film") { Session.open(activity, item, autoplay = true) }
             else Session.playWord(item).let { w -> Entry(Icons.play(w.startsWith("Resume")), w) { play(activity, item) } }
