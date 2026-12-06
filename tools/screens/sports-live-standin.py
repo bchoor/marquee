@@ -91,8 +91,12 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/sss/catalog/movie/"):
             c = p[len("/sss/catalog/movie/"):-len(".json")].partition("/")[0]
             if c not in SSS or "skip=" in p: return self.send(200, {"metas": []})
-            return self.send(200, {"metas": [{"id": "%s:%d" % (c.split("-")[0], i), "type": "movie", "name": n, "poster": "",
-                                              "posterShape": "landscape", "background": "", "releaseInfo": d} for i, (n, d) in enumerate(SSS[c])]})
+            # sports-fresh.sh: once MEDIA_DIR/ufc-new exists, SSS has a new UFC event (yesterday)
+            events = list(SSS[c])
+            if c == "ufc-recent" and os.path.exists(os.path.join(MEDIA, "ufc-new")):
+                events.insert(0, ("UFC 335", (NOW - datetime.timedelta(days=1)).strftime("%Y-%m-%d")))
+            return self.send(200, {"metas": [{"id": "%s:%s" % (c.split("-")[0], n.replace(" ", "")), "type": "movie", "name": n, "poster": "",
+                                              "posterShape": "landscape", "background": "", "releaseInfo": d} for n, d in events]})
         if p == "/live/manifest.json": return self.send(200, live_manifest())
         if p.startswith("/live/catalog/tv/"):
             c = p[len("/live/catalog/tv/"):-len(".json")].partition("/")[0]

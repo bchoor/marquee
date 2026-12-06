@@ -168,6 +168,8 @@ object Api {
     private fun keepFor(url: okhttp3.HttpUrl): Int {
         val path = url.encodedPath
         return when {
+            // SerioussportSync's catalogs: new events show within 10 min (Bikram, 2026-12-06)
+            path.contains("/catalog/") && shortLived.any { url.toString().startsWith(it) } -> Sports.freshSecs()
             url.host == "api.themoviedb.org" -> 6 * 3600
             path.contains("/stream/") || path.contains("/subtitles/") -> -1
             url.host.endsWith("trakt.tv") || url.host == "api.strem.io" || url.host.endsWith("stremio.com") -> -1
@@ -178,6 +180,9 @@ object Api {
             else -> 0
         }
     }
+
+    /** Add-on bases whose catalogs are kept 10 min, not 1 h (Sports sets SerioussportSync's) */
+    @Volatile var shortLived: Set<String> = emptySet()
 
     private val keep = okhttp3.Interceptor { chain ->
         val req = chain.request()
