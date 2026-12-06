@@ -199,11 +199,8 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         val h = ctx.dp(if (wide) (if (compact) 99 else 112) else (if (compact) 150 else 168))
         val card = FrameLayout(ctx).apply {
             layoutParams = if (wide && !below) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
-            background = round(Ui.SURFACE_2, 8, ctx)
-            foreground = icon(ctx, com.notdxbi.dxbi.tv.R.drawable.mq_focus)
-            clipToOutline = true
-            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            focusGrow(Ui.GROW)
+            // the one focus card: ring on the card's own 8 dp edge (the old ring was 10 dp on an 8 dp card)
+            focusCard(8, Ui.SURFACE_2)
         }
         // the title shows while the picture loads (or when there is none)
         val title = ctx.label("", 13f, bold = true, lines = 3).apply { setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(14)) }
@@ -347,8 +344,34 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
     val rows = mutableListOf<Row>()
     private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16) }
 
+    /**
+     * Each row's own sideways place (its first card on screen and that card's offset), kept as the row scrolls, and put
+     * back whenever the row is bound or comes back on screen, so Up finds the card you left (Bikram, 2026-12-06; the
+     * emulator showed a row coming back at its start in 3 of 5 runs when this was left to RecyclerView)
+     */
+    private val places = HashMap<String, Pair<Int, Int>>()
+
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = rows[position].title.hashCode().toLong()
+
+    private fun keep(holder: Holder) {
+        val lm = holder.list.layoutManager as? LinearLayoutManager ?: return
+        if (holder.shows.isEmpty() || holder.list.childCount == 0) return
+        val first = lm.findFirstVisibleItemPosition().takeIf { it >= 0 } ?: return
+        val v = lm.findViewByPosition(first) ?: return
+        places[holder.shows] = first to (v.left - holder.list.paddingLeft)
+    }
+    private fun putBack(holder: Holder) {
+        val (first, off) = places[holder.shows] ?: return
+        val lm = holder.list.layoutManager as? LinearLayoutManager ?: return
+        val now = lm.findFirstVisibleItemPosition()
+        val v = if (now >= 0) lm.findViewByPosition(now) else null
+        if (now == first && v != null && v.left - holder.list.paddingLeft == off) return
+        lm.scrollToPositionWithOffset(first, off)
+    }
+    override fun onViewRecycled(holder: Holder) { keep(holder) }
+    override fun onViewDetachedFromWindow(holder: Holder) { keep(holder) }
+    override fun onViewAttachedToWindow(holder: Holder) { putBack(holder) }
 
     class Holder(view: LinearLayout, val title: android.widget.TextView, val list: RecyclerView) : RecyclerView.ViewHolder(view) {
         /** The row this holder shows: the same row again keeps its cards and only redraws the changed ones */
@@ -369,7 +392,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         // the row's name sits 12 dp above its cards (6 here and 6 of the list's room for the focus)
         val title = ctx.label("", 16f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(6)) }
         val list = scrollList(ctx).apply {
-            layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false).apply { initialPrefetchItemCount = 6 }
+            layoutManager = CardRowLayout(ctx).apply { initialPrefetchItemCount = 6 }
             setRecycledViewPool(pool)
             // room for the focused card to grow and show its whole ring
             setPadding(ctx.dp(16), ctx.dp(6), ctx.dp(48), ctx.dp(6))
@@ -379,7 +402,12 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         }
         box.addView(title)
         box.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        return Holder(box, title, list)
+        val holder = Holder(box, title, list)
+        // the row's place is noted whenever it settles after the remote moved it
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { if (dx != 0 && rv.isAttachedToWindow) keep(holder) }
+        })
+        return holder
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.kind, it.items, it.heading, it.count) }) {
@@ -399,8 +427,12 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         val cards = holder.list.adapter as? CardsAdapter
         val below = row.kind == Sports.KIND
         if (cards != null && holder.shows == row.title && cards.wide == row.wide && cards.below == below) cards.set(row.items)
-        else holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact, below = below)
+        else {
+            if (holder.shows != row.title) keep(holder)
+            holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact, below = below)
+        }
         holder.shows = row.title
+        putBack(holder)
     }
 }
 

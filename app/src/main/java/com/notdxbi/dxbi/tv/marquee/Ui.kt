@@ -367,6 +367,27 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
 }
 
 /** Grows a little and gets a white ring when the remote is on it (Netflix-style focus) */
+/**
+ * The one focus card (Bikram, 2026-12-06): fill, ring and clip are one rounded shape of [radiusDp], so the ring sits on
+ * the card's own edge; the ring is 3 dp white over everything (accent while OK is held), and the card grows by [Ui.GROW].
+ * [fill] is the card at rest, [focusFill] under the remote (a cast card fills only when focused).
+ */
+fun View.focusCard(radiusDp: Int, fill: Int, focusFill: Int = fill) {
+    val ctx = context
+    background = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), round(focusFill, radiusDp, ctx))
+        addState(intArrayOf(), round(fill, radiusDp, ctx))
+    }
+    foreground = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), round(Ui.CLEAR, radiusDp, ctx, 3, Ui.ACCENT))
+        addState(intArrayOf(android.R.attr.state_focused), round(Ui.CLEAR, radiusDp, ctx, 3, android.graphics.Color.WHITE))
+        addState(intArrayOf(), round(Ui.CLEAR, radiusDp, ctx))
+    }
+    clipToOutline = true
+    outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+    focusGrow(Ui.GROW)
+}
+
 fun View.focusGrow(scale: Float = 1.06f) {
     isFocusable = true
     isClickable = true
@@ -512,6 +533,29 @@ class PaneList(ctx: Context, private val name: String, private val horizontal: B
     }
 }
 
+/**
+ * Debug builds: the fit check (Bikram, 2026-12-06: every page fits the screen). [delayMs] after it is laid out (data in),
+ * logs the lowest focusable view of [root] against the safe bottom (screen − 16 dp): tag MarqueeFit, "ok true|false".
+ */
+fun fitCheck(name: String, root: View, delayMs: Long = 4000) {
+    if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return
+    root.postDelayed({
+        val d = root.resources.displayMetrics.density
+        val safe = root.resources.displayMetrics.heightPixels - (16 * d).toInt()
+        var low = 0; var who = ""
+        val at = IntArray(2)
+        fun walk(v: View) {
+            if (!v.isShown) return
+            // a list scrolls its own items: only its frame has to fit
+            val list = v is androidx.recyclerview.widget.RecyclerView || v is android.widget.ScrollView
+            if (v.isFocusable || (list && v.hasFocusable())) { v.getLocationOnScreen(at); val b = at[1] + v.height; if (b > low) { low = b; who = v.contentDescription?.toString() ?: v.javaClass.simpleName } }
+            if (v is ViewGroup && !list) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
+        Timber.tag("MarqueeFit").i("fit $name lowest ${(low / d).toInt()} dp ($who), safe ${(safe / d).toInt()} dp, ok ${low <= safe}")
+    }, delayMs)
+}
+
 /** Debug builds: where a focused row of a scrolling pane landed, for the pane test (tools/screens/tests/pane-scroll.sh) */
 fun paneSeen(name: String, v: View, index: Int, count: Int) {
     if (!com.notdxbi.dxbi.tv.BuildConfig.DEBUG) return
@@ -522,6 +566,28 @@ fun paneSeen(name: String, v: View, index: Int, count: Int) {
         val sh = v.resources.displayMetrics.heightPixels
         Timber.tag("MarqueePane").i("pane $name row ${index + 1} of $count: ${loc[1]}-${loc[1] + v.height} of $sh, whole ${loc[1] >= 0 && loc[1] + v.height <= sh}")
     }, 400)
+}
+
+/**
+ * Every sideways row of cards scrolls one way (Bikram, 2026-12-06: "one scroll rule"): the row moves only when the
+ * focused card would leave it, and then just enough to show that card whole plus a third of the next one, so
+ * Left/Right never makes the row jump and the card under the remote is always whole.
+ */
+class CardRowLayout(ctx: Context) : androidx.recyclerview.widget.LinearLayoutManager(ctx, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false) {
+    override fun requestChildRectangleOnScreen(parent: androidx.recyclerview.widget.RecyclerView, child: View, rect: android.graphics.Rect,
+                                               immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+        val peek = child.width / 3
+        val start = parent.paddingLeft
+        val end = parent.width - parent.paddingRight
+        val dx = when {
+            child.left - peek < start -> child.left - peek - start
+            child.right + peek > end -> child.right + peek - end
+            else -> 0
+        }
+        if (dx == 0) return false
+        if (immediate) parent.scrollBy(dx, 0) else parent.smoothScrollBy(dx, 0)
+        return true
+    }
 }
 
 /** A list or row of cards */

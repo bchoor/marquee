@@ -253,11 +253,44 @@ abstract class PageActivity : AppCompatActivity() {
         val rowCount = rows.adapter?.itemCount ?: 0
         val count = list.adapter?.itemCount ?: 0
         return when (dir) {
-            View.FOCUS_UP -> (r > 0).also { if (it) focusCard(rows, r - 1, c) }
-            View.FOCUS_DOWN -> (r < rowCount - 1).also { if (it) focusCard(rows, r + 1, c) }
+            // Up/Down land on the card straight above/below on screen, never on the same number: each row keeps its
+            // own scroll, so poster 15 in a scrolled row sits over poster 5 in the next (Bikram, 2026-12-06)
+            View.FOCUS_UP -> (r > 0).also { if (it) focusNear(rows, r - 1, card) }
+            View.FOCUS_DOWN -> (r < rowCount - 1).also { if (it) focusNear(rows, r + 1, card) }
             View.FOCUS_LEFT -> (c > 0).also { if (it) focusAt(list, c - 1) }
             else -> (c < count - 1).also { if (it) focusAt(list, c + 1) }
         }
+    }
+
+    /** Puts the remote on the card of row [row] whose centre is nearest [from]'s on screen; the row is not scrolled */
+    private fun focusNear(rows: RecyclerView, row: Int, from: View) {
+        val at = IntArray(2).also { from.getLocationOnScreen(it) }
+        val x = at[0] + from.width / 2
+        fun land(list: RecyclerView): Boolean {
+            var best: View? = null
+            var gap = Int.MAX_VALUE
+            for (i in 0 until list.childCount) {
+                val v = list.getChildAt(i)
+                if (!v.isFocusable && !v.hasFocusable()) continue
+                v.getLocationOnScreen(at)
+                val d = kotlin.math.abs(at[0] + v.width / 2 - x)
+                if (d < gap) { gap = d; best = v }
+            }
+            return best?.requestFocus() == true
+        }
+        // the row goes to the top as before (scrolling the page up or down moves no row sideways)
+        val box = rows.layoutManager?.findViewByPosition(row)
+        if (box != null && box.top == rows.paddingTop) innerList(box)?.let { if (land(it)) return }
+        (rows.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
+        // land once the frame's layout is finished: a row coming back on screen is laid out more than once in that frame,
+        // and between passes reads as scrolled to its start (emulator trace, 2026-12-06: offset 0 -> 1762 -> 0 -> 1762)
+        rows.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (rows.viewTreeObserver.isAlive) rows.viewTreeObserver.removeOnPreDrawListener(this)
+                innerList(rows.layoutManager?.findViewByPosition(row))?.let { if (!land(it)) it.getChildAt(0)?.requestFocus() }
+                return true
+            }
+        })
     }
 
     /** Puts the remote on item [pos] of [list], scrolling to it first when it isn't laid out */
