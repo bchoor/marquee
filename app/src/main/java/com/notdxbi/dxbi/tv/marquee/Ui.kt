@@ -591,7 +591,11 @@ class CardRowLayout(ctx: Context) : androidx.recyclerview.widget.LinearLayoutMan
 }
 
 /** A list or row of cards */
-fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).clipsOwnEdges()
+/**
+ * Every list's scroller. A list never holds the remote itself, only its cards do (Bikram, 2026-12-06): RecyclerView is
+ * focusable by default, and with no card laid out Android parked the remote on the bare list, where it shows nowhere.
+ */
+fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).clipsOwnEdges().apply { isFocusable = false }
 
 /**
  * A round icon button that opens into a pill with its name while the remote is on it ("Trailer",

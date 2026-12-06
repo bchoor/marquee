@@ -165,6 +165,8 @@ abstract class PageActivity : AppCompatActivity() {
         root.addView(exitNote, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(56) })
         setContentView(root)
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+            // debug builds (search-down-proof.sh): every focus change, and whether the view that lost it is still there
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("old=${who(old)} attached=${old?.isAttachedToWindow} shown=${old?.isShown} now=${who(now)} lastZone=${lastZone?.name}")
             movedAt = android.os.SystemClock.uptimeMillis()
             val inMenu = now != null && menu.contains(now)
             if (now != null && !inMenu) menuOpen = false
@@ -197,11 +199,18 @@ abstract class PageActivity : AppCompatActivity() {
      * remote is still where Android dropped it. Content changing never moves the remote to another zone.
      */
     private fun keepZone(old: View, dropped: View) {
-        val z = zoneList.firstOrNull { it.last === old } ?: return
+        val z = zoneList.firstOrNull { it.last === old }
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone zone=${z?.name} lasts=${zoneList.joinToString { "${it.name}:${who(it.last)}" }} dropped=${who(dropped)}")
+        if (z == null) return
         if (z.contains(dropped)) return
         root.post {
-            if (sheet != null || menuOpen || (currentFocus != null && currentFocus !== dropped)) return@post
-            if (!focus(z)) dropped.takeIf { it.isAttachedToWindow }?.requestFocus()
+            if (sheet != null || menuOpen || (currentFocus != null && currentFocus !== dropped)) {
+                if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone skipped: sheet=${sheet != null} menu=$menuOpen focus=${who(currentFocus)}")
+                return@post
+            }
+            val ok = focus(z)
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone focus(${z.name})=$ok now=${who(currentFocus)}")
+            if (!ok) dropped.takeIf { it.isAttachedToWindow }?.requestFocus()
         }
     }
 
@@ -634,8 +643,6 @@ abstract class PageActivity : AppCompatActivity() {
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && dir == View.FOCUS_DOWN && event.repeatCount == 0) downTrace()
         // nothing has the remote (a removed card, rows still loading): the page puts it back, Android never picks
         var f = currentFocus
-        // the remote on a bare list (Android parks it there while a card hands over its buttons) is as good as nowhere
-        if (f is androidx.recyclerview.widget.RecyclerView && event.repeatCount > 0 && !legacyHold()) f = null
         if (f == null) {
             if (zoneList.isEmpty()) return super.dispatchKeyEvent(event)
             back2page()

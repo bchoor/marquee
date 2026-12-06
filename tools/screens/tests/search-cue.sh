@@ -43,15 +43,12 @@ waitshown qqxjzvkw
 
 # --- C5, C6, C8, C9: "dun" (titles fast, people 6 s late)
 $A logcat -c
-# the rows as Search holds them (MarqueeRows), below the fold too: a dump only holds the rows on screen
-rowslog() { $A logcat -d -s MarqueeRows | grep "search \"dun\" rows:"; }
 ask dun; sleep 3; dump c5a
-rowslog > "$OUT/c5a-rows.txt"; tail -1 "$OUT/c5a-rows.txt" | grep -q "searching people" && a=1 || a=0
+has c5a "searching people" && a=1 || a=0
 grep -o 'text="Searching [0-9]* of [0-9]*"' "$OUT/c5a.xml" | head -1 > "$OUT/c6a.txt"; [ -s "$OUT/c6a.txt" ] && b=1 || b=0
 waitshown dun; sleep 1; dump c5b
-rowslog > "$OUT/c5b-rows.txt"; last=$(tail -1 "$OUT/c5b-rows.txt")
-[[ "$last" != *"searching people"* && "$last" == *"Zendaya · Starring"* ]] && a2=1 || a2=0
-res C5 $((a && a2)) "at +3 s: $(tail -1 "$OUT/c5a-rows.txt" | sed 's/.*rows: //'); at end: $(echo "$last" | sed 's/.*rows: //')"
+! has c5b "searching people" && has c5b "Zendaya · Starring" && a2=1 || a2=0
+res C5 $((a && a2)) "at +3 s 'searching people' shown=$a; at end placeholder gone and Zendaya · Starring shown=$a2"
 grep -oE 'text="[0-9]+ results?"' "$OUT/c5b.xml" | head -1 > "$OUT/c6b.txt"; [ -s "$OUT/c6b.txt" ] && b2=1 || b2=0
 res C6 $((b && b2)) "while out: $(cat "$OUT/c6a.txt"); at end: $(cat "$OUT/c6b.txt")"
 $A logcat -d -s MarqueeCalls > "$OUT/calls.txt"

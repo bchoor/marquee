@@ -376,7 +376,7 @@ class SearchActivity : PageActivity() {
 
     /**
      * Row order: the row holding the title you typed exactly first (the film "300"), then Movies,
-     * Shows and other titles, then Collections, then a person's rows. Collections never lead.
+     * Shows and other titles, then a person's rows, then Collections. Collections never lead.
      */
     private fun ranked(rows: List<Row>, q: String, personAhead: Boolean = false): List<Row> {
         val n = norm(q)
@@ -386,8 +386,9 @@ class SearchActivity : PageActivity() {
         return rows.sortedBy { r ->
             when {
                 exact(r) -> 0
-                r.kind == "collections" || r.title == COLLECTIONS_PENDING -> 3
-                r in person -> if (personAhead) 2 else 4
+                r.kind == "collections" || r.title == COLLECTIONS_PENDING -> 4
+                // people (and the row saying they're still coming) right under the titles, on screen (Bikram's mockup, 2026-12-06)
+                r in person -> if (personAhead) 2 else 3
                 r.title == "Movies" -> 1
                 else -> 2
             }

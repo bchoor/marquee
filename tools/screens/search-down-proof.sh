@@ -39,7 +39,7 @@ for d in 0 0.3 0.6 0.9 1.2 1.5; do
   ask dune; sleep 3
   [ $(( $(date +%s) - t0 )) -gt 105 ] && break
 done
-$A logcat -d -s MarqueeDown Marquee MarqueeVoice > "$OUT/log.txt"
+$A logcat -d -s MarqueeDown Marquee MarqueeVoice MarqueeFocus > "$OUT/log.txt"
 grep -E "trial|press|after300|entry" "$OUT/log.txt" | sed 's/^.*MarqueeDown: //; s/^.*Marquee: //' > "$OUT/summary.txt"
 echo "--- where the remote ended (after300):"
 grep -o "after300 focus=[A-Za-z]*" "$OUT/summary.txt" | sort | uniq -c
