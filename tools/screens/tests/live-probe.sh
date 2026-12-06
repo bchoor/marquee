@@ -85,7 +85,7 @@ keep A
 L=$(elog)
 C6=$(echo "$L" | python3 -c '
 import re, sys
-rows = [(float(l.split()[0]), l.split("MarqueeLive: ", 1)[1]) for l in sys.stdin if "MarqueeLive: " in l and re.match(r"\s*\d", l)]
+rows = [(float(l.split()[0]), l.split("MarqueeLive: ", 1)[1].strip()) for l in sys.stdin if "MarqueeLive: " in l and re.match(r"\s*\d", l)]
 resume = [t for t, m in rows if m.endswith(", playing again")]
 stall = [t for t, m in rows if m.endswith(", stall")]
 starts = [(t, m) for t, m in rows if re.match(r"probe source \d of \d starts", m)]
