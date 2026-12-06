@@ -201,11 +201,9 @@ open class TitleActivity : PageActivity() {
     private var watchedButton: IconPill? = null
     private var downButton: IconPill? = null
     /** The movie page's bottom line: In Jellyfin (or the download's state) and which source Play uses */
-    private var libLine: LinearLayout? = null
-    private var movieLibText: TextView? = null
-    private var libPlays: TextView? = null
-    private lateinit var downloadNote: TextView
-    private lateinit var downloadBar: android.widget.ProgressBar
+    /** A movielib download's words and percent (-1: none), shown as its own card in Sources */
+    private var fetchNote = ""
+    private var fetchPct = -1
     private var trailerYt: String? = null
     // the zones (nav-spec.md): the left column (icons, season pills, the list) beside the panel (filter pill over the sources)
     private lateinit var iconsZone: Zone
@@ -231,11 +229,11 @@ open class TitleActivity : PageActivity() {
     private var followJob: Job? = null
     private var embyJob: Job? = null
 
-    private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }) {
+    private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }, onFetch = { askCancel() }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
         // (Bikram, 2026-11-30: More on a show page sent the remote to the season strip): the More line goes away, so the
         // remote first steps onto the card above it, never leaving the list, then onto the first new card once it is laid out
-        val at = adapter.items.size
+        val at = adapter.items.size + (if (adapter.fetch != null) 1 else 0)
         if (at > 0) sourcesList.findViewHolderForAdapterPosition(at - 1)?.itemView?.requestFocus()
         showAll = true
         render()
@@ -363,21 +361,12 @@ open class TitleActivity : PageActivity() {
                         marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
                 left.addView(hScroll(this, castRow!!, edge = 0).apply { tag = "cast" },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H + 6)).apply { topMargin = dp(8) })
-                left.addView(libraryLine(), column(top = 8))
             }
             Mode.EPISODE -> {
                 plot = label("", 13f, Ui.DESC, lines = 6, reserve = true).apply { setLineSpacing(0f, 1.42f) }
                 left.addView(plot, column(top = GAP))
                 facts = label("", 12f, Ui.MUTED, lines = 3, reserve = true).apply { setLineSpacing(0f, 1.45f) }
                 left.addView(facts, column(top = GAP))
-                downloadNote = label("", 12f, Ui.MUTED).apply { visibility = View.GONE }
-                left.addView(downloadNote, column(top = GAP))
-                downloadBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    max = 100
-                    progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
-                    visibility = View.GONE
-                }
-                left.addView(downloadBar, LinearLayout.LayoutParams(dp(280), dp(4)).apply { topMargin = dp(6) })
             }
             Mode.SHOW, Mode.COLLECTION -> {
                 if (mode == Mode.SHOW) {
@@ -445,6 +434,7 @@ open class TitleActivity : PageActivity() {
         addSheet(sheet)
         buildSheet()
         declareZones()
+        if (!asOverlay) fitCheck(mode.name.lowercase(), page)
         if (!asOverlay) playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
         // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
         if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
@@ -714,42 +704,6 @@ open class TitleActivity : PageActivity() {
     }
 
     /** The movie page's last line: "In Jellyfin · 4K DV · Atmos · 61.2 GB" or the download's state, and "Plays: …" at the right */
-    private fun libraryLine(): View {
-        // hidden, never gone: its space stays, so the page never moves when sources come and go (Bikram, 2026-12-06)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.FILL, 6, this@TitleActivity); setPadding(dp(10), dp(6), dp(10), dp(6)); visibility = View.INVISIBLE }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        movieLibText = label("", 11f, Ui.MUTED)
-        row.addView(movieLibText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        libPlays = label("", 11f, Ui.MUTED)
-        row.addView(libPlays, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
-        box.addView(row)
-        downloadNote = label("", 11f, Ui.MUTED).apply { visibility = View.GONE }
-        box.addView(downloadNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        downloadBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
-            visibility = View.GONE
-        }
-        box.addView(downloadBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(4) })
-        libLine = box
-        return box
-    }
-
-    /** Fills the library line from the sources: your copy, the download's state, and what Play will use */
-    private fun paintLibrary() {
-        val box = libLine ?: return
-        val mine = sources.firstOrNull { it.local }
-        movieLibText?.text = if (mine == null) "" else SpannableStringBuilder().apply {
-            append("In $EMBY"); setSpan(ForegroundColorSpan(Ui.GO), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append("   " + listOf(listOf(mine.resLabel, mine.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "), mine.soundLabel, mine.size)
-                .filter { it.isNotEmpty() }.joinToString(" · "))
-        }
-        val best = pick()
-        libPlays?.text = if (best == null || best.local) "" else "Plays: ${Source.chipLabel(best.provider)} ${best.resLabel}"
-        box.visibility = if (movieLibText?.text.isNullOrEmpty() && libPlays?.text.isNullOrEmpty() && downloadNote.visibility != View.VISIBLE) View.INVISIBLE else View.VISIBLE
-    }
-
     /** The header: the poster, and beside it (to its foot) the logo or name, the lines under it and the round icons */
     private fun header(): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; clipChildren = false; clipToPadding = false }
@@ -970,7 +924,7 @@ open class TitleActivity : PageActivity() {
             // 2026-11-29); no change cross-fade, so a card whose text changes repaints in place
             itemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
                 override fun onMoveFinished(item: RecyclerView.ViewHolder) {
-                    if (LogFile.debugLogging) Timber.tag("MarqueeOrder").d("anim move ${this@TitleActivity.adapter.items.getOrNull(item.bindingAdapterPosition)?.key}")
+                    if (LogFile.debugLogging) Timber.tag("MarqueeOrder").d("anim move ${this@TitleActivity.adapter.sourceAt(item.bindingAdapterPosition)?.key}")
                 }
             }.apply { supportsChangeAnimations = false }
             setPadding(0, dp(2), 0, dp(12))
@@ -1352,21 +1306,11 @@ open class TitleActivity : PageActivity() {
                 gravity = Gravity.CENTER_HORIZONTAL
                 // the words never reach the ring: room inside on every side
                 setPadding(dp(6), dp(5), dp(6), dp(4))
-                // one rounded shape, same bounds and radius for both: a solid fill under the content, and the white
-                // ring drawn over everything on the card's own edge (Bikram, 2026-12-06: a dark gap between ring and fill)
-                background = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, this@TitleActivity))
-                    addState(intArrayOf(), round(Ui.CLEAR, 8, this@TitleActivity))
-                }
-                foreground = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.CLEAR, 8, this@TitleActivity, 2, android.graphics.Color.WHITE))
-                    addState(intArrayOf(), round(Ui.CLEAR, 8, this@TitleActivity))
-                }
-                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                // the one focus card: filled and ringed only under the remote, on its own 8 dp edge
+                focusCard(8, Ui.CLEAR, Ui.SURFACE_2)
                 contentDescription = p.name
                 isFocusable = true
                 isClickable = true
-                setOnFocusChangeListener { v, has -> v.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f).setDuration(120).start() }
                 setOnClickListener {
                     startActivity(android.content.Intent(this@TitleActivity, SearchActivity::class.java)
                         .setAction(android.content.Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY, p.name))
@@ -2102,10 +2046,18 @@ open class TitleActivity : PageActivity() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
         if (LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
-        // a clouddl download under way comes right after the one playing, never hidden behind "More" (Bikram, 2026-12-05)
+        // pinned to the top, in this order, never hidden behind "More" (Bikram, 2026-12-06: easy to track with 15 sources):
+        // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (clouddl;
+        // a movielib/showlib download is its own card right after the library ones); the rest keep their order
+        val willKey = if (!downloading && playing == null) pick()?.key else null
+        var pinned = 0
         val all = ranked().let { l ->
-            val dl = l.filter { it.key != playing && clouddl.status(it) != null && matches(it) }
-            l.filter { it.key == playing } + dl + l.filter { it.key != playing && it !in dl && matches(it) }
+            val top = l.filter { it.key == playing } +
+                (if (downloading) emptyList() else l.filter { it.key != playing && it.key == willKey && matches(it) } +
+                    l.filter { it.key != playing && it.key != willKey && it.local && matches(it) })
+            val dl = l.filter { it !in top && it.key != playing && clouddl.status(it) != null && matches(it) }
+            pinned = top.size
+            top + dl + l.filter { it.key != playing && it !in top && it !in dl && matches(it) }
         }
         clouddlWatch = all
         // a default filter (Settings > Sources) never hides every source: it gives way
@@ -2124,19 +2076,20 @@ open class TitleActivity : PageActivity() {
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
-            all.filter { s -> s.key == playing || clouddl.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
+            all.filter { s -> s.key == playing || s.key == willKey || s.local || clouddl.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
         val wasWill = adapter.willPlay
         val wasFirst = adapter.firstDrawn()
         // the card the remote is on, if it is in the list
-        val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
+        val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it)?.key }
         // debug log: whether the list showed its top before the update
         val atTop = ::sourcesList.isInitialized && !sourcesList.canScrollVertically(-1) && !sourcesList.canScrollHorizontally(-1)
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
         // WILL PLAY on the source Play starts, on every page (it was on collections only)
-        adapter.willPlay = if (!downloading && playing == null) pick()?.key else null
+        adapter.willPlay = willKey
+        adapter.fetchAt = pinned
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
         adapter.show()
@@ -2174,7 +2127,7 @@ open class TitleActivity : PageActivity() {
             }
         }
         if (BuildConfig.DEBUG && ::sourcesList.isInitialized) afterLayout(sourcesList) {
-            val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.items.getOrNull(it)?.key }
+            val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it)?.key }
             val top = (sourcesList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
             Timber.tag("MarqueeOrder").i("focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
         }
@@ -2240,7 +2193,7 @@ open class TitleActivity : PageActivity() {
         playButton.contentDescription = if (resumeMs() > 30_000) "Resume" else "Play"
         playButton.setImageResource(Icons.play(resumeMs() > 30_000))
         restartButton?.visibility = if (resumeMs() > 30_000) View.VISIBLE else View.GONE
-        if (mode == Mode.MOVIE) { paintLibrary(); paintMeta() }
+        if (mode == Mode.MOVIE) paintMeta()
         playButton.sub = when {
             best == null && asking > 0 -> "Finding sources…"
             best == null -> if (asking == 0 && sources.isEmpty()) "No sources" else ""
@@ -2532,7 +2485,8 @@ open class TitleActivity : PageActivity() {
                     val got = try { Emby.sources(t, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
                     if (got.isNotEmpty()) {
                         SourceCache.drop("emby|${t.type}|$id")
-                        note("")
+                        // the download card goes as the library copy comes in, in its place at the top: one card, never two
+                        bar(-1); note("")
                         loadSources()
                         return@launch
                     }
@@ -2567,12 +2521,23 @@ open class TitleActivity : PageActivity() {
 
     private fun bar(pct: Int) {
         if (mode == Mode.COLLECTION) { dlPct = pct; paintLib(); return }
-        downloadBar.apply { visibility = if (pct >= 0) View.VISIBLE else View.GONE; if (pct >= 0) progress = pct }; paintLibrary() }
+        fetchPct = pct; paintFetch() }
 
     /** A line under the plot only while a download runs */
     private fun note(text: String) {
         if (mode == Mode.COLLECTION) { dlLine = text; paintLib(); return }
-        downloadNote.apply { this.text = text; visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }; paintLibrary() }
+        fetchNote = text; paintFetch() }
+
+    /**
+     * A movielib download is a card in Sources, after WILL PLAY and your library copies (Bikram, 2026-12-06: no bar under
+     * the page). Once the library has the file its source takes the top, and this card goes: one card, never two.
+     */
+    private fun paintFetch() {
+        val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch("movielib", fetchNote, fetchPct)
+        if (f == adapter.fetch) return
+        adapter.fetch = f
+        adapter.show()
+    }
 
     /**
      * ⬇: the panel lists what can be downloaded, best first, with the same cards and filter. The add-on's

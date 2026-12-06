@@ -38,7 +38,20 @@ private fun card(ctx: android.content.Context, rest: android.graphics.drawable.D
  *   [TrueHD · Atmos]  ⏱ 2h 46m   Group FraMeSToR   64 Mbps   swarmIO
  * Your own copy is a green card with IN YOUR LIBRARY.
  */
-class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: () -> Unit = {}, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    /** A movielib/showlib download under way, as a card of its own in Sources (Bikram, 2026-12-06: no bar under the page) */
+    data class Fetch(val from: String, val note: String, val pct: Int)
+    /** The download's card, or null; it sits at [fetchAt], right after the pinned cards (WILL PLAY, your library copies) */
+    var fetch: Fetch? = null
+    var fetchAt = 0
+    /** Where the download card is, or -1 */
+    private fun fetchPos() = if (fetch == null) -1 else fetchAt.coerceIn(0, items.size)
+    /** The source at list position [position] (the download card shifts the ones after it), or null */
+    fun sourceAt(position: Int): Source? {
+        val f = fetchPos()
+        if (position == f) return null
+        return items.getOrNull(if (f in 0 until position) position - 1 else position)
+    }
     /** The title's running time in minutes, for sources whose add-on gives none */
     var runtimeMin = 0
     var items: List<Source> = emptyList()
@@ -54,14 +67,18 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
     var compact = false
 
     init { setHasStableIds(true) }
-    override fun getItemId(position: Int) = if (position >= items.size) -1L else items[position].key.hashCode().toLong()
-    override fun getItemCount() = items.size + if (more > 0) 1 else 0
+    override fun getItemId(position: Int) = when {
+        position == fetchPos() -> -2L
+        else -> sourceAt(position)?.key?.hashCode()?.toLong() ?: -1L
+    }
+    override fun getItemCount() = items.size + (if (more > 0) 1 else 0) + (if (fetch != null) 1 else 0)
 
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
-    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "")
+    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "", val fetch: Fetch? = null)
 
     /** The cards as they are now (DOWN marks read live) */
-    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, clouddl.status(s)?.badge.orEmpty()) } +
+    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, clouddl.status(s)?.badge.orEmpty()) }
+        .toMutableList().apply { fetch?.let { add(fetchPos(), Card(null, 0, false, false, 0, download, compact, fetch = it)) } } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
     /**
@@ -74,13 +91,19 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
         val now = cards()
         val was = drawn
         drawn = now
-        swapIn(was, now, { it.s?.key ?: "\u0000more" }, moves = true)
+        swapIn(was, now, { it.s?.key ?: if (it.fetch != null) "\u0000fetch" else "\u0000more" }, moves = true)
     }
     /** The source on the first card on screen */
-    fun firstDrawn(): String? = drawn.firstOrNull()?.s?.key
+    fun firstDrawn(): String? = drawn.firstOrNull { it.s != null }?.s?.key
     /** The cards as last put on screen */
     private var drawn: List<Card> = emptyList()
-    override fun getItemViewType(position: Int) = if (position >= items.size) 1 else 0
+    override fun getItemViewType(position: Int) = when {
+        position == fetchPos() -> 2
+        position >= items.size + (if (fetch != null) 1 else 0) -> 1
+        else -> 0
+    }
+
+    private class FetchHolder(view: View, val card: LinearLayout, val from: TextView, val note: TextView, val bar: android.widget.ProgressBar) : RecyclerView.ViewHolder(view)
 
     private class MoreHolder(val text: TextView) : RecyclerView.ViewHolder(text)
 
@@ -90,6 +113,30 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
+        if (viewType == 2) {
+            // a download under way: where it comes from, what it's doing and how far, like a clouddl card's DOWNLOADING
+            val row = FrameLayout(ctx).apply { layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = ctx.dp(7) } }
+            val main = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(ctx.dp(10), ctx.dp(8), ctx.dp(10), ctx.dp(8))
+                isFocusable = true
+                isClickable = true
+                background = card(ctx, round(Ui.SURFACE, 7, ctx), Ui.SURFACE_2, 7, 1)
+            }
+            val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val from = ctx.addonChip("")
+            top.addView(from, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(8) })
+            val note = ctx.label("", 12f, Ui.TEXT, lines = 1)
+            top.addView(note, LinearLayout.LayoutParams(0, WRAP, 1f))
+            main.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
+            val bar = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            }
+            main.addView(bar, LinearLayout.LayoutParams(MATCH, ctx.dp(4)).apply { topMargin = ctx.dp(6) })
+            row.addView(main, FrameLayout.LayoutParams(MATCH, WRAP))
+            return FetchHolder(row, main, from, note, bar)
+        }
         if (viewType == 1) return MoreHolder(ctx.label("", 12f, Ui.MUTED, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(ctx.dp(10), ctx.dp(9), ctx.dp(10), ctx.dp(9))
@@ -162,14 +209,25 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onMore: (
 
     override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int): Unit = vh.bound(
         // everything the card shows (Smooth lists check, debug builds)
-        if (position >= items.size) listOf("more", more, download) else items[position].let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key), it.key == playing) }) {
+        if (position == fetchPos()) listOf("fetch", fetch) else if (getItemViewType(position) == 1) listOf("more", more, download) else sourceAt(position)!!.let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key), it.key == playing) }) {
+        if (vh is FetchHolder) {
+            val f = fetch ?: return
+            vh.from.text = f.from.uppercase()
+            vh.from.background = round(Ui.addonColor("download"), 4, vh.itemView.context)
+            vh.note.text = f.note
+            vh.bar.visibility = if (f.pct >= 0) View.VISIBLE else View.INVISIBLE
+            if (f.pct >= 0) vh.bar.progress = f.pct
+            vh.card.contentDescription = "${f.from} ${f.note}"
+            vh.card.setOnClickListener { onFetch() }
+            return
+        }
         if (vh is MoreHolder) {
             vh.text.text = if (download) "More  ·  $more hidden (uncached swarms, disc images)" else "More  ·  $more other source${if (more == 1) "" else "s"}"
             vh.text.setOnClickListener { onMore() }
             return
         }
         val h = vh as Holder
-        val s = items[position]
+        val s = sourceAt(position) ?: return
         val ctx = h.itemView.context
         // your own copy: the green card (mock: .src.emby)
         val emby = { line: Int -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.GO_BG, Ui.EMBY_CARD_END)).apply {
