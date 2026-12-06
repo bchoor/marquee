@@ -1115,17 +1115,12 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
         minimumHeight = (sizeSp * ctx.resources.displayMetrics.scaledDensity * 1.2f).toInt()
     }
     val view: LinearLayout get() = line
-    private var lastParts: List<String>? = null
-    private var lastGenres: List<String> = emptyList()
 
     /**
      * [lead]: the first part (a year, "8 films") in white; an episode's running time stays muted.
      * [genres]: up to 3 chips after the parts; a chip that does not fit the line is dropped.
      */
     fun set(parts: List<String>, lead: Boolean = true, genres: List<String> = emptyList()) {
-        if (parts == lastParts && genres == lastGenres) return   // nothing changed: no redraw on focus
-        lastParts = parts
-        lastGenres = genres
         view.removeAllViews()
         fun lp(first: Boolean) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (!first) marginStart = ctx.dp(9) }
         var n = 0
