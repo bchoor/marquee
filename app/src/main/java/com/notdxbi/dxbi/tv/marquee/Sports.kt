@@ -53,6 +53,13 @@ object Sports {
 
     /** Each folder's events, newest first (empty until [load]) */
     @Volatile private var events: Map<String, List<Event>> = emptyMap()
+    @Volatile private var loadedAt = 0L
+    /** Whether the past events are over 10 min old, so opening the page reads SerioussportSync again (Bikram, 2026-12-06) */
+    fun stale() = System.currentTimeMillis() - loadedAt > freshSecs() * 1000L
+
+    /** 10 min; debug builds can shorten it (debug.marquee.sportsfresh, seconds) for tools/screens/tests/sports-fresh.sh */
+    fun freshSecs(): Int = debugProp("sportsfresh").toIntOrNull() ?: (FRESH_MS / 1000).toInt()
+
     /** Whether the account has SerioussportSync (null: not loaded yet) */
     @Volatile var present: Boolean? = null
         private set
@@ -76,12 +83,14 @@ object Sports {
         val addon = addons.firstOrNull(::owns)
         present = addon != null || addons.any(::live)
         if (addon == null) { events = emptyMap(); folders = emptyList(); return@offMain }
+        Api.shortLived = setOf(addon.base + "/")
         val today = LocalDate.now()
         val catalogs = addon.homeCatalogs().filterNot { skipped(it.id) }
         val got = coroutineScope {
             catalogs.map { c -> async { c.id to catalog(c, today) } }.awaitAll()
         }
         folders = catalogs.map(::folderFor)
+        loadedAt = System.currentTimeMillis()
         events = got.groupBy({ it.first }, { it.second }).mapValues { (_, lists) ->
             lists.flatten().distinctBy { it.item.id }.sortedByDescending { it.day }
         }
@@ -234,6 +243,8 @@ object Sports {
     const val KIND = "sports"
     /** Events read per catalog at most */
     private const val MAX = 400
+    /** How long past events are kept before opening the page reads them again */
+    private const val FRESH_MS = 10 * 60_000L
     /** How long the live events are kept before opening the page reads them again */
     private const val LIVE_FRESH_MS = 2 * 60_000L
     /** The live add-on's page size (its catalog.js), and the most live events read per catalog */
