@@ -26,6 +26,7 @@ import okio.Path.Companion.toPath
 class MarqueeApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        LogFile.init(this)
         Api.init(this)
         Play.init(this)
         Prefs.init(this)
@@ -305,6 +306,7 @@ object Play : PlaybackBus.Listener {
         armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
             .put("label", episodeLabel).put("cut", playingCut).put("profile", Plugins.profile).put("pid", android.os.Process.myPid()).toString()
         Prefs.setText(INTERRUPTED, armed)
+        android.util.Log.i("MarqueeLog", "playback start ${item.name} host ${LogFile.host(source.url)} from ${resumeMs / 1000}s")
         PlaybackBus.started(json)
         val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, json)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

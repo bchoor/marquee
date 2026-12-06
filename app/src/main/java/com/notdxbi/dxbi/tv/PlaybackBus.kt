@@ -47,6 +47,9 @@ object PlaybackBus {
 
     fun closed(positionMs: Long, durationMs: Long, ended: Boolean, error: String?, next: Boolean = false, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
         val stream = try { JSONObject(activePlayback ?: "{}") } catch (_: Exception) { JSONObject() }
+        // release builds too (the persistent log, LogFile.kt); an error text can carry an address, so only its host is kept
+        android.util.Log.i("MarqueeLog", "playback stop at ${positionMs / 1000}s of ${durationMs / 1000}s" + if (ended) " ended" else "")
+        if (error != null) android.util.Log.w("MarqueeLog", "player error: " + error.replace(Regex("https?://[^/\\s]+\\S*")) { m -> m.value.substringAfter("://").substringBefore('/') }.take(200))
         pendingClose = JSONObject()
             .put("timeMs", positionMs)
             .put("durationMs", durationMs)
