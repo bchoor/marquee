@@ -73,7 +73,7 @@ object Sports {
     @Volatile private var upcoming: List<LiveEvent> = emptyList()
     @Volatile private var liveAt = 0L
     /** Whether the live events are over [LIVE_FRESH_MS] old, so opening the page reads them again */
-    fun liveStale() = System.currentTimeMillis() - liveAt > LIVE_FRESH_MS
+    fun liveStale() = System.currentTimeMillis() - liveAt > (debugProp("sportsfresh").toIntOrNull()?.times(1000L) ?: LIVE_FRESH_MS)
 
     /** A catalog id no folder should show: upcoming events and the F1/MotoGP side sessions */
     private fun skipped(id: String) = listOf("upcoming", "qualifying", "sprint", "practice").any { id.contains(it) }
@@ -103,6 +103,7 @@ object Sports {
     suspend fun loadLive(addons: List<Addon>) = offMain {
         val addon = addons.firstOrNull(::live)
         if (addon == null) { liveNow = emptyList(); upcoming = emptyList(); return@offMain }
+        Api.liveBases = setOf(addon.base + "/")
         val (now, next) = coroutineScope {
             val a = async { liveCatalog(addon, LIVE_CATALOG) }
             val b = async { liveCatalog(addon, UPCOMING_CATALOG) }
@@ -176,13 +177,33 @@ object Sports {
         m.copy(type = m.type.ifEmpty { type }, year = day.format(SHORT), background = m.background.ifEmpty { m.poster })
 
     /** Panel 1's sections (Bikram, 2026-12-05: "the same 2 panels setup [as] live" TV) */
-    enum class Section(val title: String) { LIVE("LIVE"), UPCOMING("UPCOMING"), RERUNS("RERUNS") }
+    enum class Section(val title: String) { FOLLOWING("FOLLOWING"), LIVE("LIVE"), UPCOMING("UPCOMING"), RERUNS("RERUNS") }
+
+    // ---- Following (Bikram, 2026-12-06): games picked with long OK, kept on this TV only (never My List) ----
+    private const val FOLLOWING_KEY = "sports_following"
+    /** A game of the live add-on (live or upcoming): the ones that can be followed */
+    fun isGame(item: Item) = item.id.startsWith("nuvio_sport_")
+    fun following(id: String) = id in Prefs.set(FOLLOWING_KEY)
+    fun setFollowing(id: String, on: Boolean) = Prefs.setSetQuiet(FOLLOWING_KEY, Prefs.set(FOLLOWING_KEY).let { if (on) it + id else it - id })
+
+    /** The followed games still in the add-on's lists: live ones first, then upcoming by start (the same id moves from one to the other) */
+    private fun followed(): List<LiveEvent> = followedLive() + followedUpcoming()
+    private fun followedLive(): List<LiveEvent> = Prefs.set(FOLLOWING_KEY).let { ids -> if (ids.isEmpty()) emptyList() else liveNow.filter { it.item.id in ids } }
+    private fun followedUpcoming(): List<LiveEvent> = Prefs.set(FOLLOWING_KEY).let { ids ->
+        if (ids.isEmpty()) emptyList() else upcoming.filter { it.item.id in ids && liveNow.none { l -> l.item.id == it.item.id } }.sortedBy { it.start }
+    }
+    private const val FOLLOW_LIVE = "following_live"
+    private const val FOLLOW_UPCOMING = "following_upcoming"
 
     /** A line of panel 1 under a section: a sport (its name is its key) or a SerioussportSync folder, and its count */
     data class Entry(val section: Section, val key: String, val name: String, val count: Int)
 
     /** A section's lines: the sports in the live add-on's own events (only those with games, most games first), or SerioussportSync's folders */
     fun entries(s: Section): List<Entry> = when (s) {
+        // two lines, like LIVE and UPCOMING: each opens a grid of just those followed games (Bikram, 2026-12-06)
+        Section.FOLLOWING -> listOfNotNull(
+            followedLive().size.takeIf { it > 0 }?.let { Entry(s, FOLLOW_LIVE, "Live", it) },
+            followedUpcoming().size.takeIf { it > 0 }?.let { Entry(s, FOLLOW_UPCOMING, "Upcoming", it) })
         Section.LIVE -> bySport(s, liveNow)
         Section.UPCOMING -> bySport(s, upcoming)
         Section.RERUNS -> if (present != true) emptyList() else folders.map { Entry(s, it.key, it.name, events[it.key].orEmpty().size) }
@@ -190,6 +211,7 @@ object Sports {
 
     /** All of a section's games (for its header's count) */
     fun total(s: Section): Int = when (s) {
+        Section.FOLLOWING -> followed().size
         Section.LIVE -> liveNow.size
         Section.UPCOMING -> upcoming.size
         Section.RERUNS -> entries(s).sumOf { it.count }
@@ -201,16 +223,21 @@ object Sports {
 
     /** Panel 2 for a line of panel 1: a sport's games (Upcoming split into Today and Tomorrow), or a folder's events by year, season, week or month */
     fun entryRows(e: Entry, cols: Int): List<Row> = when (e.section) {
+        Section.FOLLOWING -> if (e.key == FOLLOW_LIVE) followedLive().map { it.item }.let { grid("Following · Live", it, cols, it.size) }
+            else byDay("Following", followedUpcoming(), cols)
         Section.LIVE -> liveNow.filter { it.sport == e.key }.map { it.item }.let { grid(e.name, it, cols, it.size) }
-        Section.UPCOMING -> {
-            val zone = ZoneId.systemDefault()
-            val today = LocalDate.now(zone)
-            upcoming.filter { it.sport == e.key }.groupBy { it.start!!.atZone(zone).toLocalDate() }.toSortedMap().flatMap { (d, es) ->
-                val h = if (d == today) "${e.name} · Today" else "${e.name} · Tomorrow"
-                grid(h, es.map { it.item }, cols, es.size)
-            }
-        }
+        Section.UPCOMING -> byDay(e.name, upcoming.filter { it.sport == e.key }, cols)
         Section.RERUNS -> folderRows(e.key, cols)
+    }
+
+    /** Upcoming games in a headed grid per day: Today, Tomorrow */
+    private fun byDay(name: String, list: List<LiveEvent>, cols: Int): List<Row> {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        return list.groupBy { it.start!!.atZone(zone).toLocalDate() }.toSortedMap().flatMap { (d, es) ->
+            val h = if (d == today) "$name · Today" else "$name · Tomorrow"
+            grid(h, es.map { it.item }, cols, es.size)
+        }
     }
 
     /** A folder's page: a headed grid per year, season, week or month, newest first */
