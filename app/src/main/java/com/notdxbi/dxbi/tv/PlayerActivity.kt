@@ -342,8 +342,6 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var clock: TextView
     private var showClock = true
     private lateinit var seekFlash: TextView
-    /** The top banner of a seek that waits for its spot (Easynews) */
-    private lateinit var seekWait: TextView
     private lateinit var loading: View
     private lateinit var loadingWords: TextView
     @Volatile private var busyUntil = 0L
@@ -550,7 +548,6 @@ class PlayerActivity : AppCompatActivity() {
         playerView = findViewById(R.id.player_view)
         clock = findViewById(R.id.clock)
         seekFlash = findViewById(R.id.seek_flash)
-        seekWait = findViewById(R.id.seek_wait)
         run {
             val d = resources.displayMetrics.density
             loadingWords = TextView(this).apply {
@@ -897,9 +894,9 @@ class PlayerActivity : AppCompatActivity() {
             exo.setMediaSource(androidx.media3.exoplayer.source.MergingMediaSource(
                 factory.createMediaSource(item), *sounds.map { factory.createMediaSource(MediaItem.fromUri(Uri.parse(it))) }.toTypedArray()), startMs)
         } else if (!isLive && easy != null && startMs > 0) {
-            // an Easynews resume starts at the front: the index or the first picture, whichever comes first, decides (R7, R9)
+            // an early-start resume plays from the front at once; its first picture starts the jump (goTo), which plays on
+            // here while the spot loads (Bikram, 2026-12-06: no straight jump when the index wins the race, it spun)
             resumeTo = startMs
-            easy?.whenIndexed { runOnUiThread { indexIn() } }
             exo.setMediaItem(item, 0)
         } else if (!isLive) exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
@@ -1304,7 +1301,7 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player ?: return
         if (closed || goingTo != to) return
         handler.removeCallbacks(late)
-        val banner = seekWait.visibility == View.VISIBLE
+        val banner = waitShown
         EasyIndex.log("spot answered ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek: ${if (goingSent) "the player is there" else "jump to $to ms"}${if (banner) " (banner was up)" else " (no banner)"}")
         val sent = goingSent
         goingTo = -1; goingSent = false; stepped = false
@@ -1332,26 +1329,12 @@ class PlayerActivity : AppCompatActivity() {
         hideWait()
     }
 
-    private fun showWait(to: Long) {
-        seekWait.animate().cancel()
-        seekWait.text = "Getting you to ${clockOf(to)}...    [ ◀ Back ]  Stay here"
-        seekWait.alpha = 1f
-        seekWait.visibility = View.VISIBLE
-        // bright when it comes, then a little faded while the film plays under it
-        seekWait.animate().alpha(0.55f).setStartDelay(1500).setDuration(1500).start()
-    }
+    /** Whether the jump is shown on the timeline (the spot did not come within a frame) */
+    private var waitShown = false
 
-    private fun hideWait() { seekWait.animate().cancel(); seekWait.visibility = View.GONE }
+    private fun showWait(to: Long) { waitShown = true; if (::controls.isInitialized) controls.jump(to) }
 
-    /** The index came before the first picture: a resume goes straight to its spot, as any file does (R9) */
-    private fun indexIn() {
-        val exo = player ?: return
-        if (closed || resumeTo < 0 || easyFirstPicture) return
-        EasyIndex.log("the index came before the first picture: straight to $resumeTo ms")
-        jumping = true
-        exo.seekTo(resumeTo)
-        resumeTo = -1
-    }
+    private fun hideWait() { if (!waitShown) return; waitShown = false; if (::controls.isInitialized) controls.jump(null) }
 
     /** Every first picture after a load; the film's first one starts an Easynews resume that the index did not beat */
     private fun easyPicture() {
