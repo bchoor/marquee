@@ -180,6 +180,22 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- A jump waiting for its spot: "Loading 1:12:04…" over its diamond on the timeline (PlayerControls.jump) -->
+            <TextView
+                android:id="@+id/jump_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/jump_label_bg"
+                android:paddingStart="14dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="6dp"
+                android:textColor="#FFD9C2"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -510,23 +526,6 @@
         android:paddingStart="22dp"
         android:paddingTop="12dp"
         android:paddingEnd="22dp"
-        android:paddingBottom="12dp"
-        android:textColor="@android:color/white"
-        android:textSize="20sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <!-- An Easynews seek waiting for its spot (Bikram, 2026-12-04): at the top, bright when it comes, then a little faded over the film -->
-    <TextView
-        android:id="@+id/seek_wait"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal|top"
-        android:layout_marginTop="28dp"
-        android:background="@drawable/flash_bg"
-        android:paddingStart="26dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="26dp"
         android:paddingBottom="12dp"
         android:textColor="@android:color/white"
         android:textSize="20sp"
