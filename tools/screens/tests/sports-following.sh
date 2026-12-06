@@ -67,10 +67,12 @@ follow() {  # long OK on the focused card, then the menu's 2nd entry; prints the
 $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
 $A shell pm clear $PKG >/dev/null
 $A shell setprop debug.marquee.sportsfresh 5
+# a 16 MB log buffer: this run logs long rows lines for 2 minutes, and the default 256 KB buffer prunes them before they're read
+$A logcat -G 16M
 $A logcat -c; open_sports
 p0=$(waitpanel "v LIVE=149 | Basketball=60 | American Football=40 | Soccer=30 | Curling=19 | > UPCOMING=2 | > RERUNS=4 @ Basketball focus=true" 25)
 dump q4-panel; t4=$(texts)
-res Q4 $(echo "$t4" | grep -qx '▼  LIVE' && echo "$t4" | grep -qx '▶  UPCOMING' && echo "$t4" | grep -qx '▶  RERUNS' && ! echo "$t4" | grep -q '▸' && echo 1 || echo 0) "headers on screen: $(echo "$t4" | grep '^[▼▶▸]  ' | tr '\n' ',')"
+res Q4 $(echo "$t4" | grep -qx '▼  LIVE' && echo "$t4" | grep -qx '▶  UPCOMING' && echo "$t4" | grep -qx '▶  RERUNS' && ! echo "$t4" | grep -q '▸' && echo 1 || echo 0) "headers on screen: $(echo "$t4" | grep -E '^(▼|▶|▸)  ' | tr '\n' ',')"
 
 # --- Q1: follow Lakers @ Celtics (live), then Warriors @ Suns (upcoming)
 key 22
