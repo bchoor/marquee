@@ -400,6 +400,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             Sports.loadLive(Session.addons)
             if (page == SPORTS) showPageAgain()
         }
+        // and SerioussportSync's past events after 10 min, so new events show without restarting
+        if (p == SPORTS && Sports.present != null && Sports.stale()) lifecycleScope.launch {
+            Sports.load(Session.addons)
+            if (page == SPORTS) showPageAgain()
+        }
         if (p == COLLECTIONS && collectionRows.isEmpty()) {
             render()
             status.visibility = View.VISIBLE
