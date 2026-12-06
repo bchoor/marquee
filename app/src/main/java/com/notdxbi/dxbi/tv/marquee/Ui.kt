@@ -112,10 +112,14 @@ object Ui {
     /** The movie page (mock 2026-11-28): a wider left column under a 16:9 banner, a narrower sources panel */
     const val TITLE_LEFT_W_MOVIE = 456
     const val PANEL_W_MOVIE = 380
-    const val MOVIE_BANNER_H = 256
+    // shorter than 16:9 (was 256) so the whole story and the cast row fit under it (Bikram, 2026-12-06)
+    const val MOVIE_BANNER_H = 176
     /** Thumbs up (green) and thumbs down (red), filled while set */
     const val THUMB_UP = GO
     const val THUMB_DOWN = 0xFFFF5A5A.toInt()
+    /** The same thumbs, muted, beside a poster's rating (Bikram, 2026-12-06: "not too prominent") */
+    const val THUMB_UP_MUTED = 0xFF3E7A52.toInt()
+    const val THUMB_DOWN_MUTED = 0xFF8A3A3A.toInt()
     /** Title pages: the poster in the header, and the left column's top and bottom */
     const val TITLE_POSTER_W = 92
     const val TITLE_POSTER_H = 138

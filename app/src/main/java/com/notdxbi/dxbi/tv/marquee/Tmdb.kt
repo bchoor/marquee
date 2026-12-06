@@ -124,6 +124,53 @@ object Tmdb {
         found
     }
 
+    /** One person in a title's credits: name, who they play (or their job), their photo, and how often (a show) */
+    class Person(val name: String, val role: String, val photo: String)
+
+    /** A title's (or an episode's) story and people from TMDB, for its page (Bikram, 2026-12-06: the full story, more cast) */
+    class About(val overview: String, val tagline: String, val cast: kotlin.collections.List<Person>,
+                val directors: kotlin.collections.List<String>, val writers: kotlin.collections.List<String>,
+                val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>)
+
+    private val abouts = ConcurrentHashMap<String, About>()
+
+    /**
+     * The full overview, tagline, cast (in billing order, up to 20) and crew of a film or show, by IMDb id; with
+     * [season] and [episode] that episode's own overview, guest stars and crew. One TMDB call each, kept. Null without TMDB.
+     */
+    suspend fun about(imdb: String, type: String, season: Int = 0, episode: Int = 0): About? = offMain {
+        if (!enabled || !imdb.startsWith("tt")) return@offMain null
+        val key = "$type/$imdb/$season/$episode"
+        abouts[key]?.let { return@offMain it }
+        val kind = if (type == "movie") "movie" else "tv"
+        val id = (if (kind == "tv") tvIds[imdb] else null) ?: call("/find/$imdb?external_source=imdb_id")
+            ?.optJSONArray(if (kind == "movie") "movie_results" else "tv_results").objects().firstOrNull()?.optInt("id")
+            ?.also { if (kind == "tv") tvIds[imdb] = it } ?: return@offMain null
+        val path = when {
+            kind == "movie" -> "/movie/$id?append_to_response=credits"
+            episode > 0 -> "/tv/$id/season/$season/episode/$episode?append_to_response=credits"
+            else -> "/tv/$id?append_to_response=aggregate_credits"
+        }
+        val m = call(path) ?: return@offMain null
+        fun text(o: JSONObject?, k: String) = o?.optString(k)?.trim()?.takeIf { it != "null" }.orEmpty()
+        fun photo(o: JSONObject) = text(o, "profile_path").takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/w185$it" }.orEmpty()
+        val credits = m.optJSONObject("credits") ?: m.optJSONObject("aggregate_credits")
+        val cast = credits?.optJSONArray("cast").objects().sortedBy { it.optInt("order", 999) }.take(20).map { c ->
+            // a show's cast plays several roles over the years: the first is the one they're known for
+            val role = text(c, "character").ifEmpty { c.optJSONArray("roles").objects().firstOrNull()?.let { text(it, "character") }.orEmpty() }
+            Person(text(c, "name"), role, photo(c))
+        }.filter { it.name.isNotEmpty() }
+        val crew = (credits?.optJSONArray("crew").objects() + m.optJSONArray("crew").objects())
+        fun job(vararg jobs: String) = crew.filter { c -> text(c, "job") in jobs || c.optJSONArray("jobs").objects().any { text(it, "job") in jobs } }
+            .map { text(it, "name") }.filter { it.isNotEmpty() }.distinct()
+        val about = About(text(m, "overview"), text(m, "tagline"), cast,
+            job("Director"), job("Screenplay", "Writer", "Teleplay"),
+            m.optJSONArray("created_by").objects().map { text(it, "name") }.filter { it.isNotEmpty() },
+            m.optJSONArray("guest_stars").objects().sortedBy { it.optInt("order", 999) }.take(12).map { Person(text(it, "name"), text(it, "character"), photo(it)) })
+        abouts[key] = about
+        about
+    }
+
     /** A season video that isn't a look at the show: announcements, cast news, critics' quotes */
     private val notATrailer = Regex("announce|critics|review", RegexOption.IGNORE_CASE)
 
