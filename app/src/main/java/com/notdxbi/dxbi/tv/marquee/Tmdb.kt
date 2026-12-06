@@ -125,7 +125,7 @@ object Tmdb {
     }
 
     /** One person in a title's credits: name, who they play (or their job), their photo, and how often (a show) */
-    class Person(val name: String, val role: String, val photo: String)
+    data class Person(val name: String, val role: String, val photo: String)
 
     /** A title's (or an episode's) story and people from TMDB, for its page (Bikram, 2026-12-06: the full story, more cast) */
     class About(val overview: String, val tagline: String, val cast: kotlin.collections.List<Person>,

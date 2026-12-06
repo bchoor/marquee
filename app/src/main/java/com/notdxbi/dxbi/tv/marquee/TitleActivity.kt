@@ -168,6 +168,9 @@ open class TitleActivity : PageActivity() {
     /** The movie page's cast: photo, name and part, ◀ ▶ along it; OK finds that person's titles */
     private var castRow: LinearLayout? = null
     private var castZone: Zone? = null
+    private var castShown: List<Tmdb.Person>? = null
+    /** The skeleton has been replaced by real faces: only then does ▼ go to the row */
+    private var castReady = false
     private lateinit var pills: PillRow
     private lateinit var rowsList: RecyclerView
     private val rows = TitleRows(onFocus = ::rowFocused, onPick = ::rowPicked, onHold = ::rowHeld)
@@ -344,9 +347,12 @@ open class TitleActivity : PageActivity() {
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
                 left.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+                // its space is kept from the start, as a skeleton row the cast fills in place, so nothing on the page moves (Bikram, 2026-12-06)
                 castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
-                left.addView(hScroll(this, castRow!!, edge = 0).apply { visibility = View.GONE; tag = "cast" },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+                repeat(6) { i -> castRow!!.addView(View(this).apply { background = round(Ui.SURFACE_2, CAST_FACE / 2, this@TitleActivity) },
+                    LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply { marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
+                left.addView(hScroll(this, castRow!!, edge = 0).apply { tag = "cast" },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H)).apply { topMargin = dp(10) })
                 left.addView(libraryLine(), column(top = 12))
             }
             Mode.EPISODE -> {
@@ -1164,7 +1170,7 @@ open class TitleActivity : PageActivity() {
             leftZones += z
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
-        castZone?.let { cz -> iconsZone.down = Exit.To { if ((castRow?.childCount ?: 0) > 0) cz else rightZone() } }
+        castZone?.let { cz -> iconsZone.down = Exit.To { if (castReady) cz else rightZone() } }
         // ▼ from the season chips is Android's own pick, the row nearest below the chip, not the list's remembered spot
         // (a held ▼ still stops at the chips, as at every zone's edge)
         listZone?.let { lz ->
@@ -1321,6 +1327,10 @@ open class TitleActivity : PageActivity() {
     /** The movie's cast as faces: a round photo, the name, the part; OK searches the person (their titles, as in Search) */
     private fun fillCast(cast: List<Tmdb.Person>) {
         val row = castRow ?: return
+        // the same cast again (the page fills more than once): left alone, never rebuilt
+        if (cast == castShown) return
+        castShown = cast
+        castReady = true
         row.removeAllViews()
         cast.forEachIndexed { i, p ->
             val cell = LinearLayout(this).apply {
@@ -1350,9 +1360,8 @@ open class TitleActivity : PageActivity() {
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
             cell.addView(label(p.role, 9f, Ui.MUTED, lines = 1).apply { gravity = Gravity.CENTER_HORIZONTAL },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(1) })
-            row.addView(cell, LinearLayout.LayoutParams(dp(CAST_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(4) })
+            row.addView(cell, LinearLayout.LayoutParams(dp(CAST_W), dp(CAST_H)).apply { if (i > 0) marginStart = dp(4) })
         }
-        (row.parent as? View)?.visibility = View.VISIBLE
     }
 
     /** The meta line, as the mock-up writes it for each page */
@@ -2734,6 +2743,7 @@ open class TitleActivity : PageActivity() {
         /** The movie page's cast row: a face, and a cell wide enough for most names */
         private const val CAST_FACE = 48
         private const val CAST_W = 68
+        private const val CAST_H = 84
         private const val PROGRESS_W = 120
         /** A collection: the chosen film's buttons, and about half its card's height (for centring) */
         private const val FILM_ICON = 28
