@@ -80,6 +80,12 @@ class H(BaseHTTPRequestHandler):
             if pending: return self.send(400, {"error": "authorization_pending"})
             c = str(b.get("code", "")).replace("dev-", "")
             return self.send(200, {"access_token": f"tok-{c}", "refresh_token": f"ref-{c}", "expires_in": 7776000, "created_at": int(time.time())})
+        # a person's credits with every title's ids (Search's person rows, C8): the debug TMDB sample's three films
+        if p.startswith("/people/") and p.endswith("/movies"):
+            films = [(693134, "tt15239678", "Dune: Part Two"), (438631, "tt1160419", "Dune"), (872585, "tt15398776", "Oppenheimer")]
+            return self.send(200, {"cast": [{"character": "", "movie": {"title": t, "ids": {"trakt": i, "slug": str(i), "imdb": tt, "tmdb": i}}} for i, tt, t in films], "crew": {}})
+        if p.startswith("/people/") and p.endswith("/shows"):
+            return self.send(200, {"cast": [], "crew": {}})
         if p == "/users/settings":
             return self.send(200, {"user": {"username": f"acct-{n}", "name": f"Account {n}", "images": {"avatar": {"full": f"http://10.0.2.2:{port}/avatar-{n}.png"}}}})
         mv = lambda t, i: {"title": t, "year": 2020, "ids": {"imdb": i}}
