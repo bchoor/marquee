@@ -217,7 +217,7 @@ abstract class PageActivity : AppCompatActivity() {
         afterLayout(z.root) {
             if (sheet != null || menuOpen || (currentFocus != null && currentFocus !== dropped)) {
                 if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone skipped: sheet=${sheet != null} menu=$menuOpen focus=${who(currentFocus)}")
-                return@post
+                return@afterLayout
             }
             val ok = focus(z)
             if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeFocus").i("keepZone focus(${z.name})=$ok now=${who(currentFocus)}")
