@@ -44,6 +44,8 @@ class PersonActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // debug builds: every main-thread message over 16 ms for the page's first 15 s (cast-profile.sh C8)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.watch(15_000)
         val id = intent.getIntExtra(ID, 0)
         val known = intent.getStringExtra(NAME).orEmpty()
 
@@ -120,6 +122,7 @@ class PersonActivity : PageActivity() {
     /** The finished answer on screen: the top's words, then the rows; the remote lands on the first card */
     private fun show(p: Tmdb.Profile) {
         roles = p.roles
+        timber.log.Timber.tag("Marquee").i("person \"${p.name}\": shown=${p.rows.map { "${it.title}:${it.items.size}" }}")
         if (p.name.isNotEmpty()) name.text = p.name
         if (p.photo.isNotEmpty()) portrait.load(p.photo)
         facts.background = null

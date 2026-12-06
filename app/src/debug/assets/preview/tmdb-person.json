@@ -158,5 +158,37 @@
         ]
       }
     ]
+  },
+  "movie": {
+    "id": 693134,
+    "title": "Dune: Part Two",
+    "overview": "Stand-in story for the cast-profile checks.",
+    "tagline": "",
+    "credits": {
+      "cast": [
+        {
+          "id": 9001,
+          "name": "Zendaya",
+          "character": "Chani",
+          "order": 0,
+          "profile_path": "/preview-person-9001.jpg"
+        },
+        {
+          "id": 9002,
+          "name": "Stand-in Director",
+          "character": "Himself",
+          "order": 1,
+          "profile_path": null
+        },
+        {
+          "id": 9003,
+          "name": "Stand-in Actor-Director",
+          "character": "Stilgar",
+          "order": 2,
+          "profile_path": "/preview-person-9003.jpg"
+        }
+      ],
+      "crew": []
+    }
   }
 }

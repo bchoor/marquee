@@ -92,6 +92,9 @@ object Tmdb {
             Regex("^/tv/\\d+/season/\\d+/videos$").matches(path.substringBefore('?')) ->
                 Api.previewAsset("tmdb-videos.json")?.optJSONArray(path.substringBefore('?').split('/')[4])?.let { JSONObject().put("results", it) }
             path.startsWith("/find/") -> JSONObject().put("tv_results", org.json.JSONArray().put(JSONObject().put("id", 1396)))
+                .put("movie_results", org.json.JSONArray().put(JSONObject().put("id", 693134)))
+            // a film's story and cast (cast-profile checks: the faces that open the person's page)
+            Regex("^/movie/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-person.json")?.optJSONObject("movie")
             Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
             else -> null
         }
