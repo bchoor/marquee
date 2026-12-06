@@ -48,7 +48,29 @@ class PersonActivity : PageActivity() {
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.watch(15_000)
         val id = intent.getIntExtra(ID, 0)
         val known = intent.getStringExtra(NAME).orEmpty()
+        // traced: MainWatch names the page's own work inside a slow launch message (cast-profile.sh C8)
+        val (art, column) = traced("mq.person.views") { views(known) }
+        traced("mq.person.frame") {
+            setFrame(FrameLayout(this).apply {
+                addView(art, FrameLayout.LayoutParams(dp(Ui.ART_W), dp(Ui.ART_H), Gravity.TOP or Gravity.END))
+                addView(column, match())
+            })
+        }
 
+        // one zone: the rows (the top has nothing to press); ◀ past a row's start opens the menu, Back leaves
+        rowsArea = rowsZone("rows", list)
+        zones(rowsArea, rowsArea)
+
+        lifecycleScope.launch {
+            val p = Tmdb.profile(id)
+            if (isFinishing) return@launch
+            if (p == null) { status.text = "Couldn't load ${known.ifEmpty { "this person" }}"; facts.background = null; bio.background = null; return@launch }
+            show(p)
+        }
+    }
+
+    /** The page's views (the art top right, and the column: the top over the rows), all empty until the answer lands */
+    private fun views(known: String): Pair<View, View> {
         // the art of their best-known title, top right, fading into the page as the hero's does
         backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         val art = FrameLayout(this).apply {
@@ -102,25 +124,11 @@ class PersonActivity : PageActivity() {
             addView(head, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(HEAD_TOP); marginStart = dp(Ui.EDGE) })
             addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(Ui.ROWS_GAP); marginStart = dp(Ui.RAIL) })
         }
-        setFrame(FrameLayout(this).apply {
-            addView(art, FrameLayout.LayoutParams(dp(Ui.ART_W), dp(Ui.ART_H), Gravity.TOP or Gravity.END))
-            addView(column, match())
-        })
-
-        // one zone: the rows (the top has nothing to press); ◀ past a row's start opens the menu, Back leaves
-        rowsArea = rowsZone("rows", list)
-        zones(rowsArea, rowsArea)
-
-        lifecycleScope.launch {
-            val p = Tmdb.profile(id)
-            if (isFinishing) return@launch
-            if (p == null) { status.text = "Couldn't load ${known.ifEmpty { "this person" }}"; facts.background = null; bio.background = null; return@launch }
-            show(p)
-        }
+        return art to column
     }
 
     /** The finished answer on screen: the top's words, then the rows; the remote lands on the first card */
-    private fun show(p: Tmdb.Profile) {
+    private fun show(p: Tmdb.Profile) = traced("mq.person.show") {
         roles = p.roles
         timber.log.Timber.tag("Marquee").i("person \"${p.name}\": shown=${p.rows.map { "${it.title}:${it.items.size}" }}")
         if (p.name.isNotEmpty()) name.text = p.name

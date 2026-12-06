@@ -18,7 +18,8 @@ t0=$(date +%s)
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml > "$OUT/$1.xml" 2>/dev/null; }
 has() { grep -q -- "$2" "$OUT/$1.xml"; }
-top() { $A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[a-zA-Z.]+Activity' | tail -1; }
+# the resumed activity's own name (the last part of its class), e.g. PersonActivity
+top() { $A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[A-Za-z]+Activity' | tail -1; }
 focused() { python3 -I - "$OUT/$1.xml" <<'PY'
 import re, sys
 x = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
@@ -51,9 +52,9 @@ waitperson() { for _ in $(seq 1 40); do [ -n "$(shownlog "$1")" ] && return 0; s
 person() { $A shell am start -n $P/$PERSON --ei person_id "$1" --es person_name "'$2'" >/dev/null; }
 film() { $A shell am start -n $TITLE_ACT $FILM >/dev/null; }
 # from the film page: the remote onto the cast row's face $1 (Down from the buttons, then right)
-toface() { for _ in $(seq 1 6); do dump face; [ "$(focused face)" = "$1" ] && return 0; f=$(focused face)
-  if ! grep -q "content-desc=\"$1\"" "$OUT/face.xml"; then sleep 1; continue; fi
-  case "$f" in Zendaya|Stand-in*) $A shell input keyevent 22;; *) $A shell input keyevent 20;; esac; sleep 0.6; done; [ "$(focused face)" = "$1" ]; }
+# the cast row sits under the buttons (often below the screen's edge): Down from the buttons until the remote is on face $1
+toface() { for _ in $(seq 1 8); do dump face; [ "$(focused face)" = "$1" ] && return 0
+  $A shell input keyevent 20; sleep 0.8; done; dump face; [ "$(focused face)" = "$1" ]; }
 
 [ -f "$APK" ] && $A install -r "$APK" >/dev/null
 $A shell settings put global window_animation_scale 0
@@ -78,7 +79,8 @@ read w h <<<"$(size p1 portrait)"
 read w2 h2 <<<"$( person 9002 x; sleep 3; dump p2; size p2 portrait)"
 [ "$c" = 1 ] && [ "${w2:-0}" = "$w" ] && [ "${h2:-0}" = "$h" ] && c=1 || c=0
 res C2 $c "portrait ${w:-?}x${h:-?} (2:3); no-photo person block ${w2:-?}x${h2:-?} (same size)"
-has p1 'text="Zendaya"' && has p1 'Born 1 Sep 1996, Oakland' && has p1 'Stand-in biography' && a=1 || a=0
+# the page draws the name in capitals (text="ZENDAYA"): matched without case
+grep -qi 'text="Zendaya"' "$OUT/p1.xml" && has p1 'Born 1 Sep 1996, Oakland' && has p1 'Stand-in biography' && a=1 || a=0
 y1=$(ytop p2 "Starring"); y1=${y1:-$(ytop p2 "Directed by")}
 has p2 'Born 30 Jul 1970' && b=1 || b=0
 res C3 $((a && b)) "actor: name, facts, story shown=$a; empty-story person: facts=$b, rows start y=${y1:-?} (compared in C6 run)"
