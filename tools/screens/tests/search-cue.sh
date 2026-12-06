@@ -33,7 +33,7 @@ trap 'kill $TP 2>/dev/null' EXIT
 [ -f "$APK" ] && $A install -r "$APK" >/dev/null
 $A shell settings put global window_animation_scale 0
 $A shell am force-stop $P
-$A shell am start -n $HOME_ACT --ei testPeopleMs 6000 --es testTrakt http://10.0.2.2:18300 --es testTraktId cid-test --es testTraktSecret sec-test >/dev/null
+$A shell am start -n $HOME_ACT --ei testPeopleMs 6000 --ez testTmdbSample true --es testTrakt http://10.0.2.2:18300 --es testTraktId cid-test --es testTraktSecret sec-test >/dev/null
 sleep 8
 
 # --- C3: Down with no results yet stays on the box
@@ -70,4 +70,6 @@ res C7 $c "at +3 s (people still out): Batman cards shown, old Dune rows gone"
 $A shell input keyevent 20; sleep 1; dump c2
 f=$(focused c2); [[ "$f" == *Batman* ]] && c=1 || c=0; res C2 $c "focus after one Down: $f"
 
+# leave the TV's TMDB and people timing as they were
+$A shell am start -n $HOME_ACT --ei testPeopleMs 0 --ez testTmdbSample false >/dev/null
 echo "test_s=$(( $(date +%s) - t0 ))" | tee -a "$OUT/result.txt"

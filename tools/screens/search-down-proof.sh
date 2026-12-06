@@ -18,7 +18,13 @@ $A shell settings put global window_animation_scale 0
 $A shell am force-stop $P
 $A shell monkey -p $P -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1
 sleep 8
-ask() { $A shell am start -a android.intent.action.SEARCH -n $S --es query "'$1'" >/dev/null 2>&1; }
+# the words reach Search (its "search intent" line) before the clock for the press starts: am start returns before
+# the screen has taken them, and taking them puts the remote back on the box (as the mic does)
+ask() {
+  local n; n=$($A logcat -d -s MarqueeVoice | grep -c "search intent")
+  $A shell am start -a android.intent.action.SEARCH -n $S --es query "'$1'" >/dev/null 2>&1
+  for _ in $(seq 1 40); do [ "$($A logcat -d -s MarqueeVoice | grep -c "search intent")" -gt "$n" ] && return 0; sleep 0.1; done
+}
 $A logcat -c
 ask dune; sleep 6
 for d in 0 0.3 0.6 0.9 1.2 1.5; do
@@ -31,7 +37,7 @@ for d in 0 0.3 0.6 0.9 1.2 1.5; do
   ask dune; sleep 3
   [ $(( $(date +%s) - t0 )) -gt 105 ] && break
 done
-$A logcat -d -s MarqueeDown Marquee > "$OUT/log.txt"
+$A logcat -d -s MarqueeDown Marquee MarqueeVoice > "$OUT/log.txt"
 grep -E "trial|press|after300|entry" "$OUT/log.txt" | sed 's/^.*MarqueeDown: //; s/^.*Marquee: //' > "$OUT/summary.txt"
 echo "--- where the remote ended (after300):"
 grep -o "after300 focus=[A-Za-z]*" "$OUT/summary.txt" | sort | uniq -c

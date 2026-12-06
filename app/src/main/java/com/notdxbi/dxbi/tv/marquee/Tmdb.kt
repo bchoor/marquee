@@ -30,7 +30,9 @@ object Tmdb {
     private val token get() = Prefs.text("tmdb_key").ifEmpty { Keys.tmdb }
     /** marquee-server's /tmdb/3 pass-through: only for a build without a key of its own */
     private val viaServer get() = MarqueeServer.connected && token.isEmpty()
-    val enabled get() = token.isNotEmpty() || viaServer || Api.preview
+    val enabled get() = token.isNotEmpty() || viaServer || Api.preview || sampleOnly
+    /** Debug builds, "testTmdbSample": TMDB answers come from the debug sample even with a key built in (search-cue.sh) */
+    private val sampleOnly get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && Prefs.text("test_tmdb_sample") == "1"
 
     /** One lookup with a pasted key (Fight Club), before it's saved: null when it works, else why not */
     suspend fun test(key: String): String? = withContext(Dispatchers.IO) {
@@ -57,7 +59,7 @@ object Tmdb {
         // C8 check (debug builds): which TMDB paths are asked, without their query
         if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeCalls").i("tmdb ${path.substringBefore('?')}")
         // the emulator walk (debug build, signed out): sample answers from the debug assets, so Discover has posters
-        if (Api.preview && token.isEmpty() && !viaServer) return@withContext previewCall(path)
+        if ((Api.preview && token.isEmpty() && !viaServer) || sampleOnly) return@withContext previewCall(path)
         val tail = path + (if ('?' in path) "&" else "?") + "language=en-US"
         // the server first (the key stays there); the key typed on this TV only when there's no server or it can't answer
         if (viaServer) get(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/tmdb/3" + tail).header("accept", "application/json").build())
@@ -255,7 +257,7 @@ object Tmdb {
      */
     suspend fun people(text: String): People = offMain {
         if (!enabled || text.trim().length < 3) return@offMain People(emptyList(), false)
-        if (Api.preview) Prefs.text("test_people_ms").toLongOrNull()?.takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) }
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Prefs.text("test_people_ms").toLongOrNull()?.takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) }
         // worked out here, off the main thread: TMDB finds the person and their billing, Trakt gives every title's
         // IMDb id in two calls (Bikram, 2026-12-06). marquee-server's /search/people is no longer asked.
         suspend fun find(q: String) = call("/search/person?query=${java.net.URLEncoder.encode(q, "UTF-8")}&include_adult=false")
