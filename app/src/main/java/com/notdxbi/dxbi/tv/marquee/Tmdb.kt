@@ -385,11 +385,11 @@ object Tmdb {
             }
         }.awaitAll().flatten()
         toItems(entries.map { it.optString("media_type") to it }) { r, item ->
-            val it = if (!r.has("_s")) item
-            else item.copy(videoId = "${it.id}:${r.optInt("_s")}:${r.optInt("_e")}", subtitle = "S${r.optInt("_s")} E${r.optInt("_e")}",
+            val out = if (!r.has("_s")) item
+            else item.copy(videoId = "${item.id}:${r.optInt("_s")}:${r.optInt("_e")}", subtitle = "S${r.optInt("_s")} E${r.optInt("_e")}",
                 year = r.optString("_air").take(4).ifEmpty { item.year })
-            roles?.put(it.id + it.videoId, r.optString("character").takeIf { c -> c.isNotBlank() && c != "null" }?.let { c -> "as $c" }.orEmpty())
-            it
+            roles?.put(out.id + out.videoId, r.optString("character").takeIf { c -> c.isNotBlank() && c != "null" }?.let { c -> "as $c" }.orEmpty())
+            out
         }
     }
 
