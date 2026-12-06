@@ -275,6 +275,8 @@ class SearchActivity : PageActivity() {
             rows.rows.clear()
             rows.rows.addAll(next)
             rows.swapIn(before, next, Row::title)
+            // C5 check (debug builds): the rows as they stand, below the fold too
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeRows").i("search \"$q\" rows: ${next.joinToString(" | ") { it.title }}")
             // a new answer starts at its first row, and the remote's spot in the old one is forgotten
             if (list.focusedChild == null) { list.scrollToPosition(0); forget(results) }
             // until the remote reaches a result, the hero shows the first one
@@ -294,7 +296,8 @@ class SearchActivity : PageActivity() {
         var answered = 0
         val sources = catalogs.size + (if (pick) 0 else 2)
         // a search replaced by a newer one never writes over the newer one's count
-        fun paintCount() { if (gen == searches) count.text = "Searching $answered of $sources" }
+        var finished = false
+        fun paintCount() { if (gen == searches && !finished) count.text = "Searching $answered of $sources" }
         paintCount()
         var found = 0
         fun addCollections(items: List<Item>) {
@@ -364,6 +367,7 @@ class SearchActivity : PageActivity() {
             personAhead = exact
             for (r in rows) { fresh.add(r); found += r.items.size }
         }
+        finished = true
         show(true)
         Timber.tag("Marquee").i("search \"$q\": shown=${this.rows.rows.map { "${it.title}:${it.items.size}" }} found=$found")
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
