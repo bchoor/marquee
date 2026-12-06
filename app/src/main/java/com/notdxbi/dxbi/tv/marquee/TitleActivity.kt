@@ -357,7 +357,10 @@ open class TitleActivity : PageActivity() {
                 // a little room on every side, so a focused card grows whole inside the row
                 castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(3), dp(4), dp(3)) }
                 repeat(6) { i -> castRow!!.addView(View(this).apply { background = round(Ui.SURFACE_2, CAST_FACE / 2, this@TitleActivity) },
-                    LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply { marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
+                    LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply {
+                        // where a real face sits: the cell's own 5 dp top padding (the emulator showed faces dropping 10 px on load)
+                        topMargin = dp(5)
+                        marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
                 left.addView(hScroll(this, castRow!!, edge = 0).apply { tag = "cast" },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H + 6)).apply { topMargin = dp(8) })
                 left.addView(libraryLine(), column(top = 8))
