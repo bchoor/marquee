@@ -343,9 +343,10 @@ open class TitleActivity : PageActivity() {
                 tagline = label("", 12f, Ui.MUTED, lines = 1, reserve = true).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC) }
                 left.addView(tagline, column(top = 8))
                 // every line keeps its height from the start: the story, its people and the cast fill in, nothing moves
-                plot = label("", 13f, Ui.DESC, lines = 6, reserve = true).apply { setLineSpacing(0f, 1.38f) }
+                plot = label("", 13f, Ui.DESC, lines = 5, reserve = true).apply { setLineSpacing(0f, 1.35f) }
                 left.addView(plot, column(top = 6))
-                facts = label("", 12f, Ui.MUTED, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.45f) }
+                // one line: Director · Writer (the cast row below carries the cast)
+                facts = label("", 12f, Ui.MUTED, lines = 1, reserve = true)
                 left.addView(facts, column(top = 8))
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
@@ -357,7 +358,7 @@ open class TitleActivity : PageActivity() {
                     LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply { marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
                 left.addView(hScroll(this, castRow!!, edge = 0).apply { tag = "cast" },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H + 6)).apply { topMargin = dp(8) })
-                left.addView(libraryLine(), column(top = 12))
+                left.addView(libraryLine(), column(top = 8))
             }
             Mode.EPISODE -> {
                 plot = label("", 13f, Ui.DESC, lines = 6, reserve = true).apply { setLineSpacing(0f, 1.42f) }
@@ -1266,7 +1267,7 @@ open class TitleActivity : PageActivity() {
                 // the page fills again as details refresh: TMDB's story and people stay once in (they flipped back and forth)
                 if (aboutIn) { paintMeta(); loadAbout(m); return }
                 plot.text = item.description
-                facts.text = factLines(listOf("Starring" to names(m, "cast", 3)), listOf("Director" to names(m, "director", 2), "Awards" to awards(m)))
+                facts.text = factLines(listOf("Director" to names(m, "director", 2), "Starring" to names(m, "cast", 3)))
                 paintMeta()
             }
             Mode.EPISODE -> {
@@ -1310,9 +1311,8 @@ open class TitleActivity : PageActivity() {
                     if (a.overview.length > plot.text.length) plot.text = a.overview
                     tagline?.text = a.tagline
                     val cast = a.cast.map { it.name }
-                    facts.text = factLines(
-                        if (a.cast.isEmpty()) listOf("Starring" to names(m.optJSONArray("cast").strings(), 3)) else emptyList(),
-                        listOf("Director" to names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2), "Writer" to names(a.writers, 2), "Awards" to awards(m)))
+                    facts.text = factLines(listOf("Director" to names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2),
+                        if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)))
                     if (cast.isNotEmpty()) fillCast(a.cast)
                 }
                 Mode.EPISODE -> {
@@ -1344,11 +1344,16 @@ open class TitleActivity : PageActivity() {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(2), dp(4), dp(2), dp(2))
-                // one rounded shape for the card and its ring: the white border is drawn on the card's own edge
-                // (Bikram, 2026-12-06: the ring sat offset from the card), no shadow, no layer
+                // the words never reach the ring: room inside on every side
+                setPadding(dp(6), dp(5), dp(6), dp(4))
+                // one rounded shape, same bounds and radius for both: a solid fill under the content, and the white
+                // ring drawn over everything on the card's own edge (Bikram, 2026-12-06: a dark gap between ring and fill)
                 background = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL_FOCUSED, 8, this@TitleActivity, 2, android.graphics.Color.WHITE))
+                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.SURFACE_2, 8, this@TitleActivity))
+                    addState(intArrayOf(), round(Ui.CLEAR, 8, this@TitleActivity))
+                }
+                foreground = android.graphics.drawable.StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.CLEAR, 8, this@TitleActivity, 2, android.graphics.Color.WHITE))
                     addState(intArrayOf(), round(Ui.CLEAR, 8, this@TitleActivity))
                 }
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
@@ -2755,8 +2760,8 @@ open class TitleActivity : PageActivity() {
         private const val SDESC_W = 250
         /** The movie page's cast row: a face, and a cell wide enough for most names */
         private const val CAST_FACE = 48
-        private const val CAST_W = 68
-        private const val CAST_H = 84
+        private const val CAST_W = 78
+        private const val CAST_H = 88
         private const val PROGRESS_W = 120
         /** A collection: the chosen film's buttons, and about half its card's height (for centring) */
         private const val FILM_ICON = 28

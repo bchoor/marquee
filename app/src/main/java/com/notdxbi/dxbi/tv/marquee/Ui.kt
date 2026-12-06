@@ -112,8 +112,9 @@ object Ui {
     /** The movie page (mock 2026-11-28): a wider left column under a 16:9 banner, a narrower sources panel */
     const val TITLE_LEFT_W_MOVIE = 456
     const val PANEL_W_MOVIE = 380
-    // shorter than 16:9 (was 256) so the whole story and the cast row fit under it (Bikram, 2026-12-06)
-    const val MOVIE_BANNER_H = 176
+    // shorter than 16:9 (was 256) so the story, the people, the buttons and the whole cast row fit on screen
+    // above the TV's safe bottom edge (Bikram, 2026-12-06: the cast's parts were cut off at the bottom)
+    const val MOVIE_BANNER_H = 128
     /** Thumbs up (green) and thumbs down (red), filled while set */
     const val THUMB_UP = GO
     const val THUMB_DOWN = 0xFFFF5A5A.toInt()
