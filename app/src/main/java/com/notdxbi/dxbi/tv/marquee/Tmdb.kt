@@ -32,7 +32,7 @@ object Tmdb {
     private val viaServer get() = MarqueeServer.connected && token.isEmpty()
     val enabled get() = token.isNotEmpty() || viaServer || Api.preview || sampleOnly
     /** Debug builds, "testTmdbSample": TMDB answers come from the debug sample even with a key built in (search-cue.sh) */
-    private val sampleOnly get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && Prefs.text("test_tmdb_sample") == "1"
+    val sampleOnly get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && Prefs.text("test_tmdb_sample") == "1"
 
     /** One lookup with a pasted key (Fight Club), before it's saved: null when it works, else why not */
     suspend fun test(key: String): String? = withContext(Dispatchers.IO) {
@@ -85,11 +85,16 @@ object Tmdb {
             // a show's id and one season's episodes (the card check's episode scores)
             // a person: one name search answer and their credits (the Search screen's person rows)
             path.startsWith("/search/person") -> Api.previewAsset("tmdb-person.json")?.optJSONObject("search")
-            path.matches(Regex("^/person/\\d+/combined_credits$")) -> Api.previewAsset("tmdb-person.json")?.optJSONObject("credits")
+            path.matches(Regex("^/person/\\d+/combined_credits$")) -> Api.previewAsset("tmdb-person.json")?.let { it.optJSONObject("credits_" + path.split('/')[2]) ?: it.optJSONObject("credits") }
+            // a person's own page: their details by id (cast-profile checks: an actor, a director, an actor who directed)
+            path.matches(Regex("^/person/\\d+$")) -> Api.previewAsset("tmdb-person.json")?.optJSONObject("details")?.optJSONObject(path.split('/')[2])
             // a season's trailers (debug sample: two seasons have some, one with a teaser)
             Regex("^/tv/\\d+/season/\\d+/videos$").matches(path.substringBefore('?')) ->
                 Api.previewAsset("tmdb-videos.json")?.optJSONArray(path.substringBefore('?').split('/')[4])?.let { JSONObject().put("results", it) }
             path.startsWith("/find/") -> JSONObject().put("tv_results", org.json.JSONArray().put(JSONObject().put("id", 1396)))
+                .put("movie_results", org.json.JSONArray().put(JSONObject().put("id", 693134)))
+            // a film's story and cast (cast-profile checks: the faces that open the person's page)
+            Regex("^/movie/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-person.json")?.optJSONObject("movie")
             Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
             else -> null
         }
@@ -131,7 +136,7 @@ object Tmdb {
     }
 
     /** One person in a title's credits: name, who they play (or their job), their photo, and how often (a show) */
-    data class Person(val name: String, val role: String, val photo: String)
+    data class Person(val name: String, val role: String, val photo: String, val id: Int = 0)
 
     /** A title's (or an episode's) story and people from TMDB, for its page (Bikram, 2026-12-06: the full story, more cast) */
     class About(val overview: String, val tagline: String, val cast: kotlin.collections.List<Person>,
@@ -164,7 +169,7 @@ object Tmdb {
         val cast = credits?.optJSONArray("cast").objects().sortedBy { it.optInt("order", 999) }.take(20).map { c ->
             // a show's cast plays several roles over the years: the first is the one they're known for
             val role = text(c, "character").ifEmpty { c.optJSONArray("roles").objects().firstOrNull()?.let { text(it, "character") }.orEmpty() }
-            Person(text(c, "name"), role, photo(c))
+            Person(text(c, "name"), role, photo(c), c.optInt("id"))
         }.filter { it.name.isNotEmpty() }
         val crew = (credits?.optJSONArray("crew").objects() + m.optJSONArray("crew").objects())
         fun job(vararg jobs: String) = crew.filter { c -> text(c, "job") in jobs || c.optJSONArray("jobs").objects().any { text(it, "job") in jobs } }
@@ -287,7 +292,12 @@ object Tmdb {
         return typed.split(Regex("""\s+""")).all { it in words } && p.optDouble("popularity", 0.0) >= 5.0
     }
 
-    private suspend fun personRows(p: JSONObject): kotlin.collections.List<Row> = coroutineScope {
+    /**
+     * A person's work as rows: Starring, Supporting, Directed by, Appearances (the grouping above). [named]: the rows
+     * read "Name · Starring" (Search), else just "Starring" (the person's own page). [roles] gets each card's part
+     * ("Chuck Noland") or job, by the card's IMDb id (and episode).
+     */
+    private suspend fun personRows(p: JSONObject, named: Boolean = true, roles: MutableMap<String, String>? = null): kotlin.collections.List<Row> = coroutineScope {
         val name = p.optString("name")
         // every title's IMDb id from Trakt while TMDB's credits load: then no title needs its own lookup
         val ids = async { traktIds(p.optInt("id")) }
@@ -322,20 +332,47 @@ object Tmdb {
         val directed = credits.optJSONArray("crew").objects()
             .filter { it.optString("job") == "Director" && it.optString("media_type") in setOf("movie", "tv") }
             .distinctBy { it.optString("media_type") + it.optInt("id") }
-        fun coming(r: JSONObject, it: Item) = if (date(r) > today) it.copy(subtitle = "Coming") else it
+        fun coming(r: JSONObject, it: Item): Item {
+            roles?.put(it.id + it.videoId, r.optString("character").takeIf { c -> c.isNotBlank() && c != "null" }?.let { c -> "as $c" }
+                ?: r.optString("job").takeIf { j -> j.isNotBlank() && j != "null" }.orEmpty())
+            return if (date(r) > today) it.copy(subtitle = "Coming") else it
+        }
         val rows = mutableListOf<Row>()
         val star = async { toItems(newest(starring).take(40).map { it.optString("media_type") to it }, ::coming) }
         val sup = async { toItems(newest(supporting).take(30).map { it.optString("media_type") to it }, ::coming) }
         val dir = async { toItems(newest(directed).take(30).map { it.optString("media_type") to it }, ::coming) }
-        val app = async { appearanceItems(newest(appearances).take(20)) }
+        val app = async { appearanceItems(newest(appearances).take(20), roles) }
         val parts = listOf("Starring" to star.await(), "Supporting" to sup.await(), "Directed by" to dir.await(), "Appearances" to app.await())
             .let { if (directing) it.sortedBy { (t, _) -> if (t == "Directed by") 0 else 1 } else it }
-        for ((t, items) in parts) if (items.isNotEmpty()) rows.add(Row("$name · $t", items, kind = "person"))
+        for ((t, items) in parts) if (items.isNotEmpty()) rows.add(Row(if (named) "$name · $t" else t, items, kind = "person"))
         rows
     }
 
+    /** A person's own page (Bikram, 2026-12-06): who they are, their story, their work as rows, and each card's part */
+    data class Profile(val name: String, val department: String, val born: String, val place: String, val died: String,
+                       val bio: String, val photo: String, val rows: kotlin.collections.List<Row>, val roles: Map<String, String>)
+
+    private val profiles = ConcurrentHashMap<Int, Profile>()
+
+    /**
+     * The person with TMDB id [id]: TMDB's details (one call) and their work grouped as Search groups it (the same
+     * [personRows]: Trakt's ids, TMDB's billing). Kept for the session. Null without TMDB or an answer.
+     */
+    suspend fun profile(id: Int): Profile? = offMain {
+        if (!enabled || id <= 0) return@offMain null
+        profiles[id]?.let { return@offMain it }
+        val p = call("/person/$id") ?: return@offMain null
+        fun text(k: String) = p.optString(k).trim().takeIf { it != "null" }.orEmpty()
+        val roles = ConcurrentHashMap<String, String>()
+        val rows = personRows(p, named = false, roles = roles)
+        val photo = text("profile_path").takeIf { it.startsWith("/") }?.let { IMG + "h632" + it }.orEmpty()
+        Profile(text("name"), text("known_for_department"), text("birthday"), text("place_of_birth"), text("deathday"),
+            text("biography"), photo, rows, roles.toMap())
+            .also { if (rows.isNotEmpty()) profiles[id] = it }
+    }
+
     /** Appearances as posters; a show also names the episode she or he was in (TMDB's credit details), and OK plays it */
-    private suspend fun appearanceItems(list: kotlin.collections.List<JSONObject>): kotlin.collections.List<Item> = coroutineScope {
+    private suspend fun appearanceItems(list: kotlin.collections.List<JSONObject>, roles: MutableMap<String, String>? = null): kotlin.collections.List<Item> = coroutineScope {
         val entries = list.mapIndexed { i, c ->
             async {
                 if (c.optString("media_type") != "tv" || i >= 12) return@async listOf(c)
@@ -347,10 +384,12 @@ object Tmdb {
                 else eps.map { e -> JSONObject(c.toString()).put("_s", e.optInt("season_number")).put("_e", e.optInt("episode_number")).put("_air", e.optString("air_date")) }
             }
         }.awaitAll().flatten()
-        toItems(entries.map { it.optString("media_type") to it }) { r, it ->
-            if (!r.has("_s")) it
-            else it.copy(videoId = "${it.id}:${r.optInt("_s")}:${r.optInt("_e")}", subtitle = "S${r.optInt("_s")} E${r.optInt("_e")}",
-                year = r.optString("_air").take(4).ifEmpty { it.year })
+        toItems(entries.map { it.optString("media_type") to it }) { r, item ->
+            val out = if (!r.has("_s")) item
+            else item.copy(videoId = "${item.id}:${r.optInt("_s")}:${r.optInt("_e")}", subtitle = "S${r.optInt("_s")} E${r.optInt("_e")}",
+                year = r.optString("_air").take(4).ifEmpty { item.year })
+            roles?.put(out.id + out.videoId, r.optString("character").takeIf { c -> c.isNotBlank() && c != "null" }?.let { c -> "as $c" }.orEmpty())
+            out
         }
     }
 
