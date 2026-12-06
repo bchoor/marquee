@@ -29,7 +29,7 @@ object LiveCushion {
     const val STALL_STEP_MS = 4_000L
     /** The most it ever aims behind live */
     const val MAX_MS = 60_000L
-    /** After a stall, seconds ready before it plays again (Media3 caps this at half the distance behind live) */
+    /** After a stall, at least this much ready before it plays again; more when the aim is further back ([rebuildMs]) */
     const val REBUILD_MS = 10_000
     /** After a stall the aim holds this long before it eases: gaps on a spiky line come again within a minute or so */
     private const val HOLD_MS = 60_000L
@@ -47,7 +47,7 @@ object LiveCushion {
     // our own way's state, for the channel playing now (main thread only)
     private var started = false
     private var baseMs = -1L
-    private var aimMs = -1L
+    @Volatile private var aimMs = -1L
     private var smoothSince = 0L
     private var easedAt = 0L
     private var stalled = false
@@ -74,6 +74,23 @@ object LiveCushion {
     }
 
     /** Where it aims to play now, in ms behind live (grows on a stall, drifts back), or null before it knows */
+    /**
+     * After a stall, how much must be ready before it plays again: the aim itself (at least [REBUILD_MS], and under Load ahead). A fixed level
+     * left channel 1 on the emulator playing 10.4 s behind with an aim of 11.8 s, so the next 10 s gap stalled again
+     * (2026-12-06); waiting until the aim is in hand puts the cushion there at once. Read on the playback thread.
+     */
+    fun rebuildMs(): Long = maxOf(REBUILD_MS.toLong(), minOf(aimMs, MAX_MS))
+        // never more than Load ahead lets the buffer hold, or it would wait for ever
+        .coerceAtMost(StreamBuffer.maxMs - 2_000L)
+
+    /** Live's load control: as [inner], but after a stall it plays again only once [rebuildMs] is ready */
+    fun loadControl(inner: androidx.media3.exoplayer.LoadControl): androidx.media3.exoplayer.LoadControl =
+        object : androidx.media3.exoplayer.LoadControl by inner {
+            override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
+                if (parameters.rebuffering && aimMs >= 0) parameters.bufferedDurationUs >= rebuildMs() * 1000
+                else inner.shouldStartPlayback(parameters)
+        }
+
     @Suppress("UNUSED_PARAMETER")
     fun targetMs(exo: Player): Long? = aimMs.takeIf { it >= 0 }
 

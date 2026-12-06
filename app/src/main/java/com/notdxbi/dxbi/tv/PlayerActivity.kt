@@ -1932,7 +1932,7 @@ object StreamBuffer {
     var capBytes = 0
         private set
 
-    fun make(context: android.content.Context, live: Boolean = false): androidx.media3.exoplayer.DefaultLoadControl {
+    fun make(context: android.content.Context, live: Boolean = false): androidx.media3.exoplayer.LoadControl {
         com.notdxbi.dxbi.tv.marquee.Prefs.init(context)
         val prefs = com.notdxbi.dxbi.tv.marquee.Prefs
         maxMs = prefs.loadAheadS * 1000
@@ -1942,11 +1942,13 @@ object StreamBuffer {
         capBytes = minOf(prefs.memoryCapMb * 1024L * 1024, room).toInt()
         val startMs = prefs.startAfterS * 1000
         return androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            // live: 10 s ready after a stall, so one stall doesn't become five (LiveCushion.REBUILD_MS)
+            // live: 10 s ready after a stall, so one stall doesn't become five (and the aim when more, LiveCushion)
             .setBufferDurationsMs(maxMs, maxMs, startMs, if (live) minOf(LiveCushion.REBUILD_MS, maxMs) else maxOf(startMs, 5_000))
             .setTargetBufferBytes(capBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build().also { control = it }
+            // live: after a stall it waits until the cushion's aim is ready (LiveCushion.rebuildMs)
+            .let { if (live) LiveCushion.loadControl(it) else it }
     }
 
     /** Bytes held in the buffer now */
