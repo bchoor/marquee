@@ -634,10 +634,12 @@ class PlayerActivity : AppCompatActivity() {
             .build()
         // (an addon's own User-Agent replaces ours: Media3 would send both)
         val ownAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
-        // searchsrc films (not clouddl, streammount or any other source): the picture first, the index on its own (EasyIndex)
+        // searchsrc films, and with Settings > Early start on every other non-live film (clouddl, streammount): the picture first, the index on its own (EasyIndex)
         easy?.close()
-        easy = if (fromsearchsrc && !isLive && !swarm && extras == null) EasyIndex(http, url, headers.toMutableMap().apply {
+        easy = if ((fromsearchsrc || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !swarm && extras == null) EasyIndex(http, url, headers.toMutableMap().apply {
             if (!ownAgent) put("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
+        // one line per play (host only): whether this film starts early, for the checks
+        android.util.Log.i(EasyIndex.TAG, "early start ${if (easy != null) "on" else "off"} (${if (fromsearchsrc) "searchsrc" else if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
         val online = OkHttpDataSource.Factory(http)
             .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
