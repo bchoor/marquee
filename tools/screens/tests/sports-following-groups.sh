@@ -6,6 +6,7 @@
 #  G3 OK on Upcoming puts the remote on that line's own game (not the first Following card)
 #  G4 Unfollow from the grid, no key pressed after: panel 1 still on screen, redrawn without that game, the remote on a card or the panel
 #  G5 Unfollow the last one: FOLLOWING goes, LIVE opens, panel 1 still on screen, remote not lost
+#  G6 a followed upcoming game that goes live moves from Upcoming to Live; a followed game that ends drops off (panel counts)
 # Freshness shortened to 5 s (debug.marquee.sportsfresh). Prints PASS/FAIL per check.
 set -u
 OUT=${OUT:-sports-following-groups}
@@ -106,6 +107,22 @@ res G4 $([ "$m4" = "Unfollow" ] && echo "$t4" | grep -qx '▼  FOLLOWING' && ech
 on5=$(focused); m5=$(follow); sleep 1.5
 t5=$(onscreen g5-after-last); p5=$(panel); f5=$(lostfocus)
 res G5 $([ "$on5" = "Lakers @ Celtics" ] && [ "$m5" = "Unfollow" ] && ! echo "$t5" | grep -q 'FOLLOWING' && echo "$t5" | grep -qx '▼  LIVE' && [ "$f5" != "none" ] && [ -n "$f5" ] && echo 1 || echo 0) "card '$on5' menu '$m5'; panel='${p5:0:60}…'; focus=$f5"
+
+# --- G6: follow both again; Warriors @ Suns goes live (gsw-live), then Lakers @ Celtics ends (lal-over)
+$A shell am force-stop $PKG; : > "$WORK/sports.log"; open_sports
+waitpanel "v LIVE=149 | Basketball=60 | American Football=40 | Soccer=30 | Curling=19 | > UPCOMING=2 | > RERUNS=4 @ Basketball focus=true" 25 >/dev/null
+key 22; follow >/dev/null
+key 21; key 20; key 20; key 20; key 20; key 23; sleep 0.5; key 20; key 22; follow >/dev/null
+$A shell am force-stop $PKG; : > "$WORK/sports.log"; open_sports
+g6a=$(waitpanel "v FOLLOWING=2 | Live=1 | Upcoming=1 | > LIVE=149 | > UPCOMING=2 | > RERUNS=4 @ Live focus=true" 25)
+touch "$WORK/gsw-live"; sleep 6; open_sports
+u=$(( $(date +%s) + 10 )); g6b=""
+while [ "$(date +%s)" -lt "$u" ]; do g6b=$(panel); case "$g6b" in "v FOLLOWING=2 | Live=2 | > LIVE="*) break;; esac; sleep 0.3; done
+touch "$WORK/lal-over"; sleep 6; open_sports
+u=$(( $(date +%s) + 10 )); g6c=""
+while [ "$(date +%s)" -lt "$u" ]; do g6c=$(panel); case "$g6c" in "v FOLLOWING=1 | Live=1 | > LIVE="*) break;; esac; sleep 0.3; done
+dump g6-after
+res G6 $([ "$g6a" = "v FOLLOWING=2 | Live=1 | Upcoming=1 | > LIVE=149 | > UPCOMING=2 | > RERUNS=4 @ Live focus=true" ] && case "$g6b" in "v FOLLOWING=2 | Live=2 | > LIVE="*) true;; *) false;; esac && case "$g6c" in "v FOLLOWING=1 | Live=1 | > LIVE="*) true;; *) false;; esac && echo 1 || echo 0) "before='${g6a%% | > LIVE*}' went live='${g6b%% | > LIVE*}' after end='${g6c%% | > LIVE*}'"
 
 $A shell setprop debug.marquee.sportsfresh "''"
 cp "$WORK/sports.log" "$OUT/logcat.txt"
