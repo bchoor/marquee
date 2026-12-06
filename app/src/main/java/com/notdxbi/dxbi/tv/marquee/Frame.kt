@@ -588,10 +588,12 @@ abstract class PageActivity : AppCompatActivity() {
         android.os.Trace.beginSection("mq.key ${event.keyCode} wait=${wait}ms"); android.os.Trace.endSection()
         val root = window.decorView
         val cookie = (now % Int.MAX_VALUE).toInt()
-        android.os.Trace.beginAsyncSection("mq.keyToDraw", cookie)
+        // Async trace sections exist from API 29; the Cube runs 28 (NoSuchMethodError on every key)
+        val async = android.os.Build.VERSION.SDK_INT >= 29
+        if (async) android.os.Trace.beginAsyncSection("mq.keyToDraw", cookie)
         val l = object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
-                android.os.Trace.endAsyncSection("mq.keyToDraw", cookie)
+                if (async) android.os.Trace.endAsyncSection("mq.keyToDraw", cookie)
                 Timber.tag("Marquee").i("key ${event.keyCode} pressed at ${event.eventTime}: waited $wait ms, drawn ${android.os.SystemClock.uptimeMillis() - event.eventTime} ms after the press")
                 root.post { root.viewTreeObserver.removeOnDrawListener(this) }
             }
