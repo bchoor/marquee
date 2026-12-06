@@ -54,6 +54,8 @@ object Tmdb {
     fun init(context: Context) { cache = context.applicationContext.getSharedPreferences("tmdb_ids", Context.MODE_PRIVATE) }
 
     private suspend fun call(path: String): JSONObject? = withContext(Dispatchers.IO) {
+        // C8 check (debug builds): which TMDB paths are asked, without their query
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeCalls").i("tmdb ${path.substringBefore('?')}")
         // the emulator walk (debug build, signed out): sample answers from the debug assets, so Discover has posters
         if (Api.preview && token.isEmpty() && !viaServer) return@withContext previewCall(path)
         val tail = path + (if ('?' in path) "&" else "?") + "language=en-US"
@@ -73,6 +75,8 @@ object Tmdb {
         val sample = Api.previewAsset("tmdb-discover.json") ?: return null
         return when {
             path.startsWith("/genre/") -> Api.previewAsset("tmdb-genres.json")
+            // the sample person's own IMDb id (Trakt's people calls take it)
+            Regex("^/person/\\d+/external_ids$").matches(path) -> JSONObject().put("imdb_id", "nm3918035")
             path.contains("/external_ids") -> JSONObject().put("imdb_id", sample.optJSONObject("imdb")?.optString(path.split('/')[2]).orEmpty())
             // films and shows alike (the same sample), so Discover's count shows both kinds were asked for
             path.startsWith("/discover/") || path.contains("/recommendations") || path.contains("/similar") -> sample
@@ -251,9 +255,8 @@ object Tmdb {
      */
     suspend fun people(text: String): People = offMain {
         if (!enabled || text.trim().length < 3) return@offMain People(emptyList(), false)
-        // marquee-server does the same grouping (GET /search/people), so the app and the server's own page agree;
-        // the code below runs only when there's no server or it can't answer
-        if (viaServer) serverPeople(text.trim())?.let { return@offMain it }
+        // worked out here, off the main thread: TMDB finds the person and their billing, Trakt gives every title's
+        // IMDb id in two calls (Bikram, 2026-12-06). marquee-server's /search/people is no longer asked.
         suspend fun find(q: String) = call("/search/person?query=${java.net.URLEncoder.encode(q, "UTF-8")}&include_adult=false")
             ?.optJSONArray("results").objects()
             .filter { it.optString("known_for_department") in setOf("Acting", "Directing") && it.optDouble("popularity", 0.0) >= 0.3 }
@@ -273,38 +276,6 @@ object Tmdb {
         People(shown.map { p -> async { personRows(p) } }.awaitAll().flatten(), strong)
     }
 
-    private val ROW_LABEL = mapOf("starring" to "Starring", "supporting" to "Supporting", "directed" to "Directed by", "appearances" to "Appearances")
-
-    /** The server's answer to a person search, as rows; null when there's no answer (then the app works it out itself) */
-    private suspend fun serverPeople(text: String): People? = withContext(Dispatchers.IO) {
-        val url = MarqueeServer.normal(MarqueeServer.address) + "/search/people?q=" + java.net.URLEncoder.encode(text, "UTF-8")
-        val j = try {
-            serverHttp.newCall(Request.Builder().url(url).header("accept", "application/json").build()).execute()
-                .use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
-        } catch (_: Exception) { null } ?: return@withContext null
-        val rows = j.optJSONArray("people").objects().flatMap { p ->
-            p.optJSONArray("rows").objects().mapNotNull { row ->
-                val label = ROW_LABEL[row.optString("kind")] ?: return@mapNotNull null
-                val items = row.optJSONArray("items").objects().map { m ->
-                    val s = m.optInt("season"); val e = m.optInt("episode")
-                    Item(
-                        id = m.optString("imdb"), type = m.optString("type"), name = m.optString("name"),
-                        poster = m.optString("poster"), background = m.optString("backdrop"),
-                        description = m.optString("overview"), year = m.optString("year"), rating = m.optString("rating"),
-                        videoId = if (s > 0) "${m.optString("imdb")}:$s:$e" else "",
-                        subtitle = when { s > 0 -> "S$s E$e"; m.optBoolean("coming") -> "Coming"; else -> "" },
-                    )
-                }.filter { it.id.startsWith("tt") }
-                if (items.isEmpty()) null else Row("${p.optString("name")} · $label", items, kind = "person")
-            }
-        }
-        Timber.tag("Marquee").i("people \"$text\" from server: ${rows.size} rows, strong=${j.optBoolean("strong")}")
-        People(rows, j.optBoolean("strong"))
-    }
-
-    /** The server looks up a person's whole career (many TMDB calls on a cold cache), so it gets longer than one TMDB call (inside the search screen's 20 s) */
-    private val serverHttp by lazy { Api.http.newBuilder().callTimeout(18, TimeUnit.SECONDS).build() }
-
     /** The typed text names this person: nearly their whole name, or one of their names with them well known ("nolan") */
     private fun isName(typed: String, p: JSONObject): Boolean {
         val name = p.optString("name").lowercase()
@@ -315,7 +286,10 @@ object Tmdb {
 
     private suspend fun personRows(p: JSONObject): kotlin.collections.List<Row> = coroutineScope {
         val name = p.optString("name")
+        // every title's IMDb id from Trakt while TMDB's credits load: then no title needs its own lookup
+        val ids = async { traktIds(p.optInt("id")) }
         val credits = call("/person/${p.optInt("id")}/combined_credits") ?: return@coroutineScope emptyList()
+        ids.await()
         val today = java.time.LocalDate.now().toString()
         fun date(r: JSONObject) = r.optString(if (r.optString("media_type") == "movie") "release_date" else "first_air_date")
         fun genres(r: JSONObject) = r.optJSONArray("genre_ids")?.let { g -> (0 until g.length()).map { g.optInt(it) } }.orEmpty()
@@ -516,6 +490,17 @@ object Tmdb {
                 ).let { adjust(r, it) } }
             }
         }.awaitAll().filterNotNull()
+    }
+
+    /** A person's titles' IMDb ids from Trakt (by the person's own IMDb id), kept like the ones looked up one by one */
+    private suspend fun traktIds(person: Int) {
+        if (!Trakt.available) return
+        val nm = call("/person/$person/external_ids")?.optString("imdb_id")?.takeIf { it.startsWith("nm") } ?: return
+        val found = Trakt.personIds(nm).filterKeys { it !in imdbMemory }
+        if (found.isEmpty()) return
+        imdbMemory.putAll(found)
+        cache?.edit()?.apply { for ((k, v) in found) putString(k, v) }?.apply()
+        Timber.tag("Marquee").i("people: ${found.size} IMDb ids from Trakt")
     }
 
     /** A TMDB title's IMDb id: from memory, the TV's cache, or one lookup */

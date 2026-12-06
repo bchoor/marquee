@@ -98,6 +98,33 @@ object Trakt {
         http.newCall(b).execute().use { r -> return Answer(r.code, r.body?.string().orEmpty()) }
     }
 
+    /**
+     * A person's films and shows on Trakt, by the person's IMDb id (nm…): each title's TMDB id ("movie/<id>", "tv/<id>")
+     * to its IMDb id. Trakt gives both ids with every credit, so a whole career is two calls (Bikram, 2026-12-06),
+     * not one TMDB lookup per title. Empty when Trakt has no key or doesn't answer. No sign-in needed.
+     */
+    suspend fun personIds(person: String): Map<String, String> = withContext(Dispatchers.IO) {
+        if (!available) return@withContext emptyMap()
+        coroutineScope {
+            listOf("movies" to "movie", "shows" to "show").map { (path, key) ->
+                async {
+                    if (BuildConfig.DEBUG) Timber.tag("MarqueeCalls").i("trakt /people/$path")
+                    val a = try { send("GET", "/people/$person/$path") } catch (_: Exception) { null }
+                    if (a?.code != 200) return@async emptyList<Pair<String, String>>()
+                    val j = try { JSONObject(a.body) } catch (_: Exception) { return@async emptyList<Pair<String, String>>() }
+                    // crew comes grouped by department ("directing": [...])
+                    val crew = j.optJSONObject("crew")?.let { c -> c.keys().asSequence().toList().flatMap { c.optJSONArray(it).objects() } }.orEmpty()
+                    val all = j.optJSONArray("cast").objects() + crew
+                    all.mapNotNull { c ->
+                        val ids = c.optJSONObject(key)?.optJSONObject("ids") ?: return@mapNotNull null
+                        val tmdb = ids.optInt("tmdb", 0); val tt = ids.optString("imdb")
+                        if (tmdb > 0 && tt.startsWith("tt")) "${if (key == "movie") "movie" else "tv"}/$tmdb" to tt else null
+                    }
+                }
+            }.awaitAll().flatten().toMap()
+        }
+    }
+
     private val refreshing = Mutex()
 
     /** [profile]'s access token, refreshed first when it runs out within a day (or when [force]) */
