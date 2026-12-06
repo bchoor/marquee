@@ -20,7 +20,8 @@ trap 'kill $PS 2>/dev/null' EXIT
 API=http://10.0.2.2:$PORT/api
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
-log() { $A logcat -d -s MarqueeSports:I 2>/dev/null; }
+# read from a live capture: logd prunes the app's older lines within seconds here (4 MiB written, 56 KiB left readable), so a later logcat -d misses them
+log() { cat "$WORK/sports.log" 2>/dev/null; }
 rowsof() { log | grep -F "rows $1: " | tail -1 | sed "s#.*rows $1: ##"; }
 key() { $A shell input keyevent "$1"; sleep 0.35; }
 dump() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null > "$WORK/u.xml"; [ -n "${1:-}" ] && { cp "$WORK/u.xml" "$OUT/$1.xml"; $A exec-out screencap -p > "$OUT/$1.png"; }; return 0; }
@@ -67,9 +68,9 @@ follow() {  # long OK on the focused card, then the menu's 2nd entry; prints the
 $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
 $A shell pm clear $PKG >/dev/null
 $A shell setprop debug.marquee.sportsfresh 5
-# a 16 MB log buffer: this run logs long rows lines for 2 minutes, and the default 256 KB buffer prunes them before they're read
-$A logcat -G 16M
-$A logcat -c; open_sports
+$A logcat -c; : > "$WORK/sports.log"; $A logcat -s MarqueeSports:I >> "$WORK/sports.log" 2>/dev/null & LC=$!
+trap 'kill $PS $LC 2>/dev/null' EXIT
+open_sports
 p0=$(waitpanel "v LIVE=149 | Basketball=60 | American Football=40 | Soccer=30 | Curling=19 | > UPCOMING=2 | > RERUNS=4 @ Basketball focus=true" 25)
 dump q4-panel; t4=$(texts)
 res Q4 $(echo "$t4" | grep -qx '▼  LIVE' && echo "$t4" | grep -qx '▶  UPCOMING' && echo "$t4" | grep -qx '▶  RERUNS' && ! echo "$t4" | grep -q '▸' && echo 1 || echo 0) "headers on screen: $(echo "$t4" | grep -E '^(▼|▶|▸)  ' | tr '\n' ',')"
@@ -84,7 +85,7 @@ f=$(log | grep -c 'follow .*: true')
 res Q1a $([ "$on1" = "Lakers @ Celtics" ] && [ "$on2" = "Warriors @ Suns" ] && [ "$m1" = "Follow game" ] && [ "$m2" = "Follow game" ] && [ "$f" = 2 ] && echo 1 || echo 0) "cards '$on1' '$on2' menu '$m1' '$m2' follows logged=$f"
 
 # --- Q2: reopened, FOLLOWING on top
-$A shell am force-stop $PKG; $A logcat -c; open_sports
+$A shell am force-stop $PKG; : > "$WORK/sports.log"; open_sports
 u=$(( $(date +%s) + 25 )); p2=""
 while [ "$(date +%s)" -lt "$u" ]; do p2=$(panel); case "$p2" in "v FOLLOWING=2 | ● Lakers @ Celtics=1 | "*"Warriors @ Suns=1 | > LIVE="*"@ ● Lakers @ Celtics focus=true") break;; esac; sleep 0.3; done
 r2=$(waitrows "Following=Lakers @ Celtics,Warriors @ Suns" 5)
@@ -109,6 +110,6 @@ res Q1b $([ "$on3" = "Warriors @ Suns" ] && [ "$m3" = "Unfollow" ] && case "$p5"
 res Q1 $(grep -q '^PASS Q1a' "$OUT/result.txt" && grep -q '^PASS Q1b' "$OUT/result.txt" && echo 1 || echo 0) "Q1a + Q1b"
 
 $A shell setprop debug.marquee.sportsfresh "''"
-$A logcat -d -s MarqueeSports:I > "$OUT/logcat.txt" 2>/dev/null
+cp "$WORK/sports.log" "$OUT/logcat.txt"
 echo "took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail
