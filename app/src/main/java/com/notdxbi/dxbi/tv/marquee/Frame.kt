@@ -1165,8 +1165,8 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
     }
 
     companion object Chips {
-        private const val CHIP_PAD_TOP = 0
-        private const val CHIP_PAD_BOTTOM = 1
+        private const val CHIP_PAD_TOP = 2
+        private const val CHIP_PAD_BOTTOM = 3
 
         /** TMDB's long genre names, shortened so three fit */
         fun short(g: String): String = when (g.trim().lowercase()) {
