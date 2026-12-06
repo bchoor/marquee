@@ -604,8 +604,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             val f = currentFocus
             if (f == null || !f.isShown || f is androidx.recyclerview.widget.RecyclerView) {
                 if (rows.rows.any { it.items.isNotEmpty() }) focusCard(0, 0) else focus(panelZone)
-                drawPanel()
             }
+            // Android may hand the remote to the panel itself; it was painted before that, with no line lit,
+            // so it looked gone until a key repainted it: paint it again now the remote has landed
+            drawPanel()
             if (LogFile.debugLogging) Timber.tag("MarqueeSports").d("focus after list change: " + when {
                 sportsPanel.hasFocus() -> "panel"; rowsView.hasFocus() -> "rows"; else -> "none" })
         }

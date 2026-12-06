@@ -101,15 +101,16 @@ res G3 $([ "$on3" = "Warriors @ Suns" ] && echo 1 || echo 0) "remote on '$on3' a
 # --- G4: unfollow Warriors @ Suns from the grid, then no key for 1.5 s
 m4=$(follow); sleep 1.5
 t4=$(onscreen g4-after-unfollow); p4=$(panel); f4=$(lostfocus); on4=$(focused)
-res G4 $([ "$m4" = "Unfollow" ] && echo "$t4" | grep -qx '▼  FOLLOWING' && echo "$t4" | grep -qx 'Live' && ! echo "$t4" | grep -qx 'Upcoming' && [ "$f4" != "none" ] && [ -n "$f4" ] && echo 1 || echo 0) "menu '$m4'; panel='${p4%% | > LIVE*}'; focus=$f4 on '$on4'; panel lines on screen: $(echo "$t4" | grep -E '^(▼|▶)  |^Live$|^Upcoming$' | tr '\n' ',')"
+res G4 $([ "$m4" = "Unfollow" ] && { [ "$f4" != "panel" ] || case "$p4" in *"focus=true") true;; *) false;; esac; } && echo "$t4" | grep -qx '▼  FOLLOWING' && echo "$t4" | grep -qx 'Live' && ! echo "$t4" | grep -qx 'Upcoming' && [ "$f4" != "none" ] && [ -n "$f4" ] && echo 1 || echo 0) "menu '$m4'; panel='${p4%% | > LIVE*}'; focus=$f4 on '$on4'; panel lines on screen: $(echo "$t4" | grep -E '^(▼|▶)  |^Live$|^Upcoming$' | tr '\n' ',')"
 
-# --- G5: unfollow the last one (Lakers @ Celtics, where G4 left the remote), no key after
+# --- G5: unfollow the last one (Lakers @ Celtics), no key after; if G4 left the remote on the panel's Live line, ▶ to its card
+[ "$f4" = "panel" ] && key 22
 on5=$(focused); m5=$(follow); sleep 1.5
 t5=$(onscreen g5-after-last); p5=$(panel); f5=$(lostfocus)
 res G5 $([ "$on5" = "Lakers @ Celtics" ] && [ "$m5" = "Unfollow" ] && ! echo "$t5" | grep -q 'FOLLOWING' && echo "$t5" | grep -qx '▼  LIVE' && [ "$f5" != "none" ] && [ -n "$f5" ] && echo 1 || echo 0) "card '$on5' menu '$m5'; panel='${p5:0:60}…'; focus=$f5"
 
-# --- G6: follow both again; Warriors @ Suns goes live (gsw-live), then Lakers @ Celtics ends (lal-over)
-$A shell am force-stop $PKG; : > "$WORK/sports.log"; open_sports
+# --- G6: from no follows (app data cleared, emulator only), follow both again; Warriors @ Suns goes live (gsw-live), then Lakers @ Celtics ends (lal-over)
+$A shell pm clear $PKG >/dev/null; : > "$WORK/sports.log"; open_sports
 waitpanel "v LIVE=149 | Basketball=60 | American Football=40 | Soccer=30 | Curling=19 | > UPCOMING=2 | > RERUNS=4 @ Basketball focus=true" 25 >/dev/null
 key 22; follow >/dev/null
 key 21; key 20; key 20; key 20; key 20; key 23; sleep 0.5; key 20; key 22; follow >/dev/null
@@ -125,6 +126,6 @@ dump g6-after
 res G6 $([ "$g6a" = "v FOLLOWING=2 | Live=1 | Upcoming=1 | > LIVE=149 | > UPCOMING=2 | > RERUNS=4 @ Live focus=true" ] && case "$g6b" in "v FOLLOWING=2 | Live=2 | > LIVE="*) true;; *) false;; esac && case "$g6c" in "v FOLLOWING=1 | Live=1 | > LIVE="*) true;; *) false;; esac && echo 1 || echo 0) "before='${g6a%% | > LIVE*}' went live='${g6b%% | > LIVE*}' after end='${g6c%% | > LIVE*}'"
 
 $A shell setprop debug.marquee.sportsfresh "''"
-cp "$WORK/sports.log" "$OUT/logcat.txt"
+cp "$WORK/sports.log" "$OUT/logcat-g6.txt"
 echo "took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail
