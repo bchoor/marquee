@@ -32,7 +32,7 @@ object Tmdb {
     private val viaServer get() = MarqueeServer.connected && token.isEmpty()
     val enabled get() = token.isNotEmpty() || viaServer || Api.preview || sampleOnly
     /** Debug builds, "testTmdbSample": TMDB answers come from the debug sample even with a key built in (search-cue.sh) */
-    private val sampleOnly get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && Prefs.text("test_tmdb_sample") == "1"
+    val sampleOnly get() = com.notdxbi.dxbi.tv.BuildConfig.DEBUG && Prefs.text("test_tmdb_sample") == "1"
 
     /** One lookup with a pasted key (Fight Club), before it's saved: null when it works, else why not */
     suspend fun test(key: String): String? = withContext(Dispatchers.IO) {
