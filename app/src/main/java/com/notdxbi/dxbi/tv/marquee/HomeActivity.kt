@@ -285,7 +285,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** A line of panel 1: a section's header (no entry) or one of its sports or folders */
     private class PaneLine(val section: Sports.Section, val entry: Sports.Entry?)
 
-    private fun paneLines(): List<PaneLine> = Sports.Section.values().flatMap { s ->
+    private fun paneLines(): List<PaneLine> = Sports.Section.values().filter { it != Sports.Section.FOLLOWING || Sports.total(it) > 0 }.flatMap { s ->
         listOf(PaneLine(s, null)) + if (s == openSection) Sports.entries(s).map { PaneLine(s, it) } else emptyList()
     }
 
@@ -334,10 +334,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** New events in: the open section (the first with games until the remote opens one), and the same line kept */
     private fun refreshPanel() {
-        val was = paneLines().getOrNull(paneIdx)
+        // the line the remote was on, as last drawn (a follow may have added or removed lines since)
+        val was = drawnLines.getOrNull(paneIdx)
         // the remote waited on a header while its section had no sports: it lands on the first one once they load
         val hadPick = picked != null
-        if (!sectionPicked) openSection = Sports.Section.values().firstOrNull { Sports.entries(it).isNotEmpty() } ?: Sports.Section.LIVE
+        if (!sectionPicked && !userMoved) openSection = Sports.Section.values().firstOrNull { Sports.entries(it).isNotEmpty() } ?: Sports.Section.LIVE
+        // the last followed game unfollowed (or over): FOLLOWING goes, LIVE opens
+        if (openSection == Sports.Section.FOLLOWING && Sports.total(openSection) == 0) openSection = Sports.Section.LIVE
         val lines = paneLines()
         val p = picked
         picked = Sports.entries(openSection).firstOrNull { it.section == p?.section && it.key == p?.key } ?: Sports.entries(openSection).firstOrNull()
@@ -359,6 +362,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun drawPanel() {
         if (!::sportsPanel.isInitialized || sportsPanel.visibility != View.VISIBLE) return
         val lines = paneLines()
+        drawnLines = lines
         val on = sportsPanel.hasFocus()
         sportsPane.clear()
         lines.forEachIndexed { i, l ->
@@ -367,7 +371,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             val head = l.entry == null
             val fg = if (here) Ui.BG else if (head && l.section != openSection) Ui.MUTED else Ui.TEXT
             val v = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (head) 10 else 22), dp(8), dp(10), dp(8)) }
-            val text = if (head) (if (l.section == openSection) "▼  " else "▸  ") + l.section.title else l.entry!!.name
+            val text = if (head) (if (l.section == openSection) "▼  " else "▶  ") + l.section.title else l.entry!!.name
             v.addView(label(text, if (head) 13f else 15f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             v.addView(label((l.entry?.count ?: Sports.total(l.section)).toString(), 13f, if (here) Ui.BG else Ui.MUTED))
@@ -381,6 +385,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (sig != lastPanel) { lastPanel = sig; Timber.tag("MarqueeSports").d(sig) } }
     }
     private var lastPanel = ""
+    private var drawnLines: List<PaneLine> = emptyList()
 
     private fun backToLive() {
         finish()
@@ -591,7 +596,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
     }
 
-    override fun listChanged() { placeLibraryRows(); render() }
+    override fun listChanged() { placeLibraryRows(); if (page == SPORTS) refreshPanel(); render() }
 
     override fun onResume() {
         super.onResume()

@@ -100,7 +100,15 @@ class H(BaseHTTPRequestHandler):
         if p == "/live/manifest.json": return self.send(200, live_manifest())
         if p.startswith("/live/catalog/tv/"):
             c = p[len("/live/catalog/tv/"):-len(".json")].partition("/")[0]
-            return self.send(200, {"metas": page(LIVE.get(c, []), p[len("/live/catalog/tv/"):])})
+            # sports-following.sh: gsw-live moves Warriors @ Suns from upcoming to live (at the end); lal-over ends Lakers @ Celtics
+            metas = list(LIVE.get(c, []))
+            if os.path.exists(os.path.join(MEDIA, "gsw-live")):
+                gsw = [m for m in LIVE["nuvio_sports_upcoming"] if m["id"] == "nuvio_sport_gsw-phx"]
+                if c == "nuvio_sports_upcoming": metas = [m for m in metas if m["id"] != "nuvio_sport_gsw-phx"]
+                if c == "nuvio_sports_live": metas = metas + [dict(g, name=g["name"].replace("⏱️ ", "🔴 LIVE: "), releaseInfo="LIVE") for g in gsw]
+            if os.path.exists(os.path.join(MEDIA, "lal-over")) and c == "nuvio_sports_live":
+                metas = [m for m in metas if m["id"] != "nuvio_sport_lal-bos"]
+            return self.send(200, {"metas": page(metas, p[len("/live/catalog/tv/"):])})
         if p.startswith("/live/stream/tv/nuvio_sport_"):
             return self.send(200, {"streams": [{"name": "Stand-in HD", "title": "Stand-in live feed", "url": BASE + "/media/live.m3u8"}]})
         if p.startswith("/sss/stream/") or p.startswith("/live/stream/"): return self.send(200, {"streams": []})
