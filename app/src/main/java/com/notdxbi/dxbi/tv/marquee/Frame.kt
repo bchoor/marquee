@@ -181,16 +181,26 @@ abstract class PageActivity : AppCompatActivity() {
                 // the card under the remote was removed or hidden (rows replaced as new ones load): Android drops the
                 // remote on whatever it finds first in the window (Discover's Browse tab). That is not a move of the
                 // user's: it is not remembered, and the remote goes back into the zone the card was in.
-                old != null && (!old.isAttachedToWindow || !old.isShown) -> keepZone(old, now)
+                // Android often reports such a drop as coming from nothing (old = null: the card had already been taken
+                // off the window), so the view that last had the remote is kept here and checked the same way
+                // (emulator trace, 2026-12-06: old=null now=search box, 3 of 5 runs, the card swapped out under the remote)
+                gone(old, now)?.let { !it.isAttachedToWindow || !it.isShown } == true -> keepZone(gone(old, now)!!, now)
                 // only moves on the page itself are remembered, never the menu's or a sheet's
                 else -> zoneOf(now)?.let { remember(it, now) }
             }
+            if (now != null) hadFocus = now
             paintShade()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
     }
+
+    /** The view that last had the remote, as this page saw it */
+    private var hadFocus: View? = null
+
+    /** The view the remote just left: Android's [old], else the one this page last saw with it */
+    private fun gone(old: View?, now: View): View? = old ?: hadFocus?.takeIf { it !== now }
 
     /**
      * The remote's card [old] went away under it and Android put the remote on [dropped]. If [old] was in a
