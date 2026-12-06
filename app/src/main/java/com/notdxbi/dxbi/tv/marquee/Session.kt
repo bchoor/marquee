@@ -344,8 +344,14 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
     val rows = mutableListOf<Row>()
     private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16) }
 
+    /** Each row's own sideways scroll, kept while it is off screen, so coming back Up finds the card you left (Bikram, 2026-12-06) */
+    private val scrolls = HashMap<String, android.os.Parcelable?>()
+
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = rows[position].title.hashCode().toLong()
+
+    private fun keep(holder: Holder) { if (holder.shows.isNotEmpty()) scrolls[holder.shows] = holder.list.layoutManager?.onSaveInstanceState() }
+    override fun onViewRecycled(holder: Holder) { keep(holder) }
 
     class Holder(view: LinearLayout, val title: android.widget.TextView, val list: RecyclerView) : RecyclerView.ViewHolder(view) {
         /** The row this holder shows: the same row again keeps its cards and only redraws the changed ones */
@@ -396,7 +402,11 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         val cards = holder.list.adapter as? CardsAdapter
         val below = row.kind == Sports.KIND
         if (cards != null && holder.shows == row.title && cards.wide == row.wide && cards.below == below) cards.set(row.items)
-        else holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact, below = below)
+        else {
+            if (holder.shows != row.title) keep(holder)
+            holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact, below = below)
+            scrolls[row.title]?.let { holder.list.layoutManager?.onRestoreInstanceState(it) }
+        }
         holder.shows = row.title
     }
 }
