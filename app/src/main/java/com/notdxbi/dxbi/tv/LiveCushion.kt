@@ -122,7 +122,7 @@ object LiveCushion {
         val host = exo.currentMediaItem?.localConfiguration?.uri?.host.orEmpty()
         val kind = when (val m = exo.currentManifest) {
             is androidx.media3.exoplayer.hls.HlsManifest -> "hls, clock times ${if (m.mediaPlaylist.hasProgramDateTime) "yes" else "no"}, segments %.1f s".format(m.mediaPlaylist.targetDurationUs / 1e6)
-            null -> "no playlist (${exo.videoFormat?.containerMimeType ?: "?"})"
+            null -> "no playlist (${(exo as? androidx.media3.exoplayer.ExoPlayer)?.videoFormat?.containerMimeType ?: "?"})"
             else -> m.javaClass.simpleName
         }
         Timber.tag("MarqueeLive").d("cushion kind $kind, ${if (media3(exo)) "media3" else "own"} control, host $host")
