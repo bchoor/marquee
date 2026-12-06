@@ -161,6 +161,13 @@ open class TitleActivity : PageActivity() {
     private lateinit var icons: LinearLayout
     private lateinit var plot: TextView
     private lateinit var facts: TextView
+    /** TMDB's one line over the movie's story, when it has one */
+    private var tagline: TextView? = null
+    /** A show's people, under its description */
+    private var showCast: TextView? = null
+    /** The movie page's cast: photo, name and part, ◀ ▶ along it; OK finds that person's titles */
+    private var castRow: LinearLayout? = null
+    private var castZone: Zone? = null
     private lateinit var pills: PillRow
     private lateinit var rowsList: RecyclerView
     private val rows = TitleRows(onFocus = ::rowFocused, onPick = ::rowPicked, onHold = ::rowHeld)
@@ -327,19 +334,25 @@ open class TitleActivity : PageActivity() {
         when (mode) {
             Mode.MOVIE -> {
                 // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
-                plot = label("", 13f, Ui.DESC, lines = 4).apply { setLineSpacing(0f, 1.42f) }
-                left.addView(plot, column(top = 8))
+                // Bikram, 2026-12-06: the whole story (TMDB's overview), its tagline, and the cast as a row of faces
+                tagline = label("", 12f, Ui.MUTED, lines = 1).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC); visibility = View.GONE }
+                left.addView(tagline, column(top = 8))
+                plot = label("", 13f, Ui.DESC, lines = 6).apply { setLineSpacing(0f, 1.38f) }
+                left.addView(plot, column(top = 6))
                 facts = label("", 12f, Ui.MUTED, lines = 2).apply { setLineSpacing(0f, 1.45f) }
                 left.addView(facts, column(top = 8))
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
                 left.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+                castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
+                left.addView(hScroll(this, castRow!!, edge = 0).apply { visibility = View.GONE; tag = "cast" },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
                 left.addView(libraryLine(), column(top = 12))
             }
             Mode.EPISODE -> {
-                plot = label("", 13f, Ui.DESC, lines = 4).apply { setLineSpacing(0f, 1.45f) }
+                plot = label("", 13f, Ui.DESC, lines = 6).apply { setLineSpacing(0f, 1.42f) }
                 left.addView(plot, column(top = GAP))
-                facts = label("", 12f, Ui.MUTED, lines = 2).apply { setLineSpacing(0f, 1.45f) }
+                facts = label("", 12f, Ui.MUTED, lines = 3).apply { setLineSpacing(0f, 1.45f) }
                 left.addView(facts, column(top = GAP))
                 downloadNote = label("", 12f, Ui.MUTED).apply { visibility = View.GONE }
                 left.addView(downloadNote, column(top = GAP))
@@ -757,9 +770,13 @@ open class TitleActivity : PageActivity() {
         track.addView(progressBar, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
         progress.addView(track, LinearLayout.LayoutParams(dp(PROGRESS_W), dp(4)).apply { marginStart = dp(10) })
         info.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        // a show: two lines of its description
-        sdesc = label("", 11f, Ui.SDESC, lines = 2).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
+        // a show: its description (TMDB's whole overview when it has one), and who's in it
+        sdesc = label("", 11f, Ui.SDESC, lines = 3).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
         info.addView(sdesc, LinearLayout.LayoutParams(dp(SDESC_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        if (mode == Mode.SHOW) {
+            showCast = label("", 11f, Ui.MUTED, lines = 1)
+            info.addView(showCast, LinearLayout.LayoutParams(dp(SDESC_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        }
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         fillIcons()
         info.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
@@ -1122,6 +1139,8 @@ open class TitleActivity : PageActivity() {
             right = toRight
             entry = { playButton.takeIf { it.isShown } ?: Zone.firstFocusable(icons) }
         }
+        // the movie's cast row under its buttons: ▼ from the buttons when it's there, ▲ back
+        castZone = castRow?.let { row -> zone("cast", row) { right = toRight; up = Exit.To { iconsZone } } }
         // the zone is the whole head row, so ◀ from the summary reaches Refresh (it sat outside every zone in 0.2.82)
         filterZone = zone("filter", sourcesHead) { left = Exit.Do { toLeft() }; right = Exit.ToSheet; sheet = filters; entry = { summary } }
         sourcesZone = zone("sources", sourcesList) {
@@ -1145,6 +1164,7 @@ open class TitleActivity : PageActivity() {
             leftZones += z
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
+        castZone?.let { cz -> iconsZone.down = Exit.To { if ((castRow?.childCount ?: 0) > 0) cz else rightZone() } }
         // ▼ from the season chips is Android's own pick, the row nearest below the chip, not the list's remembered spot
         // (a held ▼ still stops at the chips, as at every zone's edge)
         listZone?.let { lz ->
@@ -1153,7 +1173,7 @@ open class TitleActivity : PageActivity() {
             pillsZone?.down = Exit.To { lz.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
         }
         val start = if (asOverlay) filterZone else listZone ?: iconsZone
-        zones(start, *leftZones.toTypedArray(), filterZone, sourcesZone)
+        zones(start, *(leftZones + listOfNotNull(castZone)).toTypedArray(), filterZone, sourcesZone)
     }
 
     /** Where ▶ lands on the panel: where the remote last was there, else the first source, else the filter pill */
@@ -1254,6 +1274,85 @@ open class TitleActivity : PageActivity() {
             }
             Mode.COLLECTION -> {}
         }
+        if (mode != Mode.COLLECTION) loadAbout(m)
+    }
+
+    /**
+     * TMDB's whole story and fuller cast over Cinemeta's short ones (Bikram, 2026-12-06), when TMDB answers:
+     * fetched off the main thread, painted when it lands, only if the page still shows the same title.
+     */
+    private fun loadAbout(m: JSONObject) {
+        val imdb = item.id.substringBefore(':')
+        val (s, e) = if (mode == Mode.EPISODE) seasonEpisode(videoId).let { (a, b) -> (a.toIntOrNull() ?: 0) to (b.toIntOrNull() ?: 0) } else 0 to 0
+        if (mode == Mode.EPISODE && e == 0) return
+        val shown = item.id + "|" + videoId
+        lifecycleScope.launch {
+            val show = if (mode == Mode.EPISODE) Tmdb.about(imdb, item.type) else null
+            val a = Tmdb.about(imdb, item.type, s, e) ?: return@launch
+            if (item.id + "|" + videoId != shown || isFinishing) return@launch
+            fun names(list: List<String>, n: Int) = list.take(n).joinToString(", ")
+            when (mode) {
+                Mode.MOVIE -> {
+                    if (a.overview.length > plot.text.length) plot.text = a.overview
+                    tagline?.apply { text = a.tagline; visibility = if (a.tagline.isEmpty()) View.GONE else View.VISIBLE }
+                    val cast = a.cast.map { it.name }
+                    facts.text = factLines(
+                        if (a.cast.isEmpty()) listOf("Starring" to names(m.optJSONArray("cast").strings(), 3)) else emptyList(),
+                        listOf("Director" to names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2), "Writer" to names(a.writers, 2), "Awards" to awards(m)))
+                    if (cast.isNotEmpty()) fillCast(a.cast)
+                }
+                Mode.EPISODE -> {
+                    if (a.overview.length > plot.text.length) plot.text = a.overview
+                    val ep = m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId }
+                    val starring = show?.cast?.map { it.name }.orEmpty().ifEmpty { ep?.optJSONArray("cast").strings() }
+                    facts.text = factLines(listOf("Starring" to names(starring, 4)),
+                        listOf("Guest" to names(a.guests.map { it.name }, 4)),
+                        listOf("Directed by" to names(a.directors.ifEmpty { ep?.optJSONArray("director").strings() }, 2), "Written by" to names(a.writers.ifEmpty { ep?.optJSONArray("writer").strings() }, 2)))
+                }
+                Mode.SHOW -> {
+                    if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
+                    showCast?.text = factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
+                }
+                Mode.COLLECTION -> {}
+            }
+        }
+    }
+
+    /** The movie's cast as faces: a round photo, the name, the part; OK searches the person (their titles, as in Search) */
+    private fun fillCast(cast: List<Tmdb.Person>) {
+        val row = castRow ?: return
+        row.removeAllViews()
+        cast.forEachIndexed { i, p ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(2), dp(4), dp(2), dp(2))
+                background = android.graphics.drawable.StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL, 8, this@TitleActivity, 2, android.graphics.Color.WHITE))
+                    addState(intArrayOf(), android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                }
+                contentDescription = p.name
+                focusGrow(1.06f)
+                setOnClickListener {
+                    startActivity(android.content.Intent(this@TitleActivity, SearchActivity::class.java)
+                        .setAction(android.content.Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY, p.name))
+                }
+            }
+            val face = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = round(Ui.SURFACE_2, CAST_FACE / 2, this@TitleActivity)
+                clipToOutline = true
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                if (p.photo.isNotEmpty()) load(p.photo)
+            }
+            cell.addView(face, LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)))
+            cell.addView(label(p.name, 10f, Ui.TEXT, bold = true, lines = 1).apply { gravity = Gravity.CENTER_HORIZONTAL },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+            cell.addView(label(p.role, 9f, Ui.MUTED, lines = 1).apply { gravity = Gravity.CENTER_HORIZONTAL },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(1) })
+            row.addView(cell, LinearLayout.LayoutParams(dp(CAST_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(4) })
+        }
+        (row.parent as? View)?.visibility = View.VISIBLE
     }
 
     /** The meta line, as the mock-up writes it for each page */
@@ -2632,6 +2731,9 @@ open class TitleActivity : PageActivity() {
         private const val LOGO_H = 52
         private const val LOGO_H_SMALL = 34
         private const val SDESC_W = 250
+        /** The movie page's cast row: a face, and a cell wide enough for most names */
+        private const val CAST_FACE = 48
+        private const val CAST_W = 68
         private const val PROGRESS_W = 120
         /** A collection: the chosen film's buttons, and about half its card's height (for centring) */
         private const val FILM_ICON = 28

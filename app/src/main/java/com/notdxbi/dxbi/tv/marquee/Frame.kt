@@ -1147,10 +1147,41 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             n++
         }
         line.chipStart = if (genres.isEmpty()) Int.MAX_VALUE else n   // other code adds children to some lines: only our chips are ever dropped
-        genres.take(3).forEach { g -> view.addView(ctx.badge(g, Badge.TAG).apply { isSingleLine = true }, lp(view.childCount == 0)) }
+        // chips in the line's own size, like "IMDb", close together, a little after the rest (Bikram, 2026-12-06)
+        genres.take(3).forEachIndexed { i, g ->
+            view.addView(chip(g), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                if (view.childCount > 0) marginStart = ctx.dp(if (i == 0) 10 else 5)
+            })
+        }
     }
 
-    companion object {
+    /** One genre: its short name on a soft rounded fill, tinted by its family so they are told apart at a glance */
+    private fun chip(genre: String) = ctx.label(short(genre), sizeSp - 1f, tint(genre).first).apply {
+        isSingleLine = true
+        background = round(tint(genre).second, 5, ctx)
+        setPadding(ctx.dp(7), ctx.dp(2), ctx.dp(7), ctx.dp(3))
+    }
+
+    companion object Chips {
+        /** TMDB's long genre names, shortened so three fit */
+        fun short(g: String): String = when (g.trim().lowercase()) {
+            "science fiction", "sci-fi & fantasy" -> "Sci-Fi"
+            "action & adventure" -> "Action"
+            "war & politics" -> "War"
+            "tv movie" -> "TV Movie"
+            else -> g.trim()
+        }
+
+        /** Text and fill for a genre's family: warm for action, plum for drama, teal for light, indigo for the uncanny */
+        fun tint(g: String): Pair<Int, Int> = when (g.trim().lowercase()) {
+            "action", "adventure", "action & adventure", "war", "war & politics", "western" -> Ui.CHIP_WARM
+            "drama", "romance", "history", "music", "musical" -> Ui.CHIP_PLUM
+            "comedy", "family", "animation", "kids" -> Ui.CHIP_TEAL
+            "science fiction", "sci-fi", "sci-fi & fantasy", "fantasy", "horror", "mystery", "thriller" -> Ui.CHIP_INDIGO
+            "crime" -> Ui.CHIP_SLATE
+            else -> Ui.CHIP_PLAIN
+        }
+
         /** Up to 3 genre names from a title's details, for [set] */
         fun genres(m: org.json.JSONObject?): List<String> = m?.optJSONArray("genres").strings().filter { it.isNotBlank() }.distinct().take(3)
 
@@ -1166,8 +1197,8 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
 
 /**
  * The hero on every browse page (Home, Search, Discover): the focused title's art top right, fading
- * into the page, and on the left its logo (or name), one meta line, a two-line plot and the three
- * keys. Every line keeps its height, so the rows under it never move.
+ * into the page, and on the left its logo (or name), one meta line, a two-line plot and who is in
+ * it. Every line keeps its height, so the rows under it never move.
  */
 class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = false) {
     private val backdrop = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -1182,7 +1213,8 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
     private val logo = ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
     private val meta = MetaLine(act)
     private val plot = act.label("", 14f, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.15f) }
-    val keys = act.keyHints("OK" to "Details", "PLAY" to "Play now", "Hold OK" to "Trailer & more")
+    /** Who's in it, where the key hints were (Bikram, 2026-12-06: the keys are intuitive, the line is precious) */
+    private val people = act.label("", 12f, Ui.MUTED, lines = 1, reserve = true)
 
     val view: LinearLayout = LinearLayout(act).apply {
         orientation = LinearLayout.VERTICAL
@@ -1191,8 +1223,8 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         head.addView(logo, FrameLayout.LayoutParams(act.dp(230), act.dp(64), Gravity.BOTTOM or Gravity.START))
         addView(head, LinearLayout.LayoutParams(act.dp(Ui.HERO_W), act.dp(64)))
         addView(meta.view, LinearLayout.LayoutParams(act.dp(Ui.HERO_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(6) })
-        addView(plot, LinearLayout.LayoutParams(act.dp(440), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(6) })
-        addView(keys, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(8) })
+        addView(plot, LinearLayout.LayoutParams(act.dp(Ui.HERO_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(6) })
+        addView(people, LinearLayout.LayoutParams(act.dp(Ui.HERO_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(7) })
     }
 
     private var shown: String? = null
@@ -1206,9 +1238,8 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         name.visibility = View.VISIBLE
         meta.set(emptyList())
         plot.text = ""
+        people.text = ""
         backdrop.setImageDrawable(null)
-        // no title, no keys to name: hidden, not gone, so the rows under the hero never move
-        keys.visibility = View.INVISIBLE
     }
 
     /** What the card knows shows at once; runtime, rating and plot come from its details after a short rest */
@@ -1218,7 +1249,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         if (shown == key) return
         shown = key
         job?.cancel()
-        keys.visibility = View.VISIBLE
+        people.text = ""
         name.text = item.name
         name.visibility = View.VISIBLE
         logo.visibility = View.INVISIBLE
@@ -1243,6 +1274,7 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
                     if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle, genres = MetaLine.genres(m))
             }
             paint()
+            people.text = peopleLine(m)
             if (plot.text.isNullOrEmpty()) m.optString("description").takeIf { it.isNotEmpty() && it != "null" }?.let { plot.text = it }
         }
     }
@@ -1253,7 +1285,6 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         val now = Live.byId(item.id)?.let { Epg.nowNext(it.tvg).first }
         meta.set(listOfNotNull(item.subtitle.ifEmpty { null }, now?.let { "Now: ${it.title}" }))
         plot.text = now?.sub.orEmpty()
-        keys.visibility = View.INVISIBLE
     }
 
     /** A collection: how many films, their years, and how far you are */
@@ -1265,7 +1296,26 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
             val s = Collections.standing(films)
             meta.set(listOf("${s.total} films", Collections.years(films)))
             if (plot.text.isNullOrEmpty()) plot.text = Collections.known(item.id)?.description.orEmpty()
+            people.text = bold("Films", films.joinToString(" · ") { it.title })
         }
+    }
+
+    /** "Starring A, B, C · Director D" from a title's details (a show: its cast, and its director when known) */
+    private fun peopleLine(m: org.json.JSONObject): CharSequence {
+        fun names(key: String, n: Int) = m.optJSONArray(key).strings().filter { it.isNotBlank() }.take(n).joinToString(", ")
+        val cast = names("cast", 3)
+        val dir = names("director", 1)
+        return SpannableStringBuilder().apply {
+            if (cast.isNotEmpty()) append(bold("Starring", cast))
+            if (dir.isNotEmpty()) { if (isNotEmpty()) append("  ·  "); append(bold("Director", dir)) }
+        }
+    }
+
+    /** "Starring" in white bold, the names muted, as on the title pages */
+    private fun bold(head: String, rest: String): CharSequence = if (rest.isEmpty()) "" else SpannableStringBuilder(head).apply {
+        setSpan(ForegroundColorSpan(Ui.TEXT), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append(" ").append(rest)
     }
 }
 

@@ -81,6 +81,26 @@ object Session {
     fun scoresLine(item: Item): String =
         ratingOf(item).takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "★ $it" }.orEmpty()
 
+    /**
+     * [line] with your thumb after it, when you set one (Bikram, 2026-12-06): a small muted dark-green up
+     * or dark-red down, the height of the text. Nothing set, nothing drawn.
+     */
+    fun withThumb(ctx: android.content.Context, line: CharSequence, item: Item, sizeSp: Float = 11f): CharSequence {
+        if (item.type == Live.TYPE || item.type == Collections.TYPE) return line
+        val t = Trakt.thumb(item.id)
+        if (t.isEmpty()) return line
+        val d = icon(ctx, if (t == "up") com.notdxbi.dxbi.tv.R.drawable.ic_mq_thumb_up_on else com.notdxbi.dxbi.tv.R.drawable.ic_mq_thumb_down_on)?.mutate() ?: return line
+        val px = (sizeSp * ctx.resources.displayMetrics.scaledDensity).toInt()
+        d.setBounds(0, 0, px, px)
+        d.setTint(if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
+        return android.text.SpannableStringBuilder(line).apply {
+            if (isNotEmpty()) append("  ")
+            val a = length
+            append("•")
+            setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
     fun trailerId(meta: JSONObject?): String? {
         meta ?: return null
         meta.optJSONArray("trailerStreams").objects().firstOrNull()?.optString("ytId")?.ifEmpty { null }?.let { return it }
@@ -162,6 +182,14 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
     }
 
     override fun getItemCount() = items.size
+
+    /** A thumb set or cleared anywhere (Hold OK menu, title page, Trakt) redraws only the cards of those titles */
+    private val thumbWatch: (Set<String>) -> Unit = { ids ->
+        items.forEachIndexed { i, it -> if (it.id.substringBefore(':') in ids) notifyItemChanged(i) }
+    }
+    override fun onAttachedToRecyclerView(rv: RecyclerView) { Trakt.thumbWatchers.add(thumbWatch) }
+    override fun onDetachedFromRecyclerView(rv: RecyclerView) { Trakt.thumbWatchers.remove(thumbWatch) }
+
     // Sports cards (name under the picture) are their own type: rows share one pool, and a recycled wide card would bring its words on the picture
     override fun getItemViewType(position: Int) = if (wide) (if (below) 2 else 1) else 0
 
@@ -271,7 +299,7 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             // Continue watching: "94 min left · 2006 · ★ 8.0" (collections keep their own line)
             fun fillWide() {
                 holder.sub?.text = if (item.type == Collections.TYPE) item.subtitle
-                    else listOf(item.subtitle, Session.yearOf(item), Session.scoresLine(item)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+                    else Session.withThumb(holder.card.context, listOf(item.subtitle, Session.yearOf(item), Session.scoresLine(item)).filter { it.isNotEmpty() }.joinToString("  ·  "), item)
             }
             fillWide()
             if (item.type != Collections.TYPE) {
@@ -285,7 +313,7 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             val episode = item.subtitle.takeIf { item.videoId.isNotEmpty() && EPISODE.matches(it) }
             fun fill() {
                 holder.year?.text = episode ?: Session.yearOf(item)
-                holder.rating?.text = Session.scoresLine(item)
+                holder.rating?.text = Session.withThumb(holder.card.context, Session.scoresLine(item), item)
                 holder.theaters?.visibility = if (Tmdb.inTheaters(item)) View.VISIBLE else View.GONE
                 Tmdb.checkTheaters(item) { if (holder.bindingAdapterPosition == position) fill() }
             }
