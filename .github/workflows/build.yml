@@ -7,11 +7,10 @@ name: Build
 # app/build.gradle.kts) as the artifact "marquee-play":
 #   marquee-play.aab        the app bundle to upload to Play Console
 #   marquee-play-arm32.apk  the same build as an APK, to try on a TV before uploading
-# A release is cut by the Release workflow (release.yml), which commits version.txt and the notes to
-# main and then calls this workflow with release=true: one run per release, which tags that commit
-# v<version.txt> and publishes the GitHub release, with docs/releases/vX.Y.Z.md as its notes and both
-# APKs attached. Nothing here starts on a push. Running this by hand on main with "release" ticked
-# re-tries a cut whose build failed. See RELEASING.md.
+# A release is cut with tools/release.sh (gh CLI, from the Mac mini or MacBook Pro): it merges the release
+# PR (version.txt + docs/releases/vX.Y.Z.md), then runs this workflow on main with "release" ticked, which
+# tags that commit v<version.txt> and publishes the GitHub release with the notes and both APKs attached.
+# Nothing here starts on a push. See RELEASING.md.
 #
 # Signed with Marquee's key, kept in the repository's secrets:
 #   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
@@ -20,15 +19,6 @@ name: Build
 #
 # Pull requests are not built here: only release builds go on the TVs.
 on:
-  workflow_call:
-    inputs:
-      release:
-        type: boolean
-        default: false
-      ref:
-        description: "Commit to build (default: the run's own)"
-        type: string
-        default: ""
   workflow_dispatch:
     inputs:
       release:
@@ -64,7 +54,6 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
 
       - name: Release tag matches version.txt and has notes
         if: env.RELEASE == 'true'
