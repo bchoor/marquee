@@ -1174,12 +1174,12 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
 
         /** Text and fill for a genre's family: warm for action, plum for drama, teal for light, indigo for the uncanny */
         fun tint(g: String): Pair<Int, Int> = when (g.trim().lowercase()) {
-            "action", "adventure", "action & adventure", "war", "war & politics", "western" -> 0xFFF0C49A.toInt() to 0x33D9894A
-            "drama", "romance", "history", "music", "musical" -> 0xFFE3B8D9.toInt() to 0x33B0609E
-            "comedy", "family", "animation", "kids" -> 0xFFA9E3D6.toInt() to 0x3349B39E
-            "science fiction", "sci-fi", "sci-fi & fantasy", "fantasy", "horror", "mystery", "thriller" -> 0xFFC0C4F5.toInt() to 0x336670D9
-            "crime" -> 0xFFB7CCE6.toInt() to 0x33557A9E
-            else -> Ui.MUTED to 0x1FFFFFFF
+            "action", "adventure", "action & adventure", "war", "war & politics", "western" -> Ui.CHIP_WARM
+            "drama", "romance", "history", "music", "musical" -> Ui.CHIP_PLUM
+            "comedy", "family", "animation", "kids" -> Ui.CHIP_TEAL
+            "science fiction", "sci-fi", "sci-fi & fantasy", "fantasy", "horror", "mystery", "thriller" -> Ui.CHIP_INDIGO
+            "crime" -> Ui.CHIP_SLATE
+            else -> Ui.CHIP_PLAIN
         }
 
         /** Up to 3 genre names from a title's details, for [set] */
