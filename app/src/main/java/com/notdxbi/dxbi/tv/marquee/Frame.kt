@@ -1149,9 +1149,9 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             n++
         }
         // the title's original language as an outlined tag before the genres (Bikram, 2026-12-06: Hindi, English)
-        // the tag is hidden for the language picked in Settings (audio, or subtitles when audio is "Original")
+        // the tag is hidden for the viewer's own language: Settings audio, else Settings subtitles, else the system's
         // (Bikram, 2026-12-06: globe tag, hide the default language so it scales)
-        val home = Tmdb.languageName(Prefs.audioLanguage ?: Prefs.subtitleLanguage)
+        val home = Tmdb.languageName(Prefs.homeLanguage)
         if (language.isNotBlank() && !language.equals(home, true)) { view.addView(langTag(language), lp(view.childCount == 0).apply { if (view.childCount > 0) marginStart = ctx.dp(10) }); n++ }
         line.chipStart = if (genres.isEmpty()) Int.MAX_VALUE else n   // other code adds children to some lines: only our chips are ever dropped
         // chips in the line's own size, like "IMDb", close together, a little after the rest (Bikram, 2026-12-06)
