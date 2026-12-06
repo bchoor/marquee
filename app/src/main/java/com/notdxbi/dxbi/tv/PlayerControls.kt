@@ -179,8 +179,17 @@ class PlayerControls(
     private val rxTimes = ArrayDeque<Long>()
     private val rxBytes = ArrayDeque<Long>()
     private var rxPeak = 0L
+    /** Live TV: delivery, gaps and the last 30 s, for Stats > Connection (LiveLink) */
+    private val link = LiveLink()
+    private var linkTicks = 0
     private fun sampleRx() {
         val b = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()).takeIf { it >= 0 } ?: return
+        if (liveBehind != null) {
+            link.tick(b)
+            // debug builds: the Connection column's numbers every 5 s, for the emulator checks (no address)
+            if (++linkTicks % 5 == 0 && LogFile.debugLogging) Timber.tag("MarqueeLive").d(
+                "link ${linkStatus()}, cushion ${LiveCushion.behindMs(exo) ?: -1} ms, gap ${link.longestGapS()} s, delivery ${link.median() ?: -1f} worst ${link.worst() ?: -1f}, needs ${needsBits() ?: -1}")
+        }
         val t = android.os.SystemClock.elapsedRealtime()
         rxTimes.addLast(t); rxBytes.addLast(b)
         while (rxTimes.size > 2 && t - rxTimes.first() > 10_000) { rxTimes.removeFirst(); rxBytes.removeFirst() }
@@ -261,6 +270,7 @@ class PlayerControls(
     override val panelOpen get() = panel.visibility == View.VISIBLE || statsPanel != null
 
     init {
+        exo.addAnalyticsListener(link.listener)
         exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) { videoDecoder = decoderName }
             override fun onAudioDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) { audioDecoder = decoderName }
@@ -1064,7 +1074,53 @@ class PlayerControls(
         )
     }
 
+    /** What the video needs, bits a second: the file's own figure, or measured as it's read */
+    private fun needsBits(): Long? = exo.videoFormat?.let { v -> (v.averageBitrate.takeIf { it > 0 } ?: v.bitrate.takeIf { it > 0 })?.toLong()
+        ?: Bitrates.of(v.id).takeIf { it > 0 } }
+
+    private fun linkStatus() = link.verdict(exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady)
+
+    /**
+     * Live TV's Connection (Bikram, 2026-12-06): not judged by buffer size (live can't buffer past the live edge) but by
+     * whether pieces come faster than they play, the longest gap with nothing coming, and the cushion behind live that
+     * rides those gaps out (LiveLink, LiveCushion).
+     */
+    private fun liveConnectionColumn(): StatsPanel.Column {
+        val status = linkStatus()
+        val color = if (status == "Smooth") com.notdxbi.dxbi.tv.marquee.Ui.GO else com.notdxbi.dxbi.tv.marquee.Ui.WARN
+        val behind = LiveCushion.behindMs(exo)
+        val ahead = exo.totalBufferedDuration / 1000f
+        val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
+        val host = android.net.Uri.parse(exo.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()).host.orEmpty()
+        val gap = link.longestGapS()
+        val rows = listOf(
+                "Cushion" to behind?.let { "%.0f s behind live · %.0f s loaded".format(it / 1000f, ahead) },
+                "Longest gap" to "$gap s in the last 2 min" + (behind?.takeIf { gap > 0 }?.let { if (it / 1000 >= 2 * gap) " · cushion covers it" else " · near the cushion" } ?: ""),
+                "Delivery" to link.median()?.let { m -> "%.1f× real time (worst %.1f×)".format(m, link.worst() ?: m) },
+                "Last 30 s" to link.sparkline().ifEmpty { null }?.let { "$it  peak %.0f Mbps".format(link.peakBits() / 1_000_000f) },
+                "Stream needs" to needsBits()?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
+                "Stalls" to (if (stalls == 0) "none" else "$stalls"),
+                "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
+                "From" to statsFrom(stream),
+            )
+        // debug builds: the rows as the panel shows them, for the emulator checks (no address)
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats connection $status | " + rows.joinToString(" | ") { "${it.first}: ${it.second}" })
+        return StatsPanel.Column(
+            "Connection", R.drawable.ic_stats,
+            status, color,
+            bar = behind?.takeIf { it > 0 }?.let { StatsPanel.Bar(listOf((ahead * 1000f / it).coerceIn(0f, 1f) to color)) },
+            rows = rows,
+            raw = listOfNotNull(
+                host.takeIf { it.isNotEmpty() },
+                exo.videoFormat?.containerMimeType,
+                "Buffer memory %,d of %,d MB".format(StreamBuffer.usedBytes() / 1_048_576, StreamBuffer.capBytes / 1_048_576),
+            ),
+        )
+    }
+
     private fun connectionColumn(): StatsPanel.Column {
+        if (liveBehind != null) return liveConnectionColumn()
         val ahead = exo.totalBufferedDuration / 1000f
         // What it fills up to: Load ahead, or the seconds the memory cap holds of this stream, whichever is
         // less (a 100 Mbps remux fits about 15 s in 192 MB). Bytes per second: the buffer's running average.
