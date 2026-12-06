@@ -596,7 +596,22 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
     }
 
-    override fun listChanged() { placeLibraryRows(); if (page == SPORTS) refreshPanel(); render() }
+    override fun listChanged() {
+        placeLibraryRows(); if (page == SPORTS) refreshPanel(); render()
+        // an unfollow can take away the card the remote was on: it goes to the grid's first card, or back to panel 1
+        // when the grid is gone, so the panel never goes dark (Bikram, 2026-12-06: it showed again only after OK or ◀ ▶)
+        if (page == SPORTS) rowsView.post {
+            val f = currentFocus
+            if (f == null || !f.isShown || f is androidx.recyclerview.widget.RecyclerView) {
+                if (rows.rows.any { it.items.isNotEmpty() }) focusCard(0, 0) else focus(panelZone)
+            }
+            // Android may hand the remote to the panel itself; it was painted before that, with no line lit,
+            // so it looked gone until a key repainted it: paint it again now the remote has landed
+            drawPanel()
+            if (LogFile.debugLogging) Timber.tag("MarqueeSports").d("focus after list change: " + when {
+                sportsPanel.hasFocus() -> "panel"; rowsView.hasFocus() -> "rows"; else -> "none" })
+        }
+    }
 
     override fun onResume() {
         super.onResume()
