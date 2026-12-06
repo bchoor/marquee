@@ -37,6 +37,8 @@ interface Controls {
     /** Shows the timeline with the remote on it, to move along it */
     fun scrub() = show()
     fun hide()
+    /** A jump waiting for its spot (ms), shown on the timeline; null: none. The timeline stays up while one waits */
+    fun jump(to: Long?) {}
     /** When they last hid on their own (uptime ms), for Back's grace window */
     val hiddenAt: Long get() = 0L
     /** Pressing anything keeps them up a while longer */
@@ -218,7 +220,32 @@ class PlayerControls(
     private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_sources, R.id.ctl_external, R.id.ctl_party)
         .map { activity.findViewById<View>(it) }
 
-    override val visible get() = root.visibility == View.VISIBLE
+    override val visible get() = root.visibility == View.VISIBLE && !jumpOnly
+
+    // ---- a jump waiting for its spot (Bikram, 2026-12-06): on the timeline, not a banner ----
+    private val jumpLabel: TextView = activity.findViewById(R.id.jump_label)
+    private var jumpTo: Long? = null
+    /** The controls are "hidden" but the timeline stays, same size and place, while a jump waits */
+    private var jumpOnly = false
+    /** Everything but the timeline (and its fade): faded out while only the timeline stays */
+    private val chrome by lazy {
+        listOfNotNull((root as? ViewGroup)?.getChildAt(0), activity.findViewById(R.id.ctl_back), activity.findViewById(R.id.top_title),
+            activity.findViewById(R.id.controls_row), infoBox)
+    }
+
+    private fun jumpOnly(on: Boolean) {
+        if (jumpOnly == on) return
+        jumpOnly = on
+        chrome.forEach { it.alpha = if (on) 0f else 1f }
+        if (on) { root.visibility = View.VISIBLE; handler.removeCallbacks(tick); handler.post(tick) }
+    }
+
+    override fun jump(to: Long?) {
+        jumpTo = to
+        if (to == null && jumpOnly) { jumpOnly(false); root.visibility = View.INVISIBLE; handler.removeCallbacks(tick) }
+        else if (to != null && root.visibility != View.VISIBLE) jumpOnly(true)
+        paint()
+    }
     override val panelOpen get() = panel.visibility == View.VISIBLE || statsPanel != null
 
     init {
@@ -408,6 +435,7 @@ class PlayerControls(
     }
 
     override fun show() {
+        if (jumpOnly) { jumpOnly(false); root.visibility = View.INVISIBLE; handler.removeCallbacks(tick) }
         if (!visible) {
             root.visibility = View.VISIBLE
             if (clock != null) clock.visibility = View.VISIBLE
@@ -442,6 +470,8 @@ class PlayerControls(
         handler.removeCallbacks(tick)
         handler.removeCallbacks(hide)
         playerView.requestFocus()
+        // a jump still waiting: the timeline stays where it was
+        if (jumpTo != null) jumpOnly(true)
     }
 
     override fun release() = handler.removeCallbacksAndMessages(null)
@@ -456,7 +486,22 @@ class PlayerControls(
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
         paintScrubCard(at, duration)
+        paintJump(duration)
         statsPanel?.show(statsColumns())
+    }
+
+    /** "Loading 1:12:04…" over the jump's diamond, kept inside the timeline's row */
+    private fun paintJump(duration: Long) {
+        val to = jumpTo
+        line.target = if (to != null && duration > 0) to.toFloat() / duration else -1f
+        if (to == null || duration <= 0 || scrubTo != null) { jumpLabel.visibility = View.GONE; return }
+        jumpLabel.text = "Loading ${time(to)}…"
+        jumpLabel.visibility = View.VISIBLE
+        jumpLabel.post {
+            val row = line.parent as? View ?: return@post
+            val x = line.left + line.width * line.target - jumpLabel.width / 2f
+            jumpLabel.translationX = x.coerceIn(0f, (row.width - jumpLabel.width).coerceAtLeast(0).toFloat())
+        }
     }
 
     /**
