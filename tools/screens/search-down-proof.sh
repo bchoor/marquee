@@ -23,6 +23,8 @@ sleep 8
 ask() {
   local n; n=$($A logcat -d -s MarqueeVoice | grep -c "search intent")
   $A shell am start -a android.intent.action.SEARCH -n $S --es query "'$1'" >/dev/null 2>&1
+  # NOWAIT=1: press without waiting, as a Down pressed while spoken words are still on their way (reported raw)
+  [ "${NOWAIT:-0}" = 1 ] && return 0
   for _ in $(seq 1 40); do [ "$($A logcat -d -s MarqueeVoice | grep -c "search intent")" -gt "$n" ] && return 0; sleep 0.1; done
 }
 $A logcat -c
