@@ -96,11 +96,8 @@ class SearchActivity : PageActivity() {
         val lineZone = zone("line", line.view) { entry = { box } }
         results = rowsZone("results", list)
         stack(lineZone, results)
-        // ▼ from the search line goes to the results on screen now: Android's own pick, never a spot remembered from
-        // earlier results (the frame takes ▼ before the box sees it, so a key listener on the box never ran)
-        val firstOnScreen = results.entry
-        results.entry = { currentFocus?.takeIf { lineZone.contains(it) }?.focusSearch(View.FOCUS_DOWN)?.takeIf { results.contains(it) } ?: firstOnScreen() }
-        lineZone.down = Exit.To { results.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
+        // ▼ from the search line: the frame's rule for every page (the results' first card, once laid out). A new answer
+        // forgets where the remote was in the old one (show, clearResults).
         zones(lineZone, lineZone, results)
 
         // the last search is still there when you come back to Search (Bikram, 2026-11-28)
@@ -174,11 +171,19 @@ class SearchActivity : PageActivity() {
         }
     }
 
+    override fun downState(): String =
+        "rows=${rows.rows.size} children=${list.childCount} layoutReq=${list.isLayoutRequested} pending=${list.hasPendingAdapterUpdates()} " +
+            "firstVis=${(list.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)?.findFirstVisibleItemPosition()} count='${count.text}'"
+
+    /** Each search's number: the newest one owns the count line */
+    private var searches = 0
+
     /** The query whose results are on screen */
     private var shownQuery = ""
 
     private fun clearResults(status: String) {
         shownQuery = ""
+        forget(results)
         val before = rows.rows.toList()
         rows.rows.clear()
         rows.swapIn(before, emptyList(), Row::title)
@@ -249,33 +254,49 @@ class SearchActivity : PageActivity() {
         val q = text.trim()
         // the old answer is gone already (afterTextChanged); the new one comes in row by row, best first
         val fresh = mutableListOf<Row>()
-        // rows from the last query stay on screen until the whole answer is in; then one swap
+        // rows from the last query stay on screen until every add-on has answered; then one swap. People and
+        // collections come after, in rows of their own that say they are still searching (Bikram, 2026-12-06)
         val held = rows.rows.isNotEmpty() && q.length >= 2
-        // a title called what you typed AND a person called it: that title leads, the person's rows follow it
-        var personAhead = false
+        var titlesIn = false
+        // the sources still out: a row each, of pulsing cards, until their answer takes its place
+        var peopleOut = !pick && q.length >= 3
+        var collectionsOut = !pick && q.length >= 2
+        // shown once a title row is in: until then there is nothing to wait beside, and Down stays on the box
+        fun pending(): List<Row> = if (fresh.isEmpty()) emptyList() else buildList {
+            if (collectionsOut) add(Row(COLLECTIONS_PENDING, waiting(4), wide = true, kind = "pending"))
+            if (peopleOut) add(Row(PEOPLE_PENDING, waiting(6), kind = "pending"))
+        }
         fun show(done: Boolean) {
-            if (held && !done) return
-            val next = ranked(fresh, q, personAhead)
+            if (held && !done && !titlesIn) return
+            val next = ranked(fresh + (if (done) emptyList() else pending()), q)
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
             rows.swapIn(before, next, Row::title)
-            // a new answer starts at its first row: the list otherwise keeps the old answer's scroll, and a row
-            // put in above it sits off screen, where Down from the box cannot reach it
-            if (list.focusedChild == null) list.scrollToPosition(0)
+            // C5 check (debug builds): the rows as they stand, below the fold too
+            if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) Timber.tag("MarqueeRows").i("search \"$q\" rows: ${next.joinToString(" | ") { it.title }}")
+            // a new answer starts at its first row, and the remote's spot in the old one is forgotten
+            if (list.focusedChild == null) { list.scrollToPosition(0); forget(results) }
             // until the remote reaches a result, the hero shows the first one
-            if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
+            if (list.focusedChild == null) next.firstOrNull { it.kind != "pending" }?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         }
         shownQuery = q
+        val gen = ++searches
         if (q.length < 2) { count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
-        if (!held) count.text = "Searching…"
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
         val coroutineScope = lifecycleScope
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
         val collections = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
         // people too ("vidya balan" finds her work): Starring, Supporting, Directed by, Appearances
         val people = coroutineScope.async { if (pick) null else withTimeoutOrNull(20_000) { Tmdb.people(q) } }
+        // "Searching 3 of 5": each source counts once its answer is in, in whatever order they come
+        var answered = 0
+        val sources = catalogs.size + (if (pick) 0 else 2)
+        // a search replaced by a newer one never writes over the newer one's count
+        var finished = false
+        fun paintCount() { if (gen == searches && !finished) count.text = "Searching $answered of $sources" }
+        paintCount()
         var found = 0
         fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
@@ -285,14 +306,20 @@ class SearchActivity : PageActivity() {
         }
         val asked = catalogs.map { c ->
             c to coroutineScope.async {
-                withTimeoutOrNull(15_000) {
-                    try {
-                        Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
-                            .map(Item::from).filter { it.id.isNotEmpty() }
-                            .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
-                    } catch (_: Exception) { null }
-                }
+                try {
+                    withTimeoutOrNull(15_000) {
+                        try {
+                            Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
+                                .map(Item::from).filter { it.id.isNotEmpty() }
+                                .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
+                        } catch (_: Exception) { null }
+                    }
+                } finally { answered++; paintCount() }
             }
+        }
+        if (!pick) {
+            collections.invokeOnCompletion { list.post { answered++; paintCount() } }
+            people.invokeOnCompletion { list.post { answered++; paintCount() } }
         }
         for ((c, answer) in asked) {
             val items = answer.await()?.let { fillCaptions(it) }?.let { exactFirst(it, q) } ?: continue
@@ -310,8 +337,13 @@ class SearchActivity : PageActivity() {
             }
             show(false)
         }
-        addCollections(collections.await())
+        titlesIn = true
+        show(false)
+        val cs = collections.await()
+        collectionsOut = false
+        if (cs.isEmpty()) show(false) else addCollections(cs)
         val who = people.await()
+        peopleOut = false
         val rows = who?.rows.orEmpty()
         // a person's name with no title of that exact name: their work comes first and the add-ons'
         // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
@@ -330,9 +362,9 @@ class SearchActivity : PageActivity() {
         } else if (!exact || who?.strong == true) {
             // a loose name match ("300" finds André 3000) only when no title is called what you typed; a strong match
             // (the typed words are nearly the person's whole name) always shows, a same-named title only leads it
-            personAhead = exact
             for (r in rows) { fresh.add(r); found += r.items.size }
         }
+        finished = true
         show(true)
         Timber.tag("Marquee").i("search \"$q\": shown=${this.rows.rows.map { "${it.title}:${it.items.size}" }} found=$found")
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
@@ -340,23 +372,26 @@ class SearchActivity : PageActivity() {
     }
 
     /**
-     * Row order: the row holding the title you typed exactly first (the film "300"), then Movies,
-     * Shows and other titles, then Collections, then a person's rows. Collections never lead.
+     * Row order: the row holding the title you typed exactly first (the film "300"), else Movies; then a person's
+     * rows; then Shows and other titles, then Collections. Collections never lead.
      */
-    private fun ranked(rows: List<Row>, q: String, personAhead: Boolean = false): List<Row> {
+    private fun ranked(rows: List<Row>, q: String): List<Row> {
         val n = norm(q)
         fun exact(r: Row) = r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n }
         val person = rows.filter { it.title.contains(" · ") }
         if (person.isNotEmpty() && rows.indexOf(person.first()) == 0) return rows // strong person search: their work leads, as built
-        return rows.sortedBy { r ->
+        val titles = (rows - person.toSet()).sortedBy { r ->
             when {
                 exact(r) -> 0
-                r.kind == "collections" -> 3
-                r in person -> if (personAhead) 2 else 4
+                r.kind == "collections" || r.title == COLLECTIONS_PENDING -> 3
                 r.title == "Movies" -> 1
                 else -> 2
             }
         }
+        // people (and the row saying they're still coming) second, under the first row: the screen shows two rows, and
+        // the cue must be on it (Bikram's mockup, 2026-12-06; emulator dump: Movies and Shows fill the screen)
+        val at = minOf(1, titles.size)
+        return titles.take(at) + person + titles.drop(at)
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
@@ -395,6 +430,11 @@ class SearchActivity : PageActivity() {
     }
 
     companion object {
+        /** The rows that stand for sources still searching: their names say so, their cards pulse */
+        private const val PEOPLE_PENDING = "Starring · Supporting   ◌ searching people…"
+        private const val COLLECTIONS_PENDING = "Collections   ◌ searching…"
+        private fun waiting(n: Int) = List(n) { Item(id = "waiting-$it", type = RowPlan.TYPE, name = "", poster = "", background = "", description = "", year = "") }
+
         /** Discover's + Add a title: OK on a poster returns it */
         const val PICK = "pick"
         const val PICKED_ID = "picked_id"
