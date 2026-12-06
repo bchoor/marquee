@@ -187,19 +187,23 @@ object Sports {
     fun setFollowing(id: String, on: Boolean) = Prefs.setSetQuiet(FOLLOWING_KEY, Prefs.set(FOLLOWING_KEY).let { if (on) it + id else it - id })
 
     /** The followed games still in the add-on's lists: live ones first, then upcoming by start (the same id moves from one to the other) */
-    private fun followed(): List<LiveEvent> {
-        val ids = Prefs.set(FOLLOWING_KEY)
-        if (ids.isEmpty()) return emptyList()
-        val live = liveNow.filter { it.item.id in ids }
-        return live + upcoming.filter { it.item.id in ids && live.none { l -> l.item.id == it.item.id } }
+    private fun followed(): List<LiveEvent> = followedLive() + followedUpcoming()
+    private fun followedLive(): List<LiveEvent> = Prefs.set(FOLLOWING_KEY).let { ids -> if (ids.isEmpty()) emptyList() else liveNow.filter { it.item.id in ids } }
+    private fun followedUpcoming(): List<LiveEvent> = Prefs.set(FOLLOWING_KEY).let { ids ->
+        if (ids.isEmpty()) emptyList() else upcoming.filter { it.item.id in ids && liveNow.none { l -> l.item.id == it.item.id } }.sortedBy { it.start }
     }
+    private const val FOLLOW_LIVE = "following_live"
+    private const val FOLLOW_UPCOMING = "following_upcoming"
 
     /** A line of panel 1 under a section: a sport (its name is its key) or a SerioussportSync folder, and its count */
     data class Entry(val section: Section, val key: String, val name: String, val count: Int)
 
     /** A section's lines: the sports in the live add-on's own events (only those with games, most games first), or SerioussportSync's folders */
     fun entries(s: Section): List<Entry> = when (s) {
-        Section.FOLLOWING -> followed().map { e -> Entry(s, e.item.id, (if (liveNow.any { it.item.id == e.item.id }) "● " else e.item.year.substringBefore("  ·") + "  ") + e.item.name, 1) }
+        // two lines, like LIVE and UPCOMING: each opens a grid of just those followed games (Bikram, 2026-12-06)
+        Section.FOLLOWING -> listOfNotNull(
+            followedLive().size.takeIf { it > 0 }?.let { Entry(s, FOLLOW_LIVE, "Live", it) },
+            followedUpcoming().size.takeIf { it > 0 }?.let { Entry(s, FOLLOW_UPCOMING, "Upcoming", it) })
         Section.LIVE -> bySport(s, liveNow)
         Section.UPCOMING -> bySport(s, upcoming)
         Section.RERUNS -> if (present != true) emptyList() else folders.map { Entry(s, it.key, it.name, events[it.key].orEmpty().size) }
@@ -219,17 +223,21 @@ object Sports {
 
     /** Panel 2 for a line of panel 1: a sport's games (Upcoming split into Today and Tomorrow), or a folder's events by year, season, week or month */
     fun entryRows(e: Entry, cols: Int): List<Row> = when (e.section) {
-        Section.FOLLOWING -> followed().map { it.item }.let { grid("Following", it, cols, it.size) }
+        Section.FOLLOWING -> if (e.key == FOLLOW_LIVE) followedLive().map { it.item }.let { grid("Following · Live", it, cols, it.size) }
+            else byDay("Following", followedUpcoming(), cols)
         Section.LIVE -> liveNow.filter { it.sport == e.key }.map { it.item }.let { grid(e.name, it, cols, it.size) }
-        Section.UPCOMING -> {
-            val zone = ZoneId.systemDefault()
-            val today = LocalDate.now(zone)
-            upcoming.filter { it.sport == e.key }.groupBy { it.start!!.atZone(zone).toLocalDate() }.toSortedMap().flatMap { (d, es) ->
-                val h = if (d == today) "${e.name} · Today" else "${e.name} · Tomorrow"
-                grid(h, es.map { it.item }, cols, es.size)
-            }
-        }
+        Section.UPCOMING -> byDay(e.name, upcoming.filter { it.sport == e.key }, cols)
         Section.RERUNS -> folderRows(e.key, cols)
+    }
+
+    /** Upcoming games in a headed grid per day: Today, Tomorrow */
+    private fun byDay(name: String, list: List<LiveEvent>, cols: Int): List<Row> {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        return list.groupBy { it.start!!.atZone(zone).toLocalDate() }.toSortedMap().flatMap { (d, es) ->
+            val h = if (d == today) "$name · Today" else "$name · Tomorrow"
+            grid(h, es.map { it.item }, cols, es.size)
+        }
     }
 
     /** A folder's page: a headed grid per year, season, week or month, newest first */
