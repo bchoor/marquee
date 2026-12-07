@@ -1051,6 +1051,12 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlayerError(error: PlaybackException) {
                 live?.let { l ->
                     if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { exo.seekToDefaultPosition(); exo.prepare(); return }
+                    Timber.tag("MarqueeLive").w("live player error ${error.errorCodeName}: ${error.cause?.javaClass?.simpleName}")
+                    // an HLS playlist whose link has no .m3u8 is read as one file and refused: it plays as HLS (Cube, 2026-12-07)
+                    val now = exo.currentMediaItem?.localConfiguration
+                    if (error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException && now != null && now.mimeType == null) {
+                        exo.setMediaItem(LiveCushion.item(now.uri.toString(), hls = true)); exo.prepare(); return
+                    }
                     if (!l.failed()) exo.stop()
                     return
                 }
