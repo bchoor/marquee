@@ -2,7 +2,6 @@ package scrub
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -11,33 +10,26 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/bchoor/marquee/server/internal/config"
 	"github.com/bchoor/marquee/server/internal/httpapi"
-	"github.com/bchoor/marquee/server/internal/mediaserver"
 )
-
-// libraryWidth is the picture width asked of a media server for its own pictures.
-const libraryWidth = 320
 
 // Service keeps the sets clients hand in and serves them.
 type Service struct {
 	log     *slog.Logger
 	st      store
-	lib     *mediaserver.Library // nil without a media server
 	titleMu sync.Mutex
 }
 
-// New opens the store under <data>/scrub. lib may be nil; when set, a library file's
-// (jf-/em- key) pictures come from the media server, which makes its own.
-func New(cfg config.Config, lib *mediaserver.Library, log *slog.Logger) (*Service, error) {
+// New opens the store under <data>/scrub.
+func New(cfg config.Config, log *slog.Logger) (*Service, error) {
 	root := filepath.Join(cfg.Data, "scrub")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
 	}
-	s := &Service{log: log, st: store{root}, lib: lib}
+	s := &Service{log: log, st: store{root}}
 	// What an older server left of the sets it was still making: its work folders held the
 	// link to the file. Nothing uses them now.
 	for _, pat := range []string{"work", "partial.bif"} {
@@ -77,10 +69,6 @@ func writeJSON(w http.ResponseWriter, code int, v any, retryAfter int) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func isLibrary(key string) bool {
-	return strings.HasPrefix(key, "jf-") || strings.HasPrefix(key, "em-")
-}
-
 // has reports a file's meta when it has its full set.
 func (s *Service) has(key string) *Meta {
 	m, err := s.st.readMeta(key)
@@ -96,22 +84,6 @@ func (s *Service) has(key string) *Meta {
 func (s *Service) ServeBIF(w http.ResponseWriter, r *http.Request, key string) {
 	q := r.URL.Query()
 	m := s.has(key)
-
-	// A library video: the media server's own pictures (Jellyfin trickplay, Emby BIF).
-	if m == nil && s.lib != nil && isLibrary(key) {
-		b, err := s.lib.BIF(r.Context(), key, libraryWidth)
-		if err == nil {
-			w.Header().Set("Cache-Control", "public, max-age=86400")
-			w.Header().Set("X-Scrub-Final", "1")
-			w.Header().Set("Content-Type", "application/octet-stream")
-			w.Header().Set("Content-Length", strconv.Itoa(len(b)))
-			w.Write(b)
-			return
-		}
-		if !errors.Is(err, mediaserver.ErrNoPictures) {
-			s.log.Info("scrub library pictures unavailable", "key", key)
-		}
-	}
 
 	if m == nil {
 		title := q.Get("title")
