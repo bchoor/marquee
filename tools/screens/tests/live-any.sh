@@ -68,7 +68,7 @@ for i in 1 2 3 4 5 6 7 8 9; do $A shell input keyevent 22; sleep 0.3; done
 AT=$(date +%s)
 sleep 8
 L=$(elog); echo "$L" > "$OUT/log-any-vod.txt"; cp "$WORK/server.log" "$OUT/server-any-vod.log"
-FAR=$(awk -v t="$AT" '$1 >= t && $2 ~ /s[0-9]+\.ts$/ {n = $2; sub(/.*s/, "", n); sub(/\.ts/, "", n); if (n + 0 > m) m = n + 0} END {print m + 0}' "$WORK/server.log")
+FAR=$(awk -v t="$AT" '$1 >= t && match($2, /s[0-9]+\.ts$/) {n = substr($2, RSTART + 1, RLENGTH - 4) + 0; if (n > m) m = n} END {print m + 0}' "$WORK/server.log")
 if ! echo "$L" | grep -q 'live stream found\|cushion target' && [ "$FAR" -ge 45 ]; then res G3 1 "no live lines; furthest segment asked after the skips: s$FAR"
 else res G3 0 "live lines: $(echo "$L" | grep -c 'live stream found\|cushion target'); furthest segment after the skips: s$FAR"; fi
 
