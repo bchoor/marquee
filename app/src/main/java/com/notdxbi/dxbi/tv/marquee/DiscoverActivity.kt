@@ -101,7 +101,7 @@ class DiscoverActivity : PageActivity() {
 
         seedLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
 
-        hero = Hero(this, tmdbScore = true)
+        hero = Hero(this)  // IMDb, like every other screen (Bikram, 2026-12-07: IMDb everywhere)
         // the same rows as Home: same posters, same docking, same room under the last row
         list = rowsList(this, rows)
         // what the page is doing ("Loading…", "Nothing matches") shows where the rows start
