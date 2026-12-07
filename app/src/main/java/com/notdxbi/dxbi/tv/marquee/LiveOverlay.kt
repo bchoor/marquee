@@ -190,7 +190,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun playCopy(c: Live.Channel, i: Int) {
-        if (playing?.id != c.id) { previous = playing; grow = 0; tried.clear() }
+        if (playing?.id != c.id) { previous = playing; grow = 0; tried.clear(); worked = null }
         playing = c
         copy = i
         newSource()
@@ -233,7 +233,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         if (!sports) return
         handler.removeCallbacks(noPicture)
         val c = playing ?: return
-        c.copies.getOrNull(copy)?.let { SportsLive.played(it.key) }
+        c.copies.getOrNull(copy)?.let { SportsLive.played(it.key); worked = it.key }
         SportsLive.log("first picture ${c.name} source ${copy + 1} after ${android.os.SystemClock.uptimeMillis() - tunedAt} ms")
     }
 
@@ -271,11 +271,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /** Sports: the failed source rests; the next one not resting plays, until each was tried once this pass */
     private var tried = HashSet<String>()
+    /** The source that last showed a picture: a switch away from it that fails goes straight back to it */
+    private var worked: String? = null
     private fun failedSports(c: Live.Channel): Boolean {
         handler.removeCallbacks(noPicture)
         c.copies.getOrNull(copy)?.let { SportsLive.failed(it.key, "source ${copy + 1}"); tried += it.key }
         // a source whose check answered goes before an unchecked one (Bikram's mechanism: known good, then try, known bad skipped)
-        val next = SportsLive.order(c.copies).filter { c.copies[it].key !in tried && !sources.bad(it) }.sortedBy { if (LiveProbe.known(c.copies[it].url) != null) 0 else 1 }.firstOrNull()
+        val back = c.copies.indexOfFirst { it.key == worked && it.key !in tried }.takeIf { it >= 0 }
+        val next = back ?: SportsLive.order(c.copies).filter { c.copies[it].key !in tried && !sources.bad(it) }.sortedBy { if (LiveProbe.known(c.copies[it].url) != null) 0 else 1 }.firstOrNull()
         if (next == null) {
             dead = true
             tried.clear()
