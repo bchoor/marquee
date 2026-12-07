@@ -21,7 +21,8 @@ res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | 
 log() { cat "$WORK/app.log" 2>/dev/null; }
 waitlog() { local u=$(( $(date +%s) + $2 )) l=""; while [ "$(date +%s)" -lt "$u" ]; do l=$(log | tail -n +"${3:-1}" | grep -E "$1" | tail -1); [ -n "$l" ] && break; sleep 0.3; done; echo "$l"; }
 mark() { log | wc -l | tr -d ' '; }
-open_game() { $A shell am start -n $HOME_ACT --es testStremio $API --es page sports --es testSportsGame "nuvio_sport_$1" >/dev/null; }
+# a new task each time (the app process and its kept sources stay); a plain am start only reaches the open activity
+open_game() { $A shell am start -f 0x10008000 -n $HOME_ACT --es testStremio $API --es page sports --es testSportsGame "nuvio_sport_$1" >/dev/null; }
 
 $A shell pm clear $PKG >/dev/null
 $A shell setprop debug.marquee.probebad 90
