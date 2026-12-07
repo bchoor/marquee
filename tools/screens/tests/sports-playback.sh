@@ -19,7 +19,9 @@ HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 WORK=$(mktemp -d); mkdir -p "$OUT"; : > "$OUT/result.txt"
 T0=$(date +%s)
 PORT=${PORT:-18520}
-ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=300 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -f hls -hls_time 2 -hls_list_size 0 "$WORK/live.m3u8"
+# a keyframe every 2 s, so each HLS segment is 2 s (x264's default 10 s keyframes made 10 s segments, and the slow
+# and once feeds never ran dry)
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=300 -c:v libx264 -preset ultrafast -g 50 -keyint_min 50 -sc_threshold 0 -pix_fmt yuv420p -f hls -hls_time 2 -hls_list_size 0 "$WORK/live.m3u8"
 PLAYBACK=1 python3 -I tools/screens/sports-live-standin.py $PORT "$WORK/standin.log" "$WORK" & PS=$!
 trap 'kill $PS 2>/dev/null' EXIT
 API=http://10.0.2.2:$PORT/api
