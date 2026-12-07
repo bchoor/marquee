@@ -170,8 +170,17 @@ class PersonActivity : PageActivity() {
 
     /** The card under the remote, from memory only: its name, year, score and their part in it */
     private fun focused(item: Item) {
+        current = item
+        // the IMDb rating comes with the title's details: paint again when it lands, if the card still has the remote
+        Session.caption(item) { if (current === item) paintFocused(item) }
+        paintFocused(item)
+    }
+
+    private var current: Item? = null
+
+    private fun paintFocused(item: Item) {
         val part = roles[item.id + item.videoId].orEmpty()
-        focusLine.text = listOf("▸ " + item.name, item.subtitle, item.year, item.rating.takeIf { it.isNotEmpty() }?.let { "★ $it" }.orEmpty(), part)
+        focusLine.text = listOf("▸ " + item.name, item.subtitle, Session.yearOf(item), Session.ratingOf(item).takeIf { it.isNotEmpty() }?.let { "★ $it" }.orEmpty(), part)
             .filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 

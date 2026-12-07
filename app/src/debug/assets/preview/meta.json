@@ -13,5 +13,23 @@
     "director": [
       "Stand-in Director"
     ]
+  },
+  "tt2543164": {
+    "id": "tt2543164",
+    "type": "movie",
+    "name": "Arrival",
+    "description": "Stand-in story: an IMDb rating that differs from the TMDB sample's 8.0 (imdb-rating checks).",
+    "releaseInfo": "2016",
+    "runtime": "",
+    "imdbRating": "7.9"
+  },
+  "tt1375666": {
+    "id": "tt1375666",
+    "type": "movie",
+    "name": "Inception",
+    "description": "Stand-in story: an IMDb rating that differs from the TMDB sample's 8.0 (imdb-rating checks).",
+    "releaseInfo": "2010",
+    "runtime": "",
+    "imdbRating": "8.8"
   }
 }

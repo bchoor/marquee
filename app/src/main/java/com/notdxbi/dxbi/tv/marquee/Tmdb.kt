@@ -519,7 +519,6 @@ object Tmdb {
                 val type = if (kind == "movie") "movie" else "series"
                 val imdb = imdbOf(kind, r.optInt("id")) ?: return@async null
                 val date = r.optString(if (kind == "movie") "release_date" else "first_air_date")
-                val vote = r.optDouble("vote_average", 0.0)
                 traced("mq.parse") { Item(
                     id = imdb,
                     type = type,
@@ -528,7 +527,9 @@ object Tmdb {
                     background = r.optString("backdrop_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w1280" + it }.orEmpty(),
                     description = r.optString("overview"),
                     year = date.take(4),
-                    rating = if (vote > 0) String.format(java.util.Locale.US, "%.1f", vote) else "",
+                    // no TMDB score: the star under a poster is IMDb's (Session.caption fills it from the title's details),
+                    // the same number as the banner (Bikram, 2026-12-07: ★7.1 under a poster whose banner said IMDb 5.9)
+                    rating = "",
                 ).let { adjust(r, it) } }
             }
         }.awaitAll().filterNotNull()
