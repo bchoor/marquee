@@ -974,6 +974,8 @@ class PlayerActivity : AppCompatActivity() {
                 if (streamLive) LiveCushion.onState(exo, state)
                 // a stall on a sports game's source after its picture showed (three in a minute move to the next source)
                 if (live != null && liveFramed && state == Player.STATE_BUFFERING) live?.stalled()
+                // debug builds: a sports game's player states, for sports-playback.sh S7 (stalls)
+                if (BuildConfig.DEBUG && LogFile.debugLogging && stream.optString("sportsGame").isNotEmpty()) Timber.tag("MarqueeSportsLive").d("player state $state framed $liveFramed live ${live != null} at ${exo.currentPosition} ms")
                 // debug builds, Easynews: every wait for data after the first picture, for the emulator checks (a rebuffer)
                 if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 // the player reached a seek's spot before a frame went by: it was ready, no banner, nothing more to wait for
