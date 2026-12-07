@@ -274,7 +274,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun failedSports(c: Live.Channel): Boolean {
         handler.removeCallbacks(noPicture)
         c.copies.getOrNull(copy)?.let { SportsLive.failed(it.key, "source ${copy + 1}"); tried += it.key }
-        val next = SportsLive.order(c.copies).firstOrNull { c.copies[it].key !in tried && !sources.bad(it) }
+        // a source whose check answered goes before an unchecked one (Bikram's mechanism: known good, then try, known bad skipped)
+        val next = SportsLive.order(c.copies).filter { c.copies[it].key !in tried && !sources.bad(it) }.sortedBy { if (LiveProbe.known(c.copies[it].url) != null) 0 else 1 }.firstOrNull()
         if (next == null) {
             dead = true
             tried.clear()
@@ -896,7 +897,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val sources: LiveSources by lazy {
         LiveSources(act, root, object : LiveSources.Host {
             override fun smoothMs() = host.smoothMs()
-            override fun waitMs() = if (sports) 1L else 20_000L
+            override fun waitMs() = if (sports) 0L else 20_000L
             override fun now() = host.now()
             override fun urls() = playing?.copies?.map { it.url }.orEmpty()
             override fun heights() = playing?.copies?.map { it.height }.orEmpty()
