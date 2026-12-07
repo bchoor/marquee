@@ -72,6 +72,9 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
         if (offerIdx >= 0) hideOffer("closed for a new source")
     }
 
+    /** Source [i] was checked in the last 5 min and didn't answer: a failover skips it */
+    fun bad(i: Int) = checks[i]?.error != null
+
     /** Source [i]'s check this play, or one LiveProbe still holds */
     fun result(i: Int): LiveProbe.Result? = checks[i] ?: host.urls().getOrNull(i)?.let { LiveProbe.known(it) }
 

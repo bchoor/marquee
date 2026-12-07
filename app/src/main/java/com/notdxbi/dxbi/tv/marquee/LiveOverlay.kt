@@ -274,7 +274,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun failedSports(c: Live.Channel): Boolean {
         handler.removeCallbacks(noPicture)
         c.copies.getOrNull(copy)?.let { SportsLive.failed(it.key, "source ${copy + 1}"); tried += it.key }
-        val next = SportsLive.order(c.copies).firstOrNull { c.copies[it].key !in tried }
+        val next = SportsLive.order(c.copies).firstOrNull { c.copies[it].key !in tried && !sources.bad(it) }
         if (next == null) {
             dead = true
             tried.clear()
