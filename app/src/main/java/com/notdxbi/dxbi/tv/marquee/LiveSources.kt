@@ -126,6 +126,8 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             LiveProbe.start(urls[next], label) { r ->
                 if (my != gen) return@start
                 checks[next] = r
+                // a source that didn't answer is only skipped for now: checked again 5 min later (Bikram, 2026-12-07: no bans)
+                if (r.error != null) handler.postDelayed({ if (my == gen) { checks.remove(next); decided = false } }, 5 * 60_000L)
                 host.changed()
             }
         }
