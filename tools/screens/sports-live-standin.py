@@ -12,8 +12,15 @@ With PANELS=1 in the environment (sports-panels.sh): nuvio_sports_live holds 150
 skip): page 1 Basketball 60 (Lakers @ Celtics first) and American Football 40, page 2 Soccer 30, Curling 19 (a made-up
 sport the app can only know from the events) and one 24/7 network; nuvio_sports_upcoming holds Warriors @ Suns in 10
 minutes, Packers @ Bears in 24 hours (tomorrow) and a Tennis match in 3 days (out of range: Tennis must not be listed).
+With PLAYBACK=1 (sports-playback.sh): live games whose sources behave as scripted, for the Live TV-style player:
+Lakers @ Celtics (2 sources, answered in 0.6 s), Texans @ Steelers (first answer 1 source after the app's sd= wait,
+6 sources when asked again), Kraken @ Sabres (source 1 broken until MEDIA_DIR/fail1-fixed exists), Ducks @ Jets
+(source 1 never answers: no picture), Pistons @ Wolves (source 1 stalls on every segment), Knicks @ Heat (one 7 s
+stall, once), Rosario @ Boca (every source broken; source P works once MEDIA_DIR/ros-fixed exists), Sol @ Recoleta (no sources), and Soccer game 1-10 (1 source each).
+Every stream call is logged with its game, so the test counts calls (lazy fetching).
 Usage: sports-live-standin.py PORT LOGFILE MEDIA_DIR"""
-import datetime, json, os, sys
+import datetime, json, os, sys, time, threading
+from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote
 
@@ -58,6 +65,35 @@ if os.environ.get("PANELS") == "1":
                                       live_meta("gb-chi", "Packers @ Bears", "AMERICAN FOOTBALL", "tomorrow", "⏱️ ", NOW + datetime.timedelta(hours=24)),
                                       live_meta("ten", "Tennis final", "TENNIS", "later", "⏱️ ", NOW + datetime.timedelta(days=3))]}
 
+PLAY = {}
+CALLS = {}
+ONCE = set()
+LOCK = threading.Lock()
+if os.environ.get("PLAYBACK") == "1":
+    ago = NOW - datetime.timedelta(minutes=30)
+    def g(i, n, sport): return live_meta(i, n, sport, "LIVE", "🔴 LIVE: ", ago)
+    games = [g("lal-bos", "Lakers @ Celtics", "BASKETBALL"), g("det-min", "Pistons @ Wolves", "BASKETBALL"), g("nyk-mia", "Knicks @ Heat", "BASKETBALL"),
+             g("tex-pit", "Texans @ Steelers", "AMERICAN FOOTBALL"),
+             g("sea-buf", "Kraken @ Sabres", "ICE HOCKEY"), g("ana-nyj", "Ducks @ Jets", "ICE HOCKEY"),
+             g("ros-boc", "Rosario @ Boca", "SOCCER"), g("sol-rec", "Sol @ Recoleta", "SOCCER")]
+    games += [g("sc%d" % i, "Soccer game %d" % i, "SOCCER") for i in range(1, 11)]
+    games += [live_meta("espn", "ESPN", "NETWORKS", "24/7", "📺 ", NOW - datetime.timedelta(days=1))]
+    LIVE = {"nuvio_sports_live": games,
+            "nuvio_sports_upcoming": [live_meta("gsw-phx", "Warriors @ Suns", "BASKETBALL", "soon", "⏱️ ", NOW + datetime.timedelta(minutes=10))]}
+    def feed(name, path): return {"name": name, "title": name + " live", "url": BASE + path}
+    PLAY = {"lal-bos": lambda n, sd: (0.6, [feed("Feed A 1080p", "/media/live.m3u8"), feed("Feed B 720p", "/media/b/live.m3u8")]),
+            "tex-pit": lambda n, sd: (min(sd, 6000) / 1000.0, [feed("Feed 1 720p", "/media/live.m3u8")]) if n == 1 else
+                                     (0.2, [feed("Feed %d 720p" % k, "/media/live.m3u8" if k == 1 else "/media/b%d/live.m3u8" % k) for k in range(1, 7)]),
+            "sea-buf": lambda n, sd: (0.3, [feed("Feed X 1080p", "/media/x/live.m3u8" if os.path.exists(os.path.join(MEDIA, "fail1-fixed")) else "/media/broken/live.m3u8"),
+                                            feed("Feed Y 720p", "/media/live.m3u8")]),
+            "ana-nyj": lambda n, sd: (0.3, [feed("Feed H 1080p", "/media/hang/live.m3u8"), feed("Feed G 720p", "/media/live.m3u8")]),
+            "det-min": lambda n, sd: (0.3, [feed("Feed S 1080p", "/media/slow/live.m3u8"), feed("Feed T 720p", "/media/live.m3u8")]),
+            "nyk-mia": lambda n, sd: (0.3, [feed("Feed O 1080p", "/media/once/live.m3u8")]),
+            "ros-boc": lambda n, sd: (0.3, [feed("Feed P 720p", "/media/p/live.m3u8" if os.path.exists(os.path.join(MEDIA, "ros-fixed")) else "/media/broken/a.m3u8"),
+                                            feed("Feed Q 720p", "/media/broken/b.m3u8")]),
+            "sol-rec": lambda n, sd: (0.3, [])}
+    for i in range(1, 11): PLAY["sc%d" % i] = lambda n, sd: (0.3, [feed("Feed C 720p", "/media/live.m3u8")])
+
 def page(metas, path):
     """Stremio's skip: /catalog/tv/<id>/skip=N.json; 100 a page, as the real add-on (src/catalog.js)"""
     rest = path[:-len(".json")].partition("/")[2]
@@ -80,6 +116,15 @@ class H(BaseHTTPRequestHandler):
         p = unquote(urlparse(self.path).path)
         if p.startswith("/media/"):
             name = os.path.basename(p)
+            # PLAYBACK=1: /media/<kind>/<file> behaves as its kind says; other kinds are plain copies of /media/
+            kind = p[len("/media/"):].partition("/")[0] if p.count("/") > 2 else ""
+            if kind == "broken": return self.send(404, {})
+            if kind == "hang": time.sleep(30); return self.send(404, {})
+            # slow: the first 3 segments at once (a picture), then each takes longer than it plays (stalls)
+            if kind == "slow" and name.endswith(".ts") and int("0" + "".join(ch for ch in name if ch.isdigit())) >= 3: time.sleep(3)
+            if kind == "once" and name.endswith("3.ts"):
+                with LOCK: first = name not in ONCE; ONCE.add(name)
+                if first: time.sleep(7)
             f = os.path.join(MEDIA, name)
             if not (name.endswith(".m3u8") or name.endswith(".ts")) or not os.path.isfile(f): return self.send(404, {})
             data = open(f, "rb").read()
@@ -109,6 +154,14 @@ class H(BaseHTTPRequestHandler):
             if os.path.exists(os.path.join(MEDIA, "lal-over")) and c == "nuvio_sports_live":
                 metas = [m for m in metas if m["id"] != "nuvio_sport_lal-bos"]
             return self.send(200, {"metas": page(metas, p[len("/live/catalog/tv/"):])})
+        if PLAY and p.startswith("/live/stream/tv/nuvio_sport_"):
+            gid = p[len("/live/stream/tv/nuvio_sport_"):-len(".json")]
+            sd = int(parse_qs(urlparse(self.path).query).get("sd", ["6000"])[0])
+            with LOCK: CALLS[gid] = CALLS.get(gid, 0) + 1; n = CALLS[gid]
+            delay, streams = PLAY.get(gid, lambda n, sd: (0, []))(n, sd)
+            LOG.write("STREAM %s call %d sd %d -> %d after %.1f s\n" % (gid, n, sd, len(streams), delay)); LOG.flush()
+            time.sleep(delay)
+            return self.send(200, {"streams": streams + [{"name": "🧿 Support Us", "title": "Support", "externalUrl": "https://example.org"}]})
         if p.startswith("/live/stream/tv/nuvio_sport_"):
             return self.send(200, {"streams": [{"name": "Stand-in HD", "title": "Stand-in live feed", "url": BASE + "/media/live.m3u8"}]})
         if p.startswith("/sss/stream/") or p.startswith("/live/stream/"): return self.send(200, {"streams": []})

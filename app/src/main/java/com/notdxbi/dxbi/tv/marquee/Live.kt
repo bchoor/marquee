@@ -26,8 +26,10 @@ object Live {
     /** The playlist our own groups (US News, World News…) belong to: Bikram's words, "our playlist" */
     const val OURS = "Our playlist"
 
-    class Copy(val url: String, val res: String, val height: Int)
-    class Channel(val id: String, val name: String, val group: String, val copies: List<Copy>, val down: Int, val logo: String = "") {
+    /** [key] names the source across fetches (a sports game's links change on every fetch; its provider doesn't) */
+    class Copy(val url: String, val res: String, val height: Int, val key: String = url)
+    /** [copies] can change for a sports game, whose sources are fetched when needed (SportsLive) */
+    class Channel(val id: String, val name: String, val group: String, @Volatile var copies: List<Copy>, val down: Int, val logo: String = "") {
         val best get() = copies.firstOrNull()
         /** The guide's channel id (tvg-id) */
         val tvg get() = id.substringAfter('|')

@@ -40,8 +40,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
-        // a plugin's Up next card plays its episode
-        else -> { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
+        // a sports game on now plays full screen like a Live TV channel, the ◀ panel around it (Bikram, 2026-12-07)
+        else -> if (Sports.isLiveGame(it)) SportsLive.open(this, it.id) else { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
+        // (a plugin's Up next card plays its episode)
     } })
 
     /** The card that opened a title (its row's name and the title), so coming back puts the remote on it again */
@@ -215,6 +216,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testJellyfinReset": this TV forgets its Jellyfin sign-in and Marquee server address, as a new TV (tools/screens/tests/qr-signin.sh)
         if (i.hasExtra("testJellyfinReset")) { Emby.signOut(); Prefs.setText("emby_declined", ""); Prefs.setText("server_url", "") }
         if (i.hasExtra("testNuvioLogin")) startActivity(Intent(this, NuvioLoginActivity::class.java))
+        // sports-playback.sh: "testFollow" (game ids) follows them, "testSportsWait" sets Settings > Live TV > Sports' wait,
+        // "testSportsGame" plays that game like a channel once the live games are in
+        i.getStringExtra("testFollow")?.split(',')?.filter { it.isNotBlank() }?.forEach { Sports.setFollowing(it, true) }
+        if (i.hasExtra("testSportsWait")) Prefs.setChoice("sports_wait", i.getIntExtra("testSportsWait", 0))
+        i.getStringExtra("testSportsGame")?.let { id -> lifecycleScope.launch {
+            repeat(60) { if (Sports.liveGames().any { it.first.id == id }) { SportsLive.open(this@HomeActivity, id); return@launch }; kotlinx.coroutines.delay(500) }
+        } }
         // "testSettings": opens Settings
         // "testSignedOut": what a signed-out launch opens (debug builds otherwise show the preview) (tools/screens/tests/accounts.sh P1)
         if (i.hasExtra("testSignedOut")) { signIn(); return }
