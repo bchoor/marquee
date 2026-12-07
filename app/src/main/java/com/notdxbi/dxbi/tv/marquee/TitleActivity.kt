@@ -810,10 +810,11 @@ open class TitleActivity : PageActivity() {
             trailerButton = this
         }
         if (mode != Mode.EPISODE && !sport && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
-        if (mode == Mode.MOVIE && !sport) {
+        if (mode == Mode.MOVIE) {
+            // a sports replay downloads through sportlib (Bikram, 2026-12-07); no "replace your copy" for it
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
-            list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+            if (!sport) list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
         // an episode: no showlib yet, so Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
         if (mode == Mode.EPISODE) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
@@ -1391,6 +1392,18 @@ open class TitleActivity : PageActivity() {
             }
             Mode.COLLECTION -> {}
         }
+    }
+
+    /** A replay's day as "2025-12-07", for sportlib: the add-on's release date, else the card's "Sun, Dec 7, 2025" */
+    private fun sportIso(): String {
+        val m = showMeta
+        for (k in listOf("released", "releaseInfo")) {
+            val v = m?.optString(k).orEmpty().take(10)
+            if (runCatching { java.time.LocalDate.parse(v) }.isSuccess) return v
+        }
+        return runCatching {
+            java.time.LocalDate.parse(item.year, java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", java.util.Locale.US)).toString()
+        }.getOrDefault("")
     }
 
     /** "2025-12-07" as "Sun, Dec 7, 2025"; "" when it isn't a date */
@@ -2432,6 +2445,7 @@ open class TitleActivity : PageActivity() {
 
     /** After Emby answers: a film it has gets ↻ (replace your copy); one it doesn't, with movielib set up, gets ⬇ */
     private fun decideDownload() {
+        if (sport) { decideSportDownload(); return }
         val b = downloadButton ?: return
         if (!movielib.enabled || sent) return
         val imdb = target.id.substringBefore(':')
@@ -2468,6 +2482,25 @@ open class TitleActivity : PageActivity() {
         }
     }
 
+    /**
+     * A sports replay (Bikram, 2026-12-07: "sportlib"): sportlib's event for it says whether it's downloaded, on its
+     * way, or neither (⬇). A replay sportlib has no event for still gets ⬇; the panel then says why.
+     */
+    private fun decideSportDownload() {
+        val b = downloadButton ?: return
+        if (!sportlib.enabled || sent) return
+        lifecycleScope.launch {
+            val ev = try { sportlib.find(target, sportIso()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            if (ev == null || ev.id <= 0) { b.visibility = View.VISIBLE; return@launch }
+            movielibId = ev.id; movielibTmdb = ev.id
+            if (ev.hasFile) { note("✓ In ${sportlib.destination}"); return@launch }
+            val p = try { sportlib.progress(ev.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            if (p?.line != null && !p.done) { sent = true; note(p.line); bar(p.pct); follow() }
+            else if (p?.done == true) note(p.line.orEmpty())
+            else b.visibility = View.VISIBLE
+        }
+    }
+
     private fun askRedownload() {
         if (downloading) { enterDownload(); return }
         androidx.appcompat.app.AlertDialog.Builder(this)
@@ -2491,15 +2524,18 @@ open class TitleActivity : PageActivity() {
                 var gone = 0
                 while (true) {
                     if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
-                    val p = try { movielib.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                    val p = try { if (sport) sportlib.progress(id) else movielib.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                     when {
                         p == null -> {}
+                        // sportlib has imported it into the Sports library: no film copy to wait for
+                        p.done && sport -> { cancelButton?.visibility = View.GONE; bar(-1); note(p.line ?: "✓ Downloaded · ${Emby.serverName} adds it"); return@launch }
                         p.done -> { cancelButton?.visibility = View.GONE; bar(-1); movielib.forget(imdb); awaitEmby(); return@launch }
                         p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
                         // left the queue without a file (cancelled in movielib or failed): Download comes back
                         ++gone > 2 -> { cancelButton?.visibility = View.GONE; bar(-1); movielib.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
                     }
-                    kotlinx.coroutines.withTimeoutOrNull(if (gone > 0) 10_000 else 60_000) { poke.receive() }
+                    // sportlib sends no queue events: a sports download is looked at every 10 s
+                    kotlinx.coroutines.withTimeoutOrNull(if (gone > 0 || sport) 10_000 else 60_000) { poke.receive() }
                 }
             } finally { events.cancel() }
         }
@@ -2540,10 +2576,11 @@ open class TitleActivity : PageActivity() {
         val id = movielibId.takeIf { it > 0 } ?: return
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Stop this download?")
-            .setMessage("Your Marquee server takes it out of movielib and the download client, and movielib won't pick that release again. You can then download another one.")
+            .setMessage(if (sport) "Your Marquee server takes it out of sportlib and the download client. You can then download another one."
+                else "Your Marquee server takes it out of movielib and the download client, and movielib won't pick that release again. You can then download another one.")
             .setPositiveButton("Cancel download") { _, _ ->
                 lifecycleScope.launch {
-                    try { movielib.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    try { if (sport) sportlib.cancel(id) else movielib.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         Toast.makeText(this@TitleActivity, "Couldn't cancel it (${e.message})", Toast.LENGTH_LONG).show(); return@launch
                     }
                     followJob?.cancel()
@@ -2572,7 +2609,7 @@ open class TitleActivity : PageActivity() {
      * the page). Once the library has the file its source takes the top, and this card goes: one card, never two.
      */
     private fun paintFetch() {
-        val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch("movielib", fetchNote, fetchPct)
+        val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch(if (sport) "sportlib" else "movielib", fetchNote, fetchPct)
         if (f == adapter.fetch) return
         adapter.fetch = f
         adapter.show()
@@ -2588,7 +2625,8 @@ open class TitleActivity : PageActivity() {
         givenWay = false
         showAll = false
         forgetSources()
-        val swarms = sources.mapNotNull { movielib.fromStream(it) }
+        // a replay's add-on links aren't swarms sportlib can take: only its indexers' releases
+        val swarms = if (sport) emptyList() else sources.mapNotNull { movielib.fromStream(it) }
         val have = releases.map { it.key }.toSet()
         releases.addAll(swarms.filter { it.key !in have })
         countReleases()
@@ -2631,16 +2669,27 @@ open class TitleActivity : PageActivity() {
         if (swarms > 0) parts += "$swarms swarms"
         parts += when {
             searching -> "searching your indexers…"
+            failed != null && sport -> failed
             failed != null -> "indexers failed ($failed)"
             indexed > 0 -> "$indexed from your indexers"
+            sport -> "sportlib has no releases for this event yet"
             else -> "nothing on your indexers"
         }
         if (!searching && releases.isNotEmpty()) parts += "best first"
+        // where it lands (Bikram, 2026-12-07: "where is it getting downloaded to?")
+        parts += "Saves to " + if (sport) sportlib.destination else "${Emby.serverName} · Movies"
         return parts.joinToString("  ·  ")
     }
 
     /** The film's TMDB id, and its movielib id when movielib has it already (0 until the releases are listed) */
     private suspend fun movielibMovie(): Int = movieLock.withLock {
+        if (sport) {
+            if (movielibId == 0) {
+                val ev = sportlib.find(target, sportIso()) ?: throw ApiError("sportlib has no event for this replay yet")
+                movielibId = ev.id; movielibTmdb = ev.id
+            }
+            return@withLock movielibId
+        }
         if (movielibTmdb == 0) {
             val m = movielib.lookup(target.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
             movielibTmdb = m.tmdb
@@ -2651,6 +2700,7 @@ open class TitleActivity : PageActivity() {
 
     /** The indexers' releases, through the server; the server adds the film to movielib (unmonitored) when it isn't there */
     private suspend fun indexerReleases(): List<Source> {
+        if (sport) return sportlib.releases(movielibMovie())
         movielibMovie()
         val (id, got) = movielib.releases(movielibTmdb)
         movieLock.withLock {
@@ -2693,7 +2743,7 @@ open class TitleActivity : PageActivity() {
         val eta = movielib.estimate(s.sizeBytes)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(if (redownload) "Replace your copy with this?" else "Download this?")
-            .setMessage(facts + "\n" + listOf(eta, "lands in ${Emby.serverName} when done").filter { it.isNotEmpty() }.joinToString(" · ") +
+            .setMessage(facts + "\n" + listOf(eta, "lands in ${if (sport) sportlib.destination else Emby.serverName} when done").filter { it.isNotEmpty() }.joinToString(" · ") +
                 if (redownload) "\nYour current copy is deleted first." else "")
             .setPositiveButton(if (redownload) "Replace" else "Download") { _, _ -> sendNow(s) }
             .setNegativeButton("Back", null)
@@ -2703,6 +2753,7 @@ open class TitleActivity : PageActivity() {
     private fun sendNow(s: Source) {
         Toast.makeText(this, "Sending to your Marquee server…", Toast.LENGTH_SHORT).show()
         val film = target.id
+        if (sport) { sendSport(s); return }
         lifecycleScope.launch {
             val client = try {
                 // a swarm picked before the indexers answered: the film is in movielib once they have
@@ -2738,6 +2789,33 @@ open class TitleActivity : PageActivity() {
             leaveDownload()
             downloadButton?.visibility = View.GONE
             replaceButton?.visibility = View.GONE
+            playButton.requestFocus()
+        }
+    }
+
+    /** A replay's release goes to sportlib, which hands it to its download client and imports it into Sports */
+    private fun sendSport(s: Source) {
+        lifecycleScope.launch {
+            try {
+                val id = movielibMovie()
+                try { sportlib.grab(id, s) } catch (e: ApiError) {
+                    // the server forgets a search after an hour: search again and send the same release
+                    if (!e.message.orEmpty().startsWith("That search expired")) throw e
+                    val guid = s.json.optJSONObject("movielib")?.optString("guid")
+                    val again = indexerReleases().firstOrNull { it.json.optJSONObject("movielib")?.optString("guid") == guid }
+                        ?: throw ApiError("that release is gone now")
+                    sportlib.grab(id, again)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            sent = true
+            Toast.makeText(this@TitleActivity, "Sent to sportlib. It lands in ${sportlib.destination}.", Toast.LENGTH_LONG).show()
+            note("Sent to sportlib · waiting for it to start")
+            follow()
+            leaveDownload()
+            downloadButton?.visibility = View.GONE
             playButton.requestFocus()
         }
     }

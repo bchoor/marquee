@@ -126,7 +126,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
             val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val from = ctx.addonChip("")
             top.addView(from, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(8) })
-            val note = ctx.label("", 12f, Ui.TEXT, lines = 1)
+            // two lines: "Downloading 12% · 22.2 MB/s · 27 min left · SABnzbd" no longer loses the client
+            val note = ctx.label("", 12f, Ui.TEXT, lines = 2)
             top.addView(note, LinearLayout.LayoutParams(0, WRAP, 1f))
             main.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
             val bar = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {

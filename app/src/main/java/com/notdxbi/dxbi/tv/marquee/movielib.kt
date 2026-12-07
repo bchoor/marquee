@@ -27,13 +27,15 @@ object movielib {
     private val base get() = MarqueeServer.normal(MarqueeServer.address)
 
     /** Downloads need a Marquee server with movielib set up; the Play build has no Download button */
-    val enabled get() = !BuildConfig.PLAY && Prefs.ready && MarqueeServer.connected && MarqueeServer.has("movielib")
+    val enabled get() = enabledBuild && MarqueeServer.has("movielib")
+    /** A build and server that can download at all (sportlib shares it) */
+    val enabledBuild get() = !BuildConfig.PLAY && Prefs.ready && MarqueeServer.connected
 
     class NotInCache : Exception("the search expired")
     /** The server doesn't have this call (an older server): the feature stays hidden */
     class Unsupported : Exception("your Marquee server can't do this yet")
 
-    private suspend fun call(path: String, method: String = "GET", body: JSONObject? = null, long: Boolean = false): Any =
+    internal suspend fun call(path: String, method: String = "GET", body: JSONObject? = null, long: Boolean = false): Any =
         withContext(Dispatchers.IO) {
             val b = Request.Builder().url(base + path).header("Accept", "application/json")
             val payload = body?.toString()?.toRequestBody(JSON)
@@ -96,7 +98,7 @@ object movielib {
     }
 
     /** One release written out the way add-ons describe their streams, so the same ranking, cards and filters read it */
-    private fun source(r: JSONObject): Source {
+    internal fun source(r: JSONObject): Source {
         val indexer = r.optString("indexer").ifEmpty { "Indexer" }
         val addon = Addon("movielib://${r.optInt("indexerId")}", JSONObject().put("id", ADDON_PREFIX + r.optInt("indexerId")).put("name", indexer))
         val size = r.optLong("size").takeIf { it > 0 }?.let { "%.2f GB".format(it / 1e9) }.orEmpty()
@@ -171,6 +173,11 @@ object movielib {
             val has = try { hasFile(movieId) } catch (_: Exception) { false }
             return Progress(if (has) "✓ Downloaded · ${Emby.serverName} adds it shortly" else null, has)
         }
+        return progressOf(r)
+    }
+
+    /** One queue line (movielib's or sportlib's, the server shapes both alike) as the page's progress line */
+    internal fun progressOf(r: JSONObject): Progress {
         val pct = r.optInt("pct").coerceIn(0, 100)
         val left = r.optDouble("left", 0.0)
         val client = r.optString("client")

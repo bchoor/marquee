@@ -32,6 +32,8 @@ type Config struct {
 
 	TMDBToken            string
 	movielibURL, movielibKey string
+	// sportlib: sports replay downloads (Bikram, 2026-12-07)
+	sportlibURL, sportlibKey string
 
 	// clouddl: progress of "download first" sources (clouddl_API_KEY; clouddl_URL for a stand-in)
 	clouddlURL, clouddlKey string
@@ -90,6 +92,8 @@ func Load(getenv func(string) string) (Config, error) {
 		TMDBToken:        str("TMDB_TOKEN", ""),
 		movielibURL:        strings.TrimRight(str("movielib_URL", ""), "/"),
 		movielibKey:        str("movielib_API_KEY", ""),
+		sportlibURL:      strings.TrimRight(str("sportlib_URL", ""), "/"),
+		sportlibKey:      str("sportlib_API_KEY", ""),
 		clouddlURL:        strings.TrimRight(str("clouddl_URL", "https://api.clouddl.app"), "/"),
 		clouddlKey:        str("clouddl_API_KEY", ""),
 		UIDir:            str("SERVER_UI", "/app/ui"),

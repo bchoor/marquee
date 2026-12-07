@@ -55,6 +55,7 @@ The admin page (Settings, Integrations) can set the keys and addresses too. It k
 | `TMDB_TOKEN` | unset | read token or API key |
 | `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
 | `movielib_URL`, `movielib_API_KEY` | unset | downloads go through movielib; its Connect, Webhook can call `POST /movielib/webhook` so the queue updates at once |
+| `sportlib_URL`, `sportlib_API_KEY` | unset | sports replay downloads go through sportlib (`/sportlib/event`, `/sportlib/releases`, `/sportlib/grab`, `/sportlib/queue`) |
 | `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | content-source plugins, each its own HTTP service: `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the reference [example plugin](examples/plugin-example/main.go) |
 
 ## Run
