@@ -14,7 +14,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import com.notdxbi.dxbi.tv.marquee.LogFile
 import com.notdxbi.dxbi.tv.marquee.Ui
+import timber.log.Timber
 import com.notdxbi.dxbi.tv.marquee.round
 
 /**
@@ -37,7 +39,14 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         val raw: List<String> = emptyList(),
         /** A titled group of rows under the column's own rows */
         val section: Section? = null,
+        /** A small bar chart under the rows (live: the last 30 s) */
+        val chart: Chart? = null,
     )
+    /**
+     * One bar a second, and a dashed line at what the stream needs (both bits a second), with a caption that says so
+     * (Bikram, 2026-12-06: the "Last 30 s" blocks wrapped to two lines and couldn't be read; he picked a real chart)
+     */
+    data class Chart(val values: List<Long>, val needs: Long?, val caption: List<String>)
     /** "── Thumbnail Scrubbing ──" and its rows */
     data class Section(val title: String, val rows: List<Pair<String, String?>>)
 
@@ -166,6 +175,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         }
         c.bar?.let { bar(cell, it) }
         rows(cell, c.rows)
+        c.chart?.let { chart(cell, it) }
         c.section?.let { sec ->
             // the title, then a hairline to the column's edge
             cell.addView(LinearLayout(ctx).apply {
@@ -177,6 +187,15 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
             })
             rows(cell, sec.rows)
         }
+        // debug builds: every text the column now draws, in order (the emulator checks read this instead of a uiautomator
+        // dump, which can't catch an idle moment while the panel redraws each half second)
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats drawn ${c.label}: " + texts(cell).joinToString(" | "))
+    }
+
+    private fun texts(v: View): List<String> = when (v) {
+        is TextView -> listOf(v.text.toString())
+        is ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
     }
 
     private fun rows(cell: LinearLayout, rows: List<Pair<String, String?>>) {
@@ -187,6 +206,38 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
                 addView(text(v!!, 13f, Ui.TEXT, lines = 2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 setPadding(0, dp(2), 0, dp(2))
             })
+        }
+    }
+
+    private fun chart(cell: LinearLayout, ch: Chart) {
+        val barColor = Ui.TEXT and 0x00FFFFFF or (0xB3 shl 24)
+        val bars = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
+        val dash = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Ui.PEACH; style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat()
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(dp(4).toFloat(), dp(3).toFloat()), 0f)
+        }
+        val n = 30
+        cell.addView(object : View(ctx) {
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val top = maxOf(ch.values.maxOrNull() ?: 0L, ch.needs ?: 0L).takeIf { it > 0 } ?: return
+                val h = height.toFloat(); val slot = width.toFloat() / n; val gap = slot * 0.25f
+                // newest on the right; an empty second keeps its slot
+                val start = n - ch.values.size
+                ch.values.forEachIndexed { i, b ->
+                    if (b <= 0) return@forEachIndexed
+                    val x = (start + i) * slot
+                    canvas.drawRect(x + gap / 2, h - h * b / top, x + slot - gap / 2, h, bars)
+                }
+                ch.needs?.takeIf { it > 0 }?.let { val y = (h - h * it / top).coerceIn(1f, h - 1f); canvas.drawLine(0f, y, width.toFloat(), y, dash) }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28)).apply { topMargin = dp(6) })
+        // the caption one short line each, so none is cut (the column is narrow)
+        ch.caption.forEachIndexed { i, line ->
+            val t = text(line, 11f, Ui.MUTED)
+            cell.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(if (i == 0) 3 else 1); if (i == ch.caption.lastIndex) bottomMargin = dp(4) })
+            // debug builds: whether the line fits as drawn (tools/screens/tests/live-link.sh L3)
+            if (LogFile.debugLogging) t.post { Timber.tag("MarqueeLive").d("stats chart caption '$line' cut ${t.layout?.getEllipsisCount(0) ?: -1}") }
         }
     }
 

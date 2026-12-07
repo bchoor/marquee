@@ -1165,6 +1165,8 @@ open class TitleActivity : PageActivity() {
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
         castZone?.let { cz -> iconsZone.down = Exit.To { if (castReady) cz else rightZone() } }
+        // ▲ from the buttons jumps to the sources (Bikram, 2026-12-07); ▼ stays on the cast, ◀ the menu, ▶ past the last button the sources
+        if (mode != Mode.COLLECTION) iconsZone.up = toRight
         // ▼ from the season chips is Android's own pick, the row nearest below the chip, not the list's remembered spot
         // (a held ▼ still stops at the chips, as at every zone's edge)
         listZone?.let { lz ->
