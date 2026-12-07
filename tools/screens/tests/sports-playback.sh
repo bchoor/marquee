@@ -37,6 +37,8 @@ texts() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml 
   python3 -I -c 'import re,sys; print("\n".join(re.findall(r"text=\"([^\"]*)\"", open(sys.argv[1], encoding="utf-8", errors="ignore").read())))' "$WORK/u.xml"; }
 # the remote to the group / game named $1 in the open panel (by the panel's own log), then Right (group) or nothing (game)
 to_group() { for _ in $(seq 1 8); do case "$(last 'groups: ')" in *"@ $1") return 0;; esac; key 20; done; return 1; }
+# Left until the groups panel shows (from the player it takes two: the game list, then the groups)
+to_pane() { local m=$(mark); for _ in 1 2; do key 21 0.8; [ -n "$(log | tail -n +"$m" | grep 'groups: ')" ] && return 0; done; return 1; }
 to_game() { for _ in $(seq 1 14); do case "$(last "list ")" in *"@ $1") return 0;; esac; key 20 0.15; done; return 1; }
 
 $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
@@ -83,7 +85,7 @@ fx=$(waitlog "rest cleared Feed P 720p" 20 "$m2"); fp8=$(waitlog "first picture 
 res S8 $([ -n "$d8" ] && [ -n "$r8" ] && echo 1 || echo 0) "'${d8#*: }' then '${r8#*: }'"
 
 # --- S6: Ice Hockey: Kraken (source 1 broken), Ducks (source 1 no picture)
-key 21 0.8; to_group "Ice Hockey"; key 22 0.8
+to_pane; to_group "Ice Hockey"; key 22 0.8
 m=$(mark); key 23 0.5
 k6=$(waitlog "first picture Kraken @ Sabres" 15 "$m"); kt=$(log | tail -n +"$m" | grep -F 'tune Kraken' | sed 's/.*source/source/' | tr '\n' ',')
 key 20 0.5; m=$(mark); key 23 0.5
@@ -94,7 +96,7 @@ res S6 $(echo "$k6" | grep -q "source 2" && echo "$d6" | grep -q "source 2" && [
 key 19 0.5; m=$(mark); key 23 0.5
 k7=$(waitlog "tune Kraken @ Sabres" 6 "$m"); o7=$(waitlog "order Kraken @ Sabres" 6 "$m"); rx=$(log | grep -F 'rest Feed X 1080p' | head -1)
 # stalls: Pistons (source 1 stalls on every segment) moves after 3; Knicks (one stall) stays
-key 21 0.8; to_group "Basketball"; key 22 0.8; to_game "Pistons @ Wolves"
+to_pane; to_group "Basketball"; key 22 0.8; to_game "Pistons @ Wolves"
 m=$(mark); key 23 0.5
 st=$(waitlog "stall 3 in 60 s" 100 "$m"); pt=$(waitlog "tune Pistons @ Wolves source 2" 10 "$m")
 to_game "Knicks @ Heat"; m=$(mark); key 23 0.5
@@ -104,7 +106,7 @@ res S7 $(echo "$k7" | grep -q "(Feed Y 720p)" && echo "$o7" | grep -q "Feed Y 72
   "re-pick in rest: order '${o7##*Sabres: }', tuned '${k7##*Sabres }'; '${rx#*: }'; Rosario P: '${s2#*: }', after fix '${fx#*: }'; Pistons: '${st#*: }' then '${pt##*Wolves }'; Knicks stalls=$ks tunes=$kn"
 
 # --- S5: Texans @ Steelers (2 s answer with 1 source, 6 when asked again)
-key 21 0.8; to_group "American Football"; key 22 0.8
+to_pane; to_group "American Football"; key 22 0.8
 m=$(mark); key 23 0.5
 f5=$(waitlog "first picture Texans @ Steelers" 15 "$m")
 g5=$(waitlog "fetch Texans @ Steelers \(grow 1" 15 "$m"); sleep 1
