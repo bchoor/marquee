@@ -69,6 +69,13 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 $A shell input keyevent 23; sleep 3
 $A exec-out screencap -p > "$OUT/C3-stats-spiky.png"
+# the screen as uiautomator reads it, for L4: right after Stats opens (a pause key raises the controls, whose motion
+# keeps it from ever going idle); up to 5 tries, each one's raw answer kept
+for i in 1 2 3 4 5; do
+  $A shell rm -f /sdcard/ui.xml; $A shell uiautomator dump /sdcard/ui.xml >> "$OUT/ui-dump-tries.txt" 2>&1
+  $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml" 2>/dev/null
+  grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml" && break; sleep 1
+done
 $A logcat -d -s MarqueeLive:D | grep -E 'stats connection' | tail -1 > "$WORK/panel.txt"
 $A logcat -d -s MarqueeLive:D | grep -E 'cushion target' | tail -1 > "$WORK/last.txt"
 cp "$WORK/server.log" "$OUT/server-spiky.log"; cp "$WORK/panel.txt" "$OUT/panel-spiky.txt"
@@ -109,14 +116,6 @@ CUTS=$($A logcat -d -s MarqueeLive:D | grep -o "stats chart caption '.*' cut -*[
 if echo "$CH" | grep -q 'each bar = 1 s' && echo "$CH" | grep -q 'stream needs [0-9]* Mbps' && echo "$CH" | grep -q 'Busiest second: [0-9]* Mbps' \
   && [ "$(echo "$CUTS" | grep -c ' cut 0$')" = 3 ]; then res L3 1 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"
 else res L3 0 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"; fi
-# the screen dump: paused (uiautomator doesn't dump while video plays), into a fresh file, or a loud fail
-# (the panel redraws each second, so a dump can miss its idle moment: up to 5 tries)
-$A shell input keyevent 127; sleep 2
-for i in 1 2 3 4 5; do
-  $A shell rm -f /sdcard/ui.xml; $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml" 2>/dev/null
-  grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml" && break; sleep 1
-done
-$A shell input keyevent 126
 ROW=$(grep -o 'text="Last 30 s"' "$OUT/ui-stats-spiky.xml" | wc -l | tr -d ' ')
 BLK=$(grep -c '[▁▂▃▄▅▆▇█]' "$OUT/ui-stats-spiky.xml")
 CAP=$(grep -o 'text="Last 30 s · each bar[^"]*"' "$OUT/ui-stats-spiky.xml" | head -1)
