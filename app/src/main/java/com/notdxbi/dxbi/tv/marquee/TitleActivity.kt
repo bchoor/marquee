@@ -810,10 +810,11 @@ open class TitleActivity : PageActivity() {
             trailerButton = this
         }
         if (mode != Mode.EPISODE && !sport && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
-        if (mode == Mode.MOVIE && !sport) {
+        if (mode == Mode.MOVIE) {
+            // a sports replay downloads through Sportarr (Bikram, 2026-12-07); no "replace your copy" for it
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
-            list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
+            if (!sport) list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
         // an episode: no Sonarr yet, so Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
         if (mode == Mode.EPISODE) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
@@ -1391,6 +1392,18 @@ open class TitleActivity : PageActivity() {
             }
             Mode.COLLECTION -> {}
         }
+    }
+
+    /** A replay's day as "2025-12-07", for Sportarr: the add-on's release date, else the card's "Sun, Dec 7, 2025" */
+    private fun sportIso(): String {
+        val m = showMeta
+        for (k in listOf("released", "releaseInfo")) {
+            val v = m?.optString(k).orEmpty().take(10)
+            if (runCatching { java.time.LocalDate.parse(v) }.isSuccess) return v
+        }
+        return runCatching {
+            java.time.LocalDate.parse(item.year, java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", java.util.Locale.US)).toString()
+        }.getOrDefault("")
     }
 
     /** "2025-12-07" as "Sun, Dec 7, 2025"; "" when it isn't a date */
@@ -2432,6 +2445,7 @@ open class TitleActivity : PageActivity() {
 
     /** After Emby answers: a film it has gets ↻ (replace your copy); one it doesn't, with Radarr set up, gets ⬇ */
     private fun decideDownload() {
+        if (sport) { decideSportDownload(); return }
         val b = downloadButton ?: return
         if (!Radarr.enabled || sent) return
         val imdb = target.id.substringBefore(':')
@@ -2468,6 +2482,25 @@ open class TitleActivity : PageActivity() {
         }
     }
 
+    /**
+     * A sports replay (Bikram, 2026-12-07: "sportarr"): Sportarr's event for it says whether it's downloaded, on its
+     * way, or neither (⬇). A replay Sportarr has no event for still gets ⬇; the panel then says why.
+     */
+    private fun decideSportDownload() {
+        val b = downloadButton ?: return
+        if (!Sportarr.enabled || sent) return
+        lifecycleScope.launch {
+            val ev = try { Sportarr.find(target, sportIso()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            if (ev == null || ev.id <= 0) { b.visibility = View.VISIBLE; return@launch }
+            radarrId = ev.id; radarrTmdb = ev.id
+            if (ev.hasFile) { note("✓ In ${Sportarr.destination}"); return@launch }
+            val p = try { Sportarr.progress(ev.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            if (p?.line != null && !p.done) { sent = true; note(p.line); bar(p.pct); follow() }
+            else if (p?.done == true) note(p.line.orEmpty())
+            else b.visibility = View.VISIBLE
+        }
+    }
+
     private fun askRedownload() {
         if (downloading) { enterDownload(); return }
         androidx.appcompat.app.AlertDialog.Builder(this)
@@ -2491,15 +2524,18 @@ open class TitleActivity : PageActivity() {
                 var gone = 0
                 while (true) {
                     if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
-                    val p = try { Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                    val p = try { if (sport) Sportarr.progress(id) else Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                     when {
                         p == null -> {}
+                        // Sportarr has imported it into the Sports library: no film copy to wait for
+                        p.done && sport -> { cancelButton?.visibility = View.GONE; bar(-1); note(p.line ?: "✓ Downloaded · in ${Sportarr.destination}"); return@launch }
                         p.done -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); awaitEmby(); return@launch }
                         p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
                         // left the queue without a file (cancelled in Radarr or failed): Download comes back
                         ++gone > 2 -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
                     }
-                    kotlinx.coroutines.withTimeoutOrNull(if (gone > 0) 10_000 else 60_000) { poke.receive() }
+                    // Sportarr sends no queue events: a sports download is looked at every 10 s
+                    kotlinx.coroutines.withTimeoutOrNull(if (gone > 0 || sport) 10_000 else 60_000) { poke.receive() }
                 }
             } finally { events.cancel() }
         }
@@ -2540,10 +2576,11 @@ open class TitleActivity : PageActivity() {
         val id = radarrId.takeIf { it > 0 } ?: return
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Stop this download?")
-            .setMessage("Your Marquee server takes it out of Radarr and the download client, and Radarr won't pick that release again. You can then download another one.")
+            .setMessage(if (sport) "Your Marquee server takes it out of Sportarr and the download client. You can then download another one."
+                else "Your Marquee server takes it out of Radarr and the download client, and Radarr won't pick that release again. You can then download another one.")
             .setPositiveButton("Cancel download") { _, _ ->
                 lifecycleScope.launch {
-                    try { Radarr.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    try { if (sport) Sportarr.cancel(id) else Radarr.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         Toast.makeText(this@TitleActivity, "Couldn't cancel it (${e.message})", Toast.LENGTH_LONG).show(); return@launch
                     }
                     followJob?.cancel()
@@ -2572,7 +2609,7 @@ open class TitleActivity : PageActivity() {
      * the page). Once the library has the file its source takes the top, and this card goes: one card, never two.
      */
     private fun paintFetch() {
-        val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch("Radarr", fetchNote, fetchPct)
+        val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch(if (sport) "Sportarr" else "Radarr", fetchNote, fetchPct)
         if (f == adapter.fetch) return
         adapter.fetch = f
         adapter.show()
@@ -2588,7 +2625,8 @@ open class TitleActivity : PageActivity() {
         givenWay = false
         showAll = false
         forgetSources()
-        val torrents = sources.mapNotNull { Radarr.fromStream(it) }
+        // a replay's add-on links aren't torrents Sportarr can take: only its indexers' releases
+        val torrents = if (sport) emptyList() else sources.mapNotNull { Radarr.fromStream(it) }
         val have = releases.map { it.key }.toSet()
         releases.addAll(torrents.filter { it.key !in have })
         countReleases()
@@ -2631,16 +2669,26 @@ open class TitleActivity : PageActivity() {
         if (torrents > 0) parts += "$torrents torrents"
         parts += when {
             searching -> "searching your indexers…"
+            failed != null && sport -> failed
             failed != null -> "indexers failed ($failed)"
             indexed > 0 -> "$indexed from your indexers"
             else -> "nothing on your indexers"
         }
         if (!searching && releases.isNotEmpty()) parts += "best first"
+        // where it lands (Bikram, 2026-12-07: "where is it getting downloaded to?")
+        parts += "saves to " + if (sport) Sportarr.destination else "${Emby.serverName} · Movies"
         return parts.joinToString("  ·  ")
     }
 
     /** The film's TMDB id, and its Radarr id when Radarr has it already (0 until the releases are listed) */
     private suspend fun radarrMovie(): Int = movieLock.withLock {
+        if (sport) {
+            if (radarrId == 0) {
+                val ev = Sportarr.find(target, sportIso()) ?: throw ApiError("Sportarr has no event for this replay yet")
+                radarrId = ev.id; radarrTmdb = ev.id
+            }
+            return@withLock radarrId
+        }
         if (radarrTmdb == 0) {
             val m = Radarr.lookup(target.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
             radarrTmdb = m.tmdb
@@ -2651,6 +2699,7 @@ open class TitleActivity : PageActivity() {
 
     /** The indexers' releases, through the server; the server adds the film to Radarr (unmonitored) when it isn't there */
     private suspend fun indexerReleases(): List<Source> {
+        if (sport) return Sportarr.releases(radarrMovie())
         radarrMovie()
         val (id, got) = Radarr.releases(radarrTmdb)
         movieLock.withLock {
@@ -2693,7 +2742,7 @@ open class TitleActivity : PageActivity() {
         val eta = Radarr.estimate(s.sizeBytes)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(if (redownload) "Replace your copy with this?" else "Download this?")
-            .setMessage(facts + "\n" + listOf(eta, "lands in ${Emby.serverName} when done").filter { it.isNotEmpty() }.joinToString(" · ") +
+            .setMessage(facts + "\n" + listOf(eta, "lands in ${if (sport) Sportarr.destination else Emby.serverName} when done").filter { it.isNotEmpty() }.joinToString(" · ") +
                 if (redownload) "\nYour current copy is deleted first." else "")
             .setPositiveButton(if (redownload) "Replace" else "Download") { _, _ -> sendNow(s) }
             .setNegativeButton("Back", null)
@@ -2703,6 +2752,7 @@ open class TitleActivity : PageActivity() {
     private fun sendNow(s: Source) {
         Toast.makeText(this, "Sending to your Marquee server…", Toast.LENGTH_SHORT).show()
         val film = target.id
+        if (sport) { sendSport(s); return }
         lifecycleScope.launch {
             val client = try {
                 // a torrent picked before the indexers answered: the film is in Radarr once they have
@@ -2738,6 +2788,33 @@ open class TitleActivity : PageActivity() {
             leaveDownload()
             downloadButton?.visibility = View.GONE
             replaceButton?.visibility = View.GONE
+            playButton.requestFocus()
+        }
+    }
+
+    /** A replay's release goes to Sportarr, which hands it to its download client and imports it into Sports */
+    private fun sendSport(s: Source) {
+        lifecycleScope.launch {
+            try {
+                val id = radarrMovie()
+                try { Sportarr.grab(id, s) } catch (e: ApiError) {
+                    // the server forgets a search after an hour: search again and send the same release
+                    if (!e.message.orEmpty().startsWith("That search expired")) throw e
+                    val guid = s.json.optJSONObject("radarr")?.optString("guid")
+                    val again = indexerReleases().firstOrNull { it.json.optJSONObject("radarr")?.optString("guid") == guid }
+                        ?: throw ApiError("that release is gone now")
+                    Sportarr.grab(id, again)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            sent = true
+            Toast.makeText(this@TitleActivity, "Sent to Sportarr. It lands in ${Sportarr.destination}.", Toast.LENGTH_LONG).show()
+            note("Sent to Sportarr · waiting for it to start")
+            follow()
+            leaveDownload()
+            downloadButton?.visibility = View.GONE
             playButton.requestFocus()
         }
     }

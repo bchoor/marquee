@@ -1,0 +1,58 @@
+package com.notdxbi.dxbi.tv.marquee
+
+import org.json.JSONObject
+
+/**
+ * Sports replay downloads (Bikram, 2026-12-07: "Sportarr on h4ultra"), through your Marquee server, which holds
+ * Sportarr's address and key. A SerioussportSync replay is named by its league (the id's prefix, "f1"), its day and
+ * its name; the server finds Sportarr's own event for it, lists that event's releases from every indexer (ranked
+ * like a film's), and sends the one picked to Sportarr's download client. Sportarr imports it into the Sports
+ * library, which Jellyfin reads. The cards, filter and progress line are the film Download's own.
+ */
+object Sportarr {
+    /** Needs a Marquee server with Sportarr set up; the Play build has no Download button */
+    val enabled get() = Radarr.enabledBuild && MarqueeServer.has("sportarr")
+
+    /** Where a sports download lands, for the Download panel (Bikram, 2026-12-07: "where is it getting downloaded to?") */
+    val destination get() = "${Emby.serverName} · Sports"
+
+    class Event(val id: Int, val title: String, val hasFile: Boolean)
+
+    /** Sportarr's event for a replay; null when Sportarr has none for that league and day */
+    suspend fun find(item: Item, day: String): Event? {
+        val league = item.id.substringBefore(':')
+        val q = "league=" + enc(league) + "&day=" + enc(day) + "&name=" + enc(item.name)
+        val o = try { Radarr.call("/sportarr/event?$q") as JSONObject } catch (e: ApiError) {
+            if (e.message.orEmpty().startsWith("Sportarr has no") || e.message.orEmpty().startsWith("Sportarr doesn't follow")) return null else throw e
+        }
+        return Event(o.optInt("eventId"), o.optString("title"), o.optBoolean("hasFile"))
+    }
+
+    suspend fun hasFile(eventId: Int): Boolean = (Radarr.call("/sportarr/event/$eventId") as JSONObject).optBoolean("hasFile")
+
+    /** The event's releases from every indexer, as sources (a search asks every indexer live: up to a minute or more) */
+    suspend fun releases(eventId: Int): List<Source> =
+        (Radarr.call("/sportarr/releases?event=$eventId", long = true) as JSONObject).optJSONArray("releases").objects().map { Radarr.source(it) }
+
+    /** Sends that exact release to Sportarr's download client */
+    suspend fun grab(eventId: Int, s: Source) {
+        val r = s.json.optJSONObject("radarr") ?: throw ApiError("not an indexer release")
+        Radarr.call("/sportarr/grab", "POST", JSONObject().put("eventId", eventId).put("guid", r.optString("guid")), long = true)
+    }
+
+    /** Where a sent event is, as the film Download's line; done once Sportarr has imported the file */
+    suspend fun progress(eventId: Int): Radarr.Progress {
+        val q = (Radarr.call("/sportarr/queue") as JSONObject).optJSONArray("queue").objects()
+        val r = q.firstOrNull { it.optInt("eventId") == eventId && it.optString("state") != "done" }
+        if (r == null) {
+            val has = try { hasFile(eventId) } catch (_: Exception) { false }
+            return Radarr.Progress(if (has) "✓ Downloaded · in ${destination}" else null, has)
+        }
+        return Radarr.progressOf(r)
+    }
+
+    /** Stops the event's download; false when nothing was queued */
+    suspend fun cancel(eventId: Int): Boolean = (Radarr.call("/sportarr/queue/$eventId", "DELETE") as JSONObject).optBoolean("removed", true)
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+}
