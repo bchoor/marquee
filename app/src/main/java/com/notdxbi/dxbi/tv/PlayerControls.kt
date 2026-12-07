@@ -1108,7 +1108,6 @@ class PlayerControls(
                 "Cushion" to behind?.let { "%.0f s behind live · %.0f s loaded".format(it / 1000f, ahead) },
                 "Longest gap" to "$gap s in the last 2 min" + (behind?.takeIf { gap > 0 }?.let { if (it / 1000 >= 2 * gap) " · cushion covers it" else " · near the cushion" } ?: ""),
                 "Delivery" to link.median()?.let { m -> "%.1f× real time (worst %.1f×)".format(m, link.worst() ?: m) },
-                "Last 30 s" to link.sparkline().ifEmpty { null }?.let { "$it  peak %.0f Mbps".format(link.peakBits() / 1_000_000f) },
                 "Stream needs" to needsBits()?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Now" to rateOver(5_000)?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
@@ -1117,11 +1116,23 @@ class PlayerControls(
             )
         // debug builds: the rows as the panel shows them, for the emulator checks (no address)
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats connection $status | " + rows.joinToString(" | ") { "${it.first}: ${it.second}" })
+        // the last 30 s as bars, one a second, with a dashed line at what the stream needs (Bikram's card, 2026-12-06)
+        val seconds = link.lastSeconds()
+        val needs = needsBits()
+        val chart = seconds.takeIf { s -> s.any { it > 0 } }?.let { s ->
+            StatsPanel.Chart(s, needs, listOfNotNull(
+                "Last 30 s · each bar = 1 s",
+                needs?.let { "- - -  stream needs %.0f Mbps".format(it / 1_000_000f) },
+                "Busiest second: %.0f Mbps".format(link.peakBits() / 1_000_000f),
+            ))
+        }
+        if (LogFile.debugLogging && chart != null) Timber.tag("MarqueeLive").d("stats chart bars ${seconds.size}, needs ${needs ?: 0} bps, peak ${link.peakBits()} bps | ${chart.caption.joinToString(" / ")}")
         return StatsPanel.Column(
             "Connection", R.drawable.ic_stats,
             status, color,
             bar = behind?.takeIf { it > 0 }?.let { StatsPanel.Bar(listOf((ahead * 1000f / it).coerceIn(0f, 1f) to color)) },
             rows = rows,
+            chart = chart,
             raw = listOfNotNull(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,
