@@ -46,7 +46,7 @@ object Sportarr {
         val r = q.firstOrNull { it.optInt("eventId") == eventId && it.optString("state") != "done" }
         if (r == null) {
             val has = try { hasFile(eventId) } catch (_: Exception) { false }
-            return Radarr.Progress(if (has) "✓ Downloaded · in ${destination}" else null, has)
+            return Radarr.Progress(if (has) "✓ Downloaded · ${Emby.serverName} adds it" else null, has)
         }
         return Radarr.progressOf(r)
     }

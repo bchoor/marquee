@@ -2528,7 +2528,7 @@ open class TitleActivity : PageActivity() {
                     when {
                         p == null -> {}
                         // Sportarr has imported it into the Sports library: no film copy to wait for
-                        p.done && sport -> { cancelButton?.visibility = View.GONE; bar(-1); note(p.line ?: "✓ Downloaded · in ${Sportarr.destination}"); return@launch }
+                        p.done && sport -> { cancelButton?.visibility = View.GONE; bar(-1); note(p.line ?: "✓ Downloaded · ${Emby.serverName} adds it"); return@launch }
                         p.done -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); awaitEmby(); return@launch }
                         p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
                         // left the queue without a file (cancelled in Radarr or failed): Download comes back
@@ -2672,11 +2672,12 @@ open class TitleActivity : PageActivity() {
             failed != null && sport -> failed
             failed != null -> "indexers failed ($failed)"
             indexed > 0 -> "$indexed from your indexers"
+            sport -> "Sportarr has no releases for this event yet"
             else -> "nothing on your indexers"
         }
         if (!searching && releases.isNotEmpty()) parts += "best first"
         // where it lands (Bikram, 2026-12-07: "where is it getting downloaded to?")
-        parts += "saves to " + if (sport) Sportarr.destination else "${Emby.serverName} · Movies"
+        parts += "Saves to " + if (sport) Sportarr.destination else "${Emby.serverName} · Movies"
         return parts.joinToString("  ·  ")
     }
 
