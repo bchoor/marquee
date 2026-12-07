@@ -5,7 +5,7 @@
 #  S2 no upcoming game in the panel
 #  S3 sources fetched only for the game picked, followed games and the game the remote rests on (scrolling past: none)
 #  S4 OK to first picture ≤ 3 s with a 0.6 s add-on; best source first (1080p before 720p)
-#  S5 the add-on's 2 s answer (its own config) (1 source) plays at once; asked again, 6 sources join without restarting playback
+#  S5 the add-on's answer at its own wait (6 s, its default) (1 source) plays at once; asked again, 6 sources join without restarting playback
 #  S6 a broken source moves to the next; a source with no picture in 8 s moves to the next
 #  S7 a failed source rests (20 s here, 2 min on a TV) and a re-pick skips it; strikes grow; one that plays is cleared;
 #     one stall is not a failure, 3 in a minute are

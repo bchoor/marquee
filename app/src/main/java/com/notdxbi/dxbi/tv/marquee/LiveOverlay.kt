@@ -210,11 +210,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             if (playing?.id != c.id || grow >= SportsLive.GROW_TIMES) return@postDelayed
             grow++
             val key = c.copies.getOrNull(copy)?.key
-            SportsLive.fetch(c, "grow $grow", force = true) { n ->
+            val had = c.copies.map { it.key }.toSet()
+            SportsLive.fetch(c, "grow $grow", force = true) { _ ->
                 if (playing?.id != c.id) return@fetch
                 // the playing source keeps its place; new ones only add to the list
                 key?.let { k -> c.copies.indexOfFirst { it.key == k }.takeIf { it >= 0 }?.let { copy = it } }
-                if (dead && n > 0) tune(c)
+                // after every source failed, only a source that wasn't in the list yet starts a new pass (the same broken
+                // ones wait for the 1-minute retry, so "no working source" is said once)
+                if (dead && c.copies.any { it.key !in had }) tune(c)
                 if (s != S.NONE) render()
                 growLater(c)
             }

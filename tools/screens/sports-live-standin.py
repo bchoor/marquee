@@ -13,7 +13,7 @@ skip): page 1 Basketball 60 (Lakers @ Celtics first) and American Football 40, p
 sport the app can only know from the events) and one 24/7 network; nuvio_sports_upcoming holds Warriors @ Suns in 10
 minutes, Packers @ Bears in 24 hours (tomorrow) and a Tennis match in 3 days (out of range: Tennis must not be listed).
 With PLAYBACK=1 (sports-playback.sh): live games whose sources behave as scripted, for the Live TV-style player:
-Lakers @ Celtics (2 sources, answered in 0.6 s), Texans @ Steelers (first answer 1 source after the add-on's wait, SD ms (default 2000),
+Lakers @ Celtics (2 sources, answered in 0.6 s), Texans @ Steelers (first answer 1 source after the add-on's wait, SD ms (default 6000),
 6 sources when asked again), Kraken @ Sabres (source 1 broken until MEDIA_DIR/fail1-fixed exists), Ducks @ Jets
 (source 1 never answers: no picture), Pistons @ Wolves (source 1 stalls on every segment), Knicks @ Heat (one 7 s
 stall, once), Rosario @ Boca (every source broken; source P works once MEDIA_DIR/ros-fixed exists), Sol @ Recoleta (no sources), and Soccer game 1-10 (1 source each).
@@ -156,8 +156,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"metas": page(metas, p[len("/live/catalog/tv/"):])})
         if PLAY and p.startswith("/live/stream/tv/nuvio_sport_"):
             gid = p[len("/live/stream/tv/nuvio_sport_"):-len(".json")]
-            # the add-on's own wait (its STREAM_SOFT_DEADLINE_MS, set to 2 s on h4ultra): SD in the environment, else 2000
-            sd = int(os.environ.get("SD", "2000"))
+            # the add-on's own wait (its STREAM_SOFT_DEADLINE_MS, default 6 s, kept on h4ultra): SD in the environment, else 6000
+            sd = int(os.environ.get("SD", "6000"))
             with LOCK: CALLS[gid] = CALLS.get(gid, 0) + 1; n = CALLS[gid]
             delay, streams = PLAY.get(gid, lambda n, sd: (0, []))(n, sd)
             LOG.write("STREAM %s call %d sd %d -> %d after %.1f s\n" % (gid, n, sd, len(streams), delay)); LOG.flush()
