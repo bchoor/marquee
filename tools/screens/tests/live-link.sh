@@ -130,8 +130,8 @@ $A logcat -c
 $A shell input keyevent 127; sleep 40
 NB=$($A logcat -d -s MarqueeLive:D | grep -o 'stats chart bars .*' | tail -1); echo "$NB" > "$OUT/chart-paused.txt"
 $A exec-out screencap -p > "$OUT/N1-paused.png"
-if echo "$NB" | grep -q 'Nothing needed: buffer full ([0-9]* s loaded)' && ! echo "$NB" | grep -q 'Busiest second'; then res N1 1 "$NB"
-else res N1 0 "chart '${NB:-no chart line}'"; fi
+if echo "$NB" | grep -q 'Nothing needed: buffer full ([0-9]* s loaded)' && ! echo "$NB" | grep -q 'Busiest second'; then res N1 1 "(paused run) $NB"
+else res N1 0 "(paused run) chart '${NB:-no chart line}'"; fi
 $A shell input keyevent 126
 
 # C2: a steady 4 Mbps line
