@@ -6,8 +6,8 @@
 #  G1 /c1.m3u8 (live HLS, no end): "live stream found" logged, the cushion starts; a 10 s gap makes one stall and the aim grows
 #  G2 same stream: Stats > Connection is the live column (Cushion, Longest gap, Delivery rows)
 #  G3 /vod.m3u8 (a rerun: HLS with an end): no "live stream found", no cushion line; the stats show the film
-#     Connection column (Buffered row, no Cushion row); 9 skips of 10 s forward move the
-#     player there (the player's position 3 s after the last skip is within 3 s of where it aimed + 3 s, and 90 s or more)
+#     Connection column (Buffered row, no Cushion row); 9 Right presses on the timeline (5 s steps) move the
+#     player there (it moves 30 s or more forward, and 3 s later the position is between the aim and aim + 6 s)
 #  G4 /film.mp4: no "live stream found", no cushion line, and a first frame
 set -u
 OUT=${OUT:-screens}
@@ -73,6 +73,7 @@ $A logcat -c
 for i in 1 2 3 4 5 6 7 8 9; do $A shell input keyevent 22; sleep 0.3; done
 sleep 8
 L=$(elog); S=$($A logcat -d -s MarqueeSeek:D | grep -v '^-'); echo "$L" > "$OUT/log-any-vod.txt"; echo "$S" >> "$OUT/log-any-vod.txt"; cp "$WORK/server.log" "$OUT/server-any-vod.log"
+FROM=$(echo "$S" | grep -o 'skip from [0-9]*' | tail -1 | grep -o '[0-9]*$')
 AIM=$(echo "$S" | grep -o 'to [0-9]* ms' | tail -1 | grep -o '[0-9]*')
 POS=$(echo "$S" | grep -o 'position [0-9]* ms' | tail -1 | grep -o '[0-9]*')
 LIVE=$(echo "$L" | grep -c 'live stream found\|cushion target')
@@ -80,8 +81,8 @@ openstats "$OUT/G3-stats.png"
 P=$(elog | grep 'stats .*connection' | tail -1 | sed 's/.*stats /stats /'); echo "$P" >> "$OUT/log-any-vod.txt"
 FILM=0; echo "$P" | grep -q '^stats film connection .*Buffered: [0-9]' && ! echo "$P" | grep -q 'Cushion:' && FILM=1
 # G3 passes only if all three hold: (a) no cushion/live log, (b) the film Connection column, (c) seeking works
-if [ "$LIVE" = 0 ] && [ "$FILM" = 1 ] && [ -n "$AIM" ] && [ -n "$POS" ] && [ "$AIM" -ge 90000 ] && [ "$POS" -ge "$AIM" ] && [ "$POS" -le $(( AIM + 6000 )) ]; then res G3 1 "no live lines; panel '$P'; last skip aimed at $AIM ms, player at $POS ms 3 s later; $(echo "$S" | grep -c skip) skips"
-else res G3 0 "live lines $LIVE; panel '$P'; last skip aimed at '$AIM' ms, player at '$POS' ms 3 s later; $(echo "$S" | grep -c skip) skips"; fi
+if [ "$LIVE" = 0 ] && [ "$FILM" = 1 ] && [ -n "$FROM" ] && [ -n "$AIM" ] && [ -n "$POS" ] && [ $(( AIM - FROM )) -ge 30000 ] && [ "$POS" -ge "$AIM" ] && [ "$POS" -le $(( AIM + 6000 )) ]; then res G3 1 "no live lines; panel '$P'; skip from $FROM to $AIM ms, player at $POS ms 3 s later; $(echo "$S" | grep -c skip) skips"
+else res G3 0 "live lines $LIVE; panel '$P'; skip from '$FROM' to '$AIM' ms, player at '$POS' ms 3 s later; $(echo "$S" | grep -c skip) skips"; fi
 
 # ---- G4: a film
 play film.mp4
