@@ -123,6 +123,17 @@ if ! grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml"; then res L4 0 "no fresh scre
 elif ! grep -q 'Last 30 s:' "$WORK/panel.txt" && [ "$ROW" = 0 ] && [ "$BLK" = 0 ] && [ -n "$CAP" ]; then res L4 1 "no 'Last 30 s' row in the log or on screen; no block characters; on screen: $CAP"
 else res L4 0 "row in log $(grep -c 'Last 30 s:' "$WORK/panel.txt"); row on screen $ROW; block lines $BLK; caption '$CAP'"; fi
 
+# N1 (Bikram's card, 2026-12-06 "Add the note"): paused with Stats up, the buffer fills and loading stops; after 40 s
+#    the chart's caption says "Nothing needed: buffer full", and has no "Busiest second" line. (L3 above is the playing
+#    case: there it says "Busiest second".)
+$A logcat -c
+$A shell input keyevent 127; sleep 40
+NB=$($A logcat -d -s MarqueeLive:D | grep -o 'stats chart bars .*' | tail -1); echo "$NB" > "$OUT/chart-paused.txt"
+$A exec-out screencap -p > "$OUT/N1-paused.png"
+if echo "$NB" | grep -q 'Nothing needed: buffer full ([0-9]* s loaded)' && ! echo "$NB" | grep -q 'Busiest second'; then res N1 1 "$NB"
+else res N1 0 "chart '${NB:-no chart line}'"; fi
+$A shell input keyevent 126
+
 # C2: a steady 4 Mbps line
 serve "4"
 open || { res C2 0 "channel drew no picture"; exit 1; }

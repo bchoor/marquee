@@ -1123,7 +1123,11 @@ class PlayerControls(
             StatsPanel.Chart(s, needs, listOfNotNull(
                 "Last 30 s · each bar = 1 s",
                 needs?.let { "- - -  stream needs %.0f Mbps".format(it / 1_000_000f) },
-                "Busiest second: %.0f Mbps".format(link.peakBits() / 1_000_000f),
+                // nothing came because nothing was wanted: the buffer is full and the player isn't loading (Bikram's card,
+                // 2026-12-06: near-zero bars beside Smooth read like a dead link)
+                if (needs != null && link.peakBits() < needs / 10 && !exo.isLoading && exo.playbackState == androidx.media3.common.Player.STATE_READY)
+                    "Nothing needed: buffer full (%.0f s loaded)".format(ahead)
+                else "Busiest second: %.0f Mbps".format(link.peakBits() / 1_000_000f),
             ))
         }
         if (LogFile.debugLogging && chart != null) Timber.tag("MarqueeLive").d("stats chart bars ${seconds.size}, needs ${needs ?: 0} bps, peak ${link.peakBits()} bps | ${chart.caption.joinToString(" / ")}")
