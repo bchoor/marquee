@@ -42,7 +42,7 @@ object SportsLive {
     const val NO_PICTURE_MS = 8_000L
     /** Stalls that make a failure, and the window they count in (one stall is only live TV being live) */
     const val STALLS = 3
-    const val STALL_WINDOW_MS = 60_000L
+    const val STALL_WINDOW_MS = 120_000L
     /** When every source failed, the whole list is tried again after this */
     const val RETRY_ALL_MS = 60_000L
     /** (debug builds can shorten it: debug.marquee.sportsretry, seconds) */

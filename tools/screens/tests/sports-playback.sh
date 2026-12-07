@@ -8,7 +8,7 @@
 #  S5 the add-on's answer at its own wait (6 s, its default) (1 source) plays at once; asked again, 6 sources join without restarting playback
 #  S6 a broken source moves to the next; a source with no picture in 8 s moves to the next
 #  S7 a failed source rests (20 s here, 2 min on a TV) and a re-pick skips it; strikes grow; one that plays is cleared;
-#     one stall is not a failure, 3 in a minute are
+#     one stall is not a failure, 3 in 2 minutes are (was 1 minute; changed 2026-12-07 on Bikram's card)
 #  S8 every source fails: one pass, said once, tried again by itself (10 s here, 1 min on a TV)
 #  S9 a game with no sources is dimmed "No sources yet"; OK asks the add-on again; the game playing isn't cut off
 set -u
@@ -100,7 +100,7 @@ k7=$(waitlog "tune Kraken @ Sabres" 6 "$m"); o7=$(waitlog "order Kraken @ Sabres
 # stalls: Pistons (source 1 stalls on every segment) moves after 3; Knicks (one stall) stays
 to_pane; to_group "Basketball"; key 22 0.8; to_game "Pistons @ Wolves"
 m=$(mark); key 23 0.5
-st=$(waitlog "stall 3 in 60 s" 100 "$m"); pt=$(waitlog "tune Pistons @ Wolves source 2" 10 "$m")
+st=$(waitlog "stall 3 in 120 s" 130 "$m"); pt=$(waitlog "tune Pistons @ Wolves source 2" 10 "$m")
 to_game "Knicks @ Heat"; m=$(mark); key 23 0.5
 waitlog "first picture Knicks @ Heat" 15 "$m" >/dev/null; sleep 20
 ks=$(log | tail -n +"$m" | grep -c 'stall '); kn=$(log | tail -n +"$m" | grep -c 'tune Knicks')

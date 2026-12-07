@@ -238,7 +238,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         SportsLive.log("first picture ${c.name} source ${copy + 1} after ${android.os.SystemClock.uptimeMillis() - tunedAt} ms")
     }
 
-    /** The player stalled: one stall is live TV; [SportsLive.STALLS] within a minute is a failing source */
+    /** The player stalled: one stall is live TV; [SportsLive.STALLS] within 2 minutes is a failing source */
     fun stalled() {
         if (!sports || playing == null) return
         val now = android.os.SystemClock.uptimeMillis()
