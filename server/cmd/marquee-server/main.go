@@ -21,6 +21,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/sportarr"
 	"github.com/bchoor/marquee/server/internal/torbox"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
@@ -94,11 +95,12 @@ func main() {
 			Config: cfg,
 			Log:    log,
 
-			Library: lib,
-			TMDB:    tmdb,
-			Radarr:  radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
-			TorBox:  torbox.New(cfg.TorBoxURL, cfg.TorBoxKey, log),
-			Scrub:   scrubber,
+			Library:  lib,
+			TMDB:     tmdb,
+			Radarr:   radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
+			Sportarr: sportarr.New(cfg.SportarrURL, cfg.SportarrKey, log),
+			TorBox:   torbox.New(cfg.TorBoxURL, cfg.TorBoxKey, log),
+			Scrub:    scrubber,
 
 			Settings: st,
 			TVs:      tvs.Open(cfg.Data),

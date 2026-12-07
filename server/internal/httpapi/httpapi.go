@@ -19,6 +19,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/radarr"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/sportarr"
 	"github.com/bchoor/marquee/server/internal/torbox"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
@@ -55,10 +56,11 @@ type Options struct {
 
 	// Each of these is nil when its integration is not configured; its routes
 	// then answer 404 and /server.json reports the feature as false.
-	Library *mediaserver.Library // Jellyfin and/or Emby
-	TMDB    *meta.TMDB
-	Radarr  *radarr.Client
-	TorBox  *torbox.Client
+	Library  *mediaserver.Library // Jellyfin and/or Emby
+	TMDB     *meta.TMDB
+	Radarr   *radarr.Client
+	Sportarr *sportarr.Client
+	TorBox   *torbox.Client
 
 	Settings *settings.Store // values set on the admin page
 	TVs      *tvs.Book
@@ -103,6 +105,12 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /radarr/movie", s.radarrMovie)
 	mux.HandleFunc("DELETE /radarr/movie/{movieId}", s.radarrRemove)
 	mux.HandleFunc("POST /radarr/webhook", s.radarrWebhook)
+	mux.HandleFunc("GET /sportarr/event", s.sportarrEvent)
+	mux.HandleFunc("GET /sportarr/event/{eventId}", s.sportarrGet)
+	mux.HandleFunc("GET /sportarr/releases", s.sportarrReleases)
+	mux.HandleFunc("POST /sportarr/grab", s.sportarrGrab)
+	mux.HandleFunc("GET /sportarr/queue", s.sportarrQueue)
+	mux.HandleFunc("DELETE /sportarr/queue/{eventId}", s.sportarrCancel)
 	mux.HandleFunc("GET /torbox/status", s.torboxStatus)
 	mux.HandleFunc("POST /torbox/cancel", s.torboxCancel)
 	mux.HandleFunc("GET /{$}", s.uiFile)
@@ -193,18 +201,20 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 		"version": config.Version,
 		"api":     1,
 		"features": map[string]bool{
-			"scrub":  scrubOn,
-			"tmdb":   s.TMDB.Up(),
-			"events": true,
-			"radarr": s.Radarr.Up(),
-			"torbox": s.TorBox.Up(),
-			"ui":     s.uiReady(),
+			"scrub":    scrubOn,
+			"tmdb":     s.TMDB.Up(),
+			"events":   true,
+			"radarr":   s.Radarr.Up(),
+			"sportarr": s.Sportarr.Up(),
+			"torbox":   s.TorBox.Up(),
+			"ui":       s.uiReady(),
 		},
 		"configured": map[string]bool{
 			"jellyfin": c.Jellyfin.Configured(),
 			"emby":     c.Emby.Configured(),
 			"tmdb":     c.TMDBToken != "",
 			"radarr":   c.RadarrURL != "" && c.RadarrKey != "",
+			"sportarr": c.SportarrURL != "" && c.SportarrKey != "",
 			"torbox":   c.TorBoxKey != "",
 		},
 	}
