@@ -1989,7 +1989,7 @@ open class TitleActivity : PageActivity() {
             val embyJob = if (!emby) null else launch {
                 val embyKey = "emby|${t.type}|$id"
                 val got = SourceCache.get(embyKey) ?: withTimeoutOrNull(15_000) {
-                    try { Emby.sources(t, id) } catch (e: Exception) { failed[EMBY] = e.message ?: "error"; null }
+                    try { librarySources(t, id) } catch (e: Exception) { failed[EMBY] = e.message ?: "error"; null }
                 }
                 if (got == null && EMBY !in failed) failed[EMBY] = "timed out"
                 if (got != null) SourceCache.put(embyKey, got)
@@ -2493,13 +2493,18 @@ open class TitleActivity : PageActivity() {
             val ev = try { sportlib.find(target, sportIso()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             if (ev == null || ev.id <= 0) { b.visibility = View.VISIBLE; return@launch }
             movielibId = ev.id; movielibTmdb = ev.id
-            if (ev.hasFile) { note("✓ In ${sportlib.destination}"); return@launch }
+            // it's in the library: its copy is among the sources already (or the line says where it is)
+            if (ev.hasFile) { if (!counts.containsKey(EMBY)) note("✓ In ${sportlib.destination}"); return@launch }
             val p = try { sportlib.progress(ev.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             if (p?.line != null && !p.done) { sent = true; note(p.line); bar(p.pct); follow() }
             else if (p?.done == true) note(p.line.orEmpty())
             else b.visibility = View.VISIBLE
         }
     }
+
+    /** Your library's copy: a film's or an episode's by IMDb id, a sports replay's by the file sportlib imported */
+    private suspend fun librarySources(t: Item, id: String): List<Source> =
+        if (sport) sportlib.librarySources(t, sportIso()) else Emby.sources(t, id)
 
     private fun askRedownload() {
         if (downloading) { enterDownload(); return }
@@ -2528,7 +2533,8 @@ open class TitleActivity : PageActivity() {
                     when {
                         p == null -> {}
                         // sportlib has imported it into the Sports library: no film copy to wait for
-                        p.done && sport -> { cancelButton?.visibility = View.GONE; bar(-1); note(p.line ?: "✓ Downloaded · ${Emby.serverName} adds it"); return@launch }
+                        // sportlib has imported it into Sports: its copy joins the sources once Jellyfin lists it
+                        p.done && sport -> { cancelButton?.visibility = View.GONE; bar(-1); awaitEmby(); return@launch }
                         p.done -> { cancelButton?.visibility = View.GONE; bar(-1); movielib.forget(imdb); awaitEmby(); return@launch }
                         p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
                         // left the queue without a file (cancelled in movielib or failed): Download comes back
@@ -2557,7 +2563,7 @@ open class TitleActivity : PageActivity() {
             try {
                 val until = System.currentTimeMillis() + 15 * 60_000
                 while (System.currentTimeMillis() < until) {
-                    val got = try { Emby.sources(t, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                    val got = try { librarySources(t, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
                     if (got.isNotEmpty()) {
                         SourceCache.drop("emby|${t.type}|$id")
                         // the download card goes as the library copy comes in, in its place at the top: one card, never two

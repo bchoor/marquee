@@ -29,7 +29,7 @@ func (s *server) sportlibEvent(w http.ResponseWriter, r *http.Request) {
 		s.sportlibErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, "no-store", map[string]any{"eventId": e.ID, "title": e.Title, "league": e.League, "hasFile": e.HasFile})
+	writeJSON(w, http.StatusOK, "no-store", eventJSON(r, s, e))
 }
 
 // sportlibGet: GET /sportlib/event/{eventId}, whether it has its file yet.
@@ -47,7 +47,7 @@ func (s *server) sportlibGet(w http.ResponseWriter, r *http.Request) {
 		s.sportlibErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, "no-store", map[string]any{"eventId": e.ID, "title": e.Title, "league": e.League, "hasFile": e.HasFile})
+	writeJSON(w, http.StatusOK, "no-store", eventJSON(r, s, e))
 }
 
 // sportlibReleases: GET /sportlib/releases?event=<id>, every indexer's releases, ranked, best marked.
@@ -140,4 +140,16 @@ func (s *server) sportlibErr(w http.ResponseWriter, err error) {
 	}
 	s.Log.Warn("sportlib", "err", err)
 	writeJSON(w, http.StatusBadGateway, "no-store", map[string]string{"error": "sportlib failed"})
+}
+
+// eventJSON is an event as the app reads it; with its file, where that file is (the
+// app finds the library's copy by that path). The season list carries no path, so
+// the event itself is read for it.
+func eventJSON(r *http.Request, s *server, e sportlib.Event) map[string]any {
+	if e.HasFile && e.FilePath == "" {
+		if full, err := s.sportlib.Get(r.Context(), e.ID); err == nil {
+			e.FilePath = full.FilePath
+		}
+	}
+	return map[string]any{"eventId": e.ID, "title": e.Title, "league": e.League, "hasFile": e.HasFile, "filePath": e.FilePath}
 }
