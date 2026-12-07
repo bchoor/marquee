@@ -16,6 +16,8 @@
 #  Run E, on a host allowing one stream: 720p English 24 | 720p English 30 | 1080p English 30:
 #   C11 a 429 on source 2 skips only that source: source 3 is still checked (was: no request at all for it; changed 2026-12-07,
 #       Bikram: no bans), source 1's segments keep coming and no stall after the 429
+#  Run F, 720p Spanish | 720p English: C12 while "Better source found" shows, the arrows (Right, Up, Left) stay on it (no panel
+#     opens, the offer stays) and OK then switches (Bikram, 2026-12-07 on the Sony: "there was no way to get focus on it")
 set -u
 OUT=${OUT:-screens}
 PORT=${PORT:-8098}
@@ -159,5 +161,15 @@ N3=$(grep -c '/one/1080-en-30/' "$WORK/server.log"); N1=$(segs_after "/one/720-e
 ST=$(echo "$L" | awk -v t="${AT:-0}" '$1 > t && /, stall$/' | wc -l | tr -d ' ')
 if [ "$REF" -ge 1 ] && [ "$N3" -ge 1 ] && [ "$N1" -ge 5 ] && [ "$ST" = 0 ]; then res C11 1 "429s $REF; source 3 requests $N3; source 1 segments after the 429: $N1; stalls after: $ST; $(echo "$L" | grep -o 'probe source [23].*refused.*' | tr '\n' ' ')"
 else res C11 0 "429s $REF; source 3 requests $N3; source 1 segments after the 429: $N1; stalls after: $ST"; fi
+
+# ---- Run F: C12
+open "m/720-es-24/index.m3u8|m/720-en-24/index.m3u8" || { res C12 0 "no picture"; exit 1; }
+waitlog "probe offer source" 60
+$A shell input keyevent 22; sleep 0.5; $A shell input keyevent 19; sleep 0.5; $A shell input keyevent 21; sleep 0.5; $A shell input keyevent 23
+waitlog "probe offer taken" 5
+keep F
+L=$(elog)
+OFF=$(echo "$L" | grep -o 'probe offer .*' | tr '\n' ';')
+if echo "$OFF" | grep -q 'probe offer taken, switching to source 2' && ! echo "$OFF" | grep -q 'a panel opened\|expired'; then res C12 1 "$OFF"; else res C12 0 "$OFF"; fi
 
 exit $fail
