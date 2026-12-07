@@ -138,8 +138,16 @@ object SportsLive {
         val now = System.currentTimeMillis()
         return copies.indices.sortedWith(compareBy<Int> { if (resting(copies[it].key, now)) 1 else 0 }
             .thenByDescending { if (now - (worked[copies[it].key] ?: 0L) < 30 * 60_000L) 1 else 0 }
+            .thenBy { langRank(copies[it].key) }
             .thenByDescending { copies[it].height })
     }
+
+    /** Bikram 2026-12-07: an English feed beats a bigger picture; a European game's home language comes next */
+    var homeLang: String? = null
+    private val HOME = listOf("france|ligue 1" to "french|\\bfr\\b|🇫🇷", "spain|laliga|la liga" to "spanish|🇪🇸", "italy|serie a" to "italian|🇮🇹",
+        "germany|bundesliga" to "german|deutsch|🇩🇪", "portugal" to "portuguese|\\bpt\\b|🇵🇹", "netherlands|eredivisie" to "dutch|\\bnl\\b|🇳🇱")
+    fun homeOf(game: String) = HOME.firstOrNull { Regex("(?i)${it.first}").containsMatchIn(game) }?.second
+    fun langRank(key: String) = if (Regex("(?i)english|\\beng\\b|🇬🇧|🇺🇸|🇨🇦").containsMatchIn(key)) 0 else if (homeLang?.let { Regex("(?i)$it").containsMatchIn(key) } == true) 1 else 2
 
     /** The order as a log line: "Feed Y 720p | Feed X 1080p (resting 14 s)" (provider names only) */
     fun describe(copies: List<Live.Copy>): String {

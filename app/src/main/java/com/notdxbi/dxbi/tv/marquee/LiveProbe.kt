@@ -40,6 +40,11 @@ object LiveProbe {
     fun host(url: String) = try { java.net.URI(url).let { u -> u.host.orEmpty() + if (u.port > 0) ":${u.port}" else "" } } catch (_: Exception) { "" }
     fun known(url: String): Result? = kept[url]?.takeIf { SystemClock.elapsedRealtime() - it.at < KEEP_MS }?.r
     fun refuses(url: String) = host(url) in refused
+    /** A source whose check failed in the last 5 min (kept across source switches; then it is checked again) */
+    private val failed = ConcurrentHashMap<String, Long>()
+    fun bad(url: String) = failed[url]?.let { SystemClock.elapsedRealtime() - it < badMs() } == true
+    /** 5 min; debug builds can shorten it (debug.marquee.probebad, seconds) for sports-probe.sh P5 */
+    fun badMs() = debugProp("probebad").toLongOrNull()?.times(1000L) ?: (5 * 60_000L)
 
     /** Stops the running check (a stall, a new channel); its result is dropped */
     fun cancel(why: String) {
@@ -60,10 +65,10 @@ object LiveProbe {
             main.post {
                 if (my != gen) return@post
                 busy = false
-                if (r.error == "refused") refused.add(host(url))
-                else if (r.error == null) kept[url] = Kept(SystemClock.elapsedRealtime(), r)
+                if (r.error != null) failed[url] = SystemClock.elapsedRealtime()
+                if (r.error == null) kept[url] = Kept(SystemClock.elapsedRealtime(), r)
                 if (LogFile.debugLogging) Timber.tag("MarqueeLive").d(
-                    if (r.error == "refused") "probe $label: host ${host(url)} refused, no more checks there"
+                    if (r.error == "refused") "probe $label: host ${host(url)} refused this source (others still checked)"
                     else "probe $label: res ${r.res.ifEmpty { "?" }}, bitrate ${r.bits?.let { "%.1f Mbps".format(Locale.US, it / 1e6) } ?: "?"}, " +
                         "delivery ${r.delivery?.let { "%.2f".format(Locale.US, it) } ?: "?"}, start ${r.startMs ?: "?"} ms, audio ${r.lang ?: "?"}" +
                         (r.error?.let { ", failed $it" } ?: "") + ", host ${host(url)}")
