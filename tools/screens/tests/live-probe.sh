@@ -14,7 +14,8 @@
 #     C8 the offer stays up 10 s (offer to expired, ±0.5 s)
 #  Run D, 1080p English | 720p English | 1080p Spanish, all 24 Mbps: C10 "none better", no offer
 #  Run E, on a host allowing one stream: 720p English 24 | 720p English 30 | 1080p English 30:
-#   C11 one 429 (source 2), no request at all for source 3, source 1's segments keep coming and no stall after the 429
+#   C11 a 429 on source 2 skips only that source: source 3 is still checked (was: no request at all for it; changed 2026-12-07,
+#       Bikram: no bans), source 1's segments keep coming and no stall after the 429
 set -u
 OUT=${OUT:-screens}
 PORT=${PORT:-8098}
@@ -156,7 +157,7 @@ L=$(elog)
 REF=$(grep -c ' 429 0$' "$WORK/server.log"); AT=$(awk '$3 == 429 {print $1; exit}' "$WORK/server.log")
 N3=$(grep -c '/one/1080-en-30/' "$WORK/server.log"); N1=$(segs_after "/one/720-en-24/" "${AT:-0}")
 ST=$(echo "$L" | awk -v t="${AT:-0}" '$1 > t && /, stall$/' | wc -l | tr -d ' ')
-if [ "$REF" = 1 ] && [ "$N3" = 0 ] && [ "$N1" -ge 5 ] && [ "$ST" = 0 ]; then res C11 1 "429s $REF; source 3 requests $N3; source 1 segments after the 429: $N1; stalls after: $ST; $(echo "$L" | grep -o 'probe source 2.*refused.*')"
+if [ "$REF" -ge 1 ] && [ "$N3" -ge 1 ] && [ "$N1" -ge 5 ] && [ "$ST" = 0 ]; then res C11 1 "429s $REF; source 3 requests $N3; source 1 segments after the 429: $N1; stalls after: $ST; $(echo "$L" | grep -o 'probe source [23].*refused.*' | tr '\n' ' ')"
 else res C11 0 "429s $REF; source 3 requests $N3; source 1 segments after the 429: $N1; stalls after: $ST"; fi
 
 exit $fail
