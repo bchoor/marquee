@@ -114,7 +114,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             if (urls.size < 2) return
             val smooth = host.smoothMs()
             if (LiveProbe.busy) { if (smooth == 0L) LiveProbe.cancel("stall"); return }
-            if (smooth < 20_000) return
+            if (smooth < 5_000) return
             val cur = host.current()
             val next = urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.refuses(urls[it]) }
             if (next == null) { if (!decided) { decided = true; offer(urls, cur) }; return }
@@ -144,7 +144,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             (checks[i] ?: LiveProbe.known(urls[i]))?.takeIf { it.error == null && (it.delivery ?: 0f) >= 1.5f }?.let { i to it }
         }
         // a bigger picture, unless it would take away the sound in the app's language
-        val bigger = good.filter { (_, r) -> r.height > nowH && !(prefOk && lang(r.lang) != null && !LiveProbe.sameLang(r.lang, pref)) }
+        val bigger = good.filter { (_, r) -> r.height > nowH && (pref == null || lang(r.lang) == null || LiveProbe.sameLang(r.lang, pref)) }
             .maxWithOrNull(compareBy<Pair<Int, LiveProbe.Result>>({ it.second.height }, { if (LiveProbe.sameLang(it.second.lang, pref)) 1 else 0 }, { it.second.delivery ?: 0f }))
         val speech = if (bigger == null && pref != null && !prefOk) good.filter { (_, r) -> r.height >= nowH && LiveProbe.sameLang(r.lang, pref) }.maxByOrNull { it.second.delivery ?: 0f } else null
         val nowText = listOf(if (nowH > 0) "${nowH}p" else "?", LiveProbe.langName(nowLang).ifEmpty { "?" }, now.delivery?.let { x(it) } ?: "?").joinToString(" · ")

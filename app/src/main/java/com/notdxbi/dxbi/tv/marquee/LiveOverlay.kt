@@ -163,10 +163,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
      */
     private fun tuneSports(c: Live.Channel, at: Int) {
         dead = false
+        SportsLive.homeLang = Sports.liveGames().firstOrNull { it.first.id == c.id }?.first?.let { SportsLive.homeOf(it.name + " " + it.description) }
         stalls.clear()
         if (playing?.id != c.id || at < 0) tried.clear()
-        // links over a minute old may have expired: the game is asked again first
-        if (c.copies.isNotEmpty() && at < 0 && !SportsLive.fresh(c)) c.copies = emptyList()
         handler.removeCallbacks(retryAll)
         if (c.copies.isEmpty()) {
             // the game playing keeps playing until the picked one has a source (a game with none never cuts it off)

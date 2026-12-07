@@ -60,10 +60,9 @@ object LiveProbe {
             main.post {
                 if (my != gen) return@post
                 busy = false
-                if (r.error == "refused") refused.add(host(url))
-                else if (r.error == null) kept[url] = Kept(SystemClock.elapsedRealtime(), r)
+                if (r.error == null) kept[url] = Kept(SystemClock.elapsedRealtime(), r)
                 if (LogFile.debugLogging) Timber.tag("MarqueeLive").d(
-                    if (r.error == "refused") "probe $label: host ${host(url)} refused, no more checks there"
+                    if (r.error == "refused") "probe $label: host ${host(url)} refused this source (others still checked)"
                     else "probe $label: res ${r.res.ifEmpty { "?" }}, bitrate ${r.bits?.let { "%.1f Mbps".format(Locale.US, it / 1e6) } ?: "?"}, " +
                         "delivery ${r.delivery?.let { "%.2f".format(Locale.US, it) } ?: "?"}, start ${r.startMs ?: "?"} ms, audio ${r.lang ?: "?"}" +
                         (r.error?.let { ", failed $it" } ?: "") + ", host ${host(url)}")
