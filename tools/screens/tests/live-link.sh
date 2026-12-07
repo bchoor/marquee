@@ -5,11 +5,16 @@
 #  C1 the line gives 15, 15, 15, 2, 0 Mbps a second in turn (9.4 on average): over 60 s of play, every Connection
 #     verdict is Smooth or Spiky, never Slow, and no stall
 #  C2 the line gives a steady 4 Mbps: after 20 s, the verdict is Slow and Delivery is under 1.0x
-#  C3 on the spiky line, Stats > Connection (its rows as logged when the panel draws them, plus a screenshot) shows Cushion, Longest gap, Delivery and a 30 s sparkline; Delivery's median
+#  C3 on the spiky line, Stats > Connection (its rows as logged when the panel draws them, plus a screenshot) shows Cushion, Longest gap and Delivery (the 30 s row became the L1-L4 chart); Delivery's median
 #     and worst match the stand-in's own send times (last 10 segments) within 0.1x, Longest gap the line's 1 s gaps
 #     within 1 s, and Cushion the player's cushion log within 1 s
 #  C12 (Bikram, 2026-12-06: "if I need 8 megabits, that I'm able to get uniformly 8 megabits") on the same panel, Stream needs shows the
 #     stand-in's own rate (its segments' average size over 2 s) within 1 Mbps
+#  L1-L4 (Bikram's card, 2026-12-06: "a real 30-bar chart across the column, with a line marking what the stream needs and
+#     a caption explaining it"), same panel. L1 the chart has 30 bars, one a second. L2 its dashed line is at the stand-in's
+#     rate within 1 Mbps. L3 its caption says "each bar = 1 s", "stream needs N Mbps" and the busiest second, each line
+#     whole on screen (not cut). L4 no
+#     "Last 30 s" text row is left, and no block characters are on screen (uiautomator).
 set -u
 OUT=${OUT:-screens}
 PORT=${PORT:-8097}
@@ -64,6 +69,13 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 $A shell input keyevent 23; sleep 3
 $A exec-out screencap -p > "$OUT/C3-stats-spiky.png"
+# the screen as uiautomator reads it, for L4: right after Stats opens (a pause key raises the controls, whose motion
+# keeps it from ever going idle); up to 5 tries, each one's raw answer kept
+for i in 1 2 3 4 5; do
+  $A shell rm -f /sdcard/ui.xml; $A shell uiautomator dump /sdcard/ui.xml >> "$OUT/ui-dump-tries.txt" 2>&1
+  $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml" 2>/dev/null
+  grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml" && break; sleep 1
+done
 $A logcat -d -s MarqueeLive:D | grep -E 'stats connection' | tail -1 > "$WORK/panel.txt"
 $A logcat -d -s MarqueeLive:D | grep -E 'cushion target' | tail -1 > "$WORK/last.txt"
 cp "$WORK/server.log" "$OUT/server-spiky.log"; cp "$WORK/panel.txt" "$OUT/panel-spiky.txt"
@@ -73,19 +85,19 @@ panel = open(sys.argv[1]).read()
 srv = [l.split() for l in open(sys.argv[2]) if ".ts " in l]
 last = open(sys.argv[3]).read()
 rows = dict(p.split(": ", 1) for p in panel.strip().split(" | ")[1:] if ": " in p)
-need = ["Cushion", "Longest gap", "Delivery", "Last 30 s"]
+need = ["Cushion", "Longest gap", "Delivery"]
 missing = [n for n in need if rows.get(n, "null") == "null"]
-cush, gap, dlv, spark = (rows.get(n, "") for n in need)
+cush, gap, dlv = (rows.get(n, "") for n in need)
 ratios = sorted(2.0 / max(float(r[2]), 0.001) for r in srv[-10:])
 med, worst = ratios[len(ratios) // 2], ratios[0]
 m = re.search(r"([0-9.]+)× real time \(worst ([0-9.]+)×\)", dlv)
 g = re.search(r"(\d+) s in the last", gap)
 c = re.search(r"(\d+) s behind live", cush)
 lc = re.search(r"behind (\d+) ms", last)
-ok = bool(not missing and m and g and c and lc and any(ch in spark for ch in "▁▂▃▄▅▆▇█"))
+ok = bool(not missing and m and g and c and lc)
 ok = ok and abs(float(m.group(1)) - med) <= 0.1 and abs(float(m.group(2)) - worst) <= 0.1 and abs(int(g.group(1)) - 1) <= 1 and abs(int(c.group(1)) - int(lc.group(1)) / 1000) <= 1
-print("%d panel: Cushion '%s' | Longest gap '%s' | Delivery '%s' | Last 30 s '%s'; missing %s; stand-in last 10 segments median %.2fx worst %.2fx, its gaps 1 s; cushion log %s ms" % (
-    1 if ok else 0, cush, gap, dlv, spark, missing, med, worst, lc.group(1) if lc else "?"))
+print("%d panel: Cushion '%s' | Longest gap '%s' | Delivery '%s'; missing %s; stand-in last 10 segments median %.2fx worst %.2fx, its gaps 1 s; cushion log %s ms" % (
+    1 if ok else 0, cush, gap, dlv, missing, med, worst, lc.group(1) if lc else "?"))
 PY
 )
 res C3 "${C3%% *}" "${C3#* }"
@@ -93,6 +105,23 @@ NEED=$(grep -o 'Stream needs: [^|]*' "$WORK/panel.txt" | head -1)
 RATE=$(python3 -c "import os,sys; d=sys.argv[1]; f=[os.path.getsize(os.path.join(d,x)) for x in os.listdir(d) if x.endswith('.ts')]; print('%.2f' % (sum(f)/len(f)*8/2/1e6))" "$WORK/h")
 if python3 -c "import re,sys; m=re.search(r'(\d+) Mbps', sys.argv[1]); sys.exit(0 if m and abs(int(m.group(1)) - float(sys.argv[2])) <= 1 else 1)" "$NEED" "$RATE"; then res C12 1 "panel '$NEED'; stand-in $RATE Mbps"
 else res C12 0 "panel '${NEED:-no row}'; stand-in $RATE Mbps"; fi
+CH=$($A logcat -d -s MarqueeLive:D | grep -o 'stats chart bars .*' | tail -1); echo "$CH" > "$OUT/chart-spiky.txt"
+BARS=$(echo "$CH" | grep -o 'bars [0-9]*' | grep -o '[0-9]*')
+CNEED=$(echo "$CH" | grep -o 'needs [0-9]* bps' | grep -o '[0-9]*')
+if [ "${BARS:-0}" = 30 ]; then res L1 1 "$CH"; else res L1 0 "chart '${CH:-no chart line}'"; fi
+if [ -n "$CNEED" ] && python3 -c "import sys; sys.exit(0 if abs(int(sys.argv[1])/1e6 - float(sys.argv[2])) <= 1 else 1)" "$CNEED" "$RATE"; then res L2 1 "line at $CNEED bps; stand-in $RATE Mbps"
+else res L2 0 "line at '${CNEED}' bps; stand-in $RATE Mbps"; fi
+# L3 also: each caption line as drawn is whole (its own log of the line's ellipsis count), so nothing is cut on screen
+CUTS=$($A logcat -d -s MarqueeLive:D | grep -o "stats chart caption '.*' cut -*[0-9]*" | tail -3); echo "$CUTS" >> "$OUT/chart-spiky.txt"
+if echo "$CH" | grep -q 'each bar = 1 s' && echo "$CH" | grep -q 'stream needs [0-9]* Mbps' && echo "$CH" | grep -q 'Busiest second: [0-9]* Mbps' \
+  && [ "$(echo "$CUTS" | grep -c ' cut 0$')" = 3 ]; then res L3 1 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"
+else res L3 0 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"; fi
+ROW=$(grep -o 'text="Last 30 s"' "$OUT/ui-stats-spiky.xml" | wc -l | tr -d ' ')
+BLK=$(grep -c '[▁▂▃▄▅▆▇█]' "$OUT/ui-stats-spiky.xml")
+CAP=$(grep -o 'text="Last 30 s · each bar[^"]*"' "$OUT/ui-stats-spiky.xml" | head -1)
+if ! grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml"; then res L4 0 "no fresh screen dump"
+elif ! grep -q 'Last 30 s:' "$WORK/panel.txt" && [ "$ROW" = 0 ] && [ "$BLK" = 0 ] && [ -n "$CAP" ]; then res L4 1 "no 'Last 30 s' row in the log or on screen; no block characters; on screen: $CAP"
+else res L4 0 "row in log $(grep -c 'Last 30 s:' "$WORK/panel.txt"); row on screen $ROW; block lines $BLK; caption '$CAP'"; fi
 
 # C2: a steady 4 Mbps line
 serve "4"
