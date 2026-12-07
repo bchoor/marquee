@@ -911,6 +911,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     /** Live is closing: no more checks, and no sports retries or fetches waiting */
+    /** Covered by another page: no checks until it shows again */
+    fun hold(on: Boolean) = if (on) sources.release() else sources.start()
+
     fun release() {
         sources.release()
         handler.removeCallbacks(noPicture); handler.removeCallbacks(retryAll); handler.removeCallbacks(dwellFetch)

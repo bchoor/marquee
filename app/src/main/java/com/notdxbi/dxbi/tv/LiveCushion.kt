@@ -39,8 +39,10 @@ object LiveCushion {
     private const val SLOW = 0.97f
 
     /** A live channel's item: at most [MAX_MS] behind live, and Media3's own speed changes off ([tick] makes them) */
+    /** Links found to be HLS without saying so (.m3u8): the next tune opens them as HLS straight away */
+    val hlsLinks: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     fun item(url: String, hls: Boolean = false): MediaItem = MediaItem.Builder()
-        .setUri(Uri.parse(url)).setMimeType(if (hls) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
+        .setUri(Uri.parse(url)).setMimeType(if (hls || url in hlsLinks) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
         .setLiveConfiguration(config())
         .build()
 
