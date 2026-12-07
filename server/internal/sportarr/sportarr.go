@@ -226,6 +226,70 @@ func overlap(a, b map[string]bool) float64 {
 	return n
 }
 
+// generic: words every event of a league shares, so they say nothing about which one
+var generic = map[string]bool{"grand": true, "prix": true, "gp": true, "race": true, "formula": true, "f1": true,
+	"ufc": true, "main": true, "card": true, "prelims": true, "early": true, "fight": true, "night": true, "vs": true,
+	"motogp": true, "and": true}
+
+// sessions: an F1/MotoGP weekend's other sessions, never "the race"
+var sessions = []string{"qualifying", "quali", "sprint", "practice", "fp1", "fp2", "fp3", "shootout", "warmup"}
+
+// matcher says whether a release title is of the event: its year (when the title
+// names one), the event's own words (the place, or a UFC card's number), and for a
+// race, no other session of the weekend.
+func matcher(ev Event) func(string) bool {
+	year := ""
+	if len(ev.EventDate) >= 4 {
+		year = ev.EventDate[:4]
+	}
+	var nums, words []string
+	for w := range tokens(ev.Title) {
+		if generic[w] || (len(w) == 4 && strings.HasPrefix(w, "20")) {
+			continue
+		}
+		if strings.Trim(w, "0123456789") == "" {
+			nums = append(nums, w)
+		} else {
+			words = append(words, w)
+		}
+	}
+	// a UFC card is named by its number; its fighters' names vary between releases
+	need := words
+	if len(nums) > 0 {
+		need = nums
+	}
+	t := strings.ToLower(ev.Title)
+	race := strings.HasSuffix(t, "race") || strings.Contains(t, "- race")
+	return func(title string) bool {
+		tk := tokens(title)
+		flat := strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, strings.ToLower(title))
+		for w := range tk {
+			if len(w) == 4 && strings.HasPrefix(w, "20") && year != "" && w != year {
+				return false
+			}
+		}
+		for _, w := range need {
+			// "AbuDhabi" and "Abu.Dhabi" both name Abu Dhabi
+			if !tk[w] && !strings.Contains(flat, w) {
+				return false
+			}
+		}
+		if race {
+			for _, s := range sessions {
+				if strings.Contains(flat, s) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+}
+
 // Get reads one event (whether it has its file yet).
 func (c *Client) Get(ctx context.Context, id int) (Event, error) {
 	var e Event
@@ -242,6 +306,13 @@ func (c *Client) Releases(ctx context.Context, eventID int) ([]radarr.Release, e
 	if err := c.call(ctx, "POST", fmt.Sprintf("/event/%d/search", eventID), map[string]any{}, &res, true); err != nil {
 		return nil, err
 	}
+	// Sportarr's search returns the whole season (live check 2026-12-07: 594 for
+	// the Qatar race, the top one Brazil's), so only releases of this event stay
+	ev, err := c.Get(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+	match := matcher(ev)
 	keep := map[string]json.RawMessage{}
 	out := make([]radarr.Release, 0, len(res.Results))
 	for _, raw := range res.Results {
@@ -258,7 +329,7 @@ func (c *Client) Releases(ctx context.Context, eventID int) ([]radarr.Release, e
 			Blocked     bool     `json:"isBlocklisted"`
 			Rejections  []string `json:"rejections"`
 		}
-		if json.Unmarshal(raw, &r) != nil || r.GUID == "" || r.Blocked {
+		if json.Unmarshal(raw, &r) != nil || r.GUID == "" || r.Blocked || !match(r.Title) {
 			continue
 		}
 		rel := radarr.FromTitle(r.Title, r.Size)
