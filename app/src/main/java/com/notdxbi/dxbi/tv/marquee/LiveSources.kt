@@ -21,6 +21,8 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
     interface Host {
         /** How long it has played without a stall, in ms */
         fun smoothMs(): Long
+        /** Smooth play before checks start: Live TV 20 s; a sports game checks as soon as it plays (Bikram, 2026-12-07) */
+        fun waitMs(): Long = 20_000
         /** The playing source as the player has it */
         fun now(): LiveOverlay.Now
         /** Every source's address, in the order shown (Source 1 first); empty: nothing to check */
@@ -114,7 +116,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             if (urls.size < 2) return
             val smooth = host.smoothMs()
             if (LiveProbe.busy) { if (smooth == 0L) LiveProbe.cancel("stall"); return }
-            if (smooth < 5_000) return
+            if (smooth < host.waitMs()) return
             val cur = host.current()
             val next = urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.refuses(urls[it]) }
             if (next == null) { if (!decided) { decided = true; offer(urls, cur) }; return }

@@ -896,6 +896,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val sources: LiveSources by lazy {
         LiveSources(act, root, object : LiveSources.Host {
             override fun smoothMs() = host.smoothMs()
+            override fun waitMs() = if (sports) 1L else 20_000L
             override fun now() = host.now()
             override fun urls() = playing?.copies?.map { it.url }.orEmpty()
             override fun heights() = playing?.copies?.map { it.height }.orEmpty()
