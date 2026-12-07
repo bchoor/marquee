@@ -22,7 +22,7 @@ import timber.log.Timber
  * Down = recent channels (Down again = the player menu), Right = the side panel, Channel +/- = next/previous.
  * Everything is see-through: the channel keeps playing full screen behind it.
  */
-class LiveOverlay(private val act: Activity, parent: FrameLayout, private val host: Host) {
+class LiveOverlay(private val act: Activity, parent: FrameLayout, private val host: Host, private val sportsStart: String? = null) {
     interface Host {
         fun play(url: String, title: String)
         /** How far behind live, in ms (0 when live) */
@@ -38,6 +38,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         fun smoothMs(): Long = 0L
         /** The playing source as the player has it: picture height, sound language, delivery (× real time); null = not known */
         fun now(): Now = Now(null, null, null)
+        /** Whether the tuned source has shown a picture yet (a sports game's source with none in 8 s has failed) */
+        fun pictureShown(): Boolean = true
     }
     class Now(val height: Int?, val lang: String?, val delivery: Float?)
 
@@ -68,6 +70,17 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private var srcIdx = 0
     private var srcFrom = S.NONE
     private var guideIdx = 0
+
+    /** Sports games instead of channels (SportsLive): FOLLOWING and SPORTS, sources fetched when needed */
+    private val sports = sportsStart != null
+    private fun allGroups(): List<Live.Group> = if (sports) SportsLive.groups() else Live.groups
+    /** Sports: the source playing (its key), stalls counted for it, and whether every source failed */
+    private var stalls = ArrayDeque<Long>()
+    private var dead = false
+    private var grow = 0
+    private var tunedAt = 0L
+    /** Sports: a picked game still waiting for its sources (the one before keeps playing) */
+    private var pending: Live.Channel? = null
 
     private val SEE = Ui.PANEL
     private val SEE_2 = Ui.LIVE_SEE_2
@@ -107,6 +120,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     /** Loads the playlist and starts the last channel watched */
     fun start() {
         sources.start()
+        if (sports) { startSports(); return }
         val first = Live.channels.isEmpty()
         Live.load(act, cached = { if (playing == null) startFirst() }) { fresh ->
             if (playing == null) startFirst()
@@ -117,6 +131,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         Epg.load(act) { if (s != S.NONE) render() }
     }
 
+    /** Sports: the game picked on the Sports page, then the followed games' sources while the panel is in use */
+    private fun startSports() {
+        val c = SportsLive.channel(sportsStart!!) ?: run { host.flash("That game isn't on any more"); return }
+        group = c.group
+        tune(c)
+        allGroups().firstOrNull { it.playlist == SportsLive.FOLLOWING }?.channels?.filter { it.id != c.id }?.forEach { SportsLive.fetch(it, "followed") { if (s == S.LIST || s == S.GROUPS) render() } }
+    }
+
     private fun startFirst() {
         if (playing != null || Live.groups.isEmpty()) return
         val c = Live.byId(Live.lastId)?.takeIf { it.copies.isNotEmpty() } ?: Live.groups.first().channels.first()
@@ -124,7 +146,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         tune(c)
     }
 
-    fun tune(c: Live.Channel, at: Int = 0) {
+    fun tune(c: Live.Channel, at: Int = -1) {
+        if (sports) { tuneSports(c, at); return }
         if (playing?.id != c.id) previous = playing
         playing = c
         copy = at.coerceIn(0, (c.copies.size - 1).coerceAtLeast(0))
@@ -134,9 +157,111 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         showBanner()
     }
 
+    /**
+     * A sports game: the first source plays as soon as one is in (the add-on answers with what it has by its wait), the
+     * game is asked again for the rest while it plays, and a source with no picture in 8 s moves on (Bikram, 2026-12-07)
+     */
+    private fun tuneSports(c: Live.Channel, at: Int) {
+        dead = false
+        stalls.clear()
+        if (playing?.id != c.id || at < 0) tried.clear()
+        // links over a minute old may have expired: the game is asked again first
+        if (c.copies.isNotEmpty() && at < 0 && !SportsLive.fresh(c)) c.copies = emptyList()
+        handler.removeCallbacks(retryAll)
+        if (c.copies.isEmpty()) {
+            // the game playing keeps playing until the picked one has a source (a game with none never cuts it off)
+            pending = c
+            host.flash("${c.name}: finding sources…")
+            tunedAt = android.os.SystemClock.uptimeMillis()
+            if (s != S.NONE) render()
+            SportsLive.fetch(c, "picked", force = true) { n ->
+                if (pending?.id != c.id) return@fetch
+                pending = null
+                SportsLive.log("sources for ${c.name}: $n after ${android.os.SystemClock.uptimeMillis() - tunedAt} ms")
+                if (n == 0) noSources(c) else { playCopy(c, SportsLive.order(c.copies).first()); growLater(c) }
+            }
+            return
+        }
+        pending = null
+        SportsLive.log("order ${c.name}: ${SportsLive.describe(c.copies)}")
+        val i = if (at >= 0) at.coerceIn(0, c.copies.size - 1) else SportsLive.order(c.copies).first()
+        tunedAt = android.os.SystemClock.uptimeMillis()
+        playCopy(c, i)
+        growLater(c)
+    }
+
+    private fun playCopy(c: Live.Channel, i: Int) {
+        if (playing?.id != c.id) { previous = playing; grow = 0; tried.clear() }
+        playing = c
+        copy = i
+        newSource()
+        stalls.clear()
+        SportsLive.log("tune ${c.name} source ${i + 1} of ${c.copies.size} (${c.copies[i].key.substringBefore('|').take(40)})")
+        host.play(c.copies[i].url, c.name)
+        showBanner()
+        handler.removeCallbacks(noPicture)
+        handler.postDelayed(noPicture, SportsLive.NO_PICTURE_MS)
+    }
+
+    /** The game playing is asked again for the sources the first answer didn't have yet; they join the list as they come */
+    private fun growLater(c: Live.Channel) {
+        if (grow >= SportsLive.GROW_TIMES) return
+        handler.postDelayed({
+            if (playing?.id != c.id || grow >= SportsLive.GROW_TIMES) return@postDelayed
+            grow++
+            val key = c.copies.getOrNull(copy)?.key
+            val had = c.copies.map { it.key }.toSet()
+            SportsLive.fetch(c, "grow $grow", force = true) { _ ->
+                if (playing?.id != c.id) return@fetch
+                // the playing source keeps its place; new ones only add to the list
+                key?.let { k -> c.copies.indexOfFirst { it.key == k }.takeIf { it >= 0 }?.let { copy = it } }
+                // after every source failed, only a source that wasn't in the list yet starts a new pass (the same broken
+                // ones wait for the 1-minute retry, so "no working source" is said once)
+                if (dead && c.copies.any { it.key !in had }) tune(c)
+                if (s != S.NONE) render()
+                growLater(c)
+            }
+        }, SportsLive.GROW_AFTER_MS)
+    }
+
+    /** Sports: no picture 8 s after a source was tuned: it failed */
+    private val noPicture = Runnable {
+        if (sports && playing != null && !host.pictureShown()) { SportsLive.log("no picture in ${SportsLive.NO_PICTURE_MS / 1000} s"); failed() }
+    }
+
+    /** The player showed the tuned source's first picture */
+    fun pictured() {
+        if (!sports) return
+        handler.removeCallbacks(noPicture)
+        val c = playing ?: return
+        c.copies.getOrNull(copy)?.let { SportsLive.played(it.key) }
+        SportsLive.log("first picture ${c.name} source ${copy + 1} after ${android.os.SystemClock.uptimeMillis() - tunedAt} ms")
+    }
+
+    /** The player stalled: one stall is live TV; [SportsLive.STALLS] within 2 minutes is a failing source */
+    fun stalled() {
+        if (!sports || playing == null) return
+        val now = android.os.SystemClock.uptimeMillis()
+        stalls.addLast(now)
+        while (stalls.isNotEmpty() && now - stalls.first() > SportsLive.STALL_WINDOW_MS) stalls.removeFirst()
+        SportsLive.log("stall ${stalls.size} in ${SportsLive.STALL_WINDOW_MS / 1000} s")
+        if (stalls.size >= SportsLive.STALLS) { stalls.clear(); failed() }
+    }
+
+    /** The game has no sources: said once, dimmed in the list; OK on it asks again */
+    private fun noSources(c: Live.Channel) {
+        SportsLive.log("no sources for ${c.name}")
+        host.flash("${c.name}: no sources yet")
+        if (s != S.NONE) render()
+    }
+
+    /** Every source failed: one pass done, said once; the whole list is tried again in a minute, or now with OK */
+    private val retryAll = Runnable { playing?.let { c -> if (dead) { SportsLive.log("retry all ${c.name}"); dead = false; SportsLive.fetch(c, "retry", force = true) { tune(c) } } } }
+
     /** The playing copy failed: the next copy takes over (true), or there is none left (false) */
     fun failed(): Boolean {
         val c = playing ?: return false
+        if (sports) return failedSports(c)
         if (copy + 1 >= c.copies.size) { host.flash("${c.name}: no working source right now"); return false }
         copy++
         newSource()
@@ -145,13 +270,33 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         return true
     }
 
+    /** Sports: the failed source rests; the next one not resting plays, until each was tried once this pass */
+    private var tried = HashSet<String>()
+    private fun failedSports(c: Live.Channel): Boolean {
+        handler.removeCallbacks(noPicture)
+        c.copies.getOrNull(copy)?.let { SportsLive.failed(it.key, "source ${copy + 1}"); tried += it.key }
+        val next = SportsLive.order(c.copies).firstOrNull { c.copies[it].key !in tried }
+        if (next == null) {
+            dead = true
+            tried.clear()
+            SportsLive.log("no working source for ${c.name} (${c.copies.size} tried)")
+            host.flash("No working source for ${c.name} right now. OK tries again, ◀ picks another game")
+            handler.removeCallbacks(retryAll)
+            handler.postDelayed(retryAll, SportsLive.retryAllMs())
+            return false
+        }
+        host.flash("${c.name}: trying source ${tried.size + 1} of ${c.copies.size}")
+        playCopy(c, next)
+        return true
+    }
+
     private fun groupChannels(): List<Live.Channel> = channelsOf(group)
     private fun channelsOf(k: String): List<Live.Channel> = when (k) {
         FAV -> Live.favorites()
         Live.RECENT -> Live.recent()
-        else -> Live.groups.firstOrNull { it.name == k }?.channels.orEmpty()
+        else -> allGroups().firstOrNull { it.name == k }?.channels.orEmpty()
     }
-    private fun groupName(k: String) = when (k) { FAV -> "Favorites"; Live.RECENT -> Live.RECENT; else -> Live.groups.firstOrNull { it.name == k }?.label ?: k }
+    private fun groupName(k: String) = when (k) { FAV -> "Favorites"; Live.RECENT -> Live.RECENT; else -> allGroups().firstOrNull { it.name == k }?.label ?: k }
 
     /** A row of the groups panel: the guide button, Favorites / Recent / a group (its key), or a playlist's header */
     private class PaneRow(val kind: Int, val key: String, val text: String, val count: Int)
@@ -161,6 +306,18 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
      * only the open playlist shows its groups ("almost like an accordion").
      */
     private fun paneRows(): List<PaneRow> {
+        if (sports) {
+            // Sports (Bikram, 2026-12-07): FOLLOWING and SPORTS as playlists, their groups under them, no guide, favourites or recent
+            val gs = allGroups()
+            val out = ArrayList<PaneRow>()
+            for (pl in listOf(SportsLive.FOLLOWING, SportsLive.SPORTS)) {
+                val mine = gs.filter { it.playlist == pl }
+                if (mine.isEmpty()) continue
+                out += PaneRow(HEAD_ROW, pl, pl, mine.sumOf { it.channels.size })
+                if (pl == openPl) mine.forEach { out += PaneRow(KEY_ROW, it.name, it.label, it.channels.size) }
+            }
+            return out
+        }
         val rows = arrayListOf(PaneRow(GUIDE_ROW, "", "TV guide", -1), PaneRow(KEY_ROW, FAV, "Favorites", Live.favorites().size), PaneRow(KEY_ROW, Live.RECENT, Live.RECENT, Live.recent().size))
         for ((pl, _) in Live.playlists()) {
             val gs = Live.groups.filter { it.playlist == pl }
@@ -181,7 +338,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun zap(d: Int) {
         val now = playing ?: return
         var list = groupChannels()
-        if (list.none { it.id == now.id }) list = Live.groups.firstOrNull { g -> g.channels.any { it.id == now.id } }?.channels ?: Live.groups.firstOrNull()?.channels ?: return
+        if (list.none { it.id == now.id }) list = allGroups().firstOrNull { g -> g.channels.any { it.id == now.id } }?.channels ?: allGroups().firstOrNull()?.channels ?: return
         val i = list.indexOfFirst { it.id == now.id }
         tune(list[(i + d + list.size) % list.size])
     }
@@ -274,6 +431,15 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun favorite(c: Live.Channel) {
+        if (sports) {
+            // a long OK follows or unfollows the game, as on the Sports page
+            val on = !Sports.following(c.id)
+            Sports.setFollowing(c.id, on)
+            android.widget.Toast.makeText(act, if (on) "Following ${c.name}" else "Unfollowed ${c.name}", android.widget.Toast.LENGTH_SHORT).show()
+            SportsLive.log("follow ${c.name}: $on")
+            if (s != S.NONE && s != S.BANNER) render()
+            return
+        }
         val on = Live.toggleFavorite(c)
         android.widget.Toast.makeText(act, if (on) "★ ${c.name} added to Favorites" else "☆ ${c.name} removed from Favorites", android.widget.Toast.LENGTH_SHORT).show()
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("favorite ${c.id} $on")
@@ -287,8 +453,13 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         when (s) {
             S.NONE, S.BANNER -> when {
                 // Single OK shows the info card, as with films; long OK is the favourite (Bikram, 2026-12-03 9:51 AM PT)
+                // sports: OK after every source failed (or none came) asks again now
+                ok && sports && dead -> { if (repeat == 0) retryNow() }
                 ok -> { if (repeat == 0) { close(); host.showInfo() } }
                 code == KeyEvent.KEYCODE_DPAD_LEFT -> openList()
+                // sports: Right is the playing game's sources (no playlists to manage)
+                code == KeyEvent.KEYCODE_DPAD_RIGHT && sports -> { if (repeat == 0) playing?.let { openSources(it, S.NONE) } }
+                code == KeyEvent.KEYCODE_DPAD_DOWN && sports -> return false
                 code == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (repeat == 0) { sideIdx = sideItems().indexOfFirst { it.go != null }.coerceAtLeast(0); s = S.SIDE; render() } }
                 code == KeyEvent.KEYCODE_DPAD_UP -> { if (repeat == 0) previous?.let { tune(it) } }
                 code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (repeat == 0) openRecent() }
@@ -300,11 +471,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 val list = groupChannels()
                 val n = list.size
                 when {
-                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> listIdx = (listIdx - 1 + n) % n
-                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> listIdx = (listIdx + 1) % n
-                    chUp && n > 0 -> listIdx = (listIdx - 8).coerceAtLeast(0)
-                    chDown && n > 0 -> listIdx = (listIdx + 8).coerceAtMost(n - 1)
-                    ok && n > 0 -> { val c = list[listIdx]; if (c.id == playing?.id) { close(); return true } else { tune(c); s = S.LIST } }
+                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> { listIdx = (listIdx - 1 + n) % n; dwell() }
+                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> { listIdx = (listIdx + 1) % n; dwell() }
+                    chUp && n > 0 -> { listIdx = (listIdx - 8).coerceAtLeast(0); dwell() }
+                    chDown && n > 0 -> { listIdx = (listIdx + 8).coerceAtMost(n - 1); dwell() }
+                    ok && n > 0 -> { val c = list[listIdx]; if (c.id == playing?.id && !(sports && (dead || c.copies.isEmpty()))) { close(); return true } else if (c.id == playing?.id) retryNow() else { tune(c); s = S.LIST } }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> openPane()
                     // Right on a channel: its sources
                     code == KeyEvent.KEYCODE_DPAD_RIGHT && n > 0 -> { if (repeat == 0) openSources(list[listIdx], S.LIST); return true }
@@ -411,6 +582,24 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             }
         }
         return true
+    }
+
+    /** Sports: the game the remote rests on for half a second has its sources fetched (scrolling past fetches nothing) */
+    private val dwellFetch = Runnable {
+        if (!sports || s != S.LIST) return@Runnable
+        groupChannels().getOrNull(listIdx)?.let { c -> SportsLive.fetch(c, "rested on") { if (s == S.LIST || s == S.GROUPS) render() } }
+    }
+    private fun dwell() { if (!sports) return; handler.removeCallbacks(dwellFetch); handler.postDelayed(dwellFetch, 500) }
+
+    /** Sports: OK when every source failed, or none came: the game is asked again now */
+    private fun retryNow() {
+        val c = playing ?: return
+        SportsLive.log("retry now ${c.name}")
+        handler.removeCallbacks(retryAll)
+        dead = false
+        host.flash("${c.name}: looking again…")
+        SportsLive.fetch(c, "retry", force = true) { n -> if (playing?.id == c.id) { if (n == 0) noSources(c) else tune(c) } }
+        close()
     }
 
     private val DPAD = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -570,6 +759,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         for (i in rows.indices) groupsPane.add(row(i), focus = i == paneIdx)
         groupsBox.addView(groupsPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         groupsPane.show()
+        // debug: the groups panel, for tools/screens/tests/sports-playback.sh
+        if (sports) SportsLive.log("groups: " + rows.joinToString(" | ") { r -> if (r.kind == HEAD_ROW) "${if (r.key == openPl) "v" else ">"} ${r.text}=${r.count}" else "${r.text}=${r.count}" } +
+            " @ " + (rows.getOrNull(paneIdx)?.text ?: ""))
     }
 
     private fun drawList() {
@@ -577,7 +769,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val list = groupChannels()
         val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(act.dp(10), 0, act.dp(10), act.dp(12)) }
         head.addView(act.label(groupName(group), 17f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(act.label("${list.size} channels", 13f, Ui.MUTED))
+        head.addView(act.label("${list.size} ${if (sports) "games" else "channels"}", 13f, Ui.MUTED))
         listBox.addView(head)
         if (list.isEmpty()) { listBox.addView(act.label("Nothing here yet", 15f, Ui.MUTED).apply { setPadding(act.dp(10), 0, 0, 0) }); return }
         listPane.clear()
@@ -588,6 +780,19 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)) }
             row.addView(act.label((i + 1).toString(), 14f, if (f) Ui.BG else Ui.MUTED).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(act.dp(30), LinearLayout.LayoutParams.WRAP_CONTENT))
             val mid = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(14), 0, act.dp(8), 0) }
+            if (sports) {
+                // a game: its sources so far (dimmed when it has none)
+                val none = SportsLive.fetched(c) && c.copies.isEmpty() && !SportsLive.busy(c)
+                mid.addView(act.label(c.name + if (Sports.following(c.id)) " ●" else "", 16f, if (none && !f) Ui.MUTED else fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
+                val note = when { SportsLive.busy(c) -> "Finding sources…"; none -> "No sources yet"; c.copies.isEmpty() -> c.group.substringAfter(" / "); else -> "${c.copies.size} source${if (c.copies.size == 1) "" else "s"}" }
+                mid.addView(act.label(note, 13f, if (f) Ui.ON_WHITE_ACCENT else if (none) Ui.MUTED else Ui.PEACH).apply { setPadding(0, act.dp(3), 0, 0) })
+                row.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (c.id == playing?.id) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
+                if (SportsLive.fetched(c) || c.copies.isNotEmpty()) row.addView(count(c, f))
+                focusBg(row, f)
+                if (none && !f) row.alpha = 0.6f
+                return row
+            }
             mid.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
             // the programme on now, from the guide
             val (now, _) = Epg.nowNext(c.tvg)
@@ -604,6 +809,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             listPane.add(row(i), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap }, focus = s == S.LIST && i == listIdx)
         listBox.addView(listPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         listPane.show()
+        // debug: the list, each game's sources so far, for tools/screens/tests/sports-playback.sh
+        if (sports) SportsLive.log("list ${groupName(group)}: " + list.joinToString(",") { c -> c.name + "=" + when { SportsLive.busy(c) -> "…"; SportsLive.fetched(c) -> c.copies.size.toString(); else -> "-" } } +
+            " @ " + (list.getOrNull(listIdx)?.name ?: ""))
     }
 
     /** The round badge with how many sources a channel has (red when none works) */
@@ -637,7 +845,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun drawBanner() {
         banner.removeAllViews()
         val c = playing ?: return
-        val num = (Live.groups.firstOrNull { it.name == c.group }?.channels?.indexOfFirst { it.id == c.id } ?: -1) + 1
+        val num = (allGroups().firstOrNull { it.name == c.group }?.channels?.indexOfFirst { it.id == c.id } ?: -1) + 1
         banner.addView(act.label(if (num > 0) num.toString() else "", 34f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(act.dp(80), LinearLayout.LayoutParams.WRAP_CONTENT))
         val mid = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -698,8 +906,12 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         })
     }
 
-    /** Live is closing: no more checks */
-    fun release() = sources.release()
+    /** Live is closing: no more checks, and no sports retries or fetches waiting */
+    fun release() {
+        sources.release()
+        handler.removeCallbacks(noPicture); handler.removeCallbacks(retryAll); handler.removeCallbacks(dwellFetch)
+        handler.removeCallbacksAndMessages(null)
+    }
 
     private fun drawSources() {
         sideBox.removeAllViews()

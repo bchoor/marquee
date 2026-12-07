@@ -37,7 +37,7 @@ object QuickMenu {
         val list = mutableListOf<Entry>()
         // a live or upcoming game: Play and Follow (kept apart from My List)
         if (Sports.isGame(item)) {
-            list += Session.playWord(item).let { w -> Entry(Icons.play(w.startsWith("Resume")), w) { play(activity, item) } }
+            list += Session.playWord(item).let { w -> Entry(Icons.play(w.startsWith("Resume")), w) { if (Sports.isLiveGame(item)) SportsLive.open(activity, item.id) else play(activity, item) } }
             val on = Sports.following(item.id)
             list += Entry(if (on) R.drawable.ic_mq_bookmark_added else R.drawable.ic_mq_bookmark, if (on) "Unfollow" else "Follow game") {
                 Sports.setFollowing(item.id, !on)

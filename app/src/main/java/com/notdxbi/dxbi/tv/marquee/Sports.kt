@@ -72,6 +72,13 @@ object Sports {
     @Volatile private var liveNow: List<LiveEvent> = emptyList()
     @Volatile private var upcoming: List<LiveEvent> = emptyList()
     @Volatile private var liveAt = 0L
+    /** The live add-on, from the last [loadLive] (SportsLive asks it for a game's sources) */
+    @Volatile var liveAddon: Addon? = null
+        private set
+    /** The games on now and their sport, as Sports shows them (SportsLive's channels) */
+    fun liveGames(): List<Pair<Item, String>> = liveNow.map { it.item to it.sport }
+    /** A game on now (it plays full screen like a Live TV channel); an upcoming one still opens its page */
+    fun isLiveGame(item: Item) = isGame(item) && liveNow.any { it.item.id == item.id }
     /** Whether the live events are over [LIVE_FRESH_MS] old, so opening the page reads them again */
     fun liveStale() = System.currentTimeMillis() - liveAt > (debugProp("sportsfresh").toIntOrNull()?.times(1000L) ?: LIVE_FRESH_MS)
 
@@ -102,6 +109,7 @@ object Sports {
     /** Reads the live add-on's Live now and Upcoming catalogs; Upcoming keeps what starts from now to the end of tomorrow here */
     suspend fun loadLive(addons: List<Addon>) = offMain {
         val addon = addons.firstOrNull(::live)
+        liveAddon = addon
         if (addon == null) { liveNow = emptyList(); upcoming = emptyList(); return@offMain }
         Api.liveBases = setOf(addon.base + "/")
         val (now, next) = coroutineScope {
