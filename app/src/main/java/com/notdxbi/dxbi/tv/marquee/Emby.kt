@@ -254,6 +254,26 @@ object Emby {
         }
     }
 
+    /**
+     * A sports replay's library copy, by its file: Sportarr says where it imported it, and Jellyfin sees the same
+     * path. Found by name (Jellyfin has no path filter, and the whole library is never read), then kept only when the
+     * path is that file. [names] are the names Jellyfin may have given it: Sportarr's title, or the file's own name.
+     */
+    suspend fun byPath(path: String, names: List<String>): List<Source> {
+        if (!signedIn || path.isBlank()) return emptyList()
+        for (name in names.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            val hits = obj("/Users/$userId/Items?Recursive=true&IncludeItemTypes=Episode,Movie&SearchTerm=" +
+                URLEncoder.encode(name, "UTF-8") + "&Fields=Path,MediaSources&EnableImages=false&EnableUserData=false")
+                .optJSONArray("Items").objects().filter { it.optString("Path") == path }
+            if (hits.isNotEmpty()) return hits.flatMap { one ->
+                val id = one.optString("Id")
+                val full = if (one.has("MediaSources")) one else obj("/Users/$userId/Items/$id?Fields=MediaSources,Path")
+                full.optJSONArray("MediaSources").objects().map { source(id, full, it) }
+            }
+        }
+        return emptyList()
+    }
+
     /** Marks a movie or an episode played on the server, so its own Continue watching drops it too. Quiet when it isn't there */
     suspend fun markPlayed(item: Item, videoId: String) {
         try { for (id in itemIds(item, videoId)) call("/Users/$userId/PlayedItems/$id", JSONObject()) } catch (_: Exception) { }

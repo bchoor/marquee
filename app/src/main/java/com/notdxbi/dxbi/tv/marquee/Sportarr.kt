@@ -16,7 +16,7 @@ object Sportarr {
     /** Where a sports download lands, for the Download panel (Bikram, 2026-12-07: "where is it getting downloaded to?") */
     val destination get() = "${Emby.serverName} · Sports"
 
-    class Event(val id: Int, val title: String, val hasFile: Boolean)
+    class Event(val id: Int, val title: String, val hasFile: Boolean, val filePath: String = "")
 
     /** Sportarr's event for a replay; null when Sportarr has none for that league and day */
     suspend fun find(item: Item, day: String): Event? {
@@ -25,7 +25,18 @@ object Sportarr {
         val o = try { Radarr.call("/sportarr/event?$q") as JSONObject } catch (e: ApiError) {
             if (e.message.orEmpty().startsWith("Sportarr has no") || e.message.orEmpty().startsWith("Sportarr doesn't follow")) return null else throw e
         }
-        return Event(o.optInt("eventId"), o.optString("title"), o.optBoolean("hasFile"))
+        return Event(o.optInt("eventId"), o.optString("title"), o.optBoolean("hasFile"), o.optString("filePath"))
+    }
+
+    /**
+     * A replay's copy in your library (Bikram, 2026-12-07: "does it show as a source?"): Sportarr's event says which
+     * file it imported, and Jellyfin's item for that file plays like a film's library copy. Empty until it's imported.
+     */
+    suspend fun librarySources(item: Item, day: String): List<Source> {
+        if (!enabled) return emptyList()
+        val ev = find(item, day)?.takeIf { it.hasFile && it.filePath.isNotEmpty() } ?: return emptyList()
+        val file = ev.filePath.substringAfterLast('/').substringBeforeLast('.')
+        return Emby.byPath(ev.filePath, listOf(ev.title, item.name, file))
     }
 
     suspend fun hasFile(eventId: Int): Boolean = (Radarr.call("/sportarr/event/$eventId") as JSONObject).optBoolean("hasFile")

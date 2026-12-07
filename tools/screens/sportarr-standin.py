@@ -7,7 +7,9 @@ Answers what marquee-server's server/internal/sportarr/sportarr.go asks, in Spor
                                              Abu Dhabi Grand Prix - Qualifying (168, Dec 6) and - Race (169, Dec 7)
                                              (the stand-in replay is SerioussportSync's Abu Dhabi Grand Prix, 2025-12-07);
                                              other seasons and leagues: no records
-  GET  /api/events/{id}                      the event (hasFile false)
+  GET  /api/events/{id}                      the event (hasFile false; with the file on, event 169 has hasFile true and
+                                             filePath "/data/sports/Formula 1/Season 2026/Abu.mkv", and the season list
+                                             says hasFile but, as Sportarr's does, no filePath)
   POST /api/event/{id}/search                {"results":[...]} as Sportarr gives it: the whole season, so 5 releases,
                                              3 of the Abu Dhabi race, its qualifying and the Qatar race (the server must
                                              keep only the 3); EMPTY=1: no results
@@ -16,6 +18,7 @@ Answers what marquee-server's server/internal/sportarr/sportarr.go asks, in Spor
   GET  /api/queue                            the queue
   DELETE /api/queue/{id}                     takes it out
   GET  /state                                (not Sportarr's) what was grabbed and deleted, for the test
+  POST /test/file {"on": true|false}         (not Sportarr's) event 169 has its file or not (FILE=1 starts it on)
 Every call is logged to LOGFILE as "METHOD path" (grabs as "GRAB event guid title"); no keys are logged.
 Usage: sportarr-standin.py PORT LOGFILE"""
 import json, os, sys, time
@@ -24,6 +27,8 @@ from urllib.parse import urlparse, parse_qs
 
 PORT = int(sys.argv[1]); LOG = open(sys.argv[2], "a")
 EMPTY = os.environ.get("EMPTY") == "1"
+FILE = {"on": os.environ.get("FILE") == "1"}   # event 169 imported (tools/screens/tests/sports-library.sh)
+FILE_PATH = "/data/sports/Formula 1/Season 2026/Abu.mkv"
 KEY = "test"
 
 LEAGUES = [{"id": 1, "name": "Formula 1"}, {"id": 2, "name": "UFC"}]
@@ -48,6 +53,14 @@ RESULTS = [
     release("g-ad-quali", "Formula1.2025.Abu.Dhabi.Grand.Prix.Qualifying.1080p.WEB.h264-GROUP", 3_200_000_000, "Torrent", 25),
     release("g-qatar", "Formula1.2025.Qatar.Grand.Prix.2160p.WEB.h265-BILLIE", 15_000_000_000, "Usenet"),
 ]
+
+def event(e, full):
+    """An event as Sportarr answers it: 169 has its file when FILE is on; only the event itself says where"""
+    e = dict(e)
+    if e["id"] == 169 and FILE["on"]:
+        e["hasFile"] = True
+        if full: e["filePath"] = FILE_PATH
+    return e
 
 QUEUE = {}   # queue id -> {event, release, size, at}
 STATE = {"grabs": [], "deleted": []}
@@ -75,16 +88,18 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path); p = u.path; q = parse_qs(u.query)
         LOG.write("%s %s\n" % (method, self.path)); LOG.flush()
         if p == "/state": return self.send(200, STATE)
+        if method == "POST" and p == "/test/file":
+            FILE["on"] = bool(self.body().get("on")); return self.send(200, FILE)
         if self.headers.get("X-Api-Key") != KEY: return self.send(401, {"message": "Unauthorized"})
         parts = p.strip("/").split("/")
         if method == "GET" and p == "/api/leagues": return self.send(200, LEAGUES)
         if method == "GET" and len(parts) == 4 and parts[:2] == ["api", "leagues"] and parts[3] == "events":
             season = q.get("season", [""])[0]
-            recs = [e for e in EVENTS.values() if str(e["leagueId"]) == parts[2] and e["eventDate"].startswith(season)] if season else []
+            recs = [event(e, False) for e in EVENTS.values() if str(e["leagueId"]) == parts[2] and e["eventDate"].startswith(season)] if season else []
             return self.send(200, {"totalPages": 1, "page": 1, "records": recs})
         if method == "GET" and len(parts) == 3 and parts[:2] == ["api", "events"] and parts[2].isdigit():
             e = EVENTS.get(int(parts[2]))
-            return self.send(200, e) if e else self.send(404, {"message": "Event not found"})
+            return self.send(200, event(e, True)) if e else self.send(404, {"message": "Event not found"})
         if method == "POST" and len(parts) == 4 and parts[:2] == ["api", "event"] and parts[3] == "search":
             if int(parts[2]) not in EVENTS: return self.send(404, {"message": "Event not found"})
             time.sleep(1.5)   # a live search takes a while

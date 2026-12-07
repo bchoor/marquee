@@ -129,6 +129,8 @@ type Event struct {
 	LeagueID  int    `json:"leagueId"`
 	EventDate string `json:"eventDate"`
 	HasFile   bool   `json:"hasFile"`
+	// FilePath is where Sportarr imported it ("/data/sports/…"); Jellyfin sees the same path
+	FilePath string `json:"filePath"`
 }
 
 // leagueNames: SerioussportSync's id prefix to Sportarr's league name.
