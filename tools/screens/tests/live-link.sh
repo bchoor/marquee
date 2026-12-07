@@ -98,7 +98,7 @@ NEED=$(grep -o 'Stream needs: [^|]*' "$WORK/panel.txt" | head -1)
 RATE=$(python3 -c "import os,sys; d=sys.argv[1]; f=[os.path.getsize(os.path.join(d,x)) for x in os.listdir(d) if x.endswith('.ts')]; print('%.2f' % (sum(f)/len(f)*8/2/1e6))" "$WORK/h")
 if python3 -c "import re,sys; m=re.search(r'(\d+) Mbps', sys.argv[1]); sys.exit(0 if m and abs(int(m.group(1)) - float(sys.argv[2])) <= 1 else 1)" "$NEED" "$RATE"; then res C12 1 "panel '$NEED'; stand-in $RATE Mbps"
 else res C12 0 "panel '${NEED:-no row}'; stand-in $RATE Mbps"; fi
-CH=$($A logcat -d -s MarqueeLive:D | grep -o 'stats chart .*' | tail -1); echo "$CH" > "$OUT/chart-spiky.txt"
+CH=$($A logcat -d -s MarqueeLive:D | grep -o 'stats chart bars .*' | tail -1); echo "$CH" > "$OUT/chart-spiky.txt"
 BARS=$(echo "$CH" | grep -o 'bars [0-9]*' | grep -o '[0-9]*')
 CNEED=$(echo "$CH" | grep -o 'needs [0-9]* bps' | grep -o '[0-9]*')
 if [ "${BARS:-0}" = 30 ]; then res L1 1 "$CH"; else res L1 0 "chart '${CH:-no chart line}'"; fi
@@ -110,8 +110,12 @@ if echo "$CH" | grep -q 'each bar = 1 s' && echo "$CH" | grep -q 'stream needs [
   && [ "$(echo "$CUTS" | grep -c ' cut 0$')" = 3 ]; then res L3 1 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"
 else res L3 0 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"; fi
 # the screen dump: paused (uiautomator doesn't dump while video plays), into a fresh file, or a loud fail
-$A shell input keyevent 127; sleep 1
-$A shell rm -f /sdcard/ui.xml; $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml" 2>/dev/null
+# (the panel redraws each second, so a dump can miss its idle moment: up to 5 tries)
+$A shell input keyevent 127; sleep 2
+for i in 1 2 3 4 5; do
+  $A shell rm -f /sdcard/ui.xml; $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml" 2>/dev/null
+  grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml" && break; sleep 1
+done
 $A shell input keyevent 126
 ROW=$(grep -o 'text="Last 30 s"' "$OUT/ui-stats-spiky.xml" | wc -l | tr -d ' ')
 BLK=$(grep -c '[▁▂▃▄▅▆▇█]' "$OUT/ui-stats-spiky.xml")
