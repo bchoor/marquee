@@ -1120,11 +1120,13 @@ class PlayerControls(
         val seconds = link.lastSeconds()
         val needs = needsBits()
         val chart = seconds.takeIf { s -> s.any { it > 0 } }?.let { s ->
-            StatsPanel.Chart(s, needs, "Last 30 s · each bar = 1 s" +
-                (needs?.let { " · dashes = what the stream needs (%.0f Mbps)".format(it / 1_000_000f) } ?: "") +
-                " · peak %.0f Mbps".format(link.peakBits() / 1_000_000f))
+            StatsPanel.Chart(s, needs, listOfNotNull(
+                "Last 30 s · each bar = 1 s",
+                needs?.let { "- - -  stream needs %.0f Mbps".format(it / 1_000_000f) },
+                "Busiest second: %.0f Mbps".format(link.peakBits() / 1_000_000f),
+            ))
         }
-        if (LogFile.debugLogging && chart != null) Timber.tag("MarqueeLive").d("stats chart bars ${seconds.size}, needs ${needs ?: 0} bps, peak ${link.peakBits()} bps | ${chart.caption}")
+        if (LogFile.debugLogging && chart != null) Timber.tag("MarqueeLive").d("stats chart bars ${seconds.size}, needs ${needs ?: 0} bps, peak ${link.peakBits()} bps | ${chart.caption.joinToString(" / ")}")
         return StatsPanel.Column(
             "Connection", R.drawable.ic_stats,
             status, color,

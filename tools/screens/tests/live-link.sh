@@ -12,7 +12,8 @@
 #     stand-in's own rate (its segments' average size over 2 s) within 1 Mbps
 #  L1-L4 (Bikram's card, 2026-12-06: "a real 30-bar chart across the column, with a line marking what the stream needs and
 #     a caption explaining it"), same panel. L1 the chart has 30 bars, one a second. L2 its dashed line is at the stand-in's
-#     rate within 1 Mbps. L3 its caption says "each bar = 1 s", "dashes = what the stream needs" and the peak. L4 no
+#     rate within 1 Mbps. L3 its caption says "each bar = 1 s", "stream needs N Mbps" and the busiest second, each line
+#     whole on screen (not cut). L4 no
 #     "Last 30 s" text row is left, and no block characters are on screen (uiautomator).
 set -u
 OUT=${OUT:-screens}
@@ -103,13 +104,20 @@ CNEED=$(echo "$CH" | grep -o 'needs [0-9]* bps' | grep -o '[0-9]*')
 if [ "${BARS:-0}" = 30 ]; then res L1 1 "$CH"; else res L1 0 "chart '${CH:-no chart line}'"; fi
 if [ -n "$CNEED" ] && python3 -c "import sys; sys.exit(0 if abs(int(sys.argv[1])/1e6 - float(sys.argv[2])) <= 1 else 1)" "$CNEED" "$RATE"; then res L2 1 "line at $CNEED bps; stand-in $RATE Mbps"
 else res L2 0 "line at '${CNEED}' bps; stand-in $RATE Mbps"; fi
-if echo "$CH" | grep -q 'each bar = 1 s' && echo "$CH" | grep -q 'dashes = what the stream needs ([0-9]* Mbps)' && echo "$CH" | grep -q 'peak [0-9]* Mbps'; then res L3 1 "caption '${CH#*| }'"
-else res L3 0 "caption '${CH#*| }'"; fi
-$A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml"
+# L3 also: each caption line as drawn is whole (its own log of the line's ellipsis count), so nothing is cut on screen
+CUTS=$($A logcat -d -s MarqueeLive:D | grep -o "stats chart caption '.*' cut -*[0-9]*" | tail -3); echo "$CUTS" >> "$OUT/chart-spiky.txt"
+if echo "$CH" | grep -q 'each bar = 1 s' && echo "$CH" | grep -q 'stream needs [0-9]* Mbps' && echo "$CH" | grep -q 'Busiest second: [0-9]* Mbps' \
+  && [ "$(echo "$CUTS" | grep -c ' cut 0$')" = 3 ]; then res L3 1 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"
+else res L3 0 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"; fi
+# the screen dump: paused (uiautomator doesn't dump while video plays), into a fresh file, or a loud fail
+$A shell input keyevent 127; sleep 1
+$A shell rm -f /sdcard/ui.xml; $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml" 2>/dev/null
+$A shell input keyevent 126
 ROW=$(grep -o 'text="Last 30 s"' "$OUT/ui-stats-spiky.xml" | wc -l | tr -d ' ')
 BLK=$(grep -c '[▁▂▃▄▅▆▇█]' "$OUT/ui-stats-spiky.xml")
 CAP=$(grep -o 'text="Last 30 s · each bar[^"]*"' "$OUT/ui-stats-spiky.xml" | head -1)
-if ! grep -q 'Last 30 s:' "$WORK/panel.txt" && [ "$ROW" = 0 ] && [ "$BLK" = 0 ] && [ -n "$CAP" ]; then res L4 1 "no 'Last 30 s' row in the log or on screen; no block characters; on screen: $CAP"
+if ! grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml"; then res L4 0 "no fresh screen dump"
+elif ! grep -q 'Last 30 s:' "$WORK/panel.txt" && [ "$ROW" = 0 ] && [ "$BLK" = 0 ] && [ -n "$CAP" ]; then res L4 1 "no 'Last 30 s' row in the log or on screen; no block characters; on screen: $CAP"
 else res L4 0 "row in log $(grep -c 'Last 30 s:' "$WORK/panel.txt"); row on screen $ROW; block lines $BLK; caption '$CAP'"; fi
 
 # C2: a steady 4 Mbps line

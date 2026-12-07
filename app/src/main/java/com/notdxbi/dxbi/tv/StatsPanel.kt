@@ -14,7 +14,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import com.notdxbi.dxbi.tv.marquee.LogFile
 import com.notdxbi.dxbi.tv.marquee.Ui
+import timber.log.Timber
 import com.notdxbi.dxbi.tv.marquee.round
 
 /**
@@ -44,7 +46,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
      * One bar a second, and a dashed line at what the stream needs (both bits a second), with a caption that says so
      * (Bikram, 2026-12-06: the "Last 30 s" blocks wrapped to two lines and couldn't be read; he picked a real chart)
      */
-    data class Chart(val values: List<Long>, val needs: Long?, val caption: String)
+    data class Chart(val values: List<Long>, val needs: Long?, val caption: List<String>)
     /** "── Thumbnail Scrubbing ──" and its rows */
     data class Section(val title: String, val rows: List<Pair<String, String?>>)
 
@@ -220,7 +222,14 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
                 ch.needs?.takeIf { it > 0 }?.let { val y = (h - h * it / top).coerceIn(1f, h - 1f); canvas.drawLine(0f, y, width.toFloat(), y, dash) }
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28)).apply { topMargin = dp(6) })
-        cell.addView(text(ch.caption, 11f, Ui.MUTED, lines = 2), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3); bottomMargin = dp(4) })
+        // the caption one short line each, so none is cut (the column is narrow)
+        ch.caption.forEachIndexed { i, line ->
+            val t = text(line, 11f, Ui.MUTED)
+            cell.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(if (i == 0) 3 else 1); if (i == ch.caption.lastIndex) bottomMargin = dp(4) })
+            // debug builds: whether the line fits as drawn (tools/screens/tests/live-link.sh L3)
+            if (LogFile.debugLogging) t.post { Timber.tag("MarqueeLive").d("stats chart caption '$line' cut ${t.layout?.getEllipsisCount(0) ?: -1}") }
+        }
     }
 
     private fun bar(cell: LinearLayout, b: Bar) {
