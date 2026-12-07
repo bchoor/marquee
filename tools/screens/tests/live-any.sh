@@ -6,7 +6,7 @@
 #  G1 /c1.m3u8 (live HLS, no end): "live stream found" logged, the cushion starts; a 10 s gap makes one stall and the aim grows
 #  G2 same stream: Stats > Connection is the live column (Cushion, Longest gap, Delivery rows)
 #  G3 /vod.m3u8 (a rerun: HLS with an end): no "live stream found", no cushion line; 9 skips of 10 s forward move the
-#     player there (the stand-in is asked for segment 45 or later within 8 s)
+#     player there (the player's position 3 s after the last skip is within 3 s of where it aimed + 3 s, and 90 s or more)
 #  G4 /film.mp4: no "live stream found", no cushion line, and a first frame
 set -u
 OUT=${OUT:-screens}
@@ -64,13 +64,15 @@ if echo "$P" | grep -q 'Cushion: [^n]' && echo "$P" | grep -q 'Longest gap: [^n]
 # ---- G3: a rerun (an HLS with an end)
 play vod.m3u8
 sleep 15
+$A logcat -c
 for i in 1 2 3 4 5 6 7 8 9; do $A shell input keyevent 22; sleep 0.3; done
-AT=$(date +%s)
 sleep 8
-L=$(elog); echo "$L" > "$OUT/log-any-vod.txt"; cp "$WORK/server.log" "$OUT/server-any-vod.log"
-FAR=$(awk -v t="$AT" '$1 >= t && match($2, /s[0-9]+\.ts$/) {n = substr($2, RSTART + 1, RLENGTH - 4) + 0; if (n > m) m = n} END {print m + 0}' "$WORK/server.log")
-if ! echo "$L" | grep -q 'live stream found\|cushion target' && [ "$FAR" -ge 45 ]; then res G3 1 "no live lines; furthest segment asked after the skips: s$FAR"
-else res G3 0 "live lines: $(echo "$L" | grep -c 'live stream found\|cushion target'); furthest segment after the skips: s$FAR"; fi
+L=$(elog); S=$($A logcat -d -s MarqueeSeek:D | grep -v '^-'); echo "$L" > "$OUT/log-any-vod.txt"; echo "$S" >> "$OUT/log-any-vod.txt"; cp "$WORK/server.log" "$OUT/server-any-vod.log"
+AIM=$(echo "$S" | grep -o 'to [0-9]* ms' | tail -1 | grep -o '[0-9]*')
+POS=$(echo "$S" | grep -o 'position [0-9]* ms' | tail -1 | grep -o '[0-9]*')
+LIVE=$(echo "$L" | grep -c 'live stream found\|cushion target')
+if [ "$LIVE" = 0 ] && [ -n "$AIM" ] && [ -n "$POS" ] && [ "$AIM" -ge 90000 ] && [ "$POS" -ge $(( AIM + 0 )) ] && [ "$POS" -le $(( AIM + 6000 )) ]; then res G3 1 "no live lines; last skip aimed at $AIM ms, player at $POS ms 3 s later; $(echo "$S" | grep -c skip) skips"
+else res G3 0 "live lines $LIVE; last skip aimed at '$AIM' ms, player at '$POS' ms 3 s later; $(echo "$S" | grep -c skip) skips"; fi
 
 # ---- G4: a film
 play film.mp4

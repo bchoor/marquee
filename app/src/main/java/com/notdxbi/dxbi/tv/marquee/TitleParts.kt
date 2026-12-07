@@ -74,10 +74,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     override fun getItemCount() = items.size + (if (more > 0) 1 else 0) + (if (fetch != null) 1 else 0)
 
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
-    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "", val fetch: Fetch? = null)
+    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "", val fetch: Fetch? = null, val check: String = "")
 
     /** The cards as they are now (DOWN marks read live) */
-    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, TorBox.status(s)?.badge.orEmpty()) }
+    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, TorBox.status(s)?.badge.orEmpty(), check = if (download) "" else LiveProbe.summary(s.url)) }
         .toMutableList().apply { fetch?.let { add(fetchPos(), Card(null, 0, false, false, 0, download, compact, fetch = it)) } } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
@@ -247,8 +247,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         }
         h.pic.setTextColor(pfg)
         h.pic.background = round(pbg, 3, ctx)
-        h.snd.text = s.soundLabel
-        h.snd.visibility = if (s.soundLabel.isEmpty()) View.GONE else View.VISIBLE
+        // a live event's source checked while another played (LiveSources): its picture, language and delivery
+        val checked = if (download) "" else LiveProbe.summary(s.url)
+        h.snd.text = listOf(s.soundLabel, if (checked.isEmpty()) "" else "Checked: $checked").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        h.snd.visibility = if (h.snd.text.isEmpty()) View.GONE else View.VISIBLE
 
         h.bolt.visibility = if (s.instant && !s.local) View.VISIBLE else View.GONE
         h.tags.removeAllViews()

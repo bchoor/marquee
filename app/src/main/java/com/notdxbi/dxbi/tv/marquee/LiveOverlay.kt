@@ -68,11 +68,6 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private var srcIdx = 0
     private var srcFrom = S.NONE
     private var guideIdx = 0
-    /** Quiet checks of the playing channel's other sources (LiveProbe): results this tune, whether the offer was decided, the source offered */
-    private val checks = HashMap<Int, LiveProbe.Result>()
-    private var decided = false
-    private var offerIdx = -1
-    private var tuneGen = 0
 
     private val SEE = Ui.PANEL
     private val SEE_2 = Ui.LIVE_SEE_2
@@ -86,8 +81,6 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val menu = SideMenu(act, "live") { key -> close(); if (key != "live") host.browse(key) }
     private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.SHEET); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
-    /** "Better source found": top right, over the channel, for 10 s */
-    private val offerBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.SHEET_PANEL, 14, act); setPadding(act.dp(24), act.dp(18), act.dp(24), act.dp(18)); visibility = View.GONE }
 
     // every pane the remote moves through scrolls one way: Ui's PaneList keeps the remote's row whole on screen
     private val sidePane = PaneList(act, "right")
@@ -108,14 +101,12 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         root.addView(banner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(act.dp(40), 0, act.dp(40), act.dp(32)) })
         recentBox.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Ui.NAVY_CLEAR, Ui.MENU_SHUT))
         root.addView(recentBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        root.addView(offerBox, FrameLayout.LayoutParams(act.dp(420), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, act.dp(36), act.dp(40), 0) })
         parent.addView(root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
     /** Loads the playlist and starts the last channel watched */
     fun start() {
-        handler.removeCallbacks(probeTick)
-        handler.postDelayed(probeTick, 1_000)
+        sources.start()
         val first = Live.channels.isEmpty()
         Live.load(act, cached = { if (playing == null) startFirst() }) { fresh ->
             if (playing == null) startFirst()
@@ -209,7 +200,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     /** Back: closes what's open (true), or nothing was open (false) */
-    fun back(): Boolean = if (offerIdx >= 0 && (s == S.NONE || s == S.BANNER)) { hideOffer("stays on source ${copy + 1}"); true } else when (s) {
+    fun back(): Boolean = if (sources.offering && (s == S.NONE || s == S.BANNER)) { sources.stay(); true } else when (s) {
         // Back while watching opens Marquee's side menu over the channel (Bikram, 2026-11-27); a page picked there leaves Live
         S.NONE, S.BANNER -> { openRail(fromPlayback = true); true }
         S.GROUPS -> { s = S.LIST; render(); true }
@@ -245,8 +236,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         // (decided when OK goes down: an OK that opened a panel must not act again in it when let go)
         val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
         // the "Better source found" offer takes OK while nothing else is open
-        if (isOk && offerIdx >= 0 && (s == S.NONE || s == S.BANNER) && e.action == KeyEvent.ACTION_DOWN) {
-            if (e.repeatCount == 0) acceptOffer()
+        if (isOk && sources.offering && (s == S.NONE || s == S.BANNER) && e.action == KeyEvent.ACTION_DOWN) {
+            if (e.repeatCount == 0) sources.accept()
             eaten.add(code)
             return true
         }
@@ -684,126 +675,31 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         sidePane.show()
     }
 
-    /** A source's line in the Sources panel: Source 2 · 1080p · English · 2.4×, or "checking…" until its check is done */
+    /** A source's line in the Sources panel: the playing channel's from its checks (LiveSources), another's from what LiveProbe holds */
     private fun sourceLine(c: Live.Channel, i: Int): String {
-        val u = c.copies[i].url
+        if (c.id == playing?.id) return sources.line(i)
         val head = "Source ${i + 1}"
-        if (c.id == playing?.id && i == copy) {
-            val now = host.now()
-            val h = now.height ?: c.copies[i].height
-            return listOf(head, if (h > 0) "${h}p" else "", LiveProbe.langName(lang(now.lang)), now.delivery?.let { "%.1f×".format(java.util.Locale.US, it) } ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
-        }
-        val r = (if (c.id == playing?.id) checks[i] else null) ?: LiveProbe.known(u)
-        return when {
-            r == null && LiveProbe.refuses(u) -> "$head · not checked (host allows one stream)"
-            r == null -> "$head · checking…"
-            r.error != null -> "$head · no answer"
-            else -> listOf(head, r.res, LiveProbe.langName(r.lang), r.delivery?.let { "%.1f×".format(java.util.Locale.US, it) } ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
-        }
+        val d = sources.details(c.copies[i].url)
+        return if (d.isEmpty()) listOf(head, c.copies[i].res).filter { it.isNotEmpty() }.joinToString(" · ") else "$head · $d"
     }
 
-    private fun lang(l: String?) = l?.takeUnless { it.isEmpty() || it == "und" }
+    private fun newSource() = sources.newSource()
 
-    /** A new channel or source: its checks start over (results already known are kept by LiveProbe) */
-    private fun newSource() {
-        tuneGen++
-        checks.clear()
-        decided = false
-        LiveProbe.cancel("new source")
-        if (offerIdx >= 0) hideOffer("closed for a new source")
-    }
-
-    /**
-     * Every second: after 20 s without a stall, the next unchecked source is checked (one at a time); a stall stops a
-     * running check. When all are done, a clearly better one is offered once.
-     */
-    private val probeTick: Runnable = object : Runnable {
-        override fun run() {
-            handler.postDelayed(this, 1_000)
-            val c = playing ?: return
-            if (c.copies.size < 2) return
-            val smooth = host.smoothMs()
-            if (LiveProbe.busy) { if (smooth == 0L) LiveProbe.cancel("stall"); return }
-            if (smooth < 20_000) return
-            val next = c.copies.indices.firstOrNull { it != copy && it !in checks && LiveProbe.known(c.copies[it].url) == null && !LiveProbe.refuses(c.copies[it].url) }
-            if (next == null) { if (!decided) { decided = true; offer(c) }; return }
-            val gen = tuneGen
-            val label = "source ${next + 1} of ${c.copies.size}"
-            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("probe $label starts after ${smooth / 1000} s smooth")
-            LiveProbe.start(c.copies[next].url, label) { r ->
-                if (gen != tuneGen) return@start
-                checks[next] = r
-                if (s == S.SOURCES) render()
-            }
-        }
-    }
-
-    /**
-     * Offers a source only when it is clearly better (Bikram, 2026-12-06: "better connection quality, better resolution,
-     * then we ask"; "there's also language"): a bigger picture delivered at 1.5× real time or more, or, at the same
-     * picture, the sound in the app's audio language when the playing one isn't.
-     */
-    private fun offer(c: Live.Channel) {
-        val now = host.now()
-        val nowH = now.height ?: c.copies.getOrNull(copy)?.height ?: 0
-        val nowLang = lang(now.lang)
-        val pref = Prefs.audioLanguage
-        val prefOk = pref != null && LiveProbe.sameLang(nowLang, pref)
-        val good = c.copies.indices.filter { it != copy }.mapNotNull { i ->
-            (checks[i] ?: LiveProbe.known(c.copies[i].url))?.takeIf { it.error == null && (it.delivery ?: 0f) >= 1.5f }?.let { i to it }
-        }
-        // a bigger picture, unless it would take away the sound in the app's language
-        val bigger = good.filter { (_, r) -> r.height > nowH && !(prefOk && lang(r.lang) != null && !LiveProbe.sameLang(r.lang, pref)) }
-            .maxWithOrNull(compareBy<Pair<Int, LiveProbe.Result>>({ it.second.height }, { if (LiveProbe.sameLang(it.second.lang, pref)) 1 else 0 }, { it.second.delivery ?: 0f }))
-        val speech = if (bigger == null && pref != null && !prefOk) good.filter { (_, r) -> r.height >= nowH && LiveProbe.sameLang(r.lang, pref) }.maxByOrNull { it.second.delivery ?: 0f } else null
-        val nowText = listOf(if (nowH > 0) "${nowH}p" else "?", LiveProbe.langName(nowLang).ifEmpty { "?" }, now.delivery?.let { "%.1f×".format(java.util.Locale.US, it) } ?: "?").joinToString(" · ")
-        val pick = bigger ?: speech
-        if (pick == null) {
-            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("probe none better (now $nowText, ${good.size} of ${c.copies.size - 1} others at 1.5× or more)")
-            return
-        }
-        val (i, r) = pick
-        val title = listOf("Source ${i + 1}", r.res, LiveProbe.langName(r.lang)).filter { it.isNotEmpty() }.joinToString(" · ")
-        val why = if (pick === bigger) "bigger picture (${r.res} vs ${if (nowH > 0) "${nowH}p" else "?"}), ${"%.1f×".format(java.util.Locale.US, r.delivery ?: 0f)} real time"
-            else "${LiveProbe.langName(r.lang)} sound, ${"%.1f×".format(java.util.Locale.US, r.delivery ?: 0f)} real time"
-        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("probe offer source ${i + 1}: $title · ${"%.1f×".format(java.util.Locale.US, r.delivery ?: 0f)} (now source ${copy + 1}: $nowText)")
-        offerIdx = i
-        offerBox.removeAllViews()
-        offerBox.addView(act.label("Better source found", 18f, Ui.TEXT, bold = true))
-        offerBox.addView(act.label(title, 16f, Ui.PEACH, bold = true).apply { setPadding(0, act.dp(8), 0, 0) })
-        offerBox.addView(act.label(why, 13f, Ui.MUTED, lines = 2).apply { setPadding(0, act.dp(4), 0, 0) })
-        val keys = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, act.dp(14), 0, 0) }
-        keys.addView(act.label("OK  Switch", 14f, Ui.BG, bold = true).apply { background = round(Color.WHITE, 6, act); setPadding(act.dp(12), act.dp(6), act.dp(12), act.dp(6)) })
-        keys.addView(act.label("Back  Stay", 14f, Ui.MUTED).apply { setPadding(act.dp(18), 0, 0, 0) })
-        offerBox.addView(keys)
-        offerBox.visibility = View.VISIBLE
-        handler.removeCallbacks(offerGone)
-        handler.postDelayed(offerGone, 10_000)
-    }
-
-    private val offerGone = Runnable { hideOffer("expired, stays on source ${copy + 1}") }
-
-    private fun hideOffer(why: String) {
-        if (offerIdx < 0) return
-        offerIdx = -1
-        handler.removeCallbacks(offerGone)
-        offerBox.visibility = View.GONE
-        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("probe offer $why")
-    }
-
-    private fun acceptOffer() {
-        val c = playing ?: return
-        val i = offerIdx
-        hideOffer("taken, switching to source ${i + 1}")
-        if (i in c.copies.indices) tune(c, i)
+    /** The checks of the playing channel's other copies and the "Better source found" offer */
+    private val sources: LiveSources by lazy {
+        LiveSources(act, root, object : LiveSources.Host {
+            override fun smoothMs() = host.smoothMs()
+            override fun now() = host.now()
+            override fun urls() = playing?.copies?.map { it.url }.orEmpty()
+            override fun heights() = playing?.copies?.map { it.height }.orEmpty()
+            override fun current() = copy
+            override fun switchTo(i: Int) { playing?.let { tune(it, i) } }
+            override fun changed() { if (s == S.SOURCES) render() }
+        })
     }
 
     /** Live is closing: no more checks */
-    fun release() {
-        handler.removeCallbacks(probeTick)
-        handler.removeCallbacks(offerGone)
-        LiveProbe.cancel("left live")
-    }
+    fun release() = sources.release()
 
     private fun drawSources() {
         sideBox.removeAllViews()

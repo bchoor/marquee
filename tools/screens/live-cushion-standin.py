@@ -16,6 +16,7 @@ Sources for the source checks (tools/screens/tests/live-probe.sh), each its own 
 - /one/<...>: the same, on a host that allows one stream: the first source asked for owns it, any other gets 429
 - MEDIA_DIR/playlist.m3u, when there, is the channel list served
 - /vod.m3u8: every segment and an end (a rerun: not live)
+- /s/m/..., /s/one/...: the /m/ and /one/ sources under /s/, where a title page's test sources live
 Usage: live-cushion-standin.py PORT LOGFILE MEDIA_DIR [MBPS_PATTERN]"""
 import os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -80,6 +81,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split("?")[0]
+        # /s/m/..., /s/one/...: the same sources, as a title page's test sources (TitleActivity testOrder: $base/s/<name>)
+        if p.startswith("/s/m/") or p.startswith("/s/one/"): p = p[2:]
         while time.time() < gap_until(p): time.sleep(0.1)
         kind = "application/octet-stream"
         m = SRC.match(p); pace = 0

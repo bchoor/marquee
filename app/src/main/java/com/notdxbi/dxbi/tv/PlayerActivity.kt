@@ -441,6 +441,37 @@ class PlayerActivity : AppCompatActivity() {
         (controls as? PlayerControls)?.liveBehind = ::behindLive
         handler.removeCallbacks(cushionTick)
         handler.postDelayed(cushionTick, 1_000)
+        // a live event with other sources: they are checked quietly, and a clearly better one offered (as Live TV's copies)
+        if (live == null && liveSources == null) com.notdxbi.dxbi.tv.marquee.Play.liveChoices()?.let { (list, at) ->
+            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live event with ${list.size} sources, playing source ${at + 1}")
+            liveSources = com.notdxbi.dxbi.tv.marquee.LiveSources(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveSources.Host {
+                override fun smoothMs() = LiveCushion.smoothMs()
+                override fun now() = liveNow()
+                override fun urls() = list.map { it.url }
+                override fun heights() = list.map { it.res }
+                override fun current() = at
+                override fun switchTo(i: Int) {
+                    com.notdxbi.dxbi.tv.marquee.Play.switchTo = list[i]
+                    // a live event starts the new source at its live edge, not at this one's spot
+                    finishWith(switch = true, positionMs = 0L)
+                }
+            }).also { it.newSource(); it.start() }
+        }
+    }
+
+    /** OK went down on the offer: its release is eaten too */
+    private var offerOkDown = false
+
+    /** A live event's source checks (not Live TV's, which LiveOverlay holds) */
+    private var liveSources: com.notdxbi.dxbi.tv.marquee.LiveSources? = null
+
+    /** The playing source as the player has it: picture height, sound language, delivery */
+    private fun liveNow(): com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now {
+        val exo = player
+        val audio = exo?.currentTracks?.groups?.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+        val lang = audio?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
+        return com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now(exo?.videoFormat?.height?.takeIf { it > 0 }, lang ?: exo?.audioFormat?.language,
+            (controls as? PlayerControls)?.liveDelivery())
     }
 
     private val cushionTick = object : Runnable {
@@ -1076,13 +1107,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 override fun behindMs() = behindLive()
                 override fun smoothMs() = LiveCushion.smoothMs()
-                override fun now(): com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now {
-                    val exo = player
-                    val audio = exo?.currentTracks?.groups?.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-                    val lang = audio?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
-                    return com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now(exo?.videoFormat?.height?.takeIf { it > 0 }, lang ?: exo?.audioFormat?.language,
-                        (controls as? PlayerControls)?.liveDelivery())
-                }
+                override fun now() = liveNow()
                 override fun showMenu() { controls.show() }
                 override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
@@ -1124,6 +1149,7 @@ class PlayerActivity : AppCompatActivity() {
                 // (Bikram, 2026-11-27: like a TOTP code's grace window); a second Back leaves as usual
                 if (controls.hiddenAt != graceUsed && android.os.SystemClock.uptimeMillis() - controls.hiddenAt < BACK_GRACE_MS) { graceUsed = controls.hiddenAt; return }
                 if (live?.back() == true) return
+                if (liveSources?.offering == true) { liveSources?.stay(); return }
                 finishWith()
             }
         })
@@ -1146,6 +1172,13 @@ class PlayerActivity : AppCompatActivity() {
             return true
         }
         live?.let { l -> if (::controls.isInitialized && !controls.visible && !controls.panelOpen && l.key(event)) return true }
+        // a live event's "Better source found": OK switches (Back stays, below)
+        val okKey = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+        if (okKey && event.action == KeyEvent.ACTION_UP && offerOkDown) { offerOkDown = false; return true }
+        liveSources?.takeIf { okKey && it.offering && ::controls.isInitialized && !controls.visible && !controls.panelOpen }?.let { ls ->
+            if (event.action == KeyEvent.ACTION_DOWN) { offerOkDown = true; if (event.repeatCount == 0) ls.accept() }
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; controls.show(); return true }
@@ -1286,6 +1319,11 @@ class PlayerActivity : AppCompatActivity() {
         val duration = exo.duration.takeIf { it != C.TIME_UNSET }
         val target = (exo.currentPosition + direction * stepMs).coerceAtLeast(0L).let { if (duration != null) it.coerceAtMost(duration) else it }
         goTo(target)
+        // debug builds: where a skip aimed and where the player is 3 s later (tools/screens/tests/live-any.sh G3)
+        if (LogFile.debugLogging) {
+            Timber.tag("MarqueeSeek").d("skip from ${exo.currentPosition} to $target ms")
+            handler.postDelayed({ player?.let { Timber.tag("MarqueeSeek").d("position ${it.currentPosition} ms") } }, 3_000)
+        }
         // No pop-up: the controls come up with the timeline, which shows where it went
         if (::controls.isInitialized) controls.scrub()
     }
@@ -1650,6 +1688,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null || liveReleased) return
         liveReleased = true
         live?.release()
+        liveSources?.release()
         playerView.player = null
         player?.release()
         player = null
@@ -1663,6 +1702,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null || liveReleased) return
         liveReleased = true
         live?.release()
+        liveSources?.release()
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live unload at ${android.os.SystemClock.uptimeMillis()}")
         val exo = player ?: return
         player = null
@@ -1791,6 +1831,7 @@ class PlayerActivity : AppCompatActivity() {
         if (::zoom.isInitialized) zoom.release()
         extras?.release()
         live?.release()
+        liveSources?.release()
         overlay?.release()
         overlay = null
         player?.release()
