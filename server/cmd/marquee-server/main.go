@@ -72,7 +72,7 @@ func main() {
 
 	var scrubber httpapi.Scrubber
 	if cfg.ScrubEnabled {
-		s, err := scrub.New(cfg, lib, log)
+		s, err := scrub.New(cfg, log)
 		if err != nil {
 			log.Error("scrub disabled", "err", err)
 		} else {
