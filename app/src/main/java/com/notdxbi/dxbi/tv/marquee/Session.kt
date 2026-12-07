@@ -53,16 +53,20 @@ object Session {
     /** Calls [done] once the year and rating are known (at once when they already are) */
     fun caption(item: Item, done: () -> Unit) {
         if ((item.year.isNotEmpty() && item.rating.isNotEmpty()) || captions.containsKey(item.id) || item.id.isEmpty()) return
+        // a second caller for a title already being read (the poster and the cast page's focus line) waits for the same answer
+        waiting.getOrPut(item.id) { java.util.concurrent.CopyOnWriteArrayList() }.add(done)
         if (!asking.add(item.id)) return
         captionScope.launch {
             val m = captionLimit.withPermit { withTimeoutOrNull(8_000) { withContext(Dispatchers.IO) { meta(item.type, item.id) } } }
             asking.remove(item.id)
+            val calls = waiting.remove(item.id).orEmpty()
             if (m == null) return@launch
             val full = Item.from(m)
             captions[item.id] = full.year to full.rating
-            done()
+            calls.forEach { it() }
         }
     }
+    private val waiting = java.util.concurrent.ConcurrentHashMap<String, MutableList<() -> Unit>>()
 
     /** A title's details, from the first add-on that has them (Cinemeta) */
     suspend fun meta(type: String, id: String): JSONObject? {
