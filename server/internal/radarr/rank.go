@@ -201,3 +201,16 @@ func rank(list []Release) {
 		}
 	}
 }
+
+// FromTitle reads a release name the way Radarr's releases are read, so another
+// *arr's releases (Sportarr's) rank and show the same on the TV.
+func FromTitle(title string, size int64) Release { return parse(title, size) }
+
+// Rank puts the releases best first and marks the best one, as for films.
+func Rank(list []Release) { rank(list) }
+
+// Label is the short "2160p DV Remux" a queue line shows for a release name.
+func Label(title string, size int64) string {
+	p := parse(title, size)
+	return strings.TrimSpace(strings.Join(nonEmpty(resName(p.Res), pictureName(p.Picture), p.Kind), " "))
+}
