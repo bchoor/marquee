@@ -411,7 +411,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         if (isOk && okHeld) {
             if (e.action == KeyEvent.ACTION_DOWN) {
                 if (e.repeatCount == 0) longFired = false
-                else if (!longFired) { longFired = true; longTarget()?.let { favorite(it) } }
+                else if (!longFired) { longFired = true; if (s == S.SOURCES) recheck() else longTarget()?.let { favorite(it) } }
                 eaten.add(code)
                 return true
             }
@@ -436,7 +436,17 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         S.LIST -> groupChannels().getOrNull(listIdx)
         S.GUIDE -> groupChannels().getOrNull(guideIdx)
         S.RECENT -> if (downRow == 1) downList().getOrNull(recentIdx) else null
+        S.SOURCES -> srcChannel
         else -> null
+    }
+
+    /** Hold OK on a source: checked again now (Bikram, 2026-12-07: "hold-ok"); only the game playing has checks running */
+    private fun recheck() {
+        val c = srcChannel ?: return
+        if (c.id != playing?.id) { c.copies.getOrNull(srcIdx)?.let { LiveProbe.forget(it.url) }; host.flash("Checked when ${c.name} plays"); return }
+        if (srcIdx == copy) { host.flash("Source ${srcIdx + 1} is playing now"); return }
+        SportsLive.log("recheck source ${srcIdx + 1}")
+        sources.recheck(srcIdx)
     }
 
     private fun favorite(c: Live.Channel) {
@@ -933,12 +943,20 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         srcPane.clear()
         val lines = c.copies.indices.map { sourceLine(c, it) }
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("sources panel | " + lines.joinToString(" | "))
+        val chips = ArrayList<String>()
         for (i in c.copies.indices) {
             val f = i == srcIdx
             val on = c.id == playing?.id && i == copy
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
+            // chips: the number, then the language when the name or the check says it (Bikram, 2026-12-07 mock)
+            row.addView(act.badge("${i + 1}", Badge.STRONG), LinearLayout.LayoutParams(act.dp(28), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
+            val lang = SportsLive.langOf(c.copies[i].key) ?: LiveProbe.known(c.copies[i].url)?.lang?.takeUnless { it.isEmpty() || it == "und" }?.take(2)?.uppercase()
+            lang?.let { row.addView(act.badge(it, Badge.TAG), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) }) }
+            // the line without "Source N" (the chip says it) and without the language word (a one-word part of letters only)
+            val text = lines[i].split(" · ").drop(1).filterNot { p -> lang != null && p.all { it.isLetter() } }.joinToString(" · ").ifEmpty { "not checked" }
+            chips += "(${i + 1}) ${lang?.let { "[$it] " } ?: ""}$text"
             val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-            words.addView(act.label(lines[i], 17f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+            words.addView(act.label(text, 17f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
             words.addView(act.label(if (on) "Playing now" else if (i == 0) "Best picture" else "Backup", 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
             row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (on) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true))
@@ -947,7 +965,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         }
         sideBox.addView(srcPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         srcPane.show()
-        sideBox.addView(act.label("OK switches. A failed source moves to the next one by itself.", 12f, Ui.MUTED, lines = 3).apply { setPadding(act.dp(12), act.dp(14), act.dp(8), 0) })
+        sideBox.addView(View(act).apply { setBackgroundColor(Ui.MUTED); alpha = 0.3f }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply { topMargin = act.dp(10) })
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("sources rows | " + chips.joinToString(" | ") + " | footer OK Play · Hold OK Re-check")
+        sideBox.addView(act.keyHints("OK" to "Play", "Hold OK" to "Re-check").apply { setPadding(act.dp(12), act.dp(10), 0, 0) })
     }
 
     /** The TV guide: the group's channels and the next 2 hours, see-through over the channel */

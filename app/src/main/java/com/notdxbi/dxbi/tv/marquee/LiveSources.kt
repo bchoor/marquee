@@ -112,6 +112,10 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
     private fun x(d: Float) = "%.1f×".format(java.util.Locale.US, d)
     private fun lang(l: String?) = l?.takeUnless { it.isEmpty() || it == "und" }
 
+    /** A source asked to be checked again (hold OK on it): it goes before the others */
+    private var wanted = -1
+    fun recheck(i: Int) { host.urls().getOrNull(i)?.let { LiveProbe.forget(it) }; checks.remove(i); decided = false; wanted = i; host.changed() }
+
     private val tick: Runnable = object : Runnable {
         override fun run() {
             handler.postDelayed(this, 1_000)
@@ -121,7 +125,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             if (LiveProbe.busy) { if (smooth == 0L && host.waitMs() > 0) LiveProbe.cancel("stall"); return }
             if (smooth < host.waitMs()) return
             val cur = host.current()
-            val next = urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.bad(urls[it]) && !LiveProbe.refuses(urls[it]) }
+            val next = wanted.takeIf { it in urls.indices && it != cur && it !in checks }.also { wanted = -1 } ?: urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.bad(urls[it]) && !LiveProbe.refuses(urls[it]) }
             if (next == null) { if (!decided) { decided = true; offer(urls, cur) }; return }
             val my = gen
             val label = "source ${next + 1} of ${urls.size}"
