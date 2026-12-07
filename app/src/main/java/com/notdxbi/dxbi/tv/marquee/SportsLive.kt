@@ -146,6 +146,10 @@ object SportsLive {
     var homeLang: String? = null
     private val HOME = listOf("france|ligue 1" to "french|\\bfr\\b|🇫🇷", "spain|laliga|la liga" to "spanish|🇪🇸", "italy|serie a" to "italian|🇮🇹",
         "germany|bundesliga" to "german|deutsch|🇩🇪", "portugal" to "portuguese|\\bpt\\b|🇵🇹", "netherlands|eredivisie" to "dutch|\\bnl\\b|🇳🇱")
+    /** A source's language from its name, as a chip (EN, FR…); null when the name doesn't say */
+    private val LANGS = listOf("EN" to "english|\\beng\\b|🇬🇧|🇺🇸|🇨🇦", "FR" to "french|\\bfr\\b|🇫🇷", "ES" to "spanish|español|🇪🇸", "IT" to "italian|🇮🇹",
+        "DE" to "german|deutsch|🇩🇪", "PT" to "portuguese|\\bpt\\b|🇵🇹|🇧🇷", "NL" to "dutch|\\bnl\\b|🇳🇱", "RU" to "russian|\\bru\\b|🇷🇺", "AR" to "arabic|🇸🇦")
+    fun langOf(key: String) = LANGS.firstOrNull { Regex("(?i)${it.second}").containsMatchIn(key) }?.first
     fun homeOf(game: String) = HOME.firstOrNull { Regex("(?i)${it.first}").containsMatchIn(game) }?.second
     fun langRank(key: String) = if (Regex("(?i)english|\\beng\\b|🇬🇧|🇺🇸|🇨🇦").containsMatchIn(key)) 0 else if (homeLang?.let { Regex("(?i)$it").containsMatchIn(key) } == true) 1 else 2
 
