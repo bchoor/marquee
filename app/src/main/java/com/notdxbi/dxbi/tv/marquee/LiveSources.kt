@@ -73,7 +73,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     /** Source [i] was checked in the last 5 min and didn't answer: a failover skips it */
-    fun bad(i: Int) = checks[i]?.error != null
+    fun bad(i: Int) = host.urls().getOrNull(i)?.let { LiveProbe.bad(it) } == true
 
     /** Source [i]'s check this play, or one LiveProbe still holds */
     fun result(i: Int): LiveProbe.Result? = checks[i] ?: host.urls().getOrNull(i)?.let { LiveProbe.known(it) }
@@ -121,7 +121,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             if (LiveProbe.busy) { if (smooth == 0L) LiveProbe.cancel("stall"); return }
             if (smooth < host.waitMs()) return
             val cur = host.current()
-            val next = urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.refuses(urls[it]) }
+            val next = urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.bad(urls[it]) && !LiveProbe.refuses(urls[it]) }
             if (next == null) { if (!decided) { decided = true; offer(urls, cur) }; return }
             val my = gen
             val label = "source ${next + 1} of ${urls.size}"

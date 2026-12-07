@@ -40,6 +40,9 @@ object LiveProbe {
     fun host(url: String) = try { java.net.URI(url).let { u -> u.host.orEmpty() + if (u.port > 0) ":${u.port}" else "" } } catch (_: Exception) { "" }
     fun known(url: String): Result? = kept[url]?.takeIf { SystemClock.elapsedRealtime() - it.at < KEEP_MS }?.r
     fun refuses(url: String) = host(url) in refused
+    /** A source whose check failed in the last 5 min (kept across source switches; then it is checked again) */
+    private val failed = ConcurrentHashMap<String, Long>()
+    fun bad(url: String) = failed[url]?.let { SystemClock.elapsedRealtime() - it < 5 * 60_000L } == true
 
     /** Stops the running check (a stall, a new channel); its result is dropped */
     fun cancel(why: String) {
@@ -60,6 +63,7 @@ object LiveProbe {
             main.post {
                 if (my != gen) return@post
                 busy = false
+                if (r.error != null) failed[url] = SystemClock.elapsedRealtime()
                 if (r.error == null) kept[url] = Kept(SystemClock.elapsedRealtime(), r)
                 if (LogFile.debugLogging) Timber.tag("MarqueeLive").d(
                     if (r.error == "refused") "probe $label: host ${host(url)} refused this source (others still checked)"
