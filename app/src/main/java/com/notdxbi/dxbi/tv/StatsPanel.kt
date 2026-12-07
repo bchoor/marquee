@@ -187,6 +187,15 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
             })
             rows(cell, sec.rows)
         }
+        // debug builds: every text the column now draws, in order (the emulator checks read this instead of a uiautomator
+        // dump, which can't catch an idle moment while the panel redraws each half second)
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats drawn ${c.label}: " + texts(cell).joinToString(" | "))
+    }
+
+    private fun texts(v: View): List<String> = when (v) {
+        is TextView -> listOf(v.text.toString())
+        is ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
     }
 
     private fun rows(cell: LinearLayout, rows: List<Pair<String, String?>>) {
