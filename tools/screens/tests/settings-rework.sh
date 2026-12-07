@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Settings rework (Bikram, 2026-12-03, mockup approved 10:11 PT), criteria C1-C10, under 2 minutes.
 # Read from the debug log tag MarqueeSettings ("section <name>: <row>=<value> | ..."), MarqueeOrder, and uiautomator dumps.
-#  C1 the list: Profiles, Player, Audio & subtitles, Stream list, Add-ons, Home, Ratings & tracking, Local library, App
+#  C1 the list: Profiles, Player, Audio & subtitles, Stream list, Add-ons, Home, Ratings & tracking, Local library, Live TV, App
+#     (Live TV added 2026-12-07 at Bikram's ask: channel playlist and guide moved there from Local library)
 #  C2 Profiles rows; OK on Watching now opens Who's watching? with Manage profiles
 #  C4 OK on Load ahead opens the "Load ahead" list; Down to the last (60 s), OK saves it; Back on the list changes nothing
 #  C3 Left from Load ahead puts focus on "Player", Load ahead still 60 s
@@ -32,10 +33,10 @@ $A shell am start -n $HOME_ACT --ez testAddons true --es testTraktId test-id --e
 
 # C1, C8, C9, C10: Down through the list, each section logs its rows
 home_xml=""
-for n in 1 2 3 4 5 6 7 8; do key 20; [ $n = 5 ] && { home_xml=$(dump); shot c9-home; }; done
+for n in 1 2 3 4 5 6 7 8 9; do key 20; [ $n = 5 ] && { home_xml=$(dump); shot c9-home; }; done
 [ -n "$(titles Add-ons)" ] || { sleep 2; key 19; key 20; }
 order=$(log | grep -o '^section [^:]*' | sed 's/^section //' | awk '!s[$0]++' | paste -sd'|' -)
-want='Profiles|Player|Audio & subtitles|Stream list|Add-ons|Home|Ratings & tracking|Local library|App'
+want='Profiles|Player|Audio & subtitles|Stream list|Add-ons|Home|Ratings & tracking|Local library|Live TV|App'
 [ "$order" = "$want" ] && res C1 1 "$order" || res C1 0 "'$order'"
 rt=$(titles "Ratings & tracking")
 all=$(log | grep '^section ')
@@ -48,12 +49,13 @@ chk Player "Load ahead|Memory cap|Start playing after|Scrub steps|Autoplay next 
 chk "Audio & subtitles" "Audio language|Convert TrueHD|Convert DTS|Sound output|Night mode|Subtitles|Subtitle language|In the file first|SDH first|Size|Background|Match frame rate"
 chk "Stream list" "Resolution|Must have|Sources per resolution|Largest 4K file|Largest 1080p file|Hide CAM, TS and screeners|Hide 720p when 1080p exists|Instant sources first"
 chk Home "Pages|Continue watching first|Rows on Home|Hide what I've watched|Play the trailer in the banner"
-chk "Local library" "Media server|Media server account|Show Jellyfin rows on Home|Prefer my copy|Server address|Channel playlist|Channel guide"
+chk "Local library" "Media server|Media server account|Show Jellyfin rows on Home|Prefer my copy|Server address"
+chk "Live TV" "Channel playlist|Channel guide"
 chk App "Screensaver|Stream stats overlay|Send log|Version"
 res C10 $ok "rows as v0.2.49 minus Trakt app, TMDB key, Arrange rows$detail"
 
-# C7: Add-ons (4 up from App), first add-on, OK: the list; Move, Down, OK
-key 19; key 19; key 19; key 19; sleep 1; key 22; key 23; x=$(dump); shot c7-menu
+# C7: Add-ons (5 up from App), first add-on, OK: the list; Move, Down, OK
+key 19; key 19; key 19; key 19; key 19; sleep 1; key 22; key 23; x=$(dump); shot c7-menu
 case "$x" in *'text="Move"'*'text="Sources &amp; subtitles: On"'*) m=1;; *) m=0;; esac
 key 23; key 20; key 23; sleep 0.5
 o=$(log | grep -o '^order: .*' | tail -1)

@@ -177,7 +177,10 @@ open class SettingsActivity : PageActivity() {
                 },
             )),
             *pluginRows().toTypedArray(),
-            Row.Head("Live TV"),
+        ) },
+        // Live TV's own group (Bikram, 2026-12-07: "a live TV group in settings where we can configure different things, and sports would be one section in there")
+        Section("Live TV", R.drawable.ic_mq_tv, "Channels played full screen with the ◀ channel list.") { listOf(
+            Row.Head("Channels"),
             Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }.ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
                 pasteKey("Channel playlist", "live_playlist", "The address of an M3U channel playlist (http or https). Live TV lists its channels.") { u ->
                     if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null

@@ -9,7 +9,7 @@
 #  P2 the sport under the remote fills panel 2 with its games only (Basketball 60, then American Football 40)
 #  P3 OK on UPCOMING opens it (today and tomorrow only: no Tennis) and shuts LIVE
 #  P4 OK on RERUNS lists SerioussportSync's catalogs (UFC, F1); UFC shows its events by year
-#  P5 ▶ from panel 1 goes to panel 2; OK on a live game lists its source; it plays
+#  P5 ▶ from panel 1 goes to panel 2; OK on a live game plays it (was: lists its source first; changed 2026-12-07)
 #  P6 LIVE counts 149: both pages read (150 minus the 24/7 network), skip=100 asked
 #  P7 ◀ from panel 1 opens the main side menu
 # Prints PASS/FAIL per check.
@@ -111,27 +111,21 @@ key 22
 back=$(waitpanel "$want4" 3)
 res P7 $([ "$menu" -ge 1 ] && [ "$back" = "$want4" ] && echo 1 || echo 0) "menu names shown=$menu back on panel='${back##* @ }'"
 
-# --- P5: Up to LIVE, OK (Basketball), ▶ to panel 2, OK on the first game, its source, the player
+# --- P5: Up to LIVE, OK (Basketball), ▶ to panel 2, OK on the first game, the player
 key 19; key 19; key 19
 key 23
 waitpanel "v LIVE=149 | Basketball=60 | American Football=40 | Soccer=30 | Curling=19 | > UPCOMING=2 | > RERUNS=4 @ Basketball focus=true" 5 >/dev/null
 key 22
 on=""; n=0; while [ $n -lt 10 ]; do on=$(focused); [ "$on" = "Lakers @ Celtics" ] && break; sleep 0.3; n=$((n + 1)); done
 pf=$(panel)
-key 23
-src=0; n=0; while [ $n -lt 20 ]; do dump; grep -qF 'Nuvio Live Sports' "$WORK/u.xml" && { src=1; break; }; sleep 0.5; n=$((n + 1)); done
-dump p5-sources
+# OK on a live game plays it at once (Bikram's approved design, 2026-12-07; its sources are on Right in the player, see sports-playback.sh S4)
 played=0; top=""
-for k in 20 20 20; do
-    key "$k"; [ "$(focused)" = "" ] && continue
-    grep -q 'focused="true"[^>]*Stand-in\|Stand-in[^>]*focused="true"' "$WORK/u.xml" && break
-done
 key 23
 n=0; while [ $n -lt 20 ]; do top=$(front); [ "$top" = PlayerActivity ] && grep -q 'GET /media/live[0-9]*.ts' "$WORK/standin.log" && { played=1; break; }; sleep 0.5; n=$((n + 1)); done
 [ $played = 1 ] && { sleep 5; top=$(front); [ "$top" = PlayerActivity ] || played=0; }
 dump p5-player
 $A logcat -d > "$OUT/logcat.txt" 2>/dev/null
-res P5 $([ "$on" = "Lakers @ Celtics" ] && [ "${pf##*focus=}" = false ] && [ $src = 1 ] && [ $played = 1 ] && echo 1 || echo 0) "focus='$on' panel focus=${pf##*focus=} source shown=$src front='$top' segments fetched=$(grep -c 'GET /media/live[0-9]*.ts' "$WORK/standin.log")"
+res P5 $([ "$on" = "Lakers @ Celtics" ] && [ "${pf##*focus=}" = false ] && [ $played = 1 ] && echo 1 || echo 0) "focus='$on' panel focus=${pf##*focus=} front='$top' segments fetched=$(grep -c 'GET /media/live[0-9]*.ts' "$WORK/standin.log")"
 
 echo "took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail

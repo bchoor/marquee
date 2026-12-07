@@ -417,6 +417,8 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Live TV (Marquee): its channel list, banner and keys over this player; null for films and episodes */
     private var live: com.notdxbi.dxbi.tv.marquee.LiveOverlay? = null
+    /** The tuned live source has shown its first picture */
+    private var liveFramed = false
 
     /** How far a live channel is behind its live edge, in ms (0 at live) */
     private fun behindLive(): Long {
@@ -787,7 +789,9 @@ class PlayerActivity : AppCompatActivity() {
         // The TV has one hardware decoder for 4K. A Live TV channel still playing behind Marquee's pages
         // holds it, and a film or episode then fails over to a software decoder that can't play 4K, so the
         // player closes. The channel lets go of it first; it starts again, at live, when you come back to it.
-        if (isLive) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
+        // (a sports game opened like a channel is not Live TV: the channel behind lets go of the decoder for it too)
+        val sportsGame = stream.optString("sportsGame").ifEmpty { null }
+        if (isLive && sportsGame == null) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
 
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(StreamBuffer.make(this, isLive))
@@ -968,6 +972,10 @@ class PlayerActivity : AppCompatActivity() {
                 // a stream opened as a film (a sports event, a link) that has no end: live TV's cushion and stats from here
                 if (!streamLive && state == Player.STATE_READY && LiveCushion.isLive(exo)) becameLive(exo)
                 if (streamLive) LiveCushion.onState(exo, state)
+                // a stall on a sports game's source after its picture showed (three in a minute move to the next source)
+                if (live != null && liveFramed && state == Player.STATE_BUFFERING) live?.stalled()
+                // debug builds: a sports game's player states, for sports-playback.sh S7 (stalls)
+                if (BuildConfig.DEBUG && LogFile.debugLogging && stream.optString("sportsGame").isNotEmpty()) Timber.tag("MarqueeSportsLive").d("player state $state framed $liveFramed live ${live != null} at ${exo.currentPosition} ms")
                 // debug builds, searchsrc: every wait for data after the first picture, for the emulator checks (a rebuffer)
                 if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 // the player reached a seek's spot before a frame went by: it was ready, no banner, nothing more to wait for
@@ -1077,6 +1085,7 @@ class PlayerActivity : AppCompatActivity() {
                 // a film or episode's first picture: Play says "Playing ..." after a fallback, and the source is not dead
                 if (!isLive && stream.optString("videoId").isNotEmpty()) { note("first frame at ${player?.currentPosition} ms"); PlaybackBus.listener?.onFirstFrame() }
                 if (isLive && LogFile.debugLogging) Timber.tag("MarqueeLive").d("live first frame at ${android.os.SystemClock.uptimeMillis()}")
+                if (isLive) { liveFramed = true; live?.pictured() }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 extras?.changed()
@@ -1090,7 +1099,9 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive) {
             playerView.setKeepContentOnPlayerReset(true)
             live = com.notdxbi.dxbi.tv.marquee.LiveOverlay(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveOverlay.Host {
+                override fun pictureShown() = liveFramed
                 override fun play(url: String, title: String) {
+                    liveFramed = false
                     if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live tune $title at ${android.os.SystemClock.uptimeMillis()}")
                     findViewById<TextView>(R.id.top_title_name)?.text = title
                     // A fresh decoder for every channel: the TV's decoder, reused across a change of
@@ -1112,6 +1123,11 @@ class PlayerActivity : AppCompatActivity() {
                 override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
+                    // a sports game: a page picked from the side menu opens over Home, the game stops
+                    if (sportsGame != null) {
+                        startActivity(android.content.Intent(this@PlayerActivity, com.notdxbi.dxbi.tv.marquee.HomeActivity::class.java).putExtra("page", key).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                        finishWith(); return
+                    }
                     // Home, Movies, Settings and the rest stop and unload Live TV (Bikram, 2026-12-03); only Live's own
                     // guide and channel list keep it playing. Back to Live rebuilds this page and tunes in at live.
                     unloadLive()
@@ -1125,7 +1141,7 @@ class PlayerActivity : AppCompatActivity() {
                     handler.removeCallbacks(hideFlash)
                     handler.postDelayed(hideFlash, 3_000)
                 }
-            }).also { it.start() }
+            }, sportsStart = sportsGame).also { it.start() }
         } else {
             exo.prepare()
             exo.playWhenReady = true
