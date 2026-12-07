@@ -37,7 +37,14 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         val raw: List<String> = emptyList(),
         /** A titled group of rows under the column's own rows */
         val section: Section? = null,
+        /** A small bar chart under the rows (live: the last 30 s) */
+        val chart: Chart? = null,
     )
+    /**
+     * One bar a second, and a dashed line at what the stream needs (both bits a second), with a caption that says so
+     * (Bikram, 2026-12-06: the "Last 30 s" blocks wrapped to two lines and couldn't be read; he picked a real chart)
+     */
+    data class Chart(val values: List<Long>, val needs: Long?, val caption: String)
     /** "── Thumbnail Scrubbing ──" and its rows */
     data class Section(val title: String, val rows: List<Pair<String, String?>>)
 
@@ -166,6 +173,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         }
         c.bar?.let { bar(cell, it) }
         rows(cell, c.rows)
+        c.chart?.let { chart(cell, it) }
         c.section?.let { sec ->
             // the title, then a hairline to the column's edge
             cell.addView(LinearLayout(ctx).apply {
@@ -188,6 +196,31 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
                 setPadding(0, dp(2), 0, dp(2))
             })
         }
+    }
+
+    private fun chart(cell: LinearLayout, ch: Chart) {
+        val barColor = Ui.TEXT and 0x00FFFFFF or (0xB3 shl 24)
+        val bars = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
+        val dash = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Ui.PEACH; style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat()
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(dp(4).toFloat(), dp(3).toFloat()), 0f)
+        }
+        val n = 30
+        cell.addView(object : View(ctx) {
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val top = maxOf(ch.values.maxOrNull() ?: 0L, ch.needs ?: 0L).takeIf { it > 0 } ?: return
+                val h = height.toFloat(); val slot = width.toFloat() / n; val gap = slot * 0.25f
+                // newest on the right; an empty second keeps its slot
+                val start = n - ch.values.size
+                ch.values.forEachIndexed { i, b ->
+                    if (b <= 0) return@forEachIndexed
+                    val x = (start + i) * slot
+                    canvas.drawRect(x + gap / 2, h - h * b / top, x + slot - gap / 2, h, bars)
+                }
+                ch.needs?.takeIf { it > 0 }?.let { val y = (h - h * it / top).coerceIn(1f, h - 1f); canvas.drawLine(0f, y, width.toFloat(), y, dash) }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28)).apply { topMargin = dp(6) })
+        cell.addView(text(ch.caption, 11f, Ui.MUTED, lines = 2), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3); bottomMargin = dp(4) })
     }
 
     private fun bar(cell: LinearLayout, b: Bar) {

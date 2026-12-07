@@ -15,7 +15,7 @@ import androidx.media3.exoplayer.source.MediaLoadData
  * - Longest gap: the longest run of whole seconds, in the last 2 minutes, when the player was waiting on a load and
  *   (almost) nothing arrived.
  * - What the stream needs: the pieces' bytes over the seconds they hold, when the player doesn't know its bitrate.
- * - The last 30 s of what arrived, a second at a time, for the sparkline.
+ * - The last 30 s of what arrived, a second at a time, for the stats chart.
  * Fed by the player's load events and a once-a-second count of the app's received bytes, all on the main thread.
  */
 @UnstableApi
@@ -85,11 +85,7 @@ class LiveLink {
         }
     }
 
-    /** The last 30 s, one block a second, scaled to the most that came in a second */
-    fun sparkline(): String {
-        val top = perSecond.maxOrNull()?.takeIf { it > 0 } ?: return ""
-        val blocks = "▁▂▃▄▅▆▇█"
-        return perSecond.joinToString("") { b -> if (b == 0L) "·" else blocks[((b * 7) / top).toInt().coerceIn(0, 7)].toString() }
-    }
     fun peakBits(): Long = perSecond.maxOrNull() ?: 0L
+    /** The last 30 s, bits that came in each second, oldest first (the stats chart) */
+    fun lastSeconds(): List<Long> = perSecond.toList()
 }
