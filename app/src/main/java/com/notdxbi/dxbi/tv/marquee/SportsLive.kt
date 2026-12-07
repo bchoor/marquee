@@ -21,8 +21,8 @@ import timber.log.Timber
  *
  * A game's sources are fetched only when they are about to be needed ("you essentially boil the ocean when I only
  * want 1 or 2 games"): the game picked, the game the remote rests on, and followed games while the panel is in use.
- * The live add-on answers with what it has found by its wait (Live TV > Sports in Settings, 2 s or 6 s) and keeps
- * looking, so a picked game plays its first source at once and is asked again to add the rest ("start streaming while
+ * The live add-on answers with what it has found by its own wait (STREAM_SOFT_DEADLINE_MS in its config on the
+ * server; Bikram, 2026-12-07: no patching the add-on) and keeps looking, so a picked game plays its first source at once and is asked again to add the rest ("start streaming while
  * we wait for the other sources to come").
  *
  * A source that fails rests for 2, then 5, then 10 minutes and is tried again; one that plays clears its strikes
@@ -48,10 +48,6 @@ object SportsLive {
     /** (debug builds can shorten it: debug.marquee.sportsretry, seconds) */
     fun retryAllMs() = debugProp("sportsretry").toLongOrNull()?.times(1000L) ?: RETRY_ALL_MS
     private val REST_MS = longArrayOf(2 * 60_000L, 5 * 60_000L, 10 * 60_000L)
-
-    /** The add-on's wait for its first answer, in seconds (Settings > Live TV > Sports) */
-    val WAITS = listOf(2, 6)
-    fun waitSecs() = WAITS[Prefs.choice("sports_wait", 0).coerceIn(0, WAITS.size - 1)]
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     /** At most two fetches at once, so a slow add-on never piles up calls */
@@ -97,13 +93,11 @@ object SportsLive {
         val addon = Sports.liveAddon ?: run { done(c.copies.size); return }
         fetching += c.id
         val t0 = android.os.SystemClock.uptimeMillis()
-        val wait = waitSecs()
         scope.launch {
             val found = gate.withPermit {
                 withTimeoutOrNull(20_000) {
                     try {
-                        val url = addon.url("stream", "tv", c.id).let { it + (if ('?' in it) "&" else "?") + "sd=${wait * 1000}" }
-                        Api.read(url) { j -> parse(j) }
+                        Api.read(addon.url("stream", "tv", c.id)) { j -> parse(j) }
                     } catch (_: Exception) { null }
                 }
             }
@@ -115,7 +109,7 @@ object SportsLive {
                 val have = c.copies.map { it.key }.toSet()
                 c.copies = c.copies.map { old -> found.firstOrNull { it.key == old.key } ?: old } + found.filter { it.key !in have }
             }
-            log("fetch ${c.name} ($why, wait ${wait}s): ${found?.size ?: "failed"} in $ms ms, now ${c.copies.size}")
+            log("fetch ${c.name} ($why): ${found?.size ?: "failed"} in $ms ms, now ${c.copies.size}")
             done(c.copies.size)
             waiters.remove(c.id)?.forEach { it(c.copies.size) }
         }

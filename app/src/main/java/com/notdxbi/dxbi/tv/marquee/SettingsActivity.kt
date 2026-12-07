@@ -179,7 +179,7 @@ open class SettingsActivity : PageActivity() {
             *pluginRows().toTypedArray(),
         ) },
         // Live TV's own group (Bikram, 2026-12-07: "a live TV group in settings where we can configure different things, and sports would be one section in there")
-        Section("Live TV", R.drawable.ic_mq_tv, "Channels and sports played full screen with the ◀ channel list.") { listOf(
+        Section("Live TV", R.drawable.ic_mq_tv, "Channels played full screen with the ◀ channel list.") { listOf(
             Row.Head("Channels"),
             Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }.ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
                 pasteKey("Channel playlist", "live_playlist", "The address of an M3U channel playlist (http or https). Live TV lists its channels.") { u ->
@@ -191,8 +191,6 @@ open class SettingsActivity : PageActivity() {
                     if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null
                 }
             },
-            Row.Head("Sports"),
-            Row.Opt("Wait for a game's first sources", "How long the live sports add-on looks before it answers. 2 s: the picture starts sooner and more sources join while it plays. 6 s: more sources at once, a longer wait", "sports_wait", SportsLive.WAITS.map { "$it s" }, 0),
         ) },
         Section("App", R.drawable.ic_mq_settings, "") { listOf(
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),

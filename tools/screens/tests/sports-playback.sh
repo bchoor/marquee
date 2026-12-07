@@ -5,13 +5,12 @@
 #  S2 no upcoming game in the panel
 #  S3 sources fetched only for the game picked, followed games and the game the remote rests on (scrolling past: none)
 #  S4 OK to first picture ≤ 3 s with a 0.6 s add-on; best source first (1080p before 720p)
-#  S5 the add-on's 2 s answer (1 source) plays at once; asked again, 6 sources join without restarting playback
+#  S5 the add-on's 2 s answer (its own config) (1 source) plays at once; asked again, 6 sources join without restarting playback
 #  S6 a broken source moves to the next; a source with no picture in 8 s moves to the next
 #  S7 a failed source rests (20 s here, 2 min on a TV) and a re-pick skips it; strikes grow; one that plays is cleared;
 #     one stall is not a failure, 3 in a minute are
 #  S8 every source fails: one pass, said once, tried again by itself (10 s here, 1 min on a TV)
 #  S9 a game with no sources is dimmed "No sources yet"; OK asks the add-on again; the game playing isn't cut off
-#  S10 Settings > Live TV > Sports' wait goes to the add-on (sd=2000 by default, sd=6000 when 6 s is picked)
 set -u
 OUT=${OUT:-sports-playback}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -110,13 +109,7 @@ m=$(mark); key 23 0.5
 f5=$(waitlog "first picture Texans @ Steelers" 15 "$m")
 g5=$(waitlog "fetch Texans @ Steelers \(grow 1" 15 "$m"); sleep 1
 tt=$(log | tail -n +"$m" | grep -c 'tune Texans'); sd=$(grep '^STREAM tex-pit call 1 ' "$WORK/standin.log" | sed 's/.* sd \([0-9]*\).*/\1/')
-res S5 $([ "$sd" = 2000 ] && echo "$g5" | grep -q "now 6" && [ "$tt" = 1 ] && [ -n "$f5" ] && echo 1 || echo 0) "first call sd=$sd; '${f5##*Steelers }'; grow: '${g5#*: }'; playback tuned $tt time(s)"
-
-# --- S10: the 6 s setting reaches the add-on
-$A shell am start -n $HOME_ACT --es testStremio $API --es page sports --ei testSportsWait 1 --es testSportsGame nuvio_sport_sc1 >/dev/null
-sleep 8; s10=$(grep '^STREAM sc1 ' "$WORK/standin.log" | tail -1)
-$A shell am start -n $HOME_ACT --ez testSettings true --es testSection "'Live TV'" >/dev/null; sleep 3; t10=$(texts s10-settings)
-res S10 $(echo "$s10" | grep -q "sd 6000" && echo "$t10" | grep -qx "Wait for a game's first sources" && echo 1 || echo 0) "add-on asked: '${s10}'; Settings > Live TV shows the row: $(echo "$t10" | grep -cx "Wait for a game's first sources")"
+res S5 $(echo "$g5" | grep -q "now 6" && [ "$tt" = 1 ] && [ -n "$f5" ] && echo 1 || echo 0) "add-on wait ${sd} ms; '${f5##*Steelers }'; grow: '${g5#*: }'; playback tuned $tt time(s)"
 
 $A shell setprop debug.marquee.sportsrest "''"; $A shell setprop debug.marquee.sportsretry "''"
 cp "$WORK/app.log" "$OUT/logcat.txt"; cp "$WORK/standin.log" "$OUT/standin.log"

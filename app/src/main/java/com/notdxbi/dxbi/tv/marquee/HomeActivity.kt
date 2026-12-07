@@ -216,10 +216,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testJellyfinReset": this TV forgets its Jellyfin sign-in and Marquee server address, as a new TV (tools/screens/tests/qr-signin.sh)
         if (i.hasExtra("testJellyfinReset")) { Emby.signOut(); Prefs.setText("emby_declined", ""); Prefs.setText("server_url", "") }
         if (i.hasExtra("testNuvioLogin")) startActivity(Intent(this, NuvioLoginActivity::class.java))
-        // sports-playback.sh: "testFollow" (game ids) follows them, "testSportsWait" sets Settings > Live TV > Sports' wait,
+        // sports-playback.sh: "testFollow" (game ids) follows them,
         // "testSportsGame" plays that game like a channel once the live games are in
         i.getStringExtra("testFollow")?.split(',')?.filter { it.isNotBlank() }?.forEach { Sports.setFollowing(it, true) }
-        if (i.hasExtra("testSportsWait")) Prefs.setChoice("sports_wait", i.getIntExtra("testSportsWait", 0))
         i.getStringExtra("testSportsGame")?.let { id -> lifecycleScope.launch {
             repeat(60) { if (Sports.liveGames().any { it.first.id == id }) { SportsLive.open(this@HomeActivity, id); return@launch }; kotlinx.coroutines.delay(500) }
         } }
