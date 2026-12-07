@@ -65,6 +65,23 @@ object Sports {
         private set
 
     fun owns(a: Addon) = a.id == ADDON_ID
+
+    /** SerioussportSync's id prefixes ("f1", "ufc"), from its manifest, kept on this TV so a replay is known before the add-ons load */
+    private const val PREFIXES_KEY = "sss_id_prefixes"
+
+    /** A SerioussportSync replay (Bikram, 2026-12-07): its page is the sports one, with no Download (Radarr can't fetch events) */
+    fun isReplay(item: Item): Boolean {
+        if (item.id.startsWith("tt")) return false
+        val p = item.id.substringBefore(':', "")
+        return p.isNotEmpty() && p in Prefs.set(PREFIXES_KEY)
+    }
+
+    private fun keepPrefixes(a: Addon) {
+        val m = a.manifest
+        val all = (m.optJSONArray("idPrefixes").strings() + m.optJSONArray("resources").objects().flatMap { it.optJSONArray("idPrefixes").strings() })
+            .map { it.trim().removeSuffix(":") }.filter { it.isNotEmpty() }.toSet()
+        if (all.isNotEmpty() && all != Prefs.set(PREFIXES_KEY)) Prefs.setSetQuiet(PREFIXES_KEY, all)
+    }
     /** The live add-on: its catalogs are for this page only */
     fun live(a: Addon) = a.id == LIVE_ADDON_ID
 
@@ -83,6 +100,7 @@ object Sports {
         val addon = addons.firstOrNull(::owns)
         present = addon != null || addons.any(::live)
         if (addon == null) { events = emptyMap(); folders = emptyList(); return@offMain }
+        keepPrefixes(addon)
         Api.shortLived = setOf(addon.base + "/")
         val today = LocalDate.now()
         val catalogs = addon.homeCatalogs().filterNot { skipped(it.id) }
