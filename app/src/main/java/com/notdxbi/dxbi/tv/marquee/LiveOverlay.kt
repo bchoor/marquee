@@ -193,6 +193,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         if (playing?.id != c.id) { previous = playing; grow = 0; tried.clear(); worked = null }
         playing = c
         copy = i
+        nowKey = c.copies[i].key
         newSource()
         stalls.clear()
         SportsLive.log("tune ${c.name} source ${i + 1} of ${c.copies.size} (${c.copies[i].key.substringBefore('|').take(40)})")
@@ -208,12 +209,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         handler.postDelayed({
             if (playing?.id != c.id || grow >= SportsLive.GROW_TIMES) return@postDelayed
             grow++
-            val key = c.copies.getOrNull(copy)?.key
             val had = c.copies.map { it.key }.toSet()
             SportsLive.fetch(c, "grow $grow", force = true) { _ ->
                 if (playing?.id != c.id) return@fetch
                 // the playing source keeps its place; new ones only add to the list
-                key?.let { k -> c.copies.indexOfFirst { it.key == k }.takeIf { it >= 0 }?.let { copy = it } }
+                nowKey?.let { k -> c.copies.indexOfFirst { it.key == k }.takeIf { it >= 0 }?.let { copy = it } }
                 // after every source failed, only a source that wasn't in the list yet starts a new pass (the same broken
                 // ones wait for the 1-minute retry, so "no working source" is said once)
                 if (dead && c.copies.any { it.key !in had }) tune(c)
@@ -227,6 +227,12 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val noPicture = Runnable {
         if (sports && playing != null && !host.pictureShown()) { SportsLive.log("no picture in ${SportsLive.NO_PICTURE_MS / 1000} s"); failed() }
     }
+
+    /** The key of the source tuned last: the list growing moves indexes, never which source is playing */
+    private var nowKey: String? = null
+
+    /** The same source is opened again as HLS: it gets its own 8 s for a picture */
+    fun retrying() { if (sports) { handler.removeCallbacks(noPicture); handler.postDelayed(noPicture, SportsLive.NO_PICTURE_MS) } }
 
     /** The player showed the tuned source's first picture */
     fun pictured() {

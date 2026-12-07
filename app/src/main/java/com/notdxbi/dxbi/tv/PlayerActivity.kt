@@ -1055,7 +1055,7 @@ class PlayerActivity : AppCompatActivity() {
                     // an HLS playlist whose link has no .m3u8 is read as one file and refused: it plays as HLS (Cube, 2026-12-07)
                     val now = exo.currentMediaItem?.localConfiguration
                     if (error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException && now != null && now.mimeType == null) {
-                        LiveCushion.hlsLinks += now.uri.toString(); exo.setMediaItem(LiveCushion.item(now.uri.toString())); exo.prepare(); return
+                        LiveCushion.hlsLinks += now.uri.toString().substringBefore('?'); l.retrying(); exo.setMediaItem(LiveCushion.item(now.uri.toString())); exo.prepare(); return
                     }
                     if (!l.failed()) exo.stop()
                     return
