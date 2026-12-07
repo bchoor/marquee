@@ -4,7 +4,7 @@
 #  P2 several sources: the first one grabbed plays (English 720p before Russian 1080p) and checks of the rest start at once
 #  P3 the playing source fails: the next is tried, one whose check failed is skipped (X), so R plays
 #  P4 back to a game after over a minute: its sources are kept (no new search before it plays)
-# Not checked here: a failed check expires after 5 min (LiveProbe.bad) and the source is checked again.
+#  P5 a failed check counts for 5 min only (90 s here, debug.marquee.probebad), then that source is checked again
 set -u
 OUT=${OUT:-sports-probe}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -24,6 +24,7 @@ mark() { log | wc -l | tr -d ' '; }
 open_game() { $A shell am start -n $HOME_ACT --es testStremio $API --es page sports --es testSportsGame "nuvio_sport_$1" >/dev/null; }
 
 $A shell pm clear $PKG >/dev/null
+$A shell setprop debug.marquee.probebad 90
 $A logcat -c; : > "$WORK/app.log"; $A logcat -s MarqueeSportsLive:D MarqueeLive:D >> "$WORK/app.log" 2>/dev/null & LC=$!
 trap 'kill $PS $LC 2>/dev/null' EXIT
 
@@ -46,6 +47,11 @@ tx=$(log | tail -n +"$m" | grep -c 'tune Eagles @ Cowboys .*Feed X')
 res P3 $(echo "$t3" | grep -q "(Feed R 1080p" && [ "$tx" = 0 ] && echo 1 || echo 0) "after E failed: tuned '${t3##*Cowboys }'; Feed X tuned $tx time(s)"
 rm -f "$WORK/dies"
 
+# --- P5: X's failed check expires (90 s here): X is checked again
+m5=$(mark)
+r5=$(waitlog "probe source 2 of 3 starts" 120 "$m5")
+res P5 $([ -n "$r5" ] && echo 1 || echo 0) "X checked again after its failed check expired: '${r5##*probe }'"
+
 # --- P4: another game, 65 s, back to Eagles: no search before it plays
 open_game sc1; sleep 65
 m=$(mark); open_game phi-dal
@@ -53,6 +59,7 @@ t4=$(waitlog "tune Eagles @ Cowboys source" 20 "$m")
 s4=$(log | tail -n +"$m" | grep -c 'fetch Eagles @ Cowboys (picked)\|sources for Eagles')
 res P4 $([ -n "$t4" ] && [ "$s4" = 0 ] && echo 1 || echo 0) "back after 65 s: tuned '${t4##*Cowboys }'; searches before playing: $s4"
 
+$A shell setprop debug.marquee.probebad "''"
 cp "$WORK/app.log" "$OUT/logcat.txt"; cp "$WORK/standin.log" "$OUT/standin.log"
 echo "took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail

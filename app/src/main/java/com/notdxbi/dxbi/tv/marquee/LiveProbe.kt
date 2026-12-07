@@ -42,7 +42,9 @@ object LiveProbe {
     fun refuses(url: String) = host(url) in refused
     /** A source whose check failed in the last 5 min (kept across source switches; then it is checked again) */
     private val failed = ConcurrentHashMap<String, Long>()
-    fun bad(url: String) = failed[url]?.let { SystemClock.elapsedRealtime() - it < 5 * 60_000L } == true
+    fun bad(url: String) = failed[url]?.let { SystemClock.elapsedRealtime() - it < badMs() } == true
+    /** 5 min; debug builds can shorten it (debug.marquee.probebad, seconds) for sports-probe.sh P5 */
+    fun badMs() = debugProp("probebad").toLongOrNull()?.times(1000L) ?: (5 * 60_000L)
 
     /** Stops the running check (a stall, a new channel); its result is dropped */
     fun cancel(why: String) {
