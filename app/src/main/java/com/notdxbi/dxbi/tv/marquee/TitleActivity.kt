@@ -55,6 +55,12 @@ open class TitleActivity : PageActivity() {
     private var overlayFocused = false
     private enum class Mode { MOVIE, SHOW, EPISODE, COLLECTION }
     private lateinit var mode: Mode
+    /**
+     * A SerioussportSync replay (Bikram, 2026-12-07): the movie page without what only films have. Its picture shows whole
+     * in a 16:9 box with the name under it; no Download (Radarr fetches films by TMDB id, an event has none), thumbs,
+     * trailer, More like this, cast or IMDb score.
+     */
+    private var sport = false
     /** The page's title: the film, the show (also on an episode page), or the collection */
     private lateinit var item: Item
     /** What Play plays: the film, the show, or the collection's focused film */
@@ -281,6 +287,7 @@ open class TitleActivity : PageActivity() {
             item.type == "series" -> Mode.SHOW
             else -> Mode.MOVIE
         }
+        sport = mode == Mode.MOVIE && Sports.isReplay(item)
         target = item
         build()
         if (asOverlay) {
@@ -340,19 +347,22 @@ open class TitleActivity : PageActivity() {
             Mode.MOVIE -> {
                 // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
                 // Bikram, 2026-12-06: the whole story (TMDB's overview), its tagline, and the cast as a row of faces
-                tagline = label("", 12f, Ui.MUTED, lines = 1, reserve = true).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC) }
-                left.addView(tagline, column(top = 8))
+                if (!sport) {
+                    tagline = label("", 12f, Ui.MUTED, lines = 1, reserve = true).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC) }
+                    left.addView(tagline, column(top = 8))
+                }
                 // every line keeps its height from the start: the story, its people and the cast fill in, nothing moves
-                plot = label("", 13f, Ui.DESC, lines = 5, reserve = true).apply { setLineSpacing(0f, 1.35f) }
-                left.addView(plot, column(top = 6))
-                // one line: Director · Writer (the cast row below carries the cast)
+                plot = label("", 13f, Ui.DESC, lines = if (sport) 3 else 5, reserve = !sport).apply { setLineSpacing(0f, 1.35f) }
+                left.addView(plot, column(top = if (sport) 8 else 6))
+                // one line: Director · Writer (the cast row below carries the cast); a sports replay has none
                 facts = label("", 12f, Ui.MUTED, lines = 1, reserve = true)
-                left.addView(facts, column(top = 8))
+                if (!sport) left.addView(facts, column(top = 8))
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
                 left.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
                 // its space is kept from the start, as a skeleton row the cast fills in place, so nothing on the page moves (Bikram, 2026-12-06)
                 // a little room on every side, so a focused card grows whole inside the row
+                if (!sport) {
                 castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(3), dp(4), dp(3)) }
                 repeat(6) { i -> castRow!!.addView(View(this).apply { background = round(Ui.SURFACE_2, CAST_FACE / 2, this@TitleActivity) },
                     LinearLayout.LayoutParams(dp(CAST_FACE), dp(CAST_FACE)).apply {
@@ -361,6 +371,7 @@ open class TitleActivity : PageActivity() {
                         marginStart = dp(if (i > 0) 4 + CAST_W - CAST_FACE else (CAST_W - CAST_FACE) / 2) }) }
                 left.addView(hScroll(this, castRow!!, edge = 0).apply { tag = "cast" },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(CAST_H + 6)).apply { topMargin = dp(8) })
+                }
             }
             Mode.EPISODE -> {
                 plot = label("", 13f, Ui.DESC, lines = 6, reserve = true).apply { setLineSpacing(0f, 1.42f) }
@@ -687,6 +698,7 @@ open class TitleActivity : PageActivity() {
         }
         poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         banner.addView(poster, match())
+        if (sport) return sportTop(col, banner)
         banner.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.45f)) }, match())
         name = label("", 26f, bold = true, lines = 1).apply { setShadowLayer(dp(6).toFloat(), 0f, dp(2).toFloat(), Ui.BG) }
         banner.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
@@ -698,6 +710,23 @@ open class TitleActivity : PageActivity() {
         meta = MetaLine(this, 12f)
         col.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         // the other pages' parts, never shown here
+        kicker = label(""); epTitle = label(""); sdesc = label("")
+        progress = LinearLayout(this); progressText = label(""); progressBar = View(this)
+        return col
+    }
+
+    /**
+     * A sports replay's top: the event's picture whole (16:9 box, fitted, never cropped: the 128 dp film banner showed
+     * only a strip of it), then the name as text and the meta line. SerioussportSync's logo is a blank image, so none.
+     */
+    private fun sportTop(col: LinearLayout, banner: FrameLayout): View {
+        poster.scaleType = ImageView.ScaleType.FIT_CENTER
+        col.addView(banner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.TITLE_LEFT_W_MOVIE * 9 / 16)))
+        name = label("", 22f, bold = true, lines = 1)
+        col.addView(name, column(top = 10))
+        logo = ImageView(this).apply { visibility = View.GONE }
+        meta = MetaLine(this, 12f)
+        col.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         kicker = label(""); epTitle = label(""); sdesc = label("")
         progress = LinearLayout(this); progressText = label(""); progressBar = View(this)
         return col
@@ -771,17 +800,17 @@ open class TitleActivity : PageActivity() {
         }
         if (mode != Mode.EPISODE) list += icon(Icons.MY_LIST, "My List").apply { setOnClickListener { toggleList() }; listButton = this }
         if (mode == Mode.MOVIE) list += icon(Icons.watched(false).icon, "Watched").apply { setOnClickListener { markMovieWatched() }; watchedButton = this }
-        if (mode == Mode.MOVIE || mode == Mode.SHOW) {
+        if ((mode == Mode.MOVIE && !sport) || mode == Mode.SHOW) {
             list += icon(R.drawable.ic_mq_thumb_up, "Thumbs up").apply { setOnClickListener { toggleThumb("up") }; upButton = this }
             list += icon(R.drawable.ic_mq_thumb_down, "Thumbs down").apply { setOnClickListener { toggleThumb("down") }; downButton = this }
         }
-        if (mode == Mode.MOVIE || mode == Mode.SHOW) list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
+        if ((mode == Mode.MOVIE && !sport) || mode == Mode.SHOW) list += icon(R.drawable.ic_mq_trailer, "Trailer").apply {
             visibility = View.GONE
             setOnClickListener { officialTrailer(item, trailerYt) }
             trailerButton = this
         }
-        if (mode != Mode.EPISODE && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
-        if (mode == Mode.MOVIE) {
+        if (mode != Mode.EPISODE && !sport && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
+        if (mode == Mode.MOVIE && !sport) {
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
             list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
@@ -1217,7 +1246,8 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.MOVIE) { if (item.background.isNotEmpty()) poster.load(item.background) }
         else posterUrl.takeIf { it.startsWith("http") }?.let { poster.load(it) }
         if (item.background.isNotEmpty()) backdrop.load(item.background)
-        m.optString("logo").takeIf { it.startsWith("http") }?.let { url ->
+        // (a sports replay's logo is SerioussportSync's blank image: it hid the name)
+        m.optString("logo").takeIf { it.startsWith("http") && !sport }?.let { url ->
             logo.load(url) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE }) }
         }
         runtimeMinutes(m.optString("runtime")).let { if (it in 1..600 && it != adapter.runtimeMin) { adapter.runtimeMin = it; adapter.show(); if (sources.isNotEmpty()) render() } }
@@ -1228,7 +1258,7 @@ open class TitleActivity : PageActivity() {
                 // the page fills again as details refresh: TMDB's story and people stay once in (they flipped back and forth)
                 if (aboutIn) { paintMeta(); loadAbout(m); return }
                 plot.text = item.description
-                facts.text = factLines(listOf("Director" to names(m, "director", 2), "Starring" to names(m, "cast", 3)))
+                if (!sport) facts.text = factLines(listOf("Director" to names(m, "director", 2), "Starring" to names(m, "cast", 3)))
                 paintMeta()
             }
             Mode.EPISODE -> {
@@ -1249,7 +1279,8 @@ open class TitleActivity : PageActivity() {
             }
             Mode.COLLECTION -> {}
         }
-        if (mode != Mode.COLLECTION) loadAbout(m)
+        // TMDB knows films and shows by IMDb id; a sports event has none
+        if (mode != Mode.COLLECTION && !sport) loadAbout(m)
     }
 
     /**
@@ -1339,7 +1370,10 @@ open class TitleActivity : PageActivity() {
         val cert = m.optString("certification").takeIf { it != "null" }.orEmpty()
         val imdb = m.optString("imdbRating")
         when (mode) {
-            Mode.MOVIE -> {
+            Mode.MOVIE -> if (sport) {
+                // the day, the league, the country (SerioussportSync's runtime is a flat guess, so none)
+                meta.set(listOf(sportDay(year).ifEmpty { item.year }, MetaLine.genres(m).firstOrNull().orEmpty(), m.optString("country").takeIf { it != "null" }.orEmpty()))
+            } else {
                 // a longer cut only when a source is tagged Extended and says how long it runs; never guessed
                 val base = runtimeMinutes(m.optString("runtime"))
                 val ext = sources.filter { it.edition == "EXTENDED" && it.minutes > base + 2 }.maxOfOrNull { it.minutes } ?: 0
@@ -1358,6 +1392,11 @@ open class TitleActivity : PageActivity() {
             Mode.COLLECTION -> {}
         }
     }
+
+    /** "2025-12-07" as "Sun, Dec 7, 2025"; "" when it isn't a date */
+    private fun sportDay(s: String): String = try {
+        java.time.LocalDate.parse(s.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", java.util.Locale.US))
+    } catch (_: Exception) { "" }
 
     /** "Starring Timothée Chalamet, Zendaya" / "Director Denis Villeneuve · Awards Won 2 Oscars": names bold, the rest muted */
     private fun factLines(vararg lines: List<Pair<String, String>>): CharSequence = SpannableStringBuilder().apply {
