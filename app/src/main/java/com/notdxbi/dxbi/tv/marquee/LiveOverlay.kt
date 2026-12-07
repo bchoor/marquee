@@ -316,6 +316,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             return false
         }
         host.flash("${c.name}: trying source ${tried.size + 1} of ${c.copies.size}")
+        tunedAt = android.os.SystemClock.uptimeMillis()  // "first picture after" counts from this switch, not the last OK
         playCopy(c, next)
         return true
     }
