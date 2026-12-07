@@ -14,7 +14,7 @@
 #     a caption explaining it"), same panel. L1 the chart has 30 bars, one a second. L2 its dashed line is at the stand-in's
 #     rate within 1 Mbps. L3 its caption says "each bar = 1 s", "stream needs N Mbps" and the busiest second, each line
 #     whole on screen (not cut). L4 no
-#     "Last 30 s" text row is left, and no block characters are on screen (uiautomator).
+#     "Last 30 s" text row is left, and no block characters are drawn (StatsPanel's debug log of every text it draws).
 set -u
 OUT=${OUT:-screens}
 PORT=${PORT:-8097}
@@ -69,13 +69,6 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 $A shell input keyevent 23; sleep 3
 $A exec-out screencap -p > "$OUT/C3-stats-spiky.png"
-# the screen as uiautomator reads it, for L4: right after Stats opens (a pause key raises the controls, whose motion
-# keeps it from ever going idle); up to 5 tries, each one's raw answer kept
-for i in 1 2 3 4 5; do
-  $A shell rm -f /sdcard/ui.xml; $A shell uiautomator dump /sdcard/ui.xml >> "$OUT/ui-dump-tries.txt" 2>&1
-  $A shell cat /sdcard/ui.xml > "$OUT/ui-stats-spiky.xml" 2>/dev/null
-  grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml" && break; sleep 1
-done
 $A logcat -d -s MarqueeLive:D | grep -E 'stats connection' | tail -1 > "$WORK/panel.txt"
 $A logcat -d -s MarqueeLive:D | grep -E 'cushion target' | tail -1 > "$WORK/last.txt"
 cp "$WORK/server.log" "$OUT/server-spiky.log"; cp "$WORK/panel.txt" "$OUT/panel-spiky.txt"
@@ -116,19 +109,26 @@ CUTS=$($A logcat -d -s MarqueeLive:D | grep -o "stats chart caption '.*' cut -*[
 if echo "$CH" | grep -q 'each bar = 1 s' && echo "$CH" | grep -q 'stream needs [0-9]* Mbps' && echo "$CH" | grep -q 'Busiest second: [0-9]* Mbps' \
   && [ "$(echo "$CUTS" | grep -c ' cut 0$')" = 3 ]; then res L3 1 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"
 else res L3 0 "caption '${CH#*| }'; $(echo "$CUTS" | tr '\n' ';')"; fi
-ROW=$(grep -o 'text="Last 30 s"' "$OUT/ui-stats-spiky.xml" | wc -l | tr -d ' ')
-BLK=$(grep -c '[▁▂▃▄▅▆▇█]' "$OUT/ui-stats-spiky.xml")
-CAP=$(grep -o 'text="Last 30 s · each bar[^"]*"' "$OUT/ui-stats-spiky.xml" | head -1)
-if ! grep -q 'hierarchy' "$OUT/ui-stats-spiky.xml"; then res L4 0 "no fresh screen dump"
-elif ! grep -q 'Last 30 s:' "$WORK/panel.txt" && [ "$ROW" = 0 ] && [ "$BLK" = 0 ] && [ -n "$CAP" ]; then res L4 1 "no 'Last 30 s' row in the log or on screen; no block characters; on screen: $CAP"
-else res L4 0 "row in log $(grep -c 'Last 30 s:' "$WORK/panel.txt"); row on screen $ROW; block lines $BLK; caption '$CAP'"; fi
+# L4: what the Connection column draws, every text in order (StatsPanel's own debug log of its views)
+DRAWN=$($A logcat -d -s MarqueeLive:D | grep -o 'stats drawn Connection: .*' | tail -1); echo "$DRAWN" > "$OUT/drawn-spiky.txt"
+ROW=$(echo "$DRAWN" | tr '|' '\n' | grep -cx ' *Last 30 s *')
+BLK=$(echo "$DRAWN" | grep -c '[▁▂▃▄▅▆▇█]')
+if [ -z "$DRAWN" ]; then res L4 0 "no drawn line"
+elif ! grep -q 'Last 30 s:' "$WORK/panel.txt" && [ "$ROW" = 0 ] && [ "$BLK" = 0 ] && echo "$DRAWN" | grep -q 'Last 30 s · each bar = 1 s'; then res L4 1 "no 'Last 30 s' row in the log or drawn; no block characters; drawn: ${DRAWN#*: }"
+else res L4 0 "row in log $(grep -c 'Last 30 s:' "$WORK/panel.txt"); row drawn $ROW; block lines $BLK; drawn '${DRAWN#*: }'"; fi
 
-# N1 (Bikram's card, 2026-12-06 "Add the note"): paused with Stats up, the buffer fills and loading stops; after 40 s
+# N1 (Bikram's card, 2026-12-06 "Add the note"): paused with Stats up, the buffer fills and loading stops; within 100 s
 #    the chart's caption says "Nothing needed: buffer full", and has no "Busiest second" line. (L3 above is the playing
 #    case: there it says "Busiest second".)
+# (after the pause the player still loads until its buffer is full, about 30 s on this line; the note needs 30 s with
+#  nothing coming after that, so this waits up to 100 s for it)
 $A logcat -c
-$A shell input keyevent 127; sleep 40
+$A shell input keyevent 127; T1=$(date +%s)
+while [ $(( $(date +%s) - T1 )) -lt 100 ]; do
+  $A logcat -d -s MarqueeLive:D | grep -q 'stats chart bars .*Nothing needed' && break; sleep 2
+done
 NB=$($A logcat -d -s MarqueeLive:D | grep -o 'stats chart bars .*' | tail -1); echo "$NB" > "$OUT/chart-paused.txt"
+NB="$NB (after $(( $(date +%s) - T1 )) s paused)"
 $A exec-out screencap -p > "$OUT/N1-paused.png"
 if echo "$NB" | grep -q 'Nothing needed: buffer full ([0-9]* s loaded)' && ! echo "$NB" | grep -q 'Busiest second'; then res N1 1 "(paused run) $NB"
 else res N1 0 "(paused run) chart '${NB:-no chart line}'"; fi
