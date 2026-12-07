@@ -97,6 +97,11 @@ if os.environ.get("PLAYBACK") == "1":
             "ros-boc": lambda n, sd: (0.3, [feed("Feed P 720p", "/media/p/live.m3u8" if os.path.exists(os.path.join(MEDIA, "ros-fixed")) else "/media/broken/a.m3u8"),
                                             feed("Feed Q 720p", "/media/broken/b.m3u8")]),
             "sol-rec": lambda n, sd: (0.3, [])}
+    # PROBE=1 (sports-probe.sh): Eagles @ Cowboys: E English 720p (dies once MEDIA_DIR/dies exists), X English 720p (broken), R Russian 1080p
+    if os.environ.get("PROBE") == "1":
+        LIVE["nuvio_sports_live"].append(g("phi-dal", "Eagles @ Cowboys", "AMERICAN FOOTBALL"))
+        PLAY["phi-dal"] = lambda n, sd: (0.3, [feed("Feed E 720p English", "/media/dies/live.m3u8"), feed("Feed X 720p English", "/media/broken/x.m3u8"),
+                                               feed("Feed R 1080p Russian", "/media/r/live.m3u8")])
     for i in range(1, 11): PLAY["sc%d" % i] = lambda n, sd: (0.3, [feed("Feed C 720p", "/media/live.m3u8")])
 
 def page(metas, path):
@@ -144,6 +149,7 @@ class H(BaseHTTPRequestHandler):
             # PLAYBACK=1: /media/<kind>/<file> behaves as its kind says; other kinds are plain copies of /media/
             kind = p[len("/media/"):].partition("/")[0] if p.count("/") > 2 else ""
             if kind == "broken": return self.send(404, {})
+            if kind == "dies" and name.endswith(".ts") and os.path.exists(os.path.join(MEDIA, "dies")): return self.send(404, {})
             if kind == "hang": time.sleep(30); return self.send(404, {})
             # slow: the first 3 segments at once (a picture), then each takes longer than it plays (stalls)
             if kind == "slow" and name.endswith(".ts") and int("0" + "".join(ch for ch in name if ch.isdigit())) >= 3: time.sleep(3)
