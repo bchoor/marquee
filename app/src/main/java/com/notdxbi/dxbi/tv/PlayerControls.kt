@@ -1146,11 +1146,7 @@ class PlayerControls(
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val from = statsFrom(stream)
-        return StatsPanel.Column(
-            "Connection", R.drawable.ic_stats,
-            status, color,
-            bar = StatsPanel.Bar(listOf((ahead / target) to color)),
-            rows = listOf(
+        val rows = listOf(
                 "Buffered" to "%.0f of %.0f s".format(ahead, target),
                 // what really arrives (Android's byte count for this app), against what the video needs
                 "Now" to now?.let { "%.0f Mbps".format(it / 1_000_000f) },
@@ -1162,7 +1158,14 @@ class PlayerControls(
                 // Easynews: whether the whole file's index (at its end) has come yet
                 "End index" to endIndex?.invoke(),
                 "From" to from,
-            ),
+            )
+        // debug builds: the film column's rows, so the emulator checks can tell it from live's (no address)
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats film connection $status | " + rows.joinToString(" | ") { "${it.first}: ${it.second}" })
+        return StatsPanel.Column(
+            "Connection", R.drawable.ic_stats,
+            status, color,
+            bar = StatsPanel.Bar(listOf((ahead / target) to color)),
+            rows = rows,
             raw = listOfNotNull(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,

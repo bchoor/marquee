@@ -5,7 +5,8 @@
 # the stream carries no live flag. One emulator at a time.
 #  G1 /c1.m3u8 (live HLS, no end): "live stream found" logged, the cushion starts; a 10 s gap makes one stall and the aim grows
 #  G2 same stream: Stats > Connection is the live column (Cushion, Longest gap, Delivery rows)
-#  G3 /vod.m3u8 (a rerun: HLS with an end): no "live stream found", no cushion line; 9 skips of 10 s forward move the
+#  G3 /vod.m3u8 (a rerun: HLS with an end): no "live stream found", no cushion line; the stats show the film
+#     Connection column (Buffered row, no Cushion row); 9 skips of 10 s forward move the
 #     player there (the player's position 3 s after the last skip is within 3 s of where it aimed + 3 s, and 90 s or more)
 #  G4 /film.mp4: no "live stream found", no cushion line, and a first frame
 set -u
@@ -38,6 +39,17 @@ play() {
   $A shell am start -n $HOME_ACT --es testMovie tt9100001 --es testMovieUrl "$BASE/$1" >/dev/null
 }
 
+# Stats: the player menu, Right to the stats button, OK
+openstats() {
+  $A shell input keyevent 20; sleep 0.8; $A shell input keyevent 20; sleep 1
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    [ "$($A shell dumpsys activity top | grep -E 'app:id/ctl_' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'ctl_[a-z]+' | head -1)" = ctl_stats ] && break
+    $A shell input keyevent 22; sleep 0.4
+  done
+  $A shell input keyevent 23; sleep 3
+  $A exec-out screencap -p > "$1"
+}
+
 # ---- G1, G2: a live stream opened as a film
 play c1.m3u8
 waitlog "cushion target .*started" 40
@@ -50,14 +62,7 @@ S=$(echo "$L" | grep -c ', stall$')
 T=$(echo "$L" | grep -o 'cushion target [0-9]*' | tail -1 | grep -o '[0-9]*$')
 if [ -n "$FOUND" ] && [ "$S" = 1 ] && [ -n "$B" ] && [ "${T:-0}" -gt "$B" ]; then res G1 1 "$FOUND; aim $B -> $T ms; stalls $S"
 else res G1 0 "found '$FOUND'; aim '$B' -> '$T' ms; stalls $S"; fi
-# Stats: the player menu, Right to the stats button, OK
-$A shell input keyevent 20; sleep 0.8; $A shell input keyevent 20; sleep 1
-for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  [ "$($A shell dumpsys activity top | grep -E 'app:id/ctl_' | grep -E ' [A-Z.]F[A-Z.]{6} ' | grep -oE 'ctl_[a-z]+' | head -1)" = ctl_stats ] && break
-  $A shell input keyevent 22; sleep 0.4
-done
-$A shell input keyevent 23; sleep 3
-$A exec-out screencap -p > "$OUT/G2-stats.png"
+openstats "$OUT/G2-stats.png"
 P=$(elog | grep 'stats connection' | tail -1 | sed 's/.*stats connection/stats connection/')
 if echo "$P" | grep -q 'Cushion: [^n]' && echo "$P" | grep -q 'Longest gap: [^n]' && echo "$P" | grep -q 'Delivery: [^n]'; then res G2 1 "$P"; else res G2 0 "panel '$P'"; fi
 
@@ -71,8 +76,12 @@ L=$(elog); S=$($A logcat -d -s MarqueeSeek:D | grep -v '^-'); echo "$L" > "$OUT/
 AIM=$(echo "$S" | grep -o 'to [0-9]* ms' | tail -1 | grep -o '[0-9]*')
 POS=$(echo "$S" | grep -o 'position [0-9]* ms' | tail -1 | grep -o '[0-9]*')
 LIVE=$(echo "$L" | grep -c 'live stream found\|cushion target')
-if [ "$LIVE" = 0 ] && [ -n "$AIM" ] && [ -n "$POS" ] && [ "$AIM" -ge 90000 ] && [ "$POS" -ge $(( AIM + 0 )) ] && [ "$POS" -le $(( AIM + 6000 )) ]; then res G3 1 "no live lines; last skip aimed at $AIM ms, player at $POS ms 3 s later; $(echo "$S" | grep -c skip) skips"
-else res G3 0 "live lines $LIVE; last skip aimed at '$AIM' ms, player at '$POS' ms 3 s later; $(echo "$S" | grep -c skip) skips"; fi
+openstats "$OUT/G3-stats.png"
+P=$(elog | grep 'stats .*connection' | tail -1 | sed 's/.*stats /stats /'); echo "$P" >> "$OUT/log-any-vod.txt"
+FILM=0; echo "$P" | grep -q '^stats film connection .*Buffered: [0-9]' && ! echo "$P" | grep -q 'Cushion:' && FILM=1
+# G3 passes only if all three hold: (a) no cushion/live log, (b) the film Connection column, (c) seeking works
+if [ "$LIVE" = 0 ] && [ "$FILM" = 1 ] && [ -n "$AIM" ] && [ -n "$POS" ] && [ "$AIM" -ge 90000 ] && [ "$POS" -ge "$AIM" ] && [ "$POS" -le $(( AIM + 6000 )) ]; then res G3 1 "no live lines; panel '$P'; last skip aimed at $AIM ms, player at $POS ms 3 s later; $(echo "$S" | grep -c skip) skips"
+else res G3 0 "live lines $LIVE; panel '$P'; last skip aimed at '$AIM' ms, player at '$POS' ms 3 s later; $(echo "$S" | grep -c skip) skips"; fi
 
 # ---- G4: a film
 play film.mp4
