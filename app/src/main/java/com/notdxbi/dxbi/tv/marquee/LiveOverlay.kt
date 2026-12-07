@@ -163,10 +163,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
      */
     private fun tuneSports(c: Live.Channel, at: Int) {
         dead = false
+        SportsLive.homeLang = Sports.liveGames().firstOrNull { it.first.id == c.id }?.first?.let { SportsLive.homeOf(it.name + " " + it.description) }
         stalls.clear()
         if (playing?.id != c.id || at < 0) tried.clear()
-        // links over a minute old may have expired: the game is asked again first
-        if (c.copies.isNotEmpty() && at < 0 && !SportsLive.fresh(c)) c.copies = emptyList()
         handler.removeCallbacks(retryAll)
         if (c.copies.isEmpty()) {
             // the game playing keeps playing until the picked one has a source (a game with none never cuts it off)
@@ -191,9 +190,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun playCopy(c: Live.Channel, i: Int) {
-        if (playing?.id != c.id) { previous = playing; grow = 0; tried.clear() }
+        if (playing?.id != c.id) { previous = playing; grow = 0; tried.clear(); worked = null }
         playing = c
         copy = i
+        nowKey = c.copies[i].key
         newSource()
         stalls.clear()
         SportsLive.log("tune ${c.name} source ${i + 1} of ${c.copies.size} (${c.copies[i].key.substringBefore('|').take(40)})")
@@ -209,12 +209,11 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         handler.postDelayed({
             if (playing?.id != c.id || grow >= SportsLive.GROW_TIMES) return@postDelayed
             grow++
-            val key = c.copies.getOrNull(copy)?.key
             val had = c.copies.map { it.key }.toSet()
             SportsLive.fetch(c, "grow $grow", force = true) { _ ->
                 if (playing?.id != c.id) return@fetch
                 // the playing source keeps its place; new ones only add to the list
-                key?.let { k -> c.copies.indexOfFirst { it.key == k }.takeIf { it >= 0 }?.let { copy = it } }
+                nowKey?.let { k -> c.copies.indexOfFirst { it.key == k }.takeIf { it >= 0 }?.let { copy = it } }
                 // after every source failed, only a source that wasn't in the list yet starts a new pass (the same broken
                 // ones wait for the 1-minute retry, so "no working source" is said once)
                 if (dead && c.copies.any { it.key !in had }) tune(c)
@@ -229,12 +228,18 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         if (sports && playing != null && !host.pictureShown()) { SportsLive.log("no picture in ${SportsLive.NO_PICTURE_MS / 1000} s"); failed() }
     }
 
+    /** The key of the source tuned last: the list growing moves indexes, never which source is playing */
+    private var nowKey: String? = null
+
+    /** The same source is opened again as HLS: it gets its own 8 s for a picture */
+    fun retrying() { if (sports) { handler.removeCallbacks(noPicture); handler.postDelayed(noPicture, SportsLive.NO_PICTURE_MS) } }
+
     /** The player showed the tuned source's first picture */
     fun pictured() {
         if (!sports) return
         handler.removeCallbacks(noPicture)
         val c = playing ?: return
-        c.copies.getOrNull(copy)?.let { SportsLive.played(it.key) }
+        c.copies.getOrNull(copy)?.let { SportsLive.played(it.key); worked = it.key }
         SportsLive.log("first picture ${c.name} source ${copy + 1} after ${android.os.SystemClock.uptimeMillis() - tunedAt} ms")
     }
 
@@ -272,10 +277,14 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /** Sports: the failed source rests; the next one not resting plays, until each was tried once this pass */
     private var tried = HashSet<String>()
+    /** The source that last showed a picture: a switch away from it that fails goes straight back to it */
+    private var worked: String? = null
     private fun failedSports(c: Live.Channel): Boolean {
         handler.removeCallbacks(noPicture)
         c.copies.getOrNull(copy)?.let { SportsLive.failed(it.key, "source ${copy + 1}"); tried += it.key }
-        val next = SportsLive.order(c.copies).firstOrNull { c.copies[it].key !in tried }
+        // a source whose check answered goes before an unchecked one (Bikram's mechanism: known good, then try, known bad skipped)
+        val back = c.copies.indexOfFirst { it.key == worked && it.key !in tried }.takeIf { it >= 0 }
+        val next = back ?: SportsLive.order(c.copies).filter { c.copies[it].key !in tried && !sources.bad(it) }.sortedBy { if (LiveProbe.known(c.copies[it].url) != null) 0 else 1 }.firstOrNull()
         if (next == null) {
             dead = true
             tried.clear()
@@ -897,6 +906,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val sources: LiveSources by lazy {
         LiveSources(act, root, object : LiveSources.Host {
             override fun smoothMs() = host.smoothMs()
+            override fun waitMs() = if (sports) 0L else 20_000L
             override fun now() = host.now()
             override fun urls() = playing?.copies?.map { it.url }.orEmpty()
             override fun heights() = playing?.copies?.map { it.height }.orEmpty()
@@ -907,6 +917,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     /** Live is closing: no more checks, and no sports retries or fetches waiting */
+    /** Covered by another page: no checks until it shows again */
+    fun hold(on: Boolean) = if (on) sources.release() else sources.start()
+
     fun release() {
         sources.release()
         handler.removeCallbacks(noPicture); handler.removeCallbacks(retryAll); handler.removeCallbacks(dwellFetch)

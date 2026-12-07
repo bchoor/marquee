@@ -21,6 +21,8 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
     interface Host {
         /** How long it has played without a stall, in ms */
         fun smoothMs(): Long
+        /** Smooth play before checks start: Live TV 20 s; a sports game checks the others as soon as one is tuned (Bikram, 2026-12-07) */
+        fun waitMs(): Long = 20_000
         /** The playing source as the player has it */
         fun now(): LiveOverlay.Now
         /** Every source's address, in the order shown (Source 1 first); empty: nothing to check */
@@ -70,6 +72,9 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
         if (offerIdx >= 0) hideOffer("closed for a new source")
     }
 
+    /** Source [i] was checked in the last 5 min and didn't answer: a failover skips it */
+    fun bad(i: Int) = host.urls().getOrNull(i)?.let { LiveProbe.bad(it) } == true
+
     /** Source [i]'s check this play, or one LiveProbe still holds */
     fun result(i: Int): LiveProbe.Result? = checks[i] ?: host.urls().getOrNull(i)?.let { LiveProbe.known(it) }
 
@@ -113,10 +118,10 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             val urls = host.urls()
             if (urls.size < 2) return
             val smooth = host.smoothMs()
-            if (LiveProbe.busy) { if (smooth == 0L) LiveProbe.cancel("stall"); return }
-            if (smooth < 20_000) return
+            if (LiveProbe.busy) { if (smooth == 0L && host.waitMs() > 0) LiveProbe.cancel("stall"); return }
+            if (smooth < host.waitMs()) return
             val cur = host.current()
-            val next = urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.refuses(urls[it]) }
+            val next = urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.bad(urls[it]) && !LiveProbe.refuses(urls[it]) }
             if (next == null) { if (!decided) { decided = true; offer(urls, cur) }; return }
             val my = gen
             val label = "source ${next + 1} of ${urls.size}"
@@ -124,6 +129,8 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             LiveProbe.start(urls[next], label) { r ->
                 if (my != gen) return@start
                 checks[next] = r
+                // a source that didn't answer is only skipped for now: checked again 5 min later (Bikram, 2026-12-07: no bans)
+                if (r.error != null) handler.postDelayed({ if (my == gen) { checks.remove(next); decided = false } }, LiveProbe.badMs())
                 host.changed()
             }
         }
@@ -144,7 +151,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             (checks[i] ?: LiveProbe.known(urls[i]))?.takeIf { it.error == null && (it.delivery ?: 0f) >= 1.5f }?.let { i to it }
         }
         // a bigger picture, unless it would take away the sound in the app's language
-        val bigger = good.filter { (_, r) -> r.height > nowH && !(prefOk && lang(r.lang) != null && !LiveProbe.sameLang(r.lang, pref)) }
+        val bigger = good.filter { (_, r) -> r.height > nowH && (pref == null || lang(r.lang) == null || LiveProbe.sameLang(r.lang, pref)) }
             .maxWithOrNull(compareBy<Pair<Int, LiveProbe.Result>>({ it.second.height }, { if (LiveProbe.sameLang(it.second.lang, pref)) 1 else 0 }, { it.second.delivery ?: 0f }))
         val speech = if (bigger == null && pref != null && !prefOk) good.filter { (_, r) -> r.height >= nowH && LiveProbe.sameLang(r.lang, pref) }.maxByOrNull { it.second.delivery ?: 0f } else null
         val nowText = listOf(if (nowH > 0) "${nowH}p" else "?", LiveProbe.langName(nowLang).ifEmpty { "?" }, now.delivery?.let { x(it) } ?: "?").joinToString(" · ")

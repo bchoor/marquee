@@ -1051,6 +1051,12 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlayerError(error: PlaybackException) {
                 live?.let { l ->
                     if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { exo.seekToDefaultPosition(); exo.prepare(); return }
+                    Timber.tag("MarqueeLive").w("live player error ${error.errorCodeName}: ${error.cause?.javaClass?.simpleName}")
+                    // an HLS playlist whose link has no .m3u8 is read as one file and refused: it plays as HLS (Cube, 2026-12-07)
+                    val now = exo.currentMediaItem?.localConfiguration
+                    if (error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException && now != null && now.mimeType == null) {
+                        LiveCushion.hlsLinks += now.uri.toString().substringBefore('?'); l.retrying(); exo.setMediaItem(LiveCushion.item(now.uri.toString())); exo.prepare(); return
+                    }
                     if (!l.failed()) exo.stop()
                     return
                 }
@@ -1666,7 +1672,8 @@ class PlayerActivity : AppCompatActivity() {
         try { stopped() } finally { if (closed && LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit stop ${android.os.SystemClock.uptimeMillis() - t} ms") }
     }
     private fun stopped() {
-        if (live != null) { player?.pause(); liveLeft = true }
+        // covered: the checks and the link stats stop with the picture, and start again on return
+        if (live != null) { player?.pause(); liveLeft = true; live?.hold(true); handler.removeCallbacks(cushionTick) }
         // Home or TV off is leaving, not an interruption: Marquee won't reopen this video by itself
         if (!isChangingConfigurations && !closed) PlaybackBus.left()
     }
@@ -1685,6 +1692,7 @@ class PlayerActivity : AppCompatActivity() {
         if (liveLeft) {
             liveLeft = false
             if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live resumed at live")
+            live?.hold(false); handler.postDelayed(cushionTick, 1_000)
             if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
             exo.seekToDefaultPosition()
             exo.play()
