@@ -2,7 +2,9 @@
 # Sports sources sidebar chips and hold OK (Bikram, 2026-12-07 21:12-21:13 UTC), stand-ins only (PLAYBACK=1 PROBE=1).
 #  K1 rows show a number chip and a language chip (EN for English, RU for Russian), no "Source N", and the footer hint
 #  K2 hold OK on source 3 checks it again (a check of source 3 starts) and does not tune it
-#  K3 a plain OK on source 3 still tunes it
+#  K3 a plain OK on source 3 (its check passed just now) tunes it at once
+#  K4 a plain OK on source 2 (Feed X, broken) keeps source 3 playing while 2 is checked, and stays when the check fails
+#     (Bikram, 2026-12-07 card "Switch only when it works")
 set -u
 OUT=${OUT:-sports-chips}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -44,6 +46,14 @@ res K2 $(echo "$c2" | grep -q 'recheck source 3' && echo "$c2" | grep -q 'probe 
 m=$(mark); $A shell input keyevent 23
 t3=$(waitlog "tune Eagles @ Cowboys source 3" 6 "$m")
 res K3 $([ -n "$t3" ] && echo 1 || echo 0) "'${t3##*MarqueeSportsLive: }'"
+
+# --- K4: panel again, Up to source 2, OK
+sleep 4; m=$(mark); key 21; key 22; key 19
+$A shell input keyevent 23
+k4=$(waitlog "pick source 2: no answer" 20 "$m")
+c4=$(log | tail -n +"$m" | grep -o 'pick source 2: checking first' | head -1)
+t4=$(log | tail -n +"$m" | grep -c 'tune Eagles @ Cowboys source 2')
+res K4 $([ -n "$c4" ] && [ -n "$k4" ] && [ "$t4" = 0 ] && echo 1 || echo 0) "'$c4'; '${k4##*MarqueeSportsLive: }'; tunes of source 2: $t4"
 
 cp "$WORK/app.log" "$OUT/logcat.txt"; cp "$WORK/standin.log" "$OUT/standin.log"
 echo "took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"

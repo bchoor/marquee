@@ -23,6 +23,8 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
         fun smoothMs(): Long
         /** Smooth play before checks start: Live TV 20 s; a sports game checks the others as soon as one is tuned (Bikram, 2026-12-07) */
         fun waitMs(): Long = 20_000
+        /** A panel is open: no "Better source found" until it closes (it couldn't take OK there) */
+        fun quiet(): Boolean = false
         /** The playing source as the player has it */
         fun now(): LiveOverlay.Now
         /** Every source's address, in the order shown (Source 1 first); empty: nothing to check */
@@ -126,7 +128,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             if (smooth < host.waitMs()) return
             val cur = host.current()
             val next = wanted.takeIf { it in urls.indices && it != cur && it !in checks }.also { wanted = -1 } ?: urls.indices.firstOrNull { it != cur && it !in checks && LiveProbe.known(urls[it]) == null && !LiveProbe.bad(urls[it]) && !LiveProbe.refuses(urls[it]) }
-            if (next == null) { if (!decided) { decided = true; offer(urls, cur) }; return }
+            if (next == null) { if (!decided && !host.quiet()) { decided = true; offer(urls, cur) }; return }
             val my = gen
             val label = "source ${next + 1} of ${urls.size}"
             if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("probe $label starts after ${smooth / 1000} s smooth")
@@ -183,6 +185,9 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
         handler.removeCallbacks(offerGone)
         handler.postDelayed(offerGone, 10_000)
     }
+
+    /** A panel opened over the offer: it goes, and is made again once the panel closes */
+    fun drop() { if (offerIdx >= 0) { hideOffer("a panel opened"); decided = false } }
 
     private val offerGone = Runnable { hideOffer("expired, stays on source ${host.current() + 1}") }
 

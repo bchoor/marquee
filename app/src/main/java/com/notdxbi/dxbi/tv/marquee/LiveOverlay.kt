@@ -194,6 +194,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         playing = c
         copy = i
         nowKey = c.copies[i].key
+        pickKey = null
         newSource()
         stalls.clear()
         SportsLive.log("tune ${c.name} source ${i + 1} of ${c.copies.size} (${c.copies[i].key.substringBefore('|').take(40)})")
@@ -226,6 +227,26 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     /** Sports: no picture 8 s after a source was tuned: it failed */
     private val noPicture = Runnable {
         if (sports && playing != null && !host.pictureShown()) { SportsLive.log("no picture in ${SportsLive.NO_PICTURE_MS / 1000} s"); failed() }
+    }
+
+    /**
+     * A source picked in the panel that isn't known to work: the game keeps playing while it is checked, and it plays only
+     * once the check answers (Bikram, 2026-12-07 card "Switch only when it works"); one checked lately plays at once
+     */
+    private var pickKey: String? = null
+    private fun pickSource(c: Live.Channel, i: Int) {
+        val u = c.copies[i].url
+        if (!sports || c.id != playing?.id || LiveProbe.known(u) != null) { tune(c, i); return }
+        pickKey = c.copies[i].key
+        SportsLive.log("pick source ${i + 1}: checking first")
+        host.flash("Checking source ${i + 1}…")
+        sources.recheck(i)
+    }
+    private fun picked() {
+        val c = playing ?: return
+        val i = c.copies.indexOfFirst { it.key == pickKey }.takeIf { it >= 0 } ?: return
+        if (LiveProbe.known(c.copies[i].url) != null) tune(c, i)
+        else if (LiveProbe.bad(c.copies[i].url)) { pickKey = null; SportsLive.log("pick source ${i + 1}: no answer, stays on source ${copy + 1}"); host.flash("Source ${i + 1} isn't answering. Staying on source ${copy + 1}") }
     }
 
     /** The key of the source tuned last: the list growing moves indexes, never which source is playing */
@@ -402,6 +423,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         // (decided when OK goes down: an OK that opened a panel must not act again in it when let go)
         val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
         // the "Better source found" offer takes OK while nothing else is open
+        // (the arrows stay on it too: an arrow pressed toward it used to open a panel, and OK then went to the panel)
+        if (sources.offering && (s == S.NONE || s == S.BANNER) && code in DPAD) { if (e.action == KeyEvent.ACTION_DOWN) eaten.add(code) else eaten.remove(code); return true }
         if (isOk && sources.offering && (s == S.NONE || s == S.BANNER) && e.action == KeyEvent.ACTION_DOWN) {
             if (e.repeatCount == 0) sources.accept()
             eaten.add(code)
@@ -509,7 +532,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 when {
                     code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> srcIdx = (srcIdx - 1 + n) % n
                     code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> srcIdx = (srcIdx + 1) % n
-                    ok && n > 0 -> { if (repeat == 0) { val again = c.id == playing?.id && srcIdx == copy; if (!again) tune(c, srcIdx); close() }; return true }
+                    ok && n > 0 -> { if (repeat == 0) { val again = c.id == playing?.id && srcIdx == copy; if (!again) pickSource(c, srcIdx); close() }; return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> { back(); return true }
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
                     else -> return false
@@ -727,6 +750,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     private fun render() {
         handler.removeCallbacks(autoHide)
+        if (s != S.NONE && s != S.BANNER) sources.drop()
         groupsBox.visibility = if (s == S.GROUPS) View.VISIBLE else View.GONE
         listBox.visibility = if (s == S.LIST || s == S.GROUPS) View.VISIBLE else View.GONE
         // the list slides right to make room for the groups, and back when they close
@@ -922,7 +946,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             override fun heights() = playing?.copies?.map { it.height }.orEmpty()
             override fun current() = copy
             override fun switchTo(i: Int) { playing?.let { tune(it, i) } }
-            override fun changed() { if (s == S.SOURCES) render() }
+            override fun changed() { if (s == S.SOURCES) render(); picked() }
+            override fun quiet() = s != S.NONE && s != S.BANNER
         })
     }
 
