@@ -426,6 +426,11 @@ class PlayerControls(
         val to = scrubTo ?: return
         scrubTo = null
         Timber.tag("MarqueeScrub").i("seek $to")
+        // debug builds: where the scrub aimed and where the player is 3 s later (tools/screens/tests/live-any.sh G3)
+        if (LogFile.debugLogging) {
+            Timber.tag("MarqueeSeek").d("skip from ${exo.currentPosition} to $to ms")
+            handler.postDelayed({ Timber.tag("MarqueeSeek").d("position ${exo.currentPosition} ms") }, 3_000)
+        }
         seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
     }
@@ -1146,11 +1151,7 @@ class PlayerControls(
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
         val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
         val from = statsFrom(stream)
-        return StatsPanel.Column(
-            "Connection", R.drawable.ic_stats,
-            status, color,
-            bar = StatsPanel.Bar(listOf((ahead / target) to color)),
-            rows = listOf(
+        val rows = listOf(
                 "Buffered" to "%.0f of %.0f s".format(ahead, target),
                 // what really arrives (Android's byte count for this app), against what the video needs
                 "Now" to now?.let { "%.0f Mbps".format(it / 1_000_000f) },
@@ -1162,7 +1163,14 @@ class PlayerControls(
                 // searchsrc: whether the whole file's index (at its end) has come yet
                 "End index" to endIndex?.invoke(),
                 "From" to from,
-            ),
+            )
+        // debug builds: the film column's rows, so the emulator checks can tell it from live's (no address)
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats film connection $status | " + rows.joinToString(" | ") { "${it.first}: ${it.second}" })
+        return StatsPanel.Column(
+            "Connection", R.drawable.ic_stats,
+            status, color,
+            bar = StatsPanel.Bar(listOf((ahead / target) to color)),
+            rows = rows,
             raw = listOfNotNull(
                 host.takeIf { it.isNotEmpty() },
                 exo.videoFormat?.containerMimeType,

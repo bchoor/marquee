@@ -161,6 +161,16 @@ object Play : PlaybackBus.Listener {
         scope.launch { start(app, item, playingVideo, playingLabel, source, Session.addons, WatchState.ms(playingVideo), nextUp) }
     }
 
+    /**
+     * A live event's sources for the quiet checks (LiveSources): the page's sources with a link, in its order, and which
+     * one plays (null: fewer than two, or the playing one isn't among them)
+     */
+    fun liveChoices(): Pair<List<Source>, Int>? {
+        val list = candidates.filter { it.url.isNotEmpty() }
+        val at = list.indexOfFirst { it.key == lastSource?.key }
+        return if (list.size < 2 || at < 0) null else list to at
+    }
+
     /** The next source to try after [after]: the first of [candidates] not tried yet and not known to be dead */
     private fun nextAfter(after: Source?): Source? =
         candidates.firstOrNull { it.key != after?.key && it.key !in tried && !DeadSources.isDead(it.key) && it.url.isNotEmpty() }

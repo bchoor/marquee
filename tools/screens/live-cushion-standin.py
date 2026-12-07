@@ -15,6 +15,8 @@ Sources for the source checks (tools/screens/tests/live-probe.sh), each its own 
   live.m3u8 (with clock times) and segments from MEDIA_DIR/h<height> (720: MEDIA_DIR/h), each sent at <mbps> (0: as fast as it goes)
 - /one/<...>: the same, on a host that allows one stream: the first source asked for owns it, any other gets 429
 - MEDIA_DIR/playlist.m3u, when there, is the channel list served
+- /vod.m3u8: every segment and an end (a rerun: not live)
+- /s/m/..., /s/one/...: the /m/ and /one/ sources under /s/, where a title page's test sources live
 Usage: live-cushion-standin.py PORT LOGFILE MEDIA_DIR [MBPS_PATTERN]"""
 import os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -79,6 +81,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split("?")[0]
+        # /s/m/..., /s/one/...: the same sources, as a title page's test sources (TitleActivity testOrder: $base/s/<name>)
+        if p.startswith("/s/m/") or p.startswith("/s/one/"): p = p[2:]
         while time.time() < gap_until(p): time.sleep(0.1)
         kind = "application/octet-stream"
         m = SRC.match(p); pace = 0
@@ -104,6 +108,10 @@ class H(BaseHTTPRequestHandler):
                 if not os.path.isfile(path): self.send_error(404); return
                 with open(path, "rb") as f: body = f.read()
                 kind = "video/mp2t"; pace = mbps
+        elif p == "/vod.m3u8":
+            lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:%d" % SEG, "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-MEDIA-SEQUENCE:0"]
+            for i in range(COUNT): lines += ["#EXTINF:%d.0," % SEG, "h/s%d.ts" % i]
+            body = ("\n".join(lines + ["#EXT-X-ENDLIST"]) + "\n").encode(); kind = "application/vnd.apple.mpegurl"
         elif p == "/playlist.m3u" and os.path.isfile(os.path.join(MEDIA, "playlist.m3u")):
             with open(os.path.join(MEDIA, "playlist.m3u"), "rb") as f: body = f.read()
         elif p in ("/c1.m3u8", "/c2.m3u8", "/c3.m3u8", "/c4.m3u8"):
