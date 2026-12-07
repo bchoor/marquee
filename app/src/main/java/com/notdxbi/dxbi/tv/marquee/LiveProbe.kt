@@ -145,6 +145,11 @@ object LiveProbe {
         return Result(height, bits ?: (s.bytes * 8 / secs).toLong(), delivery, s.firstMs, lang)
     }
 
+    /** A checked source's details for a card or a list line: 1080p · English · 2.4× (empty: not checked, or it failed) */
+    fun summary(url: String): String = known(url)?.takeIf { it.error == null }?.let { r ->
+        listOf(r.res, langName(r.lang), r.delivery?.let { "%.1f×".format(Locale.US, it) } ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
+    }.orEmpty()
+
     /** Two language codes name the same language ("en", "eng", "en-US") */
     fun sameLang(a: String?, b: String?): Boolean {
         if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false

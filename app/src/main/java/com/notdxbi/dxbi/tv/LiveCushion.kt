@@ -41,8 +41,18 @@ object LiveCushion {
     /** A live channel's item: at most [MAX_MS] behind live, and Media3's own speed changes off ([tick] makes them) */
     fun item(url: String): MediaItem = MediaItem.Builder()
         .setUri(Uri.parse(url))
-        .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMaxOffsetMs(MAX_MS).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
+        .setLiveConfiguration(config())
         .build()
+
+    /** Also set on every film's item: a stream that turns out to be live gets the same limits; a film ignores it */
+    fun config(): MediaItem.LiveConfiguration = MediaItem.LiveConfiguration.Builder().setMaxOffsetMs(MAX_MS).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
+
+    /**
+     * Whether the playing stream is live, from the stream itself (Bikram, 2026-12-06: "a generalized way ... for anything
+     * that's a live video stream"): a playlist with no end (HLS without ENDLIST, a dynamic DASH manifest), or a stream with
+     * no length that can't be sought (a raw .ts feed). A rerun or a film has an end, so it stays a film.
+     */
+    fun isLive(exo: Player): Boolean = exo.isCurrentMediaItemLive || (exo.duration == C.TIME_UNSET && !exo.isCurrentMediaItemSeekable)
 
     // our own way's state, for the channel playing now (main thread only)
     private var started = false

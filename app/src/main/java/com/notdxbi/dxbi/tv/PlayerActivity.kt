@@ -431,6 +431,49 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Live: once a second, the cushion keeps its aim (LiveCushion.tick), and debug builds log it every 5 s */
+    /** The stream plays as live (Live TV, or found live by [LiveCushion.isLive]): the cushion and live stats are on */
+    private var streamLive = false
+
+    private fun becameLive(exo: ExoPlayer) {
+        streamLive = true
+        LiveCushion.reset()
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live stream found in a film player: ${if (exo.isCurrentMediaItemLive) "no end in its playlist" else "no length, no seeking"}, host ${Uri.parse(playUrl).host}")
+        (controls as? PlayerControls)?.liveBehind = ::behindLive
+        handler.removeCallbacks(cushionTick)
+        handler.postDelayed(cushionTick, 1_000)
+        // a live event with other sources: they are checked quietly, and a clearly better one offered (as Live TV's copies)
+        if (live == null && liveSources == null) com.notdxbi.dxbi.tv.marquee.Play.liveChoices()?.let { (list, at) ->
+            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live event with ${list.size} sources, playing source ${at + 1}")
+            liveSources = com.notdxbi.dxbi.tv.marquee.LiveSources(this, findViewById(android.R.id.content), object : com.notdxbi.dxbi.tv.marquee.LiveSources.Host {
+                override fun smoothMs() = LiveCushion.smoothMs()
+                override fun now() = liveNow()
+                override fun urls() = list.map { it.url }
+                override fun heights() = list.map { it.res }
+                override fun current() = at
+                override fun switchTo(i: Int) {
+                    com.notdxbi.dxbi.tv.marquee.Play.switchTo = list[i]
+                    // a live event starts the new source at its live edge, not at this one's spot
+                    finishWith(switch = true, positionMs = 0L)
+                }
+            }).also { it.newSource(); it.start() }
+        }
+    }
+
+    /** OK went down on the offer: its release is eaten too */
+    private var offerOkDown = false
+
+    /** A live event's source checks (not Live TV's, which LiveOverlay holds) */
+    private var liveSources: com.notdxbi.dxbi.tv.marquee.LiveSources? = null
+
+    /** The playing source as the player has it: picture height, sound language, delivery */
+    private fun liveNow(): com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now {
+        val exo = player
+        val audio = exo?.currentTracks?.groups?.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+        val lang = audio?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
+        return com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now(exo?.videoFormat?.height?.takeIf { it > 0 }, lang ?: exo?.audioFormat?.language,
+            (controls as? PlayerControls)?.liveDelivery())
+    }
+
     private val cushionTick = object : Runnable {
         override fun run() {
             player?.let { LiveCushion.tick(it) }
@@ -623,6 +666,9 @@ class PlayerActivity : AppCompatActivity() {
 
         val url = stream.optString("url")
         val isLive = stream.optBoolean("live", false)
+        // live from the stream itself: a Live TV channel from the start, anything else once Media3 sees no end (streamLive)
+        streamLive = isLive
+        if (!isLive) LiveCushion.reset()
         sourceKey = stream.optString("sourceKey").ifEmpty { url.substringBefore('?') }
         titleKey = stream.optString("videoId").ifEmpty { stream.optString("infoId") }
         if (url.isEmpty()) {
@@ -880,6 +926,7 @@ class PlayerActivity : AppCompatActivity() {
         mime = if (stream.optString("manifestType") == "dash") androidx.media3.common.MimeTypes.APPLICATION_MPD else null
         val item = MediaItem.Builder()
             .setUri(Uri.parse(url))
+            .setLiveConfiguration(LiveCushion.config())
             .setMimeType(mime)
             .setDrmConfiguration(drm)
             .setSubtitleConfigurations(subtitles)
@@ -918,7 +965,9 @@ class PlayerActivity : AppCompatActivity() {
                 Timber.tag("MarqueeSubs").i("first subtitle cue shown: ${cueGroup.cues.size} line(s)")
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (live != null) LiveCushion.onState(exo, state)
+                // a stream opened as a film (a sports event, a link) that has no end: live TV's cushion and stats from here
+                if (!streamLive && state == Player.STATE_READY && LiveCushion.isLive(exo)) becameLive(exo)
+                if (streamLive) LiveCushion.onState(exo, state)
                 // debug builds, Easynews: every wait for data after the first picture, for the emulator checks (a rebuffer)
                 if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 // the player reached a seek's spot before a frame went by: it was ready, no banner, nothing more to wait for
@@ -938,7 +987,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 }
                 if (state == Player.STATE_READY) {
-                    if (!isLive) showRuntime(exo.duration)
+                    if (!streamLive) showRuntime(exo.duration)
                     // a file that is only a short clip of a longer title is Real-Debrid's failed-file clip, whatever its address
                     if (early()) {
                         val len = exo.duration
@@ -1058,13 +1107,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 override fun behindMs() = behindLive()
                 override fun smoothMs() = LiveCushion.smoothMs()
-                override fun now(): com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now {
-                    val exo = player
-                    val audio = exo?.currentTracks?.groups?.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-                    val lang = audio?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
-                    return com.notdxbi.dxbi.tv.marquee.LiveOverlay.Now(exo?.videoFormat?.height?.takeIf { it > 0 }, lang ?: exo?.audioFormat?.language,
-                        (controls as? PlayerControls)?.liveDelivery())
-                }
+                override fun now() = liveNow()
                 override fun showMenu() { controls.show() }
                 override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
@@ -1106,6 +1149,7 @@ class PlayerActivity : AppCompatActivity() {
                 // (Bikram, 2026-11-27: like a TOTP code's grace window); a second Back leaves as usual
                 if (controls.hiddenAt != graceUsed && android.os.SystemClock.uptimeMillis() - controls.hiddenAt < BACK_GRACE_MS) { graceUsed = controls.hiddenAt; return }
                 if (live?.back() == true) return
+                if (liveSources?.offering == true) { liveSources?.stay(); return }
                 finishWith()
             }
         })
@@ -1128,6 +1172,13 @@ class PlayerActivity : AppCompatActivity() {
             return true
         }
         live?.let { l -> if (::controls.isInitialized && !controls.visible && !controls.panelOpen && l.key(event)) return true }
+        // a live event's "Better source found": OK switches (Back stays, below)
+        val okKey = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+        if (okKey && event.action == KeyEvent.ACTION_UP && offerOkDown) { offerOkDown = false; return true }
+        liveSources?.takeIf { okKey && it.offering && ::controls.isInitialized && !controls.visible && !controls.panelOpen }?.let { ls ->
+            if (event.action == KeyEvent.ACTION_DOWN) { offerOkDown = true; if (event.repeatCount == 0) ls.accept() }
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; controls.show(); return true }
@@ -1268,6 +1319,11 @@ class PlayerActivity : AppCompatActivity() {
         val duration = exo.duration.takeIf { it != C.TIME_UNSET }
         val target = (exo.currentPosition + direction * stepMs).coerceAtLeast(0L).let { if (duration != null) it.coerceAtMost(duration) else it }
         goTo(target)
+        // debug builds: where a skip aimed and where the player is 3 s later (tools/screens/tests/live-any.sh G3)
+        if (LogFile.debugLogging) {
+            Timber.tag("MarqueeSeek").d("skip from ${exo.currentPosition} to $target ms")
+            handler.postDelayed({ player?.let { Timber.tag("MarqueeSeek").d("position ${it.currentPosition} ms") } }, 3_000)
+        }
         // No pop-up: the controls come up with the timeline, which shows where it went
         if (::controls.isInitialized) controls.scrub()
     }
@@ -1632,6 +1688,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null || liveReleased) return
         liveReleased = true
         live?.release()
+        liveSources?.release()
         playerView.player = null
         player?.release()
         player = null
@@ -1645,6 +1702,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live == null || liveReleased) return
         liveReleased = true
         live?.release()
+        liveSources?.release()
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live unload at ${android.os.SystemClock.uptimeMillis()}")
         val exo = player ?: return
         player = null
@@ -1773,6 +1831,7 @@ class PlayerActivity : AppCompatActivity() {
         if (::zoom.isInitialized) zoom.release()
         extras?.release()
         live?.release()
+        liveSources?.release()
         overlay?.release()
         overlay = null
         player?.release()
@@ -1955,11 +2014,8 @@ object StreamBuffer {
         // live: after a stall, 10 s ready at least, and the cushion's aim when more (LiveCushion.Load), so one stall
         // doesn't become five
         if (live) return LiveCushion.Load(maxMs, maxMs, startMs, minOf(LiveCushion.REBUILD_MS, maxMs), capBytes).also { control = it }
-        return androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(maxMs, maxMs, startMs, maxOf(startMs, 5_000))
-            .setTargetBufferBytes(capBytes)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build().also { control = it }
+        // a film's own sizes; the cushion's resume rule only acts if the stream turns out to be live (LiveCushion.isLive)
+        return LiveCushion.Load(maxMs, maxMs, startMs, maxOf(startMs, 5_000), capBytes).also { control = it }
     }
 
     /** Bytes held in the buffer now */
