@@ -1,20 +1,28 @@
 # marquee-server
 
-The home server for the [Marquee](../README.md) TV app. Marquee works on its own against your Stremio account. Adding the server gives your TVs one shared place for what they would otherwise each keep:
+**An optional home server that makes every TV in the house feel like one.**
 
-- **Scrub pictures (BIF):** a TV makes them while it plays a film and hands them in. The server stores them and gives them to the next TV. It makes none itself and never reads a stream.
-- **Household state:** the Trakt app keys, profiles, favourites, recents, settings, and sources any TV marked down.
-- **Your library:** Jellyfin or Emby.
-- **Downloads:** Radarr for films, Sonarr for TV episodes, Sportarr for sports replays. AltMount streams sports replays from Usenet, and TorBox progress is shown for "download first" sources.
-- **TMDB lookups,** with the key held on the server and answers cached.
-- **Plugins:** content sources that each run as their own service. See [docs/plugins.md](docs/plugins.md).
-- **An admin page** at the server's root for settings, plugins, TVs and scrub pictures.
+[Marquee](../README.md) works on its own. Add this server on your home network and your TVs stop keeping things to themselves.
 
-The app talks to the server over plain HTTP routes. It is not a Stremio add-on. The server never touches torrents, Usenet or indexers itself; it asks Radarr, Sonarr, Sportarr, AltMount and TorBox to.
+## What it adds
 
-`/server.json` reports a feature `true` only when this build implements it, so an older server and a newer app agree on what works.
+- **Scrub pictures, made once.** A TV makes the pictures while it plays and hands them in. The next TV, or the next play, starts with them ready. A film closed halfway keeps what was made, and another copy of the same film reuses them. The server stores and serves the pictures; it never makes them and never reads a stream.
+- **Settings that follow you.** Favourites, recents, settings, profiles, your Trakt app keys, and sources any TV found dead, shared by every TV.
+- **Downloads from the title page.** Send a movie to Radarr, an episode to Sonarr, or a sports replay to Sportarr, and watch the progress on the TV. "Download first" sources show their TorBox progress, with a cancel button.
+- **Sports replays with nothing downloaded.** With Sportarr and AltMount, replays stream straight from Usenet.
+- **Your Jellyfin or Emby library,** and movie and people lookups, with the key kept on the server.
+- **Plugins.** Add your own content sources, each with its own sign-in and catalog. They show up on the TV like any add-on. See the [plugin guide](docs/plugins.md).
+- **An admin page** in your browser, for settings, plugins, TVs and scrub pictures.
 
-## Run
+The server asks Radarr, Sonarr, Sportarr, AltMount and TorBox to do their jobs. It never touches torrents, Usenet or indexers itself.
+
+## Small
+
+8,676 lines of Go: the standard library, plus SQLite for settings and a WebAssembly runtime for plugins. A small admin page. One Docker image.
+
+## Install
+
+1. Run the image on a machine on your home network:
 
 ```sh
 docker run -d --name marquee-server \
@@ -22,13 +30,19 @@ docker run -d --name marquee-server \
   -v /path/to/appdata/marquee-server:/data \
   --env-file server.env \
   ghcr.io/bchoor/marquee-server:latest
-
-curl http://localhost:8098/server.json
 ```
 
-- The container runs as uid 99, gid 100 (not root).
-- The image is amd64 only, built on Debian bookworm.
+2. Check it answers: `curl http://localhost:8098/server.json`
+3. Open `http://<server>:8098/` in a browser to fill in your keys, or put them in `server.env` (every setting is listed below).
+4. On the TV, give Marquee the server's address.
+
+- The image is amd64 only, on Debian bookworm, and runs as uid 99, gid 100 (not root).
 - One `.env` file works for Docker, Compose and Unraid.
+- Keep it on your home network. Never expose it to the internet.
+
+# Reference
+
+`/server.json` reports a feature `true` only when this build implements it, so an older server and a newer app agree on what works. The app talks to the server over plain HTTP routes.
 
 ## Settings
 
