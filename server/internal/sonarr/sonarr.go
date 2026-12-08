@@ -373,18 +373,21 @@ func (c *Client) Cancel(ctx context.Context, episodeID int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// Unmonitor first: a blocklisted download counts as failed, and Sonarr
+	// searches a monitored episode again at once (seen live 2026-12-08: a
+	// cancelled grab was replaced by another release 7 s later).
+	if e, err := c.Get(ctx, episodeID); err == nil && !e.HasFile && e.Monitored {
+		_ = c.setMonitored(ctx, episodeID, false)
+	}
 	n := 0
 	for _, it := range q {
 		if it.EpisodeID != episodeID {
 			continue
 		}
-		if err := c.call(ctx, "DELETE", fmt.Sprintf("/queue/%d?removeFromClient=true&blocklist=true", it.ID), nil, nil, false); err != nil {
+		if err := c.call(ctx, "DELETE", fmt.Sprintf("/queue/%d?removeFromClient=true&blocklist=true&skipRedownload=true", it.ID), nil, nil, false); err != nil {
 			return n > 0, err
 		}
 		n++
-	}
-	if e, err := c.Get(ctx, episodeID); err == nil && !e.HasFile && e.Monitored {
-		_ = c.setMonitored(ctx, episodeID, false)
 	}
 	return n > 0, nil
 }
