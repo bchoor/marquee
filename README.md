@@ -6,21 +6,21 @@ A small, fast, native video app for Android TV. It has its own TV screens and it
 - **Fast on modest TVs:** built for small processors and little free memory, like a Sony Bravia with 32-bit ARM. It also runs on 64-bit devices such as the Fire TV Cube. Blur, animation and artwork stay on; speed comes from doing less work per frame, and the main thread only draws.
 - **Your sources:** sign in with a Stremio account for its add-ons and library, connect your own Jellyfin or Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
 
-## The five that matter most
+## What matters most
 
-1. **Scrubbing with pictures.** Hold left or right and the timeline shows the frame you would land on, for MKV, MP4 and .ts files. Pictures are made on the TV while a film plays, or come from your Jellyfin or Emby library, and marquee-server keeps them so the next TV has them from the start. See [Scrubbing](#scrubbing).
-2. **Sound that reaches your soundbar.** DTS, DTS-HD and TrueHD are converted live to Dolby Digital 5.1, with the picture still on the TV's own decoder (4K, HDR10, Dolby Vision).
-3. **Smooth Live TV.** A cushion that grows on a stall, honest connection stats, background source checks and a better-source offer.
-4. **Sports.** Live games, upcoming ones and UFC and F1 replays, with following, source failover and downloads.
-5. **Fast on modest TVs.** Under 4.4 MB, built for a 32-bit Sony Bravia, and the main thread only draws.
+1. **Small and fast.** Under 4.4 MB, built for a 32-bit Sony Bravia, and the main thread only draws.
+2. **Playback that starts almost at once.** Video goes straight to the TV's own decoder. *Early start* (Settings > Player, off by default) shows the picture from the front of the file at once and loads the end index on the side, instead of jumping to the end first. Live TV keeps its own start.
+3. **Scrubbing with pictures.** Hold left or right and the timeline shows the frame you would land on. See [Scrubbing](#scrubbing).
+4. **Sources that are found and checked for you.** Marquee finds new sources and checks them in the background, most of all for live sports: a dead one is skipped, a better one is offered, and a failing game switches over by itself. See [Live TV](#live-tv) and [Sports](#sports).
+5. **Modular on purpose.** Content sources are plugins, the TV talks to marquee-server over plain HTTP, and anyone can build their own screens on top. See [Build on it](#build-on-it).
 
 ## Scrubbing
 
 - **While you hold a direction:** the timeline shows a small picture of where you would land, with the time, and playback jumps once you let go.
 - **Where the pictures come from:**
-  - The TV makes them from the file while it plays and hands them to marquee-server about every minute, so a film closed halfway keeps its pictures.
+  - The TV makes them from the file while it plays, for MKV, MP4 and .ts, and hands them to marquee-server about every minute, so a film closed halfway keeps its pictures.
   - A library file (Jellyfin or Emby) uses the media server's own pictures.
-  - A second TV, or the same TV next time, starts from what is stored and makes only the missing spots. A different file of the same title and length (within 10 s) reuses them too.
+  - A second TV, or the same TV next time, starts from what is stored and makes only the missing spots. Another file of the same title and length (within 10 s) reuses them too.
 - **Without marquee-server,** the TV still makes pictures for the film it is playing.
 
 ## Browse
@@ -75,6 +75,15 @@ With marquee-server connected, a title page can send a movie to Radarr or a TV e
 ![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
 
 *A DTS 5.1 track converted live to Dolby Digital 5.1 at 640 kb/s on a 32-bit Sony Bravia, using 9% of its 4 cores.*
+
+## Build on it
+
+Marquee is meant to be taken apart and added to.
+
+- **Plugins add content sources.** A plugin is a WebAssembly module marquee-server runs, or any HTTP service in any language. It brings its own sign-in, catalog and stream and licence URLs, and the TV's own Widevine does the decrypting. Start from the [reference plugin](server/examples/plugin-example/main.go) and the contract in [server/docs/plugins.md](server/docs/plugins.md). Every plugin is also served as a Stremio add-on.
+- **The server is plain HTTP.** Scrub pictures, household state, library, downloads and TMDB are ordinary routes, listed in [server/README.md](server/README.md). Another client, such as your own TV screens or a phone, can use the same ones the app does.
+- **The UI is built from a few shared pieces** (`Ui.kt`: scrollers, labels, list swapping), so new screens look and move like the rest and stay smooth.
+- **Stremio add-ons work as they are.** Sign in with a Stremio account and its add-ons and library appear.
 
 ## marquee-server
 
