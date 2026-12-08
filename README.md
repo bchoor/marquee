@@ -29,13 +29,9 @@ Hold left or right and a small picture shows where you will land, with the time.
 - Pictures from a library file come from your Jellyfin or Emby server.
 - With the optional home server, every TV in the house shares them, so the second TV starts with the pictures already made.
 
-![Scrubbing at 1:06](docs/screens/scrub-1.png)
+![Holding Right on Big Buck Bunny: the preview card shows where you will land](docs/screens/scrub.gif)
 
-![Scrubbing at 1:28](docs/screens/scrub-2.png)
-
-![Scrubbing at 1:36](docs/screens/scrub-3.png)
-
-*Holding Right on a 3 minute test film. The card shows the frame from the nearest 10 second step.*
+*Holding Right on Big Buck Bunny from a Jellyfin library, where the pictures are ready from the first second (© Blender Foundation, CC BY 3.0).*
 
 ## Never miss the game
 
