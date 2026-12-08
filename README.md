@@ -8,6 +8,8 @@
 
 Marquee plays what your add-ons find, on your TV, with a remote. It works with **Stremio and Nuvio add-ons and accounts**, and with your own Jellyfin or Emby library. It has its own player and its own screens, with no web page inside. It comes with no content of its own.
 
+<!-- DEMO VIDEO: the short demo and the loops go here, below the intro and above "Press play". -->
+
 ## Press play. It plays.
 
 Most players wait for a file's table of contents before they show a picture. In many video files that table sits at the very end, and a slow source can take minutes to hand it over.
