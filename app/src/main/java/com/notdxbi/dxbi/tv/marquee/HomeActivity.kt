@@ -193,6 +193,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testAddonsEmpty": AIOStreams' stand-in answers with no sources (tools/screens/tests/autoplay-first.sh)
         // "testDaily": the daily-show stand-in add-on (tools/screens/tests/daily-show.sh): "1" filtered, "raw" not, "" off
         if (i.hasExtra("testDaily")) Prefs.setText("test_daily", i.getStringExtra("testDaily").orEmpty())
+        // "testUsenet": a stand-in source base URL; a title then lists two Usenet (AltMount-style) cards with no length of their own (tools/screens/tests/file-runs.sh); "" off
+        if (i.hasExtra("testUsenet")) Prefs.setText("test_usenet", i.getStringExtra("testUsenet").orEmpty())
         if (i.hasExtra("testAddonsEmpty")) Prefs.setOn("test_addons_empty", i.getBooleanExtra("testAddonsEmpty", false))
         // "testProviders": stand-in sources from four add-ons and five providers (tools/screens/tests/providers.sh), "1" with
         // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
