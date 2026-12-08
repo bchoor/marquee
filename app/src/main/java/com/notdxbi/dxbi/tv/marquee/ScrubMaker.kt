@@ -531,70 +531,6 @@ class ScrubMaker(
 
     private class Cue(val ms: Long, val cluster: Long, val rel: Long)
 
-    /** Walks EBML elements in a byte array */
-    private class Ebml(val b: ByteArray) {
-        /** The element read last: where it starts, its ID, its payload's size and start */
-        var at = 0
-        var id = 0
-        var size = 0L
-        var data = 0
-
-        private fun lengthOf(first: Int): Int {
-            var n = 1
-            var mask = 0x80
-            while (n <= 8 && first and mask == 0) { n++; mask = mask shr 1 }
-            return if (n > 8) 0 else n
-        }
-
-        /** Reads the element header at [p] into [id], [size] (-1: unknown) and [data]; false when it isn't all there */
-        fun head(p: Int): Boolean {
-            if (p < 0 || p >= b.size) return false
-            val n = lengthOf(b[p].toInt() and 0xFF)
-            if (n == 0 || n > 4 || p + n >= b.size) return false
-            var v = 0
-            for (i in 0 until n) v = (v shl 8) or (b[p + i].toInt() and 0xFF)
-            val q = p + n
-            val first = b[q].toInt() and 0xFF
-            val m = lengthOf(first)
-            if (m == 0 || q + m > b.size) return false
-            var s = (first and (0xFF shr m)).toLong()
-            var ones = s == (0xFF shr m).toLong()
-            for (i in 1 until m) {
-                val x = b[q + i].toInt() and 0xFF
-                s = (s shl 8) or x.toLong()
-                if (x != 0xFF) ones = false
-            }
-            at = p
-            id = v
-            size = if (ones) -1 else s
-            data = q + m
-            return true
-        }
-
-        /** Each element in [a, z): its id, where its payload starts and where it ends (past the array when it's cut short) */
-        inline fun each(a: Int, z: Int, f: (id: Int, data: Int, end: Long) -> Unit) {
-            var p = a
-            while (p < z && head(p)) {
-                val end = if (size < 0) z.toLong() else data + size
-                f(id, data, end)
-                if (end <= p || end > Int.MAX_VALUE) break
-                p = end.toInt()
-            }
-        }
-
-        fun uint(data: Int, end: Long): Long {
-            var v = 0L
-            for (i in data until minOf(end, b.size.toLong()).toInt()) v = (v shl 8) or (b[i].toLong() and 0xFF)
-            return v
-        }
-
-        fun float(data: Int, end: Long): Double = when (end - data) {
-            4L -> java.lang.Float.intBitsToFloat(uint(data, end).toInt()).toDouble()
-            8L -> java.lang.Double.longBitsToDouble(uint(data, end))
-            else -> 0.0
-        }
-    }
-
     /** The whole element at [position]: from [head] when it is all in there, else read ([guess]: its likely size) */
     private fun element(head: ByteArray, position: Long, guess: Int, cap: Int): ByteArray {
         if (position < head.size) {
@@ -627,19 +563,13 @@ class ScrubMaker(
             if (id == 0x1F43_B675) inHead = false
             // (met on the way, before any SeekHead names them)
             if (inHead && (id == 0x1549_A966 || id == 0x1654_AE6B || id == 0x1C53_BB6B) && id !in seek) seek[id] = e.at.toLong()
-            if (inHead && id == 0x114D_9B74 && end <= head.size) Ebml(head).each(data, end.toInt()) { sid, sdata, send ->
-                if (sid == 0x4DBB && send <= head.size) {
-                    var kid = 0
-                    var pos = -1L
-                    Ebml(head).each(sdata, send.toInt()) { fid, fdata, fend ->
-                        when (fid) {
-                            0x53AB -> kid = Ebml(head).uint(fdata, fend).toInt()
-                            0x53AC -> pos = Ebml(head).uint(fdata, fend)
-                        }
-                    }
-                    if (kid != 0 && pos >= 0 && kid !in seek) seek[kid] = segData + pos
-                }
-            }
+            if (inHead && id == MkvIndex.SEEK_HEAD && end <= head.size) MkvIndex.seekEntries(head, data, end.toInt(), segData.toLong()).forEach { (k, v) -> if (k !in seek) seek[k] = v }
+        }
+        // a SeekHead that names a second one (at the file's end on some muxers), and only that one names the Cues (MkvIndex)
+        val second = seek[MkvIndex.SEEK_HEAD]
+        if (second != null && MkvIndex.CUES !in seek) {
+            val sh = element(head, second, 4 shl 10, 1 shl 20)
+            Ebml(sh).let { x -> if (x.head(0) && x.id == MkvIndex.SEEK_HEAD) MkvIndex.seekEntries(sh, x.data, sh.size, segData.toLong()).forEach { (k, v) -> if (k !in seek) seek[k] = v } }
         }
         val infoAt = seek[0x1549_A966] ?: throw Cannot("an MKV with no Info")
         val tracksAt = seek[0x1654_AE6B] ?: throw Cannot("an MKV with no Tracks")

@@ -22,6 +22,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import timber.log.Timber
 import com.notdxbi.dxbi.tv.marquee.LogFile
+import com.notdxbi.dxbi.tv.marquee.MkvIndex
+import com.notdxbi.dxbi.tv.marquee.Ebml
 
 /**
  * searchsrc files (Bikram, 2026-12-04): a cold searchsrc file answers its first bytes fast but takes 1 to 3 minutes to
@@ -183,7 +185,8 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                     val map = found
                     if (map != null) {
                         if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed() }
-                        else { missing = true; log("the file has no index: seeks stay by byte position") }
+                        // no direct Cues pointer: the SeekHead may name a second one that names them (MkvIndex)
+                        else if (!chained(t)) { missing = true; log("the file has no index: seeks stay by byte position") }
                         return@thread
                     }
                     if (seekTo < 0) { missing = true; log("the index was not found: seeks stay by byte position"); return@thread }
@@ -193,6 +196,56 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 if (!closed) { missing = true; log("the index pointed back to a spot already read: seeks stay by byte position") }
             } catch (e: Exception) { if (!closed) log("index read failed after ${SystemClock.elapsedRealtime() - t} ms: ${e.javaClass.simpleName}") }
         }
+    }
+
+    /**
+     * The index through a second SeekHead (MkvIndex): the front names a SeekHead at the file's end, which names the Cues.
+     * Read in three patient requests (the front, warm; the second SeekHead; the Cues), built as Media3 builds its own.
+     */
+    private fun chained(t: Long): Boolean = try {
+        val f = bytes(0, FRONT)?.let { MkvIndex.front(it) }
+        val second = f?.seek?.get(MkvIndex.SEEK_HEAD)
+        if (f == null || second == null || MkvIndex.CUES in f.seek) false else {
+            log("index: the SeekHead names a second one at byte $second")
+            val sh = element(second, 4 shl 10, 1 shl 20)
+            val cuesAt = sh?.let { b -> Ebml(b).let { x -> if (x.head(0) && x.id == MkvIndex.SEEK_HEAD) MkvIndex.seekEntries(b, x.data, b.size, f.segData)[MkvIndex.CUES] else null } }
+            if (cuesAt == null) false else {
+                log("index: its Cues are at byte $cuesAt (named by the second SeekHead)")
+                val map = element(cuesAt, 256 shl 10, 32 shl 20)?.let { MkvIndex.seekMap(it, f, fileLength) }
+                if (map == null || closed) false else { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed(); true }
+            }
+        }
+    } catch (e: Exception) { if (!closed) log("second SeekHead read failed: ${e.javaClass.simpleName}"); false }
+
+    /** The file's length, from the last ranged answer's Content-Range (-1: not seen) */
+    @Volatile private var fileLength = -1L
+
+    /** Up to [n] bytes from [from] (fewer at the file's end); null when closed */
+    private fun bytes(from: Long, n: Int): ByteArray? {
+        gate()
+        if (closed) return null
+        val call = patient.newCall(request(from)); calls += call
+        try {
+            call.execute().use { r ->
+                if (from > 0 && r.code != 206) throw java.io.IOException("no range (${r.code})")
+                r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.let { fileLength = it }
+                val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
+                val buf = okio.Buffer()
+                while (buf.size < n && !closed) if (src.read(buf, n - buf.size) < 0) break
+                return if (closed) null else buf.readByteArray(minOf(buf.size, n.toLong()))
+            }
+        } finally { calls -= call }
+    }
+
+    /** The whole element at [at] ([guess]: its likely size, [cap]: the most it may be); null when it is not all there */
+    private fun element(at: Long, guess: Int, cap: Int): ByteArray? {
+        var b = bytes(at, guess) ?: return null
+        val x = Ebml(b)
+        if (!x.head(0) || x.size < 0) return null
+        val total = x.data + x.size
+        if (total > cap) return null
+        if (total > b.size) b += bytes(at + b.size, (total - b.size).toInt()) ?: return null
+        return if (b.size < total) null else b.copyOf(total.toInt())
     }
 
     // ---- the front reader ----
@@ -263,6 +316,8 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
     companion object {
         const val TAG = "MarqueeEasy"
         private const val BUFFER = 65_536L
+        /** How much of the file's front holds its SeekHead and Info (they come before the first cluster) */
+        private const val FRONT = 256 shl 10
         private val CLUSTER = byteArrayOf(0x1F, 0x43, 0xB6.toByte(), 0x75)
         /** Debug builds: what happened, for the emulator checks (byte positions and hosts, never addresses) */
         fun log(s: String) { if (LogFile.debugLogging) Timber.tag(TAG).d(s) }
