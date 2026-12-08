@@ -40,7 +40,7 @@ flowchart LR
         PL["Plugins"]
         DL["Radarr, Sonarr, Sportarr,<br/>AltMount, TorBox"]
     end
-    TV <-. "shared pictures, settings,<br/>downloads" .-> MS
+    TV -. "shared pictures, settings,<br/>downloads" .-> MS
     MS -.- PL
     MS -.- DL
 ```
