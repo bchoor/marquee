@@ -41,6 +41,14 @@ Not measured: this README has no before and after time to first picture. Each pl
   - A second TV, or the same TV next time, starts from what is stored and makes only the missing spots. Another file of the same title and length (within 10 s) reuses them too.
 - **Without marquee-server,** the TV still makes pictures for the film it is playing.
 
+![Scrubbing at 1:06: the preview card shows the frame near 1:00](docs/screens/scrub-1.png)
+
+![Scrubbing at 1:28: the card shows the frame near 1:20](docs/screens/scrub-2.png)
+
+![Scrubbing at 1:36: the card shows the frame near 1:30](docs/screens/scrub-3.png)
+
+*Holding Right on a 3 minute test film. The card shows the frame from the nearest 10 s step, a few seconds behind the head.*
+
 ## Browse
 
 - **Home:** catalogs in rows. Every poster shows its year and IMDb rating, then your thumb if you set one. The banner shows the focused title, who stars in it and who directed it.
