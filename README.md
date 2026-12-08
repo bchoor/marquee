@@ -4,7 +4,15 @@ A small, fast, native video app for Android TV. It has its own TV screens and it
 
 - **Small:** under 4.4 MB. One APK per processor (32- and 64-bit ARM), each carrying only its own code.
 - **Fast on modest TVs:** built for small processors and little free memory, like a Sony Bravia with 32-bit ARM. It also runs on 64-bit devices such as the Fire TV Cube. Blur, animation and artwork stay on; speed comes from doing less work per frame, and the main thread only draws.
-- **Your sources:** sign in with a Stremio account for its add-ons and library, connect your own Jellyfin or Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
+- **Your sources:** sign in with a Nuvio account (its profiles and add-ons) or a Stremio account, connect your own Jellyfin or Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
+
+![Stream stats over Big Buck Bunny](docs/screens/stats-overlay.png)
+
+*Stream stats while playing Big Buck Bunny (© Blender Foundation, CC BY 3.0).*
+
+![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
+
+*A DTS 5.1 track converted live to Dolby Digital 5.1 at 640 kb/s on a 32-bit Sony Bravia, using 9% of its 4 cores.*
 
 ## What matters most
 
@@ -13,6 +21,16 @@ A small, fast, native video app for Android TV. It has its own TV screens and it
 3. **Scrubbing with pictures.** Hold left or right and the timeline shows the frame you would land on. See [Scrubbing](#scrubbing).
 4. **Sources that are found and checked for you.** Marquee finds new sources and checks them in the background, most of all for live sports: a dead one is skipped, a better one is offered, and a failing game switches over by itself. See [Live TV](#live-tv) and [Sports](#sports).
 5. **Modular on purpose.** Content sources are plugins, the TV talks to marquee-server over plain HTTP, and anyone can build their own screens on top. See [Build on it](#build-on-it).
+
+## Profiles and Nuvio
+
+Nuvio is how Marquee handles more than one person in the house. One Nuvio account carries every profile, and each TV that signs in gets the same ones.
+
+- **Sign in:** a TV code (a QR code and a short code to approve on nuvio.tv from your phone) or email and password. A Stremio account works too, and sits beside a Nuvio account as one extra profile named Stremio.
+- **Who's watching?** The first screen on launch. Profiles come in the account's order with their names and pictures, and a profile with a PIN asks for it. With nobody signed in, Marquee goes straight to Nuvio's sign-in.
+- **Per profile:** its own add-ons, library (watchlist) and watch progress, kept on the Nuvio account. The account's first profile is the main one. Add, rename and remove profiles from the TV.
+- **Carried to every TV:** a profile's Jellyfin sign-in, and the marquee-server address, so a new TV needs nothing typed beyond the Nuvio sign-in.
+- **No key built in:** Nuvio's backend is found at run time, and the sign-in stays on the TV.
 
 ## Near-instant start
 
@@ -93,14 +111,6 @@ With marquee-server connected, a title page can send a movie to Radarr or a TV e
   - A busy server (HTTP 429) is retried with backoff. A source that sends nothing for 90 s stops with that reason.
   - While a source starts, the loading words say what's happening and how fast the file arrives. A jump that is still loading shows on the timeline.
   - Stream stats in columns: video, audio and what reaches the TV, network and buffer, the display, and the TV's memory, CPU and GPU.
-
-![Stream stats over Big Buck Bunny](docs/screens/stats-overlay.png)
-
-*Stream stats while playing Big Buck Bunny (© Blender Foundation, CC BY 3.0).*
-
-![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
-
-*A DTS 5.1 track converted live to Dolby Digital 5.1 at 640 kb/s on a 32-bit Sony Bravia, using 9% of its 4 cores.*
 
 ## Build on it
 
