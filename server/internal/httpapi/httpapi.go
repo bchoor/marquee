@@ -19,6 +19,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/radarr"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/sonarr"
 	"github.com/bchoor/marquee/server/internal/sportarr"
 	"github.com/bchoor/marquee/server/internal/torbox"
 	"github.com/bchoor/marquee/server/internal/tvs"
@@ -60,6 +61,7 @@ type Options struct {
 	TMDB     *meta.TMDB
 	Radarr   *radarr.Client
 	Sportarr *sportarr.Client
+	Sonarr   *sonarr.Client
 	TorBox   *torbox.Client
 
 	Settings *settings.Store // values set on the admin page
@@ -108,9 +110,16 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /sportarr/event", s.sportarrEvent)
 	mux.HandleFunc("GET /sportarr/event/{eventId}", s.sportarrGet)
 	mux.HandleFunc("GET /sportarr/releases", s.sportarrReleases)
+	mux.HandleFunc("GET /sportarr/streams", s.sportarrStreams)
 	mux.HandleFunc("POST /sportarr/grab", s.sportarrGrab)
 	mux.HandleFunc("GET /sportarr/queue", s.sportarrQueue)
 	mux.HandleFunc("DELETE /sportarr/queue/{eventId}", s.sportarrCancel)
+	mux.HandleFunc("GET /sonarr/episode", s.sonarrEpisode)
+	mux.HandleFunc("GET /sonarr/episode/{episodeId}", s.sonarrGet)
+	mux.HandleFunc("GET /sonarr/releases", s.sonarrReleases)
+	mux.HandleFunc("POST /sonarr/grab", s.sonarrGrab)
+	mux.HandleFunc("GET /sonarr/queue", s.sonarrQueue)
+	mux.HandleFunc("DELETE /sonarr/queue/{episodeId}", s.sonarrCancel)
 	mux.HandleFunc("GET /torbox/status", s.torboxStatus)
 	mux.HandleFunc("POST /torbox/cancel", s.torboxCancel)
 	mux.HandleFunc("GET /{$}", s.uiFile)
@@ -206,6 +215,8 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"events":   true,
 			"radarr":   s.Radarr.Up(),
 			"sportarr": s.Sportarr.Up(),
+			"sonarr":   s.Sonarr.Up(),
+			"altmount": s.altmountOn(),
 			"torbox":   s.TorBox.Up(),
 			"ui":       s.uiReady(),
 		},
@@ -215,6 +226,8 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"tmdb":     c.TMDBToken != "",
 			"radarr":   c.RadarrURL != "" && c.RadarrKey != "",
 			"sportarr": c.SportarrURL != "" && c.SportarrKey != "",
+			"sonarr":   c.SonarrURL != "" && c.SonarrKey != "",
+			"altmount": c.AltMountURL != "" && c.AltMountKey != "",
 			"torbox":   c.TorBoxKey != "",
 		},
 	}

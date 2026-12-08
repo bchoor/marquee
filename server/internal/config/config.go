@@ -34,6 +34,11 @@ type Config struct {
 	RadarrURL, RadarrKey string
 	// Sportarr: sports replay downloads (Bikram, 2026-12-07)
 	SportarrURL, SportarrKey string
+	// AltMount: sports replays stream from usenet through it (Bikram, 2026-12-08). NZBHost, when set,
+	// replaces a literal private IP in an NZB link (AltMount refuses IPs, accepts names).
+	AltMountURL, AltMountKey, AltMountNZBHost string
+	// Sonarr: TV episode downloads (Bikram, 2026-12-08)
+	SonarrURL, SonarrKey string
 
 	// TorBox: progress of "download first" sources (TORBOX_API_KEY; TORBOX_URL for a stand-in)
 	TorBoxURL, TorBoxKey string
@@ -94,6 +99,11 @@ func Load(getenv func(string) string) (Config, error) {
 		RadarrKey:        str("RADARR_API_KEY", ""),
 		SportarrURL:      strings.TrimRight(str("SPORTARR_URL", ""), "/"),
 		SportarrKey:      str("SPORTARR_API_KEY", ""),
+		AltMountURL:      strings.TrimRight(str("ALTMOUNT_URL", ""), "/"),
+		AltMountKey:      str("ALTMOUNT_DOWNLOAD_KEY", ""),
+		AltMountNZBHost:  str("ALTMOUNT_NZB_HOST", ""),
+		SonarrURL:        strings.TrimRight(str("SONARR_URL", ""), "/"),
+		SonarrKey:        str("SONARR_API_KEY", ""),
 		TorBoxURL:        strings.TrimRight(str("TORBOX_URL", "https://api.torbox.app"), "/"),
 		TorBoxKey:        str("TORBOX_API_KEY", ""),
 		UIDir:            str("SERVER_UI", "/app/ui"),

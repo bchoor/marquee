@@ -359,6 +359,19 @@ func (c *Client) Releases(ctx context.Context, eventID int) ([]radarr.Release, e
 	return out, nil
 }
 
+// DownloadURL is the NZB or torrent link Sportarr's last search gave for a release
+// ("" when that search is gone). It carries the indexer's key: never log it.
+func (c *Client) DownloadURL(eventID int, guid string) string {
+	c.mu.Lock()
+	raw := c.found[eventID][guid]
+	c.mu.Unlock()
+	var r struct {
+		DownloadURL string `json:"downloadUrl"`
+	}
+	_ = json.Unmarshal(raw, &r)
+	return r.DownloadURL
+}
+
 // Grab sends one release from the last search for the event to Sportarr's
 // download client (Sportarr takes the release back whole, plus the event).
 func (c *Client) Grab(ctx context.Context, eventID int, guid string) error {

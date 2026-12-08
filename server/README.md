@@ -56,6 +56,9 @@ The admin page (Settings, Integrations) can set the keys and addresses too. It k
 | `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
 | `RADARR_URL`, `RADARR_API_KEY` | unset | downloads go through Radarr; its Connect, Webhook can call `POST /radarr/webhook` so the queue updates at once |
 | `SPORTARR_URL`, `SPORTARR_API_KEY` | unset | sports replay downloads go through Sportarr (`/sportarr/event`, `/sportarr/releases`, `/sportarr/grab`, `/sportarr/queue`) |
+| `ALTMOUNT_URL`, `ALTMOUNT_DOWNLOAD_KEY` | unset | sports replays stream from usenet through AltMount: `GET /sportarr/streams?eventId=` lists Sportarr's usenet releases as AltMount play links (needs Sportarr too); the key is AltMount's stremio download key |
+| `ALTMOUNT_NZB_HOST` | unset | host name put in place of a literal private IP in a release's NZB link (AltMount refuses IPs, accepts names); the port stays |
+| `SONARR_URL`, `SONARR_API_KEY` | unset | TV episode downloads go through Sonarr (`/sonarr/episode`, `/sonarr/releases`, `/sonarr/grab`, `/sonarr/queue`) |
 | `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | content-source plugins, each its own HTTP service: `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the reference [example plugin](examples/plugin-example/main.go) |
 
 ## Run
