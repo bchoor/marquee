@@ -65,8 +65,6 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     var playing: String? = null
     /** A collection's narrow panel (mock A2): the foot shows the running time and the add-on only, so the add-on fits */
     var compact = false
-    /** The remote rests on a source's card (the page reads its file's length, FileRuns) */
-    var onRest: ((Source) -> Unit)? = null
 
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = when {
@@ -76,10 +74,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     override fun getItemCount() = items.size + (if (more > 0) 1 else 0) + (if (fetch != null) 1 else 0)
 
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
-    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "", val fetch: Fetch? = null, val check: String = "", val fileRuns: Int = 0)
+    data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "", val fetch: Fetch? = null, val check: String = "", val fileRuns: Int = 0, val langs: List<String> = emptyList(), val reading: Boolean = false)
 
     /** The cards as they are now (DOWN marks read live) */
-    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, TorBox.status(s)?.badge.orEmpty(), check = if (download) "" else LiveProbe.summary(s.url), fileRuns = FileRuns.of(s.url) ?: 0) }
+    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, TorBox.status(s)?.badge.orEmpty(), check = if (download) "" else LiveProbe.summary(s.url), fileRuns = FileRuns.of(s.url) ?: 0, langs = Langs.merge(s.langs, FileRuns.langsOf(s.url)), reading = !download && FileRuns.waits(s)) }
         .toMutableList().apply { fetch?.let { add(fetchPos(), Card(null, 0, false, false, 0, download, compact, fetch = it)) } } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
@@ -206,15 +204,26 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         main.onFocusChangeListener = View.OnFocusChangeListener { v, has ->
             name.ellipsize = if (has) android.text.TextUtils.TruncateAt.MARQUEE else android.text.TextUtils.TruncateAt.END
             name.isSelected = has
-            // (nothing slow here: the page only notes the card; a read is launched after the remote rests)
-            if (has) (v.tag as? Source)?.let { onRest?.invoke(it) }
         }
         return Holder(row, main, res, pic, snd, bolt, tags, size, name, runs, runsIcon, rate, addon)
     }
 
+    /** The running time pulses (fades in and out) while its file is waiting to be read; steady otherwise */
+    private val pulses = java.util.WeakHashMap<View, android.animation.ObjectAnimator>()
+    private fun pulse(v: View, on: Boolean) {
+        val was = pulses[v]
+        if (on == (was != null)) return
+        was?.cancel()
+        pulses.remove(v)
+        v.alpha = 1f
+        if (on) pulses[v] = android.animation.ObjectAnimator.ofFloat(v, View.ALPHA, 1f, 0.35f).apply {
+            duration = 700; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+        }
+    }
+
     override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int): Unit = vh.bound(
         // everything the card shows (Smooth lists check, debug builds)
-        if (position == fetchPos()) listOf("fetch", fetch) else if (getItemViewType(position) == 1) listOf("more", more, download) else sourceAt(position)!!.let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key), it.key == playing, FileRuns.of(it.url)) }) {
+        if (position == fetchPos()) listOf("fetch", fetch) else if (getItemViewType(position) == 1) listOf("more", more, download) else sourceAt(position)!!.let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key), it.key == playing, FileRuns.of(it.url), FileRuns.langsOf(it.url), FileRuns.waits(it)) }) {
         if (vh is FetchHolder) {
             val f = fetch ?: return
             vh.from.text = f.from.uppercase()
@@ -278,14 +287,19 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         h.name.text = s.fileName.ifEmpty { s.name }
 
         // the running time: the source's own (said by its add-on, or read from its file: FileRuns), else the title's (marked ≈)
+        // a Usenet card waiting for its file's read (one at a time, FileRuns) keeps the ≈ guess and pulses until the exact time is in
         val own = FileRuns.of(s.url)
         val runs = s.duration.ifEmpty { if (own != null) TitleActivity.runtimeText(own) else if (runtimeMin > 0) "≈ ${TitleActivity.runtimeText(runtimeMin)}" else "" }
-        h.runs.text = runs
-        h.runs.visibility = if (runs.isEmpty()) View.GONE else View.VISIBLE
+        val reading = !download && FileRuns.waits(s)
+        h.runs.text = if (reading) "$runs ·°·".trim() else runs
+        h.runs.visibility = if (h.runs.text.isEmpty()) View.GONE else View.VISIBLE
         h.runsIcon.visibility = h.runs.visibility
-        // Mbps from the size over the running time: about what the connection must keep up
+        pulse(h.runs, reading)
+        if (LogFile.debugLogging) timber.log.Timber.tag("MarqueeRuns").d("card %s: %s%s", s.fileName.ifEmpty { s.name }.lines().first(), h.runs.text, if (reading) " (pulsing)" else "")
+        // Mbps from the size over the running time: about what the connection must keep up; then the spoken languages as flags
         val mbps = Source.mbps(s, own ?: runtimeMin)
-        h.rate.text = if (mbps >= 1 && !compact) "%.0f Mbps".format(mbps) else ""
+        val langs = Langs.merge(s.langs, FileRuns.langsOf(s.url)).joinToString(" ")
+        h.rate.text = listOf(langs, if (mbps >= 1 && !compact) "%.0f Mbps".format(mbps) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
 
         // the provider that serves the file, never the add-on that found it (Bikram, 2026-11-30); Download keeps where the release is listed
         val from = if (download) (if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)) else s.provider
