@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A dark rounded card over the picture (Up next) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="14dp" />
+    <solid android:color="#F2141418" />
+    <stroke android:width="1dp" android:color="#20FFFFFF" />
+</shape>

@@ -6,13 +6,12 @@ Marquee is one repository with two parts: the Android TV app (repository root) a
 
 | Code | Licence | Text |
 |---|---|---|
-| Marquee's own code: the app (Home, Search, Discover, title pages, Settings, sources, the sound converter `TvAudioSink` and `native/ffmpeg`, the stats panel, the build) and marquee-server (`server/`) | GPL-3.0-or-later | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
-| The player that came from dx.bi: `PlayerActivity`, `PlayerControls`, `SoundMode`, `PictureZoom`, `PlaybackBus`, `PhoneHooks`, `Phone`, `SeekLine`, `DelayedText`, the player layout and its drawables | GPL-3.0-or-later | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
+| Marquee's own code: the app (Home, Search, Discover, title pages, Settings, sources, the player, the sound converter `TvAudioSink` and `native/ffmpeg`, the stats panel, the build) and marquee-server (`server/`) | GPL-3.0-or-later | [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) |
 
 [REUSE.toml](REUSE.toml) lists exactly which file is under which licence.
 
 **The app and the server as distributed** are under the GNU General Public License, version 3 or later ([LICENSE](LICENSE)),
-the same licence as the dx.bi player files. Anyone may use, change and share Marquee, including commercially, under
+the licence of dx.bi, which Marquee began from. Anyone may use, change and share Marquee, including commercially, under
 those terms; anyone who distributes a changed version must offer its source under the same licence.
 
 Earlier versions of Marquee's own files stay available under the licence they were published with: Apache-2.0
@@ -25,14 +24,10 @@ even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE
 
 ## Built on dx.bi
 
-Marquee is derived from [dx.bi](https://github.com/notdxbi/dxbi-stremio) (dx.bi TV's Android code).
-That code is Copyright (C) 2026 dx.bi and is used under GPL-3.0-or-later. dx.bi's own notice
-credits further parts of that code:
-
-- Viewer sync, the FFmpeg audio decoder set-up and parts of dx.bi TV's Home loading come from
-  [Nathflix](https://github.com/Lavagnou/dxbi-stremio-android) by Lavagnou (GPL-3.0).
-- The FFmpeg decoder was [Jellyfin's build](https://github.com/jellyfin/jellyfin-androidx-media) of
-  Media3's FFmpeg extension. Marquee now builds that extension itself (see below).
+Marquee began as a fork of [dx.bi](https://github.com/notdxbi/dxbi-stremio) (dx.bi TV's Android code),
+Copyright (C) 2026 dx.bi, used under GPL-3.0-or-later. dx.bi credits parts of that code to
+[Nathflix](https://github.com/Lavagnou/dxbi-stremio-android) by Lavagnou (GPL-3.0). Marquee's player has since
+been rewritten; this notice keeps their credit as the licence asks.
 
 "dx.bi" and its logo identify that project, not this one. Marquee is not made or endorsed by dx.bi.
 

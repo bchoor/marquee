@@ -605,8 +605,6 @@ object Play : PlaybackBus.Listener {
         library[item.id] = entry
         if (pauseSent) { note("library put (pause)"); scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }; toNuvio(entry) }
     }
-    override fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float) = Unit
-    override fun onPartyLeave() = Unit
 
     /** What the next launch reopens if the app dies while this video plays; set again when it plays on after Home */
     private var armed = ""
