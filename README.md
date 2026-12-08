@@ -9,10 +9,28 @@ A small, fast, native video app for Android TV. It has its own TV screens and it
 ## What matters most
 
 1. **Small and fast.** Under 4.4 MB, built for a 32-bit Sony Bravia, and the main thread only draws.
-2. **Playback that starts almost at once.** Video goes straight to the TV's own decoder. *Early start* (Settings > Player, off by default) shows the picture from the front of the file at once and loads the end index on the side, instead of jumping to the end first. Live TV keeps its own start.
+2. **Playback that starts almost at once.** Video goes straight to the TV's own decoder, and the file's index no longer holds up the first picture. See [Near-instant start](#near-instant-start).
 3. **Scrubbing with pictures.** Hold left or right and the timeline shows the frame you would land on. See [Scrubbing](#scrubbing).
 4. **Sources that are found and checked for you.** Marquee finds new sources and checks them in the background, most of all for live sports: a dead one is skipped, a better one is offered, and a failing game switches over by itself. See [Live TV](#live-tv) and [Sports](#sports).
 5. **Modular on purpose.** Content sources are plugins, the TV talks to marquee-server over plain HTTP, and anyone can build their own screens on top. See [Build on it](#build-on-it).
+
+## Near-instant start
+
+A Matroska film keeps its index (the *Cues*) at the end of the file, and an MP4 keeps its `moov` there when it isn't laid out for streaming. A player that waits for that index has to read the far end of the file before it shows anything. On a cold Easynews file, a read that far takes 1 to 3 minutes, while the first bytes come back fast.
+
+Marquee starts from the front instead:
+
+1. **Start index first.** The picture plays from the front of the file at once, with no index. A seek before the index arrives lands by byte position (a guess from the file's length and duration) and reads on to the next cluster.
+2. **End index on the side.** A second, patient connection of its own, with no read timeout, asks for the index while you watch. When it lands, it swaps in quietly: later seeks use it, and nothing playing is touched.
+3. **Resume still lands right.** A resume plays from the front first, then jumps once the first picture is up.
+
+What this removes is the wait on the far read, so time to first picture is set by how fast the first bytes arrive. The stream stats show `End index: Waiting / Ready / None in file`.
+
+- **Easynews and AltMount:** always on. AltMount's MKV can name its Cues only through a second SeekHead, which Marquee follows.
+- **Debrid and every other source:** *Early start on every source* in Settings, off by default. Live TV and torrents are unchanged.
+- **Limits:** an MP4 with its index at the end can't show a picture without it, so it can't be helped this way.
+
+Not measured: this README has no before and after time to first picture. Each play logs one line with the host and the milliseconds to the first picture, so the numbers can be read from the log.
 
 ## Scrubbing
 
