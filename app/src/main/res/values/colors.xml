@@ -1,4 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Page background and the accent colour (the timeline, highlights) -->
     <color name="background">#141414</color>
     <color name="accent">#E50914</color>
 </resources>

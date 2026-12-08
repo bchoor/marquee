@@ -15,10 +15,10 @@ import androidx.appcompat.app.AppCompatActivity
  * YouTube asks embedded players in apps to send (without it the player refuses with error 153).
  */
 class TrailerActivity : AppCompatActivity() {
+    /** YouTube's embedded player page */
     private lateinit var web: WebView
 
-    @SuppressLint("SetJavaScriptEnabled")
-    override fun onCreate(savedInstanceState: Bundle?) {
+    @SuppressLint("SetJavaScriptEnabled") override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra("yt")?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.orEmpty()
         if (id.isEmpty()) { finish(); return }

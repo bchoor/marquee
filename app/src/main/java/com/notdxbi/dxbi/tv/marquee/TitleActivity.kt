@@ -1106,7 +1106,6 @@ open class TitleActivity : PageActivity() {
         return Source.PROVIDERS.filter { it in have } + (have - Source.PROVIDERS.toSet()).sorted()
     }
 
-
     /** The sheet open: the panel moves beside it and turns almost solid; the left column dims */
     override fun onSheet(open: Boolean) {
         panel.layoutParams = panelPlace(beside = open)

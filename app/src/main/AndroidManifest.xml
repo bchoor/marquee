@@ -173,6 +173,6 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
-            android:theme="@style/Theme.Dxbi.Player" />
+            android:theme="@style/Theme.Marquee.Player" />
     </application>
 </manifest>

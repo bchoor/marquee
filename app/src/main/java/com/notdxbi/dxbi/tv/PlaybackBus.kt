@@ -1,85 +1,63 @@
 package com.notdxbi.dxbi.tv
 
-import android.content.Context
-import android.content.pm.PackageManager
 import org.json.JSONObject
 import timber.log.Timber
 
 /**
- * The player tells the main screen where it is, so Stremio keeps the watch progress.
- *
- * The stream being played and how it closed are kept here rather than in the page or the main
- * screen: Android can restart the page (and MainActivity recreates itself) while a video plays,
- * and the restarted page picks them up from here.
+ * Between the player page and the rest of the app (Play). The stream that is playing and the way it closed live here,
+ * not in a page: Android may rebuild a page while a video plays, and the rebuilt page reads them back from here.
  */
 object PlaybackBus {
+    /** What the app hears from the player */
     interface Listener {
-        fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean)
-        fun onClosed()
-        fun onPartyTick(positionMs: Long, durationMs: Long, paused: Boolean, buffering: Boolean, rate: Float)
-        fun onPartyLeave()
-        /** The player went to the background on purpose (Home, TV off): not an interruption */
+        fun onProgress(positionMs: Long, durationMs: Long, paused: Boolean) // where playback is, reported as it plays
+        fun onClosed() // read takePendingClose() for how
+        /** Left on purpose (Home, the TV turned off), so not a failure to recover from */
         fun onLeft() {}
-        /** The first picture of a source is on screen: it plays */
+        /** The source showed its first picture: it plays */
         fun onFirstFrame() {}
-        /** The last source Play tried is dead and no other is tried by itself: it is marked and the viewer is told to pick */
+        /** The last source tried is dead and none other is tried by itself */
         fun onDeadFinal() {}
     }
 
-    /** The open player, for what the page's watch party asks of it */
-    @Volatile
-    var player: PlayerActivity? = null
-
-    @Volatile
-    var listener: Listener? = null
-
-    /** What the page handed to the player (its route and video included), while it plays */
-    @Volatile
-    var activePlayback: String? = null
+    @Volatile var listener: Listener? = null
+    /** The open player page, if any */
+    @Volatile var player: PlayerActivity? = null
+    /** The stream handed to the player (JSON), while it plays */
+    @Volatile var activePlayback: String? = null
         private set
+    @Volatile private var closing: String? = null
 
-    @Volatile
-    private var pendingClose: String? = null
-
-    fun started(json: String) {
-        activePlayback = json
-        pendingClose = null
+    fun started(stream: String) {
+        activePlayback = stream
+        closing = null
     }
 
+    /**
+     * The player closed at [positionMs] of [durationMs]. [next]: go on to the next episode (by itself when [auto]);
+     * [dead]: this source is dead, Play marks it and tries another from here; [switch]: a source picked in the Sources
+     * panel starts from here.
+     */
     fun closed(positionMs: Long, durationMs: Long, ended: Boolean, error: String?, next: Boolean = false, auto: Boolean = false, dead: Boolean = false, switch: Boolean = false) {
-        val stream = try { JSONObject(activePlayback ?: "{}") } catch (_: Exception) { JSONObject() }
-        // release builds too (the persistent log, LogFile.kt); an error text can carry an address, so only its host is kept
+        val stream = runCatching { JSONObject(activePlayback ?: "{}") }.getOrElse { JSONObject() }
+        // the persistent log (LogFile.kt), release builds too; an error can carry a link, so only its host is kept
         Timber.tag("MarqueeLog").i("playback stop at ${positionMs / 1000}s of ${durationMs / 1000}s" + if (ended) " ended" else "")
-        if (error != null) Timber.tag("MarqueeLog").w("player error: " + error.replace(Regex("https?://[^/\\s]+\\S*")) { m -> m.value.substringAfter("://").substringBefore('/') }.take(200))
-        pendingClose = JSONObject()
-            .put("timeMs", positionMs)
-            .put("durationMs", durationMs)
-            .put("ended", ended)
-            .put("next", next)
-            .put("auto", auto)
-            // the source is dead (taken down, fake): Play marks it and tries the next one from this spot (timeMs)
-            .put("dead", dead)
-            // a source was picked in the Sources panel over the player: Play starts it from this spot
-            .put("switch", switch)
-            .put("error", error ?: JSONObject.NULL)
-            .put("hash", stream.optString("hash"))
-            .put("videoId", stream.optString("videoId"))
-            .toString()
+        error?.let { e -> Timber.tag("MarqueeLog").w("player error: " + e.replace(LINK) { it.groupValues[1] }.take(200)) }
+        closing = JSONObject().apply {
+            put("timeMs", positionMs); put("durationMs", durationMs)
+            put("ended", ended); put("next", next); put("auto", auto); put("dead", dead); put("switch", switch)
+            put("error", error ?: JSONObject.NULL)
+            put("hash", stream.optString("hash")); put("videoId", stream.optString("videoId"))
+        }.toString()
         activePlayback = null
         listener?.onClosed()
     }
 
-    /** The player stopped with the app still running (Home, TV off) */
+    /** Home or the TV turned off while playing */
     fun left() { listener?.onLeft() }
 
-    @Synchronized
-    fun takePendingClose(): String? = pendingClose.also { pendingClose = null }
-}
+    /** How the last playback closed (JSON), once */
+    @Synchronized fun takePendingClose(): String? = closing.also { closing = null }
 
-object BuildConfigVersion {
-    fun name(context: Context): String = try {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
-    } catch (_: PackageManager.NameNotFoundException) {
-        "0"
-    }
+    private val LINK = Regex("https?://([^/\\s]+)\\S*")
 }
