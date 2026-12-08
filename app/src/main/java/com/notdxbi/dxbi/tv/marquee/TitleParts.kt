@@ -295,11 +295,12 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         h.runs.visibility = if (h.runs.text.isEmpty()) View.GONE else View.VISIBLE
         h.runsIcon.visibility = h.runs.visibility
         pulse(h.runs, reading)
-        if (LogFile.debugLogging) timber.log.Timber.tag("MarqueeRuns").d("card %s: %s%s", s.fileName.ifEmpty { s.name }.lines().first(), h.runs.text, if (reading) " (pulsing)" else "")
         // Mbps from the size over the running time: about what the connection must keep up; then the spoken languages as flags
         val mbps = Source.mbps(s, own ?: runtimeMin)
         val langs = Langs.merge(s.langs, FileRuns.langsOf(s.url)).joinToString(" ")
         h.rate.text = listOf(langs, if (mbps >= 1 && !compact) "%.0f Mbps".format(mbps) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        // debug builds: what the card shows (tools/screens/tests/file-runs.sh; uiautomator escapes the flags)
+        if (LogFile.debugLogging) timber.log.Timber.tag("MarqueeRuns").d("card %s: %s%s | %s", s.fileName.ifEmpty { s.name }.lines().first(), h.runs.text, if (reading) " (pulsing)" else "", h.rate.text)
 
         // the provider that serves the file, never the add-on that found it (Bikram, 2026-11-30); Download keeps where the release is listed
         val from = if (download) (if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)) else s.provider

@@ -49,7 +49,7 @@ object FileRuns {
     /** True while [s] waits for or is in its read (its card shows the pulse) */
     fun waits(s: Source): Boolean = wants(s) && s.url !in tried && !failedLately(s.url)
 
-    private fun failedLately(url: String) = (failed[url] ?: 0L) > android.os.SystemClock.elapsedRealtime() - RETRY_MS
+    private fun failedLately(url: String) = failed[url]?.let { android.os.SystemClock.elapsedRealtime() - it < RETRY_MS } ?: false
 
     /**
      * The page's sources: every Usenet card not read yet is queued in this order, replacing what an earlier page queued.

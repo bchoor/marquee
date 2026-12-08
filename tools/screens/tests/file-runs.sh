@@ -37,7 +37,7 @@ sleep 9
 T=$(texts)
 L=$(runs)
 echo "--- log"; echo "$L" | grep -v ' D ' ; echo "$L" | grep ' D ' | grep -E 'pulsing' | head -4; echo "$L" | grep ' D ' | tail -3
-echo "--- screen: $(echo "$T" | grep -E '≈|·°·|^"[0-9]+h? ?[0-9]*m"$|🇫🇷|🇬🇧|🇮🇹' | tr '\n' ' ')"
+echo "--- screen: $(echo "$T" | grep -E '≈|·°·|^"[0-9]+h? ?[0-9]*m"$' | tr '\n' ' ')"
 c1=0; echo "$T" | grep -qx '"6m"' && echo "$T" | grep -qx '"2m"' && ! echo "$T" | grep -q '≈' && c1=1
 res C1 $c1 "both Usenet cards show their own time with no key pressed ($(echo "$T" | grep -c '≈') ≈ left)"
 # reads: start lines ("reading") and end lines ("read in"), with epoch times
@@ -45,16 +45,16 @@ S=$(echo "$L" | grep 'reading a file' | awk '{print $1}'); E=$(echo "$L" | grep 
 s2=$(echo "$S" | sed -n 2p); e1=$(echo "$E" | sed -n 1p); first=$(echo "$L" | grep 'read in' | head -1)
 c2=0; [ "$(echo "$S" | grep -c .)" = 2 ] && [ -n "$s2" ] && python3 -c "import sys; sys.exit(0 if float('$s2') >= float('$e1') else 1)" && echo "$first" | grep -q 'length 6 min' && c2=1
 res C2 $c2 "2 reads, first (6 min) ended at $e1, second started at $s2"
-c3=0; echo "$L" | grep -q 'Test.Event.FRENCH.short.mkv: ≈ .*·°· (pulsing)' && echo "$L" | grep 'Test.Event.FRENCH.short.mkv' | tail -1 | grep -q ': 2m$' && ! echo "$T" | grep -q '·°·' && c3=1
+c3=0; echo "$L" | grep -q 'Test.Event.FRENCH.short.mkv: ≈ .*·°· (pulsing)' && echo "$L" | grep 'card Test.Event.FRENCH.short.mkv' | tail -1 | grep -q ': 2m |' && ! echo "$T" | grep -q '·°·' && c3=1
 res C3 $c3 "short card pulsed while waiting, steady 2m after"
-# the foot line of each card holds its flags (cards may be in any order: matched by their flags)
-F=$(echo "$T" | grep -E '🇫🇷|🇬🇧|🇮🇹')
-echo "flag lines: $(echo "$F" | tr '\n' '|')"
-c4=0; echo "$F" | grep -q '^"🇫🇷 🇬🇧[" ]' && c4=1
-res C4 $c4 "long card's 🇫🇷 🇬🇧 line: $(echo "$F" | grep -c '^"🇫🇷 🇬🇧')"
-c5=0; echo "$F" | grep -qE '^"🇫🇷("|  ·)' && c5=1
-res C5 $c5 "short card's 🇫🇷-only line: $(echo "$F" | grep -cE '^"🇫🇷("|  ·)')"
-c6=0; echo "$F" | grep -q '^"🇬🇧 🇮🇹[" ]' && c6=1
-res C6 $c6 "Torrentio card's 🇬🇧 🇮🇹 line: $(echo "$F" | grep -c '^"🇬🇧 🇮🇹')"
+# what each card last drew, from its debug line "card <name>: <time> | <flags  ·  Mbps>" (uiautomator escapes flag emoji)
+last() { echo "$L" | grep "card $1: " | tail -1 | sed 's/.*| //'; }
+FL=$(last Test.Event.long.mkv); FS=$(last Test.Event.FRENCH.short.mkv); FT=$(last Test.Event.Flags.1080p.mkv)
+c4=0; echo "$FL" | grep -q '^🇫🇷 🇬🇧\( \|$\)' && c4=1
+res C4 $c4 "long card: $FL"
+c5=0; echo "$FS" | grep -qE '^🇫🇷( |$)' && ! echo "$FS" | grep -q '🇬🇧' && c5=1
+res C5 $c5 "short card: $FS"
+c6=0; echo "$FT" | grep -q '^🇬🇧 🇮🇹\( \|$\)' && c6=1
+res C6 $c6 "Torrentio card: $FT"
 $A shell am force-stop $PKG
 exit $R
