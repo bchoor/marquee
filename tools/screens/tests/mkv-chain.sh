@@ -16,8 +16,9 @@ ffmpeg -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=10:duration=360" 
   -c:v libx264 -preset ultrafast -g 20 -keyint_min 20 -qp 24 -pix_fmt yuv420p -c:a aac -b:a 64k "$WORK/films/film.mkv" </dev/null
 cp "$WORK/films/film.mkv" "$WORK/films/chain.mkv"
 python3 "$HERE/mkv-chain.py" "$WORK/films/chain.mkv"
+PORT=${SOURCE_PORT:-8196}
 SLOG="$OUT/mkv-chain-server.log"; : > "$SLOG"
-python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$SLOG" </dev/null >/dev/null 2>&1 &
+SOURCE_PORT=$PORT MARQUEE_PORT=$((PORT + 1)) python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$SLOG" </dev/null >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 $A shell setprop log.tag.ScrubMaker DEBUG
@@ -35,7 +36,7 @@ until_log() {
 play() { # <file> <scrub key>
   $A shell am force-stop $P; $A logcat -c
   $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
-    --es stream "'{\"url\":\"http://10.0.2.2:8096/$1\",\"title\":\"Chain test\",\"plain\":true,\"provider\":\"easynews\",\"accent\":\"#FF8A3D\",\"scrubKey\":\"$2\",\"scrubTitle\":\"tt0000005\"}'" >/dev/null
+    --es stream "'{\"url\":\"http://10.0.2.2:$PORT/$1\",\"title\":\"Chain test\",\"plain\":true,\"provider\":\"easynews\",\"accent\":\"#FF8A3D\",\"scrubKey\":\"$2\",\"scrubTitle\":\"tt0000005\"}'" >/dev/null
 }
 R=0
 echo "play 1: chained index"

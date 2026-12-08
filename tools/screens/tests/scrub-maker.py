@@ -266,5 +266,6 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
-threading.Thread(target=Server(('0.0.0.0', 8097), Marquee).serve_forever, daemon=True).start()
-Server(('0.0.0.0', 8096), Source).serve_forever()
+# (SOURCE_PORT / MARQUEE_PORT: other ports, when another stand-in holds these)
+threading.Thread(target=Server(('0.0.0.0', int(os.environ.get('MARQUEE_PORT', 8097))), Marquee).serve_forever, daemon=True).start()
+Server(('0.0.0.0', int(os.environ.get('SOURCE_PORT', 8096))), Source).serve_forever()
