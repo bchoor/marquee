@@ -1,65 +1,18 @@
 # marquee-server
 
-The [Marquee](https://github.com/bchoor/marquee) TV app works on its own against your Stremio account. Adding marquee-server unlocks more:
+The home server for the [Marquee](../README.md) TV app. Marquee works on its own against your Stremio account. Adding the server gives your TVs one shared place for what they would otherwise each keep:
 
-- scrub pictures (BIF): a TV makes them while it plays a film and hands them in; the server keeps them and gives them to the next TV. The server makes none itself and never reads a stream
-- your Emby or Jellyfin library (Plex later)
-- Radarr (Sonarr later)
-- TMDB lookups, with the key held on the server
+- **Scrub pictures (BIF):** a TV makes them while it plays a film and hands them in. The server stores them and gives them to the next TV. It makes none itself and never reads a stream.
+- **Household state:** the Trakt app keys, profiles, favourites, recents, settings, and sources any TV marked down.
+- **Your library:** Jellyfin or Emby.
+- **Downloads:** Radarr for films, Sonarr for TV episodes, Sportarr for sports replays. AltMount streams sports replays from Usenet, and TorBox progress is shown for "download first" sources.
+- **TMDB lookups,** with the key held on the server and answers cached.
+- **Plugins:** content sources that each run as their own service. See [docs/plugins.md](docs/plugins.md).
+- **An admin page** at the server's root for settings, plugins, TVs and scrub pictures.
 
-The app talks to the server directly over plain HTTP routes; it is not a Stremio add-on. marquee-server never touches torrents, Usenet or indexers.
+The app talks to the server over plain HTTP routes. It is not a Stremio add-on. The server never touches torrents, Usenet or indexers itself; it asks Radarr, Sonarr, Sportarr, AltMount and TorBox to.
 
-Status: `/server.json` reports a feature `true` only when this build implements it.
-
-## Routes
-
-| Route | Returns |
-|---|---|
-| `GET /healthz` | `ok`, always open |
-| `GET /server.json` | capability document |
-| `GET /icon.png` | the app icon, for the Unraid template (always open) |
-| `GET /tmdb/3/...` | cached TMDB lookups |
-| `GET /events` | server-sent events: `radarr.queue` when the download queue changes; a `: ping` comment every 25 s |
-| `GET /household` / `PUT /household` | what every TV shares: `{traktClientId,traktClientSecret,mainName,profiles:[{name,avatar}],updatedAt}`; a PUT older than the held copy answers 409; a PUT with a new Trakt Client ID that Trakt refuses answers 422 (502 when Trakt can't be reached) and nothing is kept. The app calls Trakt itself; the server only keeps this copy for new TVs |
-| `GET /dead-sources` / `POST /dead-sources` | sources marked DOWN on any TV: `{"marks":{key:{at,dead}}}` (`dead: false` is a clear; the newer wins; a week kept) |
-| `GET /prefs?profile=` / `PUT /prefs?profile=` | favourites, recents and settings, one key per row in `<SERVER_DATA>/marquee.db` (SQLite). GET answers `{"prefs":[{profile,key,value,at}]}` for that profile plus the household (profile `""`), built as JSON by SQLite. PUT takes one key: `{key,value,at,deleted}`; profile empty is the household; a change older than the held one answers 409. Keys: `live_fav/<channel>`, `live_recent/<channel>`, `setting/<name>` |
-| `GET /scrub/{fileKey}.bif?title=&durationMs=` / `.json` | the stored scrub pictures (BIF) for a file, or for another file of the same title and length (within 10 s); 404 when there are none. Nothing is ever made: `url=` and `make=` are ignored. A library file (`jf-`/`em-` key) gets the media server's own pictures |
-| `PUT /scrub/{fileKey}.bif?title=&durationMs=` | a client that made the pictures itself hands the finished BIF in (at most 64 MB); a file that already has its set keeps it |
-| `PUT /scrub/{fileKey}.part.bif?title=&durationMs=` | the pictures a client has made so far (a BIF with an empty entry for each spot not made yet), sent about every minute and when the film closes; never served as the full set, removed when the full set arrives |
-| `GET /scrub/{fileKey}.part.bif?title=&durationMs=` | the part set of this file, or of another file of the same title and length with the most pictures; 404 when there is none or the full set is stored. Another play starts from it and makes only the missing spots |
-| `DELETE /scrub/{fileKey}` | 200, does nothing; older apps send it when playback ends |
-| `GET /plugins` | configured plugins and whether each is up (empty list when none) |
-| `/plugins/{id}/{op}/...` | passed through to a plugin; see [docs/plugins.md](docs/plugins.md) |
-| `GET /plugins/{id}/stremio/manifest.json` | the same plugin as a Stremio add-on (rows, meta, streams with DRM details) |
-
-TMDB answers carry `X-Server-Cache` (hit, miss or stale).
-
-What the TVs share (`/household`, `/dead-sources`) is kept in `<SERVER_DATA>` (mode 600). The household's Trakt client secret sits there like the server's other keys, so the server belongs on the home network only (or behind `SERVER_TOKEN`). It is never logged.
-
-With `SERVER_TOKEN` set, send `Authorization: Bearer <token>` or prefix the path with `/k/<token>/`. Never expose the server to the internet.
-
-## Environment
-
-All optional. One `.env` file works for Docker, Compose and Unraid.
-
-The admin page (Settings, Integrations) can set the keys and addresses too. It keeps them in `<data>/settings.json` (mode 600), they win over the environment, and saving one restarts the server in place (same process id) to apply it.
-
-| Variable | Default | Notes |
-|---|---|---|
-| `SERVER_LISTEN` | `:8098` | |
-| `SERVER_TOKEN` | unset | shared token; unset = open (LAN only) |
-| `SERVER_DATA` | `/data` | |
-| `JELLYFIN_URL`, `JELLYFIN_API_KEY`, `JELLYFIN_USER_ID` | unset | |
-| `JELLYFIN_PUBLIC_URL` | = `JELLYFIN_URL` | base put in stream URLs |
-| `EMBY_URL`, `EMBY_API_KEY`, `EMBY_USER_ID`, `EMBY_PUBLIC_URL` | unset | |
-| `TMDB_TOKEN` | unset | read token or API key |
-| `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
-| `RADARR_URL`, `RADARR_API_KEY` | unset | downloads go through Radarr; its Connect, Webhook can call `POST /radarr/webhook` so the queue updates at once |
-| `SPORTARR_URL`, `SPORTARR_API_KEY` | unset | sports replay downloads go through Sportarr (`/sportarr/event`, `/sportarr/releases`, `/sportarr/grab`, `/sportarr/queue`) |
-| `ALTMOUNT_URL`, `ALTMOUNT_DOWNLOAD_KEY` | unset | sports replays stream from usenet through AltMount: `GET /sportarr/streams?eventId=` lists Sportarr's usenet releases as AltMount play links (needs Sportarr too); the key is AltMount's stremio download key |
-| `ALTMOUNT_NZB_HOST` | unset | host name put in place of a literal private IP in a release's NZB link (AltMount refuses IPs, accepts names); the port stays |
-| `SONARR_URL`, `SONARR_API_KEY` | unset | TV episode downloads go through Sonarr (`/sonarr/episode`, `/sonarr/releases`, `/sonarr/grab`, `/sonarr/queue`) |
-| `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | content-source plugins, each its own HTTP service: `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the reference [example plugin](examples/plugin-example/main.go) |
+`/server.json` reports a feature `true` only when this build implements it, so an older server and a newer app agree on what works.
 
 ## Run
 
@@ -73,9 +26,63 @@ docker run -d --name marquee-server \
 curl http://localhost:8098/server.json
 ```
 
-The container runs as uid 99, gid 100 (not root).
+- The container runs as uid 99, gid 100 (not root).
+- The image is amd64 only, built on Debian bookworm.
+- One `.env` file works for Docker, Compose and Unraid.
 
-The image is amd64 only, built on Debian bookworm.
+## Settings
+
+Everything is optional. The admin page (Settings, Integrations) can set the keys and addresses too. It keeps them in `<data>/settings.json` (mode 600), they win over the environment, and saving one restarts the server in place (same process id) to apply it.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `SERVER_LISTEN` | `:8098` | |
+| `SERVER_TOKEN` | unset | shared token; unset = open (LAN only) |
+| `SERVER_DATA` | `/data` | |
+| `JELLYFIN_URL`, `JELLYFIN_API_KEY`, `JELLYFIN_USER_ID` | unset | |
+| `JELLYFIN_PUBLIC_URL` | = `JELLYFIN_URL` | base put in stream URLs |
+| `EMBY_URL`, `EMBY_API_KEY`, `EMBY_USER_ID`, `EMBY_PUBLIC_URL` | unset | same, for Emby |
+| `TMDB_TOKEN` | unset | read token or API key |
+| `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
+| `RADARR_URL`, `RADARR_API_KEY` | unset | film downloads. Radarr's Connect, Webhook can call `POST /radarr/webhook` so the queue updates at once |
+| `SONARR_URL`, `SONARR_API_KEY` | unset | TV episode downloads |
+| `SPORTARR_URL`, `SPORTARR_API_KEY` | unset | sports replay downloads |
+| `ALTMOUNT_URL`, `ALTMOUNT_DOWNLOAD_KEY` | unset | sports replays stream from Usenet through AltMount. Needs Sportarr too; the key is AltMount's Stremio download key |
+| `ALTMOUNT_NZB_HOST` | unset | host name put in place of a literal private IP in a release's NZB link (AltMount refuses IPs, accepts names); the port stays |
+| `TORBOX_API_KEY`, `TORBOX_URL` | unset, `https://api.torbox.app` | progress of "download first" sources; `TORBOX_URL` is for a stand-in |
+| `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
+
+## Routes
+
+Open routes: `GET /healthz`, `GET /icon.png`. Everything else needs the token when one is set.
+
+| Route | Returns |
+|---|---|
+| `GET /server.json` | capability document |
+| `GET /tmdb/3/...` | cached TMDB lookups. The answer carries `X-Server-Cache` (hit, miss or stale) |
+| `GET /search/people` | people search |
+| `GET /events` | server-sent events: `radarr.queue` when the download queue changes, and a `: ping` comment every 25 s |
+| `GET` / `PUT /household` | what every TV shares: `{traktClientId,traktClientSecret,mainName,profiles:[{name,avatar}],updatedAt}`. A PUT older than the held copy answers 409. A PUT with a Trakt Client ID that Trakt refuses answers 422 (502 when Trakt can't be reached) and nothing is kept. The app calls Trakt itself |
+| `GET` / `POST /dead-sources` | sources marked DOWN on any TV: `{"marks":{key:{at,dead}}}`. `dead: false` is a clear, the newer mark wins, a week is kept |
+| `GET` / `PUT /prefs?profile=` | favourites, recents and settings, one key per row in `<SERVER_DATA>/marquee.db` (SQLite). GET answers `{"prefs":[{profile,key,value,at}]}` for that profile plus the household (profile `""`). PUT takes one key `{key,value,at,deleted}`; a change older than the held one answers 409. Keys: `live_fav/<channel>`, `live_recent/<channel>`, `setting/<name>` |
+| `GET /scrub/{fileKey}.bif?title=&durationMs=` (or `.json`) | the stored scrub pictures for a file, or for another file of the same title and length (within 10 s). 404 when there are none. Nothing is ever made here. A library file (`jf-` or `em-` key) gets the media server's own pictures |
+| `PUT /scrub/{fileKey}.bif?...` | a client hands in the finished BIF (at most 64 MB). A file that already has its set keeps it |
+| `PUT` / `GET /scrub/{fileKey}.part.bif?...` | the pictures made so far (an empty entry for each spot not made yet), sent about every minute and when the film closes. Never served as the full set, and removed when the full set arrives. Another play starts from the best part set and makes only the missing spots |
+| `DELETE /scrub/{fileKey}` | 200, does nothing; older apps send it when playback ends |
+| `/radarr/...` | releases, grab, queue, push, cancel, remove, and the webhook |
+| `/sonarr/...` | episode, releases, grab, queue, cancel |
+| `/sportarr/...` | event, releases, grab, queue, cancel, and `streams` (AltMount play links) |
+| `/torbox/status`, `POST /torbox/cancel` | "download first" progress and cancel |
+| `GET /plugins`, `/plugins/{id}/{op}/...` | configured plugins and whether each is up, and calls passed through to a plugin |
+| `GET /plugins/{id}/stremio/manifest.json` | the same plugin as a Stremio add-on (rows, meta, streams with DRM details) |
+| `/admin/...`, `GET /usage` | what the admin page uses |
+
+## Keeping it safe
+
+- Keep it on the home network. Never expose it to the internet.
+- With `SERVER_TOKEN` set, send `Authorization: Bearer <token>` or prefix the path with `/k/<token>/`.
+- What the TVs share (`/household`, `/dead-sources`) lives in `<SERVER_DATA>` (mode 600), and the household's Trakt client secret sits there like the server's other keys. It is never logged.
+- Stream URLs are never logged, only their host.
 
 ## Build
 
@@ -83,6 +90,8 @@ The image is amd64 only, built on Debian bookworm.
 go build ./... && go vet ./...
 docker build -t marquee-server .
 ```
+
+The admin page is a small TypeScript app in `ui/`, built into the image.
 
 ## Licence
 

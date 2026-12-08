@@ -254,13 +254,16 @@ open class TitleActivity : PageActivity() {
         sourcesList.post { itemAt(sourcesList, at) }
     }
 
-    /** The card the remote rests on: after [REST_MS] there, a Usenet card's file length is read (FileRuns) */
-    private var resting: Source? = null
-    private val restRead = Runnable { resting?.let { s -> if (!downloading) FileRuns.read(s) { if (!isFinishing) adapter.show() } } }
+    /** A Usenet card's file read started or ended (FileRuns): its card redraws (pulse, then the exact time and languages) */
+    private val runsChanged: () -> Unit = { if (!isFinishing && !isDestroyed) adapter.show() }
+
+    override fun onDestroy() {
+        FileRuns.stop(runsChanged)
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        adapter.onRest = { s -> resting = s; sourcesList.removeCallbacks(restRead); if (FileRuns.wants(s) && FileRuns.of(s.url) == null) sourcesList.postDelayed(restRead, REST_MS) }
         // TorBox downloads among the sources: asked about every 5 s while the page is up, so DOWNLOADING n% stays current
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -1101,11 +1104,6 @@ open class TitleActivity : PageActivity() {
         if (downloading) return releaseCounts.keys.toList()
         val have = sources.map { it.provider }.toSet()
         return Source.PROVIDERS.filter { it in have } + (have - Source.PROVIDERS.toSet()).sorted()
-    }
-
-    override fun onDestroy() {
-        if (::sourcesList.isInitialized) sourcesList.removeCallbacks(restRead)
-        super.onDestroy()
     }
 
     /** The sheet open: the panel moves beside it and turns almost solid; the left column dims */
@@ -1980,7 +1978,9 @@ open class TitleActivity : PageActivity() {
         // debug builds only: tools/screens/tests/file-runs.sh's Usenet cards, shaped as marquee-server's AltMount streams (no running time)
         if (BuildConfig.DEBUG) Prefs.text("test_usenet").takeIf { it.isNotEmpty() }?.let { base ->
             val a = Addon("$base/manifest.json", JSONObject().put("id", "test.altmount").put("name", "marquee-server"))
-            merge(listOf("long.mkv", "short.mkv").map { f -> Source(a, JSONObject().put("url", "$base/$f").put("name", "AltMount\nUsenet").put("title", "Test.Event.$f\n💾 14 MB 🌐 NZBHydra2")) })
+            // two Usenet cards (the second's release name says FRENCH) and a Torrentio-style card whose title carries flags
+            merge(listOf("long.mkv" to "Test.Event.long.mkv", "short.mkv" to "Test.Event.FRENCH.short.mkv").map { (f, n) -> Source(a, JSONObject().put("url", "$base/$f").put("name", "AltMount\nUsenet").put("title", "$n\n💾 14 MB 🌐 NZBHydra2")) } +
+                Source(Addon("$base/t/manifest.json", JSONObject().put("id", "test.torrentio").put("name", "Torrentio")), JSONObject().put("url", "$base/flags.mkv").put("name", "Torrentio\n1080p").put("title", "Test.Event.Flags.1080p.mkv\n👤 5 💾 1 GB ⚙️ ThePirateBay\n🇬🇧 / 🇮🇹")))
             paintPlay()
             return
         }
@@ -2184,6 +2184,8 @@ open class TitleActivity : PageActivity() {
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
         adapter.show()
+        // Usenet cards with no length of their own: each file's front is read, one at a time, top card first (FileRuns)
+        if (!downloading) FileRuns.queue(shown, runsChanged)
         // TorBox downloads under way: their cards say DOWNLOADING 42% once the server answers (TorBox.kt)
         if (!downloading) TorBox.refresh(lifecycleScope, all) { render() }
         // over the player: the remote goes to the first card once, when the sources first show
@@ -2889,7 +2891,6 @@ open class TitleActivity : PageActivity() {
 
     companion object {
         /** How long the remote rests on a Usenet card before its file's length is read (a card passed over is not read) */
-        private const val REST_MS = 600L
         /** The "season" the Trailers chip stands for */
         private const val TRAILERS = -1
         private const val GAP = 10
