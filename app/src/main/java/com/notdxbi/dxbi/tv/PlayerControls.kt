@@ -12,6 +12,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.notdxbi.dxbi.tv.marquee.Prefs
+import com.notdxbi.dxbi.tv.player.SidePanel
 import com.notdxbi.dxbi.tv.marquee.label
 import androidx.lifecycle.lifecycleScope
 import coil3.load
@@ -48,7 +49,6 @@ interface Controls {
     fun closePanel(): Boolean
     /** The remote inside an open menu (true if it took the key) */
     fun panelKey(code: Int): Boolean
-    fun party(on: Boolean, code: String, people: List<String>)
     fun fit(widthDp: Int, upright: Boolean)
 }
 
@@ -68,14 +68,13 @@ class PlayerControls(
     private val clock: View?,
     hasNext: Boolean,
     private val seek: (Int) -> Unit,
-    private val leaveParty: () -> Unit,
     private val leave: (Boolean) -> Unit,
 ) : Controls {
     private val root: View = activity.findViewById(R.id.controls)
-    private val panel: View = activity.findViewById(R.id.panel)
-    private val panelTitle: TextView = activity.findViewById(R.id.panel_title)
-    private val panelRows: LinearLayout = activity.findViewById(R.id.panel_rows)
-    private val line: SeekLine = activity.findViewById(R.id.seek_line)
+    /** The stats and the side menus sit over the whole player page */
+    private val page: android.widget.FrameLayout = activity.findViewById<View>(R.id.controls).parent as android.widget.FrameLayout
+    private val side = com.notdxbi.dxbi.tv.player.SidePanel(activity, page) { poke() }
+    private val line: com.notdxbi.dxbi.tv.player.Timeline = activity.findViewById(R.id.seek_line)
     private val play: ImageButton = activity.findViewById(R.id.ctl_play)
     private val timeNow: TextView = activity.findViewById(R.id.time_now)
     private val timeLeft: TextView = activity.findViewById(R.id.time_left)
@@ -238,7 +237,7 @@ class PlayerControls(
         }
     }
 
-    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_picture, R.id.ctl_speed, R.id.ctl_subtitles, R.id.ctl_audio, R.id.ctl_sources, R.id.ctl_external, R.id.ctl_party)
+    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_subtitles, R.id.ctl_settings, R.id.ctl_sources, R.id.ctl_external)
         .map { activity.findViewById<View>(it) }
 
     override val visible get() = root.visibility == View.VISIBLE && !jumpOnly
@@ -267,7 +266,7 @@ class PlayerControls(
         else if (to != null && root.visibility != View.VISIBLE) jumpOnly(true)
         paint()
     }
-    override val panelOpen get() = panel.visibility == View.VISIBLE || statsPanel != null
+    override val panelOpen get() = side.isOpen || statsPanel != null
 
     init {
         exo.addAnalyticsListener(link.listener)
@@ -324,13 +323,10 @@ class PlayerControls(
         click(R.id.ctl_info) { toggleInfo() }
         activity.findViewById<View>(R.id.ctl_next).visibility = if (hasNext) View.VISIBLE else View.GONE
         click(R.id.ctl_stats) { showStats(it) }
-        click(R.id.ctl_picture) { showPicture(it) }
-        click(R.id.ctl_speed) { showSpeed(it) }
-        click(R.id.ctl_subtitles) { showTracks(it, C.TRACK_TYPE_TEXT, "Subtitles") }
-        click(R.id.ctl_audio) { showTracks(it, C.TRACK_TYPE_AUDIO, "Audio") }
+        click(R.id.ctl_subtitles) { showSubtitles(it) }
+        click(R.id.ctl_settings) { showSettings(it) }
         // Sources: the controls go away (as with the stats) and the title page's Sources panel opens over the video
         click(R.id.ctl_sources) { hide(); activity.openSources() }
-        click(R.id.ctl_party) { showParty(it) }
         click(R.id.ctl_external) { showPlayers(it) }
         // Phones: a tap shows or hides them, and the bar can be touched
         playerView.setOnClickListener { if (visible) hide() else show() }
@@ -382,24 +378,17 @@ class PlayerControls(
         }
     }
 
-    /** Upright on a phone: the title moves above the buttons, and they share the width */
+    /** The buttons' size: 40 dp on a TV (Bikram, 2026-12-03: smaller, they took too much space), less on a narrow screen */
     override fun fit(widthDp: Int, upright: Boolean) {
-        val shown = buttons.count { it.visibility != View.GONE }
-        // 40 dp on a TV (Bikram, 2026-12-03: smaller, they took too much space)
-        val size = dp(minOf(40, (widthDp - 16) / shown - 2))
-        for (button in buttons) {
-            button.layoutParams = (button.layoutParams as ViewGroup.MarginLayoutParams).apply { width = size; height = size; marginEnd = dp(if (upright) 2 else 4) }
-            button.setPadding(size / 4, size / 4, size / 4, size / 4)
+        val count = buttons.count { it.visibility != View.GONE }.coerceAtLeast(1)
+        val edge = dp(minOf(40, widthDp / count - 4))
+        val pad = edge / 4
+        for (b in buttons) {
+            val lp = b.layoutParams as ViewGroup.MarginLayoutParams
+            lp.width = edge; lp.height = edge; lp.marginEnd = dp(4)
+            b.layoutParams = lp
+            b.setPadding(pad, pad, pad, pad)
         }
-        val row = activity.findViewById<ViewGroup>(R.id.controls_row)
-        val titles = activity.findViewById<View>(R.id.controls_title)
-        row.setPadding(0, if (upright) dp(46) else 0, 0, 0)
-        titles.layoutParams = (titles.layoutParams as android.widget.FrameLayout.LayoutParams).apply { gravity = if (upright) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER; topMargin = if (upright) dp(-44) else 0 }
-        val side = dp(if (upright) 12 else 56)
-        // (the seek bar gets the room when it's narrow)
-        for (id in listOf(R.id.time_now, R.id.time_left)) activity.findViewById<TextView>(id).minWidth = dp(if (upright) 44 else 72)
-        activity.findViewById<View>(R.id.controls_bottom).setPadding(side, 0, side, dp(26))
-        panel.layoutParams = (panel.layoutParams as android.widget.FrameLayout.LayoutParams).apply { width = minOf(dp(340), dp(widthDp - 24)); marginEnd = if (upright) dp(12) else dp(56); bottomMargin = dp(if (upright) 170 else 104) }
     }
 
     private fun click(id: Int, action: (View) -> Unit) {
@@ -504,7 +493,7 @@ class PlayerControls(
     override fun release() = handler.removeCallbacksAndMessages(null)
 
     fun paint() {
-        play.setImageResource(if (exo.playWhenReady) R.drawable.ic_pause else R.drawable.ic_play)
+        play.setImageResource(if (exo.playWhenReady) R.drawable.ic_player_pause else R.drawable.ic_player_play)
         val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val at = scrubTo ?: exo.currentPosition
         timeNow.text = time(at)
@@ -611,269 +600,182 @@ class PlayerControls(
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
-    /** The remote stays inside an open menu: up and down move through it, sideways does nothing */
+    /** The remote inside an open menu (the stats take it too: OK shows or hides the raw details) */
     override fun panelKey(code: Int): Boolean {
-        statsPanel?.let { p ->
-            // the stats take the remote: OK shows or hides the raw details, Back closes
-            when (code) {
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { p.toggleDetails(); paint() }
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
-                else -> return false
-            }
-            return true
+        val stats = statsPanel
+        if (stats != null) {
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) { stats.toggleDetails(); paint(); return true }
+            return code in ARROWS
         }
-        if (!panelOpen) return false
-        val rows = (0 until panelRows.childCount).map { panelRows.getChildAt(it) }.filter { it.isFocusable }
-        val at = rows.indexOf(panelRows.findFocus())
-        when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> rows.getOrNull(at - 1)?.requestFocus()
-            KeyEvent.KEYCODE_DPAD_DOWN -> rows.getOrNull(at + 1)?.requestFocus()
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
-            else -> return false
-        }
-        return true
+        return side.key(code)
     }
 
+    /** Back: the stats close; a menu steps out one level (the gear's menus go back to the gear menu) */
     override fun closePanel(): Boolean {
-        statsPanel?.let {
-            it.remove(); statsPanel = null
+        val stats = statsPanel
+        if (stats != null) {
+            stats.remove(); statsPanel = null
             handler.removeCallbacks(tick) // (show() starts it again)
             show(); opener?.requestFocus(); poke()
             return true
         }
-        if (!panelOpen) return false
-        panel.visibility = View.GONE
-        panelRows.removeAllViews()
-        opener?.requestFocus()
-        poke()
-        return true
+        return side.back()
     }
 
-    private fun openPanel(from: View, title: String) {
-        opener = from
-        panelTitle.text = title
-        panelRows.removeAllViews()
-        panel.visibility = View.VISIBLE
+    // ---- the gear: one menu for sound, subtitle look, speed and picture (Bikram, 2026-12-08) ----
+
+    private fun speedName(speed: Float) = if (speed == 1f) "Normal" else "${speed}x"
+    private fun audioNow(): String = exo.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.let { g ->
+        (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { trackName(g.getTrackFormat(it), C.TRACK_TYPE_AUDIO, 1) }
+    } ?: "Off"
+    private fun subtitleTiming(ms: Long) = if (ms == 0L) "In sync" else "%+.2f s".format(ms / 1000f)
+    private fun pictureNow() = (FITS.firstOrNull { it.second == playerView.resizeMode }?.first ?: "Fit") +
+        (zooms().firstOrNull { it.first == zoom.mode && it.first != "off" }?.let { " · ${it.second}" } ?: "")
+    private fun zooms() = listOfNotNull("off" to "Off", ("auto" to "Remove black bars").takeIf { zoom.canMeasure }, "1.1" to "110%", "1.25" to "125%", "1.33" to "133%")
+
+    private fun showSettings(from: View) = side.open(from, "Settings") {
+        row("Audio", value = audioNow()) { side.push("Audio") { audioMenu() } }
+        row("Subtitle style", value = subtitleTiming(subtitleDelay(0))) { side.push("Subtitle style") { subtitleStyleMenu() } }
+        row("Speed", value = speedName(exo.playbackParameters.speed)) { side.push("Speed") { speedMenu() } }
+        row("Picture", value = pictureNow()) { side.push("Picture") { pictureMenu() } }
     }
 
-    private fun heading(text: String) = TextView(activity).apply {
-        this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        setTextColor(Color.argb(153, 255, 255, 255))
-        setPadding(dp(12), dp(12), dp(12), dp(4))
-        panelRows.addView(this)
+    private fun SidePanel.speedMenu() {
+        for (speed in SPEEDS) row(speedName(speed), exo.playbackParameters.speed == speed, SidePanel.Then.MARK) { exo.setPlaybackSpeed(speed) }
     }
 
-    /** Track rows: picking one switches straight away and the menu stays open, to try the next */
-    private val pickRows = mutableListOf<TextView>()
-
-    private fun row(text: String, on: Boolean, keepOpen: Boolean = false, pick: Boolean = false, action: () -> Unit): TextView = TextView(activity).apply {
-        this.text = if (on) "✓  $text" else text
-        if (pick) { contentDescription = text; pickRows.add(this) }
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        gravity = Gravity.CENTER_VERTICAL
-        minHeight = dp(42)
-        setPadding(dp(12), dp(6), dp(12), dp(6))
-        setBackgroundResource(R.drawable.panel_row)
-        setTextColor(if (on) Color.WHITE else Color.argb(204, 255, 255, 255))
-        isFocusable = true
-        setOnFocusChangeListener { view, has ->
-            (view as TextView).setTextColor(if (has) Color.BLACK else if (on) Color.WHITE else Color.argb(204, 255, 255, 255))
-            if (has) com.notdxbi.dxbi.tv.marquee.paneSeen("player", view, panelRows.indexOfChild(view), panelRows.childCount)
-        }
-        setOnClickListener {
-            action()
-            if (pick) for (r in pickRows) r.text = if (r === this) "✓  ${r.contentDescription}" else r.contentDescription
-            else if (!keepOpen) closePanel()
-            poke()
-        }
-        panelRows.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        tag = if (on) "on" else null
+    private fun SidePanel.pictureMenu() {
+        section("Shape")
+        for ((name, mode) in FITS) row(name, playerView.resizeMode == mode, SidePanel.Then.MARK) { playerView.resizeMode = mode }
+        section("Zoom")
+        for ((value, name) in zooms()) row(name, zoom.mode == value, SidePanel.Then.STAY) { zoom.set(value); redraw() }
     }
 
-    private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
-
-    private fun focusFirst() {
-        val rows = (0 until panelRows.childCount).map { panelRows.getChildAt(it) }.filter { it.isFocusable }
-        (rows.firstOrNull { it.tag == "on" } ?: rows.firstOrNull())?.requestFocus()
+    private fun SidePanel.audioMenu() {
+        trackRows(C.TRACK_TYPE_AUDIO)
+        section("Sound")
+        for (mode in SoundMode.MODES) row(mode.label, sound.mode === mode, SidePanel.Then.STAY) { sound.mode = mode; redraw() }
     }
 
-    private var partyCode = ""
-    private var partyPeople = emptyList<String>()
-
-    /** The Party button shows while this viewer is in a watch party */
-    override fun party(on: Boolean, code: String, people: List<String>) {
-        partyCode = code
-        partyPeople = people
-        val button = activity.findViewById<View>(R.id.ctl_party)
-        val shown = if (on) View.VISIBLE else View.GONE
-        if (button.visibility != shown) {
-            button.visibility = shown
-            activity.refit()
+    /** Subtitle timing, and dimming on HDR and Dolby Vision (kept for this film or episode) */
+    private fun SidePanel.subtitleStyleMenu() {
+        section("Timing")
+        val say = { ms: Long -> heading(if (ms == 0L) "Subtitle style" else "Subtitle style · ${subtitleTiming(ms)}") }
+        say(subtitleDelay(0))
+        row("Show 0.25 s earlier", then = SidePanel.Then.STAY) { say(subtitleDelay(-250)) }
+        row("Show 0.25 s later", then = SidePanel.Then.STAY) { say(subtitleDelay(+250)) }
+        if (activity.hdrVideo) {
+            section("Appearance")
+            row("Enable dimming", activity.subDimOn(), SidePanel.Then.STAY) {
+                val on = !activity.subDimOn()
+                activity.setSubDim(on)
+                if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("panel dim ${if (on) "on" else "off"}")
+                redraw()
+            }.tag = if (activity.subDimOn()) "on" else null
         }
     }
 
-    private fun showParty(from: View) {
-        openPanel(from, "Watch party · $partyCode")
-        heading(if (partyPeople.isEmpty()) "Waiting for friends" else "Watching with")
-        for (name in partyPeople) row(name, false, keepOpen = true) {}
-        row("Leave the party", false) { leaveParty() }
-        focusFirst()
+    private fun trackName(format: androidx.media3.common.Format, type: Int, number: Int): String {
+        val name = activity.trackLabel(format) ?: format.label
+            ?: format.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage }?.takeIf { it.isNotEmpty() } ?: "Track $number"
+        if (type != C.TRACK_TYPE_AUDIO) return name
+        val layout = if (format.channelCount > 0) " · ${channelName(format.channelCount)}" else ""
+        return name + layout + audioKind(format.sampleMimeType)
     }
 
-    private fun showSpeed(from: View) {
-        openPanel(from, "Playback speed")
-        for (speed in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)) {
-            row(if (speed == 1f) "Normal" else "${speed}x", exo.playbackParameters.speed == speed) { exo.setPlaybackSpeed(speed) }
-        }
-        focusFirst()
-    }
-
-    private fun showPicture(from: View) {
-        openPanel(from, "Picture & sound")
-        heading("Picture")
-        val modes = listOf(
-            "Fit" to AspectRatioFrameLayout.RESIZE_MODE_FIT,
-            "Crop" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-            "Stretch" to AspectRatioFrameLayout.RESIZE_MODE_FILL,
-        )
-        for ((name, mode) in modes) row(name, playerView.resizeMode == mode) { playerView.resizeMode = mode }
-        heading("Zoom")
-        val zooms = listOfNotNull("off" to "Off", ("auto" to "Remove black bars").takeIf { zoom.canMeasure }, "1.1" to "110%", "1.25" to "125%", "1.33" to "133%")
-        for ((value, name) in zooms) row(name, zoom.mode == value) { zoom.set(value) }
-        heading("Sound")
-        for (mode in SoundMode.MODES) row(mode.label, sound.mode === mode) { sound.mode = mode }
-        focusFirst()
-    }
-
-    private fun showTracks(from: View, type: Int, title: String) {
-        openPanel(from, title)
-        pickRows.clear()
-        val groups = exo.currentTracks.groups.filter { it.type == type }
-        // a subtitle found later shows over the picture, not as one of the player's tracks
-        val own = if (type == C.TRACK_TYPE_TEXT) activity.ownSubtitle() else null
-        val anySelected = groups.any { it.isSelected } || own != null
-        if (type == C.TRACK_TYPE_TEXT && anySelected) {
-            heading("Timing")
-            val shown = { ms: Long -> panelTitle.text = if (ms == 0L) "Subtitles" else "Subtitles · %+.2f s".format(ms / 1000f) }
-            shown(subtitleDelay(0))
-            row("Show 0.25 s earlier", false, keepOpen = true) { shown(subtitleDelay(-250)) }
-            row("Show 0.25 s later", false, keepOpen = true) { shown(subtitleDelay(+250)) }
-            // dimming works on HDR and Dolby Vision only, so it shows only there (kept for this film or episode)
-            if (activity.hdrVideo) {
-                heading("Appearance")
-                lateinit var dim: TextView
-                dim = row("Enable dimming", activity.subDimOn(), keepOpen = true) {
-                    val on = !activity.subDimOn()
-                    activity.setSubDim(on)
-                    dim.text = if (on) "✓  Enable dimming" else "Enable dimming"
-                    if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("panel dim ${if (on) "on" else "off"}")
-                }
-                // (the panel still opens on the subtitle track that is on, not on this switch)
-                dim.tag = null
-            }
-        }
-        if (type == C.TRACK_TYPE_TEXT) {
-            if (anySelected) heading("Track")
-            row("Off", !anySelected, pick = true) {
-                activity.ownSubtitleOff()
-                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                    .clearOverridesOfType(type).setTrackTypeDisabled(type, true).build()
-                activity.subtitlesPicked(false)
-            }
-        }
+    /** The player's own tracks of [type]; picking one switches at once and the menu stays, to try the next */
+    private fun SidePanel.trackRows(type: Int, own: String? = null): Int {
         var number = 0
-        for (group in groups) for (i in 0 until group.length) {
-            val supported = group.isTrackSupported(i)
-            // (a sound track that can't play stays listed, so it's clear why there's no sound)
-            if (!supported && type != C.TRACK_TYPE_AUDIO) continue
-            number++
-            val format = group.getTrackFormat(i)
-            val name = activity.trackLabel(format) ?: format.label ?: format.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage }?.takeIf { it.isNotEmpty() } ?: "Track $number"
-            val channels = if (type == C.TRACK_TYPE_AUDIO && format.channelCount > 0) " · ${channelName(format.channelCount)}" else ""
-            val kind = if (type == C.TRACK_TYPE_AUDIO) audioKind(format.sampleMimeType) else ""
-            if (!supported) {
-                row("$name$channels$kind · can't play here", false) {}
-                continue
-            }
-            row(name + channels + kind, own == null && group.isTrackSelected(i), pick = true) {
-                if (type == C.TRACK_TYPE_TEXT) activity.ownSubtitleOff()
-                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(type, false)
-                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
-                    .build()
-                if (type == C.TRACK_TYPE_AUDIO) AudioMemory.save(activity, activity.sourceKey, format)
-                if (type == C.TRACK_TYPE_TEXT) activity.subtitlesPicked(true)
+        for (group in exo.currentTracks.groups) {
+            if (group.type != type) continue
+            for (i in 0 until group.length) {
+                val playable = group.isTrackSupported(i)
+                // (a sound track this TV can't play stays listed, so it's clear why there's no sound)
+                if (!playable && type != C.TRACK_TYPE_AUDIO) continue
+                number++
+                val format = group.getTrackFormat(i)
+                val name = trackName(format, type, number)
+                if (!playable) { row("$name · can't play here", then = SidePanel.Then.STAY) {}; continue }
+                row(name, own == null && group.isTrackSelected(i), SidePanel.Then.MARK) {
+                    if (type == C.TRACK_TYPE_TEXT) activity.ownSubtitleOff()
+                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(type, false)
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+                        .build()
+                    if (type == C.TRACK_TYPE_AUDIO) AudioMemory.save(activity, activity.sourceKey, format)
+                    else activity.subtitlesPicked(true)
+                }
             }
         }
-        if (type == C.TRACK_TYPE_TEXT) for (sub in activity.addedSubs) {
-            row("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang).ifEmpty { "Subtitle" }} · ${sub.addon}", sub.url == own, pick = true) { activity.useSubtitle(sub) }
+        if (number == 0 && type == C.TRACK_TYPE_AUDIO) row("No other audio", then = SidePanel.Then.STAY) {}
+        return number
+    }
+
+    // ---- Subtitles: its own button (Bikram, 2026-12-08) ----
+
+    private fun showSubtitles(from: View) = side.open(from, "Subtitles") {
+        // a subtitle found later shows over the picture, not as one of the player's tracks
+        val own = activity.ownSubtitle()
+        val anyOn = own != null || exo.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+        row("Off", !anyOn, SidePanel.Then.MARK) {
+            activity.ownSubtitleOff()
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            activity.subtitlesPicked(false)
         }
-        if (number == 0 && type == C.TRACK_TYPE_AUDIO) row("No other audio", false) {}
-        // every subtitle the add-ons offer, in a list to filter by language and pick from
-        if (type == C.TRACK_TYPE_TEXT && activity.canFindSubtitles()) {
-            heading("More")
-            row("Find subtitles…", false, keepOpen = true) { showSubtitleSearch(from) }
+        trackRows(C.TRACK_TYPE_TEXT, own)
+        for (sub in activity.addedSubs) {
+            row("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang).ifEmpty { "Subtitle" }} · ${sub.addon}", sub.url == own, SidePanel.Then.MARK) { activity.useSubtitle(sub) }
         }
-        if (LogFile.debugLogging && type == C.TRACK_TYPE_TEXT) Timber.tag("MarqueeSubs").d("panel " +
-            (0 until panelRows.childCount).joinToString("|") { (panelRows.getChildAt(it) as TextView).text })
-        focusFirst()
+        // every subtitle the add-ons offer, by language
+        if (activity.canFindSubtitles()) {
+            section("More")
+            row("Find subtitles…", then = SidePanel.Then.STAY) { findSubtitles(fresh = true) }
+        }
+        if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("panel " + words())
     }
 
     private var foundSubs: List<PlayerActivity.FoundSub>? = null
     private var subLanguage: String? = null
 
-    /** "Find subtitles": the add-ons' subtitles by language (the languages first, as a filter), then pick one */
-    private fun showSubtitleSearch(from: View, refresh: Boolean = true) {
-        openPanel(from, "Find subtitles")
-        pickRows.clear()
-        val list = foundSubs
-        if (refresh || list == null) {
-            row("Searching your subtitle add-ons…", false, keepOpen = true) {}
-            focusFirst()
+    /** "Find subtitles": the add-ons' subtitles grouped by language (the languages first, as a filter), then pick one */
+    private fun findSubtitles(fresh: Boolean) {
+        if (fresh || foundSubs == null) {
+            foundSubs = null
             activity.searchSubtitles { found ->
                 foundSubs = found
-                if (panel.visibility == View.VISIBLE && panelTitle.text.toString() == "Find subtitles") showSubtitleSearch(from, refresh = false)
-            }
-            return
-        }
-        if (list.isEmpty()) {
-            row("Your subtitle add-ons have none for this video · try again", false, keepOpen = true) { showSubtitleSearch(from) }
-            focusFirst()
-            return
-        }
-        val first = listOf("eng", "en", "hin", "hi")
-        val langs = list.groupBy { it.lang.lowercase() }.entries
-            .sortedWith(compareBy({ first.indexOf(it.key).let { i -> if (i < 0) 99 else i } }, { -it.value.size }))
-        val chosen = subLanguage?.takeIf { l -> langs.any { it.key == l } } ?: langs.first().key
-        heading("Language")
-        for ((lang, subs) in langs) {
-            row("${com.notdxbi.dxbi.tv.marquee.Play.language(lang).ifEmpty { "Unknown" }} · ${subs.size}", lang == chosen, keepOpen = true) {
-                subLanguage = lang
-                showSubtitleSearch(from, refresh = false)
+                if (side.isOpen && side.title == FIND) side.redraw()
             }
         }
-        val selected = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-            .flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.mapNotNull { g.getTrackFormat(it).id } }
-        val subs = langs.first { it.key == chosen }.value
-        heading("${com.notdxbi.dxbi.tv.marquee.Play.language(chosen).ifEmpty { "Unknown" }} · ${subs.size} found")
-        subs.forEachIndexed { i, sub ->
-            val tags = listOfNotNull(sub.addon, "matches this file".takeIf { sub.matched }, "loaded".takeIf { sub.loaded }).joinToString(" · ")
-            val on = activity.ownSubtitle() == sub.url ||
-                activity.ownSubtitle() == null && activity.subtitleIdOf(sub.url)?.let { id -> selected.any { it == id || it.endsWith(":$id") } } == true
-            row("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang).ifEmpty { "Subtitle" }} ${i + 1} · $tags", on) {
-                activity.useSubtitle(sub)
-            }
-        }
-        focusFirst()
+        if (side.title == FIND) side.redraw() else side.push(FIND) { subtitleSearchRows() }
     }
 
-    /** Hands the video, and where it is, to another player (VLC or whichever you pick) */
-    /** The video, for another player: from where it is now (VLC and MX Player start from "position") */
+    private fun SidePanel.subtitleSearchRows() {
+        val found = foundSubs
+        if (found == null) { row("Searching your subtitle add-ons…", then = SidePanel.Then.STAY) {}; return }
+        if (found.isEmpty()) { row("Your subtitle add-ons have none for this video · try again", then = SidePanel.Then.STAY) { findSubtitles(fresh = true) }; return }
+        val byLang = found.groupBy { it.lang.lowercase() }
+        val order = byLang.keys.sortedWith(compareBy<String>({ PREFERRED.indexOf(it).let { i -> if (i < 0) 99 else i } }, { -byLang.getValue(it).size }))
+        val lang = subLanguage?.takeIf { it in byLang } ?: order.first()
+        fun named(l: String, empty: String) = com.notdxbi.dxbi.tv.marquee.Play.language(l).ifEmpty { empty }
+        section("Language")
+        for (l in order) row("${named(l, "Unknown")} · ${byLang.getValue(l).size}", l == lang, SidePanel.Then.STAY) { subLanguage = l; redraw() }
+        val chosen = byLang.getValue(lang)
+        val playing = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+            .flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.mapNotNull { g.getTrackFormat(it).id } }
+        section("${named(lang, "Unknown")} · ${chosen.size} found")
+        val own = activity.ownSubtitle()
+        chosen.forEachIndexed { n, sub ->
+            val notes = listOfNotNull(sub.addon, "matches this file".takeIf { sub.matched }, "loaded".takeIf { sub.loaded }).joinToString(" · ")
+            val on = own == sub.url || own == null && activity.subtitleIdOf(sub.url)?.let { id -> playing.any { it == id || it.endsWith(":$id") } } == true
+            row("${named(sub.lang, "Subtitle")} ${n + 1} · $notes", on) { activity.useSubtitle(sub) }
+        }
+    }
+
+    /** The video from where it is now, for another player (VLC and MX Player read "position") */
     private fun elsewhereIntent(): android.content.Intent? {
         val stream = org.json.JSONObject(activity.intent.getStringExtra(PlayerActivity.EXTRA_STREAM) ?: "{}")
-        val url = stream.optString("url")
-        if (url.isEmpty()) return null
+        val url = stream.optString("url").ifEmpty { return null }
         return android.content.Intent(android.content.Intent.ACTION_VIEW)
             .setDataAndType(android.net.Uri.parse(url), "video/*")
             .putExtra("title", stream.optString("title"))
@@ -881,27 +783,24 @@ class PlayerControls(
             .putExtra("from_start", false)
     }
 
-    /** The players on this TV that can take the video, in the same panel as subtitles and audio */
+    /** The other video players on this TV, to hand the video to */
     private fun showPlayers(from: View) {
         val intent = elsewhereIntent() ?: return
         val pm = activity.packageManager
-        val players = pm.queryIntentActivities(intent, 0)
+        val apps = pm.queryIntentActivities(intent, 0)
             .filter { it.activityInfo.packageName != activity.packageName }
             .distinctBy { it.activityInfo.packageName }
             .sortedBy { it.loadLabel(pm).toString().lowercase() }
-        openPanel(from, "Play in another player")
-        if (players.isEmpty()) row("No other video player is installed", false) {}
-        for (p in players) {
-            row(p.loadLabel(pm).toString(), false) {
+        side.open(from, "Play in another player") {
+            if (apps.isEmpty()) row("No other video player is installed") {}
+            for (app in apps) row(app.loadLabel(pm).toString()) {
                 exo.playWhenReady = false
                 paint()
-                val go = elsewhereIntent() ?: return@row
-                go.setClassName(p.activityInfo.packageName, p.activityInfo.name)
+                val go = elsewhereIntent()?.setClassName(app.activityInfo.packageName, app.activityInfo.name) ?: return@row
                 try { activity.startActivity(go) }
                 catch (_: Exception) { android.widget.Toast.makeText(activity, "That player couldn't open it", android.widget.Toast.LENGTH_LONG).show() }
             }
         }
-        focusFirst()
     }
 
     private fun audioKind(mime: String?) = when (mime) {
@@ -912,19 +811,15 @@ class PlayerControls(
         else -> ""
     }
 
-    private fun channelName(count: Int) = when (count) {
-        1 -> "Mono"
-        2 -> "Stereo"
-        6 -> "5.1"
-        8 -> "7.1"
-        else -> "$count channels"
-    }
+    private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
+
+    private fun channelName(count: Int) = CHANNELS[count] ?: "$count channels"
 
     /** Stream stats, design A "Panel": across the top, so the timeline and buttons stay visible below */
     private fun showStats(from: View) {
         closePanel()
         opener = from
-        statsPanel = StatsPanel(activity, panel.parent as android.widget.FrameLayout)
+        statsPanel = StatsPanel(activity, page)
         // the stats have the screen to themselves: the controls go away (the stats keep updating), Back brings them back
         root.visibility = View.INVISIBLE
         clock?.visibility = View.GONE
@@ -958,7 +853,7 @@ class PlayerControls(
     private fun pictureColumn(): StatsPanel.Column {
         val video = exo.videoFormat
         val raw = mutableListOf<String>()
-        if (video == null) return StatsPanel.Column("Picture", R.drawable.ic_picture, "Waiting for video", section = scrubbingSection())
+        if (video == null) return StatsPanel.Column("Picture", R.drawable.ic_stats_picture, "Waiting for video", section = scrubbingSection())
         val c = video.colorInfo
         val dv = video.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || video.codecs?.startsWith("dv") == true
         val profile = video.codecs?.let { Regex("""dv\w{2}\.(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
@@ -1000,7 +895,7 @@ class PlayerControls(
         video.peakBitrate.takeIf { it > 0 }?.let { raw += "Peak ${mbps(it)}" }
         counters?.let { raw += "Frames ${it.renderedOutputBufferCount} shown" + (if (it.skippedOutputBufferCount > 0) " · ${it.skippedOutputBufferCount} skipped" else "") }
         return StatsPanel.Column(
-            "Picture", R.drawable.ic_picture,
+            "Picture", R.drawable.ic_stats_picture,
             listOfNotNull(res, picture).joinToString(" · "),
             chips = chips,
             rows = listOf(
@@ -1039,7 +934,7 @@ class PlayerControls(
     private fun languageName(code: String?) = code?.takeIf { it.isNotEmpty() && it != "und" }?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { it } }
 
     private fun soundColumn(): StatsPanel.Column {
-        val audio = exo.audioFormat ?: return StatsPanel.Column("Sound", R.drawable.ic_audio, "Waiting for sound")
+        val audio = exo.audioFormat ?: return StatsPanel.Column("Sound", R.drawable.ic_stats_sound, "Waiting for sound")
         val name = soundName(audio)
         val channels = audio.channelCount.takeIf { it > 0 }?.let { channelName(it) }
         val live = TvAudioSink.live
@@ -1064,7 +959,7 @@ class PlayerControls(
             listOfNotNull(audio.sampleRate.takeIf { it > 0 }?.let { "${it / 1000} kHz" }, audio.bitrate.takeIf { it > 0 }?.let { "${it / 1000} kbps" }).joinToString(" · ").ifEmpty { null },
         )
         return StatsPanel.Column(
-            "Sound", R.drawable.ic_audio, name,
+            "Sound", R.drawable.ic_stats_sound, name,
             chips = chips,
             rows = listOf(
                 "From file" to listOfNotNull(name, channels).joinToString(" "),
@@ -1132,7 +1027,7 @@ class PlayerControls(
         }
         if (LogFile.debugLogging && chart != null) Timber.tag("MarqueeLive").d("stats chart bars ${seconds.size}, needs ${needs ?: 0} bps, peak ${link.peakBits()} bps | ${chart.caption.joinToString(" / ")}")
         return StatsPanel.Column(
-            "Connection", R.drawable.ic_stats,
+            "Connection", R.drawable.ic_player_stats,
             status, color,
             bar = behind?.takeIf { it > 0 }?.let { StatsPanel.Bar(listOf((ahead * 1000f / it).coerceIn(0f, 1f) to color)) },
             rows = rows,
@@ -1182,7 +1077,7 @@ class PlayerControls(
         // debug builds: the film column's rows, so the emulator checks can tell it from live's (no address)
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats film connection $status | " + rows.joinToString(" | ") { "${it.first}: ${it.second}" })
         return StatsPanel.Column(
-            "Connection", R.drawable.ic_stats,
+            "Connection", R.drawable.ic_player_stats,
             status, color,
             bar = StatsPanel.Bar(listOf((ahead / target) to color)),
             rows = rows,
@@ -1265,6 +1160,13 @@ class PlayerControls(
         const val CARD_LINGER_MS = 1500L
         /** How long after the last Left/Right the video seeks (Android TV and YouTube use about a second) */
         const val SCRUB_SETTLE_MS = 1000L
+        const val FIND = "Find subtitles"
+        val ARROWS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+        val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        val FITS = listOf("Fit" to AspectRatioFrameLayout.RESIZE_MODE_FIT, "Crop" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM, "Stretch" to AspectRatioFrameLayout.RESIZE_MODE_FILL)
+        /** Subtitle languages listed first in Find subtitles */
+        val PREFERRED = listOf("eng", "en", "hin", "hi")
+        val CHANNELS = mapOf(1 to "Mono", 2 to "Stereo", 6 to "5.1", 8 to "7.1")
     }
 }
 

@@ -245,44 +245,12 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var playerView: PlayerView
     private lateinit var controls: Controls
-    private var extras: PlayerHooks? = null
-    // the subtitles' size (Stremio's setting), put back after the phone app's small window's bigger one
+    // the subtitles' size (Settings), as a fraction of the screen's height
     // a little under Media3's 5.33% of the screen's height, the size TV players use
     private var subtitleSize = 0.045f
     private lateinit var zoom: PictureZoom
-    private var party = false
-    private val partyTick = object : Runnable {
-        override fun run() {
-            val exo = player ?: return
-            val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-            PlaybackBus.listener?.onPartyTick(exo.currentPosition, duration, !exo.playWhenReady, exo.playbackState == Player.STATE_BUFFERING, exo.playbackParameters.speed)
-            handler.postDelayed(this, 500)
-        }
-    }
     private val hideToast = Runnable { seekFlash.visibility = View.GONE }
 
-    /** The page's watch party: plays, pauses and seeks with everyone, and says what's happening */
-    fun control(json: String) {
-        val exo = player ?: return
-        val c = JSONObject(json)
-        when (c.optString("cmd")) {
-            "play" -> exo.play()
-            "pause" -> exo.pause()
-            "seek" -> goTo(c.optLong("ms"))
-            "rate" -> exo.setPlaybackSpeed(c.optDouble("rate", 1.0).toFloat())
-            "close" -> finishWith()
-            "party" -> {
-                val on = c.optBoolean("on")
-                if (on != party) {
-                    party = on
-                    handler.removeCallbacks(partyTick)
-                    if (on) handler.post(partyTick)
-                }
-                controls.party(on, c.optString("code"), c.optJSONArray("people")?.let { list -> (0 until list.length()).map { list.optString(it) } } ?: emptyList())
-            }
-            "toast" -> toast(c.optString("text"))
-        }
-    }
     private val sound = SoundMode()
     @Volatile private var subtitleDelayMs = 0L
     // Up next: what's after this episode, how long the card counts down (0: never), the card's state
@@ -326,7 +294,7 @@ class PlayerActivity : AppCompatActivity() {
         override fun buildTextRenderers(context: android.content.Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
             val own = ArrayList<Renderer>()
             super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, own)
-            own.mapTo(out) { DelayedText(it) { subtitleDelayMs * 1000 } }
+            own.mapTo(out) { com.notdxbi.dxbi.tv.player.SubtitleDelay(it) { subtitleDelayMs * 1000 } }
         }
 
         override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
@@ -337,8 +305,6 @@ class PlayerActivity : AppCompatActivity() {
                 .build())
     }
 
-    private val phone get() = (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType != Configuration.UI_MODE_TYPE_TELEVISION &&
-        !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     private lateinit var clock: TextView
     private var showClock = true
     private lateinit var seekFlash: TextView
@@ -592,18 +558,13 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         // debug builds: every main-thread message over 16 ms while the player is up and as it closes (tools/screens/tests/player-exit.sh)
         if (BuildConfig.DEBUG) com.notdxbi.dxbi.tv.marquee.MainWatch.watch(600_000)
-        // Phones play full screen sideways, like Netflix (either way round), unless the viewer chose
-        // dx.bi settings → Player → Turn with my phone; TVs stay landscape
-        if (phone) requestedOrientation =
-            if (getSharedPreferences("phone-cache", MODE_PRIVATE).getBoolean("playerTurns", false)) ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        setContentView(R.layout.activity_player)
+        setContentView(R.layout.player_page)
         playerView = findViewById(R.id.player_view)
         clock = findViewById(R.id.clock)
         seekFlash = findViewById(R.id.seek_flash)
@@ -637,8 +598,6 @@ class PlayerActivity : AppCompatActivity() {
         currentStream = stream
         // debug builds: what Stats for nerds names as From (tools/screens/tests/providers.sh)
         if (LogFile.debugLogging) Timber.tag("MarqueeProvider").d("stats from=${statsFrom(stream)}")
-        // dx.bi for phones: its controls, gestures, small window and downloads (none in dx.bi TV)
-        extras = Phone.player(host, stream)
         segments = stream.optJSONArray("skips")?.let { list ->
             (0 until list.length()).mapNotNull { i ->
                 val o = list.optJSONObject(i) ?: return@mapNotNull null
@@ -697,12 +656,12 @@ class PlayerActivity : AppCompatActivity() {
         val ownAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
         // Easynews films, and with Settings > Early start on every other non-live film (TorBox, AltMount): the picture first, the index on its own (EasyIndex)
         easy?.close()
-        easy = if ((fromEasynews || fromAltMount || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !torrent && extras == null) EasyIndex(http, url, headers.toMutableMap().apply {
-            if (!ownAgent) put("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
+        easy = if ((fromEasynews || fromAltMount || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !torrent) EasyIndex(http, url, headers.toMutableMap().apply {
+            if (!ownAgent) put("User-Agent", "Marquee/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
         // one line per play (host only): whether this film starts early, for the checks
         Timber.tag(EasyIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (fromEasynews) "Easynews" else if (fromAltMount) "AltMount" else if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
         val online = OkHttpDataSource.Factory(http)
-            .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
+            .setUserAgent(if (ownAgent) null else "Marquee/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
             .setTransferListener(received)
         // A Torrentio link is a redirect that Torrentio works out with Real-Debrid on every request,
@@ -718,7 +677,7 @@ class PlayerActivity : AppCompatActivity() {
                 resolved[key]?.let { return spec.withUri(it) }
                 val asked = okhttp3.Request.Builder().url(key).header("Range", "bytes=0-0")
                 for ((k, v) in addonHeaders) asked.header(k, v)
-                if (!ownAgent) asked.header("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}")
+                if (!ownAgent) asked.header("User-Agent", "Marquee/${BuildConfigVersion.name(this@PlayerActivity)}")
                 val req = asked.build()
                 http.newCall(req).execute().use { r ->
                     if (r.code == 429) throw androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException(429, r.message, null, r.headers.toMultimap(), spec, ByteArray(0))
@@ -730,7 +689,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         val once = androidx.media3.datasource.ResolvingDataSource.Factory(com.notdxbi.dxbi.tv.marquee.YtChunks(online), resolver)
         // a link that opens to Real-Debrid's "this file is gone" clip is a dead source: it says so (see DeadWatch)
-        val inner = extras?.dataSource(once) ?: once
+        val inner = once
         // a stream that names its manifest type (a plugin's DASH or HLS) opens with a small manifest: never judged by size
         val mainUri = if (stream.optString("manifestType").isNotEmpty()) Uri.EMPTY else Uri.parse(url)
         // a DASH manifest whose ContentProtection names its scheme by a UUID without dashes (Hulu's) is mended before parsing
@@ -745,7 +704,6 @@ class PlayerActivity : AppCompatActivity() {
             isLive -> "live TV"
             stream.optJSONObject("scrub") != null -> "the stream says how to get its pictures"
             com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) -> "a library film, it has its own pictures"
-            extras != null -> "played by another player"
             torrent -> "a torrent read by this TV, not a link"
             film.scheme != "http" && film.scheme != "https" -> "not an http link"
             stream.optString("manifestType").isNotEmpty() || path.endsWith(".m3u8") || path.endsWith(".mpd") -> "a stream in pieces (HLS or DASH), not one file"
@@ -757,7 +715,7 @@ class PlayerActivity : AppCompatActivity() {
             // its own calls, so cutting them never touches playback's; one connection kept open between its reads
             val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
-                .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
+                .setUserAgent(if (ownAgent) null else "Marquee/${BuildConfigVersion.name(this)}")
                 .setDefaultRequestProperties(headers)
             reads = com.notdxbi.dxbi.tv.marquee.SourceReads(dataSource, androidx.media3.datasource.ResolvingDataSource.Factory(scrubOnline, resolver),
                 // a hold cancels the read in flight but keeps the connection: a new TLS handshake costs this TV's CPU
@@ -827,8 +785,7 @@ class PlayerActivity : AppCompatActivity() {
         // debug builds: every focus change in the player, for the emulator tests (tools/screens/tests)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> Timber.tag("MarqueeFocus").i("focus " + focusName(v)) }
-        controls = extras?.controls(exo, sound, zoom, accent, next != null, showClock)
-            ?: PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null || isLive, ::seek, { PlaybackBus.listener?.onPartyLeave() }) { go -> if (isLive && go) goLive() else finishWith(next = go) }
+        controls = PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null || isLive, ::seek) { go -> if (isLive && go) goLive() else finishWith(next = go) }
         // Sources: for a film or episode only (a trailer or a live channel has none to pick)
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
@@ -868,7 +825,7 @@ class PlayerActivity : AppCompatActivity() {
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
-            } else if (hint != null && extras == null) {
+            } else if (hint != null) {
                 // the stream says how to get its pictures (a stream this TV cannot read, marquee-server docs/plugins.md)
                 val (m, why) = com.notdxbi.dxbi.tv.marquee.ScrubImages.of(hint, scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow }, { roomNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = "Failed: $why" } },
@@ -889,7 +846,6 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         PlaybackBus.player = this
-        extras?.started(exo, controls)
         fitControls()
         findViewById<View>(R.id.up_next_play).setOnClickListener { finishWith(next = true) }
         findViewById<View>(R.id.up_next_cancel).setOnClickListener {
@@ -920,7 +876,7 @@ class PlayerActivity : AppCompatActivity() {
                 val s = list.optJSONObject(i) ?: continue
                 val subUrl = s.optString("url").takeIf { it.isNotEmpty() } ?: continue
                 subtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                    .setId((extras?.subtitleId(s.optString("source", "addon"), i) ?: "start-$i").also { subIds[subUrl] = it })
+                    .setId("start-$i".also { subIds[subUrl] = it })
                     .setMimeType(s.optString("mime").ifEmpty { subtitleMime(subUrl) })
                     .setLanguage(s.optString("lang").ifEmpty { null })
                     .setLabel(s.optString("label").ifEmpty { s.optString("lang") })
@@ -1069,11 +1025,6 @@ class PlayerActivity : AppCompatActivity() {
                 // a dead source: no other app, no waiting; Play marks it and tries the next one
                 // (a film or episode that already showed a picture is not dead: an error then keeps its retries and says why it stopped)
                 if (!judged() || !firstFrameSeen) deadReason(error)?.let { sourceDead(it); return }
-                // A phone: a format this player can't handle may play in another app. Handed on, it
-                // closes without an error (the page would otherwise move on to another stream)
-                if (!torrent && cantHandle(error) && Phone.offerOtherApp(this@PlayerActivity, stream, lastError ?: "") { elsewhere ->
-                        finishWith(error = if (elsewhere) null else lastError)
-                    }) return
                 // anything that fails before the first picture (an HTTP error, a reset, bytes the decoder can't use) is dead
                 if (early()) { sourceDead(lastError ?: "failed before the picture"); return }
                 finishWith(error = lastError)
@@ -1089,7 +1040,6 @@ class PlayerActivity : AppCompatActivity() {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) reads?.hold("seek")
             }
 
-            override fun onVideoSizeChanged(videoSize: VideoSize) { extras?.changed() }
             override fun onRenderedFirstFrame() {
                 firstPicture()
                 easyPicture()
@@ -1099,7 +1049,6 @@ class PlayerActivity : AppCompatActivity() {
                 if (isLive) { liveFramed = true; live?.pictured() }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                extras?.changed()
                 handler.removeCallbacks(screensaver)
                 dim?.animate()?.cancel()
                 dim?.alpha = 0f
@@ -1466,7 +1415,7 @@ class PlayerActivity : AppCompatActivity() {
         if (live != null) return
         val exo = player ?: return
         val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-        if (extras?.keep(exo.currentPosition, duration, ended = false) != true) PlaybackBus.listener?.onProgress(exo.currentPosition, duration, !exo.isPlaying)
+        PlaybackBus.listener?.onProgress(exo.currentPosition, duration, !exo.isPlaying)
     }
 
     // ---- Dead sources and the Sources panel ----
@@ -1643,7 +1592,7 @@ class PlayerActivity : AppCompatActivity() {
         easy?.close()
         handler.removeCallbacksAndMessages(null)
         if (::controls.isInitialized) controls.release()
-        if (live == null && extras?.keep(position, duration, ended) != true) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
+        if (live == null) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         val finishAt = android.os.SystemClock.uptimeMillis()
         finish()
         if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit work ${finishAt - exitAt} ms, then finish() ${android.os.SystemClock.uptimeMillis() - finishAt} ms")
@@ -1655,11 +1604,11 @@ class PlayerActivity : AppCompatActivity() {
         try { paused() } finally { if (closed && LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit pause ${android.os.SystemClock.uptimeMillis() - t} ms") }
     }
     private fun paused() {
-        // Leaving the app (Home button) pauses, unless it carries on in the phone app's small window;
+        // Leaving the app (Home button) pauses;
         // the progress so far is kept
         // Live TV too: anything opened over it stops it (Bikram, 2026-12-03); only Live's own panels, drawn in this page, keep it playing
         // (the Sources panel over the video is not leaving: the video plays on behind it)
-        if (!overlayUp && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()
+        if (!overlayUp) player?.pause()
         // closed: the close already kept the spot; a second report here sent it all again (and a Trakt pause after the stop)
         if (!closed) report()
     }
@@ -1745,49 +1694,6 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        extras?.leaving()
-    }
-
-    /** The phone app's small window (dx.bi TV never opens one): just the picture in it, a little bigger subtitles */
-    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(inPip, newConfig)
-        if (inPip) {
-            if (::controls.isInitialized) controls.hide()
-            skipButton.visibility = View.GONE
-            seekFlash.visibility = View.GONE
-            if (::upNextCard.isInitialized) upNextCard.visibility = View.GONE
-            playerView.subtitleView?.setFractionalTextSize(subtitleSize * 1.6f)
-        } else {
-            playerView.subtitleView?.setFractionalTextSize(subtitleSize)
-            // The small window was closed (not opened back up): the video's over
-            if (lifecycle.currentState == Lifecycle.State.CREATED) finishWith()
-        }
-    }
-
-    /** What the phone app's part of the player can ask of it */
-    private val host = object : PlayerHost {
-        override val activity get() = this@PlayerActivity
-        override val playerView get() = this@PlayerActivity.playerView
-        override val seekFlash get() = this@PlayerActivity.seekFlash
-        override fun seek(direction: Int) = this@PlayerActivity.seek(direction)
-        override fun shiftSubtitles(byMs: Long) = this@PlayerActivity.shiftSubtitles(byMs)
-        override fun leaveParty() { PlaybackBus.listener?.onPartyLeave() }
-        override fun finishWith(ended: Boolean, next: Boolean, positionMs: Long?, durationMs: Long?) =
-            this@PlayerActivity.finishWith(ended = ended, next = next, positionMs = positionMs, durationMs = durationMs)
-
-        override fun flash(text: String, forMs: Long) {
-            handler.removeCallbacks(hideFlash)
-            if (text.isEmpty()) {
-                seekFlash.visibility = View.GONE
-                return
-            }
-            seekFlash.text = text
-            seekFlash.visibility = View.VISIBLE
-            handler.postDelayed(hideFlash, forMs)
-        }
-    }
 
     /** Settings → Match frame rate: the TV's mode with the film's rate (24p for films), same resolution, where it has one */
     private var frameRateMatched = false
@@ -1858,7 +1764,6 @@ class PlayerActivity : AppCompatActivity() {
         if (liveOne?.get() === this) liveOne = null
         if (::controls.isInitialized) controls.release()
         if (::zoom.isInitialized) zoom.release()
-        extras?.release()
         live?.release()
         liveSources?.release()
         overlay?.release()
@@ -1975,7 +1880,7 @@ class PlayerActivity : AppCompatActivity() {
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
             // No software decoders are bundled: DTS and TrueHD audio (common in BluRay rips) only play
             // on TVs that decode them
-            "this ${if (extras != null) "phone" else "TV"} can't decode its video or audio format (DTS and TrueHD audio often can't play: pick a release with AAC, AC3 or DD+ audio)"
+            "this TV can't decode its video or audio format (DTS and TrueHD audio often can't play: pick a release with AAC, AC3 or DD+ audio)"
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "its file format isn't supported"
         else -> error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
     }

@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Streams and Stremio's streaming server are often plain http on the local network -->
+<!-- Add-on and library servers on the home network often speak plain http, so cleartext is allowed; certificates
+     are checked against the system store only -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
-        <trust-anchors>
-            <certificates src="system" />
-        </trust-anchors>
+        <trust-anchors><certificates src="system" /></trust-anchors>
     </base-config>
 </network-security-config>
