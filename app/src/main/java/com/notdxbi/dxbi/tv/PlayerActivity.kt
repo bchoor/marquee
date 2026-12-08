@@ -248,10 +248,10 @@ class PlayerActivity : AppCompatActivity() {
     // the subtitles' size (Settings), as a fraction of the screen's height
     // a little under Media3's 5.33% of the screen's height, the size TV players use
     private var subtitleSize = 0.045f
-    private lateinit var zoom: PictureZoom
+    private lateinit var zoom: com.notdxbi.dxbi.tv.player.Framing
     private val hideToast = Runnable { seekFlash.visibility = View.GONE }
 
-    private val sound = SoundMode()
+    private val sound = com.notdxbi.dxbi.tv.player.VoiceLift()
     @Volatile private var subtitleDelayMs = 0L
     // Up next: what's after this episode, how long the card counts down (0: never), the card's state
     private var nextTitle = ""
@@ -772,7 +772,7 @@ class PlayerActivity : AppCompatActivity() {
         overlay?.release()
         overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs } }
         val accent = try { Color.parseColor(stream.optString("accent")) } catch (_: Exception) { Color.parseColor("#E50914") }
-        zoom = PictureZoom(playerView)
+        zoom = com.notdxbi.dxbi.tv.player.Framing(playerView)
         subtitlesOnScreen()
         val next = stream.optJSONObject("next")
         nextTitle = next?.optString("title").orEmpty()
@@ -785,7 +785,7 @@ class PlayerActivity : AppCompatActivity() {
         // debug builds: every focus change in the player, for the emulator tests (tools/screens/tests)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> Timber.tag("MarqueeFocus").i("focus " + focusName(v)) }
-        controls = PlayerControls(this, playerView, exo, sound, zoom, ::shiftSubtitles, accent, clock.takeIf { showClock }, next != null || isLive, ::seek) { go -> if (isLive && go) goLive() else finishWith(next = go) }
+        controls = PlayerControls(exo, this, playerView, sound, zoom, ::shiftSubtitles, clock.takeIf { showClock }, accent, next != null || isLive) { go -> if (isLive && go) goLive() else finishWith(next = go) }
         // Sources: for a film or episode only (a trailer or a live channel has none to pick)
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
@@ -868,7 +868,7 @@ class PlayerActivity : AppCompatActivity() {
             // Settings → Subtitles: Off starts none, not even forced ones
             .apply { if (stream.optBoolean("subsOff")) setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT) }
             .build()
-        if (com.notdxbi.dxbi.tv.marquee.Prefs.nightMode) sound.mode = SoundMode.MODES.first { it.label == "Night mode" }
+        if (com.notdxbi.dxbi.tv.marquee.Prefs.nightMode) sound.mode = com.notdxbi.dxbi.tv.player.VoiceLift.MODES.first { it.label == "Night mode" }
 
         val subtitles = mutableListOf<MediaItem.SubtitleConfiguration>()
         stream.optJSONArray("subtitles")?.let { list ->

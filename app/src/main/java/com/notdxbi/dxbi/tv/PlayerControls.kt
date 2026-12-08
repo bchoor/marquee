@@ -28,57 +28,54 @@ import androidx.media3.ui.PlayerView
 import timber.log.Timber
 import com.notdxbi.dxbi.tv.marquee.LogFile
 
-/** What the player needs from its controls: the remote's ([PlayerControls]) or a phone's ([PhoneControls]) */
+/** The player page's on-screen controls, as the page drives them */
 interface Controls {
-    val visible: Boolean
-    val panelOpen: Boolean
-    fun show()
-    /** The controls with Info open: what single OK shows (Bikram, 2026-12-03 9:51 AM PT) */
-    fun showInfo() = show()
-    /** Shows the timeline with the remote on it, to move along it */
-    fun scrub() = show()
-    fun hide()
-    /** A jump waiting for its spot (ms), shown on the timeline; null: none. The timeline stays up while one waits */
-    fun jump(to: Long?) {}
-    /** When they last hid on their own (uptime ms), for Back's grace window */
+    val panelOpen: Boolean // a side menu or the stats are open
+    val visible: Boolean // up on screen (a jump label alone on the timeline doesn't count)
+    /** Uptime (ms) of the last time they went away by themselves, for Back's grace window */
     val hiddenAt: Long get() = 0L
-    /** Pressing anything keeps them up a while longer */
+    fun show()
+    fun hide()
+    /** What a single OK shows: the controls with Info open (Bikram, 2026-12-03 9:51 AM PT) */
+    fun showInfo() = show()
+    /** The controls with the remote on the timeline, ready to move along it */
+    fun scrub() = show()
+    /** A jump waiting for its spot (ms) drawn on the timeline, which stays up meanwhile; null clears it */
+    fun jump(to: Long?) {}
+    /** Any key: stay up a while longer */
     fun poke()
-    fun release()
-    /** Closes an open menu (true if one was open) */
+    /** Back: steps out of an open menu; true if there was one */
     fun closePanel(): Boolean
-    /** The remote inside an open menu (true if it took the key) */
-    fun panelKey(code: Int): Boolean
-    fun fit(widthDp: Int, upright: Boolean)
+    fun panelKey(code: Int): Boolean // a key while a menu is open; true if the menu used it
+    fun release() // stops every timer
+    fun fit(widthDp: Int, upright: Boolean) // sizes the buttons for the screen
 }
 
 /**
- * dx.bi's player controls: the same layout as on a computer (back at the top, then the times and
- * seek bar, playback on the left, the title in the middle, options on the right), worked by remote.
+ * Marquee's player controls, worked by remote: back and the title at the top; at the bottom the timeline, playback
+ * buttons on the left, the title in the middle, and stats, subtitles, the gear, sources and another player on the right.
  */
 @OptIn(UnstableApi::class)
 class PlayerControls(
-    private val activity: PlayerActivity,
-    private val playerView: PlayerView,
-    private val exo: ExoPlayer,
-    private val sound: SoundMode,
-    private val zoom: PictureZoom,
+    private val exo: ExoPlayer, private val activity: PlayerActivity, private val playerView: PlayerView,
+    private val sound: com.notdxbi.dxbi.tv.player.VoiceLift,
+    private val zoom: com.notdxbi.dxbi.tv.player.Framing,
+    /** Moves the subtitles by the given ms and answers the total shift */
     private val subtitleDelay: (Long) -> Long,
-    accent: Int,
-    private val clock: View?,
-    hasNext: Boolean,
-    private val seek: (Int) -> Unit,
+    private val clock: View?, // the clock in the corner; null when Settings hides it
+    accent: Int, hasNext: Boolean,
+    /** Close the player; true: on to the next episode (or back to live) */
     private val leave: (Boolean) -> Unit,
 ) : Controls {
+    private val handler = Handler(Looper.getMainLooper())
     private val root: View = activity.findViewById(R.id.controls)
     /** The stats and the side menus sit over the whole player page */
     private val page: android.widget.FrameLayout = activity.findViewById<View>(R.id.controls).parent as android.widget.FrameLayout
     private val side = com.notdxbi.dxbi.tv.player.SidePanel(activity, page) { poke() }
     private val line: com.notdxbi.dxbi.tv.player.Timeline = activity.findViewById(R.id.seek_line)
-    private val play: ImageButton = activity.findViewById(R.id.ctl_play)
-    private val timeNow: TextView = activity.findViewById(R.id.time_now)
-    private val timeLeft: TextView = activity.findViewById(R.id.time_left)
-    private val handler = Handler(Looper.getMainLooper())
+    private val play = activity.findViewById<ImageButton>(R.id.ctl_play)
+    private val timeLeft = activity.findViewById<TextView>(R.id.time_left)
+    private val timeNow = activity.findViewById<TextView>(R.id.time_now)
     /** What's playing, for the Info button: read off the main thread, shown when it arrives */
     class Info(val poster: String, val title: String, val parts: List<String>, val desc: String, val people: String, val logo: Boolean = false, val genres: List<String> = emptyList())
     var info: (suspend () -> Info?)? = null
@@ -229,12 +226,22 @@ class PlayerControls(
         bufferBytesPerSec = if (bufferBytesPerSec == 0f) now else bufferBytesPerSec + (now - bufferBytesPerSec) / 30f
     }
 
-    private val hide = Runnable { if (!panelOpen) { hiddenAt = android.os.SystemClock.uptimeMillis(); hide() } }
-    private val tick = object : Runnable {
-        override fun run() {
-            paint()
-            handler.postDelayed(this, 500)
-        }
+    /** Going away by themselves after HIDE_AFTER_MS without a key, unless a menu is open */
+    private val hide = Runnable {
+        if (panelOpen) return@Runnable
+        hiddenAt = android.os.SystemClock.uptimeMillis()
+        hide()
+    }
+    /** Twice a second while up: the times, the timeline and the stats follow playback */
+    private val tick: Runnable = Runnable { paint(); handler.postDelayed(tick, PAINT_EVERY_MS) }
+
+    /** The controls on or off screen, with what comes with them: the clock, the subtitles moved up, the repaint */
+    private fun chrome(up: Boolean) {
+        root.visibility = if (up) View.VISIBLE else View.INVISIBLE
+        clock?.visibility = if (up) View.VISIBLE else View.GONE
+        playerView.subtitleView?.translationY = if (up) -dp(SUBTITLE_LIFT_DP).toFloat() else 0f
+        handler.removeCallbacks(tick)
+        if (up) handler.post(tick)
     }
 
     private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_subtitles, R.id.ctl_settings, R.id.ctl_sources, R.id.ctl_external)
@@ -328,16 +335,6 @@ class PlayerControls(
         // Sources: the controls go away (as with the stats) and the title page's Sources panel opens over the video
         click(R.id.ctl_sources) { hide(); activity.openSources() }
         click(R.id.ctl_external) { showPlayers(it) }
-        // Phones: a tap shows or hides them, and the bar can be touched
-        playerView.setOnClickListener { if (visible) hide() else show() }
-        root.setOnClickListener { hide() }
-        line.setOnTouchListener { view, event ->
-            val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return@setOnTouchListener false
-            seekTo((duration * (event.x / view.width).coerceIn(0f, 1f)).toLong())
-            paint()
-            poke()
-            true
-        }
         // Left/Right on the timeline: a press moves the smallest step chosen in Settings > Playback > Scrub steps
         // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s. Only the head and its picture move while
         // the remote is moving: the video jumps there once no Left/Right came for SCRUB_SETTLE_MS, or at once on OK
@@ -391,18 +388,17 @@ class PlayerControls(
         }
     }
 
+    /** A bar button: [action] on OK; while it has the remote its name shows under the title */
     private fun click(id: Int, action: (View) -> Unit) {
-        activity.findViewById<View>(id).apply {
-            setOnClickListener { action(it) }
-            setOnFocusChangeListener { view, has ->
-                if (has) lastFocus = view
-                if (has && LogFile.debugLogging) Timber.tag("MarqueePane").d("button ${view.contentDescription}")
-                // (each icon's name shows while it has focus)
-                activity.findViewById<TextView>(R.id.ctl_hint)?.takeIf { it.tag != "plain" }?.apply {
-                    text = if (has) view.contentDescription else ""
-                    visibility = if (has && !view.contentDescription.isNullOrEmpty()) View.VISIBLE else View.GONE
-                }
-            }
+        val button = activity.findViewById<View>(id)
+        val hint = activity.findViewById<TextView>(R.id.ctl_hint)
+        button.setOnClickListener(action)
+        button.setOnFocusChangeListener { v, focused ->
+            if (!focused) { if (hint?.tag != "plain") hint?.visibility = View.GONE; return@setOnFocusChangeListener }
+            lastFocus = v
+            if (LogFile.debugLogging) Timber.tag("MarqueePane").d("button ${v.contentDescription}")
+            val name = v.contentDescription?.toString().orEmpty()
+            if (hint != null && hint.tag != "plain") { hint.text = name; hint.visibility = if (name.isEmpty()) View.GONE else View.VISIBLE }
         }
     }
 
@@ -451,23 +447,17 @@ class PlayerControls(
     }
 
     override fun show() {
-        if (jumpOnly) { jumpOnly(false); root.visibility = View.INVISIBLE; handler.removeCallbacks(tick) }
-        if (!visible) {
-            root.visibility = View.VISIBLE
-            if (clock != null) clock.visibility = View.VISIBLE
-            // Subtitles sit above the controls while they're up
-            playerView.subtitleView?.translationY = -dp(if (activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) 0 else 110).toFloat()
-            handler.post(tick)
-            (if (lastFocus.isShown) lastFocus else play).requestFocus()
+        if (jumpOnly) { jumpOnly(false); chrome(false) }
+        val wasUp = visible
+        if (!wasUp) {
+            chrome(true)
+            // back to the button last used, while it's still there
+            (lastFocus.takeIf { it.isShown } ?: play).requestFocus()
         }
         poke()
     }
 
-    /** Pressing anything keeps them up a while longer */
-    override fun poke() {
-        handler.removeCallbacks(hide)
-        handler.postDelayed(hide, HIDE_AFTER_MS)
-    }
+    override fun poke() { handler.removeCallbacks(hide); handler.postDelayed(hide, HIDE_AFTER_MS) }
 
     override var hiddenAt = 0L
         private set
@@ -480,10 +470,7 @@ class PlayerControls(
         infoShown(false)
         // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
         // timeline (a key only goes to a focused view that has bounds; before, it fell to the full-screen player view)
-        root.visibility = View.INVISIBLE
-        clock?.visibility = View.GONE
-        playerView.subtitleView?.translationY = 0f
-        handler.removeCallbacks(tick)
+        chrome(false)
         handler.removeCallbacks(hide)
         playerView.requestFocus()
         // a jump still waiting: the timeline stays where it was
@@ -592,12 +579,11 @@ class PlayerControls(
         return status to progress
     }
 
+    /** 1:05 or 1:02:05 */
     private fun time(ms: Long): String {
-        val total = (ms.coerceAtLeast(0) / 1000).toInt()
-        val h = total / 3600
-        val m = total / 60 % 60
-        val s = total % 60
-        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+        val sec = ms.coerceAtLeast(0) / 1000
+        val clock = "%02d:%02d".format(sec / 60 % 60, sec % 60)
+        return if (sec >= 3600) "${sec / 3600}:$clock" else clock.removePrefix("0")
     }
 
     /** The remote inside an open menu (the stats take it too: OK shows or hides the raw details) */
@@ -654,7 +640,7 @@ class PlayerControls(
     private fun SidePanel.audioMenu() {
         trackRows(C.TRACK_TYPE_AUDIO)
         section("Sound")
-        for (mode in SoundMode.MODES) row(mode.label, sound.mode === mode, SidePanel.Then.STAY) { sound.mode = mode; redraw() }
+        for (mode in com.notdxbi.dxbi.tv.player.VoiceLift.MODES) row(mode.label, sound.mode === mode, SidePanel.Then.STAY) { sound.mode = mode; redraw() }
     }
 
     /** Subtitle timing, and dimming on HDR and Dolby Vision (kept for this film or episode) */
@@ -698,10 +684,8 @@ class PlayerControls(
                 if (!playable) { row("$name · can't play here", then = SidePanel.Then.STAY) {}; continue }
                 row(name, own == null && group.isTrackSelected(i), SidePanel.Then.MARK) {
                     if (type == C.TRACK_TYPE_TEXT) activity.ownSubtitleOff()
-                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                        .setTrackTypeDisabled(type, false)
-                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
-                        .build()
+                    val choice = TrackSelectionOverride(group.mediaTrackGroup, i)
+                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setOverrideForType(choice).setTrackTypeDisabled(type, false).build()
                     if (type == C.TRACK_TYPE_AUDIO) AudioMemory.save(activity, activity.sourceKey, format)
                     else activity.subtitlesPicked(true)
                 }
@@ -803,13 +787,7 @@ class PlayerControls(
         }
     }
 
-    private fun audioKind(mime: String?) = when (mime) {
-        MimeTypes.AUDIO_AC3 -> " · Dolby Digital"
-        MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> " · Dolby Digital+"
-        MimeTypes.AUDIO_TRUEHD -> " · TrueHD"
-        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> " · DTS"
-        else -> ""
-    }
+    private fun audioKind(mime: String?) = SURROUND[mime]?.let { " · $it" } ?: ""
 
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
@@ -817,15 +795,13 @@ class PlayerControls(
 
     /** Stream stats, design A "Panel": across the top, so the timeline and buttons stay visible below */
     private fun showStats(from: View) {
-        closePanel()
+        side.close()
         opener = from
         statsPanel = StatsPanel(activity, page)
-        // the stats have the screen to themselves: the controls go away (the stats keep updating), Back brings them back
-        root.visibility = View.INVISIBLE
-        clock?.visibility = View.GONE
-        playerView.subtitleView?.translationY = 0f
+        // the stats have the screen to themselves: the controls go, the stats keep updating; Back brings them back
+        chrome(false)
+        handler.post(tick)
         handler.removeCallbacks(hide)
-        paint()
     }
 
     private fun statsColumns() = listOf(pictureColumn(), soundColumn(), connectionColumn(), tvColumn())
@@ -1167,6 +1143,13 @@ class PlayerControls(
         /** Subtitle languages listed first in Find subtitles */
         val PREFERRED = listOf("eng", "en", "hin", "hi")
         val CHANNELS = mapOf(1 to "Mono", 2 to "Stereo", 6 to "5.1", 8 to "7.1")
+        val SURROUND = mapOf(
+            MimeTypes.AUDIO_AC3 to "Dolby Digital", MimeTypes.AUDIO_E_AC3 to "Dolby Digital+", MimeTypes.AUDIO_E_AC3_JOC to "Dolby Digital+",
+            MimeTypes.AUDIO_TRUEHD to "TrueHD", MimeTypes.AUDIO_DTS to "DTS", MimeTypes.AUDIO_DTS_HD to "DTS", MimeTypes.AUDIO_DTS_EXPRESS to "DTS",
+        )
+        const val PAINT_EVERY_MS = 500L
+        /** How far the subtitles move up while the controls are on screen */
+        const val SUBTITLE_LIFT_DP = 110
     }
 }
 
