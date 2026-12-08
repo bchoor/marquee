@@ -4,7 +4,7 @@
 
 ![Stream stats over Big Buck Bunny](docs/screens/stats-overlay.png)
 
-*Stream stats while playing Big Buck Bunny (© Blender Foundation, CC BY 3.0).*
+*The stream stats panel over Big Buck Bunny, drawn from the current panel with example values (film © Blender Foundation, CC BY 3.0).*
 
 Marquee plays what your add-ons find, on your TV, with a remote. It works with **Stremio and Nuvio add-ons and accounts**, and with your own Jellyfin or Emby library. It has its own player and its own screens, with no web page inside. It comes with no content of its own.
 
@@ -67,7 +67,7 @@ Small means you can read it, change it and take it your own way.
 
 ![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
 
-*A DTS 5.1 track converted live to Dolby Digital 5.1 on a 32-bit Sony Bravia, using 9% of its 4 cores.*
+*A DTS 5.1 track turned into Dolby Digital 5.1 live, as the stats panel shows it. Drawn from the current panel with example values.*
 
 ## Also included
 
