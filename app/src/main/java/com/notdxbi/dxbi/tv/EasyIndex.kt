@@ -34,7 +34,7 @@ import com.notdxbi.dxbi.tv.marquee.Ebml
  *   playing is touched (R2, R4);
  * - whichever comes first, the index or the first picture, decides how a resume starts (R9, R5): both start together
  *   ([start] as the player opens the file), see [PlayerActivity].
- * TorBox, AltMount and every other source play as before (R6): this is made only for Easynews links.
+ * TorBox and every other source play as before (R6): this is made for Easynews and AltMount links (AltMount: its MKV can name its Cues only through a second SeekHead).
  */
 class EasyIndex(http: OkHttpClient, private val url: String, private val headers: Map<String, String>) {
     /** Patient: a cold far read can take minutes, so no read timeout (a close cancels the calls instead) */
