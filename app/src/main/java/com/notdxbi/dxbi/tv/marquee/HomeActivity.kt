@@ -31,6 +31,8 @@ import timber.log.Timber
  */
 open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override val area = HOME
+    /** Home's area is fixed, but a title opened here lights the page showing now (Sports, Movies…), as its own menu does */
+    override val areaKey get() = menuKey(page)
     /** Shown over a playing Live TV channel (LiveHomeActivity): see-through, and Live TV or Back returns to the channel */
     protected open val overLive = false
     override val pageBackground get() = if (overLive) Ui.OVER_LIVE else Ui.BG

@@ -122,7 +122,7 @@ abstract class PageActivity : AppCompatActivity() {
     /** The menu item drawn in gold */
     protected abstract val area: String
     /** [area] for the pages this one opens, so a title page lights the section it was opened from */
-    val areaKey: String get() = area
+    open val areaKey: String get() = area
     /** A browse page (Back goes to the menu) or a title page (Back leaves it) */
     protected open val topLevel: Boolean = true
 
