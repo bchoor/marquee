@@ -254,8 +254,13 @@ open class TitleActivity : PageActivity() {
         sourcesList.post { itemAt(sourcesList, at) }
     }
 
+    /** The card the remote rests on: after [REST_MS] there, a feednet card's file length is read (FileRuns) */
+    private var resting: Source? = null
+    private val restRead = Runnable { resting?.let { s -> if (!downloading) FileRuns.read(s) { if (!isFinishing) adapter.show() } } }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        adapter.onRest = { s -> resting = s; sourcesList.removeCallbacks(restRead); if (FileRuns.wants(s) && FileRuns.of(s.url) == null) sourcesList.postDelayed(restRead, REST_MS) }
         // clouddl downloads among the sources: asked about every 5 s while the page is up, so DOWNLOADING n% stays current
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -1968,6 +1973,13 @@ open class TitleActivity : PageActivity() {
             }
             return
         }
+        // debug builds only: tools/screens/tests/file-runs.sh's feednet cards, shaped as marquee-server's streammount streams (no running time)
+        if (BuildConfig.DEBUG) Prefs.text("test_feednet").takeIf { it.isNotEmpty() }?.let { base ->
+            val a = Addon("$base/manifest.json", JSONObject().put("id", "test.streammount").put("name", "marquee-server"))
+            merge(listOf("long.mkv", "short.mkv").map { f -> Source(a, JSONObject().put("url", "$base/$f").put("name", "streammount\nfeednet").put("title", "Test.Event.$f\n💾 14 MB 🌐 dlfileHydra2")) })
+            paintPlay()
+            return
+        }
         // debug builds only (R8 drops it from the release): tools/playback/playback.sh's two test sources
         if (BuildConfig.DEBUG) Prefs.text("test_sources").takeIf { it.isNotEmpty() }?.let { base ->
             // "testOrder" (fallback.sh): one stand-in per letter, all alike so the list keeps this order; each its own add-on name for the log
@@ -2872,6 +2884,8 @@ open class TitleActivity : PageActivity() {
     }
 
     companion object {
+        /** How long the remote rests on a feednet card before its file's length is read (a card passed over is not read) */
+        private const val REST_MS = 600L
         /** The "season" the Trailers chip stands for */
         private const val TRAILERS = -1
         private const val GAP = 10
