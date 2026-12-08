@@ -71,9 +71,14 @@ class SidePanel(private val activity: Activity, host: FrameLayout, private val t
     }
 
     /** Draws the current menu again (after its items changed) */
-    fun redraw() { if (isOpen) draw() }
+    fun redraw() {
+        if (!isOpen) return
+        // the remote stays on the row it was on (a pick that redraws must not move it to another choice)
+        val at = focusable().indexOf(list.findFocus())
+        draw(at)
+    }
 
-    private fun draw() {
+    private fun draw(keep: Int = -1) {
         val page = pages.lastOrNull() ?: return
         list.removeAllViews()
         marks.clear()
@@ -81,7 +86,7 @@ class SidePanel(private val activity: Activity, host: FrameLayout, private val t
         view.visibility = View.VISIBLE
         page.build(this)
         val rows = focusable()
-        (rows.firstOrNull { it.tag == ON } ?: rows.firstOrNull())?.requestFocus()
+        (rows.getOrNull(keep) ?: rows.firstOrNull { it.tag == ON } ?: rows.firstOrNull())?.requestFocus()
     }
 
     /** One level out; the last level closes the menu */

@@ -37,6 +37,11 @@ class VoiceLift : BaseAudioProcessor() {
     }
 
     @Volatile var mode: Mode = MODES[0]
+        set(m) {
+            field = m
+            // debug builds: the sound mode picked, for the emulator checks (PR 355 C6)
+            if (com.notdxbi.dxbi.tv.marquee.LogFile.debugLogging) timber.log.Timber.tag("MarqueeSound").d("sound mode ${m.label}")
+        }
 
     // one-pole filter coefficients for this sample rate, and their state per channel
     private var aLow = 0f

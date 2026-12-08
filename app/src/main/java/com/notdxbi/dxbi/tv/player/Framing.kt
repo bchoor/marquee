@@ -29,6 +29,8 @@ class Framing(private val playerView: PlayerView) {
 
     fun set(value: String) {
         mode = value
+        // debug builds: the zoom picked, for the emulator checks (PR 355 C6)
+        if (com.notdxbi.dxbi.tv.marquee.LogFile.debugLogging) timber.log.Timber.tag("MarqueeFraming").d("zoom $value")
         main.removeCallbacksAndMessages(null)
         scale(value.toFloatOrNull() ?: 1f)
         if (value == "auto") look(tries = 8)
