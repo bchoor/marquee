@@ -1987,11 +1987,26 @@ open class TitleActivity : PageActivity() {
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
-        if (askers.isEmpty() && !emby) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
-        asking = askers.size + if (emby) 1 else 0
+        // a replay also lists usenet streams AltMount plays from Sportarr's releases (Bikram, 2026-12-08)
+        val altmount = sport && Sportarr.streamsEnabled
+        if (askers.isEmpty() && !emby && !altmount) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
+        asking = askers.size + (if (emby) 1 else 0) + (if (altmount) 1 else 0)
         paintHeading()
         paintPlay()
         loadJob = lifecycleScope.launch {
+            val altJob = if (!altmount) null else launch {
+                val day = sportIso()
+                val altKey = "altmount|sportarr|${t.id}|$day"
+                val got = SourceCache.get(altKey) ?: withTimeoutOrNull(150_000) {
+                    try { Sportarr.streams(t, day) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed["AltMount"] = e.message ?: "error"; null }
+                }
+                if (got == null && "AltMount" !in failed) failed["AltMount"] = "timed out"
+                if (got != null) SourceCache.put(altKey, got)
+                asking--
+                if (!got.isNullOrEmpty()) counts["AltMount"] = got.size
+                merge(got.orEmpty())
+                playFirstAnswer()
+            }
             // Bikram's own Emby copies, matched by IMDb id, listed with the add-ons' sources
             val embyJob = if (!emby) null else launch {
                 val embyKey = "emby|${t.type}|$id"
@@ -2005,7 +2020,7 @@ open class TitleActivity : PageActivity() {
                 merge(got.orEmpty())
                 playFirstAnswer()
             }
-            val jobs = listOfNotNull(embyJob) + askers.map { a ->
+            val jobs = listOfNotNull(embyJob, altJob) + askers.map { a ->
                 launch {
                     var http = "ok"
                     val cacheKey = "${a.id}|${t.type}|$id"

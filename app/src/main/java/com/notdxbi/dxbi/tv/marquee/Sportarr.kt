@@ -40,6 +40,22 @@ object Sportarr : Arr {
         return Emby.byPath(ev.filePath, listOf(ev.title, item.name, file))
     }
 
+    /** Whether the server can stream a replay's usenet releases through AltMount (it needs Sportarr too) */
+    val streamsEnabled get() = MarqueeServer.has("altmount") && MarqueeServer.has("sportarr")
+
+    /**
+     * AltMount streams for a replay (Bikram, 2026-12-08): the server turns Sportarr's usenet releases into AltMount play
+     * links shaped like an add-on's streams, so they rank and show as USENET cards and OK plays one (nothing is downloaded).
+     * The server searches live (a minute or more) and then keeps the answer 10 minutes; empty when Sportarr has no event.
+     */
+    suspend fun streams(item: Item, day: String): List<Source> = offMain {
+        if (!streamsEnabled) return@offMain emptyList()
+        val ev = find(item, day) ?: return@offMain emptyList()
+        val addon = Addon("altmount://sportarr", JSONObject().put("id", "altmount.sportarr").put("name", "AltMount"))
+        (Radarr.call("/sportarr/streams?eventId=${ev.id}", long = true) as JSONObject).optJSONArray("streams").objects()
+            .map { Source(addon, it) }.filter { it.url.isNotEmpty() }
+    }
+
     suspend fun hasFile(eventId: Int): Boolean = (Radarr.call("/sportarr/event/$eventId") as JSONObject).optBoolean("hasFile")
 
     /** The event's releases from every indexer, as sources (a search asks every indexer live: up to a minute or more) */

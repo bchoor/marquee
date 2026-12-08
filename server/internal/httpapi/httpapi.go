@@ -110,6 +110,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /sportarr/event", s.sportarrEvent)
 	mux.HandleFunc("GET /sportarr/event/{eventId}", s.sportarrGet)
 	mux.HandleFunc("GET /sportarr/releases", s.sportarrReleases)
+	mux.HandleFunc("GET /sportarr/streams", s.sportarrStreams)
 	mux.HandleFunc("POST /sportarr/grab", s.sportarrGrab)
 	mux.HandleFunc("GET /sportarr/queue", s.sportarrQueue)
 	mux.HandleFunc("DELETE /sportarr/queue/{eventId}", s.sportarrCancel)
@@ -215,6 +216,7 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"radarr":   s.Radarr.Up(),
 			"sportarr": s.Sportarr.Up(),
 			"sonarr":   s.Sonarr.Up(),
+			"altmount": s.altmountOn(),
 			"torbox":   s.TorBox.Up(),
 			"ui":       s.uiReady(),
 		},
@@ -225,6 +227,7 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 			"radarr":   c.RadarrURL != "" && c.RadarrKey != "",
 			"sportarr": c.SportarrURL != "" && c.SportarrKey != "",
 			"sonarr":   c.SonarrURL != "" && c.SonarrKey != "",
+			"altmount": c.AltMountURL != "" && c.AltMountKey != "",
 			"torbox":   c.TorBoxKey != "",
 		},
 	}
