@@ -20,6 +20,8 @@ class Source(val addon: Addon, val json: JSONObject) {
         ?: text.lines().map { it.trim() }.firstOrNull { Regex("""\.(mkv|mp4|avi|ts|m2ts)\b""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
         ?: json.optString("title").lines().firstOrNull().orEmpty().ifEmpty { json.optString("description").lines().firstOrNull().orEmpty() }
     private val all = "$text\n$fileName"
+    /** The languages the add-on's text states, as flags (Langs) */
+    val langs: List<String> = Langs.inText(all)
 
     private fun has(re: String) = Regex(re, RegexOption.IGNORE_CASE).containsMatchIn(all)
 
