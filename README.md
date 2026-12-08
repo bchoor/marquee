@@ -1,15 +1,55 @@
 # Marquee
 
-A small, fast, native video player for Android TV. It has its own TV screens and its own player, with no web page inside, and it works entirely with a remote.
+A small, fast, native video app for Android TV. It has its own TV screens and its own player, with no web page inside, and it works entirely with a remote.
 
-- **Small:** under 4.4 MB. There is one APK per processor (32- and 64-bit ARM), and each carries only its own code.
-- **Fast on modest TVs:** it is built for TVs with small processors and little free memory, like a Sony Bravia with 32-bit ARM, and it also runs on 64-bit devices such as the Fire TV Cube. Blur, animation and artwork stay on; speed comes from doing less work per frame, not from cutting the look.
-- **Your sources:** sign in with a Stremio account to use its add-ons and library, connect your own Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
+- **Small:** under 4.4 MB. One APK per processor (32- and 64-bit ARM), each carrying only its own code.
+- **Fast on modest TVs:** built for small processors and little free memory, like a Sony Bravia with 32-bit ARM. It also runs on 64-bit devices such as the Fire TV Cube. Blur, animation and artwork stay on; speed comes from doing less work per frame, and the main thread only draws.
+- **Your sources:** sign in with a Stremio account for its add-ons and library, connect your own Jellyfin or Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
+
+## Browse
+
+- **Home:** catalogs in rows. Every poster shows its year and IMDb rating, then your thumb if you set one. The banner shows the focused title, who stars in it and who directed it.
+- **Genre chips:** up to three, softly coloured by kind, on the banner, title pages and the player's Info panel.
+- **Search:** the TV's own keyboard, a history of recent searches (long-press removes one), and people as well as titles.
+- **Title pages:**
+  - Movie: the full story, tagline, director and writer, and a row of cast faces. OK on a face opens that person's page with their titles.
+  - Show and episode: full story, starring, guest stars, directors and writers.
+  - Sources sit on the right, ranked by picture (4K > 1080p > 720p, Dolby Vision > HDR > SDR), then by sound (Atmos > TrueHD > … > DTS last).
+  - Each source card shows resolution, picture, sound, edition (Extended, Theatrical, Director's Cut) and size. Filters: All / 4K / 1080p, plus DV and Atmos, which can be combined.
+  - Downloads show up as sources once they finish.
+- **Night dimmer:** a switch and a strength setting that dim the whole app and the player.
+- **Trailers:** play in Marquee's own player, read with [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor). If YouTube can't be read, the trailer falls back to YouTube's embedded player.
+
+## Live TV
+
+- Channels in two panels: a section and a group on the left, channels on the right. Favourites and recents are kept, and shared between your TVs when marquee-server is connected.
+- **Smooth by design:**
+  - A cushion that grows after a stall and drifts back when the stream is steady.
+  - Connection stats read by delivery and gaps, not buffer size, with a bar chart of the last 30 seconds against what the stream needs.
+  - Sources are checked in the background. When a better one exists, Marquee offers it, and the offer takes the remote.
+  - A source marked down on one TV is skipped on the others.
+
+## Sports
+
+- **Live, Upcoming and Reruns** in the same two-panel layout as Live TV. Games play like Live TV channels: sources are checked lazily and fail over by themselves, with English first.
+- **Following:** long OK on a game follows it. Followed games sit at the top, live ones first.
+- **Replays:** UFC by year and F1 by season, on their own page. Replays can stream from Usenet through AltMount, or be downloaded through Sportarr and played from your library.
+- Which leagues exist is decided at the source. Marquee shows what the source serves.
+
+## Downloads
+
+With marquee-server connected, a title page can send a movie to Radarr or a TV episode to Sonarr. Progress shows in Sources, and a finished download plays from your Jellyfin or Emby library.
 
 ## Picture and sound
 
-- **Video goes to the TV's own decoder.** Every format the TV's hardware can decode plays on it directly, including 4K, HDR10 and Dolby Vision, so the picture is what the TV shows from its own apps.
-- **Sound is converted live when it has to be.** Some TVs won't hand certain formats to the soundbar (Sony TVs and TrueHD), and some soundbars can't play them (Bose and DTS). Marquee decodes DTS, DTS-HD and TrueHD in software with FFmpeg and re-encodes them in real time to Dolby Digital 5.1 at 640 kb/s, so every channel still reaches the soundbar. Dolby Digital, Dolby Digital Plus and Atmos in DD+ pass straight through.
+- **Video goes to the TV's own decoder.** Everything the hardware can decode plays directly, including 4K, HDR10 and Dolby Vision, so the picture matches the TV's own apps.
+- **Sound is converted live when it has to be.** Some TVs won't pass certain formats to the soundbar (Sony TVs and TrueHD), and some soundbars can't play them (Bose and DTS). Marquee decodes DTS, DTS-HD and TrueHD in software with FFmpeg and re-encodes them in real time to Dolby Digital 5.1 at 640 kb/s. Dolby Digital, Dolby Digital Plus and Atmos in DD+ pass straight through.
+- **Player:** built on Media3 / ExoPlayer.
+  - Subtitles: white text with a soft shadow, small and low on the screen.
+  - Scrub pictures on the timeline, shared through marquee-server so the next TV gets them without making its own.
+  - A busy server (HTTP 429) is retried with backoff. A source that sends nothing for 90 s stops with that reason.
+  - While a source starts, the loading words say what's happening and how fast the file arrives. A jump that is still loading shows on the timeline.
+  - Stream stats in columns: video, audio and what reaches the TV, network and buffer, the display, and the TV's memory, CPU and GPU.
 
 ![Stream stats over Big Buck Bunny](docs/screens/stats-overlay.png)
 
@@ -19,53 +59,35 @@ A small, fast, native video player for Android TV. It has its own TV screens and
 
 *A DTS 5.1 track converted live to Dolby Digital 5.1 at 640 kb/s on a 32-bit Sony Bravia, using 9% of its 4 cores.*
 
-## What it does
+## marquee-server
 
-- **Home:** catalogs in rows, with each title's year and IMDb rating. A banner at the top shows the focused title.
-- **Search:** keeps a history of recent searches. Long-press removes one, and there's a "Clear history" button.
-- **Title page:** details on the left and sources on the right.
-  - Sources are ranked by picture (4K > 1080p > 720p, Dolby Vision > HDR > SDR) and then by sound (Atmos > TrueHD > … > DTS last).
-  - Each source card shows its resolution, picture and sound, the edition (Extended, Theatrical, Director's Cut) and the size.
-  - Filters: All / 4K / 1080p picks one resolution. DV and Atmos can be switched on together, and a source must have every one that's on.
-- **Trailers:** play in Marquee's own player, read with [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor). If YouTube can't be read, the trailer falls back to YouTube's embedded player.
-- **Player:** built on Media3 / ExoPlayer.
-  - Subtitles have a modern look: white text with a soft shadow, small and low on the screen.
-  - A busy server (HTTP 429) is retried with backoff. A source that sends nothing for 90 s stops with that reason.
-  - While a source starts, the loading words say what's happening and how fast the file arrives.
-  - Stream stats appear in columns: video, audio and what reaches the TV, network and buffer, the display, and the TV's memory, CPU and GPU.
+An optional home server in [`server/`](server/README.md) (Go, standard library, one Docker image: `ghcr.io/bchoor/marquee-server`). It keeps what the TVs share and talks to your media stack:
+
+- scrub pictures, favourites, recents and settings, and sources marked down
+- your Jellyfin or Emby library
+- Radarr, Sonarr and Sportarr downloads, and AltMount sports streams
+- TMDB lookups, with the key held on the server
+
+It belongs on your home network only. Settings and routes are in [server/README.md](server/README.md).
 
 ## Building
 
-The app builds in GitHub Actions: **Actions → Build → Run workflow**. The signed APKs, one per processor (`marquee-arm32.apk`, `marquee-arm64.apk`), are the run's `marquee` artifact.
+The app builds in GitHub Actions: **Actions → Build → Run workflow**. The signed APKs, one per processor (`marquee-arm32.apk`, `marquee-arm64.apk`), are the run's `marquee` artifact. Releases are cut as described in [RELEASING.md](RELEASING.md).
 
-To build it locally you need JDK 17 or 21, the Android SDK (platform 35) and the NDK for the Dolby Digital encoder:
+To build locally you need JDK 17 or 21, the Android SDK (platform 35) and the NDK for the Dolby Digital encoder:
 
 ```bash
-native/ffmpeg/build.sh      # builds libffmpegJNI.so (FFmpeg with only the DTS/TrueHD decoders and ac3 encoder) into app/src/main/jniLibs
+native/ffmpeg/build.sh          # builds libffmpegJNI.so (FFmpeg with only the DTS/TrueHD decoders and ac3 encoder) into app/src/main/jniLibs
 ./gradlew assembleFullRelease   # signed if keystore.properties or the DXBI_TV_KEYSTORE* variables are set
 ./gradlew bundlePlayRelease     # the Google Play build: no NewPipe, no Radarr, no home-network defaults, TVs only
 ```
 
-Release builds carry 32- and 64-bit ARM code. Releases are signed with the key Marquee has always used, so a new build installs over the copy on the TV.
-
-### marquee-server
-
-The optional server lives in [`server/`](server/README.md). The server workflow publishes its image, `ghcr.io/bchoor/marquee-server`. To build and run it yourself:
-
-```bash
-cd server
-go vet ./... && go build ./...
-docker build -t marquee-server .
-docker run -d -p 8098:8098 -v /path/to/data:/data marquee-server
-curl http://localhost:8098/server.json
-```
-
-Its settings are listed in [server/README.md](server/README.md).
+Releases are signed with the key Marquee has always used, so a new build installs over the copy on the TV.
 
 ## Credits
 
-Only the video player is borrowed. Marquee's player (`PlayerActivity`, `PlayerControls` and the small helpers around them) started as the player in [dx.bi](https://github.com/notdxbi/dxbi-stremio) TV by notdxbi. Everything else, including the screens, source ranking, the live sound converter and the stats, is Marquee's own. Marquee is not made or endorsed by dx.bi. See [NOTICE.md](NOTICE.md).
+Marquee's player started from [dx.bi](https://github.com/notdxbi/dxbi-stremio) TV by notdxbi, and a few of its files still derive from it. [NOTICE.md](NOTICE.md) lists them. Marquee is not made or endorsed by dx.bi.
 
 ## Licence
 
-Marquee (the app and marquee-server in `server/`) is under the [GNU General Public License v3.0 or later](LICENSE): anyone may use, change and share it, including commercially, and anyone who distributes a changed version must offer its source under the same licence. The player code that came from dx.bi is GPL-3.0-or-later too. Earlier versions stay available under the licence they were published with (Apache-2.0, then PolyForm Noncommercial 1.0.0). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
+Marquee (the app and marquee-server in `server/`) is under the [GNU General Public License v3.0 or later](LICENSE): anyone may use, change and share it, including commercially, and anyone who distributes a changed version must offer its source under the same licence. Earlier versions stay available under the licence they were published with (Apache-2.0, then PolyForm Noncommercial 1.0.0). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
