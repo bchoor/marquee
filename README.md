@@ -8,6 +8,45 @@
 
 Marquee plays what your add-ons find, on your TV, with a remote. It works with **Stremio and Nuvio add-ons and accounts**, and with your own Jellyfin or Emby library. It has its own player and its own screens, with no web page inside. It comes with no content of its own.
 
+## Key takeaways
+
+- **Tiny and fast.** About 4.2 MB, and 21,125 lines of app code, roughly 13 times smaller than the most similar open-source app.
+- **Plays almost at once.** It starts from the front of the file instead of waiting for the end, so a slow source starts in seconds.
+- **Scrub with pictures.** See where you will land before you let go, and share those pictures between TVs.
+- **Sources that look after themselves.** A dead source hands over to the next, and live games quietly look for a better one.
+- **Yours to shape.** Small enough to read and change, with optional plugins and an optional home server.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    subgraph accounts["Your accounts"]
+        SN["Stremio / Nuvio<br/>account and add-ons"]
+        TR["Trakt"]
+    end
+    subgraph info["Info and libraries"]
+        TM["TMDB"]
+        JF["Jellyfin / Emby"]
+        LV["Live TV playlists<br/>and guide"]
+    end
+    TV(["Marquee<br/>on your TV"])
+    SN -- "catalogs and sources" --> TV
+    TR -- "watchlist and progress" --> TV
+    TM -- "posters, cast, details" --> TV
+    JF -- "your library" --> TV
+    LV -- "channels" --> TV
+    subgraph optional["Optional, on your home network"]
+        MS["marquee-server"]
+        PL["Plugins"]
+        DL["Radarr, Sonarr, Sportarr,<br/>AltMount, TorBox"]
+    end
+    TV <-. "shared pictures, settings,<br/>downloads" .-> MS
+    MS -.- PL
+    MS -.- DL
+```
+
+*Solid lines: what Marquee uses on its own. Dotted: the optional home server, its plugins and download tools.*
+
 <!-- DEMO VIDEO: the short demo and the loops go here, below the intro and above "Press play". -->
 
 ## Press play. It plays.
