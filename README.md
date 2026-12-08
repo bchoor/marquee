@@ -100,7 +100,9 @@ Marquee is meant to be taken apart and added to.
 
 - **Plugins add content sources.** A plugin is a WebAssembly module marquee-server runs, or any HTTP service in any language. It brings its own sign-in, catalog and stream and licence URLs, and the TV's own Widevine does the decrypting. Start from the [reference plugin](server/examples/plugin-example/main.go) and the contract in [server/docs/plugins.md](server/docs/plugins.md). Every plugin is also served as a Stremio add-on.
 - **The server is plain HTTP.** Scrub pictures, household state, library, downloads and TMDB are ordinary routes, listed in [server/README.md](server/README.md). Another client, such as your own TV screens or a phone, can use the same ones the app does.
-- **The UI is built from a few shared pieces** (`Ui.kt`: scrollers, labels, list swapping), so new screens look and move like the rest and stay smooth.
+- **A plugin's rows use the app's own screens.** Turn a plugin on in Settings and its catalog rows, title pages and sources appear on Marquee's own screens, with a page of its own in the side menu. No UI code is needed.
+- **Building new screens in the app means writing Kotlin, with shared pieces.** Every screen extends `PageActivity` (`Frame.kt`), which brings the side menu, the sheet, Back and the remote's *zones* (`Zone`: what each key does at an edge). Parts to compose: `Hero`, `Tabs`, `PillRow`, `Flow`, `Sheet`, `MetaLine`, and in `Ui.kt` the labels, badges, scrollers, `PaneList` and `swapIn` for lists that redraw only what changed. Sports, collections and title pages are built from these.
+- **What is missing:** these pieces are internal, not a documented kit. Screens like Home (`HomeActivity.kt`) and the title page (`TitleActivity.kt`, about 3,000 lines) are large Activities, not layouts you declare, and there is no plugin API for custom screens, only for content. A list on a new screen is code, not configuration.
 - **Stremio add-ons work as they are.** Sign in with a Stremio account and its add-ons and library appear.
 
 ## marquee-server
