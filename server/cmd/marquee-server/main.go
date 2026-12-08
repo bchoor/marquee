@@ -21,6 +21,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
+	"github.com/bchoor/marquee/server/internal/showlib"
 	"github.com/bchoor/marquee/server/internal/sportlib"
 	"github.com/bchoor/marquee/server/internal/clouddl"
 	"github.com/bchoor/marquee/server/internal/tvs"
@@ -99,6 +100,7 @@ func main() {
 			TMDB:     tmdb,
 			movielib:   movielib.New(cfg.movielibURL, cfg.movielibKey, log),
 			sportlib: sportlib.New(cfg.sportlibURL, cfg.sportlibKey, log),
+			showlib:   showlib.New(cfg.showlibURL, cfg.showlibKey, log),
 			clouddl:   clouddl.New(cfg.clouddlURL, cfg.clouddlKey, log),
 			Scrub:    scrubber,
 

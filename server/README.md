@@ -56,6 +56,9 @@ The admin page (Settings, Integrations) can set the keys and addresses too. It k
 | `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
 | `movielib_URL`, `movielib_API_KEY` | unset | downloads go through movielib; its Connect, Webhook can call `POST /movielib/webhook` so the queue updates at once |
 | `sportlib_URL`, `sportlib_API_KEY` | unset | sports replay downloads go through sportlib (`/sportlib/event`, `/sportlib/releases`, `/sportlib/grab`, `/sportlib/queue`) |
+| `streammount_URL`, `streammount_DOWNLOAD_KEY` | unset | sports replays stream from feednet through streammount: `GET /sportlib/streams?eventId=` lists sportlib's feednet releases as streammount play links (needs sportlib too); the key is streammount's stremio download key |
+| `streammount_dlfile_HOST` | unset | host name put in place of a literal private IP in a release's dlfile link (streammount refuses IPs, accepts names); the port stays |
+| `showlib_URL`, `showlib_API_KEY` | unset | TV episode downloads go through showlib (`/showlib/episode`, `/showlib/releases`, `/showlib/grab`, `/showlib/queue`) |
 | `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | content-source plugins, each its own HTTP service: `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the reference [example plugin](examples/plugin-example/main.go) |
 
 ## Run
