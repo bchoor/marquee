@@ -5,7 +5,7 @@
 # streams, files of 6 min (audio tagged fre + eng) and 2 min (audio untagged, release name says FRENCH), served slowly
 # (32 KB/s, so each 64 KB read takes ~2 s) by scrub-maker.py; and a Torrentio-style card whose title carries 🇬🇧 / 🇮🇹.
 # The remote is never moved. Read from tag MarqueeRuns and the screen (uiautomator, once the reads are done):
-#   C1 with no key pressed, both Usenet cards end with their own time ("6m", "2m") and no "≈" left
+#   C1 with no key pressed, both Usenet cards end with their own time ("6m", "2m"), no "≈" left on them
 #   C2 one at a time, in list order: the long file's read ends before the short file's read starts
 #   C3 a card waiting for its read pulses ("·°·", log "(pulsing)"), and stops once its time is in
 #   C4 the long card shows 🇫🇷 and 🇬🇧 (its file's audio tracks)
@@ -38,8 +38,11 @@ T=$(texts)
 L=$(runs)
 echo "--- log"; echo "$L" | grep -v ' D ' ; echo "$L" | grep ' D ' | grep -E 'pulsing' | head -4; echo "$L" | grep ' D ' | tail -3
 echo "--- screen: $(echo "$T" | grep -E '≈|·°·|^"[0-9]+h? ?[0-9]*m"$' | tr '\n' ' ')"
-c1=0; echo "$T" | grep -qx '"6m"' && echo "$T" | grep -qx '"2m"' && ! echo "$T" | grep -q '≈' && c1=1
-res C1 $c1 "both Usenet cards show their own time with no key pressed ($(echo "$T" | grep -c '≈') ≈ left)"
+# (the Torrentio card has no file to read, so it keeps the title's ≈; only the Usenet cards' last lines count)
+UL=$(echo "$L" | grep -E 'card Test.Event.(long|FRENCH.short).mkv: ' )
+ul=$(echo "$UL" | grep 'card Test.Event.long.mkv: ' | tail -1); us=$(echo "$UL" | grep 'card Test.Event.FRENCH.short.mkv: ' | tail -1)
+c1=0; echo "$T" | grep -qx '"6m"' && echo "$T" | grep -qx '"2m"' && echo "$ul" | grep -q ': 6m |' && echo "$us" | grep -q ': 2m |' && c1=1
+res C1 $c1 "both Usenet cards show their own time with no key pressed (long: ${ul##*: }, short: ${us##*: })"
 # reads: start lines ("reading") and end lines ("read in"), with epoch times
 S=$(echo "$L" | grep 'reading a file' | awk '{print $1}'); E=$(echo "$L" | grep 'read in' | awk '{print $1}')
 s2=$(echo "$S" | sed -n 2p); e1=$(echo "$E" | sed -n 1p); first=$(echo "$L" | grep 'read in' | head -1)

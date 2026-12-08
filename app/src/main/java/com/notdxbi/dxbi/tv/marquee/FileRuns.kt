@@ -47,7 +47,7 @@ object FileRuns {
     fun wants(s: Source): Boolean = s.minutes == 0 && s.provider == "Usenet" && s.url.startsWith("http")
 
     /** True while [s] waits for or is in its read (its card shows the pulse) */
-    fun waits(s: Source): Boolean = wants(s) && s.url !in tried && !failedLately(s.url)
+    fun waits(s: Source): Boolean = wants(s) && (s.url == reading || (s.url !in tried && !failedLately(s.url)))
 
     private fun failedLately(url: String) = failed[url]?.let { android.os.SystemClock.elapsedRealtime() - it < RETRY_MS } ?: false
 
@@ -65,13 +65,16 @@ object FileRuns {
         kotlin.concurrent.thread(name = "marquee-file-runs") {
             while (true) {
                 val url = synchronized(this) {
-                    pending.firstOrNull { it !in tried && !failedLately(it) }?.also { tried += it } ?: run { running = false; null }
+                    // marked read and "reading" together, so its card keeps pulsing for the whole read
+                    pending.firstOrNull { it !in tried && !failedLately(it) }?.also { tried += it; reading = it } ?: run { running = false; null }
                 } ?: break
-                reading = url
                 Timber.tag(TAG).i("reading a file's front, %d more waiting (%s)", pending.count { it !in tried }, android.net.Uri.parse(url).host.orEmpty())
                 main.post { changed() }
-                if (!readOne(url)) { tried -= url; failed[url] = android.os.SystemClock.elapsedRealtime() }
-                reading = null
+                val ok = readOne(url)
+                synchronized(this) {
+                    if (!ok) { tried -= url; failed[url] = android.os.SystemClock.elapsedRealtime() }
+                    reading = null
+                }
                 main.post { changed() }
             }
         }
