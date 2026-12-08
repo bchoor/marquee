@@ -64,8 +64,7 @@ class PlayerControls(
     private val subtitleDelay: (Long) -> Long,
     private val clock: View?, // the clock in the corner; null when Settings hides it
     accent: Int, hasNext: Boolean,
-    /** Close the player; true: on to the next episode (or back to live) */
-    private val leave: (Boolean) -> Unit,
+    private val leave: (Boolean) -> Unit, // close; true: on to the next episode, or back to live
 ) : Controls {
     private val handler = Handler(Looper.getMainLooper())
     private val root: View = activity.findViewById(R.id.controls)

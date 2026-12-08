@@ -3,7 +3,6 @@ package com.notdxbi.dxbi.tv
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -14,7 +13,6 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
@@ -52,6 +50,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import timber.log.Timber
 import com.notdxbi.dxbi.tv.marquee.LogFile
+import com.notdxbi.dxbi.tv.player.EndCards
 
 /**
  * The native player: plays the stream Stremio picked (MKV, HEVC, HDR and surround sound included,
@@ -252,29 +251,12 @@ class PlayerActivity : AppCompatActivity() {
     private val hideToast = Runnable { seekFlash.visibility = View.GONE }
 
     private val sound = com.notdxbi.dxbi.tv.player.VoiceLift()
+    private lateinit var cards: EndCards
     @Volatile private var subtitleDelayMs = 0L
-    // Up next: what's after this episode, how long the card counts down (0: never), the card's state
-    private var nextTitle = ""
-    private var nextArt = ""
-    private var upNextSeconds = 0
-    private var upNextLeft = 0
-    private var upNextDismissed = false
-    /** Settings → Stop after: this card asks "Still watching?" and doesn't count down */
-    private var upNextAsk = false
     // Settings → Screensaver: the picture dims after this long paused
     private var dim: View? = null
     private val screensaver = Runnable { dim?.animate()?.alpha(1f)?.setDuration(800)?.start() }
     private var statsOpened = false
-    private lateinit var upNextCard: View
-    private val upNextCount = object : Runnable {
-        override fun run() {
-            val exo = player ?: return
-            if (upNextCard.visibility != View.VISIBLE) return
-            if (exo.isPlaying) upNextLeft--
-            findViewById<TextView>(R.id.up_next_count).text = upNextLeft.coerceAtLeast(0).toString()
-            if (upNextLeft <= 0) finishWith(next = true, auto = true) else handler.postDelayed(this, 1000)
-        }
-    }
 
     private inner class Renderers : DefaultRenderersFactory(this) {
         // The TV's own DTS decoder (MediaTek's DSP) gives out stereo only, so a 5.1/7.1 DTS track
@@ -489,14 +471,6 @@ class PlayerActivity : AppCompatActivity() {
     }
     private val hideFlash = Runnable { seekFlash.visibility = View.GONE }
 
-    // Skip intro / recap / credits: the episode's times (seconds; end -1 = to the end), whether dx.bi
-    // skips by itself ("intro": intros and recaps, "all": credits too), and which were skipped already
-    private class Segment(val type: String, val start: Double, val end: Double)
-    private var segments: List<Segment> = emptyList()
-    private var autoSkip = "off"
-    private val autoSkipped = mutableSetOf<Segment>()
-    private var showing: Segment? = null
-    private lateinit var skipButton: TextView
     // A torrent played on the TV itself: how it's going, while the picture waits for it
     private var torrent = false
     private var waitingSince = 0L
@@ -546,13 +520,6 @@ class PlayerActivity : AppCompatActivity() {
             handler.postDelayed(this, 1000)
         }
     }
-    private val checkSkip = object : Runnable {
-        override fun run() {
-            updateSkip()
-            updateUpNext()
-            handler.postDelayed(this, 500)
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -591,22 +558,11 @@ class PlayerActivity : AppCompatActivity() {
             (seekFlash.parent as android.view.ViewGroup).addView(loading, android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
         }
-        skipButton = findViewById(R.id.skip_button)
-        skipButton.setOnClickListener { doSkip() }
 
         val stream = JSONObject(intent.getStringExtra(EXTRA_STREAM) ?: "{}")
         currentStream = stream
         // debug builds: what Stats for nerds names as From (tools/screens/tests/providers.sh)
         if (LogFile.debugLogging) Timber.tag("MarqueeProvider").d("stats from=${statsFrom(stream)}")
-        segments = stream.optJSONArray("skips")?.let { list ->
-            (0 until list.length()).mapNotNull { i ->
-                val o = list.optJSONObject(i) ?: return@mapNotNull null
-                val type = o.optString("type")
-                if (type !in setOf("intro", "recap", "credits")) return@mapNotNull null
-                Segment(type, o.optDouble("start", 0.0), if (o.isNull("end")) -1.0 else o.optDouble("end", -1.0))
-            }
-        } ?: emptyList()
-        autoSkip = stream.optString("autoSkip", "off")
         showClock = stream.optBoolean("clock", true)
         torrent = stream.optBoolean("torrent", false)
         deadAfterMs = stream.optLong("deadAfterMs", DEAD_AFTER_MS).takeIf { it > 0 } ?: DEAD_AFTER_MS
@@ -775,17 +731,13 @@ class PlayerActivity : AppCompatActivity() {
         zoom = com.notdxbi.dxbi.tv.player.Framing(playerView)
         subtitlesOnScreen()
         val next = stream.optJSONObject("next")
-        nextTitle = next?.optString("title").orEmpty()
-        nextArt = next?.optString("thumbnail").orEmpty()
-        upNextSeconds = if (next == null) 0 else stream.optString("upNext", "10").toIntOrNull() ?: 0
-        upNextAsk = stream.optBoolean("upNextAsk", false)
         dim = View(this).apply { setBackgroundColor(0xE6000000.toInt()); alpha = 0f; isClickable = false; isFocusable = false }
         (window.decorView as android.view.ViewGroup).addView(dim, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
-        upNextCard = findViewById(R.id.up_next)
         // debug builds: every focus change in the player, for the emulator tests (tools/screens/tests)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> Timber.tag("MarqueeFocus").i("focus " + focusName(v)) }
         controls = PlayerControls(exo, this, playerView, sound, zoom, ::shiftSubtitles, clock.takeIf { showClock }, accent, next != null || isLive) { go -> if (isLive && go) goLive() else finishWith(next = go) }
+        cards = EndCards(this, stream, { player }, { controls.visible }, { controls.hide() }, ::goTo, { auto -> finishWith(next = true, auto = auto) }, playerView)
         // Sources: for a film or episode only (a trailer or a live channel has none to pick)
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
@@ -847,11 +799,6 @@ class PlayerActivity : AppCompatActivity() {
         }
         PlaybackBus.player = this
         fitControls()
-        findViewById<View>(R.id.up_next_play).setOnClickListener { finishWith(next = true) }
-        findViewById<View>(R.id.up_next_cancel).setOnClickListener {
-            upNextDismissed = true
-            hideUpNext()
-        }
 
         // Subtitles start in Stremio's subtitle language (Settings → Player) when dx.bi's "Subtitles when
         // a video starts" is on: the page sends that language, and marks the subtitle file to start
@@ -976,7 +923,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 // a live channel that stops: its next copy takes over
                 if (state == Player.STATE_ENDED && live != null) { if (exo.mediaItemCount > 0) live?.failed(); return }
-                if (state == Player.STATE_ENDED) finishWith(ended = true, next = upNextSeconds > 0 && !upNextDismissed && !upNextAsk, auto = true)
+                if (state == Player.STATE_ENDED) finishWith(ended = true, next = cards.goesOn, auto = true)
             }
 
             // A subtitle switched on mid-line only shows from its next line: a seek to where we are
@@ -1111,7 +1058,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
         if (showClock) handler.post(updateClock)
-        handler.postDelayed(checkSkip, 500)
+        cards.start()
         handler.post(torrentStatus)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -1164,14 +1111,14 @@ class PlayerActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-1); return true }
             }
             // OK presses Skip while it's up (and the controls aren't)
-            if (showing != null && !controls.visible && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                doSkip()
+            if (cards.skipShowing && !controls.visible && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                cards.skipNow()
                 return true
             }
             if (controls.panelKey(event.keyCode)) return true
             if (controls.visible) controls.poke()
             // The up next card's buttons take the remote
-            if (upNextCard.visibility == View.VISIBLE) return super.dispatchKeyEvent(event)
+            if (cards.upNextShowing) return super.dispatchKeyEvent(event)
             if (!controls.visible) {
                 when (event.keyCode) {
                     // Left/Right bring up the timeline and move along it (faster the longer they're held);
@@ -1189,72 +1136,6 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun focusName(v: View?): String =
         if (v == null) "none" else if (v.id != View.NO_ID) try { resources.getResourceEntryName(v.id) } catch (_: Exception) { v.javaClass.simpleName } else v.javaClass.simpleName
-
-    private fun segmentEnd(s: Segment, durationMs: Long): Long =
-        if (s.end < 0) durationMs else (s.end * 1000).toLong()
-
-    private fun updateSkip() {
-        val exo = player ?: return
-        val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: return
-        val now = exo.currentPosition
-        // (not the last second of a part: pressing then would skip nothing)
-        // (the up next card takes over from Skip credits)
-        val seg = segments.firstOrNull { now >= (it.start * 1000).toLong() && now < segmentEnd(it, duration) - 1000 && !(it.type == "credits" && upNextSeconds > 0) }
-        val auto = seg != null && (autoSkip == "all" || (autoSkip == "intro" && seg.type != "credits"))
-        if (seg != null && auto && seg !in autoSkipped) {
-            autoSkipped += seg
-            doSkip(seg)
-            return
-        }
-        if (seg == showing) return
-        showing = seg
-        if (seg == null) {
-            skipButton.visibility = View.GONE
-            return
-        }
-        skipButton.text = when (seg.type) {
-            "intro" -> "Skip intro"
-            "recap" -> "Skip recap"
-            else -> "Skip credits"
-        }
-        skipButton.visibility = View.VISIBLE
-        if (!controls.visible) skipButton.requestFocus()
-    }
-
-    private fun updateUpNext() {
-        val exo = player ?: return
-        if (upNextSeconds <= 0 || exo.duration == C.TIME_UNSET || exo.duration < 120_000) return
-        val duration = exo.duration
-        val credits = segments.firstOrNull { it.type == "credits" }?.let { (it.start * 1000).toLong() }?.takeIf { it > duration / 2 && it < duration }
-        val at = credits ?: (duration - 30_000)
-        if (exo.currentPosition < at - 2000) {
-            upNextDismissed = false
-            hideUpNext()
-        } else if (exo.currentPosition >= at && !upNextDismissed && upNextCard.visibility != View.VISIBLE) {
-            showUpNext()
-        }
-    }
-
-    private fun showUpNext() {
-        if (controls.visible) controls.hide()
-        upNextLeft = upNextSeconds
-        findViewById<TextView>(R.id.up_next_title).text = if (upNextAsk) "Still watching? Next: $nextTitle" else nextTitle
-        findViewById<TextView>(R.id.up_next_count).text = if (upNextAsk) "?" else upNextLeft.toString()
-        upNextCard.visibility = View.VISIBLE
-        findViewById<View>(R.id.up_next_play).requestFocus()
-        if (!upNextAsk) handler.postDelayed(upNextCount, 1000)
-        if (nextArt.startsWith("https://")) kotlin.concurrent.thread(name = "dxbi-up-next-art") {
-            val art = try { java.net.URL(nextArt).openStream().use { BitmapFactory.decodeStream(it) } } catch (_: Exception) { null }
-            if (art != null) runOnUiThread { findViewById<ImageView>(R.id.up_next_art).setImageBitmap(art) }
-        }
-    }
-
-    private fun hideUpNext() {
-        if (upNextCard.visibility != View.VISIBLE) return
-        upNextCard.visibility = View.GONE
-        handler.removeCallbacks(upNextCount)
-        playerView.requestFocus()
-    }
 
     /** Moves the subtitles by [byMs] and returns where they are now */
     private fun shiftSubtitles(byMs: Long): Long {
@@ -1276,16 +1157,6 @@ class PlayerActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (::controls.isInitialized) fitControls()
-    }
-
-    private fun doSkip(seg: Segment? = showing) {
-        val exo = player ?: return
-        val s = seg ?: return
-        val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: return
-        goTo(segmentEnd(s, duration).coerceAtMost(duration))
-        showing = null
-        skipButton.visibility = View.GONE
-        playerView.requestFocus()
     }
 
     private fun seek(direction: Int): Unit = seek(direction, SEEK_STEP_MS)
@@ -1591,6 +1462,7 @@ class PlayerActivity : AppCompatActivity() {
         reads?.close()
         easy?.close()
         handler.removeCallbacksAndMessages(null)
+        if (::cards.isInitialized) cards.stop()
         if (::controls.isInitialized) controls.release()
         if (live == null) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         val finishAt = android.os.SystemClock.uptimeMillis()
@@ -1687,6 +1559,7 @@ class PlayerActivity : AppCompatActivity() {
         exo.stop()
         playerView.visibility = View.INVISIBLE
         handler.removeCallbacksAndMessages(null)
+        if (::cards.isInitialized) cards.stop()
         if (::controls.isInitialized) controls.release()
         android.os.Handler(mainLooper).post {
             exo.release()
@@ -1760,6 +1633,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (!closed) finishWith()
         handler.removeCallbacksAndMessages(null)
+        if (::cards.isInitialized) cards.stop()
         if (PlaybackBus.player === this) PlaybackBus.player = null
         if (liveOne?.get() === this) liveOne = null
         if (::controls.isInitialized) controls.release()
