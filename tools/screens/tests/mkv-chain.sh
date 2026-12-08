@@ -25,10 +25,12 @@ $A shell setprop log.tag.ScrubMaker DEBUG
 $A shell setprop log.tag.MarqueeEasy DEBUG
 $A shell pm clear $P >/dev/null
 lg() { $A logcat -d -v epoch -s ScrubMaker:D MarqueeEasy:D AndroidRuntime:E | grep -E "ScrubMaker|MarqueeEasy|AndroidRuntime"; }
+# milliseconds (macOS date has no %3N)
+ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 until_log() {
-  local s; s=$(date +%s%3N)
-  while [ $(( $(date +%s%3N) - s )) -lt $(( $2 * 1000 )) ]; do
-    if lg | grep -Eq "$1"; then echo "  \"$1\" after $(( $(date +%s%3N) - s )) ms"; return 0; fi
+  local s; s=$(ms) || return 1
+  while [ $(( $(ms) - s )) -lt $(( $2 * 1000 )) ]; do
+    if lg | grep -Eq "$1"; then echo "  \"$1\" after $(( $(ms) - s )) ms"; return 0; fi
     sleep 0.5
   done
   echo "  \"$1\" not seen in $2 s"; return 1
@@ -52,4 +54,6 @@ until_log "MarqueeEasy: index in after" 30 && until_log "ScrubMaker: pictures [1
 lg | grep -E "MarqueeEasy: (index|the file|second)|ScrubMaker: (cannot|index|pictures)" | head -12 > "$OUT/mkv-chain-2.txt"
 cat "$OUT/mkv-chain-1.txt" "$OUT/mkv-chain-2.txt"
 $A shell am force-stop $P
+# every check printed its verdict, or the run is a fail
+[ "$(grep -c . "$OUT/mkv-chain-1.txt")" -gt 0 ] || R=1
 exit $R
