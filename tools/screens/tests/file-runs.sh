@@ -29,8 +29,9 @@ $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testUsen
 $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null; sleep 3
 echo "before: $(texts | grep -E '≈|^"[0-9]+h? ?[0-9]*m"$' | tr '\n' ' ')"
 # onto the first card and rest there
-# (Down from Play lands on the first card, as in addon-order.sh C5)
-key 20; T=$(texts); echo "focus: $(focused)"
+# (Right along the action row until the remote is on the first card: its description ends with the provider; the screen is read after each press)
+for n in 1 2 3 4 5 6 7 8; do key 22; T=$(texts); focused | grep -q 'Usenet"' && break; done
+echo "focus after $n Right: $(focused)"
 sleep 3
 T=$(texts)
 echo "after rest on card 1: $(echo "$T" | grep -E '≈|^"[0-9]+h? ?[0-9]*m"$' | tr '\n' ' ')"; echo "$(runs)"
