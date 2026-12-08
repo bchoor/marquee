@@ -107,12 +107,13 @@ class SidePanel(private val activity: Activity, host: FrameLayout, private val t
         if (!isOpen) return false
         val rows = focusable()
         val at = rows.indexOf(list.findFocus())
-        when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> rows.getOrNull(at - 1)?.requestFocus()
-            KeyEvent.KEYCODE_DPAD_DOWN -> rows.getOrNull(at + 1)?.requestFocus()
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
+        val step = when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> -1
+            KeyEvent.KEYCODE_DPAD_DOWN -> 1
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> 0
             else -> return false
         }
+        if (step != 0) rows.getOrNull(at + step)?.requestFocus()
         return true
     }
 
@@ -142,10 +143,10 @@ class SidePanel(private val activity: Activity, host: FrameLayout, private val t
         row.apply {
             tag = if (on) ON else null
             contentDescription = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(42)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPaddingRelative(dp(12), dp(6), dp(12), dp(6))
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            textSize = 16f
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(8).toFloat() })
             }
@@ -177,7 +178,7 @@ class SidePanel(private val activity: Activity, host: FrameLayout, private val t
     }
 
     /** A row that also shows a value at its right end, with an arrow: what the menu inside it is set to now */
-    private class Row(context: android.content.Context, private val value: String?) : TextView(context) {
+    private class Row(context: android.content.Context, private val value: String?) : androidx.appcompat.widget.AppCompatTextView(context) {
         var valueColor = DIM
             set(c) { field = c; invalidate() }
         private val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)

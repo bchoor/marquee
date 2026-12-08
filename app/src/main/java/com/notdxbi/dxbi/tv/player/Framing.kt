@@ -17,12 +17,13 @@ import androidx.media3.ui.PlayerView
  */
 @OptIn(UnstableApi::class)
 class Framing(private val playerView: PlayerView) {
-    private val main = Handler(Looper.getMainLooper())
+    /** "off", a zoom amount such as "1.25", or "auto" */
     var mode = "off"
         private set
+    private val main = Handler(Looper.getMainLooper())
 
     /** Reading a frame back needs Android 8 and a SurfaceView */
-    val canMeasure get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && playerView.videoSurfaceView is SurfaceView
+    val canMeasure get() = playerView.videoSurfaceView is SurfaceView && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
     private val content: View get() = playerView.findViewById(androidx.media3.ui.R.id.exo_content_frame)
 

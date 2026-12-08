@@ -1,53 +1,12 @@
 # Which licence covers which file (REUSE spec 3.x, https://reuse.software).
 # Marquee's own code (app and server/) is GPL-3.0-or-later (from 2026-12-03; PolyForm-Noncommercial-1.0.0 from 2026-11-28, Apache-2.0 before).
-# Files that came from dx.bi are GPL-3.0-or-later too, with dx.bi's copyright.
+# Marquee began as a fork of dx.bi (GPL-3.0-or-later); NOTICE.md carries its credit. No file is dx.bi's own any more.
 version = 1
 
 [[annotations]]
 path = "**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 bchoor"
-SPDX-License-Identifier = "GPL-3.0-or-later"
-
-# From dx.bi (https://github.com/notdxbi/dxbi-stremio), changed for Marquee
-[[annotations]]
-path = [
-  "app/src/main/java/com/notdxbi/dxbi/tv/DelayedText.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/Phone.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/PhoneHooks.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/PictureZoom.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/PlaybackBus.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/PlayerActivity.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/SeekLine.kt",
-  "app/src/main/java/com/notdxbi/dxbi/tv/SoundMode.kt",
-  "app/src/main/res/layout/activity_player.xml",
-  "app/src/main/res/values/strings.xml",
-  "app/src/main/res/values/themes.xml",
-  "app/src/main/res/values/colors.xml",
-  "app/src/main/res/xml/network_security.xml",
-  "app/src/main/res/color/panel_button.xml",
-  "app/src/main/res/drawable/controls_button.xml",
-  "app/src/main/res/drawable/controls_scrim_bottom.xml",
-  "app/src/main/res/drawable/flash_bg.xml",
-  "app/src/main/res/drawable/ic_audio.xml",
-  "app/src/main/res/drawable/ic_back.xml",
-  "app/src/main/res/drawable/ic_next.xml",
-  "app/src/main/res/drawable/ic_party.xml",
-  "app/src/main/res/drawable/ic_pause.xml",
-  "app/src/main/res/drawable/ic_picture.xml",
-  "app/src/main/res/drawable/ic_play.xml",
-  "app/src/main/res/drawable/ic_speed.xml",
-  "app/src/main/res/drawable/ic_stats.xml",
-  "app/src/main/res/drawable/ic_subtitles.xml",
-  "app/src/main/res/drawable/panel_bg.xml",
-  "app/src/main/res/drawable/panel_row.xml",
-  "app/src/main/res/drawable/player_focus.xml",
-  "app/src/main/res/drawable/skip_bg.xml",
-  "app/src/main/res/drawable/title_scrim.xml",
-]
-precedence = "override"
-SPDX-FileCopyrightText = ["2026 dx.bi", "2026 bchoor"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Third-party files keep their own licences

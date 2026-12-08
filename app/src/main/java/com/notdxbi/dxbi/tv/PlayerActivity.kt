@@ -50,7 +50,10 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import timber.log.Timber
 import com.notdxbi.dxbi.tv.marquee.LogFile
+import com.notdxbi.dxbi.tv.player.Decoders
 import com.notdxbi.dxbi.tv.player.EndCards
+import com.notdxbi.dxbi.tv.player.SubtitleLook
+import com.notdxbi.dxbi.tv.player.troubleWords
 
 /**
  * The native player: plays the stream Stremio picked (MKV, HEVC, HDR and surround sound included,
@@ -156,7 +159,7 @@ class PlayerActivity : AppCompatActivity() {
         val source = subSource
         if (known == null && source != null && overlay != null) {
             lifecycleScope.launch {
-                val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubOverlay.load(source, sub.url, subtitleMime(sub.url)) }
+                val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubOverlay.load(source, sub.url, SubtitleLook.mimeOf(sub.url)) }
                 if (player !== exo) return@launch
                 if (parsed != null) { parsedSubs[sub.url] = parsed; showOwn(sub, parsed) } else reloadWith(sub)
             }
@@ -186,7 +189,7 @@ class PlayerActivity : AppCompatActivity() {
             subSeen += sub.url
             subConfigs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
                 .setId(id)
-                .setMimeType(subtitleMime(sub.url))
+                .setMimeType(SubtitleLook.mimeOf(sub.url))
                 .setLanguage(sub.lang.ifEmpty { null })
                 .setLabel("${com.notdxbi.dxbi.tv.marquee.Play.language(sub.lang)} · ${sub.addon}")
                 .build()
@@ -242,13 +245,11 @@ class PlayerActivity : AppCompatActivity() {
         return false
     }
 
-    private lateinit var playerView: PlayerView
     private lateinit var controls: Controls
-    // the subtitles' size (Settings), as a fraction of the screen's height
-    // a little under Media3's 5.33% of the screen's height, the size TV players use
-    private var subtitleSize = 0.045f
     private lateinit var zoom: com.notdxbi.dxbi.tv.player.Framing
-    private val hideToast = Runnable { seekFlash.visibility = View.GONE }
+    private lateinit var playerView: PlayerView
+    /** Subtitle size (Settings) as a share of the screen's height; a little under Media3's 5.33%, as TV players use */
+    private var subtitleSize = 0.045f
 
     private val sound = com.notdxbi.dxbi.tv.player.VoiceLift()
     private lateinit var cards: EndCards
@@ -258,38 +259,9 @@ class PlayerActivity : AppCompatActivity() {
     private val screensaver = Runnable { dim?.animate()?.alpha(1f)?.setDuration(800)?.start() }
     private var statsOpened = false
 
-    private inner class Renderers : DefaultRenderersFactory(this) {
-        // The TV's own DTS decoder (MediaTek's DSP) gives out stereo only, so a 5.1/7.1 DTS track
-        // reached the Dolby Digital encoder as 2 channels. DTS and TrueHD go to FFmpeg instead,
-        // which keeps every channel.
-        init {
-            setMediaCodecSelector { mime, secure, tunneling ->
-                when (mime) {
-                    androidx.media3.common.MimeTypes.AUDIO_DTS, androidx.media3.common.MimeTypes.AUDIO_DTS_HD,
-                    androidx.media3.common.MimeTypes.AUDIO_DTS_EXPRESS, androidx.media3.common.MimeTypes.AUDIO_DTS_X,
-                    androidx.media3.common.MimeTypes.AUDIO_TRUEHD -> emptyList()
-                    else -> androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-                }
-            }
-        }
-
-        override fun buildTextRenderers(context: android.content.Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
-            val own = ArrayList<Renderer>()
-            super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, own)
-            own.mapTo(out) { com.notdxbi.dxbi.tv.player.SubtitleDelay(it) { subtitleDelayMs * 1000 } }
-        }
-
-        override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-            TvAudioSink(DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(false) // (Dialogue boost works on 16-bit sound)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf(sound))
-                .build())
-    }
-
-    private lateinit var clock: TextView
+    private lateinit var notice: TextView
+    private lateinit var timeOfDay: TextView
     private var showClock = true
-    private lateinit var seekFlash: TextView
     private lateinit var loading: View
     private lateinit var loadingWords: TextView
     @Volatile private var busyUntil = 0L
@@ -331,8 +303,9 @@ class PlayerActivity : AppCompatActivity() {
         val ready = (exo.totalBufferedDuration / 1000.0).coerceAtMost(need)
         return "Receiving %.1f MB/s · %.1f of %.1f s ready".format(rate / 1_000_000, ready, need)
     }
+    private val ticks = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
-    private val handler = Handler(Looper.getMainLooper())
+    /** finishWith ran: the result is sent, nothing more is reported */
     private var closed = false
     /** The film's length once the player knows it, for [maker] (read off the main thread) */
     @Volatile private var lengthNow = 0L
@@ -394,8 +367,8 @@ class PlayerActivity : AppCompatActivity() {
         LiveCushion.reset()
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live stream found in a film player: ${if (exo.isCurrentMediaItemLive) "no end in its playlist" else "no length, no seeking"}, host ${Uri.parse(playUrl).host}")
         (controls as? PlayerControls)?.liveBehind = ::behindLive
-        handler.removeCallbacks(cushionTick)
-        handler.postDelayed(cushionTick, 1_000)
+        ticks.removeCallbacks(cushionTick)
+        ticks.postDelayed(cushionTick, 1_000)
         // a live event with other sources: they are checked quietly, and a clearly better one offered (as Live TV's copies)
         if (live == null && liveSources == null) com.notdxbi.dxbi.tv.marquee.Play.liveChoices()?.let { (list, at) ->
             if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live event with ${list.size} sources, playing source ${at + 1}")
@@ -432,7 +405,7 @@ class PlayerActivity : AppCompatActivity() {
     private val cushionTick = object : Runnable {
         override fun run() {
             player?.let { LiveCushion.tick(it) }
-            handler.postDelayed(this, 1_000)
+            ticks.postDelayed(this, 1_000)
         }
     }
 
@@ -463,13 +436,10 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun goLive() { player?.let { it.seekToDefaultPosition(); it.play() }; if (::controls.isInitialized) (controls as? PlayerControls)?.paint() }
 
-    private val reportProgress = object : Runnable {
-        override fun run() {
-            report()
-            handler.postDelayed(this, PROGRESS_INTERVAL_MS)
-        }
-    }
-    private val hideFlash = Runnable { seekFlash.visibility = View.GONE }
+    /** Tells the page where playback is, every [PROGRESS_INTERVAL_MS] */
+    private val reportProgress: Runnable = Runnable { report(); ticks.postDelayed(reportProgress, PROGRESS_INTERVAL_MS) }
+    /** Takes the words in the middle of the screen (a seek's time, a short note) away again */
+    private val hideNotice = Runnable { notice.visibility = View.GONE }
 
     // A torrent played on the TV itself: how it's going, while the picture waits for it
     private var torrent = false
@@ -478,7 +448,7 @@ class PlayerActivity : AppCompatActivity() {
     private val torrentStatus = object : Runnable {
         override fun run() {
             // a dead source holds the screen while the Sources panel is up: nothing is loading
-            if (deadHeld) { loading.visibility = View.GONE; handler.postDelayed(this, 700); return }
+            if (deadHeld) { loading.visibility = View.GONE; ticks.postDelayed(this, 700); return }
             val exo = player
             val waiting = exo == null || exo.playbackState == Player.STATE_BUFFERING || exo.playbackState == Player.STATE_IDLE
             // Any other stream: how long it has been waiting, so slow (an Easynews start) can be
@@ -486,7 +456,6 @@ class PlayerActivity : AppCompatActivity() {
             val now = android.os.SystemClock.elapsedRealtime()
             if (!waiting) waitingSince = 0L else if (waitingSince == 0L) waitingSince = now
             val waited = if (waitingSince > 0L) (now - waitingSince) / 1000 else 0L
-            val text: String? = null
             // any other stream: a quiet spinner in the middle, a word under it only when it's slow
             val spin = !torrent && waiting && (waited >= 1 || !everReady)
             loading.visibility = if (spin) View.VISIBLE else View.GONE
@@ -499,42 +468,38 @@ class PlayerActivity : AppCompatActivity() {
                 finishWith(error = "The source didn't send anything in 90 s. Pick another source.")
                 return
             }
-            if (text != null) {
-                seekFlash.text = text
-                seekFlash.visibility = View.VISIBLE
-            } else if (seekFlash.text.contains("peer") || seekFlash.text.startsWith("Finding") || seekFlash.text.startsWith("Buffering ·") || seekFlash.text.startsWith("Starting the stream")) {
-                seekFlash.visibility = View.GONE
-            }
-            handler.postDelayed(this, 700)
+            ticks.postDelayed(this, 700)
         }
     }
-    private val updateClock = object : Runnable {
-        override fun run() {
-            val exo = player
-            if (exo != null) {
-                val format = android.text.format.DateFormat.getTimeFormat(this@PlayerActivity)
-                val left = if (exo.duration > 0) ((exo.duration - exo.currentPosition) / exo.playbackParameters.speed).toLong() else 0L
-                val now = System.currentTimeMillis()
-                clock.text = format.format(now) + if (left > 0) " · Ends at ${format.format(now + left)}" else ""
-            }
-            handler.postDelayed(this, 1000)
+    /** The time of day at the top, and when the video ends at the speed it plays */
+    private val updateClock: Runnable = Runnable {
+        player?.let { p ->
+            val fmt = android.text.format.DateFormat.getTimeFormat(this)
+            val now = System.currentTimeMillis()
+            val toGo = if (p.duration <= 0) 0L else ((p.duration - p.currentPosition) / p.playbackParameters.speed).toLong()
+            timeOfDay.text = if (toGo <= 0) fmt.format(now) else "${fmt.format(now)} · Ends at ${fmt.format(now + toGo)}"
         }
+        ticks.postDelayed(updateClock, 1000)
+    }
+
+    /** Edge to edge with the system bars hidden (a swipe shows them for a moment), and the screen kept on */
+    private fun fullScreen() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val bars = WindowInsetsControllerCompat(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // debug builds: every main-thread message over 16 ms while the player is up and as it closes (tools/screens/tests/player-exit.sh)
         if (BuildConfig.DEBUG) com.notdxbi.dxbi.tv.marquee.MainWatch.watch(600_000)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        fullScreen()
         setContentView(R.layout.player_page)
+        notice = findViewById(R.id.seek_flash)
+        timeOfDay = findViewById(R.id.clock)
         playerView = findViewById(R.id.player_view)
-        clock = findViewById(R.id.clock)
-        seekFlash = findViewById(R.id.seek_flash)
         run {
             val d = resources.displayMetrics.density
             loadingWords = TextView(this).apply {
@@ -555,7 +520,7 @@ class PlayerActivity : AppCompatActivity() {
                 addView(loadingWords)
             }
             loadingWords.layoutParams = android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT)
-            (seekFlash.parent as android.view.ViewGroup).addView(loading, android.widget.FrameLayout.LayoutParams(
+            (notice.parent as android.view.ViewGroup).addView(loading, android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
         }
 
@@ -584,32 +549,26 @@ class PlayerActivity : AppCompatActivity() {
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
 
-        stream.optJSONObject("subtitleStyle")?.let { styleSubtitles(it) }
-
         val url = stream.optString("url")
+        stream.optJSONObject("subtitleStyle")?.let(::styleSubtitles)
         val isLive = stream.optBoolean("live", false)
         // live from the stream itself: a Live TV channel from the start, anything else once Media3 sees no end (streamLive)
         streamLive = isLive
         if (!isLive) LiveCushion.reset()
         sourceKey = stream.optString("sourceKey").ifEmpty { url.substringBefore('?') }
         titleKey = stream.optString("videoId").ifEmpty { stream.optString("infoId") }
-        if (url.isEmpty()) {
-            finishWith(error = "no stream address")
-            return
-        }
+        if (url.isEmpty()) return finishWith(error = "no stream address")
 
-        // Addons can ask for headers on their links (Stremio's proxyHeaders)
-        val headers = mutableMapOf<String, String>()
-        stream.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
-        // a link with its login in the address (Easynews) sends it as a header (UrlLogin)
+        // headers an add-on asks for on its links (Stremio's proxyHeaders); its own User-Agent replaces ours (Media3 would send both)
+        val headers = HashMap<String, String>()
+        stream.optJSONObject("headers")?.let { h -> for (k in h.keys()) headers[k] = h.optString(k) }
+        val ownAgent = headers.keys.any { "User-Agent".equals(it, true) }
+        // the link's login, when it has one in the address (Easynews), goes out as a header (UrlLogin); a torrent
+        // waits longer for its first bytes, which come only after its details and first pieces arrive from peers
         val http = com.notdxbi.dxbi.tv.marquee.UrlLogin.on(OkHttpClient.Builder())
-            .connectTimeout(20, TimeUnit.SECONDS)
-            // a torrent's first bytes wait for its details and first pieces to come from peers
             .readTimeout(if (torrent) 150L else 30L, TimeUnit.SECONDS)
-            .followRedirects(true)
+            .connectTimeout(20, TimeUnit.SECONDS)
             .build()
-        // (an addon's own User-Agent replaces ours: Media3 would send both)
-        val ownAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
         // Easynews films, and with Settings > Early start on every other non-live film (TorBox, AltMount): the picture first, the index on its own (EasyIndex)
         easy?.close()
         easy = if ((fromEasynews || fromAltMount || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !torrent) EasyIndex(http, url, headers.toMutableMap().apply {
@@ -700,10 +659,8 @@ class PlayerActivity : AppCompatActivity() {
             override fun getMinimumLoadableRetryCount(dataType: Int) = 5
         }
 
-        // The TV's own decoders first, falling back to software ones when a format isn't supported
-        val renderers = Renderers()
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        // the TV's decoders first, software ones when it has none for a format (Decoders)
+        val decoders = Decoders(this, sound) { subtitleDelayMs * 1000 }
 
         // The TV has one hardware decoder for 4K. A Live TV channel still playing behind Marquee's pages
         // holds it, and a film or episode then fails over to a software decoder that can't play 4K, so the
@@ -712,15 +669,18 @@ class PlayerActivity : AppCompatActivity() {
         val sportsGame = stream.optString("sportsGame").ifEmpty { null }
         if (isLive && sportsGame == null) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
 
-        val exo = ExoPlayer.Builder(this, renderers)
+        val movie = AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).setUsage(C.USAGE_MEDIA).build()
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: f }
+        Bitrates.reset()
+        // the stats panel's measured bitrates count samples as they're read (Bitrates); every subtitle
+        // track stays loaded, so picking one doesn't stop the picture (KeepTextFactory)
+        val sources = KeepTextFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(extractors)).setLoadErrorHandlingPolicy(errors))
+        val exo = ExoPlayer.Builder(this, decoders)
             .setLoadControl(StreamBuffer.make(this, isLive))
-            // the stats panel's measured bitrates count samples as they're read (Bitrates)
-            // (every subtitle track kept loaded, so picking one doesn't stop the picture: KeepText)
-            .setMediaSourceFactory(KeepTextFactory(DefaultMediaSourceFactory(dataSource, Bitrates.factory(androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: f })).setLoadErrorHandlingPolicy(errors).also { Bitrates.reset() }))
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setMediaSourceFactory(sources)
+            .setSeekForwardIncrementMs(SEEK_STEP_MS).setSeekBackIncrementMs(SEEK_STEP_MS)
             .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(SEEK_STEP_MS)
-            .setSeekForwardIncrementMs(SEEK_STEP_MS)
+            .setAudioAttributes(movie, true)
             .build()
         player = exo
         playerView.player = exo
@@ -736,7 +696,7 @@ class PlayerActivity : AppCompatActivity() {
         // debug builds: every focus change in the player, for the emulator tests (tools/screens/tests)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> Timber.tag("MarqueeFocus").i("focus " + focusName(v)) }
-        controls = PlayerControls(exo, this, playerView, sound, zoom, ::shiftSubtitles, clock.takeIf { showClock }, accent, next != null || isLive) { go -> if (isLive && go) goLive() else finishWith(next = go) }
+        controls = PlayerControls(exo, this, playerView, sound, zoom, ::moveSubtitles, timeOfDay.takeIf { showClock }, accent, next != null || isLive) { go -> if (isLive && go) goLive() else finishWith(next = go) }
         cards = EndCards(this, stream, { player }, { controls.visible }, { controls.hide() }, ::goTo, { auto -> finishWith(next = true, auto = auto) }, playerView)
         // Sources: for a film or episode only (a trailer or a live channel has none to pick)
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
@@ -797,40 +757,12 @@ class PlayerActivity : AppCompatActivity() {
                 lifecycleScope.launch { com.notdxbi.dxbi.tv.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
             }
         }
-        PlaybackBus.player = this
         fitControls()
-
-        // Subtitles start in Stremio's subtitle language (Settings → Player) when dx.bi's "Subtitles when
-        // a video starts" is on: the page sends that language, and marks the subtitle file to start
-        // with. Off (dx.bi's default, like Netflix): pick one from the subtitles button.
-        // Files with several audio tracks (dual-audio releases) start in Stremio's audio language
-        // (Settings → Player), when they have it
-        val audioLanguage = stream.optString("audioLanguage").ifEmpty { null }
-        val subtitleLanguage = stream.optString("subtitleLanguage").ifEmpty { null }
-        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .setPreferredTextLanguage(subtitleLanguage)
-            .setSelectUndeterminedTextLanguage(false)
-            .apply { if (audioLanguage != null) setPreferredAudioLanguage(audioLanguage) }
-            // Settings → Subtitles: Off starts none, not even forced ones
-            .apply { if (stream.optBoolean("subsOff")) setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT) }
-            .build()
+        PlaybackBus.player = this
+        startingTracks(exo, stream)
         if (com.notdxbi.dxbi.tv.marquee.Prefs.nightMode) sound.mode = com.notdxbi.dxbi.tv.player.VoiceLift.MODES.first { it.label == "Night mode" }
 
-        val subtitles = mutableListOf<MediaItem.SubtitleConfiguration>()
-        stream.optJSONArray("subtitles")?.let { list ->
-            for (i in 0 until list.length()) {
-                val s = list.optJSONObject(i) ?: continue
-                val subUrl = s.optString("url").takeIf { it.isNotEmpty() } ?: continue
-                subtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                    .setId("start-$i".also { subIds[subUrl] = it })
-                    .setMimeType(s.optString("mime").ifEmpty { subtitleMime(subUrl) })
-                    .setLanguage(s.optString("lang").ifEmpty { null })
-                    .setLabel(s.optString("label").ifEmpty { s.optString("lang") })
-                    .setSelectionFlags(if (s.optBoolean("start")) C.SELECTION_FLAG_DEFAULT else 0)
-                    .build()
-            }
-        }
+        val subtitles = startingSubtitles(stream)
 
         // a plugin stream (marquee-server docs/plugins.md) may be DASH with a Widevine licence URL;
         // the TV's own Widevine decrypts it
@@ -968,7 +900,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (!l.failed()) exo.stop()
                     return
                 }
-                lastError = describe(error)
+                lastError = troubleWords(error)
                 // a dead source: no other app, no waiting; Play marks it and tries the next one
                 // (a film or episode that already showed a picture is not dead: an error then keeps its retries and says why it stopped)
                 if (!judged() || !firstFrameSeen) deadReason(error)?.let { sourceDead(it); return }
@@ -996,11 +928,11 @@ class PlayerActivity : AppCompatActivity() {
                 if (isLive) { liveFramed = true; live?.pictured() }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                handler.removeCallbacks(screensaver)
+                ticks.removeCallbacks(screensaver)
                 dim?.animate()?.cancel()
                 dim?.alpha = 0f
                 val min = com.notdxbi.dxbi.tv.marquee.Prefs.screensaverMin
-                if (!isPlaying && min > 0 && exo.playbackState == Player.STATE_READY) handler.postDelayed(screensaver, min * 60_000L)
+                if (!isPlaying && min > 0 && exo.playbackState == Player.STATE_READY) ticks.postDelayed(screensaver, min * 60_000L)
             }
         })
         if (isLive) {
@@ -1020,8 +952,8 @@ class PlayerActivity : AppCompatActivity() {
                     LiveCushion.reset()
                     exo.prepare()
                     exo.playWhenReady = true
-                    handler.removeCallbacks(cushionTick)
-                    handler.postDelayed(cushionTick, 1_000)
+                    ticks.removeCallbacks(cushionTick)
+                    ticks.postDelayed(cushionTick, 1_000)
                 }
                 override fun behindMs() = behindLive()
                 override fun smoothMs() = LiveCushion.smoothMs()
@@ -1043,10 +975,10 @@ class PlayerActivity : AppCompatActivity() {
                     @Suppress("DEPRECATION") overridePendingTransition(0, 0)
                 }
                 override fun flash(text: String) {
-                    seekFlash.text = text
-                    seekFlash.visibility = View.VISIBLE
-                    handler.removeCallbacks(hideFlash)
-                    handler.postDelayed(hideFlash, 3_000)
+                    notice.text = text
+                    notice.visibility = View.VISIBLE
+                    ticks.removeCallbacks(hideNotice)
+                    ticks.postDelayed(hideNotice, 3_000)
                 }
             }, sportsStart = sportsGame).also { it.start() }
         } else {
@@ -1056,10 +988,10 @@ class PlayerActivity : AppCompatActivity() {
             if (BuildConfig.DEBUG && easy != null) exo.setVideoFrameMetadataListener { pts, _, _, _ -> if (easyLanding) { easyLanding = false; EasyIndex.log("seek landed: first frame shown is ${pts / 1000} ms") } }
             armDeadWatch()
         }
-        handler.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
-        if (showClock) handler.post(updateClock)
+        ticks.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
+        if (showClock) ticks.post(updateClock)
         cards.start()
-        handler.post(torrentStatus)
+        ticks.post(torrentStatus)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             // Back closes an open panel, then hides the controls, then leaves the player (the position is kept)
@@ -1090,7 +1022,7 @@ class PlayerActivity : AppCompatActivity() {
         if ((dim?.alpha ?: 0f) > 0f) {
             if (event.action == KeyEvent.ACTION_UP) {
                 dim?.animate()?.cancel(); dim?.alpha = 0f
-                if (!exo.isPlaying) handler.postDelayed(screensaver, com.notdxbi.dxbi.tv.marquee.Prefs.screensaverMin * 60_000L)
+                if (!exo.isPlaying) ticks.postDelayed(screensaver, com.notdxbi.dxbi.tv.marquee.Prefs.screensaverMin * 60_000L)
             }
             return true
         }
@@ -1103,13 +1035,7 @@ class PlayerActivity : AppCompatActivity() {
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; controls.show(); return true }
-                KeyEvent.KEYCODE_MEDIA_PLAY -> { exo.play(); return true }
-                KeyEvent.KEYCODE_MEDIA_PAUSE -> { exo.pause(); controls.show(); return true }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seek(+1); return true }
-                KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-1); return true }
-            }
+            if (mediaKey(exo, event.keyCode)) return true
             // OK presses Skip while it's up (and the controls aren't)
             if (cards.skipShowing && !controls.visible && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
                 cards.skipNow()
@@ -1134,29 +1060,71 @@ class PlayerActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** The remote's media keys (and a keyboard's space): play/pause, and the seek steps; a pause shows the bar */
+    private fun mediaKey(exo: ExoPlayer, code: Int): Boolean {
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY -> exo.play()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { exo.pause(); controls.show() }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; controls.show() }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> seek(-1)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seek(+1)
+            else -> return false
+        }
+        return true
+    }
+
     private fun focusName(v: View?): String =
         if (v == null) "none" else if (v.id != View.NO_ID) try { resources.getResourceEntryName(v.id) } catch (_: Exception) { v.javaClass.simpleName } else v.javaClass.simpleName
 
-    /** Moves the subtitles by [byMs] and returns where they are now */
-    private fun shiftSubtitles(byMs: Long): Long {
-        if (byMs != 0L) {
-            // no seek to bring back the line on screen: a seek restarts the picture, and the new
-            // timing shows from the next line (our own subtitles follow it straight away)
-            subtitleDelayMs += byMs
+    /**
+     * The tracks a video starts with. Audio: the page's audio language (Stremio's Settings → Player), for files with
+     * several. Subtitles: the page's subtitle language, when "Subtitles when a video starts" is on (the page then also
+     * marks the file to start with); none when Settings → Subtitles is Off, forced ones included.
+     */
+    private fun startingTracks(exo: ExoPlayer, stream: JSONObject) {
+        val voice = stream.optString("audioLanguage").takeIf { it.isNotEmpty() }
+        val words = stream.optString("subtitleLanguage").takeIf { it.isNotEmpty() }
+        val wanted = exo.trackSelectionParameters.buildUpon()
+        wanted.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+        wanted.setSelectUndeterminedTextLanguage(false)
+        wanted.setPreferredTextLanguage(words)
+        voice?.let { wanted.setPreferredAudioLanguage(it) }
+        if (stream.optBoolean("subsOff")) wanted.setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
+        exo.trackSelectionParameters = wanted.build()
+    }
+
+    /** The subtitle files the page sent with the stream ({url, lang, label, mime, start}), each with an id to find it by */
+    private fun startingSubtitles(stream: JSONObject): List<MediaItem.SubtitleConfiguration> {
+        val list = stream.optJSONArray("subtitles") ?: return emptyList()
+        val out = ArrayList<MediaItem.SubtitleConfiguration>()
+        for (n in 0 until list.length()) {
+            val file = list.optJSONObject(n) ?: continue
+            val link = file.optString("url")
+            if (link.isEmpty()) continue
+            val id = "start-$n"
+            subIds[link] = id
+            val lang = file.optString("lang")
+            out += MediaItem.SubtitleConfiguration.Builder(Uri.parse(link))
+                .setId(id)
+                .setLabel(file.optString("label").ifEmpty { lang })
+                .setLanguage(lang.ifEmpty { null })
+                .setMimeType(file.optString("mime").ifEmpty { SubtitleLook.mimeOf(link) })
+                .setSelectionFlags(if (file.optBoolean("start")) C.SELECTION_FLAG_DEFAULT else 0)
+                .build()
         }
-        return subtitleDelayMs
+        return out
     }
 
-    fun refit() = fitControls()
+    /** Moves the subtitles by [byMs] and returns where they are now */
+    // the new timing shows from the next line: a seek to redraw the current one would restart the picture
+    private fun moveSubtitles(byMs: Long): Long = (subtitleDelayMs + byMs).also { subtitleDelayMs = it }
 
-    private fun fitControls() {
-        val config = resources.configuration
-        controls.fit(config.screenWidthDp, config.orientation == Configuration.ORIENTATION_PORTRAIT)
-    }
+    /** The bar's buttons sized for the screen's width */
+    private fun fitControls() = controls.fit(resources.configuration.screenWidthDp)
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (::controls.isInitialized) fitControls()
+        if (::controls.isInitialized) controls.fit(newConfig.screenWidthDp)
     }
 
     private fun seek(direction: Int): Unit = seek(direction, SEEK_STEP_MS)
@@ -1169,7 +1137,7 @@ class PlayerActivity : AppCompatActivity() {
         // debug builds: where a skip aimed and where the player is 3 s later (tools/screens/tests/live-any.sh G3)
         if (LogFile.debugLogging) {
             Timber.tag("MarqueeSeek").d("skip from ${exo.currentPosition} to $target ms")
-            handler.postDelayed({ player?.let { Timber.tag("MarqueeSeek").d("position ${it.currentPosition} ms") } }, 3_000)
+            ticks.postDelayed({ player?.let { Timber.tag("MarqueeSeek").d("position ${it.currentPosition} ms") } }, 3_000)
         }
         // No pop-up: the controls come up with the timeline, which shows where it went
         if (::controls.isInitialized) controls.scrub()
@@ -1198,7 +1166,7 @@ class PlayerActivity : AppCompatActivity() {
         EasyIndex.log("seek to $to ms from $from ms: ${if (e.ready) "index in, the player goes now" else "final index not available yet, the spot is read first"}")
         e.readAt(byte) { runOnUiThread { spotAnswered(to) } }
         if (goingSent) { jumping = true; exo.seekTo(to) }
-        handler.postDelayed(late, frameMs())
+        ticks.postDelayed(late, frameMs())
     }
 
     /** One frame of the video (its own frame rate); 0 when the player does not know it yet */
@@ -1224,7 +1192,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun spotAnswered(to: Long) {
         val exo = player ?: return
         if (closed || goingTo != to) return
-        handler.removeCallbacks(late)
+        ticks.removeCallbacks(late)
         val banner = waitShown
         EasyIndex.log("spot answered ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek: ${if (goingSent) "the player is there" else "jump to $to ms"}${if (banner) " (banner was up)" else " (no banner)"}")
         val sent = goingSent
@@ -1236,7 +1204,7 @@ class PlayerActivity : AppCompatActivity() {
     /** The player reached the spot itself, inside a frame */
     private fun arrived() {
         EasyIndex.log("the player reached $goingTo ms ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek (no banner)")
-        handler.removeCallbacks(late)
+        ticks.removeCallbacks(late)
         goingTo = -1; goingSent = false; stepped = false
         easy?.cancelEarly()
         hideWait()
@@ -1246,7 +1214,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun cancelWait(why: String) {
         if (goingTo < 0) return
         EasyIndex.log("seek to $goingTo ms cancelled: $why")
-        handler.removeCallbacks(late)
+        ticks.removeCallbacks(late)
         if (goingSent) { jumping = true; player?.seekTo(goingFrom) }
         goingTo = -1; goingSent = false; stepped = false
         easy?.cancelEarly()
@@ -1276,17 +1244,17 @@ class PlayerActivity : AppCompatActivity() {
     private fun clockOf(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
 
     private fun toast(text: String) {
-        seekFlash.text = text
-        seekFlash.visibility = View.VISIBLE
-        handler.removeCallbacks(hideToast)
-        handler.postDelayed(hideToast, 3500)
+        notice.text = text
+        notice.visibility = View.VISIBLE
+        ticks.removeCallbacks(hideNotice)
+        ticks.postDelayed(hideNotice, 3500)
     }
 
+    /** Where a film or episode is, for the page (Continue watching); Live TV has no place to keep */
     private fun report() {
-        if (live != null) return
-        val exo = player ?: return
-        val duration = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-        PlaybackBus.listener?.onProgress(exo.currentPosition, duration, !exo.isPlaying)
+        val p = player?.takeIf { live == null } ?: return
+        val length = if (p.duration == C.TIME_UNSET) 0L else p.duration
+        PlaybackBus.listener?.onProgress(p.currentPosition, length, !p.isPlaying)
     }
 
     // ---- Dead sources and the Sources panel ----
@@ -1308,7 +1276,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun firstPicture() {
         firstFrameSeen = true
-        handler.removeCallbacks(deadWatchdog)
+        ticks.removeCallbacks(deadWatchdog)
     }
 
     /** No first picture within [deadAfterMs] of the start (or of a seek before it): dead, however it is waiting */
@@ -1320,9 +1288,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun armDeadWatch() {
-        handler.removeCallbacks(deadWatchdog)
+        ticks.removeCallbacks(deadWatchdog)
         // PROPOSED (change 4): an Easynews file is not judged dead by the clock; a cold spot can take minutes (R7)
-        if (early() && easy == null) handler.postDelayed(deadWatchdog, deadAfterMs)
+        if (early() && easy == null) ticks.postDelayed(deadWatchdog, deadAfterMs)
     }
 
     private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("MarqueeFallback").d(text) }
@@ -1384,10 +1352,10 @@ class PlayerActivity : AppCompatActivity() {
                 val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
                 val kind = row.replace(digits, "#")
                 if (kind != rowKind) { rowKind = kind; Timber.tag(com.notdxbi.dxbi.tv.marquee.SourceReads.TAG).i("scrubbing rows: $row") }
-                handler.postDelayed(this, 500)
+                ticks.postDelayed(this, 500)
             }
         }
-        handler.post(tick)
+        ticks.post(tick)
     }
 
     private fun gateReads(exo: ExoPlayer, r: com.notdxbi.dxbi.tv.marquee.SourceReads, c: PlayerControls) {
@@ -1431,10 +1399,10 @@ class PlayerActivity : AppCompatActivity() {
                     full = if (!exo.isLoading && (ahead >= target - 1000 || toEnd || capFull)) full + 1 else 0
                     if (full >= 2) r.free(if (toEnd) "buffered to the end" else if (ahead >= target - 1000) "buffer $ahead ms of $target" else "buffer $ahead ms, memory cap full")
                 }
-                handler.postDelayed(this, 250)
+                ticks.postDelayed(this, 250)
             }
         }
-        handler.post(tick)
+        ticks.post(tick)
     }
 
     /** Closes the player and says how it went ([positionMs]/[durationMs]: where another app left it, instead of this one) */
@@ -1444,16 +1412,17 @@ class PlayerActivity : AppCompatActivity() {
         val exitAt = android.os.SystemClock.uptimeMillis()
         if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit start at $exitAt")
         val exo = player
-        val duration = durationMs?.takeIf { it > 0 } ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
-        val position = if (ended) duration else positionMs ?: exo?.currentPosition ?: 0L
+        val known = exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
+        val duration = if (durationMs != null && durationMs > 0) durationMs else known
+        val position = when { ended -> duration; positionMs != null -> positionMs; else -> exo?.currentPosition ?: 0L }
         // Leaving: the picture and sound stop first, before anything is kept (Bikram, 2026-12-03: exiting was glitchy).
         // stop() lets the codecs go on the player's own thread, so release() in onDestroy no longer waits on them.
         // Another video follows (Next, a source picked in the panel, a dead source's next one): the player is
         // released outright, so the next one gets the TV's one 4K decoder (as yieldDecoder does for Live TV). The
         // release is posted (this can run inside the player's own listener) ahead of the next play, which Play
         // starts from a coroutine posted after it.
-        if (exo != null) {
-            exo.stop()
+        exo?.let {
+            it.stop()
             if (next || switch || dead) { player = null; android.os.Handler(mainLooper).post { exo.release() } }
         }
         if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("player stopped at ${android.os.SystemClock.uptimeMillis()}")
@@ -1461,7 +1430,7 @@ class PlayerActivity : AppCompatActivity() {
         images?.stop()
         reads?.close()
         easy?.close()
-        handler.removeCallbacksAndMessages(null)
+        ticks.removeCallbacksAndMessages(null)
         if (::cards.isInitialized) cards.stop()
         if (::controls.isInitialized) controls.release()
         if (live == null) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
@@ -1499,7 +1468,7 @@ class PlayerActivity : AppCompatActivity() {
     }
     private fun stopped() {
         // covered: the checks and the link stats stop with the picture, and start again on return
-        if (live != null) { player?.pause(); liveLeft = true; live?.hold(true); handler.removeCallbacks(cushionTick) }
+        if (live != null) { player?.pause(); liveLeft = true; live?.hold(true); ticks.removeCallbacks(cushionTick) }
         // Home or TV off is leaving, not an interruption: Marquee won't reopen this video by itself
         if (!isChangingConfigurations && !closed) PlaybackBus.left()
     }
@@ -1518,7 +1487,7 @@ class PlayerActivity : AppCompatActivity() {
         if (liveLeft) {
             liveLeft = false
             if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live resumed at live")
-            live?.hold(false); handler.postDelayed(cushionTick, 1_000)
+            live?.hold(false); ticks.postDelayed(cushionTick, 1_000)
             if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
             exo.seekToDefaultPosition()
             exo.play()
@@ -1558,7 +1527,7 @@ class PlayerActivity : AppCompatActivity() {
         player = null
         exo.stop()
         playerView.visibility = View.INVISIBLE
-        handler.removeCallbacksAndMessages(null)
+        ticks.removeCallbacksAndMessages(null)
         if (::cards.isInitialized) cards.stop()
         if (::controls.isInitialized) controls.release()
         android.os.Handler(mainLooper).post {
@@ -1582,68 +1551,31 @@ class PlayerActivity : AppCompatActivity() {
         if (pick.modeId != now.modeId) window.attributes = window.attributes.apply { preferredDisplayModeId = pick.modeId }
     }
 
-    /**
-     * Media3 draws subtitles inside the picture's frame, so zooming in (or Fill, or removing black
-     * bars) scaled them with the picture and pushed them off the screen. They're drawn over the
-     * player instead, over the part of the picture that's on screen: under the video as before,
-     * and never past the screen's edges whatever the zoom. Re-measured only when the frame moves.
-     */
+    /** Subtitles in Marquee's look (unless Stremio's came with the stream), kept on screen whatever the zoom */
     private fun subtitlesOnScreen() {
-        val subs = playerView.subtitleView ?: return
-        val overlay = playerView.overlayFrameLayout ?: return
-        val frame = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame) ?: return
-        // white words with a soft shadow, no black box (the TV's caption settings default to a box);
-        // Stremio's own subtitle colours, when sent, replace this
-        // Settings → Subtitles: size, and a soft shadow or a dark box behind the words
-        if (!styled) subtitleSize = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleSize
-        val box = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleBox
-        if (!styled) subStyle(CaptionStyleCompat(Color.WHITE, if (box) 0xB3000000.toInt() else Color.TRANSPARENT, Color.TRANSPARENT,
-            if (box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), Typeface.create("sans-serif-medium", Typeface.NORMAL)))
-        if (!styled) { subs.setFractionalTextSize(subtitleSize); subs.setBottomPaddingFraction(0.03f) }
-        subs.setApplyEmbeddedFontSizes(false)
-        if (subs.parent !== overlay) {
-            (subs.parent as? android.view.ViewGroup)?.removeView(subs)
-            overlay.addView(subs, android.widget.FrameLayout.LayoutParams(0, 0))
+        val lines = playerView.subtitleView ?: return
+        if (!styled) {
+            subtitleSize = com.notdxbi.dxbi.tv.marquee.Prefs.subtitleSize
+            subStyle(SubtitleLook.ours(com.notdxbi.dxbi.tv.marquee.Prefs.subtitleBox))
+            lines.setFractionalTextSize(subtitleSize)
+            lines.setBottomPaddingFraction(0.03f)
         }
-        var last = android.graphics.Rect()
-        playerView.viewTreeObserver.addOnPreDrawListener {
-            // the frame as drawn (scaled about its centre, then moved), within the player
-            val cx = frame.left + frame.width / 2f + frame.translationX
-            val cy = frame.top + frame.height / 2f + frame.translationY
-            val hw = frame.width * frame.scaleX / 2f
-            val hh = frame.height * frame.scaleY / 2f
-            val shown = android.graphics.Rect(
-                maxOf(0, (cx - hw).toInt()), maxOf(0, (cy - hh).toInt()),
-                minOf(playerView.width, (cx + hw).toInt()), minOf(playerView.height, (cy + hh).toInt()),
-            )
-            if (shown.width() <= 0 || shown.height() <= 0 || shown == last) return@addOnPreDrawListener true
-            last = shown
-            // across the picture's width, down to the bottom of the screen (into a film's black bar,
-            // as Netflix does), so lines sit low and the same size whatever the picture's shape
-            subs.layoutParams = (subs.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
-                width = shown.width()
-                height = playerView.height
-                leftMargin = shown.left
-                topMargin = 0
-            }
-            false // drawn on the next frame, at the new size
-        }
+        lines.setApplyEmbeddedFontSizes(false)
+        SubtitleLook.keepOnScreen(playerView)
     }
 
     override fun onDestroy() {
         if (!closed) finishWith()
-        handler.removeCallbacksAndMessages(null)
+        ticks.removeCallbacksAndMessages(null)
         if (::cards.isInitialized) cards.stop()
         if (PlaybackBus.player === this) PlaybackBus.player = null
         if (liveOne?.get() === this) liveOne = null
-        if (::controls.isInitialized) controls.release()
         if (::zoom.isInitialized) zoom.release()
-        live?.release()
+        if (::controls.isInitialized) controls.release()
         liveSources?.release()
-        overlay?.release()
-        overlay = null
-        player?.release()
-        player = null
+        live?.release()
+        overlay?.release().also { overlay = null }
+        player?.release().also { player = null }
         super.onDestroy()
     }
 
@@ -1685,78 +1617,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun styleSubtitles(style: JSONObject) {
         val view = playerView.subtitleView ?: return
+        val look = SubtitleLook.stremio(style)
         styled = true
-        fun color(key: String, fallback: Int): Int {
-            val hex = style.optString(key).removePrefix("#")
-            val v = hex.toLongOrNull(16) ?: return fallback
-            return when (hex.length) {
-                6 -> (0xFF000000 or v).toInt()
-                8 -> ((v and 0xFF) shl 24 or (v ushr 8)).toInt()
-                else -> fallback
-            }
-        }
-        val opacity = (style.optDouble("opacity", 100.0) / 100).coerceIn(0.0, 1.0)
-        val text = color("text", Color.WHITE).let { Color.argb((Color.alpha(it) * opacity).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
-        val outline = color("outline", Color.BLACK)
-        val typeface = if (style.optBoolean("bold")) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        subStyle(CaptionStyleCompat(
-            text,
-            color("background", Color.TRANSPARENT),
-            Color.TRANSPARENT,
-            if (Color.alpha(outline) > 0) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE,
-            outline,
-            typeface,
-        ))
-        // the file's own colours and sizes would win over these otherwise
-        view.setApplyEmbeddedStyles(false)
-        view.setApplyEmbeddedFontSizes(false)
-        val size = style.optDouble("size", 100.0).coerceIn(50.0, 300.0) / 100
-        subtitleSize = (SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * size).toFloat()
-        view.setFractionalTextSize(subtitleSize)
-        // Stremio's offset is how far up from the bottom of the picture the lines sit
-        val offset = style.optDouble("offset", 5.0).coerceIn(0.0, 40.0) / 100
-        view.setBottomPaddingFraction(0f)
-        view.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
-            val pad = ((bottom - top) * offset).toInt()
-            if (v.paddingBottom != pad) v.post { v.setPadding(0, 0, 0, pad) }
-        }
-    }
-
-    private fun subtitleMime(url: String): String {
-        val path = Uri.parse(url).lastPathSegment?.lowercase() ?: ""
-        return when {
-            path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
-            path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
-            path.endsWith(".ttml") || path.endsWith(".dfxp") -> MimeTypes.APPLICATION_TTML
-            else -> MimeTypes.APPLICATION_SUBRIP
-        }
-    }
-
-    /** Errors about the file itself (its format or codecs), not the connection: another player may manage */
-    private fun cantHandle(error: PlaybackException): Boolean = error.errorCode in setOf(
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
-    )
-
-    private fun describe(error: PlaybackException): String = when (error.errorCode) {
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "the server refused it"
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "the connection failed"
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
-            // No software decoders are bundled: DTS and TrueHD audio (common in BluRay rips) only play
-            // on TVs that decode them
-            "this TV can't decode its video or audio format (DTS and TrueHD audio often can't play: pick a release with AAC, AC3 or DD+ audio)"
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "its file format isn't supported"
-        else -> error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+        subStyle(look.caption)
+        subtitleSize = look.sizeFraction
+        SubtitleLook.apply(view, look)
     }
 
     /** The total runtime under the name at the top: on its own for a film, after the episode for a show ("S4 E11 · The Contest · 23m") */
@@ -1768,11 +1633,6 @@ class PlayerActivity : AppCompatActivity() {
         val runtime = if (min >= 60) (if (min % 60 == 0L) "${min / 60}h" else "${min / 60}h ${min % 60}m") else "${min}m"
         line.text = if (episode.isEmpty()) runtime else "$episode · $runtime"
         line.visibility = View.VISIBLE
-    }
-
-    private fun clock(ms: Long): String {
-        val s = ms / 1000
-        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
     }
 
     companion object {

@@ -48,7 +48,7 @@ interface Controls {
     fun closePanel(): Boolean
     fun panelKey(code: Int): Boolean // a key while a menu is open; true if the menu used it
     fun release() // stops every timer
-    fun fit(widthDp: Int, upright: Boolean) // sizes the buttons for the screen
+    fun fit(widthDp: Int) // sizes the buttons for the screen
 }
 
 /**
@@ -66,10 +66,10 @@ class PlayerControls(
     accent: Int, hasNext: Boolean,
     private val leave: (Boolean) -> Unit, // close; true: on to the next episode, or back to live
 ) : Controls {
-    private val handler = Handler(Looper.getMainLooper())
     private val root: View = activity.findViewById(R.id.controls)
     /** The stats and the side menus sit over the whole player page */
-    private val page: android.widget.FrameLayout = activity.findViewById<View>(R.id.controls).parent as android.widget.FrameLayout
+    private val page = root.parent as android.widget.FrameLayout
+    private val ticker = Handler(Looper.getMainLooper())
     private val side = com.notdxbi.dxbi.tv.player.SidePanel(activity, page) { poke() }
     private val line: com.notdxbi.dxbi.tv.player.Timeline = activity.findViewById(R.id.seek_line)
     private val play = activity.findViewById<ImageButton>(R.id.ctl_play)
@@ -210,7 +210,7 @@ class PlayerControls(
             if (activity.isDestroyed) return
             sampleRx()
             sampleBufferRate()
-            handler.postDelayed(this, 1_000)
+            ticker.postDelayed(this, 1_000)
         }
     }
 
@@ -232,15 +232,15 @@ class PlayerControls(
         hide()
     }
     /** Twice a second while up: the times, the timeline and the stats follow playback */
-    private val tick: Runnable = Runnable { paint(); handler.postDelayed(tick, PAINT_EVERY_MS) }
+    private val tick: Runnable = Runnable { paint(); ticker.postDelayed(tick, PAINT_EVERY_MS) }
 
     /** The controls on or off screen, with what comes with them: the clock, the subtitles moved up, the repaint */
     private fun chrome(up: Boolean) {
         root.visibility = if (up) View.VISIBLE else View.INVISIBLE
         clock?.visibility = if (up) View.VISIBLE else View.GONE
         playerView.subtitleView?.translationY = if (up) -dp(SUBTITLE_LIFT_DP).toFloat() else 0f
-        handler.removeCallbacks(tick)
-        if (up) handler.post(tick)
+        ticker.removeCallbacks(tick)
+        if (up) ticker.post(tick)
     }
 
     private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_subtitles, R.id.ctl_settings, R.id.ctl_sources, R.id.ctl_external)
@@ -263,12 +263,12 @@ class PlayerControls(
         if (jumpOnly == on) return
         jumpOnly = on
         chrome.forEach { it.alpha = if (on) 0f else 1f }
-        if (on) { root.visibility = View.VISIBLE; handler.removeCallbacks(tick); handler.post(tick) }
+        if (on) { root.visibility = View.VISIBLE; ticker.removeCallbacks(tick); ticker.post(tick) }
     }
 
     override fun jump(to: Long?) {
         jumpTo = to
-        if (to == null && jumpOnly) { jumpOnly(false); root.visibility = View.INVISIBLE; handler.removeCallbacks(tick) }
+        if (to == null && jumpOnly) { jumpOnly(false); root.visibility = View.INVISIBLE; ticker.removeCallbacks(tick) }
         else if (to != null && root.visibility != View.VISIBLE) jumpOnly(true)
         paint()
     }
@@ -320,7 +320,7 @@ class PlayerControls(
         }
         scrubTime.setTextColor(com.notdxbi.dxbi.tv.marquee.Ui.TEXT)
         scrubTime.typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.space_grotesk_bold) ?: android.graphics.Typeface.DEFAULT_BOLD
-        handler.post(rxTick)
+        ticker.post(rxTick)
         click(R.id.ctl_back) { leave(false) }
         click(R.id.ctl_play) { exo.playWhenReady = !exo.playWhenReady; paint() }
         click(R.id.ctl_restart) { seekTo(0L); exo.play(); paint() }
@@ -351,7 +351,7 @@ class PlayerControls(
             }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
-                    handler.removeCallbacks(settle)
+                    ticker.removeCallbacks(settle)
                     val held = event.eventTime - event.downTime
                     val steps = Prefs.scrubSteps
                     val step = steps[(held / 1_500).toInt().coerceAtMost(steps.size - 1)] * 1_000L
@@ -363,8 +363,8 @@ class PlayerControls(
                     Timber.tag("MarqueeScrub").d("head $target")
                 }
                 KeyEvent.ACTION_UP -> {
-                    handler.removeCallbacks(settle)
-                    handler.postDelayed(settle, SCRUB_SETTLE_MS)
+                    ticker.removeCallbacks(settle)
+                    ticker.postDelayed(settle, SCRUB_SETTLE_MS)
                     cardUntil = android.os.SystemClock.uptimeMillis() + SCRUB_SETTLE_MS + CARD_LINGER_MS
                 }
             }
@@ -375,7 +375,7 @@ class PlayerControls(
     }
 
     /** The buttons' size: 40 dp on a TV (Bikram, 2026-12-03: smaller, they took too much space), less on a narrow screen */
-    override fun fit(widthDp: Int, upright: Boolean) {
+    override fun fit(widthDp: Int) {
         val count = buttons.count { it.visibility != View.GONE }.coerceAtLeast(1)
         val edge = dp(minOf(40, widthDp / count - 4))
         val pad = edge / 4
@@ -406,14 +406,14 @@ class PlayerControls(
 
     /** The one seek of a scrub: the video goes to the head's spot and buffers only now, not on every press */
     private fun commitScrub() {
-        handler.removeCallbacks(settle)
+        ticker.removeCallbacks(settle)
         val to = scrubTo ?: return
         scrubTo = null
         Timber.tag("MarqueeScrub").i("seek $to")
         // debug builds: where the scrub aimed and where the player is 3 s later (tools/screens/tests/live-any.sh G3)
         if (LogFile.debugLogging) {
             Timber.tag("MarqueeSeek").d("skip from ${exo.currentPosition} to $to ms")
-            handler.postDelayed({ Timber.tag("MarqueeSeek").d("position ${exo.currentPosition} ms") }, 3_000)
+            ticker.postDelayed({ Timber.tag("MarqueeSeek").d("position ${exo.currentPosition} ms") }, 3_000)
         }
         seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
@@ -436,7 +436,7 @@ class PlayerControls(
         show()
         if (infoBox.visibility != View.VISIBLE) toggleInfo()
         // debug: what the screen shows 1 s on, for the emulator test (tools/screens/tests/live-redesign.sh)
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) handler.postDelayed({
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) ticker.postDelayed({
             fun shown(id: Int) = activity.findViewById<View>(id)?.let { it.isShown } == true
             fun text(id: Int) = activity.findViewById<TextView>(id)?.takeIf { it.isShown }?.text?.toString().orEmpty()
             val ten = listOf("ctl_rewind", "ctl_forward").count { activity.resources.getIdentifier(it, "id", activity.packageName) != 0 }
@@ -456,7 +456,7 @@ class PlayerControls(
         poke()
     }
 
-    override fun poke() { handler.removeCallbacks(hide); handler.postDelayed(hide, HIDE_AFTER_MS) }
+    override fun poke() { ticker.removeCallbacks(hide); ticker.postDelayed(hide, HIDE_AFTER_MS) }
 
     override var hiddenAt = 0L
         private set
@@ -470,13 +470,13 @@ class PlayerControls(
         // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
         // timeline (a key only goes to a focused view that has bounds; before, it fell to the full-screen player view)
         chrome(false)
-        handler.removeCallbacks(hide)
+        ticker.removeCallbacks(hide)
         playerView.requestFocus()
         // a jump still waiting: the timeline stays where it was
         if (jumpTo != null) jumpOnly(true)
     }
 
-    override fun release() = handler.removeCallbacksAndMessages(null)
+    override fun release() = ticker.removeCallbacksAndMessages(null)
 
     fun paint() {
         play.setImageResource(if (exo.playWhenReady) R.drawable.ic_player_pause else R.drawable.ic_player_play)
@@ -600,7 +600,7 @@ class PlayerControls(
         val stats = statsPanel
         if (stats != null) {
             stats.remove(); statsPanel = null
-            handler.removeCallbacks(tick) // (show() starts it again)
+            ticker.removeCallbacks(tick) // (show() starts it again)
             show(); opener?.requestFocus(); poke()
             return true
         }
@@ -799,8 +799,8 @@ class PlayerControls(
         statsPanel = StatsPanel(activity, page)
         // the stats have the screen to themselves: the controls go, the stats keep updating; Back brings them back
         chrome(false)
-        handler.post(tick)
-        handler.removeCallbacks(hide)
+        ticker.post(tick)
+        ticker.removeCallbacks(hide)
     }
 
     private fun statsColumns() = listOf(pictureColumn(), soundColumn(), connectionColumn(), tvColumn())
