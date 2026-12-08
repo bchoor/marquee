@@ -78,7 +78,8 @@ open class TitleActivity : PageActivity() {
     private var autoplay = false
         set(v) { field = v; paintStarting() }
 
-    override val area get() = when (mode) { Mode.SHOW, Mode.EPISODE -> HomeActivity.SHOWS; Mode.COLLECTION -> HomeActivity.COLLECTIONS; Mode.MOVIE -> HomeActivity.MOVIES }
+    /** The side menu lights the section the page was opened from; content type only when it was opened from nowhere (a link, the test intents) */
+    override val area get() = intent.getStringExtra("area") ?: when (mode) { Mode.SHOW, Mode.EPISODE -> HomeActivity.SHOWS; Mode.COLLECTION -> HomeActivity.COLLECTIONS; Mode.MOVIE -> HomeActivity.MOVIES }
     override val topLevel = false
     override val sheetShade = false
 
@@ -1774,7 +1775,7 @@ open class TitleActivity : PageActivity() {
         startActivity(android.content.Intent(this, TitleActivity::class.java)
             .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
             .putExtra("poster", item.poster).putExtra("background", item.background)
-            .putExtra("description", item.description).putExtra("videoId", r.id).putExtra("episodePage", true))
+            .putExtra("description", item.description).putExtra("videoId", r.id).putExtra("episodePage", true).putExtra("area", area))
     }
 
     private fun markFilmWatched(f: Collections.Film) {
