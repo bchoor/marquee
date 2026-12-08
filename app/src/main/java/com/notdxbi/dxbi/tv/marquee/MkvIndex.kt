@@ -15,6 +15,7 @@ internal object MkvIndex {
     const val SEEK_HEAD = 0x114D_9B74
     const val CUES = 0x1C53_BB6B
     private const val INFO = 0x1549_A966
+    private const val TRACKS = 0x1654_AE6B
     private const val CLUSTER = 0x1F43_B675
 
     /** The places a SeekHead's payload [a, z) in [b] names: element ID to absolute byte ([segData] + its SeekPosition) */
@@ -37,7 +38,9 @@ internal object MkvIndex {
     }
 
     /** The file's front: where the Segment's payload starts, its size (-1: unknown), the first SeekHead's places, Info's timescale and duration (-1: none) */
-    class Front(val segData: Long, val segSize: Long, val seek: Map<Int, Long>, val scaleNs: Long, val durationUs: Long)
+    class Front(val segData: Long, val segSize: Long, val seek: Map<Int, Long>, val scaleNs: Long, val durationUs: Long,
+        /** Each audio track's language as the file states it (LanguageIETF, else Language), in track order; "und" and unstated left out */
+        val audioLangs: List<String> = emptyList())
 
     /** [head]: the file's first bytes (from byte 0); null when it is not an MKV */
     fun front(head: ByteArray): Front? {
@@ -50,6 +53,7 @@ internal object MkvIndex {
         var scale = 1_000_000L
         var duration = -1.0
         var past = false
+        val langs = ArrayList<String>()
         Ebml(head).each(segData, head.size) { id, data, end ->
             if (id == CLUSTER) past = true
             if (!past && end <= head.size) when (id) {
@@ -60,10 +64,26 @@ internal object MkvIndex {
                         0x4489 -> duration = Ebml(head).float(idata, iend)
                     }
                 }
+                TRACKS -> Ebml(head).each(data, end.toInt()) { tid, tdata, tend ->
+                    if (tid == 0xAE && tend <= head.size) {
+                        var type = 0L
+                        var lang = ""
+                        var ietf = ""
+                        Ebml(head).each(tdata, tend.toInt()) { fid, fdata, fend ->
+                            when (fid) {
+                                0x83 -> type = Ebml(head).uint(fdata, fend)
+                                0x22B59C -> lang = String(head, fdata, (fend - fdata).toInt(), Charsets.US_ASCII).trimEnd('\u0000')
+                                0x22B59D -> ietf = String(head, fdata, (fend - fdata).toInt(), Charsets.US_ASCII).trimEnd('\u0000')
+                            }
+                        }
+                        val l = ietf.ifEmpty { lang }
+                        if (type == 2L && l.isNotEmpty() && !l.equals("und", true)) langs += l
+                    }
+                }
             }
         }
         val durUs = if (duration > 0) (duration * scale / 1000).toLong() else -1L
-        return Front(segData.toLong(), segSize, seek, scale, durUs)
+        return Front(segData.toLong(), segSize, seek, scale, durUs, langs)
     }
 
     /**
