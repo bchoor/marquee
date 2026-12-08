@@ -119,7 +119,8 @@ object Session {
             .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
             .putExtra("poster", item.poster).putExtra("background", item.background.ifEmpty { item.poster })
             .putExtra("description", item.description).putExtra("year", item.year)
-            .putExtra("videoId", item.videoId).putExtra("autoplay", autoplay))
+            .putExtra("videoId", item.videoId).putExtra("autoplay", autoplay)
+            .putExtra("area", (activity as? PageActivity)?.areaKey))
     }
 
     /**

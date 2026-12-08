@@ -91,7 +91,9 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ui.SHEET, 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
     private val sideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(18), act.dp(28), act.dp(18), act.dp(20)); visibility = View.GONE }
     /** Marquee's own side menu (Frame.kt), the one every page uses: one component, so a change is made once */
-    private val menu = SideMenu(act, "live") { key -> close(); if (key != "live") host.browse(key) }
+    /** The side menu's gold item is the page he came from: Sports for a game, Live TV for a channel */
+    private val here = if (sports) HomeActivity.SPORTS else "live"
+    private val menu = SideMenu(act, here) { key -> close(); if (key != here) host.browse(key) }
     private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.SHEET); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
 
@@ -392,7 +394,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         // Back while watching opens Marquee's side menu over the channel (Bikram, 2026-11-27); a page picked there leaves Live
         S.NONE, S.BANNER -> { openRail(fromPlayback = true); true }
         S.GROUPS -> { s = S.LIST; render(); true }
-        S.RAIL -> { if (railFromPlayback) close() else { s = S.GROUPS; render() }; true }
+        // Back on the menu that Back opened leaves the player (Bikram: a second Back exits); closing it only put the next Back on the menu again
+        S.RAIL -> { if (railFromPlayback) host.leave() else { s = S.GROUPS; render() }; true }
         S.SOURCES -> { if (srcFrom == S.LIST) { s = S.LIST; render() } else close(); true }
         else -> { close(); true }
     }
