@@ -258,6 +258,11 @@ open class TitleActivity : PageActivity() {
     private var resting: Source? = null
     private val restRead = Runnable { resting?.let { s -> if (!downloading) FileRuns.read(s) { if (!isFinishing) adapter.show() } } }
 
+    override fun onDestroy() {
+        if (::sourcesList.isInitialized) sourcesList.removeCallbacks(restRead)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         adapter.onRest = { s -> resting = s; sourcesList.removeCallbacks(restRead); if (FileRuns.wants(s) && FileRuns.of(s.url) == null) sourcesList.postDelayed(restRead, REST_MS) }

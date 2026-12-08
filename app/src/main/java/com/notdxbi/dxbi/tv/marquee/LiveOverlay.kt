@@ -90,10 +90,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private val listBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE_2); setPadding(act.dp(12), act.dp(24), act.dp(12), act.dp(20)); clipToPadding = false; visibility = View.GONE }
     private val banner = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ui.SHEET, 14, act); setPadding(act.dp(28), act.dp(20), act.dp(28), act.dp(20)); visibility = View.GONE }
     private val sideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(SEE); setPadding(act.dp(18), act.dp(28), act.dp(18), act.dp(20)); visibility = View.GONE }
-    /** Marquee's own side menu (Frame.kt), the one every page uses: one component, so a change is made once */
     /** The side menu's gold item is the page he came from: Sports for a game, Live TV for a channel */
     private val here = if (sports) HomeActivity.SPORTS else "live"
-    private val menu = SideMenu(act, here) { key -> close(); if (key != here) host.browse(key) }
+    /** Marquee's own side menu (Frame.kt), the one every page uses: one component, so a change is made once. A game leaves for any page, Sports included; Live TV's own item stays */
+    private val menu = SideMenu(act, here) { key -> close(); if (sports || key != here) host.browse(key) }
     private val guideBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.SHEET); setPadding(act.dp(40), act.dp(28), act.dp(40), act.dp(24)); visibility = View.GONE }
     private val recentBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(act.dp(48), act.dp(60), act.dp(48), act.dp(28)) }
 
@@ -402,7 +402,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     fun close() { s = S.NONE; render() }
 
-    /** True when Back opened the side menu over the playing channel: Back or Right shuts it again */
+    /** True when Back opened the side menu over the playing channel: Right shuts it again, and Back leaves the player */
     private var railFromPlayback = false
 
     private fun openRail(fromPlayback: Boolean) {

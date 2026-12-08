@@ -186,7 +186,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                     if (map != null) {
                         if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed() }
                         // no direct Cues pointer: the SeekHead may name a second one that names them (MkvIndex)
-                        else if (!chained(t)) { missing = true; log("the file has no index: seeks stay by byte position") }
+                        else if (!chained(t) && !closed) { missing = true; log("the file has no index: seeks stay by byte position") }
                         return@thread
                     }
                     if (seekTo < 0) { missing = true; log("the index was not found: seeks stay by byte position"); return@thread }
@@ -231,7 +231,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.let { fileLength = it }
                 val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
                 val buf = okio.Buffer()
-                while (buf.size < n && !closed) if (src.read(buf, n - buf.size) < 0) break
+                while (buf.size < n && !closed) { gate(); if (src.read(buf, n - buf.size) < 0) break }
                 return if (closed) null else buf.readByteArray(minOf(buf.size, n.toLong()))
             }
         } finally { calls -= call }
