@@ -34,7 +34,7 @@ import com.notdxbi.dxbi.tv.marquee.Ebml
  *   playing is touched (R2, R4);
  * - whichever comes first, the index or the first picture, decides how a resume starts (R9, R5): both start together
  *   ([start] as the player opens the file), see [PlayerActivity].
- * clouddl, streammount and every other source play as before (R6): this is made only for searchsrc links.
+ * clouddl and every other source play as before (R6): this is made for searchsrc and streammount links (streammount: its MKV can name its Cues only through a second SeekHead).
  */
 class EasyIndex(http: OkHttpClient, private val url: String, private val headers: Map<String, String>) {
     /** Patient: a cold far read can take minutes, so no read timeout (a close cancels the calls instead) */
@@ -186,7 +186,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                     if (map != null) {
                         if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed() }
                         // no direct Cues pointer: the SeekHead may name a second one that names them (MkvIndex)
-                        else if (!chained(t)) { missing = true; log("the file has no index: seeks stay by byte position") }
+                        else if (!chained(t) && !closed) { missing = true; log("the file has no index: seeks stay by byte position") }
                         return@thread
                     }
                     if (seekTo < 0) { missing = true; log("the index was not found: seeks stay by byte position"); return@thread }
@@ -231,7 +231,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                 r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.let { fileLength = it }
                 val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
                 val buf = okio.Buffer()
-                while (buf.size < n && !closed) if (src.read(buf, n - buf.size) < 0) break
+                while (buf.size < n && !closed) { gate(); if (src.read(buf, n - buf.size) < 0) break }
                 return if (closed) null else buf.readByteArray(minOf(buf.size, n.toLong()))
             }
         } finally { calls -= call }

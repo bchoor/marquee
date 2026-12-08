@@ -18,6 +18,8 @@ object FileRuns {
     private const val FRONT = 64 shl 10
     private val minutes = ConcurrentHashMap<String, Int>()
     private val asked = ConcurrentHashMap.newKeySet<String>()
+    /** Pages waiting on a read that is already running: each is told when it ends, so none keeps a stale card */
+    private val waiting = ConcurrentHashMap<String, MutableList<() -> Unit>>()
     private val main = Handler(Looper.getMainLooper())
     /** Its own client, as the player's: no cache, no Marquee headers; a link's login (searchsrc-style) handled by UrlLogin */
     private val http by lazy { UrlLogin.on(okhttp3.OkHttpClient.Builder()).connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
@@ -32,13 +34,16 @@ object FileRuns {
     /** Reads [s]'s file once, off the main thread; [done] runs on the main thread when its length is in */
     fun read(s: Source, done: () -> Unit) {
         val url = s.url
-        if (!wants(s) || !asked.add(url)) return
+        if (!wants(s)) return
+        waiting.computeIfAbsent(url) { java.util.concurrent.CopyOnWriteArrayList() }.add(done)
+        if (!asked.add(url)) return
         kotlin.concurrent.thread(name = "marquee-file-runs") {
             val t = android.os.SystemClock.elapsedRealtime()
             val host = android.net.Uri.parse(url).host.orEmpty()
             try {
                 val req = Request.Builder().url(url).header("Range", "bytes=0-${FRONT - 1}").build()
                 val head = http.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) throw java.io.IOException("status ${r.code}")
                     val src = r.body?.source() ?: throw java.io.IOException("no body (${r.code})")
                     val buf = okio.Buffer()
                     while (buf.size < FRONT) if (src.read(buf, FRONT - buf.size) < 0) break
@@ -49,11 +54,12 @@ object FileRuns {
                 if (us > 0 && min in 1..600) {
                     minutes[url] = min
                     Timber.tag(TAG).i("length %d min read in %d ms (%s)", min, android.os.SystemClock.elapsedRealtime() - t, host)
-                    main.post(done)
+                    waiting.remove(url)?.forEach { main.post(it) }
                 } else Timber.tag(TAG).i("no length in the file's front (%s)", host)
             } catch (e: Exception) {
                 // a failed read may be tried again on the next rest
                 asked.remove(url)
+                waiting.remove(url)
                 Timber.tag(TAG).i("length read failed: %s (%s)", e.javaClass.simpleName, host)
             }
         }
