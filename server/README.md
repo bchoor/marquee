@@ -18,7 +18,7 @@ The server asks Radarr, Sonarr, Sportarr, AltMount and TorBox to do their jobs. 
 
 ## Small
 
-8,676 lines of Go, mostly the standard library, plus a small admin page. One Docker image.
+8,676 lines of Go: the standard library, plus SQLite for settings and a WebAssembly runtime for plugins. A small admin page. One Docker image.
 
 ## Install
 
