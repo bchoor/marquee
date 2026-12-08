@@ -6,6 +6,23 @@ A small, fast, native video app for Android TV. It has its own TV screens and it
 - **Fast on modest TVs:** built for small processors and little free memory, like a Sony Bravia with 32-bit ARM. It also runs on 64-bit devices such as the Fire TV Cube. Blur, animation and artwork stay on; speed comes from doing less work per frame, and the main thread only draws.
 - **Your sources:** sign in with a Stremio account for its add-ons and library, connect your own Jellyfin or Emby server, and add Trakt and TMDB for catalogs and watchlists. Marquee comes with no content of its own.
 
+## The five that matter most
+
+1. **Scrubbing with pictures.** Hold left or right and the timeline shows the frame you would land on, for MKV, MP4 and .ts files. Pictures are made on the TV while a film plays, or come from your Jellyfin or Emby library, and marquee-server keeps them so the next TV has them from the start. See [Scrubbing](#scrubbing).
+2. **Sound that reaches your soundbar.** DTS, DTS-HD and TrueHD are converted live to Dolby Digital 5.1, with the picture still on the TV's own decoder (4K, HDR10, Dolby Vision).
+3. **Smooth Live TV.** A cushion that grows on a stall, honest connection stats, background source checks and a better-source offer.
+4. **Sports.** Live games, upcoming ones and UFC and F1 replays, with following, source failover and downloads.
+5. **Fast on modest TVs.** Under 4.4 MB, built for a 32-bit Sony Bravia, and the main thread only draws.
+
+## Scrubbing
+
+- **While you hold a direction:** the timeline shows a small picture of where you would land, with the time, and playback jumps once you let go.
+- **Where the pictures come from:**
+  - The TV makes them from the file while it plays and hands them to marquee-server about every minute, so a film closed halfway keeps its pictures.
+  - A library file (Jellyfin or Emby) uses the media server's own pictures.
+  - A second TV, or the same TV next time, starts from what is stored and makes only the missing spots. A different file of the same title and length (within 10 s) reuses them too.
+- **Without marquee-server,** the TV still makes pictures for the film it is playing.
+
 ## Browse
 
 - **Home:** catalogs in rows. Every poster shows its year and IMDb rating, then your thumb if you set one. The banner shows the focused title, who stars in it and who directed it.
