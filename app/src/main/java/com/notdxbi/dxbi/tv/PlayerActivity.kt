@@ -356,6 +356,11 @@ class PlayerActivity : AppCompatActivity() {
         Uri.parse(st.optString("url")).host.orEmpty().contains("easynews", true) || st.optString("url").contains("easynews", true) ||
             st.optString("provider").contains("easynews", true)
     }
+    /** An AltMount (Usenet) file: cold like Easynews, and its MKV may name its Cues only through a second SeekHead that Media3 does not follow, so a seek restarts at 0 unless EasyIndex reads the index (Bikram, 2026-12-08: "not able to generate thumbnail scrubbing") */
+    private val fromAltMount by lazy {
+        val st = try { JSONObject(intent.getStringExtra(EXTRA_STREAM) ?: "{}") } catch (_: Exception) { JSONObject() }
+        Uri.parse(st.optString("url")).host.orEmpty().startsWith("altmount.", true)
+    }
     private val received = object : androidx.media3.datasource.TransferListener {
         override fun onTransferInitializing(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
         override fun onTransferStart(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
@@ -692,10 +697,10 @@ class PlayerActivity : AppCompatActivity() {
         val ownAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
         // Easynews films, and with Settings > Early start on every other non-live film (TorBox, AltMount): the picture first, the index on its own (EasyIndex)
         easy?.close()
-        easy = if ((fromEasynews || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !torrent && extras == null) EasyIndex(http, url, headers.toMutableMap().apply {
+        easy = if ((fromEasynews || fromAltMount || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !torrent && extras == null) EasyIndex(http, url, headers.toMutableMap().apply {
             if (!ownAgent) put("User-Agent", "dxbi-tv/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
         // one line per play (host only): whether this film starts early, for the checks
-        Timber.tag(EasyIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (fromEasynews) "Easynews" else if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
+        Timber.tag(EasyIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (fromEasynews) "Easynews" else if (fromAltMount) "AltMount" else if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
         val online = OkHttpDataSource.Factory(http)
             .setUserAgent(if (ownAgent) null else "dxbi-tv/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
