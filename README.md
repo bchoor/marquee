@@ -18,7 +18,7 @@ And we wanted one we could actually change. Mature apps in this space run from 2
 
 | Goal | Where we are | Next |
 |---|---|---|
-| Small | 21,125 lines of app code, 4.2 MB to install | Under 20,000 lines |
+| Small | 21,125 lines of app code, 4.2 MB to install | Modular builds: leave out what you don't need, such as Live TV or the sound converter, for an even smaller app |
 | Smooth | The screen thread only draws; everything slow runs on side threads | A published memory figure |
 | Fast to play | Slow on-demand sources start in about 3 seconds instead of minutes | On by default for every video |
 | Sound that works | DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 | More TVs and soundbars tested |
@@ -118,6 +118,19 @@ flowchart TB
 ## Also included
 
 Profiles for everyone in the house with QR sign-in from your phone, My List and watch progress per profile, trailers, a night dimmer and a stream stats panel.
+
+## What's inside
+
+| Part | What it is |
+|---|---|
+| `app/` | The TV app, in Kotlin: screens, player, sources, settings |
+| `native/ffmpeg/` | A custom FFmpeg build with only what the sound converter needs: the DTS and TrueHD decoders and the Dolby Digital encoder |
+| `server/` | The optional home server, in Go |
+| `tools/` | Scripts for building, releasing and checking screens on the emulator |
+
+The app leans on a few well-known libraries rather than writing its own: Media3 (ExoPlayer) to play video, OkHttp for the network, Coil for pictures, ZXing for sign-in QR codes, and Kotlin coroutines for the side threads. Every library and its licence is listed in [NOTICE.md](NOTICE.md).
+
+Today these all ship in one app. We see room to split parts into modules, so you can build only what you use: leave out Live TV or the sound converter, and your app gets even smaller.
 
 ## Install
 
