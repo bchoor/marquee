@@ -5,7 +5,7 @@ import org.json.JSONObject
 /**
  * A source, read from what its add-on says about it (name, title, file name).
  * Ranked to play (see playOrder): 4K > 1080p > 720p, then the add-on order of Settings → Add-ons
- * (Bikram, 2026-11-29; Torrentio first until moved), then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then the
+ * (Bikram, 2026-11-29; Settings → Stream list → Rank sources by can put the add-on order first), then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then the
  * bitrate; sound (DTS last, still listed) and disc > web only break ties. Cached (instant) sources come first, since the others only start a download.
  */
 class Source(val addon: Addon, val json: JSONObject) {
@@ -14,7 +14,7 @@ class Source(val addon: Addon, val json: JSONObject) {
     val url: String = json.optString("url")
     val name: String = json.optString("name")
     private val text: String = listOf(name, json.optString("title"), json.optString("description")).joinToString("\n")
-    /** Torrentio's "👤 14": how many seed this torrent, null when the add-on doesn't say */
+    /** An add-on's seed count text ("👤 14"): how many share the file, null when the add-on doesn't say */
     val seeds: Int? = Regex("""👤\s*(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
     val fileName: String = json.optJSONObject("behaviorHints")?.optString("filename")?.ifEmpty { null }
         ?: text.lines().map { it.trim() }.firstOrNull { Regex("""\.(mkv|mp4|avi|ts|m2ts)\b""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
@@ -27,11 +27,11 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     /**
      * How long the file runs, in minutes, when the add-on says so ("⏱ 2h 15m", "Duration: 1:52:30",
-     * "136 min"); Torrentio's lines carry no running time, so its sources have 0. [duration] says it in words.
+     * "136 min"); an add-on whose lines carry no running time has sources with 0. [duration] says it in words.
      */
     val minutes: Int = run {
         val t = text
-        // Easynews++ writes "🕛 55m:12s" or "🕛 1h:52m:30s"
+        // some add-ons write "🕛 55m:12s" or "🕛 1h:52m:30s"
         Regex("""(?:🕛|⏱️?|⌚|🕒)\s*(?:(\d{1,2})\s?h\s?:?\s?)?(\d{1,2})\s?m\b""").find(t)?.let { m ->
             return@run ((m.groupValues[1].toIntOrNull() ?: 0) * 60 + m.groupValues[2].toInt())
         }
@@ -55,7 +55,7 @@ class Source(val addon: Addon, val json: JSONObject) {
         else -> "${min / 60}h ${"%02d".format(min % 60)}m"
     }
 
-    /** A file on Bikram's own Emby server: always ready to play */
+    /** A file on Bikram's own media server: always ready to play */
     val local: Boolean = addon.id == Emby.ADDON_ID
 
     /** A Marquee server plugin's stream (a streaming service): always ready to play */
@@ -67,8 +67,8 @@ class Source(val addon: Addon, val json: JSONObject) {
         (bracket != null && Regex("""\+|⚡|instant|cached""", RegexOption.IGNORE_CASE).containsMatchIn(bracket)) ||
             Regex("""⚡|\binstant\b|\bcached\b""", RegexOption.IGNORE_CASE).containsMatchIn(first)
     }
-    /** A debrid link that isn't cached: playing it starts a download instead */
-    val pending: Boolean = !instant && Regex("""\[(?:RD|AD|PM|TB|DL|ED|OC)\b[^\]]*]""", RegexOption.IGNORE_CASE).containsMatchIn(name)
+    /** A link the add-on marks as not ready ("download", "uncached", ⏳ in its name line): playing it starts a download instead */
+    val pending: Boolean = !instant && Regex("""\bdownload\b|\buncached\b|⏳""", RegexOption.IGNORE_CASE).containsMatchIn(name.lines().firstOrNull().orEmpty())
 
     val res: Int = when {
         has("""\b(?:2160p|4k|uhd)\b""") -> 2160
@@ -152,8 +152,6 @@ class Source(val addon: Addon, val json: JSONObject) {
         else -> 0
     }
 
-    /** Torrentio's debrid links start at once and don't stall: first among equals in a Download list's score */
-    val torrentio: Boolean = addon.name.contains("torrentio", true)
     /** Settings → Add-ons: this add-on's place in the order (0 first), for the play order */
     val addonRank: Int get() = Prefs.addonRank(addon.id)
 
@@ -172,7 +170,9 @@ class Source(val addon: Addon, val json: JSONObject) {
     val resTier: Int = when { res >= 2160 -> 4; res >= 1440 -> 3; res >= 1080 -> 2; res >= 720 -> 1; else -> 0 }
 
     val score: Double = (if (instant) 1e9 else 0.0) + (if (pending) -1e9 else 0.0) +
-        resTier * 1e7 + picture * 1e6 + (if (torrentio) 1e5 else 0.0) +
+        resTier * 1e7 + picture * 1e6 +
+        // Settings → Stream list → Rank sources by "Add-on order, then resolution": each place in the order outweighs the whole resolution span
+        (if (Prefs.addonFirst) -addonRank.coerceAtMost(9) * 5e7 else 0.0) +
         (sizeBytes / 1e9).coerceIn(0.0, 999.0) * 100 + sound * 5 + kindScore -
         (if (lesser) 5e8 else 0.0)
 
@@ -188,7 +188,7 @@ class Source(val addon: Addon, val json: JSONObject) {
     /** The flags on the card's top line, in reading order (resolution, picture and sound are on the tile) */
     fun badges(): List<Pair<String, Badge>> = buildList {
         if (local) add("IN YOUR LIBRARY" to Badge.LIB)
-        // a TorBox download already under way says how far it has got (TorBox.kt)
+        // a download already under way says how far it has got (TorBox.kt)
         if (pending) {
             val st = TorBox.status(this@Source)
             when {
@@ -196,7 +196,7 @@ class Source(val addon: Addon, val json: JSONObject) {
                 st != null -> add(st.badge to Badge.WARN)
                 else -> add("DOWNLOAD FIRST" to Badge.WARN)
             }
-            // how many share it (Torrentio's 👤 N): 0 never downloads, so it shows red (Bikram, 2026-12-05)
+            // how many share it (the add-on's 👤 N): 0 never downloads, so it shows red (Bikram, 2026-12-05)
             seeds?.let { add("👤 $it" to if (it == 0) Badge.DOWN else Badge.TAG) }
         }
         if (edition.isNotEmpty()) add(edition to when (edition) {
@@ -219,7 +219,7 @@ class Source(val addon: Addon, val json: JSONObject) {
     val resLabel: String = when { res >= 2160 -> "4K"; res > 0 -> "${res}p"; else -> "?" }
 
     /**
-     * True when the file is plainly another film whose name ends in this one's title: Easynews searches by
+     * True when the file is plainly another film whose name ends in this one's title: some add-ons search by
      * words, so "The Last Dance" also brings "Venom.The.Last.Dance". The title must start the file name
      * (after any [tags] or "www.site.org -"); a file that doesn't carry the title at all is kept (alt titles).
      */
@@ -245,33 +245,36 @@ class Source(val addon: Addon, val json: JSONObject) {
         return season > 0 && (se.groupValues[1].toInt() != season || se.groupValues[2].toInt() != episode)
     }
 
-    /** Which add-on it came from, and the service inside it where it says (Easynews, RD) */
+    /** Which add-on it came from, and the line its name starts with where that adds something */
     val from: String = run {
-        val first = name.lines().firstOrNull().orEmpty().replace(Regex("""\s+"""), " ").trim()
+        val first = name.lines().firstOrNull().orEmpty().replace(Regex("\\s+"), " ").trim()
         if (first.isEmpty() || first.equals(addon.name, true)) addon.name else "${addon.name} · ${first.take(28)}"
     }
 
     /**
-     * Who serves the file (Bikram, 2026-11-30: "it's the provider really that matters, the indexing/aggregation
-     * is just a conduit"): Real-Debrid, TorBox, Easynews, Usenet, your own server; never the add-on that found it.
-     * Read from the add-on's name line ("[RD+] Torrentio", "[TB+] Torrentio", "Easynews++"), else its title
-     * (altmount names only its indexer, "NZBHydra2", so it is Usenet); an add-on that names none keeps its own name.
+     * Who the card says it is from (Bikram, 2026-12-09: the app sees only add-ons): the add-on's own display name,
+     * or your own server's name for a file in your library.
      */
-    val provider: String = if (local) Emby.serverName else
-        providerIn(name) ?: providerIn(json.optString("title"), usenetOnly = true) ?: TitleActivity.short(addon.name)
+    val provider: String = if (local) Emby.serverName else TitleActivity.short(addon.name)
 
-    /** One colour per provider, so they can be told apart at a glance */
-    val providerColor: Int = Ui.providerColor(provider)
+    /** One colour per add-on, by its place in the add-on order, so they can be told apart at a glance */
+    val providerColor: Int get() = Ui.addonColorAt(addon.id, local)
 
     /** What the player keeps this source's audio choice, DOWN and WILL PLAY under: one per file and provider */
     val key: String = (json.optString("infoHash").takeIf { it.isNotEmpty() }?.let { "$it/${json.optInt("fileIdx", 0)}" }
         ?: fileName.ifEmpty { url.substringBefore('?') }) + "@" + provider
 
     /**
-     * The same file from the same provider, whichever add-on found it (Torrentio's and AIOStreams' Real-Debrid
-     * copy of one release): the list shows it once
+     * The same file, whichever add-on found it (Bikram, 2026-12-09: one card per file): read from the stream's own
+     * fields only. Its file name and size when it has a name, else its info hash and file index (whole GB, since add-ons
+     * round differently). A file in your library stays its own card. The list keeps the best-scored copy.
      */
-    val same: String = if (fileName.isNotEmpty()) "${fileName.trim().lowercase()}@$provider" else key
+    val same: String = when {
+        local -> key
+        fileName.isNotEmpty() -> "${fileName.trim().lowercase()}|${Math.round(sizeBytes / 1e9)}"
+        json.optString("infoHash").isNotEmpty() -> "${json.optString("infoHash").lowercase()}/${json.optInt("fileIdx", 0)}"
+        else -> key
+    }
 
 
     val headers: JSONObject? = json.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
@@ -279,21 +282,6 @@ class Source(val addon: Addon, val json: JSONObject) {
     init { if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG) MainWatch.note("mq.parse", System.nanoTime() - readStart) }
 
     companion object {
-        /** The providers, in the order the From filter lists them */
-        val PROVIDERS = listOf(Emby.serverName, "Real-Debrid", "TorBox", "Easynews", "Usenet", "AllDebrid", "Premiumize", "Debrid-Link")
-
-        /** A card's provider chip: RD and TB as Torrentio tags them (Bikram, 2026-11-30; the bolt says cached), the rest spelled out */
-        fun chipLabel(provider: String): String = when (provider) { "Real-Debrid" -> "RD"; "TorBox" -> "TB"; else -> provider.uppercase() }
-
-        /** The provider a line names: a word ("TorBox") or a debrid tag ("[TB+]", "[RD⚡]") */
-        fun providerIn(text: String, usenetOnly: Boolean = false): String? {
-            val all = listOf("Easynews" to "easynews", "TorBox" to "torbox|\\[tb\\b", "Real-Debrid" to "real-?debrid|\\[rd\\b",
-                "AllDebrid" to "alldebrid|\\[ad\\b", "Premiumize" to "premiumize|\\[pm\\b", "Debrid-Link" to "debrid-?link|\\[dl\\b",
-                "Usenet" to "usenet|nzb")
-            return (if (usenetOnly) all.filter { it.first == "Easynews" || it.first == "Usenet" } else all)
-                .firstOrNull { Regex(it.second, RegexOption.IGNORE_CASE).containsMatchIn(text) }?.first
-        }
-
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
         /** [keep]: the source used last, never hidden by Settings > Sources, so the card Play starts (WILL PLAY) is on screen */
         fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = ""): List<Source> {
@@ -321,17 +309,18 @@ class Source(val addon: Addon, val json: JSONObject) {
         /**
          * The order to play in (Bikram, 2026-11-28: the Sony's link holds about 100 Mbps, so 60-70 Mbps is the
          * most to prefer): cached first, then resolution; within a resolution anything over 100 Mbps goes last;
-         * then the add-on order of Settings → Add-ons (Bikram, 2026-11-29), then DV/HDR, and the bitrate: up to 70 Mbps the higher the better, 70-100 the nearer 70
+         * then the add-on order of Settings → Add-ons (Bikram, 2026-11-29; with "Add-on order, then resolution" the
+         * add-on order comes before the resolution), then DV/HDR, and the bitrate: up to 70 Mbps the higher the better, 70-100 the nearer 70
          * the better, unknown bitrate after those (bigger first).
          */
         private fun playOrder(runtimeMin: Int): Comparator<Source> {
             fun head(s: Source) = (if (s.instant && Prefs.instantFirst) 1e9 else 0.0) +
                 (if (s.pending) -1e9 else 0.0) + (if (s.lesser) -5e8 else 0.0)
             fun band(r: Double) = when { r <= 0 -> 2; r <= 70 -> 0; r <= 100 -> 1; else -> 3 }
-            return compareByDescending<Source> { head(it) }
-                .thenByDescending { it.resTier }
-                .thenBy { mbps(it, runtimeMin) > 100 }
-                .thenBy { it.addonRank }
+            val first = compareByDescending<Source> { head(it) }
+            val byRes = if (Prefs.addonFirst) first.thenBy { it.addonRank }.thenByDescending { it.resTier }.thenBy { mbps(it, runtimeMin) > 100 }
+                else first.thenByDescending { it.resTier }.thenBy { mbps(it, runtimeMin) > 100 }.thenBy { it.addonRank }
+            return byRes
                 .thenByDescending { it.picture }
                 .thenBy { band(mbps(it, runtimeMin)) }
                 .thenByDescending { mbps(it, runtimeMin).let { r -> when (band(r)) { 0 -> r; 1 -> -r; 2 -> it.sizeBytes; else -> -r } } }

@@ -146,11 +146,11 @@ class PlayerControls(
     var makerProgress: (() -> com.notdxbi.dxbi.tv.marquee.ScrubMaker.Progress)? = null
     /** Why this TV makes no scrub pictures for this film ("Not made: live TV", "Failed: no length"), for the stats line */
     var makerNote: String? = null
-    /** Every seek the controls make goes through here (Easynews: a seek waits for its spot, see PlayerActivity.goTo) */
+    /** Every seek the controls make goes through here (Fast start: a seek waits for its spot, see PlayerActivity.goTo) */
     var seekTo: (Long) -> Unit = { exo.seekTo(it) }
     /** What the timeline says in place of a picture while there can be none yet ("waiting on end index"); null: nothing */
     var barNote: String? = null
-    /** Easynews: whether the film's end index is in ("Waiting", "Ready", "None in file"), for the Connection column; null: no row */
+    /** Fast start: whether the film's end index is in ("Waiting", "Ready", "None in file"), for the Connection column; null: no row */
     var endIndex: (() -> String?)? = null
     /** True while the timeline is being moved (a spot chosen, not yet played) */
     val scrubbing get() = scrubTo != null
@@ -1045,7 +1045,7 @@ class PlayerControls(
                 "While loading" to bandwidth.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1_000_000f) },
                 "Stalls" to (if (stalls == 0) "none" else "$stalls"),
                 "Started in" to firstFrameMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) },
-                // Easynews: whether the whole file's index (at its end) has come yet
+                // Fast start: whether the whole file's index (at its end) has come yet
                 "End index" to endIndex?.invoke(),
                 "From" to from,
             )
@@ -1153,22 +1153,10 @@ class PlayerControls(
 }
 
 /**
- * Stats for nerds > Connection > From: the provider that serves the file (Bikram, 2026-11-28 and 2026-11-30),
- * never the add-on that found it nor a host name. The card's provider ("TorBox" for Torrentio's [TB+]) first;
- * when it is only an add-on's name, the provider the link's host gives; else that name.
+ * Stats for nerds > Connection > From: the card's provider (the add-on the source came from, or your own server's
+ * name), never a host name; the host only when the stream names none.
  */
 fun statsFrom(stream: org.json.JSONObject): String {
-    val host = android.net.Uri.parse(stream.optString("url")).host.orEmpty()
-    val service = when {
-        host.contains("real-debrid") || host.contains("rdeb") -> "Real-Debrid"
-        host.contains("alldebrid") -> "AllDebrid"
-        host.contains("premiumize") -> "Premiumize"
-        host.contains("torbox") -> "TorBox"
-        host.contains("easynews") -> "Easynews"
-        else -> null
-    }
-    val aggregators = setOf("torrentio", "aiostreams", "elfhosted", "comet", "mediafusion")
-    val named = stream.optString("provider").substringAfterLast(" · ").trim()
-    val provider = named.takeUnless { it.isEmpty() || it.lowercase() in aggregators }
-    return provider ?: service ?: named.ifEmpty { host }
+    val named = stream.optString("provider").trim()
+    return named.ifEmpty { android.net.Uri.parse(stream.optString("url")).host.orEmpty() }
 }

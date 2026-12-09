@@ -48,6 +48,30 @@ jobs:
             echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
           fi
 
+      - name: Add-ons only (no provider names)
+        run: |
+          # The app sees only add-ons (Bikram, 2026-12-09): no provider is named in app/ or tools/.
+          # Files that still name one, removed when downloads move to the server's /downloads (PR 4):
+          exempt=(
+            app/src/main/java/com/notdxbi/dxbi/tv/marquee/TorBox.kt
+            app/src/main/java/com/notdxbi/dxbi/tv/marquee/TorBoxActivity.kt
+            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Radarr.kt
+            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Sportarr.kt
+            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Sonarr.kt
+            tools/screens/sportarr-standin.py
+            tools/screens/torbox-standin.py
+            tools/screens/tests/sports-download.sh
+            tools/screens/tests/torbox-download.sh
+          )
+          # and the lines that only call into them (the Download list's two kinds, Radarr.Kind)
+          calls='Radarr\.Kind\.|KINDS = listOf\('
+          words='torrent|easynews|usenet|debrid|altmount|aiostreams|nzb|elfhosted|mediafusion|comet|premiumize|\[RD|\[TB'
+          hits=$(grep -rnIiE "$words" app tools | grep -vF -f <(printf '%s:\n' "${exempt[@]}") | grep -vE "$calls" || true)
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "::error::A provider is named. The app sees only add-ons: name the add-on, never the service behind it"; exit 1
+          fi
+
       - name: Smooth lists (no full-list redraw, no add-on answer read on the main thread)
         run: |
           # CLAUDE.md "Smooth lists": every list changes through swapIn() in Ui.kt

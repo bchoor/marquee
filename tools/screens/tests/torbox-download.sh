@@ -2,7 +2,7 @@
 # TorBox "download first" sources (Bikram, 2026-12-04): its progress in the player's place, never DOWN. The six agreed
 # checks, under 2 minutes, against stand-ins only: a stand-in TorBox (torbox-standin.py, 8790), marquee-server built from
 # this tree (8098, TORBOX_URL pointed at the stand-in) and a test film (8096). Debug hook testProviders=torbox lists one
-# Torrentio [TB download] release. Screen state from uiautomator and dumpsys, progress from the log (MarqueeTorBox).
+# [XB download] release. Screen state from uiautomator and dumpsys, progress from the log (MarqueeTorBox).
 #  C1 pick the DOWNLOAD FIRST card: the progress screen shows, no DOWN badge, no "source is down"
 #  C2 the stand-in goes 10% -> 40%: the screen shows 40% within 5 s
 #  C5 Cancel: the screen closes, TorBox still has the download

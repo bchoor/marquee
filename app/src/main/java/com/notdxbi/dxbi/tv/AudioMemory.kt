@@ -10,7 +10,7 @@ import org.json.JSONObject
 
 /**
  * The audio track picked for a source, so the next play of that same source starts in it.
- * Kept per source (torrent hash and file, or the file name) with its language, codec and
+ * Kept per source (info hash and file, or the file name) with its language, codec and
  * channels, since a track's position can differ between two copies of a file.
  */
 object AudioMemory {
