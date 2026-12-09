@@ -80,7 +80,9 @@ Search titles, people and cast, with similar titles on every page and a page for
 
 *Demo add-on serving Blender open movies (CC BY), recorded on the emulator.*
 
-*Clip to come: Discover.*
+![Discover: Animation picked, then scrolling Popular and Top rated](docs/screens/discover.gif)
+
+*Discover runs on TMDB, so this clip shows real film posters from TMDB.*
 
 ### 6. Live sport that finds a better source
 
