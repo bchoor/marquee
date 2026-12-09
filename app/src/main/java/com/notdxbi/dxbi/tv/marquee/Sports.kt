@@ -69,7 +69,7 @@ object Sports {
     /** SerioussportSync's id prefixes ("f1", "ufc"), from its manifest, kept on this TV so a replay is known before the add-ons load */
     private const val PREFIXES_KEY = "sss_id_prefixes"
 
-    /** A SerioussportSync replay (Bikram, 2026-12-07): its page is the sports one, with no Download (Radarr can't fetch events) */
+    /** A SerioussportSync replay (Bikram, 2026-12-07): its page is the sports one, with its own Download (a plugin that takes events) */
     fun isReplay(item: Item): Boolean {
         if (item.id.startsWith("tt")) return false
         val p = item.id.substringBefore(':', "")

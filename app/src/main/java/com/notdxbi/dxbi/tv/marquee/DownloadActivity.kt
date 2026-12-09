@@ -16,16 +16,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 import timber.log.Timber
 
 /**
- * In the player's place while TorBox downloads a "download first" source (Bikram, 2026-12-04): its progress, read
- * every 5 s, and the film starts by itself when it is ready. Cancel (or Back) only closes this screen: TorBox keeps
- * downloading, the Sources card says DOWNLOADING 42%, and picking it again comes back here.
+ * In the player's place while a download plugin fetches a "download first" source (Bikram, 2026-12-04): its progress,
+ * read every 5 s from the server's /downloads, and the film starts by itself when it is ready. Cancel (or Back) only
+ * closes this screen: the download goes on, the Sources card says DOWNLOADING 42%, and picking it again comes back here.
  */
-class TorBoxActivity : AppCompatActivity() {
+class DownloadActivity : AppCompatActivity() {
     private lateinit var heading: android.widget.TextView
     private lateinit var swarm: android.widget.TextView
     private lateinit var bar: ProgressBar
@@ -34,13 +32,13 @@ class TorBoxActivity : AppCompatActivity() {
     private var done = false
     private lateinit var source: Source
     private var hash = ""
-    /** TorBox has listed it at least once while this screen was up */
+    /** The server has listed it at least once while this screen was up */
     private var listed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val s = TorBox.waiting
-        val h = s?.let { TorBox.hashOf(it) }
+        val s = Downloads.waiting
+        val h = s?.let { Downloads.keyOf(it) }
         if (s == null || h == null) { finish(); return }
         source = s
         hash = h
@@ -49,7 +47,7 @@ class TorBoxActivity : AppCompatActivity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         val wrap = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         fun below(dp: Int) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(dp) }
-        col.addView(label(listOf(TorBox.waitingTitle, listOf(source.resLabel, source.pictureLabel).filter { it.isNotEmpty() }.joinToString(" ")).filter { it.isNotEmpty() }.joinToString(" · "), 22f, bold = true).apply { gravity = Gravity.CENTER }, wrap)
+        col.addView(label(listOf(Downloads.waitingTitle, listOf(source.resLabel, source.pictureLabel).filter { it.isNotEmpty() }.joinToString(" ")).filter { it.isNotEmpty() }.joinToString(" · "), 22f, bold = true).apply { gravity = Gravity.CENTER }, wrap)
         heading = label("", 16f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
         col.addView(heading, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
         val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -64,7 +62,7 @@ class TorBoxActivity : AppCompatActivity() {
         col.addView(line, below(22))
         stats = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
         col.addView(stats, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
-        // TorBox's live count (Bikram, 2026-12-05: "show it on screen. Number of seeds and peers")
+        // the live count (Bikram, 2026-12-05: "show it on screen. Number of seeds and peers")
         swarm = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
         col.addView(swarm, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         col.addView(label("Plays by itself when ready", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, below(22))
@@ -77,29 +75,40 @@ class TorBoxActivity : AppCompatActivity() {
         })
         cancel.requestFocus()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = askCancel() })
-        paint(TorBox.status(source))
+        paint(Downloads.status(source))
 
-        // not on TorBox yet: ask first (Bikram, 2026-12-05: "do you want Torbox download this")
-        if (TorBox.status(source) == null) {
+        // not downloading yet: ask first (Bikram, 2026-12-05: "do you want to download this")
+        if (Downloads.status(source) == null) {
             val seeds = source.seeds?.let { " · 👤 $it" }.orEmpty()
-            android.app.AlertDialog.Builder(this).setTitle("Download this with TorBox?")
-                .setMessage("${TorBox.waitingTitle} · ${source.resLabel}$seeds\nIt isn't ready to play yet.")
-                .setPositiveButton("Download") { _, _ -> note("confirm: download"); TorBox.markSent(hash); paint(TorBox.status(source)); follow(kick = true) }
+            android.app.AlertDialog.Builder(this).setTitle("Download this one?")
+                .setMessage("${Downloads.waitingTitle} · ${source.resLabel}$seeds\nIt isn't ready to play yet.")
+                .setPositiveButton("Download") { _, _ -> note("confirm: download"); Downloads.markSent(hash); paint(Downloads.status(source)); follow(send = true) }
                 .setNegativeButton("Not now") { _, _ -> note("confirm: not now"); leave() }
                 .setOnCancelListener { leave() }
                 .show()
-        } else follow(kick = false)
+        } else follow(send = false)
     }
 
-    /** Watches TorBox every 5 s until it can play; [kick] first opens the add-on's link once, which starts the download */
-    private fun follow(kick: Boolean) {
+    /** Watches the server's queue every 5 s until it can play; [send] first hands the stream to the plugin, which starts the download */
+    private fun follow(send: Boolean) {
         lifecycleScope.launch {
-            if (kick) withContext(Dispatchers.IO) { kick(source.url, source.headers) }
+            if (send) {
+                try { withContext(Dispatchers.IO) { Downloads.send(Downloads.waitingItem, source.json) }; note("sent to the server") }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) {
+                    // a refusal stays on screen, and the note that it was sent goes
+                    note("send failed: ${e.message}")
+                    Downloads.forgetSent(hash)
+                    heading.text = "Couldn't send it: ${e.message}"
+                    bar.isIndeterminate = false; bar.progress = 0; percent.text = ""; stats.text = ""; swarm.text = ""
+                    return@launch
+                }
+            }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (!done) {
-                    val read = try { withContext(Dispatchers.IO) { TorBox.fetch(listOf(hash)) }; true } catch (_: Exception) { false }
-                    // TorBox's word, else this TV's own note that it was sent (TorBox can take a while to list it)
-                    val st = TorBox.status(source)
+                    val read = try { withContext(Dispatchers.IO) { Downloads.fetch(listOf(hash)) }; true } catch (_: Exception) { false }
+                    // the server's word, else this TV's own note that it was sent (a plugin can take a while to list it)
+                    val st = Downloads.status(source)
                     if (st != null && !st.sent) listed = true
                     if (read && st == null && listed) { gone(); return@repeatOnLifecycle }
                     if (read) paint(st)
@@ -110,19 +119,9 @@ class TorBoxActivity : AppCompatActivity() {
         }
     }
 
-    /** One request to the link, not followed and not read: Torrentio adds the torrent to TorBox when it is asked */
-    private fun kick(url: String, headers: org.json.JSONObject?) {
-        try {
-            val http = Api.http.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(20, TimeUnit.SECONDS).build()
-            val b = Request.Builder().url(url)
-            headers?.keys()?.forEach { k -> b.header(k, headers.optString(k)) }
-            http.newCall(b.build()).execute().use { r -> note("asked the add-on: HTTP ${r.code}") }
-        } catch (e: Exception) { note("asked the add-on: ${e.javaClass.simpleName}") }
-    }
-
-    private fun paint(st: TorBox.Status?) {
+    private fun paint(st: Downloads.Status?) {
         if (st == null || st.sent) {
-            heading.text = if (st == null) "Asking TorBox to download this one…" else "Sent to TorBox · waiting for TorBox to pick it up…"
+            heading.text = if (st == null) "Asking your Marquee server to download this one…" else "Sent · waiting for the download to start…"
             bar.isIndeterminate = true
             percent.text = ""
             stats.text = ""
@@ -134,28 +133,30 @@ class TorBoxActivity : AppCompatActivity() {
         percent.text = "${st.percent}%"
         heading.text = when {
             st.ready -> "Ready, starting…"
-            st.noSeeds -> "No seeds found, so TorBox will cancel this" + (st.cancelMin?.let { " in $it min" } ?: "")
-            st.percent == 0 && st.speed == 0L -> "TorBox is finding peers…"
-            else -> "TorBox is downloading this one"
+            st.state == "failed" -> "The download failed"
+            st.stuck -> "Nobody is sharing this, so it will be cancelled" + (st.cancelMin?.let { " in $it min" } ?: "")
+            st.state == "queued" -> "Waiting in the queue…"
+            st.percent == 0 && st.speed == 0L -> "Finding peers…"
+            else -> "Downloading this one"
         }
         stats.text = if (st.ready) "" else listOfNotNull(
             if (st.speed > 0) "${mb(st.speed)} MB/s" else null,
             if (st.size > 0) "${gb(st.done)} of ${gb(st.size)} GB" else null,
             if (st.eta in 1 until 7 * 86_400) "~${minutes(st.eta)}" else null,
         ).joinToString("  ·  ")
-        swarm.text = if (st.ready || st.seeds < 0) "" else "Seeds ${st.seeds}  ·  Peers ${st.peers.coerceAtLeast(0)}"
-        swarm.setTextColor(if (st.seeds == 0) Ui.DOWN else Ui.MUTED)
-        note("shows ${st.percent}% ready=${st.ready} seeds=${st.seeds} peers=${st.peers}")
+        swarm.text = if (st.ready || st.peers < 0) "" else "Peers ${st.peers}"
+        swarm.setTextColor(if (st.stuck) Ui.DOWN else Ui.MUTED)
+        note("shows ${st.percent}% ready=${st.ready} state=${st.state} peers=${st.peers}")
     }
 
-    /** TorBox listed it, then stopped (the server cancels a torrent without seeds): say so, then close */
+    /** Listed, then gone (the plugin cancels a download nobody shares): say so, then close */
     private fun gone() {
         if (done) return
         done = true
-        note("gone from TorBox: cancelled")
-        heading.text = "Cancelled · no seeds found"
+        note("gone from the queue: cancelled")
+        heading.text = "Cancelled · nobody was sharing it"
         bar.isIndeterminate = false; bar.progress = 0; percent.text = ""; stats.text = ""; swarm.text = ""
-        TorBox.onReady = null
+        Downloads.onReady = null
         lifecycleScope.launch { delay(2_000); finish() }
     }
 
@@ -163,13 +164,13 @@ class TorBoxActivity : AppCompatActivity() {
         if (done) return
         done = true
         note("ready: playing")
-        TorBox.onReady?.invoke(this)
-        TorBox.onReady = null
+        Downloads.onReady?.invoke(this)
+        Downloads.onReady = null
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    /** Cancel and Back ask first (Bikram, 2026-12-05): stop it on TorBox, keep it going, or stay here */
+    /** Cancel and Back ask first (Bikram, 2026-12-05): stop it, keep it going, or stay here */
     private fun askCancel() {
         if (done) return
         android.app.AlertDialog.Builder(this).setTitle("Cancel this download?")
@@ -179,17 +180,17 @@ class TorBoxActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Deletes it on TorBox, says so once TorBox confirms, then closes; a refusal stays on screen ("I can't tell if a cancel actually went through") */
+    /** Stops it, says so once the server confirms, then closes; a refusal stays on screen ("I can't tell if a cancel actually went through") */
     private fun stop() {
         heading.text = "Cancelling…"
         lifecycleScope.launch {
-            val err = withContext(Dispatchers.IO) { TorBox.cancel(hash) }
+            val err = withContext(Dispatchers.IO) { Downloads.cancelStream(hash) }
             if (err == null) {
                 done = true
-                note("cancel: removed from TorBox")
-                heading.text = "Cancelled · removed from TorBox"
+                note("cancel: removed")
+                heading.text = "Cancelled · removed"
                 bar.progress = 0; percent.text = ""; stats.text = ""; swarm.text = ""
-                TorBox.onReady = null
+                Downloads.onReady = null
                 delay(2_000)
                 finish()
             } else {
@@ -199,17 +200,17 @@ class TorBoxActivity : AppCompatActivity() {
         }
     }
 
-    /** Keep downloading: this screen closes, TorBox keeps downloading */
+    /** Keep downloading: this screen closes, the download goes on */
     private fun leave() {
         if (done) return
         done = true
         note("cancel: screen closed, download left running")
-        TorBox.onReady = null
+        Downloads.onReady = null
         finish()
     }
 
     private fun mb(b: Long) = "%.0f".format(b / 1_000_000.0)
     private fun gb(b: Long) = if (b >= 10_000_000_000) "%.0f".format(b / 1e9) else "%.1f".format(b / 1e9)
     private fun minutes(s: Long) = if (s < 3600) "${(s + 59) / 60} min" else "${s / 3600} h ${(s % 3600) / 60} min"
-    private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("MarqueeTorBox").d(text) }
+    private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("MarqueeDownload").d(text) }
 }

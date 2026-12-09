@@ -199,8 +199,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testProviders": stand-in sources from three add-ons (tools/screens/tests/providers.sh), "1" with
         // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
         if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }
-        // "testTorboxSentMs": how long a sent TorBox download is remembered while TorBox doesn't list it (30 min without it)
-        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && i.hasExtra("testTorboxSentMs")) TorBox.sentFor = i.getLongExtra("testTorboxSentMs", 30 * 60_000L)
+        // "testDownloadSentMs": how long a download sent from this TV is remembered while the server doesn't list it (30 min without it)
+        if (com.notdxbi.dxbi.tv.BuildConfig.DEBUG && i.hasExtra("testDownloadSentMs")) Downloads.sentFor = i.getLongExtra("testDownloadSentMs", 30 * 60_000L)
         i.getStringExtra("testDead")?.split(',')?.filter { it.isNotEmpty() }?.forEach { DeadSources.mark(it) }
         // "testPickTitle": whose From filter testPick sets (the test film tt0111161 when not given)
         i.getStringExtra("testPick")?.let { TitleFilters.set(i.getStringExtra("testPickTitle") ?: "tt0111161", "From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }
@@ -644,7 +644,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (Plugins.on.isNotEmpty()) lifecycleScope.launch { loadPlugins(Session.addons) }
         }
         // reads what the server offers (downloads, ratings) before a title page asks
-        MarqueeServer.has("radarr")
+        Downloads.plugins()
         // back on Home: Trakt's rows and watch state again (another TV may have changed them); keys and profiles from the server
         if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull(); if (PrefsSync.pull()) render() } }
         if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }

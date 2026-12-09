@@ -255,16 +255,20 @@ object Emby {
     }
 
     /**
-     * A sports replay's library copy, by its file: Sportarr says where it imported it, and Jellyfin sees the same
-     * path. Found by name (Jellyfin has no path filter, and the whole library is never read), then kept only when the
-     * path is that file. [names] are the names Jellyfin may have given it: Sportarr's title, or the file's own name.
+     * A sports replay's library copy, by name: the download plugin says the replay has its file, and Jellyfin lists it
+     * under the plugin's title or the file's own name. Found by name (the whole library is never read), then kept only
+     * when Jellyfin's name or the file's name is that name. [names] are the names Jellyfin may have given it.
      */
-    suspend fun byPath(path: String, names: List<String>): List<Source> {
-        if (!signedIn || path.isBlank()) return emptyList()
+    suspend fun byNames(names: List<String>): List<Source> {
+        if (!signedIn) return emptyList()
+        fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        val want = names.map { norm(it) }.filter { it.isNotEmpty() }.toSet()
         for (name in names.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
             val hits = obj("/Users/$userId/Items?Recursive=true&IncludeItemTypes=Episode,Movie&SearchTerm=" +
                 URLEncoder.encode(name, "UTF-8") + "&Fields=Path,MediaSources&EnableImages=false&EnableUserData=false")
-                .optJSONArray("Items").objects().filter { it.optString("Path") == path }
+                .optJSONArray("Items").objects().filter { h ->
+                    norm(h.optString("Name")) in want || norm(h.optString("Path").substringAfterLast('/').substringBeforeLast('.')) in want
+                }
             if (hits.isNotEmpty()) return hits.flatMap { one ->
                 val id = one.optString("Id")
                 val full = if (one.has("MediaSources")) one else obj("/Users/$userId/Items/$id?Fields=MediaSources,Path")
