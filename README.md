@@ -62,7 +62,7 @@ With the optional home server the pictures are stored and shared, so every TV in
 
 ![The stats panel while scrub pictures are made: one a minute first, then every 10 seconds, with the film playing behind](docs/screens/scrub-passes.gif)
 
-*The stats panel's Thumbnail Scrubbing rows while Elephants Dream plays (© Blender Foundation, CC BY 2.5): one picture a minute first, then every 10 seconds. Sped up in the middle.*
+*The stats panel's Thumbnail Scrubbing rows while Elephants Dream plays (© Orange Open Movie Project, CC BY 2.5): one picture a minute first, then every 10 seconds. Sped up in the middle.*
 
 ### 4. Sound that works with your soundbar
 
