@@ -98,32 +98,9 @@ We wanted one app for everything, live TV included. Add any M3U or M3U8 playlist
 - **Point your coding agent at it.** The code is small enough for you, or your favourite coding agent, to follow. Ask for the change you want.
 - **An optional sidecar server.** [marquee-server](server/README.md) is a small Go service for your home network. It shares scrub pictures and settings between TVs, talks to tools like Radarr, and can host WebAssembly plugins for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
 
-```mermaid
-flowchart TB
-    subgraph bring["What you bring"]
-        direction LR
-        A["Stremio / Nuvio<br/>account and add-ons"]
-        L["Jellyfin / Emby<br/>library"]
-        P["Live TV<br/>playlists"]
-    end
-    TV(["Marquee on your TV"])
-    subgraph info["Looked up for you"]
-        direction LR
-        T["TMDB<br/>posters and details"]
-        K["Trakt<br/>watchlist and progress"]
-    end
-    subgraph home["Optional, on your home network"]
-        direction LR
-        S["marquee-server<br/>shared pictures and settings"]
-        G["Plugins<br/>extra sources and tools"]
-    end
-    bring --> TV
-    info --> TV
-    TV -.-> S
-    S -.-> G
-```
+![How Marquee fits together: content sources and info feed the app on your TV; the optional home server hosts plugins](docs/screens/how-it-fits.svg)
 
-*Solid arrows: what Marquee needs on its own. Dotted: the optional home server and its plugins.*
+*Solid arrows work on their own. Dotted links appear only when the optional home server is set up.*
 
 ## Also included
 
