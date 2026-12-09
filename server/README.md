@@ -8,13 +8,12 @@
 
 - **Scrub pictures, made once.** A TV makes the pictures while it plays and hands them in. The next TV, or the next play, starts with them ready. A film closed halfway keeps what was made, and another copy of the same film reuses them. The server stores and serves the pictures; it never makes them and never reads a stream.
 - **Settings that follow you.** Favourites, recents, settings, profiles, your Trakt app keys, and sources any TV found dead, shared by every TV.
-- **Downloads from the title page.** Send a movie to movielib, an episode to showlib, or a sports replay to sportlib, and watch the progress on the TV. "Download first" sources show their clouddl progress, with a cancel button.
-- **Sports replays with nothing downloaded.** With sportlib and streammount, replays stream straight from feednet.
+- **Downloads from the title page.** Any installed download plugin takes a movie, an episode or a game, and the TV shows its progress with a cancel button.
 - **Your Jellyfin or Emby library,** and movie and people lookups, with the key kept on the server.
 - **Plugins.** Add your own content sources, each with its own sign-in and catalog. They show up on the TV like any add-on. See the [plugin guide](docs/plugins.md).
 - **An admin page** in your browser, for settings, plugins, TVs and scrub pictures.
 
-The server asks movielib, showlib, sportlib, streammount and clouddl to do their jobs. It never touches swarms, feednet or indexers itself.
+The server knows no download service by name. Each one is a plugin, and the server only passes calls through.
 
 ## Small
 
@@ -58,12 +57,6 @@ Everything is optional. The admin page (Settings, Integrations) can set the keys
 | `EMBY_URL`, `EMBY_API_KEY`, `EMBY_USER_ID`, `EMBY_PUBLIC_URL` | unset | same, for Emby |
 | `TMDB_TOKEN` | unset | read token or API key |
 | `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
-| `movielib_URL`, `movielib_API_KEY` | unset | film downloads. movielib's Connect, Webhook can call `POST /movielib/webhook` so the queue updates at once |
-| `showlib_URL`, `showlib_API_KEY` | unset | TV episode downloads |
-| `sportlib_URL`, `sportlib_API_KEY` | unset | sports replay downloads |
-| `streammount_URL`, `streammount_DOWNLOAD_KEY` | unset | sports replays stream from feednet through streammount. Needs sportlib too; the key is streammount's Stremio download key |
-| `streammount_dlfile_HOST` | unset | host name put in place of a literal private IP in a release's dlfile link (streammount refuses IPs, accepts names); the port stays |
-| `clouddl_API_KEY`, `clouddl_URL` | unset, `https://api.clouddl.app` | progress of "download first" sources; `clouddl_URL` is for a stand-in |
 | `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...` (more can be browsed and added on the admin page); see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
 
 ## Routes
@@ -75,7 +68,7 @@ Open routes: `GET /healthz`, `GET /icon.png`. Everything else needs the token wh
 | `GET /server.json` | capability document |
 | `GET /tmdb/3/...` | cached TMDB lookups. The answer carries `X-Server-Cache` (hit, miss or stale) |
 | `GET /search/people` | people search |
-| `GET /events` | server-sent events: `movielib.queue` when the download queue changes, and a `: ping` comment every 25 s |
+| `GET /events` | server-sent events: `download` when a plugin download changes state, and a `: ping` comment every 25 s |
 | `GET` / `PUT /household` | what every TV shares: `{traktClientId,traktClientSecret,mainName,profiles:[{name,avatar}],updatedAt}`. A PUT older than the held copy answers 409. A PUT with a Trakt Client ID that Trakt refuses answers 422 (502 when Trakt can't be reached) and nothing is kept. The app calls Trakt itself |
 | `GET` / `POST /dead-sources` | sources marked DOWN on any TV: `{"marks":{key:{at,dead}}}`. `dead: false` is a clear, the newer mark wins, a week is kept |
 | `GET` / `PUT /prefs?profile=` | favourites, recents and settings, one key per row in `<SERVER_DATA>/marquee.db` (SQLite). GET answers `{"prefs":[{profile,key,value,at}]}` for that profile plus the household (profile `""`). PUT takes one key `{key,value,at,deleted}`; a change older than the held one answers 409. Keys: `live_fav/<channel>`, `live_recent/<channel>`, `setting/<name>` |
@@ -83,10 +76,7 @@ Open routes: `GET /healthz`, `GET /icon.png`. Everything else needs the token wh
 | `PUT /scrub/{fileKey}.bif?...` | a client hands in the finished BIF (at most 64 MB). A file that already has its set keeps it |
 | `PUT` / `GET /scrub/{fileKey}.part.bif?...` | the pictures made so far (an empty entry for each spot not made yet), sent about every minute and when the film closes. Never served as the full set, and removed when the full set arrives. Another play starts from the best part set and makes only the missing spots |
 | `DELETE /scrub/{fileKey}` | 200, does nothing; older apps send it when playback ends |
-| `/movielib/...` | releases, grab, queue, push, cancel, remove, and the webhook |
-| `/showlib/...` | episode, releases, grab, queue, cancel |
-| `/sportlib/...` | event, releases, grab, queue, cancel, and `streams` (streammount play links) |
-| `/clouddl/status`, `POST /clouddl/cancel` | "download first" progress and cancel |
+| `GET /downloads`, `GET /downloads/plugins` | the merged queue of every download plugin, and the download plugins |
 | `GET /plugins`, `/plugins/{id}/{op}/...` | configured plugins and whether each is up, and calls passed through to a plugin |
 | `GET /plugins/{id}/stremio/manifest.json` | the same plugin as a Stremio add-on (rows, meta, streams with DRM details) |
 | `/admin/...`, `GET /usage` | what the admin page uses |

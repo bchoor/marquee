@@ -16,12 +16,8 @@ import (
 	"github.com/bchoor/marquee/server/internal/meta"
 	"github.com/bchoor/marquee/server/internal/plugins"
 	"github.com/bchoor/marquee/server/internal/prefs"
-	"github.com/bchoor/marquee/server/internal/movielib"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
-	"github.com/bchoor/marquee/server/internal/showlib"
-	"github.com/bchoor/marquee/server/internal/sportlib"
-	"github.com/bchoor/marquee/server/internal/clouddl"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -57,16 +53,11 @@ type Options struct {
 
 	// Each of these is nil when its integration is not configured; its routes
 	// then answer 404 and /server.json reports the feature as false.
-	Library  *mediaserver.Library // Jellyfin and/or Emby
-	TMDB     *meta.TMDB
-	movielib   *movielib.Client
-	sportlib *sportlib.Client
-	showlib   *showlib.Client
-	clouddl   *clouddl.Client
+	Library *mediaserver.Library // Jellyfin and/or Emby
+	TMDB    *meta.TMDB
 
 	Settings *settings.Store // values set on the admin page
 	TVs      *tvs.Book
-	Grabs    *Grabs // who asked for each download
 
 	Plugins *plugins.Host // always set; with no plugins every route answers 404
 
@@ -97,30 +88,6 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /tmdb/3/{path...}", s.tmdb)
 	mux.HandleFunc("GET /search/people", s.searchPeople)
 	mux.HandleFunc("GET /events", s.events)
-	mux.HandleFunc("GET /movielib/releases", s.movielibReleases)
-	mux.HandleFunc("POST /movielib/grab", s.movielibGrab)
-	mux.HandleFunc("GET /movielib/queue", s.movielibQueue)
-	mux.HandleFunc("POST /movielib/push", s.movielibPush)
-	mux.HandleFunc("DELETE /movielib/queue/{movieId}", s.movielibCancel)
-	mux.HandleFunc("DELETE /movielib/files/{movieId}", s.movielibDropFiles)
-	mux.HandleFunc("GET /movielib/movie", s.movielibMovie)
-	mux.HandleFunc("DELETE /movielib/movie/{movieId}", s.movielibRemove)
-	mux.HandleFunc("POST /movielib/webhook", s.movielibWebhook)
-	mux.HandleFunc("GET /sportlib/event", s.sportlibEvent)
-	mux.HandleFunc("GET /sportlib/event/{eventId}", s.sportlibGet)
-	mux.HandleFunc("GET /sportlib/releases", s.sportlibReleases)
-	mux.HandleFunc("GET /sportlib/streams", s.sportlibStreams)
-	mux.HandleFunc("POST /sportlib/grab", s.sportlibGrab)
-	mux.HandleFunc("GET /sportlib/queue", s.sportlibQueue)
-	mux.HandleFunc("DELETE /sportlib/queue/{eventId}", s.sportlibCancel)
-	mux.HandleFunc("GET /showlib/episode", s.showlibEpisode)
-	mux.HandleFunc("GET /showlib/episode/{episodeId}", s.showlibGet)
-	mux.HandleFunc("GET /showlib/releases", s.showlibReleases)
-	mux.HandleFunc("POST /showlib/grab", s.showlibGrab)
-	mux.HandleFunc("GET /showlib/queue", s.showlibQueue)
-	mux.HandleFunc("DELETE /showlib/queue/{episodeId}", s.showlibCancel)
-	mux.HandleFunc("GET /clouddl/status", s.clouddlStatus)
-	mux.HandleFunc("POST /clouddl/cancel", s.clouddlCancel)
 	mux.HandleFunc("GET /{$}", s.uiFile)
 	mux.HandleFunc("GET /ui/{path...}", s.uiFile)
 	mux.HandleFunc("GET /assets/{path...}", s.uiFile)
@@ -218,25 +185,15 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 		"version": config.Version,
 		"api":     1,
 		"features": map[string]bool{
-			"scrub":    scrubOn,
-			"tmdb":     s.TMDB.Up(),
-			"events":   true,
-			"movielib":   s.movielib.Up(),
-			"sportlib": s.sportlib.Up(),
-			"showlib":   s.showlib.Up(),
-			"streammount": s.streammountOn(),
-			"clouddl":   s.clouddl.Up(),
-			"ui":       s.uiReady(),
+			"scrub":  scrubOn,
+			"tmdb":   s.TMDB.Up(),
+			"events": true,
+			"ui":     s.uiReady(),
 		},
 		"configured": map[string]bool{
 			"jellyfin": c.Jellyfin.Configured(),
 			"emby":     c.Emby.Configured(),
 			"tmdb":     c.TMDBToken != "",
-			"movielib":   c.movielibURL != "" && c.movielibKey != "",
-			"sportlib": c.sportlibURL != "" && c.sportlibKey != "",
-			"showlib":   c.showlibURL != "" && c.showlibKey != "",
-			"streammount": c.streammountURL != "" && c.streammountKey != "",
-			"clouddl":   c.clouddlKey != "",
 		},
 	}
 	writeJSON(w, http.StatusOK, "public, max-age=60", doc)

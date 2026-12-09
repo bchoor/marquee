@@ -30,18 +30,7 @@ type Config struct {
 
 	Jellyfin, Emby Server
 
-	TMDBToken            string
-	movielibURL, movielibKey string
-	// sportlib: sports replay downloads (Bikram, 2026-12-07)
-	sportlibURL, sportlibKey string
-	// streammount: sports replays stream from feednet through it (Bikram, 2026-12-08). dlfileHost, when set,
-	// replaces a literal private IP in an dlfile link (streammount refuses IPs, accepts names).
-	streammountURL, streammountKey, streammountNZBHost string
-	// showlib: TV episode downloads (Bikram, 2026-12-08)
-	showlibURL, showlibKey string
-
-	// clouddl: progress of "download first" sources (clouddl_API_KEY; clouddl_URL for a stand-in)
-	clouddlURL, clouddlKey string
+	TMDBToken string
 
 	// UIDir holds the admin web page (index.html + assets); empty or missing = no page.
 	UIDir string
@@ -95,17 +84,6 @@ func Load(getenv func(string) string) (Config, error) {
 		Jellyfin:         server("JELLYFIN"),
 		Emby:             server("EMBY"),
 		TMDBToken:        str("TMDB_TOKEN", ""),
-		movielibURL:        strings.TrimRight(str("movielib_URL", ""), "/"),
-		movielibKey:        str("movielib_API_KEY", ""),
-		sportlibURL:      strings.TrimRight(str("sportlib_URL", ""), "/"),
-		sportlibKey:      str("sportlib_API_KEY", ""),
-		streammountURL:      strings.TrimRight(str("streammount_URL", ""), "/"),
-		streammountKey:      str("streammount_DOWNLOAD_KEY", ""),
-		streammountNZBHost:  str("streammount_dlfile_HOST", ""),
-		showlibURL:        strings.TrimRight(str("showlib_URL", ""), "/"),
-		showlibKey:        str("showlib_API_KEY", ""),
-		clouddlURL:        strings.TrimRight(str("clouddl_URL", "https://api.clouddl.app"), "/"),
-		clouddlKey:        str("clouddl_API_KEY", ""),
 		UIDir:            str("SERVER_UI", "/app/ui"),
 		ScrubEnabled:     flag("SCRUB_ENABLED", true),
 		Plugins:          str("MARQUEE_PLUGINS", ""),

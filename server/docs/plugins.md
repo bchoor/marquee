@@ -153,7 +153,7 @@ the licence bytes. A plugin that always uses the provider's URL may answer 501.
 
 ### Download: `download`
 
-A plugin that fetches media (a library manager, a cachesvc service) lists
+A plugin that fetches media (a library manager, a cloud download service) lists
 `download` in `capabilities` and adds `"download":{"kinds":["movie"|"episode"|"event"],"send":true|false}`
 to its manifest (`send`: it takes a stream from another plugin at `/download/send`).
 The host parses it and lists the plugin at `GET /downloads/plugins`.
@@ -281,9 +281,9 @@ Catalog shape (`api` is 1; unknown fields are ignored):
 
 ```json
 {"api":1,"plugins":[{
-  "id":"clouddl","name":"Cloud download","description":"…",
+  "id":"example-dl","name":"Example download","description":"…",
   "kinds":["movie","episode"],"capabilities":["download"],"send":true,
-  "env":["clouddl_API_KEY"],"default_listen":":8100",
+  "env":["EXAMPLE_API_KEY"],"default_listen":":8100",
   "run":{"go":"go run …","docker":"docker build …"},
   "wasm":"https://…/plugin.wasm"}]}
 ```

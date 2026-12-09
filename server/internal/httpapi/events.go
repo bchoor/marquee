@@ -11,7 +11,6 @@ import (
 // of polling. Each event is a name with an empty JSON body; the TV reloads
 // what it names:
 //
-//	event: movielib.queue   the download queue changed (GET /movielib/queue)
 //	event: download       a plugin download changed state; the body is
 //	                      {"type":"download","plugin","item","state"}
 //
@@ -32,8 +31,6 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 	defer s.TVs.Live(usage.ClientOf(r.Context()))()
 
-	dl, stopDL := downloads.subscribe(s)
-	defer stopDL()
 	dm, stopDM := downloads.subscribeMsgs(s)
 	defer stopDM()
 	beat := time.NewTicker(25 * time.Second)
@@ -47,8 +44,6 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			msg = ": ping\n\n"
 		case m := <-dm:
 			msg = m
-		case <-dl:
-			msg = "event: movielib.queue\ndata: {}\n\n"
 		}
 		if _, err := w.Write([]byte(msg)); err != nil {
 			return

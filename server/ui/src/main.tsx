@@ -1,6 +1,5 @@
 // marquee-server admin page: Search, Discover and Downloads first (owner request,
-// 2026-11-28). Every answer comes from this server: person search and release
-// ranking live there once, shared with the TV app; this page only draws them.
+// 2026-11-28). Every answer comes from this server; this page only draws them.
 import {
   DetailsTable,
   DrawerSection,
@@ -74,37 +73,20 @@ const fromTmdb = (x: TmdbItem, type?: 'movie' | 'series'): Title => ({
   rating: x.vote_average ? x.vote_average.toFixed(1) : undefined,
 });
 
-type Release = {
-  guid: string;
-  indexerId: number;
-  indexer: string;
-  protocol: string;
+// The download plugin contract (docs/plugins.md): neutral fields, no provider names.
+type DownloadPlugin = { id: string; name: string; kinds: string[]; send: boolean };
+type Release = { id: string; title: string; size: number; quality: string; age_h?: number; peers?: number; source?: string; rejected?: boolean; reason?: string };
+type QueueItem = {
+  key: string;
+  item: string;
   title: string;
-  sizeLabel: string;
-  res: number;
-  picture: string;
-  audio: string;
-  kind: string;
-  group: string;
-  edition?: string;
-  dts: boolean;
-  best: boolean;
+  percent: number;
+  eta_s?: number;
+  state: string;
+  plugin: string;
 };
 
-type QueueItem = {
-  id: number;
-  movieId: number;
-  tmdb: number;
-  title: string;
-  year: number;
-  release: string;
-  pct: number;
-  timeLeft: string;
-  state: string;
-  client: string;
-  label: string;
-  askedBy?: string;
-};
+const sizeLabel = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 0 ? `${Math.round(b / 1e6)} MB` : '–');
 
 /* ---------- posters ---------- */
 
@@ -145,97 +127,49 @@ const Grid = ({ items, onOpen }: { items: Title[]; onOpen: (t: Title) => void })
   </div>
 );
 
-/* ---------- release filter: the TV's Download filter (Type, Resolution, Picture, Sound) ---------- */
-
-// option lists, not objects: "2160" as an object key would sort ahead of "any"
-const FILTERS = {
-  type: { label: 'Type', options: [['any', 'Any'], ['feednet', 'feednet'], ['swarm', 'swarm']] },
-  res: { label: 'Resolution', options: [['any', 'Any'], ['2160', '4K'], ['1080', '1080p'], ['720', '720p']] },
-  pic: { label: 'Picture', options: [['any', 'Any'], ['dv', 'DV'], ['hdr', 'HDR'], ['sdr', 'SDR']] },
-  snd: { label: 'Sound', options: [['any', 'Any'], ['atmos', 'Atmos'], ['nodts', 'No DTS']] },
-} as const;
-type FilterKey = keyof typeof FILTERS;
-type Filter = Record<FilterKey, string>;
-const ANY: Filter = { type: 'any', res: 'any', pic: 'any', snd: 'any' };
-
-function matches(r: Release, f: Filter): boolean {
-  const type = f.type === 'any' || r.protocol.toLowerCase() === f.type;
-  const res =
-    f.res === 'any' ||
-    (f.res === '2160' ? r.res >= 2160 : f.res === '1080' ? r.res >= 1080 && r.res < 2160 : r.res >= 720 && r.res < 1080);
-  const pic =
-    f.pic === 'any' ||
-    (f.pic === 'dv' ? r.picture === 'DV' : f.pic === 'hdr' ? r.picture.startsWith('HDR') : r.picture === 'SDR' || !r.picture);
-  const snd = f.snd === 'any' || (f.snd === 'atmos' ? /atmos/i.test(r.audio) : !r.dts);
-  return type && res && pic && snd;
-}
-
-function ReleaseFilter({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2">
-      {(Object.keys(FILTERS) as FilterKey[]).map((k) => (
-        <div key={k} className="flex items-center gap-1.5">
-          <span className="text-muted-foreground text-xs uppercase tracking-wide">{FILTERS[k].label}</span>
-          <ToggleGroup type="single" variant="outline" size="sm" value={value[k]} onValueChange={(v) => v && onChange({ ...value, [k]: v })}>
-            {FILTERS[k].options.map(([v, label]) => (
-              <ToggleGroupItem key={v} value={v}>{label}</ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/* ---------- title drawer: releases and Download ---------- */
+/* ---------- title drawer: releases from the first download plugin for its kind ---------- */
 
 function TitleDrawer({ t, onClose }: { t: Title | null; onClose: () => void }) {
-  const isMovie = t?.type === 'movie';
+  const kind = t?.type === 'movie' ? 'movie' : 'episode';
   const qc = useQueryClient();
+  const plugins = useQuery({ queryKey: ['dlplugins'], queryFn: () => api<DownloadPlugin[]>('/downloads/plugins'), staleTime: 60_000 });
+  const plugin = t?.type === 'movie' ? plugins.data?.find((p) => p.kinds.includes(kind)) : undefined;
+  const item = useQuery({
+    queryKey: ['dlitem', plugin?.id, t?.tmdb],
+    enabled: !!t && !!plugin,
+    queryFn: () => api<{ item: { id: string; title: string; state: string; has_file: boolean } }>(`/plugins/${plugin?.id}/download/item?tmdb=${t?.tmdb}`).then((r) => r.item),
+  });
   const rel = useQuery({
-    queryKey: ['releases', t?.tmdb],
-    enabled: !!t && isMovie,
+    queryKey: ['releases', plugin?.id, item.data?.id],
+    enabled: !!item.data && !item.data.has_file,
     staleTime: 5 * 60_000,
-    queryFn: () =>
-      api<{ movieId: number; hasFile: boolean; releases: Release[] }>(`/movielib/releases?tmdb=${t?.tmdb}`, { timeoutMs: 160_000 }),
+    queryFn: () => api<{ releases: Release[] }>(`/plugins/${plugin?.id}/download/releases?item=${encodeURIComponent(item.data?.id ?? '')}`, { timeoutMs: 160_000 }).then((r) => r.releases.filter((x) => !x.rejected)),
   });
   const [pick, setPick] = useState<string>();
-  const [filter, setFilter] = useState<Filter>(ANY);
-  useEffect(() => setFilter(ANY), [t?.tmdb]);
-  useEffect(() => setPick(rel.data?.releases.find((r) => r.best)?.guid ?? rel.data?.releases[0]?.guid), [rel.data]);
+  useEffect(() => setPick(rel.data?.[0]?.id), [rel.data]);
   const grab = useMutation({
     mutationFn: (r: Release) =>
-      api('/movielib/grab', {
+      api(`/plugins/${plugin?.id}/download/grab`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ movieId: rel.data?.movieId, guid: r.guid, indexerId: r.indexerId }),
+        body: JSON.stringify({ item: item.data?.id, release: r.id }),
         timeoutMs: 60_000,
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['queue'] }),
   });
   useEffect(() => grab.reset(), [t?.tmdb]); // eslint-disable-line react-hooks/exhaustive-deps -- reset per title opened
-  const all = rel.data?.releases ?? [];
-  const list = all.filter((r) => matches(r, filter));
-  const filtered = list.length !== all.length;
-  const chosen = list.find((r) => r.guid === pick);
-  // the filter hid the picked release: the best one it shows is picked instead, as on the TV
-  const fallback = list.find((r) => r.best)?.guid ?? list[0]?.guid;
-  useEffect(() => {
-    if (!chosen && fallback) setPick(fallback);
-  }, [chosen, fallback]);
   if (!t) return null;
-  const have = t.inLibrary || rel.data?.hasFile;
-  const dts = list.filter((r) => r.dts).length;
+  const list = rel.data ?? [];
+  const chosen = list.find((r) => r.id === pick);
+  const have = t.inLibrary || item.data?.has_file;
+  const canDownload = !!plugin && !have;
 
-  let footer = null;
-  if (isMovie && !have) {
-    footer = (
-      <Button size="sm" disabled={!chosen || grab.isPending || grab.isSuccess} onClick={() => chosen && grab.mutate(chosen)}>
-        <DownloadIcon />
-        {grab.isSuccess ? 'Sent to movielib' : grab.isPending ? 'Sending…' : chosen ? `Download ${chosen.sizeLabel}` : 'Download'}
-      </Button>
-    );
-  }
+  const footer = canDownload ? (
+    <Button size="sm" disabled={!chosen || grab.isPending || grab.isSuccess} onClick={() => chosen && grab.mutate(chosen)}>
+      <DownloadIcon />
+      {grab.isSuccess ? 'Sent' : grab.isPending ? 'Sending…' : chosen ? `Download ${sizeLabel(chosen.size)}` : 'Download'}
+    </Button>
+  ) : null;
 
   return (
     <LumenDrawer
@@ -245,65 +179,41 @@ function TitleDrawer({ t, onClose }: { t: Title | null; onClose: () => void }) {
       defaultSize="46%"
       title={t.name}
       description={[t.year, t.type === 'series' ? 'Show' : 'Movie', t.rating && `TMDB ${t.rating}`].filter(Boolean).join(' · ')}
-      footerStart={
-        have
-          ? 'In your library'
-          : rel.isSuccess
-            ? filtered
-              ? `${list.length} of ${all.length} releases`
-              : `${list.length - dts} releases${dts ? ` · ${dts} DTS at the end` : ''}`
-            : undefined
-      }
+      footerStart={have ? 'In your library' : rel.isSuccess ? `${list.length} releases` : undefined}
       footer={footer}
     >
       <div className="flex gap-4">
         {t.poster && <img src={t.poster} alt="" className="aspect-[2/3] w-24 shrink-0 rounded-md object-cover ring-1 ring-border" />}
         <p className="min-w-0 text-muted-foreground text-sm leading-relaxed">{t.overview || 'No description.'}</p>
       </div>
-      {!isMovie && <NoteLine icon={InfoIcon} title="Shows can't download yet." note="That needs showlib. Movies go through movielib." />}
+      {t.type === 'movie' && plugins.isSuccess && !plugin && (
+        <NoteLine icon={InfoIcon} title="No download plugin." note="Install one under Settings, Plugins." />
+      )}
       {grab.isError && <NoteLine icon={InfoIcon} title="Not sent." note={(grab.error as Error).message} />}
-      {grab.isSuccess && <NoteLine icon={DownloadIcon} title="Sent to movielib." note="It shows under Downloads." />}
-      {isMovie && !have && (
-        <DrawerSection
-          icon={DownloadIcon}
-          title="Releases"
-          count={rel.isSuccess ? list.length : null}
-          defaultOpen
-          hint="Best first: resolution, then DV/HDR, then Atmos/TrueHD, then bigger. DTS last."
-        >
-          {rel.isPending && <p className="py-3 text-muted-foreground text-sm">Asking every indexer. This can take up to a minute…</p>}
+      {grab.isSuccess && <NoteLine icon={DownloadIcon} title="Sent." note="It shows under Downloads." />}
+      {canDownload && (
+        <DrawerSection icon={DownloadIcon} title="Releases" count={rel.isSuccess ? list.length : null} defaultOpen hint={`From ${plugin?.name}, in its order.`}>
+          {(item.isPending || rel.isPending) && <p className="py-3 text-muted-foreground text-sm">Asking the plugin. This can take up to a minute…</p>}
+          {item.isError && <p className="py-3 text-destructive text-sm">{(item.error as Error).message}</p>}
           {rel.isError && <p className="py-3 text-destructive text-sm">{(rel.error as Error).message}</p>}
-          {all.length > 0 && <ReleaseFilter value={filter} onChange={setFilter} />}
-          {rel.isSuccess && all.length === 0 && <p className="py-3 text-muted-foreground text-sm">No releases found.</p>}
-          {all.length > 0 && list.length === 0 && <p className="py-3 text-muted-foreground text-sm">No releases match this filter.</p>}
+          {rel.isSuccess && list.length === 0 && <p className="py-3 text-muted-foreground text-sm">No releases found.</p>}
           {list.length > 0 && (
             <DetailsTable
               head={[
                 { label: 'Release', grow: true },
-                { label: 'Audio', hideOnPhone: true },
-                { label: 'Group', hideOnPhone: true },
+                { label: 'Quality', hideOnPhone: true },
+                { label: 'Source', hideOnPhone: true },
                 { label: 'Size', right: true },
               ]}
               selected={pick}
               onSelect={setPick}
               rows={list.map((x) => ({
-                key: x.guid,
+                key: x.id,
                 cells: [
-                  <span key="n" className={`flex min-w-0 items-center gap-1.5 ${x.dts ? 'opacity-50' : ''}`} title={x.title}>
-                    {x.best && <Badge className="h-5 px-1.5 text-[10px]">Best</Badge>}
-                    <span className="truncate">
-                      {[x.res ? `${x.res}p` : '', x.picture, x.kind, x.edition].filter(Boolean).join(' ')}
-                      {/* Audio and group columns hide on a phone, so name them here. */}
-                      <span className={`sm:hidden ${x.dts ? 'text-destructive' : 'text-muted-foreground'}`}>
-                        {[x.audio, x.group].filter(Boolean).map((v) => ` · ${v}`).join('')}
-                      </span>
-                    </span>
-                  </span>,
-                  <span key="a" className={x.dts ? 'text-destructive' : ''} title={x.dts ? "The soundbar can't play DTS" : undefined}>
-                    {x.audio || '–'}
-                  </span>,
-                  x.group || x.indexer,
-                  <span key="s" className="num">{x.sizeLabel}</span>,
+                  <span key="n" className="truncate" title={x.title}>{x.title}</span>,
+                  x.quality || '–',
+                  x.source || '–',
+                  <span key="s" className="num">{sizeLabel(x.size)}</span>,
                 ],
               }))}
             />
@@ -489,31 +399,31 @@ function Discover() {
 
 /* ---------- Downloads ---------- */
 
-const stateLabel: Record<string, string> = { queued: 'Queued', importing: 'Ready', warning: 'Stalled', downloading: '' };
+const stateLabel: Record<string, string> = { queued: 'Queued', ready: 'Ready', stuck: 'Stalled', failed: 'Failed', downloading: '' };
 
-function left(t: string) {
-  if (!t) return '–';
-  const days = t.includes('.') && t.indexOf('.') < t.indexOf(':') ? Number(t.split('.')[0]) : 0;
-  const [h, m] = t.replace(/^\d+\./, '').split(':').map(Number);
-  if (days) return `${days} d ${h} h`;
+function left(s?: number) {
+  if (!s) return '–';
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h >= 24) return `${Math.floor(h / 24)} d ${h % 24} h`;
   if (h) return `${h} h ${m} min`;
-  return `${Math.max(1, m || 0)} min`;
+  return `${Math.max(1, m)} min`;
 }
 
 function useQueue() {
   return useQuery({
     queryKey: ['queue'],
-    queryFn: () => api<{ queue: QueueItem[] }>('/movielib/queue').then((r) => r.queue),
+    queryFn: () => api<{ queue: QueueItem[] }>('/downloads').then((r) => r.queue ?? []),
     refetchOnWindowFocus: true,
   });
 }
 
-/** The server's event stream: it says when the download queue changed, so nothing here polls. */
+/** The server's event stream: it says when a download changed, so nothing here polls. */
 function useEvents() {
   const qc = useQueryClient();
   useEffect(() => {
     const es = new EventSource('/events');
-    es.addEventListener('movielib.queue', () => qc.invalidateQueries({ queryKey: ['queue'] }));
+    es.addEventListener('download', () => qc.invalidateQueries({ queryKey: ['queue'] }));
     es.onopen = () => qc.invalidateQueries({ queryKey: ['queue'] }); // also after a server restart
     return () => es.close();
   }, [qc]);
@@ -521,10 +431,12 @@ function useEvents() {
 
 function Downloads() {
   const q = useQueue();
+  const plugins = useQuery({ queryKey: ['dlplugins'], queryFn: () => api<DownloadPlugin[]>('/downloads/plugins'), staleTime: 60_000 });
+  const name = (id: string) => plugins.data?.find((p) => p.id === id)?.name ?? id;
   return (
     <LumenLayout
       crumbs={[{ label: 'Downloads' }]}
-      meta="Live from movielib"
+      meta="Live from the download plugins"
       cards={[
         {
           id: 'dl',
@@ -539,22 +451,20 @@ function Downloads() {
             <DetailsTable
               head={[
                 { label: 'Title', grow: true },
-                { label: 'Release', hideOnPhone: true },
                 { label: 'Progress' },
                 { label: 'Left', right: true },
-                { label: 'Asked from', hideOnPhone: true },
+                { label: 'Plugin', hideOnPhone: true },
               ]}
               rows={(q.data ?? []).map((d) => ({
-                key: String(d.id),
+                key: `${d.plugin}/${d.key}`,
                 cells: [
-                  <span key="t" className="truncate" title={d.release}>{d.year ? `${d.title} (${d.year})` : d.title}</span>,
-                  <span key="r" className="truncate" title={d.release}>{d.label || '–'}</span>,
+                  <span key="t" className="truncate" title={d.title}>{d.title}</span>,
                   <div key="p" className="flex w-28 items-center gap-2 sm:w-36">
-                    <Progress value={d.pct} className="h-1.5 flex-1" />
-                    <span className="w-12 truncate text-muted-foreground text-xs sm:w-16">{stateLabel[d.state] || `${d.pct}%`}</span>
+                    <Progress value={d.percent} className="h-1.5 flex-1" />
+                    <span className="w-12 truncate text-muted-foreground text-xs sm:w-16">{stateLabel[d.state] || `${Math.round(d.percent)}%`}</span>
                   </div>,
-                  <span key="l" className="num">{d.state === 'downloading' ? left(d.timeLeft) : '–'}</span>,
-                  d.askedBy || '–',
+                  <span key="l" className="num">{d.state === 'downloading' ? left(d.eta_s) : '–'}</span>,
+                  name(d.plugin),
                 ],
               }))}
             />

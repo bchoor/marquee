@@ -19,13 +19,9 @@ import (
 	"github.com/bchoor/marquee/server/internal/meta"
 	"github.com/bchoor/marquee/server/internal/plugins"
 	"github.com/bchoor/marquee/server/internal/prefs"
-	"github.com/bchoor/marquee/server/internal/movielib"
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
-	"github.com/bchoor/marquee/server/internal/showlib"
-	"github.com/bchoor/marquee/server/internal/sportlib"
-	"github.com/bchoor/marquee/server/internal/clouddl"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -42,9 +38,6 @@ func main() {
 	if err != nil {
 		log.Error("config", "err", err)
 		os.Exit(2)
-	}
-	if d, err := time.ParseDuration(os.Getenv("clouddl_NOSEED_AFTER")); err == nil && d > 0 {
-		clouddl.NoSeedAfter = d
 	}
 	if cfg.Token == "" {
 		log.Warn("SERVER_TOKEN unset: API is open; keep the server on the LAN only")
@@ -113,17 +106,12 @@ func main() {
 			Config: cfg,
 			Log:    log,
 
-			Library:  lib,
-			TMDB:     tmdb,
-			movielib:   movielib.New(cfg.movielibURL, cfg.movielibKey, log),
-			sportlib: sportlib.New(cfg.sportlibURL, cfg.sportlibKey, log),
-			showlib:   showlib.New(cfg.showlibURL, cfg.showlibKey, log),
-			clouddl:   clouddl.New(cfg.clouddlURL, cfg.clouddlKey, log),
-			Scrub:    scrubber,
+			Library: lib,
+			TMDB:    tmdb,
+			Scrub:   scrubber,
 
 			Settings: st,
 			TVs:      tvs.Open(cfg.Data),
-			Grabs:    httpapi.OpenGrabs(cfg.Data),
 			Plugins:  ext,
 			Shared:   shared.Open(cfg.Data),
 			Prefs:    db,
