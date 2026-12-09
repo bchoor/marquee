@@ -6,5 +6,5 @@ export default defineConfig({
   base: '/',
   plugins: [react(), tailwindcss()],
   build: { outDir: 'dist', chunkSizeWarningLimit: 99999 },
-  server: { proxy: { '^/(search|tmdb|radarr|server\\.json|events)': 'https://marquee-server.lan.homeyfy.com' } },
+  server: { proxy: { '^/(search|tmdb|downloads|plugins|server\\.json|events)': 'https://marquee-server.lan.homeyfy.com' } },
 });

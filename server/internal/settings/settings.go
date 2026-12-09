@@ -20,9 +20,6 @@ var Keys = map[string]bool{ // name -> secret
 	"JELLYFIN_URL":     false,
 	"JELLYFIN_API_KEY": true,
 	"TMDB_TOKEN":       true,
-	"RADARR_URL":       false,
-	"RADARR_API_KEY":   true,
-	"TORBOX_API_KEY":   true,
 	// JSON the plugin pages keep here: the catalogs (their tokens included)
 	// and the HTTP plugins added by address. Never sent back as is.
 	"PLUGIN_CATALOGS": true,
