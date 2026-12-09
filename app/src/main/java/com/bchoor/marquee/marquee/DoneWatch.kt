@@ -14,17 +14,17 @@ import kotlinx.coroutines.launch
 
 /**
  * "Spider-Man is ready to watch", on whatever screen is open, when a download finishes (Bikram, 2026-11-27).
- * While Marquee is on screen, the Marquee server's download queue is read each time it says the queue changed. A film that leaves the queue and now
- * has a file is announced. Any download counts, wherever it was started. Nothing runs while Marquee is in
- * the background.
+ * While Marquee is on screen, the Marquee server's download queue (GET /downloads) is read each time the server sends a
+ * "download" event. A download that turns ready, or leaves the queue nearly done, is announced. Any download counts,
+ * wherever it was started. Nothing runs while Marquee is in the background.
  */
 object DoneWatch : Application.ActivityLifecycleCallbacks {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
     private var started = 0
     private var app: Application? = null
-    /** movielib movie id → film title, as last seen in the queue */
-    private var watching: Map<Int, String> = emptyMap()
+    /** Queue key → (title, percent), as last seen in the queue and not yet ready */
+    private var watching: Map<String, Pair<String, Int>> = emptyMap()
 
     fun init(a: Application) { app = a; a.registerActivityLifecycleCallbacks(this) }
 
@@ -35,8 +35,8 @@ object DoneWatch : Application.ActivityLifecycleCallbacks {
             var events: Job? = null
             try {
                 while (isActive) {
-                    if (events == null && MarqueeServer.connected) events = MarqueeServer.events(this) { if (it == "movielib.queue" || it == "connected") poke.trySend(Unit) }
-                    if (movielib.enabled) check()
+                    if (events == null && MarqueeServer.connected) events = MarqueeServer.events(this) { if (it == "download" || it == "connected") poke.trySend(Unit) }
+                    if (Downloads.any) check()
                     kotlinx.coroutines.withTimeoutOrNull(5 * 60_000L) { poke.receive() }
                 }
             } finally { events?.cancel() }
@@ -48,14 +48,15 @@ object DoneWatch : Application.ActivityLifecycleCallbacks {
     }
 
     private suspend fun check() {
-        val now = try { movielib.queuedTitles() } catch (_: Exception) { return }
-        for ((id, title) in watching) {
-            if (id in now) continue
-            val done = try { movielib.hasFile(id) } catch (_: Exception) { false }
-            if (done) app?.let { Toast.makeText(it, "✓ $title is ready to watch", Toast.LENGTH_LONG).show() }
-        }
-        watching = now
+        val now = try { Downloads.queue() } catch (_: Exception) { return }
+        val keys = now.map { it.key }.toSet()
+        for (e in now) if (e.state == "ready" && e.key in watching) announce(e.title)
+        // a finished download leaves a queue without a word: one that was nearly done is taken as finished
+        for ((key, w) in watching) if (key !in keys && w.second >= 95) announce(w.first)
+        watching = now.filter { it.state != "ready" }.associate { it.key to (it.title to it.percent) }
     }
+
+    private fun announce(title: String) { app?.let { Toast.makeText(it, "✓ $title is ready to watch", Toast.LENGTH_LONG).show() } }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
     override fun onActivityResumed(activity: Activity) {}

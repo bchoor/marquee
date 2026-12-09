@@ -220,10 +220,10 @@ object Play : PlaybackBus.Listener {
 
     suspend fun start(context: android.content.Context, item: Item, videoId: String, episodeLabel: String, source: Source, addons: List<Addon>, resumeMs: Long, next: Next? = null, auto: Boolean = false, fallback: Boolean = false, sameSpot: Boolean = false, downloaded: Boolean = false) {
         if (source.url.isEmpty()) { Toast.makeText(context, "This source has no link to play", Toast.LENGTH_SHORT).show(); return }
-        // a clouddl "download first" source: its progress in the player's place until it is ready, never DOWN (clouddl.kt)
-        if (!downloaded && clouddl.waits(source)) {
-            note("clouddl: waiting for ${source.addon.name} ${source.resLabel}")
-            clouddl.open(context, source, item.name) { screen ->
+        // a "download first" source: its progress in the player's place until it is ready, never DOWN (Downloads.kt)
+        if (!downloaded && Downloads.waits(source)) {
+            note("download: waiting for ${source.addon.name} ${source.resLabel}")
+            Downloads.open(context, source, item.name, videoId) { screen ->
                 scope.launch { start(screen, item, videoId, episodeLabel, source, addons, resumeMs, next, auto, fallback, sameSpot, downloaded = true) }
             }
             return

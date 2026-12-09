@@ -24,7 +24,7 @@ object MarqueeServer {
 
     internal val http by lazy { Api.http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
 
-    /** The server's features (its /server.json), as last read: "movielib", "tmdb", "omdb", "jellyfin", … */
+    /** The server's features (its /server.json), as last read: "tmdb", "omdb", "jellyfin", … */
     @Volatile private var features: JSONObject? = null
     @Volatile private var featuresAt = 0L
     @Volatile private var featuresFor = ""
@@ -32,7 +32,7 @@ object MarqueeServer {
     /** Whether the server said it has [name]; reads /server.json again in the background every few minutes */
     fun has(name: String): Boolean {
         if (!connected) return false
-        // a feature it lacked is asked again after 30 s, so one added by a deploy (clouddl) shows at once
+        // a feature it lacked is asked again after 30 s, so one added by a deploy shows at once
         val keep = if (features?.optBoolean(name) == true) 5 * 60_000L else 30_000L
         val stale = featuresFor != address || System.currentTimeMillis() - featuresAt > keep
         if (stale) Thread { refreshFeatures() }.start()

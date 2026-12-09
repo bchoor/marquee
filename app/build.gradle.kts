@@ -51,7 +51,7 @@ android {
 
     // Two builds of the same app (same id and key, so either installs over the other):
     //   full  everything, for our own TVs and the GitHub releases
-    //   play  the Google Play build: no NewPipe trailers, no movielib, no home-network defaults, TVs only
+    //   play  the Google Play build: no NewPipe trailers, no downloads, no home-network defaults, TVs only
     flavorDimensions += "store"
     productFlavors {
         create("full") {

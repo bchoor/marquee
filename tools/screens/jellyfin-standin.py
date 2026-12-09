@@ -3,7 +3,7 @@
 The app is signed in to it by the debug-only "testJellyfin" extra (TestSeed: user "u1", token "tok"), so there is no
 sign-in call. It answers what app/src/main/java/com/bchoor/marquee/marquee/Emby.kt asks:
   GET /Users/u1/Items?SearchTerm=...   items whose name contains the term (case ignored), Jellyfin-like:
-                                       "Abu Dhabi Grand Prix - Race", an Episode whose Path is sportlib's file
+                                       "Abu Dhabi Grand Prix - Race", an Episode whose Path is the download plugin's file
                                        "/data/sports/Formula 1/Season 2026/Abu.mkv", with its MediaSources (1080p, mp4);
                                        "The Shawshank Redemption", a Movie with IMDb id tt0111161 (no Path field asked)
                                        Any other query (no SearchTerm): no items

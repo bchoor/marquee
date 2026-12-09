@@ -173,8 +173,8 @@ open class SettingsActivity : PageActivity() {
             }, if (MarqueeServer.connected) "Change" else "Add") { serverDialog() },
             // (the Play build has no Download button)
             *(if (BuildConfig.PLAY || !MarqueeServer.connected) emptyArray() else arrayOf<Row>(
-                Row.Info("Downloads", "Through movielib on your Marquee server: films your library doesn't have get a Download button") {
-                    if (MarqueeServer.has("movielib")) "On" else "Off · set up movielib on the server's Settings page"
+                Row.Info("Downloads", "Through your Marquee server: titles your library doesn't have get a Download button") {
+                    if (Downloads.plugins().isNotEmpty()) "On" else "Off · install a download plugin on the server's Settings page"
                 },
             )),
             *pluginRows().toTypedArray(),

@@ -188,11 +188,11 @@ class Source(val addon: Addon, val json: JSONObject) {
     /** The flags on the card's top line, in reading order (resolution, picture and sound are on the tile) */
     fun badges(): List<Pair<String, Badge>> = buildList {
         if (local) add("IN YOUR LIBRARY" to Badge.LIB)
-        // a download already under way says how far it has got (clouddl.kt)
+        // a download already under way says how far it has got (Downloads.kt)
         if (pending) {
-            val st = clouddl.status(this@Source)
+            val st = Downloads.status(this@Source)
             when {
-                st?.noSeeds == true -> add(st.badge to Badge.DOWN)
+                st?.stuck == true -> add(st.badge to Badge.DOWN)
                 st != null -> add(st.badge to Badge.WARN)
                 else -> add("DOWNLOAD FIRST" to Badge.WARN)
             }
