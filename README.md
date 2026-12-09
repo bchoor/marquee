@@ -10,7 +10,7 @@ Marquee is a foundation app. It gets the basics right (a picture the moment you 
 
 It started with sound. DTS doesn't play on many soundbars, and TrueHD doesn't pass through properly from apps that run on the TV itself. That is a limit of apps on Android-based TVs, not of the TV or the soundbar. Stremio couldn't work around it, and Nuvio's settings didn't go far enough.
 
-The few apps that did handle it were web pages dressed up as TV apps: slow, and clunky with a remote. We wanted a native app with smooth animation and a clean look.
+The few apps that did handle it ran a web browser inside an Android app shell: slow, and clunky with a remote. We wanted a native app with smooth animation and a clean look.
 
 And we wanted one we could actually change. Mature apps in this space run from 285,000 to over 700,000 lines of code. Marquee is about 21,000. From day one it has used protocols people already know, Stremio and Nuvio add-ons and Trakt, rather than inventing its own.
 
