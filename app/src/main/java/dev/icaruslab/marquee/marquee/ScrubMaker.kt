@@ -73,6 +73,8 @@ class ScrubMaker(
 ) {
     /** How far the set is; [final] once the every-10-seconds set is in */
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false,
+                        /** The one-a-minute pass: spots tried of [minutes] (the stats panel shows which pass runs) */
+                        val minutesDone: Int = 0, val minutes: Int = 0,
                         /** Making waits for playback's buffer to fill (pictures from the server may already be shown) */
                         val waiting: Boolean = false) {
         val percent get() = if (total > 0) (done * 100 / total).coerceIn(0, 99) else 0
@@ -462,8 +464,9 @@ class ScrubMaker(
                 tried[i] = true
                 done++
                 if (picture != null && DEBUG_SPOTS) Timber.tag(SourceReads.TAG).d("made spot $i")
-                val coarseDone = (0 until n step each).all { tried[it] }
-                progress = Progress(done, n, coarse = coarseDone)
+                val minutesDone = (0 until n step each).count { tried[it] }
+                val minutes = (n + each - 1) / each
+                progress = Progress(done, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes)
                 // each picture shows on the timeline as soon as it is made
                 if (picture != null) publish(false)
                 if (SystemClock.elapsedRealtime() - sentAt >= partEveryMs) sendPart("minute")

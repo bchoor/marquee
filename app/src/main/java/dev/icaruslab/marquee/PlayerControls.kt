@@ -569,7 +569,9 @@ class PlayerControls(
         val progress = when {
             complete -> "$shown/$shown · 100%"
             makerNote != null -> makerNote
-            p != null && total != null -> "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
+            // which pass runs (Bikram, 2026-12-09): "Every minute · 9/70" first, then "Every 10 s · 221/699 · 32%"
+            p != null && total != null && p.minutes > 0 && !p.coarse -> "Every minute · ${p.minutesDone}/${p.minutes}" + if (p.waiting) " · waiting for buffer" else ""
+            p != null && total != null -> (if (p.minutes > 0) "Every 10 s · " else "") + "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
             p != null && p.reading -> "Reading the film's index"
             // before the film's length is known: the same shape, with no total yet
             p != null && !p.final -> "0 · 0% · waiting for buffer"
