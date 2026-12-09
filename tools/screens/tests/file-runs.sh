@@ -24,14 +24,14 @@ mkv long.mkv 360 -f lavfi -i "sine=duration=360" -f lavfi -i "sine=duration=360"
 mkv short.mkv 120 -f lavfi -i "sine=duration=120" -map 0:v -map 1:a
 SOURCE_BYTES_PER_S=32768 SOURCE_PORT=$PORT MARQUEE_PORT=$((PORT + 1)) python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$OUT/file-runs-server.log" </dev/null >/dev/null 2>&1 &
 SERVER=$!
-trap 'kill $SERVER 2>/dev/null; $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testNoRuntime "" >/dev/null 2>&1' EXIT
+trap 'kill $SERVER 2>/dev/null; $A shell am start -n $PKG/com.bchoor.marquee.marquee.HomeActivity --es testNoRuntime "" >/dev/null 2>&1' EXIT
 R=0
 res() { if [ "$2" = 1 ]; then echo "$1 PASS: $3"; else echo "$1 FAIL: $3"; R=1; fi; }
 texts() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -o 'text="[^"]*"' | sed 's/text=//'; }
 runs() { $A logcat -d -v epoch -s MarqueeRuns:* | grep MarqueeRuns; }
 $A shell am force-stop $PKG; $A logcat -c
-$A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testNoRuntime "http://10.0.2.2:$PORT" --ez testAddons false --ez testDebugLogging true >/dev/null; sleep 2
-$A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null
+$A shell am start -n $PKG/com.bchoor.marquee.marquee.HomeActivity --es testNoRuntime "http://10.0.2.2:$PORT" --ez testAddons false --ez testDebugLogging true >/dev/null; sleep 2
+$A shell am start -n $PKG/com.bchoor.marquee.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null
 # no key pressed from here on; the reads take ~2 s each
 sleep 9
 T=$(texts)

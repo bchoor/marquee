@@ -44,7 +44,7 @@ jobs:
 
       - name: Tokens only (no colour typed outside Ui.kt)
         run: |
-          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/com/notdxbi/dxbi/tv/marquee --include=*.kt | grep -v "/Ui.kt:"; then
+          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/com/bchoor/marquee/marquee --include=*.kt | grep -v "/Ui.kt:"; then
             echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
           fi
 
@@ -53,11 +53,11 @@ jobs:
           # The app sees only add-ons (Bikram, 2026-12-09): no provider is named in app/ or tools/.
           # Files that still name one, removed when downloads move to the server's /downloads (PR 4):
           exempt=(
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/TorBox.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/TorBoxActivity.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Radarr.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Sportarr.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Sonarr.kt
+            app/src/main/java/com/bchoor/marquee/marquee/TorBox.kt
+            app/src/main/java/com/bchoor/marquee/marquee/TorBoxActivity.kt
+            app/src/main/java/com/bchoor/marquee/marquee/Radarr.kt
+            app/src/main/java/com/bchoor/marquee/marquee/Sportarr.kt
+            app/src/main/java/com/bchoor/marquee/marquee/Sonarr.kt
             tools/screens/sportarr-standin.py
             tools/screens/torbox-standin.py
             tools/screens/tests/sports-download.sh

@@ -24,7 +24,7 @@ echo "film ready in $(( $(date +%s) - T0 )) s"
 URL="http://10.0.2.2:8096/jf/Videos/scrubtest/stream.mp4?Static=true&ApiKey=test"
 open_player() {
   $A shell am force-stop com.bchoor.marquee
-  $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
+  $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.PlayerActivity \
     --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
   # the controls come up at the start and hide after 6 s; Right then brings up the timeline, focused
   for i in $(seq 1 20); do

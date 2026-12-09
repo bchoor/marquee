@@ -30,11 +30,11 @@ until_log() {
   done
   echo "  \"$1\" not seen in $2 s"; return 1
 }
-$A shell am start -n $P/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testServer http://10.0.2.2:8097 >/dev/null
+$A shell am start -n $P/com.bchoor.marquee.marquee.HomeActivity --es testServer http://10.0.2.2:8097 >/dev/null
 sleep 3
 $A shell am force-stop $P; $A logcat -c
 $A shell date +%s.%N > "$OUT/scrub-maker-mp4-start.txt"
-$A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
+$A shell am start -n $P/com.bchoor.marquee.PlayerActivity \
   --es stream "'{\"url\":\"http://10.0.2.2:8096/film.mp4\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-made\",\"scrubTitle\":\"Scrub test\"}'" >/dev/null
 if ! until_log "ScrubMaker" 12; then
   # an app without the maker (the "before" build): nothing here can pass, and waiting would only spend the clock

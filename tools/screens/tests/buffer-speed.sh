@@ -20,7 +20,7 @@ SOURCE_BYTES_PER_S=$(( 24 << 20 )) python3 "$HERE/scrub-maker.py" "$WORK/films" 
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 $A shell pm clear $P >/dev/null
-$A shell am start -n $P/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testServer http://10.0.2.2:8097 >/dev/null
+$A shell am start -n $P/com.bchoor.marquee.marquee.HomeActivity --es testServer http://10.0.2.2:8097 >/dev/null
 sleep 3
 $A shell am force-stop $P; $A logcat -c
 cpu() { # utime+stime ticks per thread name, of the app's process
@@ -29,7 +29,7 @@ cpu() { # utime+stime ticks per thread name, of the app's process
 }
 S=$(date +%s.%N)
 echo "$S" > "$OUT/buffer-speed-start.txt"
-$A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
+$A shell am start -n $P/com.bchoor.marquee.PlayerActivity \
   --es stream "'{\"url\":\"http://10.0.2.2:8096/big.mp4\",\"title\":\"Buffer test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-buffer\",\"scrubTitle\":\"Buffer test\"}'" >/dev/null
 sleep 2
 cpu > "$OUT/buffer-speed-cpu0.txt"

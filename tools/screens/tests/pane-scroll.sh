@@ -11,7 +11,7 @@ set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
+HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
 T0=$(date +%s)
