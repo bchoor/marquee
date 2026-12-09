@@ -266,13 +266,13 @@ class Source(val addon: Addon, val json: JSONObject) {
 
     /**
      * The same file, whichever add-on found it (Bikram, 2026-12-09: one card per file): read from the stream's own
-     * fields only. Its info hash and file index when it has one, else its file name and size (whole GB, since add-ons
+     * fields only. Its file name and size when it has a name, else its info hash and file index (whole GB, since add-ons
      * round differently). A file in your library stays its own card. The list keeps the best-scored copy.
      */
     val same: String = when {
         local -> key
-        json.optString("infoHash").isNotEmpty() -> "${json.optString("infoHash").lowercase()}/${json.optInt("fileIdx", 0)}"
         fileName.isNotEmpty() -> "${fileName.trim().lowercase()}|${Math.round(sizeBytes / 1e9)}"
+        json.optString("infoHash").isNotEmpty() -> "${json.optString("infoHash").lowercase()}/${json.optInt("fileIdx", 0)}"
         else -> key
     }
 

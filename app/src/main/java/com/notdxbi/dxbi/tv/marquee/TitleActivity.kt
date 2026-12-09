@@ -2102,8 +2102,12 @@ open class TitleActivity : PageActivity() {
 
     private fun merge(got: List<Source>) = traced("mq.merge ${got.size}") {
         val best = LinkedHashMap<String, Source>()
-        // one card per file and add-on
-        for (s in sources + got) { val old = best[s.same]; if (old == null || s.score > old.score) best[s.same] = s }
+        // one card per file, whichever add-on found it: a copy that plays beats one marked DOWN, then the better score
+        fun better(a: Source, b: Source): Boolean {
+            val da = DeadSources.isDead(a.key); val db = DeadSources.isDead(b.key)
+            return if (da != db) !da else a.score > b.score
+        }
+        for (s in sources + got) { val old = best[s.same]; if (old == null || better(s, old)) best[s.same] = s }
         sources.clear()
         sources.addAll(best.values.sortedByDescending { it.score })
         render()

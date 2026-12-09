@@ -2,10 +2,10 @@
 # The add-on on each source (Bikram, 2026-12-09: the app sees only add-ons), five checks, under 2 minutes. Stand-ins
 # (debug hook testProviders): one 4K release from add-on A (with a hash) and from add-on B, two 1080p files from add-on C
 # and, with "1", a Jellyfin copy. Cards are read from the screen (uiautomator), the From chips and Stats From from the log (MarqueeProvider).
-#  C1 each card's chip reads its add-on's name (ADD-ON A, ADD-ON B, ADD-ON C twice)
-#  C2 add-on A's copy marked DOWN: its card shows DOWN, add-on B's card (same file) does not
-#  C3 four cards in all (one per add-on and file)
-#  C4 From chips Jellyfin|Add-on A|Add-on B|Add-on C, in that order; with Add-on B ticked, only its cards are listed
+#  C1 one card per file (Bikram, 2026-12-09): the 4K file from A and B is one card, ADD-ON B (its copy is instant); C twice
+#  C2 add-on B's copy marked DOWN: the 4K card falls back to add-on A's copy and does not show DOWN
+#  C3 three cards in all
+#  C4 From chips Jellyfin|Add-on B|Add-on C (from the cards listed); with Add-on B ticked, only its cards are listed
 #  C5 add-on B's source playing: Stats for nerds From reads Add-on B
 # Prints PASS/FAIL per check.
 set -u
@@ -14,7 +14,7 @@ A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
 HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 TITLE_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity
-DEAD="0123456789abcdef0123456789abcdef01234567/0@Add-on A"
+DEAD="Film.2160p.WEB-DL.DV.mkv@Add-on B"
 mkdir -p "$OUT"
 WORK=$(mktemp -d)
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=30 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$WORK/film.mp4"
@@ -40,22 +40,25 @@ for n in ET.parse(sys.argv[1]).iter("node"):
 ' "$WORK/u.xml"
 }
 
-# C1, C2, C3: no Jellyfin copy, add-on A's copy marked DOWN
-stop; home --es testProviders 2 --es testPick "''" --es testDead "$DEAD"; title
+# C1, C3: no Jellyfin copy, nothing DOWN
+stop; home --es testProviders 2 --es testPick "''"; title
 c=$(cards); echo "$c" > "$OUT/cards.txt"
 $A shell screencap -p /sdcard/p1.png; $A pull /sdcard/p1.png "$OUT/p1-cards.png" >/dev/null
 ca=$(echo "$c" | grep -c '|ADD-ON A$'); cb=$(echo "$c" | grep -c '|ADD-ON B$'); cc=$(echo "$c" | grep -c '|ADD-ON C$'); n=$(echo "$c" | grep -c ' :: ')
-if [ "$ca" = 1 ] && [ "$cb" = 1 ] && [ "$cc" = 2 ]; then res C1 1 "A $ca, B $cb, C $cc"; else res C1 0 "A $ca, B $cb, C $cc: $c"; fi
-ad=$(echo "$c" | grep '|ADD-ON A$' | grep -c '|DOWN|'); bd=$(echo "$c" | grep '|ADD-ON B$' | grep -c '|DOWN|')
-if [ "$ad" = 1 ] && [ "$bd" = 0 ] && [ "$cb" = 1 ]; then res C2 1 "add-on A DOWN, add-on B not"; else res C2 0 "add-on A DOWN $ad, add-on B DOWN $bd"; fi
-if [ "$n" = 4 ]; then res C3 1 "$n cards ($(log | grep -o 'keys: .*' | tail -1))"; else res C3 0 "$n cards"; fi
+if [ "$ca" = 0 ] && [ "$cb" = 1 ] && [ "$cc" = 2 ]; then res C1 1 "A $ca, B $cb, C $cc"; else res C1 0 "A $ca, B $cb, C $cc: $c"; fi
+if [ "$n" = 3 ]; then res C3 1 "$n cards ($(log | grep -o 'keys: .*' | tail -1))"; else res C3 0 "$n cards"; fi
+# C2: add-on B's copy marked DOWN
+stop; home --es testProviders 2 --es testPick "''" --es testDead "$DEAD"; title
+c=$(cards); echo "$c" > "$OUT/cards-dead.txt"
+ca=$(echo "$c" | grep -c '|ADD-ON A$'); cb=$(echo "$c" | grep -c '|ADD-ON B$'); dn=$(echo "$c" | grep -c '|DOWN|')
+if [ "$ca" = 1 ] && [ "$cb" = 0 ] && [ "$dn" = 0 ]; then res C2 1 "4K card is add-on A's copy, none DOWN"; else res C2 0 "A $ca, B $cb, DOWN $dn: $c"; fi
 
 # C4: with the Jellyfin copy, then Add-on B ticked
 stop; home --es testProviders 1 --es testPick "Add-on B"; title
 f=$(log | grep -o 'from: .*' | tail -1); c=$(cards)
 others=$(echo "$c" | grep ' :: ' | grep -vc '|ADD-ON B$'); cb=$(echo "$c" | grep -c '|ADD-ON B$')
 $A shell screencap -p /sdcard/p2.png; $A pull /sdcard/p2.png "$OUT/p2-addon-b-ticked.png" >/dev/null
-if [ "$f" = "from: Jellyfin|Add-on A|Add-on B|Add-on C" ] && [ "$cb" -ge 1 ] && [ "$others" = 0 ]; then res C4 1 "$f; Add-on B ticked: $cb card, $others others"; else res C4 0 "'$f'; Add-on B ticked: $cb card, $others others"; fi
+if [ "$f" = "from: Jellyfin|Add-on B|Add-on C" ] && [ "$cb" -ge 1 ] && [ "$others" = 0 ]; then res C4 1 "$f; Add-on B ticked: $cb card, $others others"; else res C4 0 "'$f'; Add-on B ticked: $cb card, $others others"; fi
 
 # C5: Add-on B ticked, the title plays its pick (add-on B's source)
 stop; home --es testProviders 2 --es testPick "Add-on B" --es testTitle play; sleep 5
