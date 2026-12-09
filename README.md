@@ -42,9 +42,9 @@ Many video files keep their index, the map of where each second lives, at the ve
 
 Marquee plays from the front straight away. A second, low-priority request waits for the index in the background, and when it lands, Marquee slips it into the player without a pause. A source that used to take minutes now shows a picture in about 3 seconds.
 
-![A typical player waits for the end index; Marquee plays from the front and slips the index in later](docs/screens/fast-start.gif)
+![Side by side on the same slow file: with Fast start off the player waits for the index; with Marquee's fast start it plays at once and the index arrives later](docs/screens/fast-start.gif)
 
-*How it works. Times are illustrative: the slow read is drawn at about 90 seconds, within the 1 to 3 minutes seen on cold sources.*
+*The same film (Sintel, © Blender Foundation, CC BY 3.0) from a stand-in source whose index takes 15 seconds to read, recorded on the emulator. Left, Fast start off: the first frame comes at 15.6 s. Right, fast start on: the first frame comes at 0.9 s, and the index slips in at 15.3 s while the film plays. Real cold sources can take 1 to 3 minutes.*
 
 ### 3. Scrub pictures for any video
 
