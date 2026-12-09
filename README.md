@@ -12,7 +12,7 @@ It started with sound. DTS doesn't play on many soundbars, and TrueHD doesn't pa
 
 The few apps that did handle it ran a web browser inside an Android app shell: slow, and clunky with a remote. We wanted a native app with smooth animation and a clean look.
 
-And we wanted one we could actually change. Mature apps in this space run from 285,000 to over 700,000 lines of code. Marquee is about 21,000. From day one it has used protocols people already know, Stremio and Nuvio add-ons and Trakt, rather than inventing its own.
+And we wanted one we could actually change. Mature apps in this space run from 285,000 to over 700,000 lines of code. Marquee is about 21,000, and we plan to keep it that small as we optimise. The whole app is a 4.2 MB download, and much of that is libraries, such as the video player and the FFmpeg audio converter. From day one it has used protocols people already know, Stremio and Nuvio add-ons and Trakt, rather than inventing its own.
 
 ## Where it stands
 
