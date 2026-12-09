@@ -257,7 +257,7 @@ Settings → Plugins has two tabs. **Installed** is the list above. **Browse**
 lists plugins from one or more **catalogs** and installs them:
 
 - A catalog is a JSON file at a URL. The server ships with one default,
-  `https://raw.githubusercontent.com/bchoor/marquee-plugins-public/main/catalog.json`.
+  `https://raw.githubusercontent.com/bchoor/marquee-plugins/main/catalog.json`.
   Add more, or remove any (Browse → Catalogs). A catalog may have a token for a
   private GitHub repo; the server sends it to GitHub hosts over https only, never
   shows it again and never logs it. Without a stored list the default is used;
