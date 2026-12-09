@@ -86,7 +86,7 @@ One app for everything, live TV included. Add any M3U or M3U8 playlist with an X
 
 ![The Live TV channel list over a playing channel: Open Movies, three channels, each with three sources](docs/screens/live-channels.png)
 
-*Left opens the channel list over whatever is playing. A stand-in playlist of open films (Blender Foundation, CC BY 3.0).*
+*Press Left while watching and the channel list opens over the picture; the number on each channel is how many sources it has. Demo playlist of open films (Tears of Steel, © Blender Foundation, CC BY 3.0), recorded on the emulator.*
 
 ## Built to be yours
 
