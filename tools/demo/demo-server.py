@@ -38,6 +38,11 @@ PEOPLE = {"openfilm:bbb": ([], "Sacha Goedegebure"),
           "openfilm:sintel": (["Halina Reijn", "Thom Hoffman"], "Colin Levy"),
           "openfilm:tos": (["Derek de Lint", "Sergio Hasselbaink", "Rogier Schippers", "Vanja Rukavina", "Denise Rebergen"], "Ian Hubert"),
           "openfilm:ed": (["Tygo Gernandt", "Cas Jansen"], "Bassam Kurdali")}
+# DEMO_IMDB=1: the films answer under their real IMDb ids, so TMDB-backed screens (Like these) can use them as seeds
+IMDB = {"openfilm:bbb": "tt1254207", "openfilm:sintel": "tt1727587", "openfilm:tos": "tt2285752", "openfilm:ed": "tt0807840"}
+USE_IMDB = os.environ.get("DEMO_IMDB") == "1"
+def out_id(fid): return IMDB[fid] if USE_IMDB else fid
+def in_id(x): return next((k for k, v in IMDB.items() if v == x), x)
 ORDER = {"open": ["openfilm:bbb", "openfilm:sintel", "openfilm:tos", "openfilm:ed"],
          "recent": ["openfilm:tos", "openfilm:sintel", "openfilm:bbb", "openfilm:ed"]}
 
@@ -45,12 +50,12 @@ def art(fid, kind): return "%s/art/%s-%s.jpg" % (BASE, fid.split(":")[1], kind)
 
 def meta(fid):
     n, y, mins, g, d, _ = FILMS[fid]
-    return {"id": fid, "type": "movie", "name": n, "releaseInfo": str(y), "year": y, "runtime": "%d min" % mins, "genres": g,
+    return {"id": out_id(fid), "type": "movie", "name": n, "releaseInfo": str(y), "year": y, "runtime": "%d min" % mins, "genres": g,
             "description": d, "poster": art(fid, "poster"), "background": art(fid, "backdrop"),
             "cast": PEOPLE[fid][0], "director": [PEOPLE[fid][1]]}
 
 def manifest(key):
-    common = {"version": "1.0.0", "types": ["movie"], "idPrefixes": ["openfilm:"]}
+    common = {"version": "1.0.0", "types": ["movie"], "idPrefixes": ["tt" if USE_IMDB else "openfilm:"]}
     if key == "films":
         return dict(common, id="demo.films", name="Open Films", resources=["catalog", "meta"],
                     catalogs=[{"type": "movie", "id": "open", "name": "Open"}, {"type": "movie", "id": "recent", "name": "Recently added"},
@@ -119,12 +124,12 @@ class H(BaseHTTPRequestHandler):
             q = unquote(m.group(1)).lower().split()
             hit = [i for i in ORDER["open"] if all(w in " ".join([FILMS[i][0]] + FILMS[i][3] + PEOPLE[i][0] + [PEOPLE[i][1]]).lower() for w in q)]
             return self.send_json({"metas": [meta(i) for i in hit]})
-        m = re.match(r"^/films/meta/movie/(openfilm:\w+)\.json$", p)
-        if m and m.group(1) in FILMS: return self.send_json({"meta": meta(m.group(1))})
-        m = re.match(r"^/(a|b)/stream/movie/(openfilm:\w+)\.json$", p)
-        if m and m.group(2) in FILMS:
+        m = re.match(r"^/films/meta/movie/(openfilm:\w+|tt\d+)\.json$", p)
+        if m and in_id(m.group(1)) in FILMS: return self.send_json({"meta": meta(in_id(m.group(1)))})
+        m = re.match(r"^/(a|b)/stream/movie/(openfilm:\w+|tt\d+)\.json$", p)
+        if m and in_id(m.group(2)) in FILMS:
             if m.group(1) == "b": time.sleep(2)
-            return self.send_json({"streams": streams(m.group(1), m.group(2))})
+            return self.send_json({"streams": streams(m.group(1), in_id(m.group(2)))})
         m = re.match(r"^/media/([\w.\-]+)$", p)
         if m: return self.send_file(os.path.join(DIR, "media", m.group(1)), "video/mp4" if p.endswith(".mp4") else "video/x-matroska" if p.endswith(".mkv") else "video/quicktime")
         m = re.match(r"^/art/([\w.\-]+\.jpg)$", p)
