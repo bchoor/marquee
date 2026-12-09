@@ -95,6 +95,10 @@ One app for everything, live TV included. Add any M3U or M3U8 playlist with an X
   - **Shared scrub pictures and settings**, so every TV in the house has them.
   - **Plugins**, including WebAssembly ones, for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
 
+![Download on Tears of Steel: the sidecar finds releases through Radarr, Radarr hands one to the download client, and the finished file becomes the top source, from your own library](docs/screens/download.gif)
+
+*The download flow on the emulator, with stand-ins for Radarr, the download client and Jellyfin, and the open film Tears of Steel (© Blender Foundation, CC BY 3.0). The download is shortened and sped up; Marquee itself finds the finished file in the library, ranks it first and plays it.*
+
 ![How Marquee fits together: content sources and info feed the app on your TV; the optional sidecar hosts plugins](docs/screens/how-it-fits.svg)
 
 *Solid arrows work on their own. Dotted links appear only when the optional sidecar is set up.*
