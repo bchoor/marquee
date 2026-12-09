@@ -93,6 +93,9 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype); self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1)); self.end_headers()
         if self.command == "HEAD": return
+        # a cold source (DEMO_TAIL_DELAY seconds): a read in the last tenth of a film, where an index at the end lives,
+        # waits that long, so the player's index read and the stats panel's "Reading the film's index" can be seen
+        if start > size * 0.9 and "/media/" in self.path: time.sleep(float(os.environ.get("DEMO_TAIL_DELAY", "0")))
         with open(path, "rb") as f:
             f.seek(start); left = end - start + 1
             try:
