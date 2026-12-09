@@ -23,6 +23,9 @@ else of a real server, so the app is pointed at it with testServer.
 Every call is logged to LOGFILE as "METHOD path" (grabs as "GRAB item release title", sends as "SEND item key"); stream
 links and bodies are never logged.
 KINDS=movie (or any comma list) limits the kinds the plugin takes (sports-page.sh: no events).
+DEMO_FILM="tt2285752|Tears of Steel|Tears.of.Steel.2012" (README clip, tools/demo): that film's releases carry its name, a grab
+of it reaches 100% in about 12 s and is then "ready" with its file, and DEMO_DONE (a path) is written then, so the stand-in
+Jellyfin (its DEMO_DONE) lists the film in the library. PLUGIN_NAME: the name the plugin gives (default "Test downloads").
 Usage: downloads-standin.py PORT LOGFILE [FILM_URL]"""
 import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,7 +35,7 @@ PORT = int(sys.argv[1]); LOG = open(sys.argv[2], "a")
 FILM = sys.argv[3] if len(sys.argv) > 3 else "http://10.0.2.2:8096/film.mp4"
 EMPTY = os.environ.get("EMPTY") == "1"
 FILE = {"on": os.environ.get("FILE") == "1"}   # event 169 downloaded (tools/screens/tests/sports-library.sh)
-PLUGIN = {"id": "dl", "name": "Test downloads", "kinds": os.environ.get("KINDS", "movie,episode,event").split(","), "send": True}
+PLUGIN = {"id": "dl", "name": os.environ.get("PLUGIN_NAME", "Test downloads"), "kinds": os.environ.get("KINDS", "movie,episode,event").split(","), "send": True}
 
 def release(rid, title, size, quality, source, peers, rejected=False, reason=""):
     return {"id": rid, "title": title, "size": size, "quality": quality, "age_h": 20, "peers": peers, "source": source,
@@ -55,17 +58,30 @@ EPISODE_RELEASES = [
     release("r-ep-720", "Show.S01E02.720p.WEB.h264-GROUP.mkv", 900_000_000, "WEBDL-720p", "Indexer Two", 8),
 ]
 TITLES = {"169": "Abu Dhabi Grand Prix - Race"}
+DEMO = os.environ.get("DEMO_FILM", "").split("|") if os.environ.get("DEMO_FILM") else []
+DEMO_DONE = os.environ.get("DEMO_DONE", "")
+if DEMO:
+    TITLES["m-" + DEMO[0]] = DEMO[1]
+    MOVIE_RELEASES = [dict(r, title=r["title"].replace("Film", DEMO[2]), id=r["id"]) for r in MOVIE_RELEASES]
 
 STREAMS = {}   # info hash -> percent (set by /set, started by send)
 GRABS = {}     # queue key -> {"item", "release", "at"}
 STATE = {"grabs": [], "sends": [], "deleted": [], "removed": []}
 
-def pct_of(g): return min(95.0, 10.0 + 3.0 * (time.time() - g["at"]))
+def demo_item(item): return bool(DEMO) and item == "m-" + DEMO[0]
+
+def pct_of(g):
+    if demo_item(g["item"]):
+        p = min(100.0, 10.0 + 7.5 * (time.time() - g["at"]))
+        if p >= 100 and DEMO_DONE and not os.path.exists(DEMO_DONE): open(DEMO_DONE, "w").write(g["item"])
+        return p
+    return min(95.0, 10.0 + 3.0 * (time.time() - g["at"]))
 
 def entry(key, item, title, pct, size, state, speed, peers):
     left = 100 - pct
+    if demo_item(item): speed = int(size * 0.075)   # the demo's 7.5 % a second, so its time left agrees
     return {"plugin": "dl", "key": key, "item": item, "title": title, "percent": round(pct, 1), "speed": 0 if state == "ready" else speed,
-            "eta_s": 0 if state == "ready" else int(left * 30), "size": size, "done": int(size * pct / 100), "state": state,
+            "eta_s": 0 if state == "ready" else int(left / 7.5 if demo_item(item) else left * 30), "size": size, "done": int(size * pct / 100), "state": state,
             "peers": peers, "cancel_in_s": -1}
 
 def queue():
@@ -73,11 +89,13 @@ def queue():
     for h, p in STREAMS.items():
         out.append(entry(h, "", "Film", p, 4_000_000_000, "ready" if p >= 100 else ("queued" if p <= 0 else "downloading"), 18_000_000, 12))
     for k, g in GRABS.items():
-        out.append(entry(k, g["item"], TITLES.get(g["item"], g["item"]), pct_of(g), g["release"]["size"], "downloading", 3_000_000, -1))
+        pct = pct_of(g)
+        out.append(entry(k, g["item"], TITLES.get(g["item"], g["item"]), pct, g["release"]["size"], "ready" if pct >= 100 else "downloading", 40_000_000, -1))
     return out
 
 def item_state(item):
     if item == "169" and FILE["on"]: return "ready"
+    if demo_item(item) and any(g["item"] == item and pct_of(g) >= 100 for g in GRABS.values()): return "ready"
     return "downloading" if any(g["item"] == item for g in GRABS.values()) else "missing"
 
 class H(BaseHTTPRequestHandler):
@@ -137,7 +155,7 @@ class H(BaseHTTPRequestHandler):
                 else:
                     iid = ""
                 if not iid: return self.send(404, {"error": "no item"})
-                return self.send(200, {"item": {"id": iid, "title": TITLES.get(iid, iid), "state": item_state(iid), "has_file": iid == "169" and FILE["on"]}})
+                return self.send(200, {"item": {"id": iid, "title": TITLES.get(iid, iid), "state": item_state(iid), "has_file": (iid == "169" and FILE["on"]) or (demo_item(iid) and item_state(iid) == "ready")}})
             if method == "GET" and op == "releases":
                 time.sleep(1.5)   # a live search takes a while
                 iid = q.get("item", [""])[0]
