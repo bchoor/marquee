@@ -64,7 +64,7 @@ The emulator is not the problem: download and boot take 77 s. The walk is:
 ### 1. A warm emulator that stays up
 
 - One Android TV emulator (API 31, `tv_1080p`, 1920x1080 at 320 dpi) runs all the time, already booted, on a self-hosted runner with KVM. Candidate: a beelink LXC with `/dev/kvm` passed through (not yet checked that the CT can use KVM).
-- This saves the 77 s of download and boot; the walk changes below save the rest. Tests never boot or reboot it. Between tests the app's data is cleared (`pm clear com.bchoor.marquee`), so every test starts clean.
+- This saves the 77 s of download and boot; the walk changes below save the rest. Tests never boot or reboot it. Between tests the app's data is cleared (`pm clear dev.icaruslab.marquee`), so every test starts clean.
 - Fallback while no runner exists: GitHub's runner with the emulator started from a saved snapshot instead of a cold boot. Measure that boot before relying on it.
 
 ### 2. Build once, install only the APK

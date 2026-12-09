@@ -2,7 +2,7 @@
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
 
 # The Dolby Digital encoder's native side
--keep class com.bchoor.marquee.Ac3Native { *; }
+-keep class dev.icaruslab.marquee.Ac3Native { *; }
 
 # Trailers: NewPipe's extractor (Rhino runs YouTube's player script)
 -keep class org.schabi.newpipe.extractor.** { *; }

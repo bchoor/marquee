@@ -30,7 +30,7 @@
     </queries>
 
     <application
-        android:name="com.bchoor.marquee.marquee.MarqueeApp"
+        android:name="dev.icaruslab.marquee.marquee.MarqueeApp"
         android:allowBackup="false"
         android:largeHeap="true"
         android:banner="@drawable/marquee_banner"
@@ -41,7 +41,7 @@
         android:theme="@style/Theme.Marquee">
 
         <activity
-            android:name="com.bchoor.marquee.marquee.LiveHomeActivity"
+            android:name="dev.icaruslab.marquee.marquee.LiveHomeActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -51,7 +51,7 @@
         <!-- The start page, Who's watching?: the launcher's entry and the task's root. clearTaskOnLaunch: every
              start from the TV's home screen lands on it, also while Marquee runs in the background. -->
         <activity
-            android:name="com.bchoor.marquee.marquee.ProfilePickerActivity"
+            android:name="dev.icaruslab.marquee.marquee.ProfilePickerActivity"
             android:banner="@drawable/marquee_banner"
             android:icon="@mipmap/marquee_launcher"
             android:clearTaskOnLaunch="true"
@@ -69,12 +69,12 @@
              favourite, a Watch Next card) still open Marquee. No launcher entry of its own. -->
         <activity-alias
             android:name="com.notdxbi.dxbi.tv.marquee.ProfilePickerActivity"
-            android:targetActivity="com.bchoor.marquee.marquee.ProfilePickerActivity"
+            android:targetActivity="dev.icaruslab.marquee.marquee.ProfilePickerActivity"
             android:exported="true" />
 
         <!-- Home: opened by the start page once a profile is picked (exported for adb test tools) -->
         <activity
-            android:name="com.bchoor.marquee.marquee.HomeActivity"
+            android:name="dev.icaruslab.marquee.marquee.HomeActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
@@ -82,28 +82,28 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.LoginActivity"
+            android:name="dev.icaruslab.marquee.marquee.LoginActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.NuvioLoginActivity"
+            android:name="dev.icaruslab.marquee.marquee.NuvioLoginActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.TitleActivity"
+            android:name="dev.icaruslab.marquee.marquee.TitleActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.SourcesOverlayActivity"
+            android:name="dev.icaruslab.marquee.marquee.SourcesOverlayActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -111,7 +111,7 @@
             android:theme="@style/Theme.Marquee.OverLive" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.SettingsActivity"
+            android:name="dev.icaruslab.marquee.marquee.SettingsActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -119,7 +119,7 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.LiveSettingsActivity"
+            android:name="dev.icaruslab.marquee.marquee.LiveSettingsActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -128,7 +128,7 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.SearchActivity"
+            android:name="dev.icaruslab.marquee.marquee.SearchActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
@@ -147,7 +147,7 @@
         </activity>
 
         <activity
-            android:name="com.bchoor.marquee.marquee.DiscoverActivity"
+            android:name="dev.icaruslab.marquee.marquee.DiscoverActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -155,7 +155,7 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.PersonActivity"
+            android:name="dev.icaruslab.marquee.marquee.PersonActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -163,20 +163,20 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.DownloadActivity"
+            android:name="dev.icaruslab.marquee.marquee.DownloadActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.TrailerActivity"
+            android:name="dev.icaruslab.marquee.marquee.TrailerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:hardwareAccelerated="true"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.bchoor.marquee.PlayerActivity"
+            android:name="dev.icaruslab.marquee.PlayerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape"

@@ -15,8 +15,8 @@
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
 mkdir -p "$OUT"
 T1=$(date +%s)
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }

@@ -6,7 +6,7 @@
 set -u
 OUT=${OUT:-fold}
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
-P=com.bchoor.marquee
+P=dev.icaruslab.marquee
 mkdir -p "$OUT"
 t0=$(date +%s)
 adb install -r "$APK" >/dev/null

@@ -4,15 +4,15 @@
     xmlns:tools="http://schemas.android.com/tools">
     <application>
         <activity
-            android:name="com.bchoor.marquee.PlayerActivity"
+            android:name="dev.icaruslab.marquee.PlayerActivity"
             android:exported="true"
             tools:replace="android:exported" />
         <activity
-            android:name="com.bchoor.marquee.marquee.TitleActivity"
+            android:name="dev.icaruslab.marquee.marquee.TitleActivity"
             android:exported="true"
             tools:replace="android:exported" />
         <activity
-            android:name="com.bchoor.marquee.marquee.PersonActivity"
+            android:name="dev.icaruslab.marquee.marquee.PersonActivity"
             android:exported="true"
             tools:replace="android:exported" />
     </application>

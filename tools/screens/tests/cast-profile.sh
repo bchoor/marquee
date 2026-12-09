@@ -6,11 +6,11 @@
 set -u
 OUT=${OUT:-cast-profile}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-P=com.bchoor.marquee
-HOME_ACT=$P/com.bchoor.marquee.marquee.HomeActivity
-TITLE_ACT=$P/com.bchoor.marquee.marquee.TitleActivity
-PERSON=com.bchoor.marquee.marquee.PersonActivity
-S=$P/com.bchoor.marquee.marquee.SearchActivity
+P=dev.icaruslab.marquee
+HOME_ACT=$P/dev.icaruslab.marquee.marquee.HomeActivity
+TITLE_ACT=$P/dev.icaruslab.marquee.marquee.TitleActivity
+PERSON=dev.icaruslab.marquee.marquee.PersonActivity
+S=$P/dev.icaruslab.marquee.marquee.SearchActivity
 FILM="--es id tt15239678 --es type movie --es name Dune:_Part_Two"
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
 mkdir -p "$OUT"; : > "$OUT/result.txt"
