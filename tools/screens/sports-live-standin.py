@@ -15,8 +15,7 @@ minutes, Packers @ Bears in 24 hours (tomorrow) and a Tennis match in 3 days (ou
 With DETAIL=1 (sports-page.sh) it also answers as real SSS does for an event's page (/sss/meta/movie/<id>.json: type movie,
 a 1280x720 background served from MEDIA_DIR/event.png, logo = MEDIA_DIR/blank.png (a transparent image), genres the league,
 country, releaseInfo the day, no imdb_id), lists a Cinemeta-like add-on with one film (tt0111161, background
-MEDIA_DIR/film.png, logo MEDIA_DIR/film-logo.png; its streams: none), and is a Marquee server with Radarr (/server.json; its /radarr routes are absent, so the film's
-Download shows as it does when Radarr hasn't the film).
+MEDIA_DIR/film.png, logo MEDIA_DIR/film-logo.png; its streams: none).
 With PLAYBACK=1 (sports-playback.sh): live games whose sources behave as scripted, for the Live TV-style player:
 Lakers @ Celtics (2 sources, answered in 0.6 s), Texans @ Steelers (first answer 1 source after the add-on's wait, SD ms (default 6000),
 6 sources when asked again), Kraken @ Sabres (source 1 broken until MEDIA_DIR/fail1-fixed exists), Ducks @ Jets
@@ -180,7 +179,6 @@ class H(BaseHTTPRequestHandler):
         if DETAIL and p == "/film/manifest.json": return self.send(200, film_manifest())
         if DETAIL and p.startswith("/film/meta/movie/tt0111161"): return self.send(200, {"meta": FILM})
         if DETAIL and p.startswith("/film/stream/"): return self.send(200, {"streams": []})
-        if DETAIL and p == "/server.json": return self.send(200, {"name": "marquee-server", "features": {"radarr": True}})
         if p == "/live/manifest.json": return self.send(200, live_manifest())
         if p.startswith("/live/catalog/tv/"):
             c = p[len("/live/catalog/tv/"):-len(".json")].partition("/")[0]

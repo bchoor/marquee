@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Stand-in Jellyfin for tools/screens/tests/sports-library.sh (PR 344: a downloaded sports replay is a Jellyfin source).
 The app is signed in to it by the debug-only "testJellyfin" extra (TestSeed: user "u1", token "tok"), so there is no
-sign-in call. It answers what app/src/main/java/com/notdxbi/dxbi/tv/marquee/Emby.kt asks:
+sign-in call. It answers what app/src/main/java/dev/icaruslab/marquee/marquee/Emby.kt asks:
   GET /Users/u1/Items?SearchTerm=...   items whose name contains the term (case ignored), Jellyfin-like:
-                                       "Abu Dhabi Grand Prix - Race", an Episode whose Path is Sportarr's file
+                                       "Abu Dhabi Grand Prix - Race", an Episode whose Path is the download plugin's file
                                        "/data/sports/Formula 1/Season 2026/Abu.mkv", with its MediaSources (1080p, mp4);
                                        "The Shawshank Redemption", a Movie with IMDb id tt0111161 (no Path field asked)
                                        Any other query (no SearchTerm): no items

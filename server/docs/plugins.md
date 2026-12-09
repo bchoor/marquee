@@ -11,8 +11,9 @@ the app's calls through to them.
   installed by URL, upload or file path. Private plugins stay private.
 - **No DRM handling.** A plugin hands the player a manifest URL and a licence
   URL. The TV's own Widevine decrypts. Plugins never extract or hold content keys.
-- **Off by default.** With `MARQUEE_PLUGINS` unset every plugin route answers 404
-  (`/plugins` answers an empty list) and nothing else changes.
+- **Off by default.** With `MARQUEE_PLUGINS` unset and nothing installed or
+  added on the admin page, every plugin route answers 404 (`/plugins` answers an
+  empty list) and nothing else changes.
 
 A working reference plugin with no account behind it lives in
 [`examples/plugin-example`](../examples/plugin-example/main.go). Start there.
@@ -24,6 +25,7 @@ A working reference plugin with no account behind it lives in
 | `MARQUEE_PLUGINS` | `id=url,id=url`. `id` is lower-case letters, digits and dashes, and must equal the plugin's manifest `id`. A `file:///….wasm` path or an `https://….wasm` URL installs a WebAssembly plugin (a file is installed again when it changes; a URL once, then updated from the admin page). Any other `http(s)` URL is an HTTP plugin's base URL. |
 | `MARQUEE_PLUGIN_TOKEN` | Optional shared secret. The host sends it on every call to an HTTP plugin as `X-Marquee-Plugin-Token`; a plugin should refuse calls without it. |
 | `MARQUEE_PLUGIN_FETCH_TOKEN` | Optional bearer token for downloading `.wasm` files from GitHub (private release assets). Sent to GitHub hosts only. |
+| `PLUGIN_CATALOGS`, `PLUGIN_HTTP` | Kept in `<data>/settings.json` (mode 600) by the admin page's Browse tab: the catalog list (tokens included) and the HTTP plugins added by address. Not meant to be set by hand. |
 | `MARQUEE_PLUGIN_<ID>__<SECRET>` | A WebAssembly plugin's secret (see below): id and secret upper-cased, `-` as `_`, joined by a **double** underscore, e.g. `MARQUEE_PLUGIN_EXAMPLE__API_KEY`. Wins over a value typed on the admin page. |
 
 The host reads each manifest at start and every 5 minutes, and once more before
@@ -34,7 +36,9 @@ refusing a call to a plugin it thinks is down.
 | Route | Does |
 |---|---|
 | `GET /plugins` | `{"api":1,"plugins":[{"id","up","error","manifest","checked"}]}` |
-| `ANY /plugins/{id}/{op}/{rest...}` | Passed to the plugin as `{op}/{rest...}` with the same method, query and body. `op` is one of `manifest`, `signin`, `catalog`, `stream`, `license`, `settings`; anything else is 404 at the host. |
+| `ANY /plugins/{id}/{op}/{rest...}` | Passed to the plugin as `{op}/{rest...}` with the same method, query and body. `op` is one of `manifest`, `signin`, `catalog`, `stream`, `license`, `settings`, `download`; anything else is 404 at the host. |
+| `GET /downloads` | The queue of every plugin that is up and lists `download`, merged: `{"queue":[Entry + "plugin"],"errors":{"<id>":"why"}}`. `?keys=a,b` goes to each plugin as is. A plugin that errors is skipped and named in `errors` (omitted when empty). |
+| `GET /downloads/plugins` | `[{"id","name","kinds","send"}]` for plugins that are up and list `download`. |
 | `GET /plugins/{id}/stremio/manifest.json` (and `catalog/`, `meta/`, `stream/`) | The plugin as a Stremio add-on, built by the host from the contract below, so the app reuses its rows, title page and sources. Ids are `{id}:{item}`; an episode is `{id}:{series}:{season}:{episode}`. The stream carries `manifestType` and a `drm` object (`type`, `licenseUrl`, `licenseHeaders`) the player hands to its DRM session. An episode card in a row (Up next) stands for its series, with the episode's picture and `S{n} E{n}` name, `posterShape` `landscape` and the episode in `behaviorHints.defaultVideoId`. |
 
 The host sends the plugin `X-Marquee-Client` (the TV's name) and
@@ -147,6 +151,35 @@ the licence bytes. A plugin that always uses the provider's URL may answer 501.
 | `PUT /settings` | Body `{"<id>": value}`. Answer `{"saved":true}`. |
 | `GET /settings/page` | Optional HTML page of the plugin's own (`settings_page: true`), for richer settings such as a curated list of shows. The admin page opens it through the host. Every plugin answer gets `Content-Security-Policy: sandbox allow-scripts allow-forms` and loses `Set-Cookie`, so the page runs on an opaque origin; it calls its own routes with relative URLs, and `/admin/` refuses it. |
 
+### Download: `download`
+
+A plugin that fetches media (a library manager, a cloud download service) lists
+`download` in `capabilities` and adds `"download":{"kinds":["movie"|"episode"|"event"],"send":true|false}`
+to its manifest (`send`: it takes a stream from another plugin at `/download/send`).
+The host parses it and lists the plugin at `GET /downloads/plugins`.
+
+Fields the app shows use neutral words: no protocol or service name.
+
+| Call | Answer |
+|---|---|
+| `GET /download/item?tmdb=&imdb=&tvdb=&season=&episode=&event=` (the ids the app has) | `{"item":{"id","title","state":"missing\|queued\|downloading\|ready","has_file":bool}}` or 404 |
+| `GET /download/releases?item=` | `{"releases":[{"id","title","size","quality","age_h","peers","source","rejected","reason"}]}`; `source` is an indexer's display name, may be empty |
+| `POST /download/grab` `{"item","release"}` | `{"queued":true}` |
+| `POST /download/send` `{"item","stream":<Stremio stream>}` (only if `send`) | `{"queued":true,"to":"display name"}` |
+| `GET /download/queue?keys=a,b` (item ids or stream keys such as an infoHash) | `{"queue":[Entry]}` |
+| `DELETE /download/queue/{key}` | Cancels. `{"ok":true}` |
+| `DELETE /download/item/{item}?files=1` | Removes the item (and its files). |
+| `POST /download/hook` | Webhook target for the plugin's own backend. Answer `{"events":[{"item","state"}]}`. |
+
+`Entry`: `{"key","item","title","percent","speed","eta_s","size","done","state":"queued|downloading|ready|failed|stuck","peers","cancel_in_s"}`.
+
+Events: each event a hook answers is sent on `GET /events` as
+`event: download` with the data `{"type":"download","plugin","item","state"}`.
+While a TV listens to `/events` the host also reads `GET /downloads` every 30 s
+and sends the same event for each queue entry whose state changed since the
+last read (the first read only learns states). A finished item that leaves a
+queue sends nothing; the app asks the plugin's `/download/item`.
+
 ## WebAssembly plugins
 
 A WebAssembly plugin is one `.wasm` file. It runs inside marquee-server on
@@ -217,6 +250,64 @@ plugin off makes its routes answer 404. Compiled code is cached in
 | `PUT /admin/plugins/{id}/enabled` | `{"enabled":bool}` |
 | `DELETE /admin/plugins/{id}` | Removes the file; `?data=drop` also deletes its store and secrets. |
 | `GET /admin/plugins/{id}/secrets`, `PUT …/secrets/{name}` | Which secrets are set and from where (never values); `{"value"}` sets one. |
+
+### Browse, catalogs and HTTP plugins added by address
+
+Settings → Plugins has two tabs. **Installed** is the list above. **Browse**
+lists plugins from one or more **catalogs** and installs them:
+
+- A catalog is a JSON file at a URL. The server ships with one default,
+  `https://raw.githubusercontent.com/bchoor/marquee-plugins/main/catalog.json`.
+  Add more, or remove any (Browse → Catalogs). A catalog may have a token for a
+  private GitHub repo; the server sends it to GitHub hosts over https only, never
+  shows it again and never logs it. Without a stored list the default is used;
+  "Back to the default catalog" restores it.
+- Browse fetches every catalog, merges the lists (the first catalog to list an id
+  wins) and marks each plugin Installed · up/down from the host's own status. A
+  catalog that does not answer is named at the top; the others still show.
+- Each row says what the plugin does: **Play** (it lists `stream`, `catalog`,
+  `signin` or `license`) and/or **Download**, and the kinds it covers.
+- A catalog entry with a `wasm` URL installs through the normal flow (check, show
+  what it asks for, Install). An entry without one is an HTTP service: start it
+  (the entry's `run` hints), then **Add by address** with its base URL. The host
+  reads `GET /manifest` there, takes the plugin's `id` from it, registers it with
+  no restart, and keeps it in `settings.json`, so it is back after a restart. It
+  sits beside the plugins in `MARQUEE_PLUGINS`; an `id` already in use is
+  refused, and one set in `MARQUEE_PLUGINS` wins and cannot be removed from the
+  page. Remove only forgets the address; the service keeps running. The address
+  must be a base URL with no login, query or `#`.
+
+Catalog shape (`api` is 1; unknown fields are ignored):
+
+```json
+{"api":1,"plugins":[{
+  "id":"example-dl","name":"Example download","description":"…",
+  "kinds":["movie","episode"],"capabilities":["download"],"send":true,
+  "env":["EXAMPLE_API_KEY"],"default_listen":":8100",
+  "run":{"go":"go run …","docker":"docker build …"},
+  "wasm":"https://…/plugin.wasm"}]}
+```
+
+`wasm` is optional (an https URL of a WebAssembly plugin); `version` is optional.
+
+**Configure** is on each installed plugin's row. A WebAssembly plugin's declared
+`secrets` get a password field each (stored as above; the environment variable
+wins; values are never shown back). A plugin that lists `settings` in
+`capabilities` gets a form built from its `GET /settings` fields (`text`,
+`secret`, `bool`, `list`); Save sends only the fields changed, to `PUT /settings`,
+and a `secret` field's value is never passed to the page. A plugin that lists
+neither is set up through its own environment. **Test** calls the plugin's
+`GET /manifest` and, when it lists `download`, `GET /download/queue`, and shows
+OK or the plugin's error with every link cut to its host.
+
+| Admin route | Does |
+|---|---|
+| `GET /admin/plugins/catalogs` | `{"catalogs":[{"url","host","has_token"}],"default":bool,"default_url"}` |
+| `PUT /admin/plugins/catalogs` | `{"catalogs":[{"url","token"}]}` replaces the list (at most 10; a `token` left out keeps the stored one, `""` clears it); `{"reset":true}` restores the default. |
+| `GET /admin/plugins/browse` | `{"catalogs":[{"url","host","ok","error","count"}],"plugins":[catalog entry + "catalog","installed","up","installed_kind","installed_version"]}` |
+| `POST /admin/plugins/http` | `{"url"}`: registers an HTTP plugin by base address, no restart. `DELETE /admin/plugins/{id}` removes one added this way. |
+| `GET /admin/plugins/{id}/settings`, `PUT …/settings` | The plugin's own form (secrets without values); `{"<field>": value}` saves. |
+| `POST /admin/plugins/{id}/test` | `{"ok","steps":[{"name","ok","detail"}],"at"}` |
 
 A plugin may map each Marquee profile to a profile of its own account: the
 host passes `profile`, and the plugin keeps the mapping in its store.

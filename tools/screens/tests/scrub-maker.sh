@@ -19,7 +19,7 @@
 # (1 min), with the server, which has no pictures for it.
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-P=com.bchoor.marquee
+P=dev.icaruslab.marquee
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d)
 mkdir -p "$WORK/films" "$WORK/bifs" "$WORK/frames" "$OUT"
@@ -68,7 +68,7 @@ play() {
   echo "{\"t\": $(date +%s.%3N), \"what\": \"play\", \"n\": $1}" >> "$SLOG"
   # (the emulator's own clock, which the app's log lines carry)
   $A shell date +%s.%N > "$OUT/scrub-maker-start$1.txt"; PLAYED=$(date +%s%3N)
-  $A shell am start -n $P/com.notdxbi.dxbi.tv.PlayerActivity \
+  $A shell am start -n $P/dev.icaruslab.marquee.PlayerActivity \
     --es stream "'{\"url\":\"http://10.0.2.2:8096/$2\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"$3}'" >/dev/null
 }
 key() { $A shell input keyevent "$@"; }
@@ -94,7 +94,7 @@ fi
 lg > "$OUT/scrub-maker-play1.txt"
 
 echo "play 2: MP4, a Marquee server with no pictures for it"
-$A shell am start -n $P/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testServer http://10.0.2.2:8097 >/dev/null
+$A shell am start -n $P/dev.icaruslab.marquee.marquee.HomeActivity --es testServer http://10.0.2.2:8097 >/dev/null
 sleep 3
 play 2 film.mp4 ',"scrubKey":"fn-made","scrubTitle":"Scrub test"'
 until_log "ScrubMaker" 20 && until_log "ScrubMaker: upload" 60

@@ -140,9 +140,6 @@ func (s *server) adminOverview(w http.ResponseWriter, r *http.Request) {
 	if c.TMDBToken == "" {
 		note("TMDB has no key.", "Search, Discover and artwork need it.")
 	}
-	if c.RadarrURL == "" || c.RadarrKey == "" {
-		note("Radarr is not set up.", "Downloads stay off.")
-	}
 	if !c.Jellyfin.Configured() && !c.Emby.Configured() {
 		note("No library server.", "Add Jellyfin under Settings, Integrations.")
 	}
@@ -166,7 +163,6 @@ type integration struct {
 var integrations = []integration{
 	{"jellyfin", []string{"JELLYFIN_URL", "JELLYFIN_API_KEY"}, testJellyfin},
 	{"tmdb", []string{"TMDB_TOKEN"}, testTMDB},
-	{"radarr", []string{"RADARR_URL", "RADARR_API_KEY"}, testRadarr},
 }
 
 func integrationOf(id string) *integration {
@@ -397,24 +393,4 @@ func testJellyfin(ctx context.Context, v func(string) string) (bool, string) {
 		return false, refused(code)
 	}
 	return true, fmt.Sprintf("%d films, %d shows", n.MovieCount, n.SeriesCount)
-}
-
-func testRadarr(ctx context.Context, v func(string) string) (bool, string) {
-	b, ok := base(v("RADARR_URL"))
-	if !ok {
-		return false, "The address must start with http:// or https://"
-	}
-	key := v("RADARR_API_KEY")
-	if key == "" {
-		return false, "No API key"
-	}
-	var st struct{ Version string }
-	code, err := call(ctx, "", http.MethodGet, b+"/api/v3/system/status", map[string]string{"X-Api-Key": key}, &st)
-	if err != nil {
-		return false, err.Error()
-	}
-	if code >= 300 {
-		return false, refused(code)
-	}
-	return true, "Radarr " + st.Version
 }

@@ -1,6 +1,6 @@
 # The "before" build is main's app/ with only the test seed wired in (TestSeed.kt is new in this change and stays):
 # the same Continue watching row, channels and splash as the "after" build, so only the change differs
-d = "app/src/main/java/com/notdxbi/dxbi/tv/marquee/"
+d = "app/src/main/java/dev/icaruslab/marquee/marquee/"
 def patch(f, a, b):
     s = open(d + f).read()
     assert a in s, (f, a)

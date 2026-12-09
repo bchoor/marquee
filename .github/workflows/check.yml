@@ -44,8 +44,21 @@ jobs:
 
       - name: Tokens only (no colour typed outside Ui.kt)
         run: |
-          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/com/notdxbi/dxbi/tv/marquee --include=*.kt | grep -v "/Ui.kt:"; then
+          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/dev/icaruslab/marquee/marquee --include=*.kt | grep -v "/Ui.kt:"; then
             echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
+          fi
+
+      - name: Add-ons only (no provider names)
+        run: |
+          # The app sees only add-ons (Bikram, 2026-12-09): no provider is named anywhere in this repo, in code, tests, tools
+          # or docs, the server included. Downloads go through the server's generic /downloads door. Left out: docs/releases/
+          # (past release notes), README.md (the README thread), server/ui/bun.lock (hashes) and this file (it holds the list).
+          # The service names need a non-letter before them, so a word such as JSONArray never matches.
+          words='torrent|easynews|usenet|debrid|altmount|aiostreams|nzb|elfhosted|mediafusion|comet|premiumize|\[RD|\[TB|torbox|(^|[^a-z])(radarr|sonarr|sportarr)'
+          hits=$(git grep -nIiE "$words" -- . ':!docs/releases' ':!server/ui/bun.lock' ':!README.md' ':!.github/workflows/check.yml' || true)
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "::error::A provider is named. The app sees only add-ons: name the add-on, never the service behind it"; exit 1
           fi
 
       - name: Smooth lists (no full-list redraw, no add-on answer read on the main thread)

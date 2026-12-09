@@ -15,8 +15,8 @@
 set -u
 OUT=${OUT:-qr}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
 WORK=$(mktemp -d); mkdir -p "$OUT"; : > "$OUT/result.txt"
 T0=$(date +%s)
 NP=18400; JP=18401

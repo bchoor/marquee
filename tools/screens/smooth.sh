@@ -7,8 +7,8 @@
 set -u -o pipefail
 OUT=${OUT:-smooth}
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
-P=com.bchoor.marquee
-A=$P/com.notdxbi.dxbi.tv.marquee.TitleActivity
+P=dev.icaruslab.marquee
+A=$P/dev.icaruslab.marquee.marquee.TitleActivity
 mkdir -p "$OUT"
 t0=$(date +%s)
 adb install -r "$APK" >/dev/null

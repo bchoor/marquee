@@ -11,7 +11,8 @@ import (
 // of polling. Each event is a name with an empty JSON body; the TV reloads
 // what it names:
 //
-//	event: radarr.queue   the download queue changed (GET /radarr/queue)
+//	event: download       a plugin download changed state; the body is
+//	                      {"type":"download","plugin","item","state"}
 //
 // A comment line every 25 s keeps proxies from closing an idle stream.
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
@@ -30,8 +31,8 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 	defer s.TVs.Live(usage.ClientOf(r.Context()))()
 
-	dl, stopDL := downloads.subscribe(s)
-	defer stopDL()
+	dm, stopDM := downloads.subscribeMsgs(s)
+	defer stopDM()
 	beat := time.NewTicker(25 * time.Second)
 	defer beat.Stop()
 	for {
@@ -41,8 +42,8 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-beat.C:
 			msg = ": ping\n\n"
-		case <-dl:
-			msg = "event: radarr.queue\ndata: {}\n\n"
+		case m := <-dm:
+			msg = m
 		}
 		if _, err := w.Write([]byte(msg)); err != nil {
 			return

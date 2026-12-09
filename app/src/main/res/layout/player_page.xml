@@ -214,7 +214,7 @@
                     style="@style/Player.Time"
                     android:gravity="start" />
 
-                <com.notdxbi.dxbi.tv.player.Timeline
+                <dev.icaruslab.marquee.player.Timeline
                     android:id="@+id/seek_line"
                     android:layout_width="0dp"
                     android:layout_height="32dp"

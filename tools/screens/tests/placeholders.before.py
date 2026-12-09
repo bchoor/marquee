@@ -1,6 +1,6 @@
 # The "before" build is main's app/ with only the test hook "testSlowMs" added (the library answers later),
 # so both builds show the same loading moment and only the change differs
-d = "app/src/main/java/com/notdxbi/dxbi/tv/marquee/"
+d = "app/src/main/java/dev/icaruslab/marquee/marquee/"
 def patch(f, a, b):
     s = open(d + f).read()
     assert a in s, (f, a)

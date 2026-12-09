@@ -16,12 +16,8 @@ import (
 	"github.com/bchoor/marquee/server/internal/meta"
 	"github.com/bchoor/marquee/server/internal/plugins"
 	"github.com/bchoor/marquee/server/internal/prefs"
-	"github.com/bchoor/marquee/server/internal/radarr"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
-	"github.com/bchoor/marquee/server/internal/sonarr"
-	"github.com/bchoor/marquee/server/internal/sportarr"
-	"github.com/bchoor/marquee/server/internal/torbox"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -57,16 +53,11 @@ type Options struct {
 
 	// Each of these is nil when its integration is not configured; its routes
 	// then answer 404 and /server.json reports the feature as false.
-	Library  *mediaserver.Library // Jellyfin and/or Emby
-	TMDB     *meta.TMDB
-	Radarr   *radarr.Client
-	Sportarr *sportarr.Client
-	Sonarr   *sonarr.Client
-	TorBox   *torbox.Client
+	Library *mediaserver.Library // Jellyfin and/or Emby
+	TMDB    *meta.TMDB
 
 	Settings *settings.Store // values set on the admin page
 	TVs      *tvs.Book
-	Grabs    *Grabs // who asked for each download
 
 	Plugins *plugins.Host // always set; with no plugins every route answers 404
 
@@ -97,31 +88,6 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /tmdb/3/{path...}", s.tmdb)
 	mux.HandleFunc("GET /search/people", s.searchPeople)
 	mux.HandleFunc("GET /events", s.events)
-	mux.HandleFunc("GET /jellyfin/{name}", s.pluginFile)
-	mux.HandleFunc("GET /radarr/releases", s.radarrReleases)
-	mux.HandleFunc("POST /radarr/grab", s.radarrGrab)
-	mux.HandleFunc("GET /radarr/queue", s.radarrQueue)
-	mux.HandleFunc("POST /radarr/push", s.radarrPush)
-	mux.HandleFunc("DELETE /radarr/queue/{movieId}", s.radarrCancel)
-	mux.HandleFunc("DELETE /radarr/files/{movieId}", s.radarrDropFiles)
-	mux.HandleFunc("GET /radarr/movie", s.radarrMovie)
-	mux.HandleFunc("DELETE /radarr/movie/{movieId}", s.radarrRemove)
-	mux.HandleFunc("POST /radarr/webhook", s.radarrWebhook)
-	mux.HandleFunc("GET /sportarr/event", s.sportarrEvent)
-	mux.HandleFunc("GET /sportarr/event/{eventId}", s.sportarrGet)
-	mux.HandleFunc("GET /sportarr/releases", s.sportarrReleases)
-	mux.HandleFunc("GET /sportarr/streams", s.sportarrStreams)
-	mux.HandleFunc("POST /sportarr/grab", s.sportarrGrab)
-	mux.HandleFunc("GET /sportarr/queue", s.sportarrQueue)
-	mux.HandleFunc("DELETE /sportarr/queue/{eventId}", s.sportarrCancel)
-	mux.HandleFunc("GET /sonarr/episode", s.sonarrEpisode)
-	mux.HandleFunc("GET /sonarr/episode/{episodeId}", s.sonarrGet)
-	mux.HandleFunc("GET /sonarr/releases", s.sonarrReleases)
-	mux.HandleFunc("POST /sonarr/grab", s.sonarrGrab)
-	mux.HandleFunc("GET /sonarr/queue", s.sonarrQueue)
-	mux.HandleFunc("DELETE /sonarr/queue/{episodeId}", s.sonarrCancel)
-	mux.HandleFunc("GET /torbox/status", s.torboxStatus)
-	mux.HandleFunc("POST /torbox/cancel", s.torboxCancel)
 	mux.HandleFunc("GET /{$}", s.uiFile)
 	mux.HandleFunc("GET /ui/{path...}", s.uiFile)
 	mux.HandleFunc("GET /assets/{path...}", s.uiFile)
@@ -134,6 +100,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("PUT /prefs", s.prefsPut)
 
 	mux.HandleFunc("GET /plugins", s.pluginList)
+	mux.HandleFunc("GET /downloads", s.downloadQueue)
+	mux.HandleFunc("GET /downloads/plugins", s.downloadPlugins)
 	mux.HandleFunc("/plugins/{id}/{op}", s.pluginCall)
 	mux.HandleFunc("/plugins/{id}/{op}/{rest...}", s.pluginCall)
 
@@ -147,6 +115,13 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("PUT /admin/settings/{id}", s.adminSave)
 	mux.HandleFunc("POST /admin/settings/{id}/test", s.adminTest)
 	mux.HandleFunc("GET /admin/plugins", s.adminPlugins)
+	mux.HandleFunc("GET /admin/plugins/catalogs", s.adminPluginCatalogs)
+	mux.HandleFunc("PUT /admin/plugins/catalogs", s.adminPluginCatalogsSet)
+	mux.HandleFunc("GET /admin/plugins/browse", s.adminPluginBrowse)
+	mux.HandleFunc("POST /admin/plugins/http", s.adminPluginAddHTTP)
+	mux.HandleFunc("POST /admin/plugins/{id}/test", s.adminPluginTest)
+	mux.HandleFunc("GET /admin/plugins/{id}/settings", s.adminPluginSettings)
+	mux.HandleFunc("PUT /admin/plugins/{id}/settings", s.adminPluginSettingsSet)
 	mux.HandleFunc("POST /admin/plugins/check", s.adminPluginCheck)
 	mux.HandleFunc("POST /admin/plugins/install", s.adminPluginInstall)
 	mux.HandleFunc("POST /admin/plugins/{id}/check", s.adminPluginUpdateCheck)
@@ -210,25 +185,15 @@ func (s *server) serverDoc(w http.ResponseWriter, _ *http.Request) {
 		"version": config.Version,
 		"api":     1,
 		"features": map[string]bool{
-			"scrub":    scrubOn,
-			"tmdb":     s.TMDB.Up(),
-			"events":   true,
-			"radarr":   s.Radarr.Up(),
-			"sportarr": s.Sportarr.Up(),
-			"sonarr":   s.Sonarr.Up(),
-			"altmount": s.altmountOn(),
-			"torbox":   s.TorBox.Up(),
-			"ui":       s.uiReady(),
+			"scrub":  scrubOn,
+			"tmdb":   s.TMDB.Up(),
+			"events": true,
+			"ui":     s.uiReady(),
 		},
 		"configured": map[string]bool{
 			"jellyfin": c.Jellyfin.Configured(),
 			"emby":     c.Emby.Configured(),
 			"tmdb":     c.TMDBToken != "",
-			"radarr":   c.RadarrURL != "" && c.RadarrKey != "",
-			"sportarr": c.SportarrURL != "" && c.SportarrKey != "",
-			"sonarr":   c.SonarrURL != "" && c.SonarrKey != "",
-			"altmount": c.AltMountURL != "" && c.AltMountKey != "",
-			"torbox":   c.TorBoxKey != "",
 		},
 	}
 	writeJSON(w, http.StatusOK, "public, max-age=60", doc)
@@ -369,8 +334,7 @@ func noSandboxedAdmin(next http.Handler) http.Handler {
 }
 
 // auth enforces SERVER_TOKEN: "Authorization: Bearer <t>" or a "/k/<t>/" path
-// prefix, which is stripped before routing. /healthz, /icon.png and the
-// /jellyfin/ plugin catalog are always open.
+// prefix, which is stripped before routing. /healthz and /icon.png are always open.
 func (s *server) auth(next http.Handler) http.Handler {
 	token := s.Config.Token
 	if token == "" {
@@ -380,7 +344,7 @@ func (s *server) auth(next http.Handler) http.Handler {
 		return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/icon.png" || strings.HasPrefix(r.URL.Path, "/jellyfin/") || uiPath(r.URL.Path) {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/icon.png" || uiPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}

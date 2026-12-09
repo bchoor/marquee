@@ -18,7 +18,9 @@ import {
   TileRow,
 } from '@columenlabs/lumen-ui';
 import { Button } from '@columenlabs/lumen-ui/ui/button';
+import { Badge } from '@columenlabs/lumen-ui/ui/badge';
 import { Input } from '@columenlabs/lumen-ui/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@columenlabs/lumen-ui/ui/tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BellIcon,
@@ -307,7 +309,6 @@ function Integrations() {
     <LumenExpandList defaultOpen="jellyfin">
       <ServerConn s={s} id="jellyfin" name="Jellyfin" prefix="JELLYFIN" info="Your film and show library. Its own scrub pictures are passed on to the TVs." />
       <KeyConn s={s} id="tmdb" name="TMDB" env="TMDB_TOKEN" label="TMDB API key or read token" url="https://www.themoviedb.org/settings/api" info="Search, Discover, browsing rows and artwork." />
-      <ServerConn s={s} id="radarr" name="Radarr" prefix="RADARR" info="Downloads. The server asks Radarr; it never talks to download clients." />
     </LumenExpandList>
   );
 }
@@ -391,7 +392,16 @@ type PluginEntry = {
   granted_secrets: string[];
   prev?: { version: string };
 };
-type PluginStatus = { id: string; kind: 'wasm' | 'http'; up: boolean; disabled?: boolean; error?: string; manifest?: { name: string; version: string; settings_page?: boolean } };
+type PluginStatus = {
+  id: string;
+  kind: 'wasm' | 'http';
+  up: boolean;
+  disabled?: boolean;
+  error?: string;
+  origin?: 'env' | 'added';
+  host?: string;
+  manifest?: { name: string; version: string; settings_page?: boolean; capabilities?: string[] };
+};
 type PluginCheck = {
   staged: string;
   sha256: string;
@@ -550,6 +560,316 @@ function PluginSecrets({ id }: { id: string }) {
   );
 }
 
+/** The plugin's own settings form (its GET /settings), as the plugin declares it. Secrets are never shown back. */
+type SettingFieldDef = { id: string; label?: string; type: 'text' | 'secret' | 'bool' | 'list'; value?: unknown; set: boolean };
+
+function PluginSettingsForm({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['plugins', id, 'settings'], queryFn: () => api<{ fields: SettingFieldDef[] }>(`/admin/plugins/${id}/settings`), retry: false });
+  const [vals, setVals] = useState<Record<string, unknown>>({});
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
+  if (q.isError) return <p className="text-destructive text-xs">{(q.error as Error).message}</p>;
+  const fields = q.data?.fields ?? [];
+  if (!fields.length) return null;
+  const dirty = Object.keys(vals).length > 0;
+  const shown = (f: SettingFieldDef) => (f.id in vals ? vals[f.id] : f.value);
+  return (
+    <div className="flex flex-col gap-3">
+      {fields.map((f) => (
+        <SettingField key={f.id} label={f.label || f.id}>
+          {f.type === 'bool' ? (
+            <input type="checkbox" className="size-4" checked={!!shown(f)} onChange={(e) => setVals({ ...vals, [f.id]: e.target.checked })} />
+          ) : f.type === 'list' ? (
+            <Input value={Array.isArray(shown(f)) ? (shown(f) as string[]).join(', ') : String(shown(f) ?? '')} placeholder="one, two" onChange={(e) => setVals({ ...vals, [f.id]: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
+          ) : (
+            <Input
+              type={f.type === 'secret' ? 'password' : 'text'}
+              value={String(shown(f) ?? '')}
+              placeholder={f.type === 'secret' ? (f.set ? 'set' : 'not set') : ''}
+              onChange={(e) => setVals({ ...vals, [f.id]: e.target.value })}
+            />
+          )}
+        </SettingField>
+      ))}
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!dirty}
+          onClick={async () => {
+            setMsg(undefined);
+            try {
+              await api(`/admin/plugins/${id}/settings`, json('PUT', vals, 20_000));
+              setVals({});
+              setMsg({ ok: true, text: 'Saved' });
+              await qc.invalidateQueries({ queryKey: ['plugins', id, 'settings'] });
+            } catch (e) {
+              setMsg({ ok: false, text: (e as Error).message });
+            }
+          }}
+        >
+          Save
+        </Button>
+        {msg && <span className={msg.ok ? 'text-xs' : 'text-destructive text-xs'}>{msg.text}</span>}
+      </div>
+    </div>
+  );
+}
+
+type TestResult = { ok: boolean; steps: { name: string; ok: boolean; detail: string }[]; at: string };
+
+/** Calls the plugin's GET /manifest (and /download/queue for a download plugin) and says OK or why not. */
+function PluginTest({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const [res, setRes] = useState<TestResult>();
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="flex flex-col gap-2" data-testid={`test-${id}`}>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setErr(undefined);
+            try {
+              setRes(await api<TestResult>(`/admin/plugins/${id}/test`, { method: 'POST', timeoutMs: 35_000 }));
+              await qc.invalidateQueries({ queryKey: ['plugins'] });
+            } catch (e) {
+              setRes(undefined);
+              setErr((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? 'Testing…' : 'Test'}
+        </Button>
+        {res && <Badge variant={res.ok ? 'success' : 'destructive'}>{res.ok ? 'OK' : 'Failed'}</Badge>}
+      </div>
+      {res?.steps.map((t) => (
+        <p key={t.name} className={t.ok ? 'text-muted-foreground text-xs' : 'text-destructive text-xs'}>
+          {t.ok ? 'OK' : 'Failed'}: {t.name} · {t.detail}
+        </p>
+      ))}
+      {err && <p className="text-destructive text-xs">{err}</p>}
+    </div>
+  );
+}
+
+/* ---------- Browse ---------- */
+
+type CatalogPlugin = {
+  id: string;
+  name: string;
+  description: string;
+  version?: string;
+  kinds: string[];
+  capabilities: string[];
+  send: boolean;
+  env?: string[];
+  default_listen?: string;
+  run?: Record<string, string>;
+  wasm?: string;
+  catalog: string;
+  installed: boolean;
+  up: boolean;
+  installed_kind?: string;
+  installed_version?: string;
+};
+type BrowseResult = { catalogs: { url: string; host: string; ok: boolean; error?: string; count: number }[]; plugins: CatalogPlugin[] };
+type CatalogList = { catalogs: { url: string; host: string; has_token: boolean }[]; default: boolean };
+
+const KIND_WORDS: Record<string, string> = { movie: 'movies', episode: 'episodes', event: 'events' };
+const PLAY_CAPS = ['stream', 'catalog', 'signin', 'license'];
+
+function What({ p }: { p: CatalogPlugin }) {
+  const play = p.capabilities.some((c) => PLAY_CAPS.includes(c));
+  const dl = p.capabilities.includes('download');
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {play && <Badge variant="info">Play</Badge>}
+      {dl && <Badge variant="secondary">Download</Badge>}
+      {p.kinds.length > 0 && <span className="text-muted-foreground text-xs">{p.kinds.map((k) => KIND_WORDS[k] ?? k).join(', ')}</span>}
+    </div>
+  );
+}
+
+/** Registers a running plugin service by its base address, with no restart. */
+function AddByAddress({ p, onDone }: { p?: CatalogPlugin; onDone: () => void }) {
+  const [url, setUrl] = useState('');
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex gap-2">
+        <Input
+          value={url}
+          aria-label={p ? `Address of ${p.id}` : 'Plugin address'}
+          placeholder={`http://host${p?.default_listen ?? ':8100'}`}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!url.trim() || busy}
+          onClick={async () => {
+            setBusy(true);
+            setErr(undefined);
+            try {
+              await api('/admin/plugins/http', json('POST', { url: url.trim() }, 20_000));
+              setUrl('');
+              onDone();
+            } catch (e) {
+              setErr((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Add by address
+        </Button>
+      </div>
+      {err && <p className="text-destructive text-xs">{err}</p>}
+    </div>
+  );
+}
+
+function CatalogEditor() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['plugins', 'catalogs'], queryFn: () => api<CatalogList>('/admin/plugins/catalogs') });
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [err, setErr] = useState<string>();
+  const save = async (body: unknown) => {
+    setErr(undefined);
+    try {
+      await api('/admin/plugins/catalogs', json('PUT', body));
+      await qc.invalidateQueries({ queryKey: ['plugins', 'catalogs'] });
+      await qc.invalidateQueries({ queryKey: ['plugins', 'browse'] });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const list = q.data?.catalogs ?? [];
+  return (
+    <div className="flex flex-col gap-2">
+      {list.map((c) => (
+        <div key={c.url} className="flex items-center gap-2 text-xs">
+          <span className="min-w-0 flex-1 truncate" title={c.host}>
+            {c.url}
+            {c.has_token ? ' · token set' : ''}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => save({ catalogs: list.filter((x) => x.url !== c.url).map((x) => ({ url: x.url })) })}>
+            Remove
+          </Button>
+        </div>
+      ))}
+      <SettingField label="Add a catalog" info="A catalog.json address. The token is for a private GitHub repo and is only sent to GitHub.">
+        <div className="flex flex-col gap-2">
+          <Input value={url} placeholder="https://…/catalog.json" aria-label="Catalog address" onChange={(e) => setUrl(e.target.value)} />
+          <div className="flex gap-2">
+            <Input type="password" value={token} placeholder="token (optional)" aria-label="Catalog token" onChange={(e) => setToken(e.target.value)} />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!url.trim()}
+              onClick={async () => {
+                await save({ catalogs: [...list.map((x) => ({ url: x.url })), { url: url.trim(), token }] });
+                setUrl('');
+                setToken('');
+              }}
+            >
+              Add catalog
+            </Button>
+          </div>
+        </div>
+      </SettingField>
+      {q.data && !q.data.default && (
+        <div>
+          <Button size="sm" variant="outline" onClick={() => save({ reset: true })}>
+            Back to the default catalog
+          </Button>
+        </div>
+      )}
+      {err && <p className="text-destructive text-xs">{err}</p>}
+    </div>
+  );
+}
+
+function BrowsePlugins() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['plugins', 'browse'], queryFn: () => api<BrowseResult>('/admin/plugins/browse', { timeoutMs: 25_000 }), retry: false });
+  const { run, dialogs, err } = useInstall();
+  const [open, setOpen] = useState<string>();
+  const done = async () => {
+    setOpen(undefined);
+    await qc.invalidateQueries({ queryKey: ['plugins'] });
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      {q.isError && <p className="text-destructive text-sm">{(q.error as Error).message}</p>}
+      {!q.data && !q.isError && <p className="text-muted-foreground text-sm">Loading…</p>}
+      {q.data?.catalogs.filter((c) => !c.ok).map((c) => (
+        <p key={c.url} className="text-destructive text-xs">
+          Catalog at {c.host}: {c.error}
+        </p>
+      ))}
+      <div className="flex flex-col gap-2" data-testid="browse-list">
+        {q.data?.plugins.map((p) => (
+          <div key={p.id} className="flex flex-col gap-2 rounded-md border p-3" data-testid={`browse-${p.id}`}>
+            <div className="flex items-start gap-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-sm">{p.name}</span>
+                  <span className="text-muted-foreground text-xs">{p.id}</span>
+                </div>
+                <p className="text-muted-foreground text-xs">{p.description}</p>
+                <What p={p} />
+              </div>
+              {p.installed ? (
+                <Badge variant={p.up ? 'success' : 'warning'}>{p.up ? 'Installed · up' : 'Installed · down'}</Badge>
+              ) : p.wasm ? (
+                <Button size="sm" variant="outline" onClick={() => run(() => api<PluginCheck>('/admin/plugins/check', json('POST', { source: p.wasm }, 120_000)))}>
+                  Install
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => setOpen(open === p.id ? undefined : p.id)}>
+                  Install
+                </Button>
+              )}
+            </div>
+            {open === p.id && !p.installed && (
+              <div className="flex flex-col gap-2 text-xs">
+                <p className="text-muted-foreground">
+                  This one runs as its own service. Start it{p.run?.docker ? ' (Docker)' : ''}, then give its address. It is read from its own environment: {(p.env ?? []).join(', ') || 'none'}.
+                </p>
+                {p.run?.go && <code className="bg-muted rounded px-2 py-1">{p.run.go}</code>}
+                {p.run?.docker && <code className="bg-muted rounded px-2 py-1">{p.run.docker}</code>}
+                <AddByAddress p={p} onDone={done} />
+              </div>
+            )}
+          </div>
+        ))}
+        {q.data && q.data.plugins.length === 0 && <p className="text-muted-foreground text-sm">No plugins in the catalogs.</p>}
+      </div>
+      {err && <p className="text-destructive text-xs">{err}</p>}
+      {dialogs}
+      <SettingField label="A plugin that is not in a catalog" info="The base address of a running plugin service, such as http://host:8100. Its id comes from its manifest.">
+        <AddByAddress onDone={done} />
+      </SettingField>
+      <details>
+        <summary className="cursor-pointer text-sm">Catalogs</summary>
+        <div className="pt-2">
+          <CatalogEditor />
+        </div>
+      </details>
+    </div>
+  );
+}
+
 function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
   const qc = useQueryClient();
   const { run, dialogs, err } = useInstall();
@@ -584,6 +904,11 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
           </a>
         )}
         {e && <PluginSecrets id={id} />}
+        {st?.up && st.manifest?.capabilities?.includes('settings') && <PluginSettingsForm id={id} />}
+        {st?.kind === 'http' && st.up && !st.manifest?.capabilities?.includes('settings') && (
+          <p className="text-muted-foreground">This plugin is set up through its own environment (see its README); nothing to fill in here.</p>
+        )}
+        {st && !(e && !e.enabled) && <PluginTest id={id} />}
         {e && (
           <div className="flex flex-wrap gap-2">
             {e.source !== 'upload' && (
@@ -610,7 +935,27 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
             </LumenConfirm>
           </div>
         )}
-        {!e && <p className="text-muted-foreground">Set in MARQUEE_PLUGINS as an HTTP service.</p>}
+        {!e && st?.kind === 'http' && (
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground">
+              {st.origin === 'added' ? `HTTP service at ${st.host}, added on this page.` : 'Set in MARQUEE_PLUGINS as an HTTP service.'}
+            </p>
+            {st.origin === 'added' && (
+              <div>
+                <LumenConfirm
+                  title={`Remove ${id}?`}
+                  description="The server stops using this address. The service itself keeps running."
+                  action="Remove"
+                  onConfirm={() => act(() => api(`/admin/plugins/${id}`, { method: 'DELETE' }))}
+                >
+                  <Button size="sm" variant="outline">
+                    Remove…
+                  </Button>
+                </LumenConfirm>
+              </div>
+            )}
+          </div>
+        )}
         {(err || problem) && <p className="text-destructive text-xs">{err || problem}</p>}
         {dialogs}
       </div>
@@ -618,7 +963,7 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
   );
 }
 
-function PluginsSettings() {
+function InstalledPlugins() {
   const q = usePlugins();
   if (q.isError) return <p className="text-destructive text-sm">{(q.error as Error).message}</p>;
   if (!q.data) return <p className="text-muted-foreground text-sm">Loading…</p>;
@@ -635,6 +980,23 @@ function PluginsSettings() {
       )}
       <AddPlugin />
     </div>
+  );
+}
+
+function PluginsSettings() {
+  return (
+    <Tabs defaultValue="installed">
+      <TabsList>
+        <TabsTrigger value="installed">Installed</TabsTrigger>
+        <TabsTrigger value="browse">Browse</TabsTrigger>
+      </TabsList>
+      <TabsContent value="installed" className="pt-3">
+        <InstalledPlugins />
+      </TabsContent>
+      <TabsContent value="browse" className="pt-3">
+        <BrowsePlugins />
+      </TabsContent>
+    </Tabs>
   );
 }
 

@@ -22,8 +22,8 @@ set -u
 OUT=${OUT:-screens}
 PORT=${PORT:-8098}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 mkdir -p "$OUT" "$WORK/h" "$WORK/h1080"

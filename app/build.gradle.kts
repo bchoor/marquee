@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Release signing: keystore.properties (not in git) or the DXBI_TV_KEYSTORE* environment variables in CI.
+// Release signing: keystore.properties (not in git) or the MARQUEE_KEYSTORE* environment variables in CI.
 // It's the key Marquee has always been signed with, so a new build installs over the one on the TV.
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
@@ -31,11 +31,11 @@ val releaseSplits = gradle.startParameter.taskNames.any { it.contains("Release",
 
 android {
     // (the Kotlin package keeps the name of the code Marquee was built from)
-    namespace = "com.notdxbi.dxbi.tv"
+    namespace = "dev.icaruslab.marquee"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.bchoor.marquee"
+        applicationId = "dev.icaruslab.marquee"
         minSdk = 24
         targetSdk = 35
         // 0.1.99 was the last code of the old formula (30000 + MAJOR*10000 + MINOR*100 + PATCH = 30199); from 0.1.100 on, PATCH has 3 digits
@@ -51,7 +51,7 @@ android {
 
     // Two builds of the same app (same id and key, so either installs over the other):
     //   full  everything, for our own TVs and the GitHub releases
-    //   play  the Google Play build: no NewPipe trailers, no Radarr, no home-network defaults, TVs only
+    //   play  the Google Play build: no NewPipe trailers, no downloads, no home-network defaults, TVs only
     flavorDimensions += "store"
     productFlavors {
         create("full") {
@@ -73,12 +73,12 @@ android {
 
     signingConfigs {
         create("release") {
-            val store = signingValue("storeFile", "DXBI_TV_KEYSTORE")
+            val store = signingValue("storeFile", "MARQUEE_KEYSTORE")
             if (store != null) {
                 storeFile = rootProject.file(store)
-                storePassword = signingValue("storePassword", "DXBI_TV_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "DXBI_TV_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "DXBI_TV_KEY_PASSWORD")
+                storePassword = signingValue("storePassword", "MARQUEE_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "MARQUEE_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "MARQUEE_KEY_PASSWORD")
             }
         }
     }
@@ -88,7 +88,7 @@ android {
             // the emulator is x86 (left off while the release splits are on: the two can't be set together)
             if (!releaseSplits) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
         }
-        // Marquee Dev: the debug build as its own app (com.bchoor.marquee.dev), so a test build installs beside
+        // Marquee Dev: the debug build as its own app (dev.icaruslab.marquee.dev), so a test build installs beside
         // Marquee on the Cube without replacing it. One fixed ID: every Dev build updates the same Dev app.
         // Its label comes from src/dev/res. assembleFullDev builds it; debug (the emulator tests) is unchanged.
         create("dev") {
@@ -101,7 +101,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (signingValue("storeFile", "DXBI_TV_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")
+            if (signingValue("storeFile", "MARQUEE_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

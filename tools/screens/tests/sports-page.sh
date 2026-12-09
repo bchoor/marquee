@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Sports replay page (criteria: project file sports-detail/criteria.md), R1-R4, under 2 minutes, stand-ins only:
 # tools/screens/sports-live-standin.py with DETAIL=1 is a Stremio API with SerioussportSync (UFC, F1), Nuvio Live Sports
-# and a Cinemeta-like add-on with one film (tt0111161), and a Marquee server with Radarr. SSS's meta answers the
+# and a Cinemeta-like add-on with one film (tt0111161); tools/screens/downloads-standin.py (KINDS=movie) is the Marquee server
+# with a download plugin that takes films only. SSS's meta answers the
 # Abu Dhabi Grand Prix (f1:AbuDhabiGrandPrix) as the real add-on does: type movie, a 1280x720 background (made here:
 # grey with a red, green, blue and yellow 160 px square in its four corners), a blank logo, genres ["Formula 1"],
 # country, releaseInfo 2025-12-07, no imdb_id. The page is opened by remote: Sports > RERUNS > F1 > Abu Dhabi Grand Prix.
 #  R1 the replay page's icon row has no Download, Cancel download or Replace your copy (uiautomator content-desc),
-#     with Radarr on (the film page in R4 shows Download from the same server)
+#     with a server whose plugin takes no events (the film page in R4 shows Download from the same server)
 #  R2 the header picture's ImageView is 16:9 (bounds, within 2 px) and the whole image shows: in the screenshot's
 #     crop of it, the four corner squares are there and square (a cropped picture cuts their height), each about
 #     160/1280 of the width
@@ -21,19 +22,20 @@ OUT=${OUT:-sports-page}
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
 MAIN_APK=${MAIN_APK:-}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
-TITLE_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
+TITLE_ACT=$PKG/dev.icaruslab.marquee.marquee.TitleActivity
 WORK=$(mktemp -d); mkdir -p "$OUT"; : > "$OUT/result.txt"
 T0=$(date +%s)
-PORT=${PORT:-18520}
+PORT=${PORT:-18520}; SERVER=${SERVER:-18521}
 ffmpeg -loglevel error -y -f lavfi -i "color=c=gray:s=1280x720" -vf "drawbox=x=0:y=0:w=160:h=160:c=red:t=fill,drawbox=x=1120:y=0:w=160:h=160:c=lime:t=fill,drawbox=x=0:y=560:w=160:h=160:c=blue:t=fill,drawbox=x=1120:y=560:w=160:h=160:c=yellow:t=fill" -frames:v 1 "$WORK/event.png"
 ffmpeg -loglevel error -y -f lavfi -i "color=c=black@0.0:s=400x150,format=rgba" -frames:v 1 "$WORK/blank.png"
 ffmpeg -loglevel error -y -f lavfi -i "color=c=teal:s=1280x720" -frames:v 1 "$WORK/film.png"
 ffmpeg -loglevel error -y -f lavfi -i "color=c=white:s=480x120" -frames:v 1 "$WORK/film-logo.png"
 DETAIL=1 python3 -I tools/screens/sports-live-standin.py $PORT "$WORK/standin.log" "$WORK" & PS=$!
-trap 'kill $PS 2>/dev/null' EXIT
-B=http://10.0.2.2:$PORT
+KINDS=movie python3 -I tools/screens/downloads-standin.py $SERVER "$WORK/server.log" & PD=$!
+trap 'kill $PS $PD 2>/dev/null' EXIT
+B=http://10.0.2.2:$PORT; S=http://10.0.2.2:$SERVER
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fi | tee -a "$OUT/result.txt"; [ "$2" = 1 ] || fail=1; }
 log() { $A logcat -d -s MarqueeSports:D 2>/dev/null; }
@@ -72,7 +74,7 @@ $A shell settings put global window_animation_scale 0; $A shell settings put glo
 $A shell pm clear $PKG >/dev/null
 
 # --- Sports > RERUNS > F1 > Abu Dhabi Grand Prix, by remote
-$A logcat -c; $A shell am start -n $HOME_ACT --es testStremio $B/api --es testServer $B --es page sports >/dev/null
+$A logcat -c; $A shell am start -n $HOME_ACT --es testStremio $B/api --es testServer $S --es page sports >/dev/null
 p=$(waitpanel "> RERUNS=4 @" 25)
 # Down from the first LIVE sport to RERUNS (LIVE: 2 sports, then UPCOMING), OK, Down to F1
 for _ in 1 2 3; do key 20; done
@@ -95,8 +97,8 @@ ricons=$(icons "$OUT/replay.xml")
 
 # --- R1: no Download, Cancel download or Replace your copy anywhere on the page
 bad=$(grep -o -E 'content-desc="(Download|Cancel download|Replace your copy)"' "$OUT/replay.xml" | paste -sd, -)
-radarr=$(grep -c 'GET /server.json' "$WORK/standin.log")
-res R1 $([ "$(front)" = TitleActivity ] && [ -z "$bad" ] && [ -n "$ricons" ] && echo 1 || echo 0) "icons='$ricons' download-type icons='$bad' server.json asked=$radarr"
+asked=$(grep -c 'GET /downloads/plugins' "$WORK/server.log")
+res R1 $([ "$(front)" = TitleActivity ] && [ -z "$bad" ] && [ -n "$ricons" ] && echo 1 || echo 0) "icons='$ricons' download-type icons='$bad' plugin list asked=$asked"
 
 # --- R2: the picture's box is 16:9 and the whole image shows (corner squares present and square)
 box=$(picture "$OUT/replay.xml")
@@ -151,10 +153,10 @@ PY
 )
 res R3 "${r3%% *}" "${r3#* }"
 
-# --- R4: a film's page, as on main (Download from the same Radarr server, thumbs, More like this, its banner)
+# --- R4: a film's page, as on main (Download from the same server, thumbs, More like this, its banner)
 film() {
     $A shell am force-stop $PKG; $A logcat -c
-    $A shell am start -n $HOME_ACT --es testStremio $B/api --es testServer $B >/dev/null; sleep 3
+    $A shell am start -n $HOME_ACT --es testStremio $B/api --es testServer $S >/dev/null; sleep 3
     $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'The Shawshank Redemption'" >/dev/null
     waitnode "Download" 12
     sleep 1.5
@@ -188,6 +190,6 @@ has() { echo ",$ficons," | grep -qF ",$1,"; }
 res R4 $(has Download && has "Thumbs up" && has "Thumbs down" && has "More like this" && [ "$banner_ok" = 1 ] && echo 1 || echo 0) "icons='$ficons' $same"
 
 $A logcat -d > "$OUT/logcat.txt" 2>/dev/null
-cp "$WORK/standin.log" "$OUT/standin.log"
+cp "$WORK/standin.log" "$OUT/standin.log"; cp "$WORK/server.log" "$OUT/server.log"
 echo "took $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail

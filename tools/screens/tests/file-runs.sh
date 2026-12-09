@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Usenet (AltMount) cards' own running time and languages, read from their files automatically, one at a time, in
-# list order (Bikram, 2026-12-08 16:20 UTC: "I want it to be automatically done ... just do one at a time ... go in
-# sequence one at a time"). Stand-ins (debug hook testUsenet): two Usenet cards shaped as marquee-server's AltMount
-# streams, files of 6 min (audio tagged fre + eng) and 2 min (audio untagged, release name says FRENCH), served slowly
-# (32 KB/s, so each 64 KB read takes ~2 s) by scrub-maker.py; and a Torrentio-style card whose title carries 🇬🇧 / 🇮🇹.
+# Cards with no running time of their own: its own running time and languages, read from the file automatically, one at
+# a time, in list order (Bikram, 2026-12-08 16:20 UTC: "I want it to be automatically done ... just do one at a time ...
+# go in sequence one at a time"). Stand-ins (debug hook testNoRuntime): two cards with no running time, files of 6 min
+# (audio tagged fre + eng) and 2 min (audio untagged, release name says FRENCH), served slowly (32 KB/s, so each 64 KB
+# read takes ~2 s) by scrub-maker.py; and a card whose title carries a running time and 🇬🇧 / 🇮🇹.
 # The remote is never moved. Read from tag MarqueeRuns and the screen (uiautomator, once the reads are done):
-#   C1 with no key pressed, both Usenet cards end with their own time ("6m", "2m"), no "≈" left on them
+#   C1 with no key pressed, both cards end with their own time ("6m", "2m"), no "≈" left on them
 #   C2 one at a time, in list order: the long file's read ends before the short file's read starts
 #   C3 a card waiting for its read pulses ("·°·", log "(pulsing)"), and stops once its time is in
 #   C4 the long card shows 🇫🇷 and 🇬🇧 (its file's audio tracks)
 #   C5 the short card shows 🇫🇷 (its release name) and nothing more (its tracks are untagged)
-#   C6 the Torrentio card shows 🇬🇧 and 🇮🇹 (its title's flags)
+#   C6 the flags card shows 🇬🇧 and 🇮🇹 (its title's flags)
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
+PKG=dev.icaruslab.marquee
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d)
 mkdir -p "$WORK/films" "$WORK/bifs" "$OUT"
@@ -24,25 +24,25 @@ mkv long.mkv 360 -f lavfi -i "sine=duration=360" -f lavfi -i "sine=duration=360"
 mkv short.mkv 120 -f lavfi -i "sine=duration=120" -map 0:v -map 1:a
 SOURCE_BYTES_PER_S=32768 SOURCE_PORT=$PORT MARQUEE_PORT=$((PORT + 1)) python3 "$HERE/scrub-maker.py" "$WORK/films" "$WORK/bifs" "$OUT/file-runs-server.log" </dev/null >/dev/null 2>&1 &
 SERVER=$!
-trap 'kill $SERVER 2>/dev/null; $A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testUsenet "" >/dev/null 2>&1' EXIT
+trap 'kill $SERVER 2>/dev/null; $A shell am start -n $PKG/dev.icaruslab.marquee.marquee.HomeActivity --es testNoRuntime "" >/dev/null 2>&1' EXIT
 R=0
 res() { if [ "$2" = 1 ]; then echo "$1 PASS: $3"; else echo "$1 FAIL: $3"; R=1; fi; }
 texts() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; $A shell cat /sdcard/u.xml 2>/dev/null | tr '>' '\n' | grep -o 'text="[^"]*"' | sed 's/text=//'; }
 runs() { $A logcat -d -v epoch -s MarqueeRuns:* | grep MarqueeRuns; }
 $A shell am force-stop $PKG; $A logcat -c
-$A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testUsenet "http://10.0.2.2:$PORT" --ez testAddons false --ez testDebugLogging true >/dev/null; sleep 2
-$A shell am start -n $PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null
+$A shell am start -n $PKG/dev.icaruslab.marquee.marquee.HomeActivity --es testNoRuntime "http://10.0.2.2:$PORT" --ez testAddons false --ez testDebugLogging true >/dev/null; sleep 2
+$A shell am start -n $PKG/dev.icaruslab.marquee.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null
 # no key pressed from here on; the reads take ~2 s each
 sleep 9
 T=$(texts)
 L=$(runs)
 echo "--- log"; echo "$L" | grep -v ' D ' ; echo "$L" | grep ' D ' | grep -E 'pulsing' | head -4; echo "$L" | grep ' D ' | tail -3
 echo "--- screen: $(echo "$T" | grep -E '≈|·°·|^"[0-9]+h? ?[0-9]*m"$' | tr '\n' ' ')"
-# (the Torrentio card has no file to read, so it keeps the title's ≈; only the Usenet cards' last lines count)
+# (the flags card has its own running time, so no file is read for it; only the two no-runtime cards' last lines count)
 UL=$(echo "$L" | grep -E 'card Test.Event.(long|FRENCH.short).mkv: ' )
 ul=$(echo "$UL" | grep 'card Test.Event.long.mkv: ' | tail -1); us=$(echo "$UL" | grep 'card Test.Event.FRENCH.short.mkv: ' | tail -1)
 c1=0; echo "$T" | grep -qx '"6m"' && echo "$T" | grep -qx '"2m"' && echo "$ul" | grep -q ': 6m |' && echo "$us" | grep -q ': 2m |' && c1=1
-res C1 $c1 "both Usenet cards show their own time with no key pressed (long: ${ul##*: }, short: ${us##*: })"
+res C1 $c1 "both cards show their own time with no key pressed (long: ${ul##*: }, short: ${us##*: })"
 # reads: start lines ("reading") and end lines ("read in"), with epoch times
 S=$(echo "$L" | grep 'reading a file' | awk '{print $1}'); E=$(echo "$L" | grep 'read in' | awk '{print $1}')
 s2=$(echo "$S" | sed -n 2p); e1=$(echo "$E" | sed -n 1p); first=$(echo "$L" | grep 'read in' | head -1)
@@ -58,6 +58,6 @@ res C4 $c4 "long card: $FL"
 c5=0; echo "$FS" | grep -qE '^🇫🇷( |$)' && ! echo "$FS" | grep -q '🇬🇧' && c5=1
 res C5 $c5 "short card: $FS"
 c6=0; echo "$FT" | grep -q '^🇬🇧 🇮🇹\( \|$\)' && c6=1
-res C6 $c6 "Torrentio card: $FT"
+res C6 $c6 "flags card: $FT"
 $A shell am force-stop $PKG
 exit $R

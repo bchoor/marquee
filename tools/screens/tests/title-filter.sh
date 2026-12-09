@@ -3,18 +3,18 @@
 # it twice, after and before). Sources are stand-ins (debug hooks testSources/testOrder and testProviders); what is ticked
 # is read from the log (MarqueeFilter: key=<title> on=<ticked>), focus and chips from the screen (uiautomator).
 #  C1  show page, remote on "More": OK puts the remote on the first new source card, not the season strip
-#  C2  TorBox ticked on the show page: the player Sources panel of that episode has TorBox ticked
-#  C3b the player Sources panel of another episode of the same show has TorBox ticked too
+#  C2  Add-on B ticked on the show page: the player Sources panel of that episode has Add-on B ticked
+#  C3b the player Sources panel of another episode of the same show has Add-on B ticked too
 #  C3  another title opened after it: nothing ticked
 #  C4  a ticked chip no source has (Newshosting): the sheet shows it, OK unticks it, nothing ticked after
 # Prints PASS/FAIL per check.
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
-TITLE_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity
-OVER_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.SourcesOverlayActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
+TITLE_ACT=$PKG/dev.icaruslab.marquee.marquee.TitleActivity
+OVER_ACT=$PKG/dev.icaruslab.marquee.marquee.SourcesOverlayActivity
 SHOW="--es id tt0903747 --es type series --es name Show"
 mkdir -p "$OUT"
 WORK=$(mktemp -d)
@@ -52,18 +52,18 @@ for n in ET.parse(sys.argv[1]).iter("node"):
 $A shell screencap -p /sdcard/p1.png; $A pull /sdcard/p1.png "$OUT/p1-after-more.png" >/dev/null
 if echo "$f" | grep -qE '^(4K|[0-9]+p|\?) '; then res C1 1 "focus on a source card: $f"; else res C1 0 "focus on '$f'"; fi
 
-# C2, C3b: TorBox ticked on the show page, then the player Sources panel of episode 2 and of episode 1
+# C2, C3b: Add-on B ticked on the show page, then the player Sources panel of episode 2 and of episode 1
 stop; home --es testProviders 2 --es testSources "''" --es testPick "''"
 $A shell am start -n $TITLE_ACT $SHOW --es videoId tt0903747:1:1 >/dev/null; sleep 3
-tap "All  ·  Any quality"; sleep 1; tap TorBox; sleep 1
+tap "All  ·  Any quality"; sleep 1; tap "Add-on B"; sleep 1
 page=$(ticked)
 $A shell am start -n $OVER_ACT $SHOW --es videoId tt0903747:1:2 --ez episodePage true >/dev/null; sleep 2
 ep2=$(ticked)
 $A shell am start -n $OVER_ACT $SHOW --es videoId tt0903747:1:1 --ez episodePage true >/dev/null; sleep 2
 ep1=$(ticked)
-$A shell screencap -p /sdcard/p2.png; $A pull /sdcard/p2.png "$OUT/p2-overlay-torbox.png" >/dev/null
-if [ "$page" = "key=tt0903747 on=TorBox" ] && [ "$ep1" = "key=tt0903747 on=TorBox" ]; then res C2 1 "page '$page', panel E1 '$ep1'"; else res C2 0 "page '$page', panel E1 '$ep1'"; fi
-if [ "$ep2" = "key=tt0903747 on=TorBox" ]; then res C3b 1 "panel E2 '$ep2'"; else res C3b 0 "panel E2 '$ep2'"; fi
+$A shell screencap -p /sdcard/p2.png; $A pull /sdcard/p2.png "$OUT/p2-overlay-addon-b.png" >/dev/null
+if [ "$page" = "key=tt0903747 on=Add-on B" ] && [ "$ep1" = "key=tt0903747 on=Add-on B" ]; then res C2 1 "page '$page', panel E1 '$ep1'"; else res C2 0 "page '$page', panel E1 '$ep1'"; fi
+if [ "$ep2" = "key=tt0903747 on=Add-on B" ]; then res C3b 1 "panel E2 '$ep2'"; else res C3b 0 "panel E2 '$ep2'"; fi
 
 # C3: another title, same app run
 $A shell am start -n $TITLE_ACT --es id tt0068646 --es type movie --es name Other >/dev/null; sleep 2

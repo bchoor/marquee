@@ -144,7 +144,7 @@ func (h *Host) fetch(ctx context.Context, source string) ([]byte, error) {
 			return nil, err
 		}
 		// the token goes to GitHub only, and only over https
-		if h.fetchToken != "" && u.Scheme == "https" && (u.Hostname() == "github.com" || strings.HasSuffix(u.Hostname(), ".github.com") || u.Hostname() == "objects.githubusercontent.com") {
+		if h.fetchToken != "" && githubHost(u) {
 			req.Header.Set("Authorization", "Bearer "+h.fetchToken)
 			if u.Hostname() == "api.github.com" {
 				req.Header.Set("Accept", "application/octet-stream")
