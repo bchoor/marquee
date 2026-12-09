@@ -39,7 +39,7 @@ private fun card(ctx: android.content.Context, rest: android.graphics.drawable.D
  * Your own copy is a green card with IN YOUR LIBRARY.
  */
 class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: () -> Unit = {}, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-    /** A Radarr/Sonarr download under way, as a card of its own in Sources (Bikram, 2026-12-06: no bar under the page) */
+    /** A download under way, as a card of its own in Sources (Bikram, 2026-12-06: no bar under the page) */
     data class Fetch(val from: String, val note: String, val pct: Int)
     /** The download's card, or null; it sits at [fetchAt], right after the pinned cards (WILL PLAY, your library copies) */
     var fetch: Fetch? = null
@@ -77,7 +77,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "", val fetch: Fetch? = null, val check: String = "", val fileRuns: Int = 0, val langs: List<String> = emptyList(), val reading: Boolean = false)
 
     /** The cards as they are now (DOWN marks read live) */
-    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, TorBox.status(s)?.badge.orEmpty(), check = if (download) "" else LiveProbe.summary(s.url), fileRuns = FileRuns.of(s.url) ?: 0, langs = Langs.merge(s.langs, FileRuns.langsOf(s.url)), reading = !download && FileRuns.waits(s)) }
+    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, Downloads.status(s)?.badge.orEmpty(), check = if (download) "" else LiveProbe.summary(s.url), fileRuns = FileRuns.of(s.url) ?: 0, langs = Langs.merge(s.langs, FileRuns.langsOf(s.url)), reading = !download && FileRuns.waits(s)) }
         .toMutableList().apply { fetch?.let { add(fetchPos(), Card(null, 0, false, false, 0, download, compact, fetch = it)) } } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
@@ -114,7 +114,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
         if (viewType == 2) {
-            // a download under way: where it comes from, what it's doing and how far, like a TorBox card's DOWNLOADING
+            // a download under way: where it comes from, what it's doing and how far, like a source card's DOWNLOADING
             val row = FrameLayout(ctx).apply { layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = ctx.dp(7) } }
             val main = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
@@ -270,11 +270,10 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         h.tags.removeAllViews()
         val gap = { LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(5) } }
         if (download) {
-            val k = Radarr.kind(s)
-            if (position == 0 && !Radarr.disc(s) && k != Radarr.Kind.TORRENT) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
-            // a cached release shows only the bolt, as on Sources (Bikram, 2026-11-28: it already says instant)
-            if (k != Radarr.Kind.CACHED) h.tags.addView(ctx.badge(k.label, if (k == Radarr.Kind.USENET) Badge.SOLID else Badge.WARN), gap())
-            if (Radarr.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
+            if (position == 0 && !Downloads.disc(s)) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
+            // a ready release shows only the bolt, as on Sources (Bikram, 2026-11-28: it already says instant)
+            if (!s.instant) h.tags.addView(ctx.badge("DOWNLOAD", Badge.SOLID), gap())
+            if (Downloads.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
         if (!download && s.key == playing) h.tags.addView(ctx.badge("PLAYING", Badge.SOLID), gap())
         else if (!download && s.key == willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
@@ -283,7 +282,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         if (dead) h.tags.addView(ctx.badge("DOWN", Badge.DOWN), gap())
         h.itemView.alpha = if (dead) 0.45f else 1f
         for ((text, kind) in s.badges()) h.tags.addView(ctx.badge(text, kind), gap())
-        h.size.text = if (download) listOf(s.size, Radarr.estimate(s.sizeBytes)).filter { it.isNotEmpty() }.joinToString("  ·  ") else s.size
+        h.size.text = if (download) listOf(s.size, Downloads.estimate(s.sizeBytes)).filter { it.isNotEmpty() }.joinToString("  ·  ") else s.size
         h.name.text = s.fileName.ifEmpty { s.name }
 
         // the running time: the source's own (said by its add-on, or read from its file: FileRuns), else the title's (marked ≈)

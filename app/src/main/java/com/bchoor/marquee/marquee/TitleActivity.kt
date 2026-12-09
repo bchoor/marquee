@@ -57,17 +57,31 @@ open class TitleActivity : PageActivity() {
     private lateinit var mode: Mode
     /**
      * A SerioussportSync replay (Bikram, 2026-12-07): the movie page without what only films have. Its picture shows whole
-     * in a 16:9 box with the name under it; no Download (Radarr fetches films by TMDB id, an event has none), thumbs,
+     * in a 16:9 box with the name under it; its Download is for an event, thumbs,
      * trailer, More like this, cast or IMDb score.
      */
     private var sport = false
-    /**
-     * Which *arr downloads by its own id for this page, if any: Sportarr for a replay, Sonarr for an episode (Bikram,
-     * 2026-12-08). A film is neither (null): Radarr, by its TMDB id.
-     */
-    private val arr: Arr? get() = when { sport -> Sportarr; mode == Mode.EPISODE -> Sonarr; else -> null }
-    /** What names the page's thing to its *arr: a replay's day, an episode's video id */
-    private fun arrKey() = if (sport) sportIso() else videoId
+    /** What the download plugin calls this page's thing: a replay is an event (Bikram, 2026-12-07), an episode one (2026-12-08), else a film */
+    private val dlKind: String get() = when { sport -> "event"; mode == Mode.EPISODE -> "episode"; else -> "movie" }
+    /** The plugin's item for this page, once found */
+    private var dlFound: Downloads.Found? = null
+    /** What names this page's download in the server's queue: its item id, and a sent stream's key */
+    private var dlKeys: List<String> = emptyList()
+    /** The ids the page has for its thing; null when it names none (an episode id that is not "tt…:season:episode") */
+    private suspend fun dlIds(): Downloads.Ids? = when (dlKind) {
+        "event" -> Downloads.Ids(event = target.id, day = sportIso(), name = target.name)
+        "episode" -> videoId.split(':').let { p ->
+            if (p.size < 3 || !p[0].startsWith("tt")) null
+            else Downloads.Ids(imdb = p[0], season = p[p.size - 2].toIntOrNull() ?: 0, episode = p.last().toIntOrNull() ?: 0)
+        }
+        else -> target.id.substringBefore(':').let { imdb -> Downloads.Ids(imdb = imdb, tmdb = Tmdb.seedFor(imdb, "movie")?.id?.takeIf { it > 0 } ?: 0) }
+    }
+    /** The plugin's name for the card and the messages */
+    private val dlName: String get() = dlFound?.plugin?.name ?: Downloads.plugins().firstOrNull { dlKind in it.kinds }?.name ?: "your server"
+    /** What the thing is called in "<plugin> has no releases for this ___ yet" */
+    private val dlNoun: String get() = when (dlKind) { "event" -> "event"; "episode" -> "episode"; else -> "film" }
+    /** Where a download lands, for the Download panel (Bikram, 2026-12-07: "where is it getting downloaded to?") */
+    private val dlDestination: String get() = "${Emby.serverName} · " + when (dlKind) { "event" -> "Sports"; "episode" -> "TV"; else -> "Movies" }
     /** The page's title: the film, the show (also on an episode page), or the collection */
     private lateinit var item: Item
     /** What Play plays: the film, the show, or the collection's focused film */
@@ -198,8 +212,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var summary: TextView
     /** The row over the sources: Refresh and the filter summary, one zone so ◀ ▶ move between them */
     private lateinit var sourcesHead: LinearLayout
-    /** Every source the list could show: Sources asks TorBox about these every 5 s while the page is up */
-    private var torboxWatch: List<Source> = emptyList()
+    /** Every source the list could show: Sources asks the server about these every 5 s while the page is up */
+    private var downloadWatch: List<Source> = emptyList()
     private lateinit var sourcesList: RecyclerView
     private lateinit var sheet: Sheet
     private var waitBox: View? = null
@@ -215,7 +229,7 @@ open class TitleActivity : PageActivity() {
     private var watchedButton: IconPill? = null
     private var downButton: IconPill? = null
     /** The movie page's bottom line: In Jellyfin (or the download's state) and which source Play uses */
-    /** A Radarr download's words and percent (-1: none), shown as its own card in Sources */
+    /** A download's words and percent (-1: none), shown as its own card in Sources */
     private var fetchNote = ""
     private var fetchPct = -1
     private var trailerYt: String? = null
@@ -226,7 +240,7 @@ open class TitleActivity : PageActivity() {
     private lateinit var filterZone: Zone
     private lateinit var sourcesZone: Zone
 
-    // ---- Download (a film not in Emby): the panel lists Radarr's releases, and OK sends one ----
+    // ---- Download (a title not in Emby): the panel lists the plugin's releases, and OK sends one ----
     private var downloading = false
     private val releases = mutableListOf<Source>()
     private val releaseCounts = LinkedHashMap<String, Int>()
@@ -235,8 +249,6 @@ open class TitleActivity : PageActivity() {
     private var searching = false
     private var indexersDone = false
     private val movieLock = kotlinx.coroutines.sync.Mutex()
-    private var radarrId = 0
-    private var radarrTmdb = 0
     private var sent = false
     /** The film is in the library already: the release picked in Download replaces that copy */
     private var redownload = false
@@ -264,12 +276,12 @@ open class TitleActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // TorBox downloads among the sources: asked about every 5 s while the page is up, so DOWNLOADING n% stays current
+        // downloads among the sources: asked about every 5 s while the page is up, so DOWNLOADING n% stays current
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 while (true) {
                     kotlinx.coroutines.delay(5_000)
-                    if (!downloading && torboxWatch.isNotEmpty()) TorBox.refresh(lifecycleScope, torboxWatch) { render() }
+                    if (!downloading && downloadWatch.isNotEmpty()) Downloads.refresh(lifecycleScope, downloadWatch) { render() }
                 }
             }
         }
@@ -826,14 +838,14 @@ open class TitleActivity : PageActivity() {
             trailerButton = this
         }
         if (mode != Mode.EPISODE && !sport && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
-        if (mode == Mode.MOVIE || (mode == Mode.EPISODE && Sonarr.enabled)) {
-            // a sports replay downloads through Sportarr (Bikram, 2026-12-07), an episode through Sonarr (2026-12-08); no "replace your copy" for them
+        if (mode == Mode.MOVIE || (mode == Mode.EPISODE && Downloads.enabled("episode"))) {
+            // a sports replay and an episode download through the plugin that takes their kind; no "replace your copy" for them
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
             if (mode == Mode.MOVIE && !sport) list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
-        // an episode with no Sonarr on the server: Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
-        if (mode == Mode.EPISODE && !Sonarr.enabled) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
+        // an episode with no plugin for it on the server: Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
+        if (mode == Mode.EPISODE && !Downloads.enabled("episode")) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
         list.forEachIndexed { i, b ->
             icons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { if (i > 0) marginStart = dp(8) })
         }
@@ -1052,11 +1064,9 @@ open class TitleActivity : PageActivity() {
     private fun buildSheet() {
         sheet.clear()
         sheet.title(if (downloading) "Filter releases" else "Filter sources")
-        // From first, then the cut and the source (they shape the rest), then resolution, picture, sound;
-        // Download adds how the release arrives after From
+        // From first, then the cut and the source (they shape the rest), then resolution, picture, sound
         val froms = fromOptions()
         chips("From", froms)
-        if (downloading) chips("Type", KINDS)
         chips("Edition", EDITIONS)
         chips("Source", ORIGINS)
         chips("Resolution", RES)
@@ -1115,12 +1125,12 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun optionsOf(group: String): List<String> = when (group) {
-        "From" -> fromOptions(); "Type" -> KINDS; "Edition" -> EDITIONS; "Source" -> ORIGINS
+        "From" -> fromOptions(); "Edition" -> EDITIONS; "Source" -> ORIGINS
         "Resolution" -> RES; "Picture" -> PIC; else -> SND
     }
 
     /** Groups shown in this screen's sheet */
-    private fun groups() = listOf("From") + (if (downloading) listOf("Type") else emptyList()) + listOf("Edition", "Source", "Resolution", "Picture", "Sound")
+    private fun groups() = listOf("From", "Edition", "Source", "Resolution", "Picture", "Sound")
 
     private fun on() = groups().any { pickedIn(it).isNotEmpty() }
 
@@ -1129,7 +1139,6 @@ open class TitleActivity : PageActivity() {
         fun ok(group: String, chip: String?) = pickedIn(group).let { it.isEmpty() || chip in it }
         val from = if (!downloading) s.provider else if (s.local) YOUR_COPY else short(s.addon.name)
         return ok("From", from) &&
-            (!downloading || ok("Type", if (Radarr.kind(s) == Radarr.Kind.USENET) KINDS[0] else KINDS[1])) &&
             ok("Edition", editionChip(s)) && ok("Source", originChip(s)) && ok("Resolution", resChip(s)) &&
             ok("Picture", picChip(s)) && ok("Sound", soundChip(s))
     }
@@ -1408,7 +1417,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** A replay's day as "2025-12-07", for Sportarr: the add-on's release date, else the card's "Sun, Dec 7, 2025" */
+    /** A replay's day as "2025-12-07", for its download plugin: the add-on's release date, else the card's "Sun, Dec 7, 2025" */
     private fun sportIso(): String {
         val m = showMeta
         for (k in listOf("released", "releaseInfo")) {
@@ -1862,13 +1871,13 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Another film chosen: the last one's Download state goes. A film listing its releases added to Radarr stays there,
-     *  unmonitored, so it downloads nothing (Bikram: never auto-remove; removing it raced a send in flight) */
+    /** Another film chosen: the last one's Download state goes. Listing a title's releases downloads nothing
+     *  (Bikram: never auto-remove; removing it raced a send in flight) */
     private fun resetDownload() {
         followJob?.cancel(); embyJob?.cancel(); releaseJob?.cancel()
         downloading = false; searching = false; indexersDone = false
         releases.clear(); releaseCounts.clear(); releaseStatus = ""
-        radarrId = 0; radarrTmdb = 0; sent = false; redownload = false
+        dlFound = null; dlKeys = emptyList(); sent = false; redownload = false
         downloadButton?.visibility = View.GONE; cancelButton?.visibility = View.GONE; replaceButton?.visibility = View.GONE
         dlLine = ""; dlPct = -1
     }
@@ -1920,11 +1929,12 @@ open class TitleActivity : PageActivity() {
                 src(addon("c", "Add-on C"), "Add-on C FHD - Film [1080p]", "Film.1080p.BluRay.mkv\n💾 9 GB", "Film.1080p.BluRay.mkv"),
             ) + if (Prefs.text("test_providers") != "1") emptyList() else listOf(Source(Emby.addon, JSONObject().put("url", "$base/film.mp4")
                 .put("name", "Jellyfin").put("title", "Film.1080p.Remux.mkv").put("behaviorHints", JSONObject().put("filename", "Film.1080p.Remux.mkv"))))
-            // "torbox" (tools/screens/tests/torbox-download.sh): only one release not ready yet, through the stand-in server on 8790
-            val torbox = Source(addon("torbox", "TorBox"), JSONObject().put("url", "http://10.0.2.2:8790/resolve/torbox/test/89abcdef0123456789abcdef0123456789abcdef/null/0/Film.2160p.mkv")
-                .put("name", "[XB download] TorBox\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
+            // "download" (tools/screens/tests/download-first.sh): only one stream not ready yet; the stand-in server on 8098 fetches it
+            val slowOne = Source(addon("slow", "Slow add-on"), JSONObject().put("url", "http://10.0.2.2:8098/resolve/89abcdef0123456789abcdef0123456789abcdef/Film.2160p.mkv")
+                .put("name", "[XB download] Slow add-on\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
+                .put("infoHash", "89abcdef0123456789abcdef0123456789abcdef")
                 .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
-            merge(if (Prefs.text("test_providers") == "torbox") listOf(torbox) else list)
+            merge(if (Prefs.text("test_providers") == "download") listOf(slowOne) else list)
             Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
             paintPlay()
             if (autoplay) { autoplay = false; pick()?.let { play(it) } }
@@ -2002,8 +2012,8 @@ open class TitleActivity : PageActivity() {
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
-        // a replay also lists the streams made from Sportarr's releases (Bikram, 2026-12-08)
-        val replays = sport && Sportarr.streamsEnabled
+        // a replay also lists the streams its download plugin offers, as an add-on's (Bikram, 2026-12-08)
+        val replays = sport && Downloads.enabled("event")
         if (askers.isEmpty() && !emby && !replays) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
         asking = askers.size + (if (emby) 1 else 0) + (if (replays) 1 else 0)
         paintHeading()
@@ -2011,9 +2021,9 @@ open class TitleActivity : PageActivity() {
         loadJob = lifecycleScope.launch {
             val altJob = if (!replays) null else launch {
                 val day = sportIso()
-                val altKey = "replays|sportarr|${t.id}|$day"
+                val altKey = "replays|${t.id}|$day"
                 val got = SourceCache.get(altKey) ?: withTimeoutOrNull(150_000) {
-                    try { Sportarr.streams(t, day) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed["Replays"] = e.message ?: "error"; null }
+                    try { Downloads.replays(t, day) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed["Replays"] = e.message ?: "error"; null }
                 }
                 if (got == null && "Replays" !in failed) failed["Replays"] = "timed out"
                 if (got != null) SourceCache.put(altKey, got)
@@ -2083,7 +2093,7 @@ open class TitleActivity : PageActivity() {
                     }
                 }
             }
-            // a film Emby doesn't have can be downloaded through Radarr: the ⬇ button shows once Emby has answered
+            // a title Emby doesn't have can be downloaded through a plugin: the ⬇ button shows once Emby has answered
             if (mode == Mode.MOVIE || mode == Mode.COLLECTION || mode == Mode.EPISODE) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 // the first add-on with sources has started it already (playFirstAnswer); this is for none having any
@@ -2123,10 +2133,8 @@ open class TitleActivity : PageActivity() {
 
     private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).let { l ->
         if (!downloading) l
-        // Download (Bikram, 2026-11-27): within a resolution, the kind the Download list prefers comes first;
-        // otherwise the usual order, DTS last
+        // Download (Bikram, 2026-11-27): the usual order, DTS last
         else l.sortedWith(compareByDescending<Source> { it.resTier }
-            .thenBy { if (Radarr.kind(it) == Radarr.Kind.USENET) 0 else 1 }
             .thenBy { it.audio.startsWith("DTS") })
     }
 
@@ -2135,19 +2143,19 @@ open class TitleActivity : PageActivity() {
         if (LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
         // pinned to the top, in this order, never hidden behind "More" (Bikram, 2026-12-06: easy to track with 15 sources):
-        // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (TorBox;
-        // a Radarr/Sonarr download is its own card right after the library ones); the rest keep their order
+        // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (a stream
+        // being fetched; a title's own download is its own card right after the library ones); the rest keep their order
         val willKey = if (!downloading && playing == null) pick()?.key else null
         var pinned = 0
         val all = ranked().let { l ->
             val top = l.filter { it.key == playing } +
                 (if (downloading) emptyList() else l.filter { it.key != playing && it.key == willKey && matches(it) } +
                     l.filter { it.key != playing && it.key != willKey && it.local && matches(it) })
-            val dl = l.filter { it !in top && it.key != playing && TorBox.status(it) != null && matches(it) }
+            val dl = l.filter { it !in top && it.key != playing && Downloads.status(it) != null && matches(it) }
             pinned = top.size
             top + dl + l.filter { it.key != playing && it !in top && it !in dl && matches(it) }
         }
-        torboxWatch = all
+        downloadWatch = all
         // a default filter (Settings > Sources) never hides every source: it gives way
         if (all.isEmpty() && !filtersTouched && listed().isNotEmpty() && on()) {
             givenWay = true
@@ -2156,15 +2164,13 @@ open class TitleActivity : PageActivity() {
         // the best few of each resolution; the rest wait behind "More"
         val per = Prefs.perRes
         val shown = if (downloading) {
-            // Download: the slow kind (Radarr.kind) and disc images (m2ts, BDMV, ISO) wait behind "More"
-            // (unless the Type filter asks for that kind: then only disc images wait)
-            val slowOnly = pickedIn("Type") == setOf(KINDS[1])
-            val slow = { s: Source -> Radarr.disc(s) || (!slowOnly && Radarr.kind(s) == Radarr.Kind.TORRENT) }
+            // Download: disc images (m2ts, BDMV, ISO) wait behind "More"
+            val slow = { s: Source -> Downloads.disc(s) }
             if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
-            all.filter { s -> s.key == playing || s.key == willKey || s.local || TorBox.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
+            all.filter { s -> s.key == playing || s.key == willKey || s.local || Downloads.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
         val wasWill = adapter.willPlay
         val wasFirst = adapter.firstDrawn()
@@ -2183,8 +2189,8 @@ open class TitleActivity : PageActivity() {
         adapter.show()
         // cards with no length of their own: each file's front is read, one at a time, top card first (FileRuns)
         if (!downloading) FileRuns.queue(shown, runsChanged)
-        // downloads under way: their cards say DOWNLOADING 42% once the server answers (TorBox.kt)
-        if (!downloading) TorBox.refresh(lifecycleScope, all) { render() }
+        // downloads under way: their cards say DOWNLOADING 42% once the server answers (Downloads.kt)
+        if (!downloading) Downloads.refresh(lifecycleScope, all) { render() }
         // over the player: the remote goes to the first card once, when the sources first show
         if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
             overlayFocused = true
@@ -2481,73 +2487,54 @@ open class TitleActivity : PageActivity() {
 
     // ================================================================ Download
 
-    /** After Emby answers: a film it has gets ↻ (replace your copy); one it doesn't, with Radarr set up, gets ⬇ */
+    /**
+     * After Emby answers (Bikram: a film 2026-11-27, a replay 2026-12-07, an episode 2026-12-08): the download plugin's own item
+     * for the page's thing says whether it is downloaded, on its way, or neither (⬇). One the plugin has no item for still gets ⬇;
+     * the panel then says why. A film your library has gets ↻ (replace your copy); an episode your library has gets no Download at all.
+     */
     private fun decideDownload() {
-        arr?.let { decideArrDownload(it); return }
         val b = downloadButton ?: return
-        if (!Radarr.enabled || sent) return
-        val imdb = target.id.substringBefore(':')
-        if (counts.containsKey(EMBY)) {
-            Radarr.forget(imdb)
+        if (!Downloads.enabled(dlKind) || sent) return
+        val inLibrary = counts.containsKey(EMBY)
+        if (mode == Mode.EPISODE && inLibrary) return
+        if (dlKind == "movie" && inLibrary) {
             redownload = true
             b.visibility = View.GONE
             replaceButton?.visibility = View.VISIBLE
             return
         }
-        // already downloading (from this TV or anywhere else): show how it's going instead of the button,
-        // so a second copy is never started by mistake. Only this film is asked about.
+        val video = videoId
         val film = target.id
         lifecycleScope.launch {
-            // the lookup also tells the server's later answers (has it a file yet?) which film this is
-            val id = try { Radarr.lookup(imdb)?.id?.takeIf { it > 0 } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-                ?: Radarr.sentId(imdb).takeIf { it > 0 }
-            val p = id?.let { try { Radarr.progress(it) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } }
-            // a collection: another film was chosen meanwhile
-            if (target.id != film) return@launch
-            if (id != null && p != null && p.line != null && !p.done) {
-                radarrId = id; sent = true; b.visibility = View.GONE; note(p.line); bar(p.pct); follow()
-            } else {
-                if (Radarr.sentId(imdb) > 0) Radarr.forget(imdb)
-                if (id != null) radarrId = id
-                if (p?.done == true) {
-                    // Radarr has a file Emby hasn't picked up yet: it's a copy you have, so ↻ replaces it
-                    redownload = true
-                    b.visibility = View.GONE
-                    replaceButton?.visibility = View.VISIBLE
-                    awaitEmby()
-                } else b.visibility = View.VISIBLE
+            val found = try { dlIds()?.let { Downloads.item(dlKind, it) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            // another episode or film was chosen meanwhile
+            if (videoId != video || target.id != film) return@launch
+            if (found == null) { b.visibility = View.VISIBLE; return@launch }
+            dlFound = found
+            dlKeys = listOf(found.id)
+            // already downloading (from this TV or anywhere else): show how it's going instead of the button,
+            // so a second copy is never started by mistake. Only this title is asked about.
+            val p = try { Downloads.progress(dlKeys, found) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            val line = p?.line
+            when {
+                p != null && line != null && !p.done -> { sent = true; b.visibility = View.GONE; note(line); bar(p.pct); follow() }
+                p?.done == true || found.hasFile -> {
+                    if (dlKind == "movie") {
+                        // the plugin has a file Emby hasn't picked up yet: it's a copy you have, so ↻ replaces it
+                        redownload = true
+                        b.visibility = View.GONE
+                        replaceButton?.visibility = View.VISIBLE
+                        awaitEmby()
+                    } else if (!counts.containsKey(EMBY)) { b.visibility = View.GONE; note("✓ In $dlDestination") }
+                }
+                else -> b.visibility = View.VISIBLE
             }
         }
     }
 
-    /**
-     * A sports replay (Bikram, 2026-12-07: "sportarr") or a TV episode (2026-12-08: "sonarr"): the *arr's own item for
-     * it says whether it's downloaded, on its way, or neither (⬇). One the *arr has no item for still gets ⬇; the
-     * panel then says why. An episode your library has gets no Download at all (its copy is among the sources).
-     */
-    private fun decideArrDownload(a: Arr) {
-        val b = downloadButton ?: return
-        if (!a.enabled || sent) return
-        if (mode == Mode.EPISODE && counts.containsKey(EMBY)) return
-        val video = videoId
-        lifecycleScope.launch {
-            val ev = try { a.find(target, arrKey()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-            // another episode was chosen meanwhile
-            if (videoId != video) return@launch
-            if (ev == null || ev.id <= 0) { b.visibility = View.VISIBLE; return@launch }
-            radarrId = ev.id; radarrTmdb = ev.id
-            // it's in the library: its copy is among the sources already (or the line says where it is)
-            if (ev.hasFile) { if (!counts.containsKey(EMBY)) note("✓ In ${a.destination}"); return@launch }
-            val p = try { a.progress(ev.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-            if (p?.line != null && !p.done) { sent = true; note(p.line); bar(p.pct); follow() }
-            else if (p?.done == true) note(p.line.orEmpty())
-            else b.visibility = View.VISIBLE
-        }
-    }
-
-    /** Your library's copy: a film's or an episode's by IMDb id, a sports replay's by the file Sportarr imported */
+    /** Your library's copy: a film's or an episode's by IMDb id, a sports replay's once its plugin says it has the file */
     private suspend fun librarySources(t: Item, id: String): List<Source> =
-        if (sport) Sportarr.librarySources(t, sportIso()) else Emby.sources(t, id)
+        if (sport) Downloads.librarySources(t, sportIso()) else Emby.sources(t, id)
 
     private fun askRedownload() {
         if (downloading) { enterDownload(); return }
@@ -2559,38 +2546,36 @@ open class TitleActivity : PageActivity() {
             .show()
     }
 
-    /** While a download sent from here runs, the line under the plot follows it through Radarr's queue (every 5 s) */
+    /** While a download sent from here runs, the line under the plot follows it through the server's queue */
     private fun follow() {
         followJob?.cancel()
-        val id = radarrId.takeIf { it > 0 } ?: return
-        val imdb = target.id.substringBefore(':')
+        val keys = dlKeys.takeIf { it.isNotEmpty() } ?: return
+        val found = dlFound
         followJob = lifecycleScope.launch {
-            // the server says when the queue changes (Bikram: events, not polling); a slow look covers a lost event
+            // the server says when the queue changes (Bikram: events, not polling); a look every 10 s keeps the percent moving
             val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-            val events = MarqueeServer.events(this) { if (it == "radarr.queue" || it == "connected") poke.trySend(Unit) }
+            val events = MarqueeServer.events(this) { if (it == "download" || it == "connected") poke.trySend(Unit) }
             try {
                 var gone = 0
                 while (true) {
                     if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
-                    val p = try { arr?.progress(id) ?: Radarr.progress(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                    val p = try { Downloads.progress(keys, found) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                     when {
                         p == null -> {}
-                        // the *arr has imported it into its library: its copy joins the sources once Jellyfin lists it
-                        p.done && arr != null -> { cancelButton?.visibility = View.GONE; bar(-1); awaitEmby(); return@launch }
-                        p.done -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); awaitEmby(); return@launch }
-                        p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line); bar(p.pct) }
-                        // left the queue without a file (cancelled in Radarr or failed): Download comes back
-                        ++gone > 2 -> { cancelButton?.visibility = View.GONE; bar(-1); Radarr.forget(imdb); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
+                        // the plugin has the file: its copy joins the sources once Jellyfin lists it
+                        p.done -> { cancelButton?.visibility = View.GONE; bar(-1); awaitEmby(); return@launch }
+                        p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line.orEmpty()); bar(p.pct) }
+                        // left the queue without a file (cancelled or failed): Download comes back
+                        ++gone > 2 -> { cancelButton?.visibility = View.GONE; bar(-1); sent = false; note(""); downloadButton?.visibility = View.VISIBLE; return@launch }
                     }
-                    // Sportarr and Sonarr send no queue events: their downloads are looked at every 10 s
-                    kotlinx.coroutines.withTimeoutOrNull(if (gone > 0 || arr != null) 10_000 else 60_000) { poke.receive() }
+                    kotlinx.coroutines.withTimeoutOrNull(10_000) { poke.receive() }
                 }
             } finally { events.cancel() }
         }
     }
 
     /**
-     * Radarr has the file: Marquee looks again until Emby lists it, then the sources reload with your copy.
+     * The plugin has the file: Marquee looks again until Emby lists it, then the sources reload with your copy.
      * Emby's push ("the library changed") makes it look at once; it also looks every 20 s, for 15 minutes.
      */
     private fun awaitEmby() {
@@ -2621,18 +2606,16 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun askCancel() {
-        val id = radarrId.takeIf { it > 0 } ?: return
+        if (dlKeys.isEmpty()) return
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Stop this download?")
-            .setMessage(if (arr != null) "Your Marquee server takes it out of ${arr?.label} and the download client, and ${arr?.label} won't pick that release again. You can then download another one."
-                else "Your Marquee server takes it out of Radarr and the download client, and Radarr won't pick that release again. You can then download another one.")
+            .setMessage("Your Marquee server stops it and takes it out of the download queue. You can then download another one.")
             .setPositiveButton("Cancel download") { _, _ ->
                 lifecycleScope.launch {
-                    try { arr?.cancel(id) ?: Radarr.cancel(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    try { Downloads.cancelFor(dlKeys, dlFound) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         Toast.makeText(this@TitleActivity, "Couldn't cancel it (${e.message})", Toast.LENGTH_LONG).show(); return@launch
                     }
                     followJob?.cancel()
-                    Radarr.forget(target.id.substringBefore(':'))
                     sent = false
                     cancelButton?.visibility = View.GONE
                     note(""); bar(-1)
@@ -2653,11 +2636,11 @@ open class TitleActivity : PageActivity() {
         fetchNote = text; paintFetch() }
 
     /**
-     * A Radarr download is a card in Sources, after WILL PLAY and your library copies (Bikram, 2026-12-06: no bar under
+     * A download is a card in Sources, after WILL PLAY and your library copies (Bikram, 2026-12-06: no bar under
      * the page). Once the library has the file its source takes the top, and this card goes: one card, never two.
      */
     private fun paintFetch() {
-        val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch(arr?.label ?: "Radarr", fetchNote, fetchPct)
+        val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch(dlName, fetchNote, fetchPct)
         if (f == adapter.fetch) return
         adapter.fetch = f
         adapter.show()
@@ -2665,7 +2648,7 @@ open class TitleActivity : PageActivity() {
 
     /**
      * ⬇: the panel lists what can be downloaded, best first, with the same cards and filter. The add-on's
-     * own releases are there at once; the releases from Radarr's own indexers join them when they answer.
+     * own streams the plugin can fetch are there at once; the plugin's own releases join them when they answer.
      */
     private fun enterDownload() {
         if (downloading) { toRight(); return }
@@ -2673,8 +2656,8 @@ open class TitleActivity : PageActivity() {
         givenWay = false
         showAll = false
         forgetSources()
-        // a replay's or an episode's add-on links aren't releases its *arr can take: only its indexers' releases
-        val pushed = if (arr != null) emptyList() else sources.mapNotNull { Radarr.fromStream(it) }
+        // only a film's add-on streams can be handed to a plugin that takes streams; a replay's or an episode's are its own plugin's releases only
+        val pushed = if (dlKind != "movie") emptyList() else sources.mapNotNull { fromStream(it) }
         val have = releases.map { it.key }.toSet()
         releases.addAll(pushed.filter { it.key !in have })
         countReleases()
@@ -2687,7 +2670,7 @@ open class TitleActivity : PageActivity() {
         releaseJob = lifecycleScope.launch {
             var why: String? = null
             try {
-                val got = indexerReleases()
+                val got = pluginReleases()
                 val keys = releases.map { it.key }.toSet()
                 releases.addAll(got.filter { it.key !in keys })
                 indexersDone = true
@@ -2709,53 +2692,42 @@ open class TitleActivity : PageActivity() {
         for (s in releases) releaseCounts.merge(short(s.addon.name), 1, Int::plus)
     }
 
-    /** "6 from add-ons · searching your indexers…", "6 from add-ons · 14 from your indexers · best first" */
+    /** "6 from add-ons · searching…", "6 from add-ons · 14 from Plugin · best first" */
     private fun releaseLine(failed: String? = null): String {
-        val pushed = releases.count { it.json.has("push") }
-        val indexed = releases.size - pushed
+        val pushed = releases.count { it.json.has("send") }
+        val listed = releases.size - pushed
         val parts = mutableListOf<String>()
         if (pushed > 0) parts += "$pushed from add-ons"
         parts += when {
-            searching -> "searching your indexers…"
-            failed != null && arr != null -> failed
-            failed != null -> "indexers failed ($failed)"
-            indexed > 0 -> "$indexed from your indexers"
-            arr != null -> "${arr?.label} has no releases for this ${arr?.noun} yet"
-            else -> "nothing on your indexers"
+            searching -> "searching $dlName…"
+            failed != null -> failed
+            listed > 0 -> "$listed from $dlName"
+            else -> "$dlName has no releases for this $dlNoun yet"
         }
         if (!searching && releases.isNotEmpty()) parts += "best first"
         // where it lands (Bikram, 2026-12-07: "where is it getting downloaded to?")
-        parts += "Saves to " + (arr?.destination ?: "${Emby.serverName} · Movies")
+        parts += "Saves to $dlDestination"
         return parts.joinToString("  ·  ")
     }
 
-    /** The film's TMDB id, and its Radarr id when Radarr has it already (0 until the releases are listed) */
-    private suspend fun radarrMovie(): Int = movieLock.withLock {
-        arr?.let { a ->
-            if (radarrId == 0) {
-                val ev = a.find(target, arrKey()) ?: throw ApiError(if (sport) "Sportarr has no event for this replay yet" else "${a.label} doesn't have this ${a.noun} yet")
-                radarrId = ev.id; radarrTmdb = ev.id
-            }
-            return@withLock radarrId
-        }
-        if (radarrTmdb == 0) {
-            val m = Radarr.lookup(target.id.substringBefore(':')) ?: throw ApiError("TMDB doesn't know this film")
-            radarrTmdb = m.tmdb
-            if (m.id > 0) radarrId = m.id
-        }
-        radarrId
+    /** An add-on's stream as a release a plugin that takes streams can fetch at once: the card stays the add-on's, so it ranks, filters and reads as on the play list */
+    private fun fromStream(s: Source): Source? {
+        if (s.local || !Downloads.canSend || Downloads.keyOf(s) == null) return null
+        return Source(s.addon, JSONObject(s.json.toString()).put("send", true))
     }
 
-    /** The indexers' releases, through the server; the server adds the film to Radarr (unmonitored) when it isn't there */
-    private suspend fun indexerReleases(): List<Source> {
-        arr?.let { return it.releases(radarrMovie()) }
-        radarrMovie()
-        val (id, got) = Radarr.releases(radarrTmdb)
-        movieLock.withLock {
-            if (radarrId == 0 && id > 0) radarrId = id
-        }
-        return got
+    /** The plugin's item for this page (found once, kept); throws when it has none */
+    private suspend fun dlItem(): Downloads.Found = movieLock.withLock {
+        dlFound?.let { return@withLock it }
+        val ids = dlIds() ?: throw ApiError("$dlName doesn't have this $dlNoun yet")
+        val f = Downloads.item(dlKind, ids) ?: throw ApiError(if (sport) "$dlName has no event for this replay yet" else "$dlName doesn't have this $dlNoun yet")
+        dlFound = f
+        if (dlKeys.isEmpty()) dlKeys = listOf(f.id)
+        f
     }
+
+    /** The plugin's releases, through the server */
+    private suspend fun pluginReleases(): List<Source> = Downloads.releases(dlItem())
 
     private fun waiting() {
         val wait = downloading && searching
@@ -2787,83 +2759,52 @@ open class TitleActivity : PageActivity() {
 
     private fun send(s: Source) {
         val what = listOf(s.resLabel, s.pictureLabel, s.audio).filter { it.isNotEmpty() && it != "SDR" }.joinToString(" ")
-        val facts = listOf(what, s.size, Radarr.kind(s).label.lowercase().replaceFirstChar { it.uppercase() }).filter { it.isNotEmpty() }.joinToString(" · ")
-        val eta = Radarr.estimate(s.sizeBytes)
+        val facts = listOf(what, s.size).filter { it.isNotEmpty() }.joinToString(" · ")
+        val eta = Downloads.estimate(s.sizeBytes)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(if (redownload) "Replace your copy with this?" else "Download this?")
-            .setMessage(facts + "\n" + listOf(eta, "lands in ${arr?.destination ?: Emby.serverName} when done").filter { it.isNotEmpty() }.joinToString(" · ") +
+            .setMessage(facts + "\n" + listOf(eta, "lands in $dlDestination when done").filter { it.isNotEmpty() }.joinToString(" · ") +
                 if (redownload) "\nYour current copy is deleted first." else "")
             .setPositiveButton(if (redownload) "Replace" else "Download") { _, _ -> sendNow(s) }
             .setNegativeButton("Back", null)
             .show()
     }
 
+    /** Sends the release picked: a release goes to its plugin, an add-on's stream to the plugin that takes streams */
     private fun sendNow(s: Source) {
         Toast.makeText(this, "Sending to your Marquee server…", Toast.LENGTH_SHORT).show()
         val film = target.id
-        arr?.let { sendArr(it, s); return }
         lifecycleScope.launch {
-            val client = try {
-                // a release picked before the indexers answered: the film is in Radarr once they have
-                if (radarrMovie() == 0) releaseJob?.join()
-                val id = radarrMovie().takeIf { it > 0 } ?: throw ApiError("Radarr couldn't add this film")
-                // Radarr only imports an upgrade over a file it has, and its profiles allow none: any copy it
-                // still has goes first, so the release picked here always imports
-                if (redownload) Radarr.dropFiles(id)
-                if (s.json.has("push")) Radarr.push(id, s)
-                else try { Radarr.grab(id, s) } catch (_: Radarr.NotInCache) {
-                    // Radarr forgets a search after a while: search again and send the same release
-                    val guid = s.json.optJSONObject("radarr")?.optString("guid")
-                    val again = indexerReleases().firstOrNull { it.json.optJSONObject("radarr")?.optString("guid") == guid }
-                        ?: throw ApiError("that release is gone now")
-                    Radarr.grab(id, again)
-                }
-            } catch (e: Exception) {
-                Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            if (target.id != film) {
-                // a collection: another film was chosen while it sent; it's sent all the same
-                Radarr.markSent(film.substringBefore(':'), radarrMovie())
-                filmLib[film] = "dl"; paintFilms()
-                return@launch
-            }
-            sent = true
-            redownload = false
-            Toast.makeText(this@TitleActivity, "Sent to $client via Radarr. ${Emby.serverName} adds it when it lands.", Toast.LENGTH_LONG).show()
-            note("Sent to $client via Radarr · waiting for it to start")
-            Radarr.markSent(target.id.substringBefore(':'), radarrMovie())
-            follow()
-            leaveDownload()
-            downloadButton?.visibility = View.GONE
-            replaceButton?.visibility = View.GONE
-            playButton.requestFocus()
-        }
-    }
-
-    /** A replay's or an episode's release goes to its *arr, which hands it to its download client and imports it into its library */
-    private fun sendArr(a: Arr, s: Source) {
-        lifecycleScope.launch {
-            try {
-                val id = radarrMovie()
-                try { a.grab(id, s) } catch (e: ApiError) {
-                    // the server forgets a search after an hour: search again and send the same release
-                    if (!e.message.orEmpty().startsWith("That search expired")) throw e
-                    val guid = s.json.optJSONObject("radarr")?.optString("guid")
-                    val again = indexerReleases().firstOrNull { it.json.optJSONObject("radarr")?.optString("guid") == guid }
-                        ?: throw ApiError("that release is gone now")
-                    a.grab(id, again)
+            val streamKey = if (s.json.has("send")) Downloads.keyOf(s) else null
+            val to = try {
+                if (streamKey != null) Downloads.send(film, s.json)
+                else {
+                    // a release picked before the plugin answered: its item is there once it has
+                    if (dlFound == null) releaseJob?.join()
+                    val f = dlItem()
+                    // a copy the plugin still has goes first, so the release picked here always imports
+                    if (redownload) Downloads.remove(f, files = true)
+                    Downloads.grab(f, s)
+                    f.plugin.name
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()
                 return@launch
             }
+            if (target.id != film) {
+                // a collection: another film was chosen while it sent; it's sent all the same
+                filmLib[film] = "dl"; paintFilms()
+                return@launch
+            }
             sent = true
-            Toast.makeText(this@TitleActivity, "Sent to ${a.label}. It lands in ${a.destination}.", Toast.LENGTH_LONG).show()
-            note("Sent to ${a.label} · waiting for it to start")
+            redownload = false
+            dlKeys = listOfNotNull(dlFound?.id, streamKey)
+            Toast.makeText(this@TitleActivity, "Sent to $to. $dlDestination when it lands.", Toast.LENGTH_LONG).show()
+            note("Sent to $to · waiting for it to start")
             follow()
             leaveDownload()
             downloadButton?.visibility = View.GONE
+            replaceButton?.visibility = View.GONE
             playButton.requestFocus()
         }
     }
@@ -2915,8 +2856,6 @@ open class TitleActivity : PageActivity() {
         private val RES = listOf("4K", "1080p", "720p")
         private val PIC = listOf("Dolby Vision", "HDR", "SDR")
         private val SND = listOf("Atmos", "TrueHD", "DD+", "DD", "DTS", "Other")
-        /** Download's Type group */
-        private val KINDS = listOf("Usenet", "Torrent")
 
         /** A plain release (no cut in its name) is the theatrical cut */
         fun editionChip(s: Source): String = when {

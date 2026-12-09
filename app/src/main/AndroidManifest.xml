@@ -163,7 +163,7 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.bchoor.marquee.marquee.TorBoxActivity"
+            android:name="com.bchoor.marquee.marquee.DownloadActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />

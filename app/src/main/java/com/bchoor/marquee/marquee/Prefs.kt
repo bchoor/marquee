@@ -11,8 +11,6 @@ object Prefs {
     private lateinit var p: SharedPreferences
     fun init(context: Context) {
         p = context.applicationContext.getSharedPreferences("marquee", Context.MODE_PRIVATE)
-        // Radarr's address and key now live only on the Marquee server: a key an older build kept on this TV goes
-        if (p.contains("radarr_key") || p.contains("radarr_url")) p.edit().remove("radarr_key").remove("radarr_url").apply()
     }
     val ready get() = ::p.isInitialized
 
