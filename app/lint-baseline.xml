@@ -7,7 +7,7 @@
         errorLine1="        android.os.Trace.beginAsyncSection(&quot;mq.keyToDraw&quot;, cookie)"
         errorLine2="                         ~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/Frame.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/Frame.kt"
             line="484"
             column="26"/>
     </issue>
@@ -18,7 +18,7 @@
         errorLine1="                android.os.Trace.endAsyncSection(&quot;mq.keyToDraw&quot;, cookie)"
         errorLine2="                                 ~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/Frame.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/Frame.kt"
             line="487"
             column="34"/>
     </issue>
@@ -40,7 +40,7 @@
         errorLine1="        Class.forName(&quot;android.os.SystemProperties&quot;).getMethod(&quot;get&quot;, String::class.java).invoke(null, &quot;debug.marquee.$name&quot;) as String"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/Ui.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/Ui.kt"
             line="328"
             column="9"/>
     </issue>
@@ -161,7 +161,7 @@
         errorLine1="        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, android.content.Context.RECEIVER_EXPORTED) else registerReceiver(r, f)"
         errorLine2="                                                                                                                           ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/Frame.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/Frame.kt"
             line="528"
             column="124"/>
     </issue>
@@ -293,7 +293,7 @@
         errorLine1="            .setType(if (episode) TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE else TvContractCompat.PreviewProgramColumns.TYPE_MOVIE)"
         errorLine2="             ~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="70"
             column="14"/>
     </issue>
@@ -304,7 +304,7 @@
         errorLine1="            .setType(if (episode) TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE else TvContractCompat.PreviewProgramColumns.TYPE_MOVIE)"
         errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="70"
             column="22"/>
     </issue>
@@ -315,7 +315,7 @@
         errorLine1="            .setType(if (episode) TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE else TvContractCompat.PreviewProgramColumns.TYPE_MOVIE)"
         errorLine2="                                                                                                                                     ~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="70"
             column="134"/>
     </issue>
@@ -326,7 +326,7 @@
         errorLine1="            .setType(if (episode) TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE else TvContractCompat.PreviewProgramColumns.TYPE_MOVIE)"
         errorLine2="                                                                         ~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="70"
             column="74"/>
     </issue>
@@ -337,7 +337,7 @@
         errorLine1="            .setTitle(item.name)"
         errorLine2="             ~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="71"
             column="14"/>
     </issue>
@@ -348,7 +348,7 @@
         errorLine1="            .setDescription(item.description)"
         errorLine2="             ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="72"
             column="14"/>
     </issue>
@@ -359,7 +359,7 @@
         errorLine1="            .setLastPlaybackPositionMillis(ms.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())"
         errorLine2="             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="74"
             column="14"/>
     </issue>
@@ -370,7 +370,7 @@
         errorLine1="            .setDurationMillis(durationMs.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())"
         errorLine2="             ~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="75"
             column="14"/>
     </issue>
@@ -381,7 +381,7 @@
         errorLine1="            .setContentId(videoId)"
         errorLine2="             ~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="76"
             column="14"/>
     </issue>
@@ -392,7 +392,7 @@
         errorLine1="            .setInternalProviderId(item.id)"
         errorLine2="             ~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="77"
             column="14"/>
     </issue>
@@ -403,7 +403,7 @@
         errorLine1="            .setIntent(intent)"
         errorLine2="             ~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="78"
             column="14"/>
     </issue>
@@ -414,7 +414,7 @@
         errorLine1="            parts[parts.size - 2].toIntOrNull()?.let { b.setSeasonNumber(it) }"
         errorLine2="                                                         ~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="80"
             column="58"/>
     </issue>
@@ -425,7 +425,7 @@
         errorLine1="            parts.last().toIntOrNull()?.let { b.setEpisodeNumber(it) }"
         errorLine2="                                                ~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="81"
             column="49"/>
     </issue>
@@ -436,7 +436,7 @@
         errorLine1="        if (art != null) b.setPosterArtUri(Uri.parse(art)).setPosterArtAspectRatio("
         errorLine2="                                                           ~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="83"
             column="60"/>
     </issue>
@@ -447,7 +447,7 @@
         errorLine1="        if (art != null) b.setPosterArtUri(Uri.parse(art)).setPosterArtAspectRatio("
         errorLine2="                           ~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="83"
             column="28"/>
     </issue>
@@ -458,7 +458,7 @@
         errorLine1="            if (art == item.poster) TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3 else TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="84"
             column="13"/>
     </issue>
@@ -469,7 +469,7 @@
         errorLine1="            if (art == item.poster) TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3 else TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)"
         errorLine2="                                                                                                                                        ~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="84"
             column="137"/>
     </issue>
@@ -480,7 +480,7 @@
         errorLine1="            if (art == item.poster) TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3 else TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)"
         errorLine2="                                                                           ~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="84"
             column="76"/>
     </issue>
@@ -491,7 +491,7 @@
         errorLine1="                rows += &quot;$kind ${p.contentId} ${p.lastPlaybackPositionMillis}&quot;"
         errorLine2="                                   ~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="106"
             column="36"/>
     </issue>
@@ -502,7 +502,7 @@
         errorLine1="                rows += &quot;$kind ${p.contentId} ${p.lastPlaybackPositionMillis}&quot;"
         errorLine2="                                   ~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="106"
             column="36"/>
     </issue>
@@ -513,7 +513,7 @@
         errorLine1="                rows += &quot;$kind ${p.contentId} ${p.lastPlaybackPositionMillis}&quot;"
         errorLine2="                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="106"
             column="51"/>
     </issue>
@@ -524,7 +524,7 @@
         errorLine1="                rows += &quot;$kind ${p.contentId} ${p.lastPlaybackPositionMillis}&quot;"
         errorLine2="                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="106"
             column="51"/>
     </issue>
@@ -1272,7 +1272,7 @@
         errorLine1="            val ten = listOf(&quot;ctl_rewind&quot;, &quot;ctl_forward&quot;).count { activity.resources.getIdentifier(it, &quot;id&quot;, activity.packageName) != 0 }"
         errorLine2="                                                                                     ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt"
+            file="src/main/java/com/bchoor/marquee/PlayerControls.kt"
             line="396"
             column="86"/>
     </issue>
@@ -1283,7 +1283,7 @@
         errorLine1="        box = sv.findViewById&lt;EditText>(resources.getIdentifier(&quot;search_src_text&quot;, &quot;id&quot;, &quot;android&quot;)).apply {"
         errorLine2="                                                  ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/SearchActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/SearchActivity.kt"
             line="80"
             column="51"/>
     </issue>
@@ -1294,7 +1294,7 @@
         errorLine1="    android.os.Trace.beginSection(name.take(120))"
         errorLine2="                     ~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/Ui.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/Ui.kt"
             line="779"
             column="22"/>
     </issue>
@@ -1327,7 +1327,7 @@
         errorLine1="        if (!overlayUp &amp;&amp; (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.N || !isInPictureInPictureMode)) player?.pause()"
         errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/PlayerActivity.kt"
+            file="src/main/java/com/bchoor/marquee/PlayerActivity.kt"
             line="1372"
             column="28"/>
     </issue>
@@ -1335,10 +1335,10 @@
     <issue
         id="ObsoleteSdkInt"
         message="Unnecessary; SDK_INT is never &lt; 24"
-        errorLine1="        if (frameRateMatched || fps &lt;= 0f || !com.notdxbi.dxbi.tv.marquee.Prefs.matchFrameRate || Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.M) return"
+        errorLine1="        if (frameRateMatched || fps &lt;= 0f || !com.bchoor.marquee.marquee.Prefs.matchFrameRate || Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.M) return"
         errorLine2="                                                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/PlayerActivity.kt"
+            file="src/main/java/com/bchoor/marquee/PlayerActivity.kt"
             line="1499"
             column="99"/>
     </issue>
@@ -1349,7 +1349,7 @@
         errorLine1="/**"
         errorLine2="^">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="13"
             column="1"/>
     </issue>
@@ -1360,7 +1360,7 @@
         errorLine1="    private var app: Context? = null"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/WatchNext.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/WatchNext.kt"
             line="27"
             column="5"/>
     </issue>
@@ -1533,7 +1533,7 @@
         errorLine1="class Flow(ctx: android.content.Context, private val gapDp: Int = 5) : ViewGroup(ctx) {"
         errorLine2="      ~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/Frame.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/Frame.kt"
             line="875"
             column="7"/>
     </issue>
@@ -1544,7 +1544,7 @@
         errorLine1="class IconPill(ctx: Context, private val sizePx: Int, nameSp: Float = 13f) : androidx.appcompat.widget.AppCompatImageView(ctx) {"
         errorLine2="      ~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/Ui.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/Ui.kt"
             line="532"
             column="7"/>
     </issue>
@@ -1555,7 +1555,7 @@
         errorLine1="        line.setOnTouchListener { view, event ->"
         errorLine2="        ^">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt"
+            file="src/main/java/com/bchoor/marquee/PlayerControls.kt"
             line="281"
             column="9"/>
     </issue>
@@ -1566,7 +1566,7 @@
         errorLine1="        line.setOnTouchListener { view, event ->"
         errorLine2="                                ^">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/PlayerControls.kt"
+            file="src/main/java/com/bchoor/marquee/PlayerControls.kt"
             line="281"
             column="33"/>
     </issue>
@@ -1588,7 +1588,7 @@
         errorLine1="            if (s == null) { status.text = &quot;$name isn&apos;t on TMDB, so Marquee can&apos;t find titles like it&quot;; return@launch }"
         errorLine2="                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/DiscoverActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/DiscoverActivity.kt"
             line="76"
             column="44"/>
     </issue>
@@ -1599,7 +1599,7 @@
         errorLine1="            if (s == null) { status.text = &quot;$name isn&apos;t on TMDB, so Marquee can&apos;t find titles like it&quot;; return@launch }"
         errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/DiscoverActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/DiscoverActivity.kt"
             line="76"
             column="50"/>
     </issue>
@@ -1610,7 +1610,7 @@
         errorLine1="            status.text = &quot;Finding titles like ${intent.getStringExtra(&quot;like_name&quot;).orEmpty()}…&quot;"
         errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/DiscoverActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/DiscoverActivity.kt"
             line="129"
             column="27"/>
     </issue>
@@ -1621,7 +1621,7 @@
         errorLine1="            status.text = &quot;Finding titles like ${intent.getStringExtra(&quot;like_name&quot;).orEmpty()}…&quot;"
         errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/DiscoverActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/DiscoverActivity.kt"
             line="129"
             column="28"/>
     </issue>
@@ -1632,7 +1632,7 @@
         errorLine1="        if (!Tmdb.enabled) { replaceWith(emptyList()); count.text = &quot;&quot;; status.text = &quot;Discover needs a TMDB key: Settings > Trakt &amp; TMDB&quot;; return }"
         errorLine2="                                                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/DiscoverActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/DiscoverActivity.kt"
             line="303"
             column="88"/>
     </issue>
@@ -1643,7 +1643,7 @@
         errorLine1="            status.text = &quot;Loading collections…&quot;"
         errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/HomeActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/HomeActivity.kt"
             line="383"
             column="28"/>
     </issue>
@@ -1654,7 +1654,7 @@
         errorLine1="        status.text = &quot;Loading your catalogs…&quot;"
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/HomeActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/HomeActivity.kt"
             line="573"
             column="24"/>
     </issue>
@@ -1665,7 +1665,7 @@
         errorLine1="                hint.text = &quot;Couldn&apos;t reach Stremio (${e.message}). Trying again…&quot;"
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/LoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/LoginActivity.kt"
             line="53"
             column="29"/>
     </issue>
@@ -1676,7 +1676,7 @@
         errorLine1="                hint.text = &quot;Couldn&apos;t reach Stremio (${e.message}). Trying again…&quot;"
         errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/LoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/LoginActivity.kt"
             line="53"
             column="30"/>
     </issue>
@@ -1687,7 +1687,7 @@
         errorLine1="                hint.text = &quot;Couldn&apos;t reach Stremio (${e.message}). Trying again…&quot;"
         errorLine2="                                                                 ~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/LoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/LoginActivity.kt"
             line="53"
             column="66"/>
     </issue>
@@ -1698,7 +1698,7 @@
         errorLine1="                hint.text = &quot;Couldn&apos;t reach Nuvio (${e.message}). Trying again…&quot;"
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="68"
             column="29"/>
     </issue>
@@ -1709,7 +1709,7 @@
         errorLine1="                hint.text = &quot;Couldn&apos;t reach Nuvio (${e.message}). Trying again…&quot;"
         errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="68"
             column="30"/>
     </issue>
@@ -1720,7 +1720,7 @@
         errorLine1="                hint.text = &quot;Couldn&apos;t reach Nuvio (${e.message}). Trying again…&quot;"
         errorLine2="                                                               ~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="68"
             column="64"/>
     </issue>
@@ -1731,7 +1731,7 @@
         errorLine1="            hint.text = &quot;Scan the code with your phone&apos;s camera, or go to ${c.shortUrl.removePrefix(&quot;https://&quot;)} and enter the code. Approve it while signed in to Nuvio.&quot;"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="72"
             column="25"/>
     </issue>
@@ -1742,7 +1742,7 @@
         errorLine1="            hint.text = &quot;Scan the code with your phone&apos;s camera, or go to ${c.shortUrl.removePrefix(&quot;https://&quot;)} and enter the code. Approve it while signed in to Nuvio.&quot;"
         errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="72"
             column="26"/>
     </issue>
@@ -1753,7 +1753,7 @@
         errorLine1="            hint.text = &quot;Scan the code with your phone&apos;s camera, or go to ${c.shortUrl.removePrefix(&quot;https://&quot;)} and enter the code. Approve it while signed in to Nuvio.&quot;"
         errorLine2="                                                                                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="72"
             column="113"/>
     </issue>
@@ -1764,7 +1764,7 @@
         errorLine1="                        hint.text = &quot;Signing in…&quot;"
         errorLine2="                                     ~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="79"
             column="38"/>
     </issue>
@@ -1775,7 +1775,7 @@
         errorLine1="                            hint.text = &quot;Nuvio refused the sign-in (${e.message}). Here is a new code.&quot;"
         errorLine2="                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="81"
             column="41"/>
     </issue>
@@ -1786,7 +1786,7 @@
         errorLine1="                            hint.text = &quot;Nuvio refused the sign-in (${e.message}). Here is a new code.&quot;"
         errorLine2="                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="81"
             column="42"/>
     </issue>
@@ -1797,7 +1797,7 @@
         errorLine1="                            hint.text = &quot;Nuvio refused the sign-in (${e.message}). Here is a new code.&quot;"
         errorLine2="                                                                                ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/NuvioLoginActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/NuvioLoginActivity.kt"
             line="81"
             column="81"/>
     </issue>
@@ -1808,7 +1808,7 @@
         errorLine1="            findViewById&lt;TextView>(R.id.up_next_count).text = upNextLeft.coerceAtLeast(0).toString()"
         errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/PlayerActivity.kt"
+            file="src/main/java/com/bchoor/marquee/PlayerActivity.kt"
             line="304"
             column="63"/>
     </issue>
@@ -1819,7 +1819,7 @@
         errorLine1="                clock.text = format.format(now) + if (left > 0) &quot; · Ends at ${format.format(now + left)}&quot; else &quot;&quot;"
         errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/PlayerActivity.kt"
+            file="src/main/java/com/bchoor/marquee/PlayerActivity.kt"
             line="500"
             column="30"/>
     </issue>
@@ -1830,7 +1830,7 @@
         errorLine1="        if (!held) count.text = &quot;Searching…&quot;"
         errorLine2="                                 ~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/SearchActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/SearchActivity.kt"
             line="271"
             column="34"/>
     </issue>
@@ -1841,7 +1841,7 @@
         errorLine1="                addView(android.widget.TextView(this@SettingsActivity).apply { text = &quot;Or scan to type it on your phone&quot;; textSize = 14f; setPadding(dp(16), 0, 0, 0) })"
         errorLine2="                                                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/SettingsActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/SettingsActivity.kt"
             line="788"
             column="88"/>
     </issue>
@@ -1852,7 +1852,7 @@
         errorLine1="                support.text = &quot;Verifying…&quot;"
         errorLine2="                                ~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/StartGate.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/StartGate.kt"
             line="268"
             column="33"/>
     </issue>
@@ -1863,7 +1863,7 @@
         errorLine1="            if (m != null) fill(m) else if (mode == Mode.SHOW &amp;&amp; videoId.isEmpty()) headNote.text = &quot;Couldn&apos;t load the episodes&quot;"
         errorLine2="                                                                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="292"
             column="102"/>
     </issue>
@@ -1874,7 +1874,7 @@
         errorLine1="                kicker.text = &quot;SEASON $s  ·  EPISODE $e&quot;"
         errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1212"
             column="31"/>
     </issue>
@@ -1885,7 +1885,7 @@
         errorLine1="                kicker.text = &quot;SEASON $s  ·  EPISODE $e&quot;"
         errorLine2="                               ~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1212"
             column="32"/>
     </issue>
@@ -1896,7 +1896,7 @@
         errorLine1="                kicker.text = &quot;SEASON $s  ·  EPISODE $e&quot;"
         errorLine2="                                        ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1212"
             column="41"/>
     </issue>
@@ -1907,7 +1907,7 @@
         errorLine1="        if (films.isEmpty()) { headNote.text = &quot;Couldn&apos;t load this collection&apos;s films&quot;; return }"
         errorLine2="                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1386"
             column="49"/>
     </issue>
@@ -1918,7 +1918,7 @@
         errorLine1="                    libText.text = &quot;Downloading to ${Emby.serverName}&quot;"
         errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1480"
             column="36"/>
     </issue>
@@ -1929,7 +1929,7 @@
         errorLine1="                    libText.text = &quot;Downloading to ${Emby.serverName}&quot;"
         errorLine2="                                    ~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1480"
             column="37"/>
     </issue>
@@ -1940,7 +1940,7 @@
         errorLine1="                    libPct.text = &quot;$dlPct%&quot;"
         errorLine2="                                  ~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1484"
             column="35"/>
     </issue>
@@ -1951,7 +1951,7 @@
         errorLine1="                libText.text = &quot;In ${Emby.serverName}&quot;"
         errorLine2="                               ~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1494"
             column="32"/>
     </issue>
@@ -1962,7 +1962,7 @@
         errorLine1="                libText.text = &quot;In ${Emby.serverName}&quot;"
         errorLine2="                                ~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1494"
             column="33"/>
     </issue>
@@ -1973,7 +1973,7 @@
         errorLine1="        if (askers.isEmpty() &amp;&amp; !emby) { autoplay = false; headNote.text = &quot;None of your add-ons has sources for this&quot;; return }"
         errorLine2="                                                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/notdxbi/dxbi/tv/marquee/TitleActivity.kt"
+            file="src/main/java/com/bchoor/marquee/marquee/TitleActivity.kt"
             line="1767"
             column="77"/>
     </issue>

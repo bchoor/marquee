@@ -11,8 +11,8 @@ MODE=${1:-1}
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
-TITLE_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity
+HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
+TITLE_ACT=$PKG/com.bchoor.marquee.marquee.TitleActivity
 mkdir -p "$OUT"; WORK=$(mktemp -d); T1=$(date +%s); fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
 cards() {

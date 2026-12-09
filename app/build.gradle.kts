@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Release signing: keystore.properties (not in git) or the DXBI_TV_KEYSTORE* environment variables in CI.
+// Release signing: keystore.properties (not in git) or the MARQUEE_KEYSTORE* environment variables in CI.
 // It's the key Marquee has always been signed with, so a new build installs over the one on the TV.
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
@@ -31,7 +31,7 @@ val releaseSplits = gradle.startParameter.taskNames.any { it.contains("Release",
 
 android {
     // (the Kotlin package keeps the name of the code Marquee was built from)
-    namespace = "com.notdxbi.dxbi.tv"
+    namespace = "com.bchoor.marquee"
     compileSdk = 35
 
     defaultConfig {
@@ -73,12 +73,12 @@ android {
 
     signingConfigs {
         create("release") {
-            val store = signingValue("storeFile", "DXBI_TV_KEYSTORE")
+            val store = signingValue("storeFile", "MARQUEE_KEYSTORE")
             if (store != null) {
                 storeFile = rootProject.file(store)
-                storePassword = signingValue("storePassword", "DXBI_TV_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "DXBI_TV_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "DXBI_TV_KEY_PASSWORD")
+                storePassword = signingValue("storePassword", "MARQUEE_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "MARQUEE_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "MARQUEE_KEY_PASSWORD")
             }
         }
     }
@@ -101,7 +101,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (signingValue("storeFile", "DXBI_TV_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")
+            if (signingValue("storeFile", "MARQUEE_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

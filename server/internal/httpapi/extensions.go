@@ -10,8 +10,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/plugins"
 )
 
-// Extension host routes (internal/plugins, docs/plugins.md). Not to be confused
-// with plugins.go, which serves the Jellyfin plugin catalog.
+// Extension host routes (internal/plugins, docs/plugins.md).
 
 // pluginList is GET /plugins: every configured plugin and whether it is up.
 // With no plugins configured it answers an empty list.
@@ -139,6 +138,14 @@ func (s *server) adminPluginEnabled(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) adminPluginRemove(w http.ResponseWriter, r *http.Request) {
+	if s.Plugins.IsHTTP(r.PathValue("id")) {
+		if err := s.Plugins.RemoveHTTP(r.PathValue("id")); err != nil {
+			writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, "no-store", map[string]bool{"removed": true})
+		return
+	}
 	if err := s.Plugins.Remove(r.PathValue("id"), r.URL.Query().Get("data") == "drop"); err != nil {
 		writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": err.Error()})
 		return

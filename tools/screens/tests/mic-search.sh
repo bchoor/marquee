@@ -8,7 +8,7 @@ set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
+HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
@@ -50,7 +50,7 @@ home
 $A shell am start -a android.intent.action.SEARCH -p $PKG --es query batman >/dev/null
 waitlog "search intent" 5; sleep 3
 t=$(top); b=$(boxtext); shot c2
-[ "$t" = "com.notdxbi.dxbi.tv.marquee.SearchActivity" ] && [ "$b" = batman ] && log | grep -q "search intent (6 chars)" && ok=1 || ok=0
+[ "$t" = "com.bchoor.marquee.marquee.SearchActivity" ] && [ "$b" = batman ] && log | grep -q "search intent (6 chars)" && ok=1 || ok=0
 res C2 $ok "in front: ${t:-?}, box: '${b}'"
 
 # --- C4: spoken again while Search is open
@@ -65,7 +65,7 @@ home
 $A shell input keyevent KEYCODE_SEARCH
 sleep 2.5
 t=$(top); shot c3
-[ "$t" = "com.notdxbi.dxbi.tv.marquee.SearchActivity" ] && log | grep -q "search key on HomeActivity" && ok=1 || ok=0
+[ "$t" = "com.bchoor.marquee.marquee.SearchActivity" ] && log | grep -q "search key on HomeActivity" && ok=1 || ok=0
 res C3 $ok "in front: ${t:-?}"
 log | grep MarqueeVoice
 exit $fail

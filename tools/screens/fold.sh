@@ -43,7 +43,7 @@ adb shell dumpsys gfxinfo $P > "$OUT/gfxinfo.txt"
 adb logcat -d -s Marquee:D | grep " fold" > "$OUT/layouts.txt"
 # a crash ends the walk early: show it
 adb logcat -d -b crash > "$OUT/crash.txt"
-[ -s "$OUT/crash.txt" ] && { echo "the app crashed:"; grep -m30 -E "FATAL|Exception|Error|at com\.notdxbi|at com\.bchoor" "$OUT/crash.txt"; }
+[ -s "$OUT/crash.txt" ] && { echo "the app crashed:"; grep -m30 -E "FATAL|Exception|Error|at com\.bchoor" "$OUT/crash.txt"; }
 t1=$(date +%s)
 echo "test_s=$((t1 - t0))" >> "$OUT/times.txt"
 

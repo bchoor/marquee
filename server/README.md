@@ -64,7 +64,7 @@ Everything is optional. The admin page (Settings, Integrations) can set the keys
 | `ALTMOUNT_URL`, `ALTMOUNT_DOWNLOAD_KEY` | unset | sports replays stream from Usenet through AltMount. Needs Sportarr too; the key is AltMount's Stremio download key |
 | `ALTMOUNT_NZB_HOST` | unset | host name put in place of a literal private IP in a release's NZB link (AltMount refuses IPs, accepts names); the port stays |
 | `TORBOX_API_KEY`, `TORBOX_URL` | unset, `https://api.torbox.app` | progress of "download first" sources; `TORBOX_URL` is for a stand-in |
-| `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
+| `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...` (more can be browsed and added on the admin page); see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
 
 ## Routes
 

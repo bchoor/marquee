@@ -13,7 +13,7 @@ set -x
 OUT=${OUT:-playback}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
+HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
 WORK=$(mktemp -d)
 mkdir -p "$OUT"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 "$WORK/test.mp4"
