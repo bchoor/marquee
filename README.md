@@ -32,9 +32,7 @@ We think these are in a good place. What we lack is data: we have tested on a So
 
 Marquee is written in Kotlin for the TV, not wrapped around a web page. It is small to download, small to read and light to run. One rule shapes every screen: the thread that draws the screen only draws. Fetching, parsing and anything slow happen on side threads, so moving the remote never stutters. A build check fails any change that breaks this.
 
-![Holding the D-pad down and across the Movies rows: posters and the header keep up](docs/screens/home-scroll.gif)
-
-*Moving fast across the Movies rows with the remote, on the Android TV emulator.*
+*Clip to come: moving fast across the rows (open-licence films only).*
 
 ### 2. Press play. It plays.
 
@@ -70,13 +68,7 @@ Marquee checks what your TV and soundbar can take. When they can't take DTS, DTS
 
 Search titles, people and cast, with similar titles on every page and a page for every cast member. Once you pick a title, the source list is yours to narrow: tap a filter chip, and only the matching sources stay. It is an expert's view today, and the ranking of sources keeps getting better.
 
-![Ticking 4K, then Dolby Vision, then HDR: the source list narrows as each chip is ticked](docs/screens/source-filter.gif)
-
-*Narrowing the sources with filter chips. The sources here are the debug build's samples.*
-
-![From a title page to Amanda Seyfried's page, then across her films](docs/screens/cast-page.gif)
-
-*From a title to a cast member's page, then across their films.*
+*Clip to come: narrowing a source list with filter chips, and a cast page (open-licence films only).*
 
 ### 6. Live sport that finds a better source
 
@@ -88,9 +80,7 @@ During a live game, Marquee quietly tests your other sources one at a time. If o
 
 We wanted one app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
 
-![The channel list over a playing channel, then switching to another channel](docs/screens/live-tv.gif)
-
-*A public M3U playlist ([iptv-org](https://github.com/iptv-org/iptv), US channels): the channel list, then a switch. Guide clip to come.*
+*Clip to come: the channel list and switching channels (open-licence footage only).*
 
 ## Built to be yours
 
