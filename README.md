@@ -54,7 +54,7 @@ With the optional sidecar the pictures are stored and shared, so every TV in the
 
 ![Scrub pictures in three chapters: holding Right, a film from an add-on, and how the pictures are made](docs/screens/scrub.gif)
 
-*Three chapters, named in the strip above the video. 1: holding Right on a library film. 2: the same from an add-on, with pictures Marquee made itself. 3: a first play of Sintel, with the stats panel's Thumbnail Scrubbing rows outlined: the index read, one picture a minute, then every 10 seconds. Blender open movies (CC BY 3.0); sped up in places.*
+*Three chapters, named in the tabs above the video. 1: holding Right on a library film. 2: the same from an add-on, with pictures Marquee made itself. 3: a first play of Sintel, with the stats panel's Thumbnail Scrubbing rows outlined: the index read, one picture a minute, then every 10 seconds. Blender open movies (CC BY 3.0); sped up in places.*
 
 ### 4. Sound that works with your soundbar
 
@@ -70,7 +70,7 @@ Search titles, people and cast, with similar titles on every page and a page for
 
 ![Find a title in five chapters: narrowing the sources, then search, a title page, Discover and Like these](docs/screens/find.gif)
 
-*Five chapters, named in the strip above the video; the ticks on the bar mark each one. Open films come from the demo add-on (Blender Foundation, CC BY). Search's people, Discover and Like these run on TMDB, so those chapters show real posters and photos from TMDB.*
+*Five chapters, named in the tabs above the video; the ticks on the bar mark each one. Open films come from the demo add-on (Blender Foundation, CC BY). Search's people, Discover and Like these run on TMDB, so those chapters show real posters and photos from TMDB.*
 
 ### 6. Live sport that finds a better source
 
