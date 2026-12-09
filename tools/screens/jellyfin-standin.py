@@ -11,7 +11,10 @@ sign-in call. It answers what app/src/main/java/dev/icaruslab/marquee/marquee/Em
   GET /Videos/{id}/stream.mp4          the test mp4 (MP4 argument), with Range support
   anything else under /Users, /Shows   {"Items": []}; other paths 404
 Every request is logged to LOGFILE as "GET path?query" with the ApiKey value replaced by "…"; stream requests also
-log "STREAM id bytes" once served. Usage: jellyfin-standin.py PORT LOGFILE MP4"""
+log "STREAM id bytes" once served.
+DEMO_DONE (a path; README clip, tools/demo): once that file exists (the downloads stand-in writes it when its download of
+DEMO_FILM is done), "Tears of Steel" (tt2285752, a Movie) is in the library too.
+Usage: jellyfin-standin.py PORT LOGFILE MP4"""
 import json, os, re, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -33,6 +36,15 @@ ITEMS = {
                 "Path": "/data/movies/The Shawshank Redemption (1994)/Shawshank.mkv",
                 "MediaSources": [media("jf-shaw", "The Shawshank Redemption", "/data/movies/The Shawshank Redemption (1994)/Shawshank.mkv", 9_400_000_000)]},
 }
+
+DEMO_DONE = os.environ.get("DEMO_DONE", "")
+DEMO_ITEM = {"Id": "jf-tos", "Name": "Tears of Steel", "Type": "Movie", "ProductionYear": 2012, "ProviderIds": {"Imdb": "tt2285752"},
+             "Path": "/data/movies/Tears of Steel (2012)/Tears.of.Steel.2012.1080p.mkv",
+             "MediaSources": [media("jf-tos", "Tears of Steel", "/data/movies/Tears of Steel (2012)/Tears.of.Steel.2012.1080p.mkv", 9_000_000_000)]}
+
+
+def items():
+    return dict(ITEMS, **({"jf-tos": DEMO_ITEM} if DEMO_DONE and os.path.exists(DEMO_DONE) else {}))
 
 
 def listed(it, fields):
@@ -83,11 +95,11 @@ class H(BaseHTTPRequestHandler):
             term = q.get("SearchTerm", [""])[0].strip().lower()
             kinds = q.get("IncludeItemTypes", [""])[0].split(",")
             fields = q.get("Fields", [""])[0].split(",")
-            hits = [listed(it, fields) for it in ITEMS.values() if term and term in it["Name"].lower() and it["Type"] in kinds]
+            hits = [listed(it, fields) for it in items().values() if term and term in it["Name"].lower() and it["Type"] in kinds]
             return self.send(200, {"Items": hits, "TotalRecordCount": len(hits)})
         m = re.match(r"^/Users/u1/Items/([^/]+)$", p)
         if m:
-            it = ITEMS.get(m.group(1))
+            it = items().get(m.group(1))
             return self.send(200, it) if it else self.send(404, {"message": "not found"})
         if p.startswith("/Users/") or p.startswith("/Shows/"): return self.send(200, {"Items": [], "TotalRecordCount": 0})
         return self.send(404, {"message": "not found"})

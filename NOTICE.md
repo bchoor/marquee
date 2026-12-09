@@ -11,7 +11,7 @@ Marquee is one repository with two parts: the Android TV app (repository root) a
 [REUSE.toml](REUSE.toml) lists exactly which file is under which licence.
 
 **The app and the server as distributed** are under the GNU General Public License, version 3 or later ([LICENSE](LICENSE)),
-the licence of dx.bi, which Marquee began from. Anyone may use, change and share Marquee, including commercially, under
+Anyone may use, change and share Marquee, including commercially, under
 those terms; anyone who distributes a changed version must offer its source under the same licence.
 
 Earlier versions of Marquee's own files stay available under the licence they were published with: Apache-2.0
@@ -21,15 +21,6 @@ Copyright (C) 2026 bchoor (https://github.com/bchoor/marquee)
 
 Marquee is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
 even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-
-## Built on dx.bi
-
-Marquee began as a fork of [dx.bi](https://github.com/notdxbi/dxbi-stremio) (dx.bi TV's Android code),
-Copyright (C) 2026 dx.bi, used under GPL-3.0-or-later. dx.bi credits parts of that code to
-[Nathflix](https://github.com/Lavagnou/dxbi-stremio-android) by Lavagnou (GPL-3.0). Marquee's player has since
-been rewritten; this notice keeps their credit as the licence asks.
-
-"dx.bi" and its logo identify that project, not this one. Marquee is not made or endorsed by dx.bi.
 
 ## Parts by others (keep their own licences)
 

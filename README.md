@@ -1,84 +1,126 @@
 # Marquee
 
-**The smallest full streaming app for Android TV.**
+**A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons.**
 
-![Stream stats over Big Buck Bunny](docs/screens/stats-overlay.png)
+<!-- DEMO VIDEO: the short demo goes here. -->
 
-*The stream stats panel over Big Buck Bunny, drawn from the current panel with example values (film © Blender Foundation, CC BY 3.0).*
+Marquee is a foundation app. It gets the basics right (a picture the moment you press play, screens that never stutter, sound that works with your soundbar, sources that look after themselves) and stays small enough that you can shape it into your own media setup. It is not a replacement for Stremio or Nuvio. It is for people who want to customise how they watch.
 
-Marquee plays what your add-ons find, on your TV, with a remote. It works with **Stremio and Nuvio add-ons and accounts**, and with your own Jellyfin or Emby library. It has its own player and its own screens, with no web page inside. It comes with no content of its own.
+## Why it exists
 
-<!-- DEMO VIDEO: the short demo and the loops go here, below the intro and above "Press play". -->
+It started with sound. DTS doesn't play on many soundbars, and TrueHD doesn't pass through properly from apps that run on the TV itself. That is a limit of apps on Android-based TVs, not of the TV or the soundbar. Stremio couldn't work around it, and Nuvio's settings didn't go far enough.
 
-## Press play. It plays.
+The few apps that did handle it ran a web browser inside an Android app shell: slow, and clunky with a remote. Marquee is a native app instead, with smooth animation and a clean look.
 
-Most players wait for a file's table of contents before they show a picture. In many video files that table sits at the very end, and a slow source can take minutes to hand it over.
+It is also meant to be easy to change. Mature apps in this space run from 285,000 to over 700,000 lines of code. Marquee is about 21,000, and the plan is to keep it that small while optimising. The whole app is a 4.2 MB download, and much of that is libraries, such as the video player and the FFmpeg audio converter. From day one it has used protocols people already know, Stremio and Nuvio add-ons and Trakt, rather than inventing its own.
 
-Marquee does not wait. It plays from the front of the file at once and fetches the table of contents on a second, patient connection while you watch. When it arrives, it slides in quietly and nothing stops. If you skip ahead before it lands, Marquee makes its best guess and corrects itself.
+## Where it stands
 
-- A cold searchsrc file starts in about 3 seconds, not minutes.
-- searchsrc and streammount always start this way.
-- cachesvc and other sources can too: turn on *Early start on every source* in Settings. It is off by default, and we have not yet timed it on cachesvc.
-- The next episode's sources are fetched while the current one plays.
+| Goal | Where it stands | Next |
+|---|---|---|
+| Small | 21,125 lines of app code, 4.2 MB to install | Modular builds: leave out what you don't need, such as Live TV or the sound converter, for an even smaller app |
+| Smooth | The screen thread only draws; everything slow runs on side threads | A published memory figure |
+| Fast to play | Slow on-demand sources start in about 3 seconds instead of minutes | On by default for every video |
+| Sound that works | DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 | More TVs and soundbars tested |
+| Live that holds up | Background source checks and a cushion that adapts to spiky streams | More devices and networks tested |
 
-## Find your spot in one glance
+These are in a good place. What is missing is data: Marquee has been tested on only a handful of devices, on Android TV and Fire OS. If you run it on another device, please [report how it goes](https://github.com/bchoor/marquee/issues). A Play Store release is also in progress, so anyone who doesn't want to touch a thing can install it and go.
 
-Hold left or right and a small picture shows where you will land, with the time. Let go, and playback jumps there.
+## What makes it different
 
-- The TV makes the pictures itself while it plays, and keeps making them without slowing playback.
-- Pictures from a library file come from your Jellyfin or Emby server.
-- With the optional home server, every TV in the house shares them, so the second TV starts with the pictures already made.
+### 1. Small, native and smooth
 
-![Holding Right on Big Buck Bunny: the preview card shows where you will land](docs/screens/scrub.gif)
+Marquee is written in Kotlin for the TV, not wrapped around a web page. It is small to download, small to read and light to run. One rule shapes every screen: the thread that draws the screen only draws. Fetching, parsing and anything slow happen on side threads, so moving the remote never stutters. A build check fails any change that breaks this.
 
-*Holding Right on Big Buck Bunny from a Jellyfin library, where the pictures are ready from the first second (© Blender Foundation, CC BY 3.0).*
+![Moving across the rows of a catalog](docs/screens/home-rows.gif)
 
-## Never miss the game
+*Demo add-on serving Blender open movies (CC BY), recorded on the emulator.*
 
-- **A dead source never ends your show.** The next one starts from the same spot, and the dead one is marked DOWN and sorted last for a week.
-- **Live games check their own sources.** After 20 seconds of smooth playback, Marquee tests your other sources one at a time in the background. If a better one turns up, it says so on screen for 10 seconds, and you press OK to switch.
-- **Sports play like channels.** Live, Upcoming and Reruns, and you can follow the games you care about. Sources are only looked up for the game you pick, rest on, or follow.
-- **Live TV with your own channels.** Add M3U playlists, more than one if you like, and an XMLTV guide. Favourites and recents are kept, and shared between TVs with the home server.
+### 2. Press play. It plays.
 
-## One app for the whole house
+Many video files keep their index, the map of where each second lives, at the very end. A typical player fetches that map before it shows anything. When the file has to be warmed first, as with many on-demand sources, that takes several seconds and sometimes several minutes.
 
-Sign in with a QR code from your phone. Everyone in the house gets their own profile, with their own add-ons, My List and watch progress. A profile can have a PIN.
+Marquee plays from the front straight away. A second, low-priority request waits for the index in the background, and when it lands, Marquee slips it into the player without a pause. A source that used to take minutes now shows a picture in about 3 seconds.
 
-- Add, rename and remove profiles from the TV.
-- *Who's watching?* is the first screen on launch.
-- A new TV needs only the account sign-in, and Trakt if you use it. Your Jellyfin sign-in and your home server address come along with it.
+![Side by side on the same slow file: with Fast start off the player waits for the index; with Marquee's fast start it plays at once and the index arrives later](docs/screens/fast-start.gif)
 
-## Small enough to make your own
+*The same film (Sintel, © Blender Foundation, CC BY 3.0) from a stand-in source whose index takes 15 seconds to read, recorded on the emulator. Left, Fast start off: the first frame comes at 15.6 s. Right, fast start on: the first frame comes at 0.9 s, and the index slips in at 15.3 s while the film plays. Real cold sources can take 1 to 3 minutes.*
 
-- **About 4.2 MB** to install.
-- **21,125 lines of code** in the TV app. We counted other open-source Android TV apps the same way (code lines only, no blanks, comments or tests, December 2026). They run from 27,638 lines, for a client that talks to one server only, up to 712,873. The app most like Marquee has 284,777 lines, about 13 times more.
-- The optional home server adds 8,676 lines of Go.
+### 3. Scrub pictures for any video
 
-Small means you can read it, change it and take it your own way.
+Hold left or right and a small picture shows exactly where you will land. Most apps only have these pictures for a library that made them ahead of time. Marquee makes them itself, for any on-demand video from any source, in the background while you watch and without slowing playback. Within minutes the whole video is covered: a sitcom episode quickly, a four-hour event takes longer.
 
-- **Add content sources with plugins.** A plugin brings its own sign-in and catalog, and shows up in Marquee as if it were any add-on. Start from the [example plugin](server/examples/plugin-example/main.go) and the [plugin guide](server/docs/plugins.md).
-- **The server is plain HTTP.** Another client, or your own screens, can use the same routes the app does. They are listed in the [server README](server/README.md).
-- **Not a kit yet.** The building blocks for screens exist inside the app, but they are not documented as a kit. A UI kit is planned.
+With the optional sidecar the pictures are stored and shared, so every TV in the house has them next time. Files from your Jellyfin or Emby library use the library's own pictures from the first second.
 
-## Cinema-quality picture and sound on any TV, with any soundbar
+![Scrub pictures in three chapters: holding Right, a film from an add-on, and how the pictures are made](docs/screens/scrub.gif)
 
-- **Picture:** video goes straight to the TV's own decoder, so 4K, HDR10 and Dolby Vision look the way they do in the TV's own apps.
-- **Sound:** some TVs won't pass certain formats to a soundbar, and some soundbars can't play them. Marquee turns DTS, DTS-HD and TrueHD into Dolby Digital 5.1 live, at 640 kb/s. Dolby Digital, Dolby Digital Plus and Atmos pass straight through.
+*Three chapters, named in the tabs above the video. 1: holding Right on a library film. 2: the same from an add-on, with pictures Marquee made itself. 3: a first play of Sintel, with the stats panel's Thumbnail Scrubbing rows outlined: the index read, one picture a minute, then every 10 seconds. Blender open movies (CC BY 3.0); sped up in places.*
+
+### 4. Sound that works with your soundbar
+
+Marquee checks what your TV and soundbar can take. When they can't take DTS, DTS-HD or TrueHD, it converts the track live to Dolby Digital 5.1 at 640 kb/s, so the room never goes quiet. Dolby Digital, Dolby Digital Plus and Atmos pass straight through. Video goes to the TV's own decoder, so 4K, HDR10 and Dolby Vision look the way they do in the TV's own apps.
 
 ![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
 
-*A DTS 5.1 track turned into Dolby Digital 5.1 live, as the stats panel shows it. Drawn from the current panel with example values.*
+*A DTS 5.1 track turned into Dolby Digital 5.1 live, as the stats panel shows it. Drawn from the current panel with example values; a real capture is to come.*
+
+### 5. Find the title, then the right source
+
+Search titles, people and cast, with similar titles on every page and a page for every cast member. Once you pick a title, the source list is yours to narrow: tap a filter chip, and only the matching sources stay. It is an expert's view today, and the ranking of sources keeps getting better.
+
+![Find a title in six chapters: narrowing the sources, search, a title page, a cast member's page, Discover, then Like these](docs/screens/find.gif)
+
+*Six chapters, named in the tabs above the video; the ticks on the bar mark each one. Open films come from the demo add-on (Blender Foundation, CC BY). Search's people, the cast page, Discover and Like these run on TMDB, so those chapters show real posters and photos from TMDB.*
+
+### 6. Live sport that finds a better source
+
+During a live game, Marquee quietly tests your other sources one at a time. If one is better, it tells you for 10 seconds, and one press of OK switches over. When a stream is spiky but still delivering, Marquee keeps a bigger cushion behind live after a stall and drifts back as the line settles. It can't fix a broken stream, but it will work with an uneven one. And if a source dies, the next one picks up at the same second.
+
+![Live TV: sources checked in the background, the stats panel, then Better source found](docs/screens/live-sources.gif)
+
+*Captions point at what to watch: the sources being checked, the stats panel's buffer and gaps while source 1 struggles, the stall, and the switch to the better source. A stand-in live channel with three sources, playing Tears of Steel (© Blender Foundation, CC BY 3.0); sped up in the middle.*
+
+### 7. Live TV in the same app
+
+One app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
+
+![The Live TV channel list over a playing channel: Open Movies, three channels, each with three sources](docs/screens/live-channels.png)
+
+*Press Left while watching and the channel list opens over the picture; the number on each channel is how many sources it has. Demo playlist of open films (Tears of Steel, © Blender Foundation, CC BY 3.0), recorded on the emulator.*
+
+## Built to be yours
+
+- **Open protocols.** Stremio and Nuvio add-ons work everywhere in the app, and Trakt is built in. Want JustWatch or something else? Use an add-on, or add a direct integration.
+- **Point your coding agent at it.** The code is small enough for you, or your favourite coding agent, to follow. Ask for the change you want.
+- **An optional sidecar.** [marquee-server](server/README.md) is a small Go service that runs as one Docker container next to the setup you may already have. The app on its own only plays; the sidecar does the jobs a TV app can't do well by itself:
+  - **Downloads.** Press Download on a title and the sidecar hands it to movielib, movielib sends it to your download client, and when the file lands in your library it shows up in Marquee as the Top pick for that title.
+  - **Shared scrub pictures and settings**, so every TV in the house has them.
+  - **Plugins**, including WebAssembly ones, for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
+
+![Download on Tears of Steel: the sidecar finds releases through movielib, movielib hands one to the download client, and the finished file becomes the top source, from your own library](docs/screens/download.gif)
+
+*The download flow on the emulator, with stand-ins for movielib, the download client and Jellyfin, and the open film Tears of Steel (© Blender Foundation, CC BY 3.0). The download is shortened and sped up; Marquee itself finds the finished file in the library, ranks it first and plays it.*
+
+![How Marquee fits together: content sources and info feed the app on your TV; the optional sidecar hosts plugins](docs/screens/how-it-fits.svg)
+
+*Solid arrows work on their own. Dotted links appear only when the optional sidecar is set up.*
 
 ## Also included
 
-- **Browse and search:** catalogs in rows with year and IMDb rating on every poster, people search, cast pages, and sources ranked by picture and sound.
-- **Your library:** play your Jellyfin or Emby server. With the home server, send a movie to movielib or an episode to showlib from the title page.
-- **Sports replays:** UFC and F1, streamed straight away or played from your own library.
-- **Night dimmer, trailers and stream stats** in the player.
+Profiles for everyone in the house with QR sign-in from your phone, My List and watch progress per profile, trailers, a night dimmer and a stream stats panel.
 
-## The home server (optional)
+## What's inside
 
-[marquee-server](server/README.md) is a small server for your home network, in Go, as one Docker image. It keeps what your TVs share: scrub pictures, favourites, recents, settings and sources marked down. It also connects the TV to your movielib, showlib and sportlib, and hosts plugins. The app works without it.
+| Part | What it is |
+|---|---|
+| `app/` | The TV app, in Kotlin: screens, player, sources, settings |
+| `native/ffmpeg/` | A custom FFmpeg build with only what the sound converter needs: the DTS and TrueHD decoders and the Dolby Digital encoder |
+| `server/` | The optional sidecar (marquee-server), in Go, shipped as a Docker container |
+| `tools/` | Scripts for building, releasing and checking screens on the emulator |
+
+The app leans on a few well-known libraries rather than writing its own: Media3 (ExoPlayer) to play video, OkHttp for the network, Coil for pictures, ZXing for sign-in QR codes, and Kotlin coroutines for the side threads. Every library and its licence is listed in [NOTICE.md](NOTICE.md).
+
+Today these all ship in one app. There is room to split parts into modules, so you can build only what you use: leave out Live TV or the sound converter, and your app gets even smaller.
 
 ## Install
 
@@ -88,8 +130,22 @@ Small means you can read it, change it and take it your own way.
 
 New builds install over the old one. To build it yourself, run **Actions → Build → Run workflow**, or see [RELEASING.md](RELEASING.md).
 
-## Credits and licence
+## What Marquee is not
 
-Marquee began from the TV code of [dx.bi](https://github.com/notdxbi/dxbi-stremio), and the player has since been rewritten. [NOTICE.md](NOTICE.md) keeps the credit that licence asks for. Marquee is not made or endorsed by dx.bi.
+Marquee hosts no content and ships with no add-ons. What you watch comes from the add-ons, libraries and playlists you choose to add. The app collects nothing: no analytics, ads or crash reporting (see the [privacy page](site/privacy.html)).
+
+## Feedback and contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/bchoor/marquee/issues), and pull requests too. Small, focused changes are easiest to review.
+
+## Credits
+
+The clips in this README use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel, Elephants Dream), under Creative Commons Attribution. Posters and photos in the search, cast, Discover and Like these chapters come from TMDB.
+
+## Support
+
+Marquee is free. If it's useful to you, you can [buy the developer a coffee](https://buymeacoffee.com/bchoor).
+
+## Licence
 
 Marquee, the app and the server, is under the [GNU General Public License v3.0 or later](LICENSE). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.

@@ -5,8 +5,7 @@
 - Native Android TV app over Stremio add-ons (see README.md). Builds run only in GitHub Actions (Build workflow). The signed APK is the run's `marquee` artifact.
 - **Every batch of work that reaches the TV ships as a release with notes.** Follow RELEASING.md. Bump the patch by default; bump the minor only when Bikram asks.
 - Keep the signing key and `applicationId` (`dev.icaruslab.marquee`) unchanged, and keep the version code rising, so updates install over the TV's copy.
-- Code is derived from dx.bi (GPL-3.0): keep LICENSE and NOTICE.md, and credit dx.bi. Never use dx.bi's name or logo as branding.
-- Licences: our own code (app and `server/`) is GPL-3.0-or-later; the player was rewritten as our own (2026-12-08), so no file is listed as dx.bi's in REUSE.toml any more. A new file is ours (GPL-3.0-or-later). Anything copied from dx.bi or another project goes on that list with its own licence. The app and server ship under GPL-3.0-or-later.
+- Licences: our own code (app and `server/`) is GPL-3.0-or-later, and the app and server ship under it. A new file is ours (GPL-3.0-or-later). Anything copied from another project goes on the REUSE.toml list with its own licence and is credited in NOTICE.md.
 - No unit tests. Test in the emulator as REVIEW.md says (every test under 2 minutes); the Cube is only the release smoke check.
 - UI building blocks live in `marquee/Ui.kt`; use them, never raw views (Bikram: "managed centrally"):
   - Scrollers: `hScroll` / `vScroll` / `scrollList` only. They clip at their own edge, so a focused card grows whole and nothing spills behind another panel. Never set `clipChildren`/`clipToPadding` on them.

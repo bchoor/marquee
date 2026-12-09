@@ -22,7 +22,7 @@ fun maskedKey(env: String): String {
 }
 
 // The version is version.txt (MAJOR.MINOR.PATCH), the same as the release tag (v0.1.0). The version code
-// starts above every build made in the dx.bi fork (2.38.5 = 23805), so a release installs over those
+// starts above every earlier build (2.38.5 = 23805), so a release installs over those
 val marqueeVersion = rootProject.file("version.txt").readText().trim()
 val (vMajor, vMinor, vPatch) = marqueeVersion.split(".").map { it.toInt() }
 
