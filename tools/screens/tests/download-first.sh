@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# TorBox "download first" sources (Bikram, 2026-12-04): its progress in the player's place, never DOWN. The six agreed
-# checks, under 2 minutes, against stand-ins only: a stand-in TorBox (torbox-standin.py, 8790), marquee-server built from
-# this tree (8098, TORBOX_URL pointed at the stand-in) and a test film (8096). Debug hook testProviders=torbox lists one
-# [XB download] release. Screen state from uiautomator and dumpsys, progress from the log (MarqueeTorBox).
+# "Download first" sources (Bikram, 2026-12-04): the source's progress in the player's place, never DOWN. The six agreed
+# checks, under 2 minutes, against stand-ins only: the stand-in Marquee server with one download plugin
+# (tools/screens/downloads-standin.py, 8098: /downloads, /plugins/dl/download/send, /resolve) and a test film (8096).
+# Debug hook testProviders=download lists one [XB download] stream. Screen state from uiautomator and dumpsys, progress from
+# the log (MarqueeDownload).
 #  C1 pick the DOWNLOAD FIRST card: the progress screen shows, no DOWN badge, no "source is down"
 #  C2 the stand-in goes 10% -> 40%: the screen shows 40% within 5 s
-#  C5 Cancel: the screen closes, TorBox still has the download
+#  C5 Cancel: the screen closes, the server still has the download
 #  C4 back on Sources: the card reads DOWNLOADING 40%
 #  C6 click the DOWNLOADING 40% card: the screen shows 40%
 #  C3 the stand-in reaches 100%: the film starts with no key press
@@ -24,21 +25,17 @@ WORK=$(mktemp -d)
 ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=25:duration=70 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$WORK/film.mp4"
 (cd "$WORK" && exec python3 -m http.server 8096 >/dev/null 2>&1) &
 P1=$!
-python3 -I "$ROOT/tools/screens/torbox-standin.py" 8790 http://10.0.2.2:8096/film.mp4 2>"$WORK/standin.log" &
+python3 -I "$ROOT/tools/screens/downloads-standin.py" 8098 "$WORK/standin.log" http://10.0.2.2:8096/film.mp4 &
 P2=$!
-(cd "$ROOT/server" && go build -o "$WORK/ms" ./cmd/marquee-server)
-mkdir -p "$WORK/data"
-SERVER_DATA="$WORK/data" SERVER_LISTEN=:8098 TORBOX_URL=http://127.0.0.1:8790 TORBOX_API_KEY=test SCRUB_ENABLED=false "$WORK/ms" >"$WORK/ms.log" 2>&1 &
-P3=$!
-trap 'kill $P1 $P2 $P3 2>/dev/null' EXIT
+trap 'kill $P1 $P2 2>/dev/null' EXIT
 sleep 1
 T1=$(date +%s)
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi >> "$OUT/result.txt"; tail -1 "$OUT/result.txt"; }
-set_p() { curl -s "localhost:8790/set?hash=$H&p=$1" >/dev/null; }
+set_p() { curl -s "localhost:8098/set?hash=$H&p=$1" >/dev/null; }
 top() { $A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[A-Za-z]+Activity' | tail -1; }
 key() { $A shell input keyevent "$1"; }
-tblog() { $A logcat -d -s MarqueeTorBox:D | grep MarqueeTorBox; }
+tblog() { $A logcat -d -s MarqueeDownload:D | grep MarqueeDownload; }
 downlog() { $A logcat -d | grep -cE 'gave up after|dead: |source is down'; }
 # every text inside the focused card, "|"-joined (empty when the focus is not on a source card)
 focused() {
@@ -50,7 +47,7 @@ for n in ET.parse(sys.argv[1]).iter("node"):
         print("|".join(m.get("text") for m in n.iter("node") if m.get("text"))); break
 ' "$WORK/u.xml"
 }
-# the remote's way to the TorBox card: Down until it is focused, then OK
+# the remote's way to the download card: Down until it is focused, then OK
 pick() {
   for _ in 1 2 3 4 5 6; do
     f=$(focused); case "$f" in *DOWNLOAD*) echo "$f" > "$WORK/card.txt"; key 23; return 0;; esac
@@ -60,7 +57,7 @@ pick() {
 }
 
 $A shell am force-stop $PKG; $A logcat -c
-$A shell am start -n $HOME_ACT --es testProviders torbox --es testPick "''" --es testServer http://10.0.2.2:8098 >/dev/null; sleep 2
+$A shell am start -n $HOME_ACT --es testProviders download --es testPick "''" --es testServer http://10.0.2.2:8098 >/dev/null; sleep 2
 $A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null; sleep 4
 
 # C1: the card, then OK
@@ -68,7 +65,7 @@ set_p 10
 pick; sleep 3
 t=$(top); d=$(downlog); c=$(cat "$WORK/card.txt" 2>/dev/null)
 $A shell screencap -p /sdcard/t1.png; $A pull /sdcard/t1.png "$OUT/c1-screen.png" >/dev/null
-if [ "$t" = TorBoxActivity ] && [ "$d" = 0 ]; then res C1 1 "top $t, DOWN lines $d, card '$c'"; else res C1 0 "top '$t', DOWN lines $d, card '$c'"; fi
+if [ "$t" = DownloadActivity ] && [ "$d" = 0 ]; then res C1 1 "top $t, DOWN lines $d, card '$c'"; else res C1 0 "top '$t', DOWN lines $d, card '$c'"; fi
 
 # C2: 10% -> 40%, shown within 5 s
 $A logcat -c; set_p 40; s=$(date +%s)
@@ -77,10 +74,10 @@ w=$(( $(date +%s) - s ))
 $A shell screencap -p /sdcard/t2.png; $A pull /sdcard/t2.png "$OUT/c2-40.png" >/dev/null
 if tblog | grep -q 'shows 40%'; then res C2 1 "40% on screen after ${w} s"; else res C2 0 "no 40% in ${w} s: $(tblog | tail -2 | tr '\n' ' ')"; fi
 
-# C5: Cancel (focused) closes the screen; TorBox still lists the download
+# C5: Cancel (focused) closes the screen; the server still lists the download
 key 23; sleep 2
-t=$(top); l=$(curl -s localhost:8790/v1/api/torrents/mylist | grep -c "$H")
-if [ "$t" = TitleActivity ] && [ "$l" = 1 ]; then res C5 1 "top $t, TorBox still has it ($l)"; else res C5 0 "top '$t', TorBox has it: $l"; fi
+t=$(top); l=$(curl -s "localhost:8098/downloads?keys=$H" | grep -c "$H")
+if [ "$t" = TitleActivity ] && [ "$l" = 1 ]; then res C5 1 "top $t, the server still has it ($l)"; else res C5 0 "top '$t', the server has it: $l"; fi
 
 # C4: the card on Sources
 sleep 1; f=$(focused)
@@ -90,7 +87,7 @@ case "$f" in *"DOWNLOADING 40%"*) res C4 1 "card '$f'";; *) res C4 0 "card '$f'"
 # C6: OK on that card: the screen at 40%
 $A logcat -c; key 23; sleep 3
 t=$(top)
-if [ "$t" = TorBoxActivity ] && tblog | grep -q 'shows 40%'; then res C6 1 "top $t, $(tblog | grep -m1 -o 'shows 40%')"; else res C6 0 "top '$t': $(tblog | tail -2 | tr '\n' ' ')"; fi
+if [ "$t" = DownloadActivity ] && tblog | grep -q 'shows 40%'; then res C6 1 "top $t, $(tblog | grep -m1 -o 'shows 40%')"; else res C6 0 "top '$t': $(tblog | tail -2 | tr '\n' ' ')"; fi
 
 # C3: 100%: the film starts by itself
 $A logcat -c; set_p 100; s=$(date +%s)
