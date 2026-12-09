@@ -78,7 +78,7 @@ During a live game, Marquee quietly tests your other sources one at a time. If o
 
 ![Live TV: sources checked in the background, the stats panel, then Better source found](docs/screens/live-sources.gif)
 
-*A stand-in live channel with three sources, playing Tears of Steel (© Blender Foundation, CC BY 3.0). The first source stalls; the others are checked one at a time and the better one is offered.*
+*Captions point at what to watch: the sources being checked, the stats panel's buffer and gaps while source 1 struggles, the stall, and the switch to the better source. A stand-in live channel with three sources, playing Tears of Steel (© Blender Foundation, CC BY 3.0); sped up in the middle.*
 
 ### 7. Live TV in the same app
 
