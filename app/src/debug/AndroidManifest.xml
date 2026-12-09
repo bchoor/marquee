@@ -4,15 +4,15 @@
     xmlns:tools="http://schemas.android.com/tools">
     <application>
         <activity
-            android:name="com.notdxbi.dxbi.tv.PlayerActivity"
+            android:name="com.bchoor.marquee.PlayerActivity"
             android:exported="true"
             tools:replace="android:exported" />
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
+            android:name="com.bchoor.marquee.marquee.TitleActivity"
             android:exported="true"
             tools:replace="android:exported" />
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.PersonActivity"
+            android:name="com.bchoor.marquee.marquee.PersonActivity"
             android:exported="true"
             tools:replace="android:exported" />
     </application>

@@ -13,8 +13,10 @@ name: Build
 # Nothing here starts on a push. See RELEASING.md.
 #
 # Signed with Marquee's key, kept in the repository's secrets:
-#   DXBI_TV_KEYSTORE_B64       the keystore, base64-encoded
-#   DXBI_TV_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
+#   MARQUEE_KEYSTORE_B64       the keystore, base64-encoded
+#   MARQUEE_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
+#   (the older names DXBI_TV_KEYSTORE_B64 / DXBI_TV_KEYSTORE_PASSWORD still work until the secrets are renamed;
+#   the key's alias inside the keystore stays dxbi-tv, which is part of the key file, not a setting)
 # Without them the job stops before building: a differently signed APK can't install over Marquee.
 #
 # Pull requests are not built here: only release builds go on the TVs.
@@ -41,7 +43,7 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     env:
-      HAS_KEY: ${{ secrets.DXBI_TV_KEYSTORE_B64 != '' }}
+      HAS_KEY: ${{ (secrets.MARQUEE_KEYSTORE_B64 || secrets.DXBI_TV_KEYSTORE_B64) != '' }}
       RELEASE: ${{ github.ref == 'refs/heads/main' && inputs.release == true && inputs.debug != true }}
       DEBUG: ${{ inputs.debug == true }}
       PLAY: ${{ inputs.play == true }}
@@ -49,7 +51,7 @@ jobs:
       - name: Signing key needed
         if: env.HAS_KEY != 'true'
         run: |
-          echo "::error::DXBI_TV_KEYSTORE_B64 isn't set: Marquee wasn't built."
+          echo "::error::MARQUEE_KEYSTORE_B64 (or the older DXBI_TV_KEYSTORE_B64) isn't set: Marquee wasn't built."
           exit 1
 
       - uses: actions/checkout@v4
@@ -72,7 +74,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Signing key
-        run: echo "${{ secrets.DXBI_TV_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/marquee.jks"
+        run: echo "${{ secrets.MARQUEE_KEYSTORE_B64 || secrets.DXBI_TV_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/marquee.jks"
 
       # the small FFmpeg: DTS and TrueHD decoders plus the live Dolby Digital encoder, built with the
       # runner's NDK (kept between runs)
@@ -109,10 +111,10 @@ jobs:
           { echo "| File | bytes |"; echo "|---|---|"
             for f in $files; do echo "| $f | $(stat -c %s "$f") |"; done; } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
-          DXBI_TV_KEYSTORE: ${{ runner.temp }}/marquee.jks
-          DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
-          DXBI_TV_KEY_ALIAS: dxbi-tv
-          DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          MARQUEE_KEYSTORE: ${{ runner.temp }}/marquee.jks
+          MARQUEE_KEYSTORE_PASSWORD: ${{ secrets.MARQUEE_KEYSTORE_PASSWORD || secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          MARQUEE_KEY_ALIAS: dxbi-tv
+          MARQUEE_KEY_PASSWORD: ${{ secrets.MARQUEE_KEYSTORE_PASSWORD || secrets.DXBI_TV_KEYSTORE_PASSWORD }}
           MARQUEE_TMDB_KEY: ${{ secrets.MARQUEE_TMDB_KEY }}
           MARQUEE_TRAKT_ID: ${{ secrets.MARQUEE_TRAKT_ID }}
           MARQUEE_TRAKT_SECRET: ${{ secrets.MARQUEE_TRAKT_SECRET }}

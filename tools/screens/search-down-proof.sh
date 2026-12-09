@@ -9,7 +9,7 @@ set -u
 OUT=${OUT:-search-down-proof}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 P=com.bchoor.marquee
-S=$P/com.notdxbi.dxbi.tv.marquee.SearchActivity
+S=$P/com.bchoor.marquee.marquee.SearchActivity
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
 mkdir -p "$OUT"
 t0=$(date +%s)

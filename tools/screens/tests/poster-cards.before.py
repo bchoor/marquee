@@ -1,6 +1,6 @@
 # The "before" build is main's app/ with only the test seed wired in: the same two My List films as the
 # "after" build (TestSeed's testWatchlist is new in this change), so only the change differs
-d = "app/src/main/java/com/notdxbi/dxbi/tv/marquee/"
+d = "app/src/main/java/com/bchoor/marquee/marquee/"
 s = open(d + "TestSeed.kt").read()
 a = '        // "testLive": a base URL'
 assert a in s

@@ -7,6 +7,7 @@ name: Build (OpenShip)
 # OpenShip workflow secrets it needs (set on the workflow in OpenShip, never in git):
 #   DXBI_TV_KEYSTORE_B64       Marquee's keystore, base64-encoded (the same key as GitHub's secret)
 #   DXBI_TV_KEYSTORE_PASSWORD  its password (the key uses the same one; alias dxbi-tv)
+# (secret names kept as stored in OpenShip; the build reads them as MARQUEE_KEYSTORE*)
 #   TMDB_TOKEN                 optional, as on GitHub
 # Without the key the job stops: a differently signed APK can't install over Marquee on the TVs.
 on:
@@ -61,10 +62,10 @@ jobs:
           cp app/build/outputs/apk/full/release/app-full-arm64-v8a-release.apk marquee-arm64.apk
           ls -l marquee-arm32.apk marquee-arm64.apk
         env:
-          DXBI_TV_KEYSTORE: ${{ runner.temp }}/marquee.jks
-          DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
-          DXBI_TV_KEY_ALIAS: dxbi-tv
-          DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          MARQUEE_KEYSTORE: ${{ runner.temp }}/marquee.jks
+          MARQUEE_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          MARQUEE_KEY_ALIAS: dxbi-tv
+          MARQUEE_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
 
       - name: Signing key removed

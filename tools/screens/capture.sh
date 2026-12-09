@@ -46,13 +46,13 @@ while IFS= read -r line <&3; do
       # TRAKTQR: Settings with the Trakt sign-in open against the stand-in Trakt (tools/screens/trakt-standin.py); the dialog's QR link is logged by debug builds
       TRAKTQR) python3 "$(dirname "$0")/trakt-standin.py" trakt 18300 /dev/null "" pending </dev/null >/dev/null 2>&1 & TQP=$!; trap 'kill $TQP 2>/dev/null' EXIT; sleep 1
         $A shell am force-stop com.bchoor.marquee; $A logcat -c
-        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testTrakt http://10.0.2.2:18300 --es testTraktId cid-test --es testTraktSecret sec-test --ez testSettings true --ez testTraktQr true >/dev/null; sleep 6
+        $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.HomeActivity --es testTrakt http://10.0.2.2:18300 --es testTraktId cid-test --es testTraktSecret sec-test --ez testSettings true --ez testTraktQr true >/dev/null; sleep 6
         if $A logcat -d -s MarqueeTrakt:D | grep -qF 'qr https://trakt.tv/activate?user_code=CODE1'; then echo "TRAKTQR: QR link logged"; else failed="$failed $name"; echo "$name: QR link https://trakt.tv/activate?user_code=CODE1 not logged"; fi ;;
-      OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
-      OPENRESUME) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --el testResumeMs 600000 >/dev/null; sleep 6 ;;
-      CWSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --ez testLibrary true --es testShowType movie >/dev/null; sleep 6 ;;
-      OPENSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0903747 --es type series --es name "'Breaking_Bad'" --es testWatched tt0903747:3:1 >/dev/null; sleep 6 ;;
-      OPENSERIES:*) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id "${k#OPENSERIES:}" --es type series --es name "'Show'" >/dev/null ;;
+      OPENLISTED) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --ez testOnList true >/dev/null; sleep 6 ;;
+      OPENRESUME) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" --el testResumeMs 600000 >/dev/null; sleep 6 ;;
+      CWSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.HomeActivity --ez testLibrary true --es testShowType movie >/dev/null; sleep 6 ;;
+      OPENSHOW) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.TitleActivity --es id tt0903747 --es type series --es name "'Breaking_Bad'" --es testWatched tt0903747:3:1 >/dev/null; sleep 6 ;;
+      OPENSERIES:*) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.TitleActivity --es id "${k#OPENSERIES:}" --es type series --es name "'Show'" >/dev/null ;;
       ORDER:*) order=${k#ORDER:} ;;
       TOPIS:*) topis=${k#TOPIS:} ;;
       EDGE) edge=1 ;;
@@ -67,8 +67,8 @@ while IFS= read -r line <&3; do
       FOCUSHAS:*) fhas=${k#FOCUSHAS:}; fhas=${fhas//_/ } ;;
       FOCUSLACKS:*) flacks=${k#FOCUSLACKS:}; flacks=${flacks//_/ } ;;
       # PROVIDERS: the title page with the stand-in sources of tests/providers.sh (debug hook testProviders)
-      PROVIDERS) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProviders 2 >/dev/null; sleep 2
-        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" >/dev/null; sleep 4 ;;
+      PROVIDERS) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.HomeActivity --es testProviders 2 >/dev/null; sleep 2
+        $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.TitleActivity --es id tt0111161 --es type movie --es name "'Test_Film'" >/dev/null; sleep 4 ;;
       PLAYSTATS|PLAYEP)
         if [ -z "${PLAYDIR:-}" ]; then
           PLAYDIR=$(dirname "$0")/tests   # holds stats-film.mp4, a 100 s test film (no ffmpeg needed on the runner)
@@ -77,7 +77,7 @@ while IFS= read -r line <&3; do
           sleep 1
         fi
         $A shell am force-stop com.bchoor.marquee
-        $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.PlayerActivity \
+        $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.PlayerActivity \
           --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",$([ "$k" = PLAYEP ] && echo '"episode":"S1 E1",')\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
         sleep 12 ;;
       STATSBTN)
@@ -96,9 +96,9 @@ while IFS= read -r line <&3; do
       TICKS) ticks=1 ;;
       DEL) $A shell input keyevent 67; sleep 0.3 ;;
       TYPE:*) $A shell input text "${k#TYPE:}"; sleep 1 ;;
-      PROFILES) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --es testProfile "''" --es testProfiles bea --es testMainName Ann >/dev/null; sleep 6 ;;
+      PROFILES) $A shell am force-stop com.bchoor.marquee; $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.marquee.HomeActivity --es testProfile "''" --es testProfiles bea --es testMainName Ann >/dev/null; sleep 6 ;;
       # opened from the TV home screen with the start gate (as on the TV, signed out here): Who's watching? holds on it
-      WHOSWATCHING) $A shell am force-stop com.bchoor.marquee; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.bchoor.marquee/com.notdxbi.dxbi.tv.marquee.HomeActivity --ez testSplash true >/dev/null; sleep 4 ;;
+      WHOSWATCHING) $A shell am force-stop com.bchoor.marquee; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.bchoor.marquee/com.bchoor.marquee.marquee.HomeActivity --ez testSplash true >/dev/null; sleep 4 ;;
       START) $A shell am force-stop com.bchoor.marquee; $A shell monkey -p com.bchoor.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
     esac

@@ -30,7 +30,7 @@
     </queries>
 
     <application
-        android:name="com.notdxbi.dxbi.tv.marquee.MarqueeApp"
+        android:name="com.bchoor.marquee.marquee.MarqueeApp"
         android:allowBackup="false"
         android:largeHeap="true"
         android:banner="@drawable/marquee_banner"
@@ -41,7 +41,7 @@
         android:theme="@style/Theme.Marquee">
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.LiveHomeActivity"
+            android:name="com.bchoor.marquee.marquee.LiveHomeActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -51,7 +51,7 @@
         <!-- The start page, Who's watching?: the launcher's entry and the task's root. clearTaskOnLaunch: every
              start from the TV's home screen lands on it, also while Marquee runs in the background. -->
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.ProfilePickerActivity"
+            android:name="com.bchoor.marquee.marquee.ProfilePickerActivity"
             android:banner="@drawable/marquee_banner"
             android:icon="@mipmap/marquee_launcher"
             android:clearTaskOnLaunch="true"
@@ -65,9 +65,16 @@
             </intent-filter>
         </activity>
 
+        <!-- The start page's name before the 2026-12-09 package rename: tiles the TV saved with it (a pinned
+             favourite, a Watch Next card) still open Marquee. No launcher entry of its own. -->
+        <activity-alias
+            android:name="com.notdxbi.dxbi.tv.marquee.ProfilePickerActivity"
+            android:targetActivity="com.bchoor.marquee.marquee.ProfilePickerActivity"
+            android:exported="true" />
+
         <!-- Home: opened by the start page once a profile is picked (exported for adb test tools) -->
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.HomeActivity"
+            android:name="com.bchoor.marquee.marquee.HomeActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
@@ -75,28 +82,28 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.LoginActivity"
+            android:name="com.bchoor.marquee.marquee.LoginActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.NuvioLoginActivity"
+            android:name="com.bchoor.marquee.marquee.NuvioLoginActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.TitleActivity"
+            android:name="com.bchoor.marquee.marquee.TitleActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.SourcesOverlayActivity"
+            android:name="com.bchoor.marquee.marquee.SourcesOverlayActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -104,7 +111,7 @@
             android:theme="@style/Theme.Marquee.OverLive" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.SettingsActivity"
+            android:name="com.bchoor.marquee.marquee.SettingsActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -112,7 +119,7 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.LiveSettingsActivity"
+            android:name="com.bchoor.marquee.marquee.LiveSettingsActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -121,7 +128,7 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.SearchActivity"
+            android:name="com.bchoor.marquee.marquee.SearchActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
@@ -140,7 +147,7 @@
         </activity>
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.DiscoverActivity"
+            android:name="com.bchoor.marquee.marquee.DiscoverActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -148,7 +155,7 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.PersonActivity"
+            android:name="com.bchoor.marquee.marquee.PersonActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
@@ -156,20 +163,20 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.clouddlActivity"
+            android:name="com.bchoor.marquee.marquee.clouddlActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.marquee.TrailerActivity"
+            android:name="com.bchoor.marquee.marquee.TrailerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:hardwareAccelerated="true"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name="com.notdxbi.dxbi.tv.PlayerActivity"
+            android:name="com.bchoor.marquee.PlayerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
