@@ -24,7 +24,7 @@ It is also meant to be easy to change. Mature apps in this space run from 285,00
 | Sound that works | DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 | More TVs and soundbars tested |
 | Live that holds up | Background source checks and a cushion that adapts to spiky streams | More devices and networks tested |
 
-These are in a good place. What is missing is data: Marquee has been tested on a Sony Bravia and a Fire TV Cube only. If you run it on something else, please [report how it goes](https://github.com/bchoor/marquee/issues). A Play Store release is also in progress, so anyone who doesn't want to touch a thing can install it and go.
+These are in a good place. What is missing is data: Marquee has been tested on only a handful of devices, on Android TV and Fire OS. If you run it on another device, please [report how it goes](https://github.com/bchoor/marquee/issues). A Play Store release is also in progress, so anyone who doesn't want to touch a thing can install it and go.
 
 ## What makes it different
 
