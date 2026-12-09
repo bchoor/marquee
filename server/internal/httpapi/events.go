@@ -12,6 +12,8 @@ import (
 // what it names:
 //
 //	event: movielib.queue   the download queue changed (GET /movielib/queue)
+//	event: download       a plugin download changed state; the body is
+//	                      {"type":"download","plugin","item","state"}
 //
 // A comment line every 25 s keeps proxies from closing an idle stream.
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +34,8 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 	dl, stopDL := downloads.subscribe(s)
 	defer stopDL()
+	dm, stopDM := downloads.subscribeMsgs(s)
+	defer stopDM()
 	beat := time.NewTicker(25 * time.Second)
 	defer beat.Stop()
 	for {
@@ -41,6 +45,8 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-beat.C:
 			msg = ": ping\n\n"
+		case m := <-dm:
+			msg = m
 		case <-dl:
 			msg = "event: movielib.queue\ndata: {}\n\n"
 		}
