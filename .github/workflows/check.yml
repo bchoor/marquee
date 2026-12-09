@@ -44,7 +44,7 @@ jobs:
 
       - name: Tokens only (no colour typed outside Ui.kt)
         run: |
-          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/com/bchoor/marquee/marquee --include=*.kt | grep -v "/Ui.kt:"; then
+          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/dev/icaruslab/marquee/marquee --include=*.kt | grep -v "/Ui.kt:"; then
             echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
           fi
 

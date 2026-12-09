@@ -24,7 +24,7 @@ static void enc_free(Enc *e) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_bchoor_marquee_Ac3Native_open(JNIEnv *env, jclass cls, jint sampleRate, jint channels, jint bitrate) {
+Java_dev_icaruslab_marquee_Ac3Native_open(JNIEnv *env, jclass cls, jint sampleRate, jint channels, jint bitrate) {
     const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_AC3);
     if (!codec) return 0;
     Enc *e = calloc(1, sizeof(Enc));
@@ -51,14 +51,14 @@ Java_com_bchoor_marquee_Ac3Native_open(JNIEnv *env, jclass cls, jint sampleRate,
 }
 
 JNIEXPORT jint JNICALL
-Java_com_bchoor_marquee_Ac3Native_frameSize(JNIEnv *env, jclass cls, jlong handle) {
+Java_dev_icaruslab_marquee_Ac3Native_frameSize(JNIEnv *env, jclass cls, jlong handle) {
     Enc *e = (Enc *)(intptr_t)handle;
     return e ? e->ctx->frame_size : 0;
 }
 
 // in: frameSize interleaved 16-bit samples per channel (direct buffer). Returns the AC-3 frame's size in out, 0 when none yet, <0 on error
 JNIEXPORT jint JNICALL
-Java_com_bchoor_marquee_Ac3Native_encode(JNIEnv *env, jclass cls, jlong handle, jobject in, jobject out) {
+Java_dev_icaruslab_marquee_Ac3Native_encode(JNIEnv *env, jclass cls, jlong handle, jobject in, jobject out) {
     Enc *e = (Enc *)(intptr_t)handle;
     if (!e) return -1;
     const int16_t *src = (const int16_t *)(*env)->GetDirectBufferAddress(env, in);
@@ -85,6 +85,6 @@ Java_com_bchoor_marquee_Ac3Native_encode(JNIEnv *env, jclass cls, jlong handle, 
 }
 
 JNIEXPORT void JNICALL
-Java_com_bchoor_marquee_Ac3Native_close(JNIEnv *env, jclass cls, jlong handle) {
+Java_dev_icaruslab_marquee_Ac3Native_close(JNIEnv *env, jclass cls, jlong handle) {
     enc_free((Enc *)(intptr_t)handle);
 }

@@ -31,11 +31,11 @@ val releaseSplits = gradle.startParameter.taskNames.any { it.contains("Release",
 
 android {
     // (the Kotlin package keeps the name of the code Marquee was built from)
-    namespace = "com.bchoor.marquee"
+    namespace = "dev.icaruslab.marquee"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.bchoor.marquee"
+        applicationId = "dev.icaruslab.marquee"
         minSdk = 24
         targetSdk = 35
         // 0.1.99 was the last code of the old formula (30000 + MAJOR*10000 + MINOR*100 + PATCH = 30199); from 0.1.100 on, PATCH has 3 digits
@@ -88,7 +88,7 @@ android {
             // the emulator is x86 (left off while the release splits are on: the two can't be set together)
             if (!releaseSplits) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
         }
-        // Marquee Dev: the debug build as its own app (com.bchoor.marquee.dev), so a test build installs beside
+        // Marquee Dev: the debug build as its own app (dev.icaruslab.marquee.dev), so a test build installs beside
         // Marquee on the Cube without replacing it. One fixed ID: every Dev build updates the same Dev app.
         // Its label comes from src/dev/res. assembleFullDev builds it; debug (the emulator tests) is unchanged.
         create("dev") {
