@@ -68,9 +68,9 @@ Marquee checks what your TV and soundbar can take. When they can't take DTS, DTS
 
 Search titles, people and cast, with similar titles on every page and a page for every cast member. Once you pick a title, the source list is yours to narrow: tap a filter chip, and only the matching sources stay. It is an expert's view today, and the ranking of sources keeps getting better.
 
-![Find a title in five chapters: narrowing the sources, then search, a title page, Discover and Like these](docs/screens/find.gif)
+![Find a title in six chapters: narrowing the sources, search, a title page, a cast member's page, Discover, then Like these](docs/screens/find.gif)
 
-*Five chapters, named in the tabs above the video; the ticks on the bar mark each one. Open films come from the demo add-on (Blender Foundation, CC BY). Search's people, Discover and Like these run on TMDB, so those chapters show real posters and photos from TMDB.*
+*Six chapters, named in the tabs above the video; the ticks on the bar mark each one. Open films come from the demo add-on (Blender Foundation, CC BY). Search's people, the cast page, Discover and Like these run on TMDB, so those chapters show real posters and photos from TMDB.*
 
 ### 6. Live sport that finds a better source
 
@@ -84,7 +84,9 @@ During a live game, Marquee quietly tests your other sources one at a time. If o
 
 One app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
 
-*The clip above opens on the channel list.*
+![The Live TV channel list over a playing channel: Open Movies, three channels, each with three sources](docs/screens/live-channels.png)
+
+*Left opens the channel list over whatever is playing. A stand-in playlist of open films (Blender Foundation, CC BY 3.0).*
 
 ## Built to be yours
 
