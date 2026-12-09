@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * marquee-server: the self-hosted server Marquee can connect to (Settings > Local library).
- * Without it Marquee works as before; with it, streams (Real-Debrid, Easynews) get scrub pictures.
+ * Without it Marquee works as before; with it, streams get scrub pictures.
  */
 object MarqueeServer {
     val address: String get() = Prefs.text("server_url")
@@ -102,7 +102,7 @@ object MarqueeServer {
     }
 
     /**
-     * The server's name for the file a source plays: bt-<infoHash>-<fileIdx> for a torrent, else
+     * The server's name for the file a source plays: bt-<infoHash>-<fileIdx> for a file with an infoHash, else
      * fn-<sha1 of "filename|size"> (the file's name and byte size, from the add-on). Null when there's neither.
      */
     fun fileKey(json: JSONObject, fileName: String): String? {

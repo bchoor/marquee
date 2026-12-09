@@ -35,7 +35,7 @@ private fun card(ctx: android.content.Context, rest: android.graphics.drawable.D
  * The sources list, one card each (mock: s-movie, s-filters):
  *   [ 4K  ]  ⚡ REMUX  IMAX                         58.2 GB
  *   [ DV  ]  Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX…
- *   [TrueHD · Atmos]  ⏱ 2h 46m   Group FraMeSToR   64 Mbps   TORRENTIO
+ *   [TrueHD · Atmos]  ⏱ 2h 46m   Group FraMeSToR   64 Mbps   ADD-ON A
  * Your own copy is a green card with IN YOUR LIBRARY.
  */
 class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: () -> Unit = {}, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -126,7 +126,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
             val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val from = ctx.addonChip("")
             top.addView(from, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(8) })
-            // two lines: "Downloading 12% · 22.2 MB/s · 27 min left · SABnzbd" no longer loses the client
+            // two lines: "Downloading 12% · 22.2 MB/s · 27 min left · client" no longer loses the client
             val note = ctx.label("", 12f, Ui.TEXT, lines = 2)
             top.addView(note, LinearLayout.LayoutParams(0, WRAP, 1f))
             main.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -236,7 +236,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
             return
         }
         if (vh is MoreHolder) {
-            vh.text.text = if (download) "More  ·  $more hidden (uncached torrents, disc images)" else "More  ·  $more other source${if (more == 1) "" else "s"}"
+            vh.text.text = if (download) "More  ·  $more hidden (not ready yet, disc images)" else "More  ·  $more other source${if (more == 1) "" else "s"}"
             vh.text.setOnClickListener { onMore() }
             return
         }
@@ -272,7 +272,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         if (download) {
             val k = Radarr.kind(s)
             if (position == 0 && !Radarr.disc(s) && k != Radarr.Kind.TORRENT) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
-            // a cached torrent shows only the bolt, as on Sources (Bikram, 2026-11-28: it already says instant)
+            // a cached release shows only the bolt, as on Sources (Bikram, 2026-11-28: it already says instant)
             if (k != Radarr.Kind.CACHED) h.tags.addView(ctx.badge(k.label, if (k == Radarr.Kind.USENET) Badge.SOLID else Badge.WARN), gap())
             if (Radarr.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
@@ -287,7 +287,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         h.name.text = s.fileName.ifEmpty { s.name }
 
         // the running time: the source's own (said by its add-on, or read from its file: FileRuns), else the title's (marked ≈)
-        // a Usenet card waiting for its file's read (one at a time, FileRuns) keeps the ≈ guess and pulses until the exact time is in
+        // a card waiting for its file's read (one at a time, FileRuns) keeps the ≈ guess and pulses until the exact time is in
         val own = FileRuns.of(s.url)
         val runs = s.duration.ifEmpty { if (own != null) TitleActivity.runtimeText(own) else if (runtimeMin > 0) "≈ ${TitleActivity.runtimeText(runtimeMin)}" else "" }
         val reading = !download && FileRuns.waits(s)
@@ -302,9 +302,9 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         // debug builds: what the card shows (tools/screens/tests/file-runs.sh; uiautomator escapes the flags)
         if (LogFile.debugLogging) timber.log.Timber.tag("MarqueeRuns").d("card %s: %s%s | %s", s.fileName.ifEmpty { s.name }.lines().first(), h.runs.text, if (reading) " (pulsing)" else "", h.rate.text)
 
-        // the provider that serves the file, never the add-on that found it (Bikram, 2026-11-30); Download keeps where the release is listed
+        // the add-on the source came from (your own server's name for a file in your library)
         val from = if (download) (if (s.local) Emby.serverName else TitleActivity.short(s.addon.name)) else s.provider
-        h.addon.text = if (download) from.uppercase() else Source.chipLabel(from)
+        h.addon.text = from.uppercase()
         h.addon.background = round(if (download) Ui.addonColor("download") else s.providerColor, 4, ctx)
         h.card.contentDescription = "${s.resLabel} ${s.pictureLabel} ${s.audio} $from"
         h.card.tag = s

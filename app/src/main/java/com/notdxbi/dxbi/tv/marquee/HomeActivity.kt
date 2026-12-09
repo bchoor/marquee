@@ -190,13 +190,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // starts on the default order
         if (i.hasExtra("testAddonsMany")) Prefs.setOn("test_addons_many", i.getBooleanExtra("testAddonsMany", false))
         if (i.hasExtra("testAddons")) { Prefs.setOn("test_addons", i.getBooleanExtra("testAddons", false)); Prefs.setText("addon_order", "") }
-        // "testAddonsEmpty": AIOStreams' stand-in answers with no sources (tools/screens/tests/autoplay-first.sh)
+        // "testAddonsEmpty": Add-on A's stand-in answers with no sources (tools/screens/tests/autoplay-first.sh)
         // "testDaily": the daily-show stand-in add-on (tools/screens/tests/daily-show.sh): "1" filtered, "raw" not, "" off
         if (i.hasExtra("testDaily")) Prefs.setText("test_daily", i.getStringExtra("testDaily").orEmpty())
-        // "testUsenet": a stand-in source base URL; a title then lists two Usenet (AltMount-style) cards with no length of their own (tools/screens/tests/file-runs.sh); "" off
-        if (i.hasExtra("testUsenet")) Prefs.setText("test_usenet", i.getStringExtra("testUsenet").orEmpty())
+        // "testNoRuntime": a stand-in source base URL; a title then lists two cards with no length of their own (tools/screens/tests/file-runs.sh); "" off
+        if (i.hasExtra("testNoRuntime")) Prefs.setText("test_no_runtime", i.getStringExtra("testNoRuntime").orEmpty())
         if (i.hasExtra("testAddonsEmpty")) Prefs.setOn("test_addons_empty", i.getBooleanExtra("testAddonsEmpty", false))
-        // "testProviders": stand-in sources from four add-ons and five providers (tools/screens/tests/providers.sh), "1" with
+        // "testProviders": stand-in sources from three add-ons (tools/screens/tests/providers.sh), "1" with
         // a Jellyfin copy, "2" without, "" off; "testDead": source keys marked DOWN; "testPick": the From filter's ticked chips
         if (i.hasExtra("testProviders")) { Prefs.setText("test_providers", i.getStringExtra("testProviders").orEmpty()); DeadSources.reset() }
         // "testTorboxSentMs": how long a sent TorBox download is remembered while TorBox doesn't list it (30 min without it)

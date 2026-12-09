@@ -42,16 +42,12 @@ object Ui {
     const val SHEET = 0xCC0B1026.toInt()
     /** A panel beside an open sheet: almost solid, so the list under it never shows through */
     const val SHEET_PANEL = 0xF50B1026.toInt()
-    // the add-on a source came from, one colour each (Bikram, 2026-11-27)
+    // the add-on a source came from, one colour each (Bikram, 2026-11-27): your own server keeps its green
     const val EMBY = 0xFF2E7D5B.toInt()
-    const val TORRENTIO = 0xFF5B4BB5.toInt()
-    const val AIOSTREAMS = 0xFF1E6E8C.toInt()
     const val DOWNLOADS = 0xFF9A5B12.toInt()
-    /** Source cards: one chip colour per provider (Bikram, 2026-11-30) */
-    const val REAL_DEBRID = 0xFF2A5FA8.toInt()
-    const val TORBOX = 0xFF5B4BB5.toInt()
-    const val EASYNEWS = 0xFF1E6E8C.toInt()
-    const val USENET = 0xFF9A5B12.toInt()
+    const val ADDON_NEUTRAL = 0xFF4A5068.toInt()
+    /** The add-ons' chip colours, by place in the add-on order (Settings → Add-ons), cycling */
+    val ADDON_PALETTE = intArrayOf(0xFF5B4BB5.toInt(), 0xFF1E6E8C.toInt(), 0xFF2A5FA8.toInt(), 0xFF9A5B12.toInt())
     // the start gate (Who's watching?, PIN, loading), as NuvioTV has them
     const val GATE_BASE = 0xFF121212.toInt()
     const val GATE_ELEVATED = 0xFF1E1E1E.toInt()
@@ -212,22 +208,17 @@ object Ui {
     /** The filter sheet's width */
     const val SHEET_W = 330
 
-    /** A source card's provider chip (Source.provider) */
-    fun providerColor(provider: String): Int = when (provider) {
-        Emby.serverName -> EMBY
-        "Real-Debrid" -> REAL_DEBRID
-        "TorBox" -> TORBOX
-        "Easynews" -> EASYNEWS
-        "Usenet" -> USENET
-        else -> 0xFF4A5068.toInt()
+    /** A source card's chip: your own server's green, else a palette colour by the add-on's place in the add-on order */
+    fun addonColorAt(addonId: String, local: Boolean): Int {
+        if (local) return EMBY
+        val rank = Prefs.addonRank(addonId)
+        return if (rank == Int.MAX_VALUE) ADDON_NEUTRAL else ADDON_PALETTE[rank % ADDON_PALETTE.size]
     }
 
     fun addonColor(name: String): Int = when {
         name.contains("emby", true) || name.contains("jellyfin", true) -> EMBY
-        name.contains("torrentio", true) -> TORRENTIO
-        name.contains("aio", true) -> AIOSTREAMS
-        name.contains("hydra", true) || name.contains("radarr", true) || name.contains("download", true) -> DOWNLOADS
-        else -> 0xFF4A5068.toInt()
+        name.contains("download", true) -> DOWNLOADS
+        else -> ADDON_NEUTRAL
     }
 }
 
@@ -276,7 +267,7 @@ fun Context.keyHints(vararg hints: Pair<String, String>): LinearLayout = LinearL
 /** What isn't ready yet: the same gold chip everywhere (Settings rows, Download on an episode) */
 fun Context.soonChip() = badge("SOON", Badge.WARN)
 
-/** The add-on a source came from, as a coloured chip (EMBY green, TORRENTIO purple, …) */
+/** The add-on a source came from, as a coloured chip (your own server green, the others a palette) */
 fun Context.addonChip(name: String) = label(name.uppercase(), 10f, Color.WHITE, bold = true).apply {
     letterSpacing = 0.08f
     background = round(Ui.addonColor(name), 4, this@addonChip)

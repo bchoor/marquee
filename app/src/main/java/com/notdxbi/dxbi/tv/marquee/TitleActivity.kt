@@ -254,7 +254,7 @@ open class TitleActivity : PageActivity() {
         sourcesList.post { itemAt(sourcesList, at) }
     }
 
-    /** A Usenet card's file read started or ended (FileRuns): its card redraws (pulse, then the exact time and languages) */
+    /** A card's file read started or ended (FileRuns): its card redraws (pulse, then the exact time and languages) */
     private val runsChanged: () -> Unit = { if (!isFinishing && !isDestroyed) adapter.show() }
 
     override fun onDestroy() {
@@ -992,7 +992,7 @@ open class TitleActivity : PageActivity() {
             addView(label("Each one is asked live, so this can take a minute", 12f, Ui.MUTED).apply { gravity = Gravity.CENTER })
         }
         viewport.addView(waitBox, match())
-        // ...and once torrents are listed, a thin moving bar along the top while the indexers are still out
+        // ...and once releases are listed, a thin moving bar along the top while the indexers are still out
         waitBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
@@ -1097,13 +1097,12 @@ open class TitleActivity : PageActivity() {
     }
 
     /**
-     * The providers of the sources listed (Bikram, 2026-11-30: the provider is what matters, not the add-on), in a
-     * fixed order: your own server, Real-Debrid, TorBox, Easynews, Usenet, then any other. In Download: where the releases come from.
+     * The From chips, built from the sources listed (so they change while an add-on is still answering): your own
+     * server first, then each add-on in the order of Settings → Add-ons. In Download: where the releases come from.
      */
     private fun fromOptions(): List<String> {
         if (downloading) return releaseCounts.keys.toList()
-        val have = sources.map { it.provider }.toSet()
-        return Source.PROVIDERS.filter { it in have } + (have - Source.PROVIDERS.toSet()).sorted()
+        return sources.sortedWith(compareBy({ if (it.local) 0 else 1 }, { it.addonRank }, { it.provider })).map { it.provider }.distinct()
     }
 
     /** The sheet open: the panel moves beside it and turns almost solid; the left column dims */
@@ -1130,7 +1129,7 @@ open class TitleActivity : PageActivity() {
         fun ok(group: String, chip: String?) = pickedIn(group).let { it.isEmpty() || chip in it }
         val from = if (!downloading) s.provider else if (s.local) YOUR_COPY else short(s.addon.name)
         return ok("From", from) &&
-            (!downloading || ok("Type", if (Radarr.kind(s) == Radarr.Kind.USENET) "Usenet" else "Torrent")) &&
+            (!downloading || ok("Type", if (Radarr.kind(s) == Radarr.Kind.USENET) KINDS[0] else KINDS[1])) &&
             ok("Edition", editionChip(s)) && ok("Source", originChip(s)) && ok("Resolution", resChip(s)) &&
             ok("Picture", picChip(s)) && ok("Sound", soundChip(s))
     }
@@ -1700,7 +1699,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** "Plays 4K DV · TrueHD · Atmos · Extended · Real-Debrid · last used · ▶ to change": the source Resume and ↺ use, named by its provider */
+    /** "Plays 4K DV · TrueHD · Atmos · Extended · Add-on A · last used · ▶ to change": the source Resume and ↺ use, named by its provider */
     private fun paintPlays(best: Source?) {
         if (!::playsLine.isInitialized) return
         playsBolt.visibility = if (best != null && best.instant && !best.local) View.VISIBLE else View.GONE
@@ -1904,27 +1903,26 @@ open class TitleActivity : PageActivity() {
         val id = videoId
         val t = target
         showAll = false
-        // debug builds only: tools/screens/tests/providers.sh's stand-ins, one release on Real-Debrid (from Torrentio and
-        // AIOStreams) and on TorBox, an Easynews++ file, an altmount file (it names only its indexer) and, with "1", a Jellyfin copy
+        // debug builds only: tools/screens/tests/providers.sh's stand-ins: add-ons A, B and C (one 4K release from A and from B,
+        // two 1080p files from C) and, with "1", a Jellyfin copy
         if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) {
             val base = "http://10.0.2.2:8096"
-            fun addon(id: String, name: String) = Addon("$base/$id/manifest.json", JSONObject().put("id", "test.$id").put("name", name))
+            fun addon(id: String, name: String) = Addon("$base/$id/manifest.json", JSONObject().put("id", id).put("name", name))
             fun src(a: Addon, name: String, title: String, file: String, hash: Boolean = false) = Source(a, JSONObject().put("url", "$base/film.mp4")
                 .put("name", name).put("title", title).put("behaviorHints", JSONObject().put("filename", file))
                 .apply { if (hash) put("infoHash", "0123456789abcdef0123456789abcdef01234567").put("fileIdx", 0) })
-            val tor = addon("torrentio", "Torrentio")
+            val a = addon("a", "Add-on A")
             val uhd = "Film.2160p.WEB-DL.DV.mkv"
             val list = listOf(
-                src(tor, "[RD+] Torrentio\n4k DV", "$uhd\n💾 20 GB", uhd, hash = true),
-                src(tor, "[TB+] Torrentio\n4k DV", "$uhd\n💾 20 GB", uhd, hash = true),
-                src(addon("aio", "AIOStreams"), "[RD⚡] AIOStreams 4K", "$uhd\n💾 20 GB", uhd),
-                src(addon("en", "Easynews++"), "Easynews++\n1080p", "Film.1080p.WEB.mkv\n💾 8 GB", "Film.1080p.WEB.mkv"),
-                src(addon("alt", "AltMount"), "AltMount FHD - Film [1080p]", "Film.1080p.BluRay.mkv\n💾 9 GB 🌐 NZBHydra2", "Film.1080p.BluRay.mkv"),
+                src(a, "Add-on A\n4k DV", "$uhd\n💾 20 GB", uhd, hash = true),
+                src(addon("b", "Add-on B"), "[BB⚡] Add-on B 4K", "$uhd\n💾 20 GB", uhd),
+                src(addon("c", "Add-on C"), "Add-on C\n1080p", "Film.1080p.WEB.mkv\n💾 8 GB", "Film.1080p.WEB.mkv"),
+                src(addon("c", "Add-on C"), "Add-on C FHD - Film [1080p]", "Film.1080p.BluRay.mkv\n💾 9 GB", "Film.1080p.BluRay.mkv"),
             ) + if (Prefs.text("test_providers") != "1") emptyList() else listOf(Source(Emby.addon, JSONObject().put("url", "$base/film.mp4")
                 .put("name", "Jellyfin").put("title", "Film.1080p.Remux.mkv").put("behaviorHints", JSONObject().put("filename", "Film.1080p.Remux.mkv"))))
-            // "torbox" (tools/screens/tests/torbox-download.sh): only a TorBox release not cached yet, through the stand-in TorBox on 8790
-            val torbox = Source(tor, JSONObject().put("url", "http://10.0.2.2:8790/resolve/torbox/test/89abcdef0123456789abcdef0123456789abcdef/null/0/Film.2160p.mkv")
-                .put("name", "[TB download] Torrentio\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
+            // "torbox" (tools/screens/tests/torbox-download.sh): only one release not ready yet, through the stand-in server on 8790
+            val torbox = Source(addon("torbox", "TorBox"), JSONObject().put("url", "http://10.0.2.2:8790/resolve/torbox/test/89abcdef0123456789abcdef0123456789abcdef/null/0/Film.2160p.mkv")
+                .put("name", "[XB download] TorBox\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
                 .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
             merge(if (Prefs.text("test_providers") == "torbox") listOf(torbox) else list)
             Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
@@ -1954,33 +1952,33 @@ open class TitleActivity : PageActivity() {
             }
             return
         }
-        // debug builds only: tools/screens/tests/addon-order.sh's stand-in add-ons. AIOStreams answers at once
-        // (4K DV, 1080p); Torrentio answers 6 s later (4K SDR), as a slow add-on higher in the order would
+        // debug builds only: tools/screens/tests/addon-order.sh's stand-in add-ons. Add-on A answers at once
+        // (4K DV, 1080p); Add-on B answers 6 s later (4K SDR), as a slow add-on higher in the order would
         if (BuildConfig.DEBUG && Prefs.on("test_addons", false)) {
-            val (tor, aio) = Session.addons
+            val (slow, fast) = Session.addons
             fun src(a: Addon, name: String, file: String) = Source(a, JSONObject().put("url", "http://10.0.2.2:8096/$file").put("name", name).put("title", file))
             loadJob = lifecycleScope.launch {
-                // testAddonsEmpty (autoplay-first.sh): AIOStreams answers with nothing, so autoplay waits for Torrentio
-                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(aio, "AIO 4K", "aio.2160p.DV.mkv"), src(aio, "AIO 1080p", "aio.1080p.mkv")) +
+                // testAddonsEmpty (autoplay-first.sh): Add-on A answers with nothing, so autoplay waits for Add-on B
+                merge(if (Prefs.on("test_addons_empty", false)) emptyList() else listOf(src(fast, "A 4K", "a.2160p.DV.mkv"), src(fast, "A 1080p", "a.1080p.mkv")) +
                     // testAddonsMany (will-focus.sh W4): enough cards that the list scrolls
-                    if (!Prefs.on("test_addons_many", false)) emptyList() else listOf("1080p", "720p", "480p").flatMap { r -> (1..3).map { n -> src(aio, "AIO $r $n", "aio.$r.$n.mkv") } })
-                Timber.tag("MarqueeOrder").i("answered aio, listed: ${sources.joinToString(" ") { it.key }}")
+                    if (!Prefs.on("test_addons_many", false)) emptyList() else listOf("1080p", "720p", "480p").flatMap { r -> (1..3).map { n -> src(fast, "A $r $n", "a.$r.$n.mkv") } })
+                Timber.tag("MarqueeOrder").i("answered a, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
                 playFirstAnswer()
                 kotlinx.coroutines.delay(6_000)
-                merge(listOf(src(tor, "Torrentio 4K", "torrentio.2160p.mkv")))
-                Timber.tag("MarqueeOrder").i("answered torrentio, listed: ${sources.joinToString(" ") { it.key }}")
+                merge(listOf(src(slow, "B 4K", "b.2160p.mkv")))
+                Timber.tag("MarqueeOrder").i("answered b, listed: ${sources.joinToString(" ") { it.key }}")
                 paintPlay()
                 playFirstAnswer()
             }
             return
         }
-        // debug builds only: tools/screens/tests/file-runs.sh's Usenet cards, shaped as marquee-server's AltMount streams (no running time)
-        if (BuildConfig.DEBUG) Prefs.text("test_usenet").takeIf { it.isNotEmpty() }?.let { base ->
-            val a = Addon("$base/manifest.json", JSONObject().put("id", "test.altmount").put("name", "marquee-server"))
-            // two Usenet cards (the second's release name says FRENCH) and a Torrentio-style card whose title carries flags
-            merge(listOf("long.mkv" to "Test.Event.long.mkv", "short.mkv" to "Test.Event.FRENCH.short.mkv").map { (f, n) -> Source(a, JSONObject().put("url", "$base/$f").put("name", "AltMount\nUsenet").put("title", "$n\n💾 14 MB 🌐 NZBHydra2")) } +
-                Source(Addon("$base/t/manifest.json", JSONObject().put("id", "test.torrentio").put("name", "Torrentio")), JSONObject().put("url", "$base/flags.mkv").put("name", "Torrentio\n1080p").put("title", "Test.Event.Flags.1080p.mkv\n👤 5 💾 1 GB ⚙️ ThePirateBay\n🇬🇧 / 🇮🇹")))
+        // debug builds only: tools/screens/tests/file-runs.sh's cards, shaped as an add-on's streams with no running time
+        if (BuildConfig.DEBUG) Prefs.text("test_no_runtime").takeIf { it.isNotEmpty() }?.let { base ->
+            val a = Addon("$base/manifest.json", JSONObject().put("id", "test.noruntime").put("name", "marquee-server"))
+            // two cards with no running time (the second's release name says FRENCH) and a card whose title carries flags and a running time
+            merge(listOf("long.mkv" to "Test.Event.long.mkv", "short.mkv" to "Test.Event.FRENCH.short.mkv").map { (f, n) -> Source(a, JSONObject().put("url", "$base/$f").put("name", "Stand-in\nno runtime").put("title", "$n\n💾 14 MB")) } +
+                Source(Addon("$base/t/manifest.json", JSONObject().put("id", "test.flags").put("name", "Flags")), JSONObject().put("url", "$base/flags.mkv").put("name", "Flags\n1080p").put("title", "Test.Event.Flags.1080p.mkv\n⏱ 1h 30m 👤 5 💾 1 GB\n🇬🇧 / 🇮🇹")))
             paintPlay()
             return
         }
@@ -2004,23 +2002,23 @@ open class TitleActivity : PageActivity() {
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
-        // a replay also lists usenet streams AltMount plays from Sportarr's releases (Bikram, 2026-12-08)
-        val altmount = sport && Sportarr.streamsEnabled
-        if (askers.isEmpty() && !emby && !altmount) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
-        asking = askers.size + (if (emby) 1 else 0) + (if (altmount) 1 else 0)
+        // a replay also lists the streams made from Sportarr's releases (Bikram, 2026-12-08)
+        val replays = sport && Sportarr.streamsEnabled
+        if (askers.isEmpty() && !emby && !replays) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
+        asking = askers.size + (if (emby) 1 else 0) + (if (replays) 1 else 0)
         paintHeading()
         paintPlay()
         loadJob = lifecycleScope.launch {
-            val altJob = if (!altmount) null else launch {
+            val altJob = if (!replays) null else launch {
                 val day = sportIso()
-                val altKey = "altmount|sportarr|${t.id}|$day"
+                val altKey = "replays|sportarr|${t.id}|$day"
                 val got = SourceCache.get(altKey) ?: withTimeoutOrNull(150_000) {
-                    try { Sportarr.streams(t, day) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed["AltMount"] = e.message ?: "error"; null }
+                    try { Sportarr.streams(t, day) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed["Replays"] = e.message ?: "error"; null }
                 }
-                if (got == null && "AltMount" !in failed) failed["AltMount"] = "timed out"
+                if (got == null && "Replays" !in failed) failed["Replays"] = "timed out"
                 if (got != null) SourceCache.put(altKey, got)
                 asking--
-                if (!got.isNullOrEmpty()) counts["AltMount"] = got.size
+                if (!got.isNullOrEmpty()) counts["Replays"] = got.size
                 merge(got.orEmpty())
                 playFirstAnswer()
             }
@@ -2052,16 +2050,11 @@ open class TitleActivity : PageActivity() {
                         try { askAddon(a, t.type, id) } catch (e: Exception) { http = e.message ?: "error"; null }
                     }
                     // the film after the chosen one was asked for already, in the background: its answer
-                    var got = ahead.remove(cacheKey)?.let { try { it.await() } catch (_: Exception) { null } } ?: ask()
-                    // AIOStreams answers empty when the services behind it (Easynews) were too slow that time: ask once more
-                    if (got != null && got.isEmpty() && a.base.contains("aiostreams", ignoreCase = true)) {
-                        kotlinx.coroutines.delay(3_000)
-                        got = ask() ?: got
-                    }
+                    val got = ahead.remove(cacheKey)?.let { try { it.await() } catch (_: Exception) { null } } ?: ask()
                     if (got == null && http == "ok") http = "timed out"
                     suspend fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
-                        // Easynews searches by words: drop another film that merely ends in this title
-                        .filterNot { it.provider.startsWith("Easynews") && it.otherFilm(t.name) }
+                        // add-ons that search by words may list another film that merely ends in this title: drop it
+                        .filterNot { it.otherFilm(t.name) }
                         .let { thisEpisode(it) }
                     val playable = playableOf(got)
                     asking--
@@ -2073,7 +2066,7 @@ open class TitleActivity : PageActivity() {
                     merge(playable)
                     playFirstAnswer()
                     // SerioussportSync answers in a few seconds with what it has ready, and asked again at once it searches
-                    // live (torrents) before answering: its later rows join this list as they come, no reopening
+                    // live before answering: its later rows join this list as they come, no reopening
                     if (got != null && Sports.owns(a)) {
                         asking++
                         paintHeading()
@@ -2109,7 +2102,7 @@ open class TitleActivity : PageActivity() {
 
     private fun merge(got: List<Source>) = traced("mq.merge ${got.size}") {
         val best = LinkedHashMap<String, Source>()
-        // one card per file and provider: the same Real-Debrid file from Torrentio and AIOStreams shows once
+        // one card per file and add-on
         for (s in sources + got) { val old = best[s.same]; if (old == null || s.score > old.score) best[s.same] = s }
         sources.clear()
         sources.addAll(best.values.sortedByDescending { it.score })
@@ -2126,8 +2119,8 @@ open class TitleActivity : PageActivity() {
 
     private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).let { l ->
         if (!downloading) l
-        // Download (Bikram, 2026-11-27: "for download Usenet"): within a resolution, Usenet comes before any
-        // torrent, cached or not; otherwise the usual order, DTS last
+        // Download (Bikram, 2026-11-27): within a resolution, the kind the Download list prefers comes first;
+        // otherwise the usual order, DTS last
         else l.sortedWith(compareByDescending<Source> { it.resTier }
             .thenBy { if (Radarr.kind(it) == Radarr.Kind.USENET) 0 else 1 }
             .thenBy { it.audio.startsWith("DTS") })
@@ -2159,10 +2152,10 @@ open class TitleActivity : PageActivity() {
         // the best few of each resolution; the rest wait behind "More"
         val per = Prefs.perRes
         val shown = if (downloading) {
-            // Download: uncached torrents (slow) and disc images (m2ts, BDMV, ISO) wait behind "More"
-            // (unless the Type filter asks for torrents: then only disc images wait)
-            val torrentsOnly = pickedIn("Type") == setOf("Torrent")
-            val slow = { s: Source -> Radarr.disc(s) || (!torrentsOnly && Radarr.kind(s) == Radarr.Kind.TORRENT) }
+            // Download: the slow kind (Radarr.kind) and disc images (m2ts, BDMV, ISO) wait behind "More"
+            // (unless the Type filter asks for that kind: then only disc images wait)
+            val slowOnly = pickedIn("Type") == setOf(KINDS[1])
+            val slow = { s: Source -> Radarr.disc(s) || (!slowOnly && Radarr.kind(s) == Radarr.Kind.TORRENT) }
             if (showAll) all.sortedBy { if (slow(it)) 1 else 0 }
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
@@ -2184,9 +2177,9 @@ open class TitleActivity : PageActivity() {
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
         adapter.show()
-        // Usenet cards with no length of their own: each file's front is read, one at a time, top card first (FileRuns)
+        // cards with no length of their own: each file's front is read, one at a time, top card first (FileRuns)
         if (!downloading) FileRuns.queue(shown, runsChanged)
-        // TorBox downloads under way: their cards say DOWNLOADING 42% once the server answers (TorBox.kt)
+        // downloads under way: their cards say DOWNLOADING 42% once the server answers (TorBox.kt)
         if (!downloading) TorBox.refresh(lifecycleScope, all) { render() }
         // over the player: the remote goes to the first card once, when the sources first show
         if (asOverlay && !overlayFocused && shown.isNotEmpty()) {
@@ -2668,7 +2661,7 @@ open class TitleActivity : PageActivity() {
 
     /**
      * ⬇: the panel lists what can be downloaded, best first, with the same cards and filter. The add-on's
-     * torrents are there at once; the releases from Radarr's own indexers join them when they answer.
+     * own releases are there at once; the releases from Radarr's own indexers join them when they answer.
      */
     private fun enterDownload() {
         if (downloading) { toRight(); return }
@@ -2676,10 +2669,10 @@ open class TitleActivity : PageActivity() {
         givenWay = false
         showAll = false
         forgetSources()
-        // a replay's or an episode's add-on links aren't torrents its *arr can take: only its indexers' releases
-        val torrents = if (arr != null) emptyList() else sources.mapNotNull { Radarr.fromStream(it) }
+        // a replay's or an episode's add-on links aren't releases its *arr can take: only its indexers' releases
+        val pushed = if (arr != null) emptyList() else sources.mapNotNull { Radarr.fromStream(it) }
         val have = releases.map { it.key }.toSet()
-        releases.addAll(torrents.filter { it.key !in have })
+        releases.addAll(pushed.filter { it.key !in have })
         countReleases()
         if (!indexersDone) { searching = true; releaseStatus = releaseLine() }
         render()
@@ -2712,12 +2705,12 @@ open class TitleActivity : PageActivity() {
         for (s in releases) releaseCounts.merge(short(s.addon.name), 1, Int::plus)
     }
 
-    /** "6 torrents · searching your indexers…", "6 torrents · 14 from your indexers · best first" */
+    /** "6 from add-ons · searching your indexers…", "6 from add-ons · 14 from your indexers · best first" */
     private fun releaseLine(failed: String? = null): String {
-        val torrents = releases.count { it.json.has("push") }
-        val indexed = releases.size - torrents
+        val pushed = releases.count { it.json.has("push") }
+        val indexed = releases.size - pushed
         val parts = mutableListOf<String>()
-        if (torrents > 0) parts += "$torrents torrents"
+        if (pushed > 0) parts += "$pushed from add-ons"
         parts += when {
             searching -> "searching your indexers…"
             failed != null && arr != null -> failed
@@ -2807,7 +2800,7 @@ open class TitleActivity : PageActivity() {
         arr?.let { sendArr(it, s); return }
         lifecycleScope.launch {
             val client = try {
-                // a torrent picked before the indexers answered: the film is in Radarr once they have
+                // a release picked before the indexers answered: the film is in Radarr once they have
                 if (radarrMovie() == 0) releaseJob?.join()
                 val id = radarrMovie().takeIf { it > 0 } ?: throw ApiError("Radarr couldn't add this film")
                 // Radarr only imports an upgrade over a file it has, and its profiles allow none: any copy it
@@ -2890,7 +2883,6 @@ open class TitleActivity : PageActivity() {
     }
 
     companion object {
-        /** How long the remote rests on a Usenet card before its file's length is read (a card passed over is not read) */
         /** The "season" the Trailers chip stands for */
         private const val TRAILERS = -1
         private const val GAP = 10
@@ -2946,11 +2938,8 @@ open class TitleActivity : PageActivity() {
             else -> "Other"
         }
 
-        /** An add-on's own name: "AIOStreams", not "AIOStreams | ElfHosted" */
-        fun short(name: String) = when {
-            name.contains("torrentio", true) -> "Torrentio"
-            else -> name.substringBefore(" | ").trim()
-        }
+        /** An add-on's own name: "Name", not "Name | host" */
+        fun short(name: String) = name.substringBefore(" | ").trim()
 
         /** Cinemeta's running time ("136 min", "2h 16min", "50") in minutes */
         fun runtimeMinutes(r: String): Int {
