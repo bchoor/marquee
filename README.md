@@ -1,6 +1,6 @@
 # Marquee
 
-**A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), built on Stremio and Nuvio add-ons.**
+**A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons.**
 
 <!-- DEMO VIDEO: the short demo goes here. -->
 
