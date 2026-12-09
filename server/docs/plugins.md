@@ -11,8 +11,9 @@ the app's calls through to them.
   installed by URL, upload or file path. Private plugins stay private.
 - **No DRM handling.** A plugin hands the player a manifest URL and a licence
   URL. The TV's own Widevine decrypts. Plugins never extract or hold content keys.
-- **Off by default.** With `MARQUEE_PLUGINS` unset every plugin route answers 404
-  (`/plugins` answers an empty list) and nothing else changes.
+- **Off by default.** With `MARQUEE_PLUGINS` unset and nothing installed or
+  added on the admin page, every plugin route answers 404 (`/plugins` answers an
+  empty list) and nothing else changes.
 
 A working reference plugin with no account behind it lives in
 [`examples/plugin-example`](../examples/plugin-example/main.go). Start there.
@@ -24,6 +25,7 @@ A working reference plugin with no account behind it lives in
 | `MARQUEE_PLUGINS` | `id=url,id=url`. `id` is lower-case letters, digits and dashes, and must equal the plugin's manifest `id`. A `file:///….wasm` path or an `https://….wasm` URL installs a WebAssembly plugin (a file is installed again when it changes; a URL once, then updated from the admin page). Any other `http(s)` URL is an HTTP plugin's base URL. |
 | `MARQUEE_PLUGIN_TOKEN` | Optional shared secret. The host sends it on every call to an HTTP plugin as `X-Marquee-Plugin-Token`; a plugin should refuse calls without it. |
 | `MARQUEE_PLUGIN_FETCH_TOKEN` | Optional bearer token for downloading `.wasm` files from GitHub (private release assets). Sent to GitHub hosts only. |
+| `PLUGIN_CATALOGS`, `PLUGIN_HTTP` | Kept in `<data>/settings.json` (mode 600) by the admin page's Browse tab: the catalog list (tokens included) and the HTTP plugins added by address. Not meant to be set by hand. |
 | `MARQUEE_PLUGIN_<ID>__<SECRET>` | A WebAssembly plugin's secret (see below): id and secret upper-cased, `-` as `_`, joined by a **double** underscore, e.g. `MARQUEE_PLUGIN_EXAMPLE__API_KEY`. Wins over a value typed on the admin page. |
 
 The host reads each manifest at start and every 5 minutes, and once more before
@@ -248,6 +250,64 @@ plugin off makes its routes answer 404. Compiled code is cached in
 | `PUT /admin/plugins/{id}/enabled` | `{"enabled":bool}` |
 | `DELETE /admin/plugins/{id}` | Removes the file; `?data=drop` also deletes its store and secrets. |
 | `GET /admin/plugins/{id}/secrets`, `PUT …/secrets/{name}` | Which secrets are set and from where (never values); `{"value"}` sets one. |
+
+### Browse, catalogs and HTTP plugins added by address
+
+Settings → Plugins has two tabs. **Installed** is the list above. **Browse**
+lists plugins from one or more **catalogs** and installs them:
+
+- A catalog is a JSON file at a URL. The server ships with one default,
+  `https://raw.githubusercontent.com/bchoor/marquee-plugins-public/main/catalog.json`.
+  Add more, or remove any (Browse → Catalogs). A catalog may have a token for a
+  private GitHub repo; the server sends it to GitHub hosts over https only, never
+  shows it again and never logs it. Without a stored list the default is used;
+  "Back to the default catalog" restores it.
+- Browse fetches every catalog, merges the lists (the first catalog to list an id
+  wins) and marks each plugin Installed · up/down from the host's own status. A
+  catalog that does not answer is named at the top; the others still show.
+- Each row says what the plugin does: **Play** (it lists `stream`, `catalog`,
+  `signin` or `license`) and/or **Download**, and the kinds it covers.
+- A catalog entry with a `wasm` URL installs through the normal flow (check, show
+  what it asks for, Install). An entry without one is an HTTP service: start it
+  (the entry's `run` hints), then **Add by address** with its base URL. The host
+  reads `GET /manifest` there, takes the plugin's `id` from it, registers it with
+  no restart, and keeps it in `settings.json`, so it is back after a restart. It
+  sits beside the plugins in `MARQUEE_PLUGINS`; an `id` already in use is
+  refused, and one set in `MARQUEE_PLUGINS` wins and cannot be removed from the
+  page. Remove only forgets the address; the service keeps running. The address
+  must be a base URL with no login, query or `#`.
+
+Catalog shape (`api` is 1; unknown fields are ignored):
+
+```json
+{"api":1,"plugins":[{
+  "id":"clouddl","name":"Cloud download","description":"…",
+  "kinds":["movie","episode"],"capabilities":["download"],"send":true,
+  "env":["clouddl_API_KEY"],"default_listen":":8100",
+  "run":{"go":"go run …","docker":"docker build …"},
+  "wasm":"https://…/plugin.wasm"}]}
+```
+
+`wasm` is optional (an https URL of a WebAssembly plugin); `version` is optional.
+
+**Configure** is on each installed plugin's row. A WebAssembly plugin's declared
+`secrets` get a password field each (stored as above; the environment variable
+wins; values are never shown back). A plugin that lists `settings` in
+`capabilities` gets a form built from its `GET /settings` fields (`text`,
+`secret`, `bool`, `list`); Save sends only the fields changed, to `PUT /settings`,
+and a `secret` field's value is never passed to the page. A plugin that lists
+neither is set up through its own environment. **Test** calls the plugin's
+`GET /manifest` and, when it lists `download`, `GET /download/queue`, and shows
+OK or the plugin's error with every link cut to its host.
+
+| Admin route | Does |
+|---|---|
+| `GET /admin/plugins/catalogs` | `{"catalogs":[{"url","host","has_token"}],"default":bool,"default_url"}` |
+| `PUT /admin/plugins/catalogs` | `{"catalogs":[{"url","token"}]}` replaces the list (at most 10; a `token` left out keeps the stored one, `""` clears it); `{"reset":true}` restores the default. |
+| `GET /admin/plugins/browse` | `{"catalogs":[{"url","host","ok","error","count"}],"plugins":[catalog entry + "catalog","installed","up","installed_kind","installed_version"]}` |
+| `POST /admin/plugins/http` | `{"url"}`: registers an HTTP plugin by base address, no restart. `DELETE /admin/plugins/{id}` removes one added this way. |
+| `GET /admin/plugins/{id}/settings`, `PUT …/settings` | The plugin's own form (secrets without values); `{"<field>": value}` saves. |
+| `POST /admin/plugins/{id}/test` | `{"ok","steps":[{"name","ok","detail"}],"at"}` |
 
 A plugin may map each Marquee profile to a profile of its own account: the
 host passes `profile`, and the plugin keeps the mapping in its store.

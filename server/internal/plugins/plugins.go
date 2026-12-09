@@ -58,19 +58,27 @@ type Status struct {
 	Error    string    `json:"error,omitempty"`
 	Manifest *Manifest `json:"manifest,omitempty"`
 	Checked  time.Time `json:"checked"`
+	// Origin of an HTTP plugin: "env" (MARQUEE_PLUGINS) or "added" (by address
+	// on the admin page). Host is its address's host, never the full URL.
+	Origin string `json:"origin,omitempty"`
+	Host   string `json:"host,omitempty"`
 }
 
 const (
 	kindHTTP = "http"
 	kindWasm = "wasm"
+
+	originEnv   = "env"
+	originAdded = "added"
 )
 
 type plugin struct {
-	id    string
-	kind  string
-	base  *url.URL
-	proxy *httputil.ReverseProxy
-	rt    http.RoundTripper // nil: the network
+	id     string
+	kind   string
+	origin string // HTTP plugins: originEnv or originAdded
+	base   *url.URL
+	proxy  *httputil.ReverseProxy
+	rt     http.RoundTripper // nil: the network
 
 	mu       sync.Mutex
 	st       Status
@@ -134,6 +142,9 @@ type Host struct {
 	mu         sync.Mutex
 	plugins    map[string]*plugin
 	onDownload func(DownloadEvent)
+
+	added     map[string]string             // HTTP plugins added on the admin page: id -> base URL; guarded by mu
+	saveAdded func(map[string]string) error // persists added
 }
 
 // Options configure New.
@@ -143,6 +154,11 @@ type Options struct {
 	FetchToken string // MARQUEE_PLUGIN_FETCH_TOKEN
 	Data       string // the server's data dir; plugins live in <data>/plugins
 	Log        *slog.Logger
+
+	// Added are the HTTP plugins put in by address on the admin page (id ->
+	// base URL), and SaveAdded stores the list again when it changes.
+	Added     map[string]*url.URL
+	SaveAdded func(map[string]string) error
 }
 
 // Parse reads "id=url,id=url". A URL is an HTTP plugin's base URL, or a wasm
@@ -189,7 +205,8 @@ func isWasm(u *url.URL) bool { return u.Scheme == "file" || strings.HasSuffix(u.
 // either, every plugin route answers 404 and /plugins an empty list.
 func New(ctx context.Context, o Options) *Host {
 	h := &Host{log: o.Log, token: o.Token, fetchToken: o.FetchToken, ctx: ctx,
-		client: &http.Client{Timeout: 10 * time.Second}, plugins: map[string]*plugin{}}
+		client: &http.Client{Timeout: 10 * time.Second}, plugins: map[string]*plugin{},
+		added: map[string]string{}, saveAdded: o.SaveAdded}
 	if o.Data != "" {
 		h.dir = filepath.Join(o.Data, "plugins")
 	}
@@ -205,9 +222,19 @@ func New(ctx context.Context, o Options) *Host {
 			wasmCfg[id] = base.String()
 			continue
 		}
-		p := &plugin{id: id, kind: kindHTTP, base: base, st: Status{ID: id, Kind: kindHTTP}}
+		p := &plugin{id: id, kind: kindHTTP, origin: originEnv, base: base, st: Status{ID: id, Kind: kindHTTP, Origin: originEnv, Host: base.Host}}
 		p.proxy = h.newProxy(p)
 		h.plugins[id] = p
+	}
+	for id, base := range o.Added {
+		if h.plugins[id] != nil {
+			o.Log.Warn("plugin added on the admin page shares an id with one in MARQUEE_PLUGINS: the environment wins", "id", id)
+			continue
+		}
+		p := &plugin{id: id, kind: kindHTTP, origin: originAdded, base: base, st: Status{ID: id, Kind: kindHTTP, Origin: originAdded, Host: base.Host}}
+		p.proxy = h.newProxy(p)
+		h.plugins[id] = p
+		h.added[id] = base.String()
 	}
 	if h.dir != "" {
 		// compiling takes a moment per plugin the first time: the server
@@ -280,6 +307,9 @@ func (h *Host) Watch(ctx context.Context) {
 
 func (h *Host) check(ctx context.Context, p *plugin) {
 	st := Status{ID: p.id, Kind: p.kind, Checked: time.Now().UTC()}
+	if p.kind == kindHTTP {
+		st.Origin, st.Host = p.origin, p.base.Host
+	}
 	if w := p.wasmPlugin(); w != nil {
 		st.SHA256 = w.sha
 	}
@@ -312,12 +342,24 @@ func (h *Host) check(ctx context.Context, p *plugin) {
 }
 
 func (h *Host) manifest(ctx context.Context, p *plugin) (*Manifest, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base.String()+"/manifest", nil)
+	m, err := h.manifestFrom(ctx, h.clientFor(p, 10*time.Second), p.base)
+	if err != nil {
+		return nil, err
+	}
+	if m.ID != p.id {
+		return nil, fmt.Errorf("manifest id %q does not match configured id", m.ID)
+	}
+	return m, nil
+}
+
+// manifestFrom reads GET /manifest at base. The error text never holds the URL.
+func (h *Host) manifestFrom(ctx context.Context, c *http.Client, base *url.URL) (*Manifest, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String()+"/manifest", nil)
 	if err != nil {
 		return nil, err
 	}
 	h.sign(req)
-	resp, err := h.clientFor(p, 10*time.Second).Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, errors.New("unreachable") // the error text holds the URL; keep it out
 	}
@@ -328,9 +370,6 @@ func (h *Host) manifest(ctx context.Context, p *plugin) (*Manifest, error) {
 	var m Manifest
 	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&m); err != nil {
 		return nil, errors.New("manifest is not valid JSON")
-	}
-	if m.ID != p.id {
-		return nil, fmt.Errorf("manifest id %q does not match configured id", m.ID)
 	}
 	return &m, nil
 }

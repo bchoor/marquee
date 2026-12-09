@@ -64,7 +64,7 @@ Everything is optional. The admin page (Settings, Integrations) can set the keys
 | `streammount_URL`, `streammount_DOWNLOAD_KEY` | unset | sports replays stream from feednet through streammount. Needs sportlib too; the key is streammount's Stremio download key |
 | `streammount_dlfile_HOST` | unset | host name put in place of a literal private IP in a release's dlfile link (streammount refuses IPs, accepts names); the port stays |
 | `clouddl_API_KEY`, `clouddl_URL` | unset, `https://api.clouddl.app` | progress of "download first" sources; `clouddl_URL` is for a stand-in |
-| `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
+| `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...` (more can be browsed and added on the admin page); see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
 
 ## Routes
 

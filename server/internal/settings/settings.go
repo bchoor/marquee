@@ -23,6 +23,10 @@ var Keys = map[string]bool{ // name -> secret
 	"movielib_URL":       false,
 	"movielib_API_KEY":   true,
 	"clouddl_API_KEY":   true,
+	// JSON the plugin pages keep here: the catalogs (their tokens included)
+	// and the HTTP plugins added by address. Never sent back as is.
+	"PLUGIN_CATALOGS": true,
+	"PLUGIN_HTTP":     true,
 }
 
 // Store is the file and the environment under it.

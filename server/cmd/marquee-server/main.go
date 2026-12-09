@@ -3,9 +3,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -69,7 +71,22 @@ func main() {
 	if err != nil {
 		log.Error("MARQUEE_PLUGINS", "err", err) // the good entries still load
 	}
-	ext := plugins.New(ctx, plugins.Options{List: pluginList, Token: cfg.PluginToken, FetchToken: cfg.PluginFetchToken, Data: cfg.Data, Log: log})
+	// HTTP plugins added by address on the admin page (Settings, Plugins, Browse)
+	added := map[string]*url.URL{}
+	var addedRaw map[string]string
+	if json.Unmarshal([]byte(st.Getenv("PLUGIN_HTTP")), &addedRaw) == nil {
+		for id, raw := range addedRaw {
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				added[id] = u
+			}
+		}
+	}
+	ext := plugins.New(ctx, plugins.Options{List: pluginList, Token: cfg.PluginToken, FetchToken: cfg.PluginFetchToken, Data: cfg.Data, Log: log,
+		Added: added,
+		SaveAdded: func(m map[string]string) error {
+			b, _ := json.Marshal(m)
+			return st.Set(map[string]string{"PLUGIN_HTTP": string(b)})
+		}})
 	go ext.Watch(ctx)
 
 	var scrubber httpapi.Scrubber
