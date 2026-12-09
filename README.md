@@ -144,7 +144,7 @@ The clips in this README use open films from the Blender Foundation (Big Buck Bu
 
 ## Support
 
-Marquee is free. If it's useful to you, you can [buy the developer a coffee](https://buymeacoffee.com/PAGE-NAME).
+Marquee is free. If it's useful to you, you can [buy the developer a coffee](https://buymeacoffee.com/bchoor).
 
 ## Licence
 
