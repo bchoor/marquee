@@ -38,7 +38,7 @@ Marquee is written in Kotlin for the TV, not wrapped around a web page. It is sm
 
 ### 2. Press play. It plays.
 
-Many video files keep their index, the map of where each second lives, at the very end. A typical player fetches that map before it shows anything, and on a slow source that can take minutes.
+Many video files keep their index, the map of where each second lives, at the very end. A typical player fetches that map before it shows anything. When the file has to be warmed up first, that can take several seconds, and in some cases several minutes.
 
 Marquee plays from the front straight away. A second, low-priority request waits for the index in the background, and when it lands, Marquee slips it into the player without a pause. A source that used to take minutes now shows a picture in about 3 seconds.
 
