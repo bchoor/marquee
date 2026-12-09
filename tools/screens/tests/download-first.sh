@@ -6,10 +6,11 @@
 # the log (MarqueeDownload).
 #  C1 pick the DOWNLOAD FIRST card: the progress screen shows, no DOWN badge, no "source is down"
 #  C2 the stand-in goes 10% -> 40%: the screen shows 40% within 5 s
-#  C5 Cancel: the screen closes, the server still has the download
+#  C5 Cancel, then Keep downloading: the screen closes, the server still has the download
 #  C4 back on Sources: the card reads DOWNLOADING 40%
 #  C6 click the DOWNLOADING 40% card: the screen shows 40%
 #  C3 the stand-in reaches 100%: the film starts with no key press
+#  C7 Cancel, then Stop download: "cancel: removed" in the log, the server queue no longer has it
 # The test film runs 70 s: under a minute, the player takes it for a failed-file clip of the title and calls it DOWN.
 # Prints PASS/FAIL per check.
 set -u
@@ -75,7 +76,7 @@ $A shell screencap -p /sdcard/t2.png; $A pull /sdcard/t2.png "$OUT/c2-40.png" >/
 if tblog | grep -q 'shows 40%'; then res C2 1 "40% on screen after ${w} s"; else res C2 0 "no 40% in ${w} s: $(tblog | tail -2 | tr '\n' ' ')"; fi
 
 # C5: Cancel (focused) closes the screen; the server still lists the download
-key 23; sleep 2
+key 23; sleep 1; key 21; sleep 0.5; key 23; sleep 2
 t=$(top); l=$(curl -s "localhost:8098/downloads?keys=$H" | grep -c "$H")
 if [ "$t" = TitleActivity ] && [ "$l" = 1 ]; then res C5 1 "top $t, the server still has it ($l)"; else res C5 0 "top '$t', the server has it: $l"; fi
 
@@ -92,9 +93,19 @@ if [ "$t" = DownloadActivity ] && tblog | grep -q 'shows 40%'; then res C6 1 "to
 # C3: 100%: the film starts by itself
 $A logcat -c; set_p 100; s=$(date +%s)
 until $A logcat -d | grep -q 'first frame' || [ $(( $(date +%s) - s )) -gt 15 ]; do sleep 1; done
-w=$(( $(date +%s) - s )); t=$(top)
+w=$(( $(date +%s) - s )); t=$(top); $A logcat -d > "$OUT/c3-log.txt"; cp "$WORK/standin.log" "$OUT/standin.log"
 $A shell screencap -p /sdcard/t3.png; $A pull /sdcard/t3.png "$OUT/c3-playing.png" >/dev/null
 if [ "$t" = PlayerActivity ] && $A logcat -d | grep -q 'first frame'; then res C3 1 "top $t, first frame after ${w} s, no key"; else res C3 0 "top '$t' after ${w} s"; fi
+
+# C7 (added, PR 362): Cancel, then Stop download: the server is told to cancel, the screen says removed, the download is gone
+$A shell am force-stop $PKG; $A logcat -c
+$A shell am start -n $HOME_ACT --es testProviders download --es testPick "''" --es testServer http://10.0.2.2:8098 >/dev/null; sleep 2
+$A shell am start -n $TITLE_ACT --es id tt0111161 --es type movie --es name "'Test film'" >/dev/null; sleep 4
+set_p 20; pick; sleep 3
+key 23; sleep 1; key 23; sleep 4
+t=$(top); l=$(curl -s "localhost:8098/downloads?keys=$H" | grep -c "$H"); st=$(curl -s localhost:8098/state)
+$A shell screencap -p /sdcard/t7.png; $A pull /sdcard/t7.png "$OUT/c7-removed.png" >/dev/null
+if tblog | grep -q 'cancel: removed' && [ "$l" = 0 ]; then res C7 1 "$(tblog | grep -m1 'cancel: removed'); top $t; server queue has it: $l; state $st"; else res C7 0 "top '$t'; server has it: $l; $(tblog | tail -2 | tr '\n' ' '); state $st"; fi
 
 $A shell am force-stop $PKG
 $A shell am start -n $HOME_ACT --es testProviders "''" --es testServer "''" >/dev/null
