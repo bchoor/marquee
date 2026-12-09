@@ -33,6 +33,11 @@ FILMS = {
         [("720p", "elephantsdream-720-h264-st-aac.mov", "Elephants.Dream.2006.720p.H264.mov"),
          ("576p", "elephantsdream-1024-h264-st-aac.mov", "Elephants.Dream.2006.576p.H264.mov")]),
 }
+# credits as text only (no photos): (starring, director)
+PEOPLE = {"openfilm:bbb": ([], "Sacha Goedegebure"),
+          "openfilm:sintel": (["Halina Reijn", "Thom Hoffman"], "Colin Levy"),
+          "openfilm:tos": (["Derek de Lint", "Sergio Hasselbaink", "Rogier Schippers", "Vanja Rukavina", "Denise Rebergen"], "Ian Hubert"),
+          "openfilm:ed": (["Tygo Gernandt", "Cas Jansen"], "Bassam Kurdali")}
 ORDER = {"open": ["openfilm:bbb", "openfilm:sintel", "openfilm:tos", "openfilm:ed"],
          "recent": ["openfilm:tos", "openfilm:sintel", "openfilm:bbb", "openfilm:ed"]}
 
@@ -41,13 +46,15 @@ def art(fid, kind): return "%s/art/%s-%s.jpg" % (BASE, fid.split(":")[1], kind)
 def meta(fid):
     n, y, mins, g, d, _ = FILMS[fid]
     return {"id": fid, "type": "movie", "name": n, "releaseInfo": str(y), "year": y, "runtime": "%d min" % mins, "genres": g,
-            "description": d, "poster": art(fid, "poster"), "background": art(fid, "backdrop")}
+            "description": d, "poster": art(fid, "poster"), "background": art(fid, "backdrop"),
+            "cast": PEOPLE[fid][0], "director": [PEOPLE[fid][1]]}
 
 def manifest(key):
     common = {"version": "1.0.0", "types": ["movie"], "idPrefixes": ["openfilm:"]}
     if key == "films":
         return dict(common, id="demo.films", name="Open Films", resources=["catalog", "meta"],
-                    catalogs=[{"type": "movie", "id": "open", "name": "Open"}, {"type": "movie", "id": "recent", "name": "Recently added"}])
+                    catalogs=[{"type": "movie", "id": "open", "name": "Open"}, {"type": "movie", "id": "recent", "name": "Recently added"},
+                              {"type": "movie", "id": "search", "name": "Open Films", "extra": [{"name": "search", "isRequired": True}]}])
     return dict(common, id="demo." + key, name="Demo Source " + key.upper(), resources=["stream"], catalogs=[])
 
 def streams(key, fid):
@@ -103,6 +110,12 @@ class H(BaseHTTPRequestHandler):
         if m: return self.send_json(manifest(m.group(1)))
         m = re.match(r"^/films/catalog/movie/(\w+)\.json$", p)
         if m and m.group(1) in ORDER: return self.send_json({"metas": [meta(i) for i in ORDER[m.group(1)]]})
+        m = re.match(r"^/films/catalog/movie/search/search=([^/]*)\.json$", p)
+        if m:
+            from urllib.parse import unquote
+            q = unquote(m.group(1)).lower().split()
+            hit = [i for i in ORDER["open"] if all(w in " ".join([FILMS[i][0]] + FILMS[i][3] + PEOPLE[i][0] + [PEOPLE[i][1]]).lower() for w in q)]
+            return self.send_json({"metas": [meta(i) for i in hit]})
         m = re.match(r"^/films/meta/movie/(openfilm:\w+)\.json$", p)
         if m and m.group(1) in FILMS: return self.send_json({"meta": meta(m.group(1))})
         m = re.match(r"^/(a|b)/stream/movie/(openfilm:\w+)\.json$", p)
