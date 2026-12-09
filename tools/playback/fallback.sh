@@ -22,8 +22,8 @@
 # line made at the same place stands in, and the output says so. 5 reuses what 2 left in the dead list.
 OUT=${OUT:-playback}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
 HERE=$(dirname "$0")
 WORK=$(mktemp -d)
 mkdir -p "$OUT"

@@ -26,8 +26,8 @@ fail=0
 check() { if [ "$2" = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 log() { $A logcat -d -s MarqueeFocus:D MarqueeScrub:D | grep -E 'Marquee(Focus|Scrub)' | sed 's/.*Marquee[A-Za-z]*: //'; }
 open() {
-  $A shell am force-stop com.bchoor.marquee
-  $A shell am start -n com.bchoor.marquee/com.bchoor.marquee.PlayerActivity \
+  $A shell am force-stop dev.icaruslab.marquee
+  $A shell am start -n dev.icaruslab.marquee/dev.icaruslab.marquee.PlayerActivity \
     --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
   sleep 4
   $A logcat -c

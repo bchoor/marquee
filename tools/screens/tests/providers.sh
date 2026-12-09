@@ -11,9 +11,9 @@
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
-TITLE_ACT=$PKG/com.bchoor.marquee.marquee.TitleActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
+TITLE_ACT=$PKG/dev.icaruslab.marquee.marquee.TitleActivity
 DEAD="Film.2160p.WEB-DL.DV.mkv@Add-on B"
 mkdir -p "$OUT"
 WORK=$(mktemp -d)

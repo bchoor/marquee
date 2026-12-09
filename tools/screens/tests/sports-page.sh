@@ -22,9 +22,9 @@ OUT=${OUT:-sports-page}
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
 MAIN_APK=${MAIN_APK:-}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-PKG=com.bchoor.marquee
-HOME_ACT=$PKG/com.bchoor.marquee.marquee.HomeActivity
-TITLE_ACT=$PKG/com.bchoor.marquee.marquee.TitleActivity
+PKG=dev.icaruslab.marquee
+HOME_ACT=$PKG/dev.icaruslab.marquee.marquee.HomeActivity
+TITLE_ACT=$PKG/dev.icaruslab.marquee.marquee.TitleActivity
 WORK=$(mktemp -d); mkdir -p "$OUT"; : > "$OUT/result.txt"
 T0=$(date +%s)
 PORT=${PORT:-18520}; SERVER=${SERVER:-18521}

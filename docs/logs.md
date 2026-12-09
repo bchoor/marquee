@@ -3,7 +3,7 @@
 Marquee keeps its own log on the device (`LogFile.kt`, started in `MarqueeApp.onCreate`), on debug and release builds.
 
 - How: all code logs through [Timber](https://github.com/JakeWharton/Timber): `Timber.tag("MarqueeX").i("...")` (never `android.util.Log`). `LogFile.init` plants two trees: one prints to logcat as before, one writes the file. Both do the same filtering.
-- Where: `/sdcard/Android/data/com.bchoor.marquee/files/logs/` (`marquee.log`, the newest, and `marquee.log.1` to `.4`).
+- Where: `/sdcard/Android/data/dev.icaruslab.marquee/files/logs/` (`marquee.log`, the newest, and `marquee.log.1` to `.4`).
 - Format: `MM-dd HH:mm:ss.SSS pid tid L tag: message` (L is V, D, I, W or E), with the stack trace after a line that carries an exception.
 - Writing: lines go on a queue and one daemon thread (`LogFile`) writes them in batches, so logging never waits for the disk. A full queue (20 000 lines) drops lines rather than block.
 - Size: 5 files of 1 MB at most. Before a write would take `marquee.log` past 1 MB, `.4` is deleted, `.3` to `.4`, `.2` to `.3`, `.1` to `.2`, `marquee.log` to `.1`, and a new `marquee.log` starts. The oldest lines go. The files are on the TV's storage, so they survive crashes and reboots.

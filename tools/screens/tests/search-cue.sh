@@ -6,9 +6,9 @@
 set -u
 OUT=${OUT:-search-cue}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
-P=com.bchoor.marquee
-HOME_ACT=$P/com.bchoor.marquee.marquee.HomeActivity
-S=$P/com.bchoor.marquee.marquee.SearchActivity
+P=dev.icaruslab.marquee
+HOME_ACT=$P/dev.icaruslab.marquee.marquee.HomeActivity
+S=$P/dev.icaruslab.marquee.marquee.SearchActivity
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
 mkdir -p "$OUT"; : > "$OUT/result.txt"
 t0=$(date +%s)

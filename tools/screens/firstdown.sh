@@ -7,8 +7,8 @@
 set -u
 OUT=${OUT:-firstdown}
 APK=${APK:-app/build/outputs/apk/full/debug/app-full-debug.apk}
-P=com.bchoor.marquee
-A=$P/com.bchoor.marquee.marquee.TitleActivity
+P=dev.icaruslab.marquee
+A=$P/dev.icaruslab.marquee.marquee.TitleActivity
 mkdir -p "$OUT"
 t0=$(date +%s)
 adb install -r "$APK" >/dev/null
