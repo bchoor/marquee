@@ -45,16 +45,17 @@
   <!-- plugins -->
   <g font-size="16" fill="#3d4a45">
     <rect x="404" y="530" width="172" height="140" rx="12" fill="#fff" stroke="#c4dad2" stroke-width="2"/>
-    <text x="422" y="564" font-size="21" font-weight="700" fill="#14201c">Radarr</text>
-    <text x="422" y="594">Request movies</text>
+    <text x="422" y="564" font-size="21" font-weight="700" fill="#14201c">Movies</text>
+    <text x="422" y="594">Request films</text>
+    <text x="422" y="618">for your library</text>
     <rect x="597" y="530" width="172" height="140" rx="12" fill="#fff" stroke="#c4dad2" stroke-width="2"/>
-    <text x="615" y="564" font-size="21" font-weight="700" fill="#14201c">Sonarr</text>
-    <text x="615" y="594">Request TV</text>
-    <text x="615" y="618">episodes</text>
+    <text x="615" y="564" font-size="21" font-weight="700" fill="#14201c">TV shows</text>
+    <text x="615" y="594">Request episodes</text>
+    <text x="615" y="618">for your library</text>
     <rect x="790" y="530" width="172" height="140" rx="12" fill="#fff" stroke="#c4dad2" stroke-width="2"/>
-    <text x="808" y="564" font-size="21" font-weight="700" fill="#14201c">Sportarr</text>
-    <text x="808" y="594">Request sports</text>
-    <text x="808" y="618">replays</text>
+    <text x="808" y="564" font-size="21" font-weight="700" fill="#14201c">Sports</text>
+    <text x="808" y="594">Request replays</text>
+    <text x="808" y="618">for your library</text>
     <rect x="984" y="530" width="172" height="140" rx="12" fill="#fff" stroke="#1f6f5c" stroke-width="2" stroke-dasharray="5 4"/>
     <text x="1002" y="564" font-size="21" font-weight="700" fill="#14201c">Your plugin</text>
     <text x="1002" y="594">HTTP service or</text>
