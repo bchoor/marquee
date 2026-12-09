@@ -31,20 +31,21 @@ const API = 1
 
 // Ops are the operations a plugin may answer. Anything else under
 // /plugins/{id}/ is refused by the host before it reaches the plugin.
-var Ops = []string{"manifest", "signin", "catalog", "stream", "license", "settings"}
+var Ops = []string{"manifest", "signin", "catalog", "stream", "license", "settings", "download"}
 
 var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // Manifest is what a plugin says about itself at GET /manifest.
 type Manifest struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Version      string   `json:"version"`
-	API          int      `json:"api"`
-	Capabilities []string `json:"capabilities"`
-	SignIn       []string `json:"signin,omitempty"` // device_code, password
-	Live         bool     `json:"live,omitempty"`
-	SettingsPage bool     `json:"settings_page,omitempty"`
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Version      string        `json:"version"`
+	API          int           `json:"api"`
+	Capabilities []string      `json:"capabilities"`
+	SignIn       []string      `json:"signin,omitempty"` // device_code, password
+	Live         bool          `json:"live,omitempty"`
+	SettingsPage bool          `json:"settings_page,omitempty"`
+	Download     *DownloadInfo `json:"download,omitempty"`
 }
 
 // Status is one plugin as GET /plugins lists it.
@@ -130,8 +131,9 @@ type Host struct {
 	installMu  sync.Mutex
 	secMu      sync.Mutex
 
-	mu      sync.Mutex
-	plugins map[string]*plugin
+	mu         sync.Mutex
+	plugins    map[string]*plugin
+	onDownload func(DownloadEvent)
 }
 
 // Options configure New.
@@ -395,7 +397,11 @@ func (h *Host) Serve(w http.ResponseWriter, r *http.Request, id, op, rest string
 	r2.Header.Del("Authorization") // the server token is ours, never the plugin's
 	start := time.Now()
 	rw := &status{ResponseWriter: w, code: http.StatusOK}
-	p.proxy.ServeHTTP(rw, r2)
+	if op == "download" && rest == "hook" && r.Method == http.MethodPost {
+		h.serveHook(rw, r2, p)
+	} else {
+		p.proxy.ServeHTTP(rw, r2)
+	}
 	// host, operation and status only: plugin paths and queries can carry tokens and stream URLs
 	h.log.Debug("plugin call", "id", id, "op", op, "host", p.base.Host, "status", rw.code, "ms", time.Since(start).Milliseconds())
 }

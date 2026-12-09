@@ -64,12 +64,14 @@ func (g *Grabs) who(movieID int) string {
 type hub struct {
 	mu      sync.Mutex
 	subs    map[chan struct{}]bool
+	msgs    map[chan string]bool // named events with a body (plugin downloads)
+	pstart  bool
 	kick    chan struct{}
 	last    uint64
 	started bool
 }
 
-var downloads = &hub{subs: map[chan struct{}]bool{}, kick: make(chan struct{}, 1)}
+var downloads = &hub{subs: map[chan struct{}]bool{}, msgs: map[chan string]bool{}, kick: make(chan struct{}, 1)}
 
 func (h *hub) subscribe(s *server) (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)

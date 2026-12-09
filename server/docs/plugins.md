@@ -34,7 +34,9 @@ refusing a call to a plugin it thinks is down.
 | Route | Does |
 |---|---|
 | `GET /plugins` | `{"api":1,"plugins":[{"id","up","error","manifest","checked"}]}` |
-| `ANY /plugins/{id}/{op}/{rest...}` | Passed to the plugin as `{op}/{rest...}` with the same method, query and body. `op` is one of `manifest`, `signin`, `catalog`, `stream`, `license`, `settings`; anything else is 404 at the host. |
+| `ANY /plugins/{id}/{op}/{rest...}` | Passed to the plugin as `{op}/{rest...}` with the same method, query and body. `op` is one of `manifest`, `signin`, `catalog`, `stream`, `license`, `settings`, `download`; anything else is 404 at the host. |
+| `GET /downloads` | The queue of every plugin that is up and lists `download`, merged: `{"queue":[Entry + "plugin"],"errors":{"<id>":"why"}}`. `?keys=a,b` goes to each plugin as is. A plugin that errors is skipped and named in `errors` (omitted when empty). |
+| `GET /downloads/plugins` | `[{"id","name","kinds","send"}]` for plugins that are up and list `download`. |
 | `GET /plugins/{id}/stremio/manifest.json` (and `catalog/`, `meta/`, `stream/`) | The plugin as a Stremio add-on, built by the host from the contract below, so the app reuses its rows, title page and sources. Ids are `{id}:{item}`; an episode is `{id}:{series}:{season}:{episode}`. The stream carries `manifestType` and a `drm` object (`type`, `licenseUrl`, `licenseHeaders`) the player hands to its DRM session. An episode card in a row (Up next) stands for its series, with the episode's picture and `S{n} E{n}` name, `posterShape` `landscape` and the episode in `behaviorHints.defaultVideoId`. |
 
 The host sends the plugin `X-Marquee-Client` (the TV's name) and
@@ -146,6 +148,35 @@ the licence bytes. A plugin that always uses the provider's URL may answer 501.
 | `GET /settings` | `{"fields":[{"id","label","type":"text|secret|bool|list","value"}]}`, simple fields the admin page draws. |
 | `PUT /settings` | Body `{"<id>": value}`. Answer `{"saved":true}`. |
 | `GET /settings/page` | Optional HTML page of the plugin's own (`settings_page: true`), for richer settings such as a curated list of shows. The admin page opens it through the host. Every plugin answer gets `Content-Security-Policy: sandbox allow-scripts allow-forms` and loses `Set-Cookie`, so the page runs on an opaque origin; it calls its own routes with relative URLs, and `/admin/` refuses it. |
+
+### Download: `download`
+
+A plugin that fetches media (a library manager, a debrid service) lists
+`download` in `capabilities` and adds `"download":{"kinds":["movie"|"episode"|"event"],"send":true|false}`
+to its manifest (`send`: it takes a stream from another plugin at `/download/send`).
+The host parses it and lists the plugin at `GET /downloads/plugins`.
+
+Fields the app shows use neutral words: no protocol or service name.
+
+| Call | Answer |
+|---|---|
+| `GET /download/item?tmdb=&imdb=&tvdb=&season=&episode=&event=` (the ids the app has) | `{"item":{"id","title","state":"missing\|queued\|downloading\|ready","has_file":bool}}` or 404 |
+| `GET /download/releases?item=` | `{"releases":[{"id","title","size","quality","age_h","peers","source","rejected","reason"}]}`; `source` is an indexer's display name, may be empty |
+| `POST /download/grab` `{"item","release"}` | `{"queued":true}` |
+| `POST /download/send` `{"item","stream":<Stremio stream>}` (only if `send`) | `{"queued":true,"to":"display name"}` |
+| `GET /download/queue?keys=a,b` (item ids or stream keys such as an infoHash) | `{"queue":[Entry]}` |
+| `DELETE /download/queue/{key}` | Cancels. `{"ok":true}` |
+| `DELETE /download/item/{item}?files=1` | Removes the item (and its files). |
+| `POST /download/hook` | Webhook target for the plugin's own backend. Answer `{"events":[{"item","state"}]}`. |
+
+`Entry`: `{"key","item","title","percent","speed","eta_s","size","done","state":"queued|downloading|ready|failed|stuck","peers","cancel_in_s"}`.
+
+Events: each event a hook answers is sent on `GET /events` as
+`event: download` with the data `{"type":"download","plugin","item","state"}`.
+While a TV listens to `/events` the host also reads `GET /downloads` every 30 s
+and sends the same event for each queue entry whose state changed since the
+last read (the first read only learns states). A finished item that leaves a
+queue sends nothing; the app asks the plugin's `/download/item`.
 
 ## WebAssembly plugins
 

@@ -10,8 +10,7 @@ import (
 	"github.com/bchoor/marquee/server/internal/plugins"
 )
 
-// Extension host routes (internal/plugins, docs/plugins.md). Not to be confused
-// with plugins.go, which serves the Jellyfin plugin catalog.
+// Extension host routes (internal/plugins, docs/plugins.md).
 
 // pluginList is GET /plugins: every configured plugin and whether it is up.
 // With no plugins configured it answers an empty list.

@@ -97,7 +97,6 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /tmdb/3/{path...}", s.tmdb)
 	mux.HandleFunc("GET /search/people", s.searchPeople)
 	mux.HandleFunc("GET /events", s.events)
-	mux.HandleFunc("GET /jellyfin/{name}", s.pluginFile)
 	mux.HandleFunc("GET /radarr/releases", s.radarrReleases)
 	mux.HandleFunc("POST /radarr/grab", s.radarrGrab)
 	mux.HandleFunc("GET /radarr/queue", s.radarrQueue)
@@ -134,6 +133,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("PUT /prefs", s.prefsPut)
 
 	mux.HandleFunc("GET /plugins", s.pluginList)
+	mux.HandleFunc("GET /downloads", s.downloadQueue)
+	mux.HandleFunc("GET /downloads/plugins", s.downloadPlugins)
 	mux.HandleFunc("/plugins/{id}/{op}", s.pluginCall)
 	mux.HandleFunc("/plugins/{id}/{op}/{rest...}", s.pluginCall)
 
@@ -369,8 +370,7 @@ func noSandboxedAdmin(next http.Handler) http.Handler {
 }
 
 // auth enforces SERVER_TOKEN: "Authorization: Bearer <t>" or a "/k/<t>/" path
-// prefix, which is stripped before routing. /healthz, /icon.png and the
-// /jellyfin/ plugin catalog are always open.
+// prefix, which is stripped before routing. /healthz and /icon.png are always open.
 func (s *server) auth(next http.Handler) http.Handler {
 	token := s.Config.Token
 	if token == "" {
@@ -380,7 +380,7 @@ func (s *server) auth(next http.Handler) http.Handler {
 		return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/icon.png" || strings.HasPrefix(r.URL.Path, "/jellyfin/") || uiPath(r.URL.Path) {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/icon.png" || uiPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
