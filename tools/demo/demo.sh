@@ -6,6 +6,8 @@
 #   demo.sh live                open Live TV on the demo channels, source 1 stalling 20 s from 3 s in
 #   demo.sh rec NAME SECONDS    record the screen to NAME.mp4 (here)
 #   demo.sh gif NAME [WIDTH]    NAME.mp4 to NAME.gif (12 fps, default 800 px wide, yellow progress bar)
+#   demo.sh chapters OUT.gif "Label=clip.gif[@speed]" ...   one GIF from several clips, each a chapter (its label in a corner),
+#                               one progress bar over the whole with a tick at each chapter (Bikram, 2026-12-09)
 set -eu
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=dev.icaruslab.marquee
@@ -47,5 +49,26 @@ case "${1:-}" in
     ffmpeg -loglevel error -y -i "$NAME.mp4" -f lavfi -i "color=c=0xFFC400:s=${W}x6" -filter_complex \
       "[0:v]fps=12,scale=$W:-2:flags=lanczos[v];[v][1:v]overlay=x='-W+W*min(1,(t+1/12)/$D)':y=H-6:eval=frame:shortest=1,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" "$NAME.gif"
     ls -l "$NAME.gif" ;;
-  *) sed -n 2,9p "$0"; exit 1 ;;
+  chapters)
+    OUTGIF=${2:?OUT.gif}; shift 2; N=$#; T=$(mktemp -d); i=0; ins=""; total=0; ticks=""
+    FONT=${FONT:-$(fc-match -f '%{file}' 'Inter:bold' 2>/dev/null || echo /System/Library/Fonts/Helvetica.ttc)}
+    for c in "$@"; do
+      i=$((i+1)); label=${c%%=*}; clip=${c#*=}; sp=1
+      case "$clip" in *@*) sp=${clip##*@}; clip=${clip%@*};; esac  # "Label=clip.gif@1.5" plays it 1.5x
+      # each clip loses its own bar (the bottom 6 px) and gets its chapter label, bottom right
+      ffmpeg -loglevel error -y -i "$clip" -vf "setpts=PTS/$sp,fps=10,crop=iw:ih-6:0:0,scale=800:444,setsar=1,drawtext=fontfile=$FONT:text='$i/$N  $label':fontsize=20:fontcolor=white:box=1:boxcolor=0x0B1026@0.75:boxborderw=10:x=w-tw-22:y=h-th-26" \
+        -c:v libx264 -crf 16 -pix_fmt yuv420p "$T/$i.mp4"
+      d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$T/$i.mp4")
+      total=$(python3 -c "print($total+$d)"); ins="$ins -i $T/$i.mp4"
+      echo "$d" >> "$T/list"; echo "$i/$N $label $d s"
+    done
+    # tick positions as fractions of the whole
+    ticks=""; acc=0
+    n=0; while read -r d; do n=$((n+1)); [ "$n" -gt 1 ] && ticks="$ticks,drawbox=x=$(python3 -c "print(int(800*$acc/$total))"):y=ih-6:w=3:h=6:color=white:t=fill"; acc=$(python3 -c "print($acc+$d)"); done < "$T/list"
+    cat=""; for n in $(seq 1 $N); do cat="$cat[$((n-1)):v]"; done
+    ffmpeg -loglevel error -y $ins -f lavfi -i "color=c=0xFFC400:s=800x6" -filter_complex \
+      "${cat}concat=n=$N:v=1:a=0,pad=800:450:0:0:color=0x2A2F45[v];[v][$N:v]overlay=x='-W+W*min(1,(t+0.1)/$total)':y=H-6:eval=frame:shortest=1$ticks,split[a][b];[a]palettegen=stats_mode=full:max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
+      -r 10 "$OUTGIF"
+    ls -l "$OUTGIF"; rm -rf "$T" ;;
+  *) sed -n 2,11p "$0"; exit 1 ;;
 esac
