@@ -52,17 +52,9 @@ Hold left or right and a small picture shows exactly where you will land. Most a
 
 With the optional sidecar the pictures are stored and shared, so every TV in the house has them next time. Files from your Jellyfin or Emby library use the library's own pictures from the first second.
 
-![Holding Right on Big Buck Bunny: the preview card shows where you will land](docs/screens/scrub.gif)
+![Scrub pictures in three chapters: holding Right, a film from an add-on, and how the pictures are made](docs/screens/scrub.gif)
 
-*Holding Right on Big Buck Bunny from a Jellyfin library (© Blender Foundation, CC BY 3.0).*
-
-![Seeking in Big Buck Bunny from an add-on, with pictures Marquee made itself](docs/screens/scrub-open.gif)
-
-*The same film from an add-on: Marquee made these pictures itself while it played.*
-
-![The stats panel while scrub pictures are made: one a minute first, then every 10 seconds, with the film playing behind](docs/screens/scrub-passes.gif)
-
-*The stats panel's Thumbnail Scrubbing rows while Elephants Dream plays (© Orange Open Movie Project, CC BY 2.5): one picture a minute first, then every 10 seconds. Sped up in the middle.*
+*Three chapters, named in the corner. 1: holding Right on a library film. 2: the same from an add-on, with pictures Marquee made itself. 3: a first play of Sintel, with the stats panel's Thumbnail Scrubbing rows outlined: the index read, one picture a minute, then every 10 seconds. Blender open movies (CC BY 3.0); sped up in places.*
 
 ### 4. Sound that works with your soundbar
 
