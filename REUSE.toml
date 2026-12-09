@@ -1,6 +1,5 @@
 # Which licence covers which file (REUSE spec 3.x, https://reuse.software).
 # Marquee's own code (app and server/) is GPL-3.0-or-later (from 2026-12-03; PolyForm-Noncommercial-1.0.0 from 2026-11-28, Apache-2.0 before).
-# Marquee began as a fork of dx.bi (GPL-3.0-or-later); NOTICE.md carries its credit. No file is dx.bi's own any more.
 version = 1
 
 [[annotations]]

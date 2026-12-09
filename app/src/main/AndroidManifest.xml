@@ -65,12 +65,6 @@
             </intent-filter>
         </activity>
 
-        <!-- The start page's name before the 2026-12-09 package rename: tiles the TV saved with it (a pinned
-             favourite, a Watch Next card) still open Marquee. No launcher entry of its own. -->
-        <activity-alias
-            android:name="com.notdxbi.dxbi.tv.marquee.ProfilePickerActivity"
-            android:targetActivity="dev.icaruslab.marquee.marquee.ProfilePickerActivity"
-            android:exported="true" />
 
         <!-- Home: opened by the start page once a profile is picked (exported for adb test tools) -->
         <activity

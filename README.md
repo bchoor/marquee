@@ -121,8 +121,6 @@ Sound is where most apps give up. Some TVs will not pass certain formats to a so
 
 New builds install over the old one. To build it yourself, run **Actions → Build → Run workflow**, or see [RELEASING.md](RELEASING.md).
 
-## Credits and licence
-
-Marquee began from the TV code of [dx.bi](https://github.com/notdxbi/dxbi-stremio), and the player has since been rewritten. [NOTICE.md](NOTICE.md) keeps the credit that licence asks for. Marquee is not made or endorsed by dx.bi.
+## Licence
 
 Marquee, the app and the server, is under the [GNU General Public License v3.0 or later](LICENSE). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
