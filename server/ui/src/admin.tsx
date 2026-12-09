@@ -309,7 +309,6 @@ function Integrations() {
     <LumenExpandList defaultOpen="jellyfin">
       <ServerConn s={s} id="jellyfin" name="Jellyfin" prefix="JELLYFIN" info="Your film and show library. Its own scrub pictures are passed on to the TVs." />
       <KeyConn s={s} id="tmdb" name="TMDB" env="TMDB_TOKEN" label="TMDB API key or read token" url="https://www.themoviedb.org/settings/api" info="Search, Discover, browsing rows and artwork." />
-      <ServerConn s={s} id="radarr" name="Radarr" prefix="RADARR" info="Downloads. The server asks Radarr; it never talks to download clients." />
     </LumenExpandList>
   );
 }

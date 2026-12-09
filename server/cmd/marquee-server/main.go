@@ -19,13 +19,9 @@ import (
 	"github.com/bchoor/marquee/server/internal/meta"
 	"github.com/bchoor/marquee/server/internal/plugins"
 	"github.com/bchoor/marquee/server/internal/prefs"
-	"github.com/bchoor/marquee/server/internal/radarr"
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
-	"github.com/bchoor/marquee/server/internal/sonarr"
-	"github.com/bchoor/marquee/server/internal/sportarr"
-	"github.com/bchoor/marquee/server/internal/torbox"
 	"github.com/bchoor/marquee/server/internal/tvs"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
@@ -42,9 +38,6 @@ func main() {
 	if err != nil {
 		log.Error("config", "err", err)
 		os.Exit(2)
-	}
-	if d, err := time.ParseDuration(os.Getenv("TORBOX_NOSEED_AFTER")); err == nil && d > 0 {
-		torbox.NoSeedAfter = d
 	}
 	if cfg.Token == "" {
 		log.Warn("SERVER_TOKEN unset: API is open; keep the server on the LAN only")
@@ -113,17 +106,12 @@ func main() {
 			Config: cfg,
 			Log:    log,
 
-			Library:  lib,
-			TMDB:     tmdb,
-			Radarr:   radarr.New(cfg.RadarrURL, cfg.RadarrKey, log),
-			Sportarr: sportarr.New(cfg.SportarrURL, cfg.SportarrKey, log),
-			Sonarr:   sonarr.New(cfg.SonarrURL, cfg.SonarrKey, log),
-			TorBox:   torbox.New(cfg.TorBoxURL, cfg.TorBoxKey, log),
-			Scrub:    scrubber,
+			Library: lib,
+			TMDB:    tmdb,
+			Scrub:   scrubber,
 
 			Settings: st,
 			TVs:      tvs.Open(cfg.Data),
-			Grabs:    httpapi.OpenGrabs(cfg.Data),
 			Plugins:  ext,
 			Shared:   shared.Open(cfg.Data),
 			Prefs:    db,
