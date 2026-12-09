@@ -50,23 +50,12 @@ jobs:
 
       - name: Add-ons only (no provider names)
         run: |
-          # The app sees only add-ons (Bikram, 2026-12-09): no provider is named in app/ or tools/.
-          # Files that still name one, removed when downloads move to the server's /downloads (PR 4):
-          exempt=(
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/TorBox.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/TorBoxActivity.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Radarr.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Sportarr.kt
-            app/src/main/java/com/notdxbi/dxbi/tv/marquee/Sonarr.kt
-            tools/screens/sportarr-standin.py
-            tools/screens/torbox-standin.py
-            tools/screens/tests/sports-download.sh
-            tools/screens/tests/torbox-download.sh
-          )
-          # and the lines that only call into them (the Download list's two kinds, Radarr.Kind)
-          calls='Radarr\.Kind\.|KINDS = listOf\('
-          words='torrent|easynews|usenet|debrid|altmount|aiostreams|nzb|elfhosted|mediafusion|comet|premiumize|\[RD|\[TB'
-          hits=$(grep -rnIiE "$words" app tools | grep -vF -f <(printf '%s:\n' "${exempt[@]}") | grep -vE "$calls" || true)
+          # The app sees only add-ons (Bikram, 2026-12-09): no provider is named anywhere in this repo, in code, tests, tools
+          # or docs. Downloads go through the server's generic /downloads door. Left out: server/ (marquee-server has its own
+          # plugin docs), docs/releases/ (past release notes), README.md (the README thread) and this file (it holds the list).
+          # The service names need a non-letter before them, so a word such as JSONArray never matches.
+          words='torrent|easynews|usenet|debrid|altmount|aiostreams|nzb|elfhosted|mediafusion|comet|premiumize|\[RD|\[TB|torbox|(^|[^a-z])(radarr|sonarr|sportarr)'
+          hits=$(git grep -nIiE "$words" -- . ':!server' ':!docs/releases' ':!README.md' ':!.github/workflows/check.yml' || true)
           if [ -n "$hits" ]; then
             echo "$hits"
             echo "::error::A provider is named. The app sees only add-ons: name the add-on, never the service behind it"; exit 1
