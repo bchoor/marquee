@@ -60,6 +60,10 @@ With the optional home server the pictures are stored and shared, so every TV in
 
 *The same film from an add-on: Marquee made these pictures itself while it played.*
 
+![The stats panel while scrub pictures are made: one a minute first, then every 10 seconds, with the film playing behind](docs/screens/scrub-passes.gif)
+
+*The stats panel's Thumbnail Scrubbing rows while Elephants Dream plays (© Blender Foundation, CC BY 2.5): one picture a minute first, then every 10 seconds. Sped up in the middle.*
+
 ### 4. Sound that works with your soundbar
 
 Marquee checks what your TV and soundbar can take. When they can't take DTS, DTS-HD or TrueHD, it converts the track live to Dolby Digital 5.1 at 640 kb/s, so the room never goes quiet. Dolby Digital, Dolby Digital Plus and Atmos pass straight through. Video goes to the TV's own decoder, so 4K, HDR10 and Dolby Vision look the way they do in the TV's own apps.
