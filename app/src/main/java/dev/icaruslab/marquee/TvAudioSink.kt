@@ -19,7 +19,7 @@ import java.nio.ByteOrder
  * Dolby Digital 5.1 (AC-3, 640 kbps), which any soundbar plays, instead of going out as stereo.
  */
 @OptIn(UnstableApi::class)
-class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
+class TvAudioSink(private val sink: AudioSink, private val shiftUs: () -> Long = { 0L }) : ForwardingAudioSink(sink) {
     companion object {
         /** What it's doing now, for the player's stats: "" when the sound goes out as it is */
         @Volatile var live = ""
@@ -102,7 +102,11 @@ class TvAudioSink(private val sink: AudioSink) : ForwardingAudioSink(sink) {
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
 
-    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+    /** Settings > Audio > Offset: later stamps play later, so a positive offset delays the sound */
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean =
+        handleShifted(buffer, presentationTimeUs + shiftUs(), encodedAccessUnitCount)
+
+    private fun handleShifted(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         if (!encoding) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         // where this buffer started, to time each frame cut from it
         if (buffer !== lastBuffer || presentationTimeUs != lastBufferUs) {
