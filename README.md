@@ -6,7 +6,22 @@
 
 *The stream stats panel over Big Buck Bunny, drawn from the current panel with example values (film © Blender Foundation, CC BY 3.0).*
 
-Marquee plays what your add-ons find, on your TV, with a remote. It works with **Stremio and Nuvio add-ons and accounts**, and with your own Jellyfin or Emby library. It has its own player and its own screens, with no web page inside. It comes with no content of its own.
+Works with **Stremio and Nuvio add-ons and accounts**, and with your own Jellyfin or Emby library.
+
+<!-- DEMO VIDEO: the short demo and the loops go here, below the intro. -->
+
+## Why Marquee exists
+
+It started on one living-room TV. The add-ons were great, the apps around them were not. Some opened a web page dressed up as a TV app. Some sat on a spinner for a minute before the first frame. Some sent DTS to a soundbar that could not play it, and the room went quiet. And all of them were so big that fixing any of it meant learning a codebase the size of a small city.
+
+So we built the app we wanted to sit down with: one that plays the moment you press play, finds its own way around a dead source, sounds right on any soundbar, and is small enough that one person can read the whole thing.
+
+## What we believe
+
+- **The remote is the whole interface.** Every screen is built for a D-pad, not a mouse. Nothing jumps while you move, and nothing waits on the network while you scroll.
+- **Waiting is a bug.** If a picture can be on screen now, it should be.
+- **Your sources are yours.** Marquee brings no content of its own. It plays what your add-ons, your library and your playlists offer, and treats them all the same.
+- **Small is a feature.** Every line we do not write is a line that cannot break, and a line you do not have to read.
 
 ## Key takeaways
 
@@ -16,93 +31,72 @@ Marquee plays what your add-ons find, on your TV, with a remote. It works with *
 - **Sources that look after themselves.** A dead source hands over to the next, and live games quietly look for a better one.
 - **Yours to shape.** Small enough to read and change, with optional plugins and an optional home server.
 
-## How it fits together
+## What makes it different
 
-```mermaid
-flowchart LR
-    subgraph accounts["Your accounts"]
-        SN["Stremio / Nuvio<br/>account and add-ons"]
-        TR["Trakt"]
-    end
-    subgraph info["Info and libraries"]
-        TM["TMDB"]
-        JF["Jellyfin / Emby"]
-        LV["Live TV playlists<br/>and guide"]
-    end
-    TV(["Marquee<br/>on your TV"])
-    SN -- "catalogs and sources" --> TV
-    TR -- "watchlist and progress" --> TV
-    TM -- "posters, cast, details" --> TV
-    JF -- "your library" --> TV
-    LV -- "channels" --> TV
-    subgraph optional["Optional, on your home network"]
-        MS["marquee-server"]
-        PL["Plugins"]
-        DL["Radarr, Sonarr, Sportarr,<br/>AltMount, TorBox"]
-    end
-    TV -. "shared pictures, settings,<br/>downloads" .-> MS
-    MS -.- PL
-    MS -.- DL
-```
+### Press play. It plays.
 
-*Solid lines: what Marquee uses on its own. Dotted: the optional home server, its plugins and download tools.*
+Most players will not show a picture until they have read a file's table of contents, and in many files that table sits at the very end. On a slow source, that can mean minutes of spinner.
 
-<!-- DEMO VIDEO: the short demo and the loops go here, below the intro and above "Press play". -->
+Marquee starts from the front and reads the table of contents on a second, patient connection while you are already watching. When it arrives, it slides in without a hitch. A source that used to take minutes now starts in about 3 seconds, and the next episode is lined up while this one plays.
 
-## Press play. It plays.
+### Find your spot in one glance
 
-Most players wait for a file's table of contents before they show a picture. In many video files that table sits at the very end, and a slow source can take minutes to hand it over.
-
-Marquee does not wait. It plays from the front of the file at once and fetches the table of contents on a second, patient connection while you watch. When it arrives, it slides in quietly and nothing stops. If you skip ahead before it lands, Marquee makes its best guess and corrects itself.
-
-- A slow source that took minutes now starts in about 3 seconds.
-- Sources known to start slowly always start this way.
-- Any other source can too: turn on *Early start on every source* in Settings. It is off by default, and we have not yet timed it on every kind of source.
-- The next episode's sources are fetched while the current one plays.
-
-## Find your spot in one glance
-
-Hold left or right and a small picture shows where you will land, with the time. Let go, and playback jumps there.
-
-- The TV makes the pictures itself while it plays, and keeps making them without slowing playback.
-- Pictures from a library file come from your Jellyfin or Emby server.
-- With the optional home server, every TV in the house shares them, so the second TV starts with the pictures already made.
+Hold left or right and a small picture shows exactly where you will land. Let go and you are there. The TV makes these pictures itself as it plays, your Jellyfin or Emby server supplies them for your own files, and with the home server every TV in the house shares them, so the second TV never starts from scratch.
 
 ![Holding Right on Big Buck Bunny: the preview card shows where you will land](docs/screens/scrub.gif)
 
-*Holding Right on Big Buck Bunny from a Jellyfin library, where the pictures are ready from the first second (© Blender Foundation, CC BY 3.0).*
+*Holding Right on Big Buck Bunny from a Jellyfin library, with pictures ready from the first second (© Blender Foundation, CC BY 3.0).*
 
-## Never miss the game
+### Never miss the game
 
-- **A dead source never ends your show.** The next one starts from the same spot, and the dead one is marked DOWN and sorted last for a week.
-- **Live games check their own sources.** After 20 seconds of smooth playback, Marquee tests your other sources one at a time in the background. If a better one turns up, it says so on screen for 10 seconds, and you press OK to switch.
-- **Sports play like channels.** Live, Upcoming and Reruns, and you can follow the games you care about. Sources are only looked up for the game you pick, rest on, or follow.
-- **Live TV with your own channels.** Add M3U playlists, more than one if you like, and an XMLTV guide. Favourites and recents are kept, and shared between TVs with the home server.
+A source that dies mid-show is not the end of the show. The next one picks up from the same second, and the dead one is moved to the back of the line for a week.
 
-## One app for the whole house
+Live games go one step further. Once a game has played smoothly for 20 seconds, Marquee quietly tries your other sources in the background. If it finds a better one, it tells you for 10 seconds, and one press of OK switches over. Sports play like channels, with Live, Upcoming and Reruns, and Live TV takes your own M3U playlists with an XMLTV guide.
 
-Sign in with a QR code from your phone. Everyone in the house gets their own profile, with their own add-ons, My List and watch progress. A profile can have a PIN.
+### One app for the whole house
 
-- Add, rename and remove profiles from the TV.
-- *Who's watching?* is the first screen on launch.
-- A new TV needs only the account sign-in, and Trakt if you use it. Your Jellyfin sign-in and your home server address come along with it.
+Sign in once with a QR code from your phone. Everyone gets their own profile, with their own add-ons, My List and progress, and a PIN if they want one. *Who's watching?* greets you on launch, and a new TV needs only that one sign-in to feel like home.
 
-## Small enough to make your own
+### Small enough to make your own
 
-- **About 4.2 MB** to install.
-- **21,125 lines of code** in the TV app. We counted other open-source Android TV apps the same way (code lines only, no blanks, comments or tests, December 2026). They run from 27,638 lines, for a client that talks to one server only, up to 712,873. The app most like Marquee has 284,777 lines, about 13 times more.
-- The optional home server adds 8,676 lines of Go.
+Marquee is about 4.2 MB to install and 21,125 lines of code. We counted other open-source Android TV apps the same way (code lines only, no blanks, comments or tests, December 2026): they run from 27,638 lines, for a client that talks to one server, up to 712,873. The app most like Marquee has 284,777, about 13 times more.
 
-Small means you can read it, change it and take it your own way.
+That size is the point. You can read it in a weekend, change what bothers you, and add sources through [plugins](server/docs/plugins.md) without touching the app at all.
 
-- **Add content sources with plugins.** A plugin brings its own sign-in and catalog, and shows up in Marquee as if it were any add-on. Start from the [example plugin](server/examples/plugin-example/main.go) and the [plugin guide](server/docs/plugins.md).
-- **The server is plain HTTP.** Another client, or your own screens, can use the same routes the app does. They are listed in the [server README](server/README.md).
-- **Not a kit yet.** The building blocks for screens exist inside the app, but they are not documented as a kit. A UI kit is planned.
+## How it fits together
 
-## Cinema-quality picture and sound on any TV, with any soundbar
+```mermaid
+flowchart TB
+    subgraph bring["What you bring"]
+        direction LR
+        A["Stremio / Nuvio<br/>account and add-ons"]
+        L["Jellyfin / Emby<br/>library"]
+        P["Live TV<br/>playlists"]
+    end
+    TV(["Marquee on your TV"])
+    subgraph info["Looked up for you"]
+        direction LR
+        T["TMDB<br/>posters and details"]
+        K["Trakt<br/>watchlist and progress"]
+    end
+    subgraph home["Optional, on your home network"]
+        direction LR
+        S["marquee-server<br/>shared pictures and settings"]
+        G["Plugins<br/>extra sources and tools"]
+    end
+    bring --> TV
+    info --> TV
+    TV -.-> S
+    S -.-> G
+```
 
-- **Picture:** video goes straight to the TV's own decoder, so 4K, HDR10 and Dolby Vision look the way they do in the TV's own apps.
-- **Sound:** some TVs won't pass certain formats to a soundbar, and some soundbars can't play them. Marquee turns DTS, DTS-HD and TrueHD into Dolby Digital 5.1 live, at 640 kb/s. Dolby Digital, Dolby Digital Plus and Atmos pass straight through.
+*Solid arrows: what Marquee needs on its own. Dotted: the optional home server and its plugins.*
+
+## Cinema-quality picture and sound, on any TV, with any soundbar
+
+Video goes straight to the TV's own decoder, so 4K, HDR10 and Dolby Vision look the way they do in the TV's own apps.
+
+Sound is where most apps give up. Some TVs will not pass certain formats to a soundbar, and some soundbars cannot play them. Marquee turns DTS, DTS-HD and TrueHD into Dolby Digital 5.1 live, at 640 kb/s, so the room never goes quiet. Dolby Digital, Dolby Digital Plus and Atmos pass straight through.
 
 ![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
 
@@ -111,13 +105,13 @@ Small means you can read it, change it and take it your own way.
 ## Also included
 
 - **Browse and search:** catalogs in rows with year and IMDb rating on every poster, people search, cast pages, and sources ranked by picture and sound.
-- **Your library:** play your Jellyfin or Emby server. With the home server, send a movie to Radarr or an episode to Sonarr from the title page.
-- **Sports replays:** UFC and F1, streamed straight away or played from your own library.
+- **Your library:** play straight from your Jellyfin or Emby server.
+- **Sports replays:** UFC and F1, from your add-ons or your own library.
 - **Night dimmer, trailers and stream stats** in the player.
 
 ## The home server (optional)
 
-[marquee-server](server/README.md) is a small server for your home network, in Go, as one Docker image. It keeps what your TVs share: scrub pictures, favourites, recents, settings and sources marked down. It also connects the TV to your Radarr, Sonarr and Sportarr, and hosts plugins. The app works without it.
+[marquee-server](server/README.md) is a small Go server for your home network, shipped as one Docker image. It remembers what your TVs share: scrub pictures, favourites, recents, settings and sources marked down. It is also where plugins live. The app works fine without it.
 
 ## Install
 
