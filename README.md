@@ -76,7 +76,7 @@ Marquee checks what your TV and soundbar can take. When they can't take DTS, DTS
 
 Search titles, people and cast, with similar titles on every page and a page for every cast member. Once you pick a title, the source list is yours to narrow: tap a filter chip, and only the matching sources stay. It is an expert's view today, and the ranking of sources keeps getting better.
 
-![Searching for Sintel and opening it](docs/screens/search.gif)
+![Search: a person's Starring and Directed by groups, then their films](docs/screens/search.gif)
 
 ![A title page with its Starring and Director line](docs/screens/starring.gif)
 
@@ -86,7 +86,9 @@ Search titles, people and cast, with similar titles on every page and a page for
 
 ![Discover: Animation picked, then scrolling Popular and Top rated](docs/screens/discover.gif)
 
-*Discover runs on TMDB, so this clip shows real film posters from TMDB.*
+![Like these: Big Buck Bunny and Sintel as seeds, and the titles that match both](docs/screens/like-these.gif)
+
+*Discover and Like these run on TMDB, so these two clips, and the people in search, show real posters and photos from TMDB.*
 
 ### 6. Live sport that finds a better source
 
