@@ -70,6 +70,8 @@ class ScrubMaker(
     private val onCannot: (String) -> Unit,
     /** How often the pictures made so far go to the server ([PART_EVERY_MS]; the emulator tests shorten it) */
     private val partEveryMs: Long = PART_EVERY_MS,
+    /** Settings > Rebuild thumbnails: ignore what the server holds, make the set again here, and let it replace the server's */
+    private val fresh: Boolean = false,
 ) {
     /** How far the set is; [final] once the every-10-seconds set is in */
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false,
@@ -304,7 +306,7 @@ class ScrubMaker(
         // the server may have them already: this title at this length, sent in by any TV. It is our own server on
         // the home network, not the film's source, so this is asked while playback fills its buffer
         var start: Array<ByteArray?>? = null
-        if (server) {
+        if (server && !fresh) {
             val had = try { askServer() } catch (_: Exception) { null }
             val pictures = had?.bytes?.let { ScrubThumbs.parse(it) }
             if (pictures != null) onPictures(pictures)
@@ -526,7 +528,7 @@ class ScrubMaker(
     }
 
     private fun sendToServer(bif: ByteArray, length: Long): Int {
-        val u = serverUrl(length) ?: return -1
+        val u = serverUrl(length)?.let { if (fresh) it.newBuilder().addQueryParameter("replace", "1").build() else it } ?: return -1
         MarqueeServer.http.newCall(Request.Builder().url(u).put(bif.toRequestBody("application/octet-stream".toMediaType())).build()).execute().use { return it.code }
     }
 

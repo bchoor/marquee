@@ -254,6 +254,8 @@ class PlayerActivity : AppCompatActivity() {
     private val sound = dev.icaruslab.marquee.player.VoiceLift()
     private lateinit var cards: EndCards
     @Volatile private var subtitleDelayMs = 0L
+    /** Settings > Audio > Offset: the sound shifted by this many ms (positive = later) */
+    @Volatile private var audioDelayMs = 0L
     // Settings → Screensaver: the picture dims after this long paused
     private var dim: View? = null
     private val screensaver = Runnable { dim?.animate()?.alpha(1f)?.setDuration(800)?.start() }
@@ -652,7 +654,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         // the TV's decoders first, software ones when it has none for a format (Decoders)
-        val decoders = Decoders(this, sound) { subtitleDelayMs * 1000 }
+        val decoders = Decoders(this, sound, { subtitleDelayMs * 1000 }, { audioDelayMs * 1000 })
 
         // The TV has one hardware decoder for 4K. A Live TV channel still playing behind Marquee's pages
         // holds it, and a film or episode then fails over to a software decoder that can't play 4K, so the
@@ -688,7 +690,7 @@ class PlayerActivity : AppCompatActivity() {
         // debug builds: every focus change in the player, for the emulator tests (tools/screens/tests)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v -> Timber.tag("MarqueeFocus").i("focus " + focusName(v)) }
-        controls = PlayerControls(exo, this, playerView, sound, zoom, ::moveSubtitles, timeOfDay.takeIf { showClock }, accent, next != null || isLive) { go -> if (isLive && go) goLive() else finishWith(next = go) }
+        controls = PlayerControls(exo, this, playerView, sound, zoom, ::moveSubtitles, ::moveAudio, timeOfDay.takeIf { showClock }, accent, next != null || isLive) { go -> if (isLive && go) goLive() else finishWith(next = go) }
         cards = EndCards(this, stream, { player }, { controls.visible }, { controls.hide() }, ::goTo, { auto -> finishWith(next = true, auto = auto) }, playerView)
         // Sources: for a film or episode only (a trailer or a live channel has none to pick)
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
@@ -714,18 +716,20 @@ class PlayerActivity : AppCompatActivity() {
             val r = reads
             val hint = stream.optJSONObject("scrub")
             if (r != null) {
-                val make = { maker = dev.icaruslab.marquee.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
+                val make = { fresh: Boolean -> maker = dev.icaruslab.marquee.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
-                    stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: dev.icaruslab.marquee.marquee.ScrubMaker.PART_EVERY_MS)
+                    stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: dev.icaruslab.marquee.marquee.ScrubMaker.PART_EVERY_MS, fresh)
                     .also { m -> c.makerProgress = { m.shown }; m.start() } }
+                // Settings > Rebuild thumbnails: this film's pictures are dropped and made again
+                c.rebuildThumbs = { maker?.stop(); c.thumbs = null; c.makerNote = null; make(true) }
                 // Fast start: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
                 val e = easy
                 if (e != null && !e.ready) {
                     c.makerNote = WAITING_INDEX; c.barNote = WAITING_INDEX
                     FastIndex.log("scrub pictures: $WAITING_INDEX")
-                    e.whenIndexed { runOnUiThread { if (!closed && maker == null) { c.makerNote = null; c.barNote = null; FastIndex.log("scrub pictures: started, the index is in"); make() } } }
-                } else make()
+                    e.whenIndexed { runOnUiThread { if (!closed && maker == null) { c.makerNote = null; c.barNote = null; FastIndex.log("scrub pictures: started, the index is in"); make(false) } } }
+                } else make(false)
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
@@ -1110,6 +1114,14 @@ class PlayerActivity : AppCompatActivity() {
     /** Moves the subtitles by [byMs] and returns where they are now */
     // the new timing shows from the next line: a seek to redraw the current one would restart the picture
     private fun moveSubtitles(byMs: Long): Long = (subtitleDelayMs + byMs).also { subtitleDelayMs = it }
+
+    /** Moves the sound by [byMs] and returns where it is now; a seek to the same spot makes the sink take the new offset at once */
+    private fun moveAudio(byMs: Long): Long {
+        if (byMs == 0L) return audioDelayMs
+        audioDelayMs += byMs
+        exo.seekTo(exo.currentPosition)
+        return audioDelayMs
+    }
 
     /** The bar's buttons sized for the screen's width */
     private fun fitControls() = controls.fit(resources.configuration.screenWidthDp)
