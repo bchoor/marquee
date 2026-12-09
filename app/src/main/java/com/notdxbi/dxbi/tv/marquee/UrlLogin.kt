@@ -7,10 +7,10 @@ import okhttp3.Response
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * A link that carries its login in the address (https://user:pass@host/..., as searchsrc links
- * do) plays: OkHttp never turns that part into a login on its own, so the host answered 401
+ * A link that carries its login in the address (https://user:pass@host/..., as some add-ons'
+ * links do) plays: OkHttp never turns that part into a login on its own, so the host answered 401
  * and every such source failed. The login moves into an Authorization header and out of the
- * address. A redirect to another host of the same site (searchsrc hands a file to one of its
+ * address. A redirect to another host of the same site (a site handing a file to one of its
  * farms) keeps it; any other host never sees it. The login is never logged.
  */
 object UrlLogin {
@@ -21,7 +21,7 @@ object UrlLogin {
             .addNetworkInterceptor { chain -> sign(chain, logins) }
     }
 
-    // the last two labels of a host: members.searchsrc.com and its farms share searchsrc.com
+    // the last two labels of a host: members.example.com and its farms share example.com
     private fun site(host: String) = host.split('.').takeLast(2).joinToString(".")
 
     private fun clean(chain: Interceptor.Chain, logins: MutableMap<String, String>): Response {

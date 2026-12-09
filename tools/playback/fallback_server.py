@@ -1,10 +1,10 @@
 # Stand-in sources for tools/playback/fallback.sh. Usage: fallback_server.py WORKDIR PORT
 # WORKDIR holds test.mp4 (a working film) and failed.mp4 (a small file). Every request to /s/<name> is noted as one
 # line "<name>" in WORKDIR/req.log, so the test can count retries.
-#   A  503 {"error":{"message":"No playable release found"}}   G  503 "tried 3 release(s), none playable" (streammount, Seinfeld)      B  404 (after WORKDIR/slowb seconds, when that file exists)
-#   C  302 to /videos/failed_infringement_v2.mp4 (Real-cachesvc's failed-file clip)
+#   A  503 {"error":{"message":"No playable release found"}}   G  503 "tried 3 release(s), none playable"      B  404 (after WORKDIR/slowb seconds, when that file exists)
+#   C  302 to /videos/failed_infringement_v2.mp4 (a failed-file clip)
 #   D, F  the working film      E  the working film, the first request answered after 6 s
-#   H  500 with an empty body (not streammount)      I  200, then the connection is reset before any data
+#   H  500 with an empty body      I  200, then the connection is reset before any data
 #   J  a short, small film (WORKDIR/short.mp4) at an ordinary path      K  1.5 MB of random bytes as video/mp4
 #   L  200 and its headers, then no data at all      M  the film: the first request gets its first 200 KB and is reset
 #   3 s after; every later request is reset at once (an error after the first picture)
@@ -69,7 +69,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 n = p[3:]
                 self.note(n)
                 if n in ('A', 'G'):
-                    # G: streammount's real answer for Seinfeld S09E23-24 on 2026-11-30 (all 3 releases taken down)
+                    # G: an answer seen on 2026-11-30 (all 3 releases taken down)
                     body = b'{"error":{"message":"No playable release found"}}' if n == 'A' else b'{"error":{"message":"tried 3 release(s), none playable"}}'
                     self.send_response(503)
                     self.send_header('Content-Type', 'application/json')

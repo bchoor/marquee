@@ -2,7 +2,7 @@ package com.notdxbi.dxbi.tv.marquee
 
 /**
  * A source's spoken languages as flags (Bikram, 2026-12-08: "we get the language as well when possible"). Only what
- * the add-on's text or the file itself says: flags it already sends (swarmio "🇬🇧 / 🇮🇹"), "Multi Audio", a release
+ * the add-on's text or the file itself says: flags it already sends ("🇬🇧 / 🇮🇹"), "Multi Audio", a release
  * name's language word (".FRENCH."), and an MKV's audio-track languages (FileRuns). Nothing is guessed.
  */
 object Langs {

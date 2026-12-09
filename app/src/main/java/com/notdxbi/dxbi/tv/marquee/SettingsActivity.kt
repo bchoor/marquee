@@ -93,7 +93,7 @@ open class SettingsActivity : PageActivity() {
             Row.Meter(),
             Row.Opt("Start playing after", "Seconds loaded before the picture starts", "buf_start", Prefs.START_AFTER.map { "$it s" }, 0),
             Row.Head("Starting a film"),
-            Row.Sw("Early start on every source", "Picture starts from the front at once; the end index loads on the side. Live TV unchanged", "early_start", false),
+            Row.Sw("Fast start", "Starts every film at once; seeks wait a moment for the index", "early_start", true),
             Row.Head("Timeline"),
             Row.Chips("Scrub steps", "A press of Left or Right moves the smallest one on; holding the key moves up to the next every 1.5 s", listOf("5 s", "10 s", "30 s", "1 min", "2 min"),
                 { i -> Prefs.SCRUB_STEPS[i] in Prefs.scrubSteps },
@@ -133,8 +133,9 @@ open class SettingsActivity : PageActivity() {
             *(if (BuildConfig.PLAY) emptyArray() else arrayOf<Row>(Row.Sw("Hide CAM, TS and screeners", "", "src_hide_cam", true))),
             Row.Sw("Hide 720p when 1080p exists", "", "src_hide_720", true),
             Row.Sw("Instant sources first", "Within the same picture and sound", "src_instant_first", true),
+            Row.Opt("Rank sources by", "The add-on order is set under Add-ons", "rank_by", listOf("Resolution, then add-on order", "Add-on order, then resolution"), 0),
         ) },
-        Section("Add-ons", R.drawable.ic_mq_add, "Your Stremio account's add-ons. Switches change Marquee only. Sources rank by resolution, then this order: OK on an add-on moves it or turns it on or off.") {
+        Section("Add-ons", R.drawable.ic_mq_add, "Your Stremio account's add-ons. Switches change Marquee only. Sources rank by resolution, then this order (Stream list can put this order first): OK on an add-on moves it or turns it on or off.") {
             // the add-ons that give sources first, in their order (Settings → Add-ons order), then the rest as the account lists them
             val ordered = Prefs.addonOrder(Session.addons)
             listOf<Row>(Row.Head("Add-on")) + (ordered + (Session.addons - ordered.toSet())).map { Row.AddonLine(it) }

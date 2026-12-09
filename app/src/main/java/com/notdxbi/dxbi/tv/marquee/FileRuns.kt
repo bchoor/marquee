@@ -7,7 +7,7 @@ import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * A feednet (streammount) source's own running time and audio languages, read from its file. streammount's links carry no
+ * A source's own running time and audio languages, read from its file when its add-on gives none. Such links carry no
  * length, so a card showed the title's guess ("≈ 4h 0m" for a 4h 22m and a 2h 04m file alike).
  * Every such card on the page is read automatically, one at a time, in list order (Bikram, 2026-12-08: "just do one
  * at a time ... go in sequence one at a time. Aram se"): only its first bytes, where an MKV's Info holds the Duration
@@ -25,7 +25,7 @@ object FileRuns {
     private val failed = ConcurrentHashMap<String, Long>()
     private const val RETRY_MS = 5 * 60_000L
     private val main = Handler(Looper.getMainLooper())
-    /** Its own client, as the player's: no cache, no Marquee headers; a link's login (searchsrc-style) handled by UrlLogin */
+    /** Its own client, as the player's: no cache, no Marquee headers; a link's own login handled by UrlLogin */
     private val http by lazy { UrlLogin.on(okhttp3.OkHttpClient.Builder()).connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).followRedirects(true).build() }
 
@@ -43,8 +43,8 @@ object FileRuns {
     /** The file's audio-track languages as flags, once read */
     fun langsOf(url: String): List<String> = langs[url].orEmpty()
 
-    /** Sources read this way: a feednet card whose add-on states no running time of its own */
-    fun wants(s: Source): Boolean = s.minutes == 0 && s.provider == "feednet" && s.url.startsWith("http")
+    /** Sources read this way: a card whose add-on states no running time of its own */
+    fun wants(s: Source): Boolean = s.minutes == 0 && s.url.startsWith("http")
 
     /** True while [s] waits for or is in its read (its card shows the pulse) */
     fun waits(s: Source): Boolean = wants(s) && (s.url == reading || (s.url !in tried && !failedLately(s.url)))
@@ -52,7 +52,7 @@ object FileRuns {
     private fun failedLately(url: String) = failed[url]?.let { android.os.SystemClock.elapsedRealtime() - it < RETRY_MS } ?: false
 
     /**
-     * The page's sources: every feednet card not read yet is queued in this order, replacing what an earlier page queued.
+     * The page's sources: every card not read yet is queued in this order, replacing what an earlier page queued.
      * One read at a time on one background thread; [onChange] runs on the main thread when a read starts and ends.
      */
     fun queue(sources: List<Source>, onChange: () -> Unit) {

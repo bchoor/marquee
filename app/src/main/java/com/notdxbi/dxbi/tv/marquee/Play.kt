@@ -260,7 +260,7 @@ object Play : PlaybackBus.Listener {
             .put("subtitleSearch", subtitleSearch(addons, item.type, videoId, source.fileName))
             // the last try: when it is dead too, the player holds and opens the Sources panel instead of closing
             .put("lastTry", deadRun + 1 >= MAX_DEAD || nextAfter(source) == null)
-            // how long the title is: a file far shorter than it is Real-cachesvc's failed clip (0: not known)
+            // how long the title is: a file far shorter than it is a failed-file clip (0: not known)
             .put("titleMs", titleMs)
         source.headers?.let { stream.put("headers", it) }
         // a plugin's stream: DASH, and the licence URL the TV's own Widevine asks (marquee-server docs/plugins.md)

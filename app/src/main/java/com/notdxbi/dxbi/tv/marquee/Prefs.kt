@@ -97,13 +97,12 @@ object Prefs {
 
     /**
      * Settings → Add-ons order (Bikram, 2026-11-29): sources rank by resolution, then this order, then picture and
-     * sound. Kept as add-on ids, one per line. Before any move: swarmio first, then the account's own order;
+     * sound. Kept as add-on ids, one per line. Before any move: the account's own order;
      * an add-on added later goes after the ones already placed.
      */
     fun addonOrder(all: List<Addon>): List<Addon> {
         val saved = text("addon_order").lines().filter { it.isNotEmpty() }
         return all.filter { givesSources(it) && it.id != Emby.ADDON_ID }
-            .sortedBy { if (it.name.contains("swarmio", true)) 0 else 1 }
             .sortedBy { saved.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
     }
     fun setAddonOrder(order: List<Addon>) { setText("addon_order", order.joinToString("\n") { it.id }); rankCache = null }
@@ -153,8 +152,10 @@ object Prefs {
     val subtitleSize get() = listOf(0.045f, 0.055f, 0.067f)[choice("sub_size", 0).coerceIn(0, 2)]
     val subtitleBox get() = choice("sub_bg", 0) == 1
     val matchFrameRate get() = on("match_fps", true)
-    /** Settings → Player: every non-live film starts from the front at once, its end index read on the side, as searchsrc does (default off) */
-    val earlyStart get() = on("early_start", false)
+    /** Settings → Player → Fast start: every non-live film starts from the front at once, its end index read on the side (default on) */
+    val earlyStart get() = on("early_start", true)
+    /** Settings → Stream list → Rank sources by: false resolution then add-on order (default), true add-on order then resolution */
+    val addonFirst get() = choice("rank_by", 0) == 1
     /** Settings → Subtitles: subtitles dimmed on HDR10, HLG and Dolby Vision video (as Nuvio does, one fixed level) */
     val subtitleHdrDim get() = on("sub_hdr_dim", false)
 

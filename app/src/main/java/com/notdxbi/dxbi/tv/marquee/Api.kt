@@ -27,34 +27,8 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
     val name: String = manifest.optString("name", manifest.optString("id"))
     val id: String = manifest.optString("id")
 
-    /**
-     * Where sources are asked for. swarmio's own settings can cap how many it answers with
-     * (limit=N) and hide swarms the cachesvc service hasn't cached (cachesvcoptions=nodownloadlinks):
-     * both are dropped here so every result shows (uncached ones are marked and ranked last)
-     */
-    fun streamUrl(type: String, id: String): String {
-        val u = url("stream", type, id)
-        if (!base.contains("swarmio", ignoreCase = true)) return u
-        val head = base.substringBeforeLast('/')
-        val config = base.substringAfterLast('/')
-        if (!config.contains('=')) return u
-        val sep = if (config.contains("%7C", true)) Regex("%7C", RegexOption.IGNORE_CASE) else Regex("""\|""")
-        val joint = if (config.contains("%7C", true)) "%7C" else "|"
-        val comma = if (config.contains("%2C", true)) "%2C" else ","
-        val parts = config.split(sep).mapNotNull { part ->
-            val key = part.substringBefore('=').substringBefore("%3D").lowercase()
-            when (key) {
-                "limit" -> null
-                "cachesvcoptions" -> {
-                    val eq = if (part.contains('=')) "=" else "%3D"
-                    val opts = part.substringAfter(eq).split(comma).filter { !it.equals("nodownloadlinks", true) }
-                    if (opts.isEmpty()) null else "cachesvcoptions$eq" + opts.joinToString(comma)
-                }
-                else -> part
-            }
-        }
-        return u.replaceFirst("$head/$config/", "$head/${parts.joinToString(joint)}/")
-    }
+    /** Where sources are asked for: the add-on's stream resource, exactly as installed */
+    fun streamUrl(type: String, id: String): String = url("stream", type, id)
 
     fun url(resource: String, type: String, id: String, extra: String = ""): String {
         val enc = URLEncoder.encode(id, "UTF-8").replace("+", "%20").replace("%3A", ":")
@@ -282,10 +256,10 @@ object Api {
 
     // ---- The account ----
     /** The emulator screen test (debug builds only) runs signed out on Stremio's public add-ons */
-    // Public swarmio answers swarms only, which need a cachesvc account to play, so the test's sources come from
+    // The public add-ons need an account of their own to play, so the test's sources come from
     // two sample add-ons kept in the debug build's assets (app/src/debug/assets/preview): every card style shows
     private const val PREVIEW_HOST = "https://preview.marquee.invalid/"
-    private val PREVIEW_ADDONS = listOf("https://v3-cinemeta.strem.io/manifest.json", "${PREVIEW_HOST}swarmio/manifest.json", "${PREVIEW_HOST}aggsrc/manifest.json")
+    private val PREVIEW_ADDONS = listOf("https://v3-cinemeta.strem.io/manifest.json", "${PREVIEW_HOST}addon-a/manifest.json", "${PREVIEW_HOST}addon-b/manifest.json")
     private lateinit var assets: android.content.res.AssetManager
 
     /** A sample add-on's reply, from the debug build's assets */

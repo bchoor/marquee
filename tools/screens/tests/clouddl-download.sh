@@ -2,7 +2,7 @@
 # clouddl "download first" sources (Bikram, 2026-12-04): its progress in the player's place, never DOWN. The six agreed
 # checks, under 2 minutes, against stand-ins only: a stand-in clouddl (clouddl-standin.py, 8790), marquee-server built from
 # this tree (8098, clouddl_URL pointed at the stand-in) and a test film (8096). Debug hook testProviders=clouddl lists one
-# swarmio [C2 download] release. Screen state from uiautomator and dumpsys, progress from the log (Marqueeclouddl).
+# [XB download] release. Screen state from uiautomator and dumpsys, progress from the log (Marqueeclouddl).
 #  C1 pick the DOWNLOAD FIRST card: the progress screen shows, no DOWN badge, no "source is down"
 #  C2 the stand-in goes 10% -> 40%: the screen shows 40% within 5 s
 #  C5 Cancel: the screen closes, clouddl still has the download

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Rewrites an MKV in place so its front SeekHead no longer names the Cues directly: it names a second SeekHead,
-appended at the end of the Segment, and only that one names the Cues (the layout of the streammount F1 file that showed
+appended at the end of the Segment, and only that one names the Cues (the layout of a replay file that showed
 "None in file", 2026-12-08). Usage: mkv-chain.py <film.mkv>"""
 import sys
 

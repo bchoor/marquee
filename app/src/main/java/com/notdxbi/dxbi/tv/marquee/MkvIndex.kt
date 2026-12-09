@@ -7,7 +7,7 @@ import androidx.media3.extractor.SeekMap
 
 /**
  * An MKV's index, for files whose first SeekHead names a second SeekHead, and only that one names the Cues
- * (proven 2026-12-08 on an streammount F1 file: the second SeekHead sat 364 bytes before the end, the Cues just before it).
+ * (proven 2026-12-08 on a replay file: the second SeekHead sat 364 bytes before the end, the Cues just before it).
  * Media3's Matroska reader (1.5.1) and ScrubMaker followed only a direct Cues pointer, so such files read as having no
  * index ("None in file", no scrub pictures). Nothing here changes what the file says: it reads one more pointer.
  */

@@ -266,21 +266,11 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var loadingWords: TextView
     @Volatile private var busyUntil = 0L
     // What arrives from the source while the picture waits: whether the server has sent anything
-    // yet (searchsrc can take a while to start a file it hasn't served lately), and how fast
+    // yet (a cold file can take a while to start), and how fast
     private val bytesIn = java.util.concurrent.atomic.AtomicLong()
     private var lastBytes = 0L
     private var lastBytesAt = 0L
     private var rate = 0.0 // bytes a second, smoothed
-    private val fromsearchsrc by lazy {
-        val st = try { JSONObject(intent.getStringExtra(EXTRA_STREAM) ?: "{}") } catch (_: Exception) { JSONObject() }
-        Uri.parse(st.optString("url")).host.orEmpty().contains("searchsrc", true) || st.optString("url").contains("searchsrc", true) ||
-            st.optString("provider").contains("searchsrc", true)
-    }
-    /** An streammount (feednet) file: cold like searchsrc, and its MKV may name its Cues only through a second SeekHead that Media3 does not follow, so a seek restarts at 0 unless EasyIndex reads the index (Bikram, 2026-12-08: "not able to generate thumbnail scrubbing") */
-    private val fromstreammount by lazy {
-        val st = try { JSONObject(intent.getStringExtra(EXTRA_STREAM) ?: "{}") } catch (_: Exception) { JSONObject() }
-        Uri.parse(st.optString("url")).host.orEmpty().startsWith("streammount.", true)
-    }
     private val received = object : androidx.media3.datasource.TransferListener {
         override fun onTransferInitializing(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
         override fun onTransferStart(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
@@ -297,8 +287,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         lastBytes = got; lastBytesAt = now
         val exo = player ?: return ""
-        val who = if (fromsearchsrc) "searchsrc" else "The server"
-        if (got == 0L) return "$who is preparing the file…"
+        if (got == 0L) return "The server is preparing the file…"
         val need = if (everReady) 5.0 else 2.5 // seconds the player wants before it plays (Media3's defaults)
         val ready = (exo.totalBufferedDuration / 1000.0).coerceAtMost(need)
         return "Receiving %.1f MB/s · %.1f of %.1f s ready".format(rate / 1_000_000, ready, need)
@@ -312,11 +301,11 @@ class PlayerActivity : AppCompatActivity() {
     /** A film played from a link: the one reader every read of it goes through, and the scrub pictures made on this TV */
     private var reads: com.notdxbi.dxbi.tv.marquee.SourceReads? = null
     private var maker: com.notdxbi.dxbi.tv.marquee.ScrubMaker? = null
-    /** An searchsrc film: played from the front at once, its index read on its own (EasyIndex); null for any other source */
-    private var easy: EasyIndex? = null
-    /** An searchsrc resume before the first picture: where it goes (ms), -1 when none (R7) */
+    /** A film on Fast start: played from the front at once, its index read on its own (FastIndex); null when it is off, for live TV and for a peer stream */
+    private var easy: FastIndex? = null
+    /** A Fast start resume before the first picture: where it goes (ms), -1 when none (R7) */
     private var resumeTo = -1L
-    /** An searchsrc seek waiting for its spot: where it goes and where it was asked from (ms), -1 when none */
+    /** A Fast start seek waiting for its spot: where it goes and where it was asked from (ms), -1 when none */
     private var goingTo = -1L
     private var goingFrom = 0L
     private var goingSince = 0L
@@ -441,30 +430,32 @@ class PlayerActivity : AppCompatActivity() {
     /** Takes the words in the middle of the screen (a seek's time, a short note) away again */
     private val hideNotice = Runnable { notice.visibility = View.GONE }
 
-    // A swarm played on the TV itself: how it's going, while the picture waits for it
-    private var swarm = false
+    // A stream the TV reads from peers itself: how it's going, while the picture waits for it
+    private var peer = false
+    /** How many load errors in a row were a 503 (the loader's own count; 0 after any other answer) */
+    @Volatile private var in503 = 0
     private var waitingSince = 0L
     private var everReady = false
-    private val swarmStatus = object : Runnable {
+    private val peerStatus = object : Runnable {
         override fun run() {
             // a dead source holds the screen while the Sources panel is up: nothing is loading
             if (deadHeld) { loading.visibility = View.GONE; ticks.postDelayed(this, 700); return }
             val exo = player
             val waiting = exo == null || exo.playbackState == Player.STATE_BUFFERING || exo.playbackState == Player.STATE_IDLE
-            // Any other stream: how long it has been waiting, so slow (an searchsrc start) can be
+            // Any other stream: how long it has been waiting, so slow (a cold start) can be
             // told from stuck (Back tries another source)
             val now = android.os.SystemClock.elapsedRealtime()
             if (!waiting) waitingSince = 0L else if (waitingSince == 0L) waitingSince = now
             val waited = if (waitingSince > 0L) (now - waitingSince) / 1000 else 0L
             // any other stream: a quiet spinner in the middle, a word under it only when it's slow
-            val spin = !swarm && waiting && (waited >= 1 || !everReady)
+            val spin = !peer && waiting && (waited >= 1 || !everReady)
             loading.visibility = if (spin) View.VISIBLE else View.GONE
             if (spin && waited >= 2) arrival(now) else { lastBytesAt = 0; rate = 0.0 }  // keeps the rate fresh for the stats
             // just the spinner: no speed or amount downloaded under it (Bikram, 2026-11-28)
             loadingWords.text = ""
             loadingWords.visibility = if (loadingWords.text.isEmpty()) View.GONE else View.VISIBLE
             // never ready and nothing received in 90 s: it isn't coming, say so instead of spinning on
-            if (!swarm && !everReady && waited >= 90 && bytesIn.get() == 0L && !closed) {
+            if (!peer && !everReady && waited >= 90 && bytesIn.get() == 0L && !closed) {
                 finishWith(error = "The source didn't send anything in 90 s. Pick another source.")
                 return
             }
@@ -529,7 +520,7 @@ class PlayerActivity : AppCompatActivity() {
         // debug builds: what Stats for nerds names as From (tools/screens/tests/providers.sh)
         if (LogFile.debugLogging) Timber.tag("MarqueeProvider").d("stats from=${statsFrom(stream)}")
         showClock = stream.optBoolean("clock", true)
-        swarm = stream.optBoolean("swarm", false)
+        peer = stream.optBoolean("peer", false)
         deadAfterMs = stream.optLong("deadAfterMs", DEAD_AFTER_MS).takeIf { it > 0 } ?: DEAD_AFTER_MS
         // "plain": no words over the picture (title, details, button names): Marquee's player
         val plain = stream.optBoolean("plain", false)
@@ -563,26 +554,26 @@ class PlayerActivity : AppCompatActivity() {
         val headers = HashMap<String, String>()
         stream.optJSONObject("headers")?.let { h -> for (k in h.keys()) headers[k] = h.optString(k) }
         val ownAgent = headers.keys.any { "User-Agent".equals(it, true) }
-        // the link's login, when it has one in the address (searchsrc), goes out as a header (UrlLogin); a swarm
-        // waits longer for its first bytes, which come only after its details and first pieces arrive from peers
+        // the link's login, when it has one in the address, goes out as a header (UrlLogin); a peer stream
+        // waits longer for its first bytes, which come only after its details and first pieces arrive
         val http = com.notdxbi.dxbi.tv.marquee.UrlLogin.on(OkHttpClient.Builder())
-            .readTimeout(if (swarm) 150L else 30L, TimeUnit.SECONDS)
+            .readTimeout(if (peer) 150L else 30L, TimeUnit.SECONDS)
             .connectTimeout(20, TimeUnit.SECONDS)
             .build()
-        // searchsrc films, and with Settings > Early start on every other non-live film (clouddl, streammount): the picture first, the index on its own (EasyIndex)
+        // Fast start (Settings > Player, on by default): every non-live film shows its picture first, the index on its own (FastIndex)
         easy?.close()
-        easy = if ((fromsearchsrc || fromstreammount || com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) && !isLive && !swarm) EasyIndex(http, url, headers.toMutableMap().apply {
+        easy = if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart && !isLive && !peer) FastIndex(http, url, headers.toMutableMap().apply {
             if (!ownAgent) put("User-Agent", "Marquee/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
         // one line per play (host only): whether this film starts early, for the checks
-        Timber.tag(EasyIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (fromsearchsrc) "searchsrc" else if (fromstreammount) "streammount" else if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
+        Timber.tag(FastIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (com.notdxbi.dxbi.tv.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
         val online = OkHttpDataSource.Factory(http)
             .setUserAgent(if (ownAgent) null else "Marquee/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)
             .setTransferListener(received)
-        // A swarmio link is a redirect that swarmio works out with Real-cachesvc on every request,
-        // and the player opens a file several times while starting (the header, then the index at
-        // the end). Asking swarmio each time ran into its limit (429). So the link is followed
-        // once, and the player reads the file's own address from then on.
+        // A "/resolve/" link is a redirect that its add-on works out on every request, and the player
+        // opens a file several times while starting (the header, then the index at the end). Asking
+        // each time can run into the add-on's limit (429). So the link is followed once and cached,
+        // and the player reads the file's own address from then on.
         val resolved = java.util.concurrent.ConcurrentHashMap<String, Uri>()
         val addonHeaders = headers.toMap()
         val resolver = object : androidx.media3.datasource.ResolvingDataSource.Resolver {
@@ -603,7 +594,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         val once = androidx.media3.datasource.ResolvingDataSource.Factory(com.notdxbi.dxbi.tv.marquee.YtChunks(online), resolver)
-        // a link that opens to Real-cachesvc's "this file is gone" clip is a dead source: it says so (see DeadWatch)
+        // a link that opens to a "this file is gone" clip is a dead source: it says so (see DeadWatch)
         val inner = once
         // a stream that names its manifest type (a plugin's DASH or HLS) opens with a small manifest: never judged by size
         val mainUri = if (stream.optString("manifestType").isNotEmpty()) Uri.EMPTY else Uri.parse(url)
@@ -619,7 +610,7 @@ class PlayerActivity : AppCompatActivity() {
             isLive -> "live TV"
             stream.optJSONObject("scrub") != null -> "the stream says how to get its pictures"
             com.notdxbi.dxbi.tv.marquee.ScrubThumbs.isLibrary(url) -> "a library film, it has its own pictures"
-            swarm -> "a swarm read by this TV, not a link"
+            peer -> "a stream read from peers by this TV, not a link"
             film.scheme != "http" && film.scheme != "https" -> "not an http link"
             stream.optString("manifestType").isNotEmpty() || path.endsWith(".m3u8") || path.endsWith(".mpd") -> "a stream in pieces (HLS or DASH), not one file"
             stream.optString("audioUrl").isNotEmpty() -> "sound and picture in separate files"
@@ -638,7 +629,7 @@ class PlayerActivity : AppCompatActivity() {
                 // closing the sockets can wait on the network: never on the main thread, so leaving the player doesn't
                 shut = { kotlin.concurrent.thread(name = "marquee-scrub-shut") { scrubHttp.dispatcher.cancelAll(); scrubHttp.connectionPool.evictAll(); scrubHttp.dispatcher.executorService.shutdown() } })
         }
-        // A host that answers 429 (too many requests: Real-cachesvc when it's busy) is asked again
+        // A host that answers 429 (too many requests: a busy host) is asked again
         // after 2, 4, 8 and 16 s, and said so on screen; after that the error shows instead of a
         // spinner that never ends
         val errors = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
@@ -651,8 +642,9 @@ class PlayerActivity : AppCompatActivity() {
                 // before the first picture every load error is final: the source is dead, Play tries the next one (a subtitle
                 // file failing is not the film failing: it keeps the default retries)
                 if (early() && info.mediaLoadData.trackType != C.TRACK_TYPE_TEXT) return C.TIME_UNSET
-                // a dead source (streammount's "none playable", a 404 or 410, the failed-file clip) says so at once: no retries
-                if (deadReason(info.exception) != null) return C.TIME_UNSET
+                // a dead source (a 404 or 410, three 503s in a row, the failed-file clip) says so at once: no retries
+                in503 = if (code == 503) info.errorCount else 0
+                if (deadReason(info.exception, in503) != null) return C.TIME_UNSET
                 if (code != null && code in 400..499) return C.TIME_UNSET // a refused link won't start working by waiting
                 return super.getRetryDelayMsFor(info)
             }
@@ -713,9 +705,9 @@ class PlayerActivity : AppCompatActivity() {
         }
         // Jellyfin/Emby films: their own pictures for scrubbing, read once in the background (memory only).
         // Films from a link: made on this TV (ScrubMaker), or the set a Marquee server already holds for the title
-        // every seek the timeline makes waits for its spot on an searchsrc film (goTo)
+        // every seek the timeline makes waits for its spot on a Fast start film (goTo)
         (controls as? PlayerControls)?.seekTo = { goTo(it) }
-        // Nerd tools > Connection: the end index's state (searchsrc films only)
+        // Nerd tools > Connection: the end index's state (Fast start films only)
         (controls as? PlayerControls)?.endIndex = { easy?.let { if (it.ready) "Ready" else if (it.missing) "None in file" else "Waiting" } }
         if (!isLive) (controls as? PlayerControls)?.let { c ->
             val scrubKey = stream.optString("scrubKey")
@@ -727,12 +719,12 @@ class PlayerActivity : AppCompatActivity() {
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: com.notdxbi.dxbi.tv.marquee.ScrubMaker.PART_EVERY_MS)
                     .also { m -> c.makerProgress = { m.shown }; m.start() } }
-                // searchsrc: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
+                // Fast start: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
                 val e = easy
                 if (e != null && !e.ready) {
                     c.makerNote = WAITING_INDEX; c.barNote = WAITING_INDEX
-                    EasyIndex.log("scrub pictures: $WAITING_INDEX")
-                    e.whenIndexed { runOnUiThread { if (!closed && maker == null) { c.makerNote = null; c.barNote = null; EasyIndex.log("scrub pictures: started, the index is in"); make() } } }
+                    FastIndex.log("scrub pictures: $WAITING_INDEX")
+                    e.whenIndexed { runOnUiThread { if (!closed && maker == null) { c.makerNote = null; c.barNote = null; FastIndex.log("scrub pictures: started, the index is in"); make() } } }
                 } else make()
                 // the first press on the timeline: a seek is coming, playback gets the line now
                 c.onScrub = { r.hold("the timeline is being moved") }
@@ -816,27 +808,27 @@ class PlayerActivity : AppCompatActivity() {
                 if (live != null && liveFramed && state == Player.STATE_BUFFERING) live?.stalled()
                 // debug builds: a sports game's player states, for sports-playback.sh S7 (stalls)
                 if (BuildConfig.DEBUG && LogFile.debugLogging && stream.optString("sportsGame").isNotEmpty()) Timber.tag("MarqueeSportsLive").d("player state $state framed $liveFramed live ${live != null} at ${exo.currentPosition} ms")
-                // debug builds, searchsrc: every wait for data after the first picture, for the emulator checks (a rebuffer)
-                if (BuildConfig.DEBUG && easy != null && easyFirstPicture) EasyIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
+                // debug builds, Fast start: every wait for data after the first picture, for the emulator checks (a rebuffer)
+                if (BuildConfig.DEBUG && easy != null && easyFirstPicture) FastIndex.log("${if (state == Player.STATE_BUFFERING) "buffering" else if (state == Player.STATE_READY) "ready" else "state $state"} at ${exo.currentPosition} ms")
                 // the player reached a seek's spot before a frame went by: it was ready, no banner, nothing more to wait for
                 if (state == Player.STATE_READY && goingSent && goingTo >= 0) arrived()
-                // searchsrc, after the first picture: while the film waits for data, the side reads step aside (EasyIndex.hold)
+                // Fast start, after the first picture: while the film waits for data, the side reads step aside (FastIndex.hold)
                 easy?.takeIf { easyFirstPicture }?.let { e ->
                     if (state == Player.STATE_BUFFERING) {
                         e.hold = true
-                        if (goingTo >= 0 && !goingSent && !stepped) { stepped = true; e.cancelEarly(); EasyIndex.log("the film is waiting: the jump's read steps aside") }
+                        if (goingTo >= 0 && !goingSent && !stepped) { stepped = true; e.cancelEarly(); FastIndex.log("the film is waiting: the jump's read steps aside") }
                     } else if (state == Player.STATE_READY) {
                         e.hold = false
                         if (stepped) {
                             stepped = false
                             val to = goingTo
-                            if (to >= 0 && !goingSent) { EasyIndex.log("the film plays again: the jump's read goes again"); e.readAt(e.byteAt(to)) { runOnUiThread { spotAnswered(to) } } }
+                            if (to >= 0 && !goingSent) { FastIndex.log("the film plays again: the jump's read goes again"); e.readAt(e.byteAt(to)) { runOnUiThread { spotAnswered(to) } } }
                         }
                     }
                 }
                 if (state == Player.STATE_READY) {
                     if (!streamLive) showRuntime(exo.duration)
-                    // a file that is only a short clip of a longer title is Real-cachesvc's failed-file clip, whatever its address
+                    // a file that is only a short clip of a longer title is a failed-file clip, whatever its address
                     if (early()) {
                         val len = exo.duration
                         val title = currentStream?.optLong("titleMs") ?: 0L
@@ -903,7 +895,7 @@ class PlayerActivity : AppCompatActivity() {
                 lastError = troubleWords(error)
                 // a dead source: no other app, no waiting; Play marks it and tries the next one
                 // (a film or episode that already showed a picture is not dead: an error then keeps its retries and says why it stopped)
-                if (!judged() || !firstFrameSeen) deadReason(error)?.let { sourceDead(it); return }
+                if (!judged() || !firstFrameSeen) deadReason(error, in503)?.let { sourceDead(it); return }
                 // anything that fails before the first picture (an HTTP error, a reset, bytes the decoder can't use) is dead
                 if (early()) { sourceDead(lastError ?: "failed before the picture"); return }
                 finishWith(error = lastError)
@@ -913,7 +905,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 // the viewer moved the timeline while the resume's spot loads: it stays where they put it (R7)
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) { if (!jumping && goingTo >= 0) cancelWait("another seek"); jumping = false }
-                if (BuildConfig.DEBUG && easy != null) { EasyIndex.log("position ${oldPosition.positionMs} -> ${newPosition.positionMs} ms (reason $reason)"); easyLanding = true }
+                if (BuildConfig.DEBUG && easy != null) { FastIndex.log("position ${oldPosition.positionMs} -> ${newPosition.positionMs} ms (reason $reason)"); easyLanding = true }
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && early()) armDeadWatch()
                 // the film was moved: playback needs the line at once
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) reads?.hold("seek")
@@ -985,13 +977,13 @@ class PlayerActivity : AppCompatActivity() {
             exo.prepare()
             exo.playWhenReady = true
             easy?.start()
-            if (BuildConfig.DEBUG && easy != null) exo.setVideoFrameMetadataListener { pts, _, _, _ -> if (easyLanding) { easyLanding = false; EasyIndex.log("seek landed: first frame shown is ${pts / 1000} ms") } }
+            if (BuildConfig.DEBUG && easy != null) exo.setVideoFrameMetadataListener { pts, _, _, _ -> if (easyLanding) { easyLanding = false; FastIndex.log("seek landed: first frame shown is ${pts / 1000} ms") } }
             armDeadWatch()
         }
         ticks.postDelayed(reportProgress, PROGRESS_INTERVAL_MS)
         if (showClock) ticks.post(updateClock)
         cards.start()
-        ticks.post(swarmStatus)
+        ticks.post(peerStatus)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             // Back closes an open panel, then hides the controls, then leaves the player (the position is kept)
@@ -1143,10 +1135,10 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.scrub()
     }
 
-    // ---- searchsrc: every seek waits for its spot (Bikram, 2026-12-04) ----
+    // ---- Fast start: every seek waits for its spot (Bikram, 2026-12-04) ----
 
     /**
-     * Every seek goes here. Not searchsrc: straight there. searchsrc: the spot is read early while the film plays on;
+     * Every seek goes here. Not Fast start: straight there. Fast start: the spot is read early while the film plays on;
      * a spot already in the player's buffer goes straight there. With the index in, the player goes at once too.
      * If the spot's first bytes (or, with the index in, the player) are not there within one frame of the video,
      * the banner says where it's going (the player is brought back here to play on) and the jump comes when they are.
@@ -1158,12 +1150,12 @@ class PlayerActivity : AppCompatActivity() {
         if (e == null) { exo.seekTo(to); return }
         val from = exo.currentPosition
         // already in the player's buffer: ready
-        if (to >= from && to <= exo.bufferedPosition) { EasyIndex.log("seek to $to ms: in the buffer, straight there"); jumping = true; exo.seekTo(to); return }
+        if (to >= from && to <= exo.bufferedPosition) { FastIndex.log("seek to $to ms: in the buffer, straight there"); jumping = true; exo.seekTo(to); return }
         val byte = e.byteAt(to)
-        if (byte < 0) { EasyIndex.log("seek to $to ms: no byte for it, straight there"); jumping = true; exo.seekTo(to); return }
+        if (byte < 0) { FastIndex.log("seek to $to ms: no byte for it, straight there"); jumping = true; exo.seekTo(to); return }
         goingTo = to; goingFrom = from; goingSince = android.os.SystemClock.elapsedRealtime()
         goingSent = e.ready
-        EasyIndex.log("seek to $to ms from $from ms: ${if (e.ready) "index in, the player goes now" else "final index not available yet, the spot is read first"}")
+        FastIndex.log("seek to $to ms from $from ms: ${if (e.ready) "index in, the player goes now" else "final index not available yet, the spot is read first"}")
         e.readAt(byte) { runOnUiThread { spotAnswered(to) } }
         if (goingSent) { jumping = true; exo.seekTo(to) }
         ticks.postDelayed(late, frameMs())
@@ -1179,12 +1171,12 @@ class PlayerActivity : AppCompatActivity() {
         if (closed || to < 0) return@Runnable
         if (goingSent) {
             if (exo.playbackState == Player.STATE_READY) { arrived(); return@Runnable }
-            EasyIndex.log("the player is buffering at $to ms: back to $goingFrom ms while the spot is read")
+            FastIndex.log("the player is buffering at $to ms: back to $goingFrom ms while the spot is read")
             goingSent = false
             jumping = true
             exo.seekTo(goingFrom)
         }
-        EasyIndex.log("banner: getting you to $to ms")
+        FastIndex.log("banner: getting you to $to ms")
         showWait(to)
     }
 
@@ -1194,7 +1186,7 @@ class PlayerActivity : AppCompatActivity() {
         if (closed || goingTo != to) return
         ticks.removeCallbacks(late)
         val banner = waitShown
-        EasyIndex.log("spot answered ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek: ${if (goingSent) "the player is there" else "jump to $to ms"}${if (banner) " (banner was up)" else " (no banner)"}")
+        FastIndex.log("spot answered ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek: ${if (goingSent) "the player is there" else "jump to $to ms"}${if (banner) " (banner was up)" else " (no banner)"}")
         val sent = goingSent
         goingTo = -1; goingSent = false; stepped = false
         hideWait()
@@ -1203,7 +1195,7 @@ class PlayerActivity : AppCompatActivity() {
 
     /** The player reached the spot itself, inside a frame */
     private fun arrived() {
-        EasyIndex.log("the player reached $goingTo ms ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek (no banner)")
+        FastIndex.log("the player reached $goingTo ms ${android.os.SystemClock.elapsedRealtime() - goingSince} ms after the seek (no banner)")
         ticks.removeCallbacks(late)
         goingTo = -1; goingSent = false; stepped = false
         easy?.cancelEarly()
@@ -1213,7 +1205,7 @@ class PlayerActivity : AppCompatActivity() {
     /** Back (or another seek): the jump is off, the film plays on from here */
     private fun cancelWait(why: String) {
         if (goingTo < 0) return
-        EasyIndex.log("seek to $goingTo ms cancelled: $why")
+        FastIndex.log("seek to $goingTo ms cancelled: $why")
         ticks.removeCallbacks(late)
         if (goingSent) { jumping = true; player?.seekTo(goingFrom) }
         goingTo = -1; goingSent = false; stepped = false
@@ -1228,13 +1220,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun hideWait() { if (!waitShown) return; waitShown = false; if (::controls.isInitialized) controls.jump(null) }
 
-    /** Every first picture after a load; the film's first one starts an searchsrc resume that the index did not beat */
+    /** Every first picture after a load; the film's first one starts a Fast start resume that the index did not beat */
     private fun easyPicture() {
         val exo = player ?: return
         if (easy == null) return
-        if (easyFirstPicture) { EasyIndex.log("picture at ${exo.currentPosition} ms"); return }
+        if (easyFirstPicture) { FastIndex.log("picture at ${exo.currentPosition} ms"); return }
         easyFirstPicture = true
-        EasyIndex.log("first picture at ${exo.currentPosition} ms")
+        FastIndex.log("first picture at ${exo.currentPosition} ms")
         val to = resumeTo
         if (to < 0) return
         resumeTo = -1
@@ -1289,7 +1281,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun armDeadWatch() {
         ticks.removeCallbacks(deadWatchdog)
-        // PROPOSED (change 4): an searchsrc file is not judged dead by the clock; a cold spot can take minutes (R7)
+        // PROPOSED (change 4): a Fast start file is not judged dead by the clock; a cold spot can take minutes (R7)
         if (early() && easy == null) ticks.postDelayed(deadWatchdog, deadAfterMs)
     }
 
@@ -1306,7 +1298,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * The source is dead: taken down, a fake, or Real-cachesvc's failed-file clip. No waiting, no retries.
+     * The source is dead: taken down, a fake, or a failed-file clip. No waiting, no retries.
      * It closes with the "dead" mark and Play tries the next source from this spot. The exceptions: the Sources panel
      * is up (it decides; closing under it would start another player over it), and the last try (Play has said so:
      * the player holds, nothing plays, and the panel opens so a source is picked).
@@ -1690,29 +1682,28 @@ object StreamBuffer {
     fun usedBytes(): Long = control?.allocator?.totalBytesAllocated?.toLong() ?: 0L
 }
 
-/** Thrown when a link opens to Real-cachesvc's "this file is gone" clip: the source is dead, and trying again will not change it */
+/** Thrown when a link opens to a "this file is gone" clip: the source is dead, and trying again will not change it */
 class DeadSourceException(message: String) : java.io.IOException(message)
 
-/** Real-cachesvc (through swarmio) answers a dead file with a redirect to a short clip such as /videos/failed_infringement_v2.mp4 */
+/** An add-on may answer a dead file with a redirect to a short clip such as /videos/failed_infringement_v2.mp4 */
 private val FAILED_CLIP = Regex("""/videos/[a-z_]+_v\d+\.mp4$""")
 
 /**
  * Why a load error means the source is dead, or null when it may still come right (a timeout, a dropped connection:
- * those keep their retries). Dead: the failed-file clip, any 404 or 410, any 503 from streammount (it answers so only after
- * its own tries of every release failed, in 7 to 11 s), and from another host a 5xx whose body says a release isn't playable.
+ * those keep their retries). Dead: the failed-file clip, any 404 or 410, a 503 answered [run503] times in a row (3),
+ * and a 5xx whose body says a release isn't playable.
  */
 @OptIn(UnstableApi::class)
-internal fun deadReason(error: Throwable?): String? {
+internal fun deadReason(error: Throwable?, run503: Int = 0): String? {
     var t = error
     while (t != null) {
         if (t is DeadSourceException) return t.message
         if (t is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
             val code = t.responseCode
             if (code == 404 || code == 410) return "HTTP $code"
-            // streammount answers 503 only once its own tries of every release failed: that is final, whatever it says
-            val host = t.dataSpec.uri.host.orEmpty()
-            if (code == 503 && host.startsWith("streammount.")) return "HTTP 503 from streammount"
-            // the wording, as a backup for another host: "tried 3 release(s), none playable", "No playable release found",
+            // a host that answers 503 three times in a row is not coming back
+            if (code == 503 && run503 >= 3) return "HTTP 503 three times in a row"
+            // the wording, as a backup: "tried 3 release(s), none playable", "No playable release found",
             // "No playable Stremio release found", "release previously failed"
             if (code in 500..599) {
                 val body = String(t.responseBody, Charsets.UTF_8)
@@ -1764,7 +1755,7 @@ private class DashUuidFix(
     }
 }
 
-/** Opens like the data source it wraps, then turns Real-cachesvc's failed-file clip (the address it ended up at) into a [DeadSourceException] */
+/** Opens like the data source it wraps, then turns a failed-file clip (the address it ended up at) into a [DeadSourceException] */
 @OptIn(UnstableApi::class)
 private class DeadWatch(
     private val up: androidx.media3.datasource.DataSource,
@@ -1779,7 +1770,7 @@ private class DeadWatch(
         if (final != null && FAILED_CLIP.containsMatchIn(final.path.orEmpty())) {
             val host = final.host
             up.close()
-            throw DeadSourceException("Real-cachesvc's failed-file clip (from $host)")
+            throw DeadSourceException("failed-file clip (from $host)")
         }
         // the same clip served at an ordinary address is a file under 1 MB (a playlist or manifest is small by nature: not judged)
         if (dataSpec.uri == main && early()) {

@@ -3,7 +3,7 @@
 # script "fallback.sh", or "fallback.sh 1 2" for only those criteria). The title page of Breaking Bad S1 E1 lists
 # debug-only stand-in sources in a fixed play order (HomeActivity "testSources" + "testOrder", "testTitle"),
 # served by fallback_server.py on the host (10.0.2.2 from the emulator), which counts the requests to each:
-#   A 503 "No playable release found"   B 404   C 302 to Real-cachesvc's failed-file clip   D the 2 min film
+#   A 503 "No playable release found"   B 404   C 302 to a failed-file clip   D the 2 min film
 #   E the film after 6 s   F the film (a second working row to pick)
 #  1 A dead: one request to A (no retry), the Toast, B starts      5 re-opened title: A, B, C DOWN, below D
 #  2 A, B, C dead: "pick one" Toast and the Sources panel on top    6 E (6 s slow) plays and is not marked dead
@@ -125,12 +125,12 @@ if want 1; then
   else fail "C1 requests to A=$n; log: $(flog | grep -E 'dead|next|start' | sed 's/^[0-9.]* *[0-9]* *[0-9]* //' | tr '\n' ';')"; fi
 fi
 
-# 8: G answers like streammount did for Seinfeld S09E23-24 (503 "tried 3 release(s), none playable"): no retry, D plays
+# 8: G answers 503 "tried 3 release(s), none playable": no retry, D plays
 if want 8; then
   begin G,D play reset
   waitlog "first frame: Stand-in D" 15
   n=$(reqs G)
-  if [ "$n" = 1 ] && flog | grep -q "next: Stand-in D .* after dead Stand-in G"; then pass "C8 streammount's Seinfeld answer: one request to G (no retry), D plays"
+  if [ "$n" = 1 ] && flog | grep -q "next: Stand-in D .* after dead Stand-in G"; then pass "C8 a 503 "none playable" answer: one request to G (no retry), D plays"
   else fail "C8 requests to G=$n; log: $(flog | grep -E 'dead|next|start' | sed 's/^[0-9.]* *[0-9]* *[0-9]* //' | tr '\n' ';')"; fi
   # the title opened again: G carries the DOWN chip and sorts below D
   begin G,D open

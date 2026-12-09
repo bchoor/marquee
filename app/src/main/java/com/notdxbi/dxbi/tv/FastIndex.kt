@@ -26,7 +26,7 @@ import com.notdxbi.dxbi.tv.marquee.MkvIndex
 import com.notdxbi.dxbi.tv.marquee.Ebml
 
 /**
- * searchsrc files (Bikram, 2026-12-04): a cold searchsrc file answers its first bytes fast but takes 1 to 3 minutes to
+ * Fast start (Bikram, 2026-12-04): a cold file answers its first bytes fast but can take 1 to 3 minutes to
  * answer a read far into it, the index at the end of a Matroska file (its Cues) included. So:
  * - the picture starts at once, without the index (R1): the file is read from the front, and a seek before the index
  *   lands by byte position, read on to the next cluster (R3);
@@ -34,9 +34,10 @@ import com.notdxbi.dxbi.tv.marquee.Ebml
  *   playing is touched (R2, R4);
  * - whichever comes first, the index or the first picture, decides how a resume starts (R9, R5): both start together
  *   ([start] as the player opens the file), see [PlayerActivity].
- * clouddl and every other source play as before (R6): this is made for searchsrc and streammount links (streammount: its MKV can name its Cues only through a second SeekHead).
+ * It serves every non-live film when Settings > Player > Fast start is on (a Matroska file may name its Cues only
+ * through a second SeekHead, which Media3 does not follow).
  */
-class EasyIndex(http: OkHttpClient, private val url: String, private val headers: Map<String, String>) {
+class FastIndex(http: OkHttpClient, private val url: String, private val headers: Map<String, String>) {
     /** Patient: a cold far read can take minutes, so no read timeout (a close cancels the calls instead) */
     // its own connections (as the scrub reader has), so the side reads never queue behind or share the player's
     private val patient = http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -130,7 +131,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
 
     fun close() { closed = true; waiting.clear(); calls.forEach { it.cancel() }; calls.clear() }
 
-    /** Where the link's redirects end (the file on one of searchsrc' servers), once a read has followed them: later reads go straight there */
+    /** Where the link's redirects end (the file on whichever server holds it), once a read has followed them: later reads go straight there */
     @Volatile private var direct: okhttp3.HttpUrl? = null
 
     private fun request(from: Long): Request {
@@ -150,7 +151,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
     fun start() = readIndex(C.LENGTH_UNSET.toLong())
 
     private fun readIndex(length: Long) {
-        kotlin.concurrent.thread(name = "marquee-easy-index") {
+        kotlin.concurrent.thread(name = "marquee-fast-index") {
             val t = SystemClock.elapsedRealtime()
             try {
                 val reader = MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED)
@@ -266,7 +267,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
                     if (seekMap.isSeekable) { own = true; log("the file's own index came with its front"); indexed() }
                     output.seekMap(seekMap); return
                 }
-                this@EasyIndex.start = start; this@EasyIndex.length = len; this@EasyIndex.durationUs = dur
+                this@FastIndex.start = start; this@FastIndex.length = len; this@FastIndex.durationUs = dur
                 log("playing from the front; the index is read on its own (${len / 1_000_000} MB)")
                 output.seekMap(object : SeekMap {
                     override fun isSeekable() = true
@@ -314,7 +315,7 @@ class EasyIndex(http: OkHttpClient, private val url: String, private val headers
     }
 
     companion object {
-        const val TAG = "MarqueeEasy"
+        const val TAG = "MarqueeFast"
         private const val BUFFER = 65_536L
         /** How much of the file's front holds its SeekHead and Info (they come before the first cluster) */
         private const val FRONT = 256 shl 10

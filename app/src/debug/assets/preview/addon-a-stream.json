@@ -1,32 +1,32 @@
 {
  "streams": [
   {
-   "name": "[C1+] swarmio\n4k DV | HDR",
-   "title": "Sample.Title.2160p.MA.WEB-DL.DV.HDR.DDP5.1.Atmos-FLUX\n👤 88 💾 27.1 GB ⚙️ ThePirateBay",
+   "name": "[AA+] Add-on A\n4k DV | HDR",
+   "title": "Sample.Title.2160p.MA.WEB-DL.DV.HDR.DDP5.1.Atmos-FLUX\n👤 88 💾 27.1 GB",
    "url": "https://preview.marquee.invalid/play.mkv",
    "behaviorHints": {
     "filename": "Sample.Title.2160p.MA.WEB-DL.DV.HDR.DDP5.1.Atmos-FLUX.mkv"
    }
   },
   {
-   "name": "[C1+] swarmio\n4k DV | HDR",
-   "title": "Sample.Title.IMAX.2160p.BluRay.REMUX.DV.HDR.TrueHD.Atmos.7.1-WiLDCAT\n👤 41 💾 81.0 GB ⚙️ 1337x",
+   "name": "[AA+] Add-on A\n4k DV | HDR",
+   "title": "Sample.Title.IMAX.2160p.BluRay.REMUX.DV.HDR.TrueHD.Atmos.7.1-WiLDCAT\n👤 41 💾 81.0 GB",
    "url": "https://preview.marquee.invalid/play.mkv",
    "behaviorHints": {
     "filename": "Sample.Title.IMAX.2160p.BluRay.REMUX.DV.HDR.TrueHD.Atmos.7.1-WiLDCAT.mkv"
    }
   },
   {
-   "name": "[C1+] swarmio\n1080p",
-   "title": "Sample.Title.1080p.WEB-DL.DDP5.1.H.264-FLUX\n👤 120 💾 9.8 GB ⚙️ ThePirateBay",
+   "name": "[AA+] Add-on A\n1080p",
+   "title": "Sample.Title.1080p.WEB-DL.DDP5.1.H.264-FLUX\n👤 120 💾 9.8 GB",
    "url": "https://preview.marquee.invalid/play.mkv",
    "behaviorHints": {
     "filename": "Sample.Title.1080p.WEB-DL.DDP5.1.H.264-FLUX.mkv"
    }
   },
   {
-   "name": "[C1 download] swarmio\n720p",
-   "title": "Sample.Title.720p.WEB.h264-ETHEL\n👤 15 💾 1.4 GB ⚙️ EZTV",
+   "name": "[AA download] Add-on A\n720p",
+   "title": "Sample.Title.720p.WEB.h264-ETHEL\n👤 15 💾 1.4 GB",
    "url": "https://preview.marquee.invalid/play.mkv",
    "behaviorHints": {
     "filename": "Sample.Title.720p.WEB.h264-ETHEL.mkv"
