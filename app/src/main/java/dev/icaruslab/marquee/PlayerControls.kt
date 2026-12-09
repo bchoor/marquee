@@ -62,6 +62,8 @@ class PlayerControls(
     private val zoom: dev.icaruslab.marquee.player.Framing,
     /** Moves the subtitles by the given ms and answers the total shift */
     private val subtitleDelay: (Long) -> Long,
+    /** Moves the sound by the given ms (positive = later) and answers the total shift */
+    private val audioDelay: (Long) -> Long,
     private val clock: View?, // the clock in the corner; null when Settings hides it
     accent: Int, hasNext: Boolean,
     private val leave: (Boolean) -> Unit, // close; true: on to the next episode, or back to live
@@ -108,7 +110,8 @@ class PlayerControls(
 
     /** Info: the controls grow upward with what's playing (poster, date, rating, description, starring); again shuts it */
     private fun toggleInfo() {
-        if (infoBox.visibility == View.VISIBLE) { infoShown(false); return }
+        if (infoBox.visibility == View.VISIBLE) { infoShown(false); Prefs.setOn(INFO_KEY, false); return }
+        Prefs.setOn(INFO_KEY, true)
         val get = info ?: return
         infoJob?.cancel()
         infoJob = activity.lifecycleScope.launch {
@@ -452,6 +455,8 @@ class PlayerControls(
             chrome(true)
             // back to the button last used, while it's still there
             (lastFocus.takeIf { it.isShown } ?: play).requestFocus()
+            // Info comes back open when it was left open on this TV (Bikram, 2026-12-09)
+            if (Prefs.on(INFO_KEY, false) && infoBox.visibility != View.VISIBLE) toggleInfo()
         }
         poke()
     }
@@ -622,10 +627,13 @@ class PlayerControls(
 
     private fun showSettings(from: View) = side.open(from, "Settings") {
         row("Audio", value = audioNow()) { side.push("Audio") { audioMenu() } }
-        row("Subtitle style", value = subtitleTiming(subtitleDelay(0))) { side.push("Subtitle style") { subtitleStyleMenu() } }
         row("Speed", value = speedName(exo.playbackParameters.speed)) { side.push("Speed") { speedMenu() } }
         row("Picture", value = pictureNow()) { side.push("Picture") { pictureMenu() } }
+        if (rebuildThumbs != null) row("Rebuild thumbnails", then = SidePanel.Then.CLOSE) { rebuildThumbs?.invoke() }
     }
+
+    /** Settings > Rebuild thumbnails: drops this film's scrub pictures and makes them again (null: this film cannot) */
+    var rebuildThumbs: (() -> Unit)? = null
 
     private fun SidePanel.speedMenu() {
         for (speed in SPEEDS) row(speedName(speed), exo.playbackParameters.speed == speed, SidePanel.Then.MARK) { exo.setPlaybackSpeed(speed) }
@@ -640,26 +648,13 @@ class PlayerControls(
 
     private fun SidePanel.audioMenu() {
         trackRows(C.TRACK_TYPE_AUDIO)
+        section("Offset")
+        val say = { ms: Long -> heading(if (ms == 0L) "Audio" else "Audio · ${subtitleTiming(ms)}") }
+        say(audioDelay(0))
+        row("Play sound 0.05 s earlier", then = SidePanel.Then.STAY) { say(audioDelay(-50)) }
+        row("Play sound 0.05 s later", then = SidePanel.Then.STAY) { say(audioDelay(+50)) }
         section("Sound")
         for (mode in dev.icaruslab.marquee.player.VoiceLift.MODES) row(mode.label, sound.mode === mode, SidePanel.Then.STAY) { sound.mode = mode; redraw() }
-    }
-
-    /** Subtitle timing, and dimming on HDR and Dolby Vision (kept for this film or episode) */
-    private fun SidePanel.subtitleStyleMenu() {
-        section("Timing")
-        val say = { ms: Long -> heading(if (ms == 0L) "Subtitle style" else "Subtitle style · ${subtitleTiming(ms)}") }
-        say(subtitleDelay(0))
-        row("Show 0.25 s earlier", then = SidePanel.Then.STAY) { say(subtitleDelay(-250)) }
-        row("Show 0.25 s later", then = SidePanel.Then.STAY) { say(subtitleDelay(+250)) }
-        if (activity.hdrVideo) {
-            section("Appearance")
-            row("Enable dimming", activity.subDimOn(), SidePanel.Then.STAY) {
-                val on = !activity.subDimOn()
-                activity.setSubDim(on)
-                if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("panel dim ${if (on) "on" else "off"}")
-                redraw()
-            }.tag = if (activity.subDimOn()) "on" else null
-        }
     }
 
     private fun trackName(format: androidx.media3.common.Format, type: Int, number: Int): String {
@@ -716,6 +711,21 @@ class PlayerControls(
         if (activity.canFindSubtitles()) {
             section("More")
             row("Find subtitles…", then = SidePanel.Then.STAY) { findSubtitles(fresh = true) }
+        }
+        // timing, and dimming on HDR and Dolby Vision (kept for this film or episode): the same menu as the choice
+        section("Offset")
+        val say = { ms: Long -> heading(if (ms == 0L) "Subtitles" else "Subtitles · ${subtitleTiming(ms)}") }
+        say(subtitleDelay(0))
+        row("Show 0.25 s earlier", then = SidePanel.Then.STAY) { say(subtitleDelay(-250)) }
+        row("Show 0.25 s later", then = SidePanel.Then.STAY) { say(subtitleDelay(+250)) }
+        if (activity.hdrVideo) {
+            section("Appearance")
+            row("Enable dimming", activity.subDimOn(), SidePanel.Then.STAY) {
+                val on = !activity.subDimOn()
+                activity.setSubDim(on)
+                if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("panel dim ${if (on) "on" else "off"}")
+                redraw()
+            }.tag = if (activity.subDimOn()) "on" else null
         }
         if (LogFile.debugLogging) Timber.tag("MarqueeSubs").d("panel " + words())
     }
@@ -1133,6 +1143,8 @@ class PlayerControls(
         /** Stats for nerds reads memory and CPU here, off the main thread */
         val statsReader: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "marquee-stats") }
         const val HIDE_AFTER_MS = 6000L
+        /** Info open or shut, as left on this TV */
+        const val INFO_KEY = "player_info"
         /** How long the scrub card stays after the last Left or Right is let go */
         const val CARD_LINGER_MS = 1500L
         /** How long after the last Left/Right the video seeks (Android TV and YouTube use about a second) */

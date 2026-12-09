@@ -20,7 +20,7 @@ import dev.icaruslab.marquee.TvAudioSink
  * - Sound runs through [lift] (Dialogue boost, Night mode) on 16-bit samples, then [TvAudioSink].
  */
 @OptIn(UnstableApi::class)
-class Decoders(context: Context, private val lift: VoiceLift, private val subtitleShiftUs: () -> Long) : DefaultRenderersFactory(context) {
+class Decoders(context: Context, private val lift: VoiceLift, private val subtitleShiftUs: () -> Long, private val audioShiftUs: () -> Long = { 0L }) : DefaultRenderersFactory(context) {
 
     init {
         setEnableDecoderFallback(true)
@@ -42,7 +42,7 @@ class Decoders(context: Context, private val lift: VoiceLift, private val subtit
             .setEnableFloatOutput(false)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .build()
-        return TvAudioSink(sink)
+        return TvAudioSink(sink, audioShiftUs)
     }
 
     private companion object {

@@ -117,7 +117,8 @@ func (s *Service) ServePut(w http.ResponseWriter, r *http.Request, key string) {
 	}
 	final := s.st.path(key, "index.bif")
 	m, _ := s.st.readMeta(key)
-	if exists(final) && m != nil && m.State == stDone {
+	// ?replace=1 (a TV's Settings > Rebuild thumbnails) swaps a finished set for the new one
+	if exists(final) && m != nil && m.State == stDone && r.URL.Query().Get("replace") != "1" {
 		writeJSON(w, http.StatusOK, map[string]any{"state": stDone, "kept": true, "count": m.Count}, 0)
 		return
 	}
