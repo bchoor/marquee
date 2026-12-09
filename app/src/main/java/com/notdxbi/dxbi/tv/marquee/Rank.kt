@@ -67,8 +67,8 @@ class Source(val addon: Addon, val json: JSONObject) {
         (bracket != null && Regex("""\+|⚡|instant|cached""", RegexOption.IGNORE_CASE).containsMatchIn(bracket)) ||
             Regex("""⚡|\binstant\b|\bcached\b""", RegexOption.IGNORE_CASE).containsMatchIn(first)
     }
-    /** A link that isn't ready (a two-capital-letter tag in its name, no instant marker): playing it starts a download instead */
-    val pending: Boolean = !instant && Regex("""\[[A-Z]{2}\b[^\]]*]""").containsMatchIn(name)
+    /** A link the add-on marks as not ready ("download", "uncached", ⏳ in its name line): playing it starts a download instead */
+    val pending: Boolean = !instant && Regex("""\bdownload\b|\buncached\b|⏳""", RegexOption.IGNORE_CASE).containsMatchIn(name.lines().firstOrNull().orEmpty())
 
     val res: Int = when {
         has("""\b(?:2160p|4k|uhd)\b""") -> 2160
