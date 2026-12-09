@@ -1,6 +1,6 @@
 # Marquee
 
-**A small, fast, native streaming app for Android TV and Fire TV, built on Stremio and Nuvio add-ons.**
+**A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), built on Stremio and Nuvio add-ons.**
 
 <!-- DEMO VIDEO: the short demo goes here. -->
 
@@ -8,7 +8,7 @@ Marquee is a foundation app. It gets the basics right (a picture the moment you 
 
 ## Why we built it
 
-It started with sound. DTS doesn't play on many soundbars, and TrueHD doesn't pass through properly from apps that run on the TV itself. That is a limit of apps on Android TV, not of the TV or the soundbar. Stremio couldn't work around it, and Nuvio's settings didn't go far enough.
+It started with sound. DTS doesn't play on many soundbars, and TrueHD doesn't pass through properly from apps that run on the TV itself. That is a limit of apps on Android-based TVs, not of the TV or the soundbar. Stremio couldn't work around it, and Nuvio's settings didn't go far enough.
 
 The few apps that did handle it were web pages dressed up as TV apps: slow, and clunky with a remote. We wanted a native app with smooth animation and a clean look.
 
