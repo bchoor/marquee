@@ -9,12 +9,12 @@
 - **Scrub pictures, made once.** A TV makes the pictures while it plays and hands them in. The next TV, or the next play, starts with them ready. A film closed halfway keeps what was made, and another copy of the same film reuses them. The server stores and serves the pictures; it never makes them and never reads a stream.
 - **Settings that follow you.** Favourites, recents, settings, profiles, your Trakt app keys, and sources any TV found dead, shared by every TV.
 - **Downloads from the title page.** Send a movie to Radarr, an episode to Sonarr, or a sports replay to Sportarr, and watch the progress on the TV. "Download first" sources show their TorBox progress, with a cancel button.
-- **Sports replays with nothing downloaded.** With Sportarr and AltMount, replays stream straight from Usenet.
+- **Sports replays with nothing downloaded.** With Sportarr and AltMount, replays stream straight away.
 - **Your Jellyfin or Emby library,** and movie and people lookups, with the key kept on the server.
 - **Plugins.** Add your own content sources, each with its own sign-in and catalog. They show up on the TV like any add-on. See the [plugin guide](docs/plugins.md).
 - **An admin page** in your browser, for settings, plugins, TVs and scrub pictures.
 
-The server asks Radarr, Sonarr, Sportarr, AltMount and TorBox to do their jobs. It never touches torrents, Usenet or indexers itself.
+The server asks Radarr, Sonarr, Sportarr, AltMount and TorBox to do their jobs. It never downloads anything itself.
 
 ## Small
 
@@ -61,8 +61,8 @@ Everything is optional. The admin page (Settings, Integrations) can set the keys
 | `RADARR_URL`, `RADARR_API_KEY` | unset | film downloads. Radarr's Connect, Webhook can call `POST /radarr/webhook` so the queue updates at once |
 | `SONARR_URL`, `SONARR_API_KEY` | unset | TV episode downloads |
 | `SPORTARR_URL`, `SPORTARR_API_KEY` | unset | sports replay downloads |
-| `ALTMOUNT_URL`, `ALTMOUNT_DOWNLOAD_KEY` | unset | sports replays stream from Usenet through AltMount. Needs Sportarr too; the key is AltMount's Stremio download key |
-| `ALTMOUNT_NZB_HOST` | unset | host name put in place of a literal private IP in a release's NZB link (AltMount refuses IPs, accepts names); the port stays |
+| `ALTMOUNT_URL`, `ALTMOUNT_DOWNLOAD_KEY` | unset | sports replays stream through AltMount. Needs Sportarr too; the key is AltMount's Stremio download key |
+| `ALTMOUNT_NZB_HOST` | unset | host name put in place of a literal private IP in a release's download link (AltMount refuses IPs, accepts names); the port stays |
 | `TORBOX_API_KEY`, `TORBOX_URL` | unset, `https://api.torbox.app` | progress of "download first" sources; `TORBOX_URL` is for a stand-in |
 | `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...`; see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
 

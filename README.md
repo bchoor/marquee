@@ -55,9 +55,9 @@ Most players wait for a file's table of contents before they show a picture. In 
 
 Marquee does not wait. It plays from the front of the file at once and fetches the table of contents on a second, patient connection while you watch. When it arrives, it slides in quietly and nothing stops. If you skip ahead before it lands, Marquee makes its best guess and corrects itself.
 
-- A cold Easynews file starts in about 3 seconds, not minutes.
-- Easynews and AltMount always start this way.
-- Debrid and other sources can too: turn on *Early start on every source* in Settings. It is off by default, and we have not yet timed it on Debrid.
+- A slow source that took minutes now starts in about 3 seconds.
+- Sources known to start slowly always start this way.
+- Any other source can too: turn on *Early start on every source* in Settings. It is off by default, and we have not yet timed it on every kind of source.
 - The next episode's sources are fetched while the current one plays.
 
 ## Find your spot in one glance
