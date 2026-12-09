@@ -32,7 +32,9 @@ We think these are in a good place. What we lack is data: we have tested on a So
 
 Marquee is written in Kotlin for the TV, not wrapped around a web page. It is small to download, small to read and light to run. One rule shapes every screen: the thread that draws the screen only draws. Fetching, parsing and anything slow happen on side threads, so moving the remote never stutters. A build check fails any change that breaks this.
 
-*Clip to come: moving fast across the rows (open-licence films only).*
+![Moving across the rows of a catalog](docs/screens/home-rows.gif)
+
+*Demo add-on serving Blender open movies (CC BY), recorded on the emulator.*
 
 ### 2. Press play. It plays.
 
@@ -54,7 +56,9 @@ With the optional home server the pictures are stored and shared, so every TV in
 
 *Holding Right on Big Buck Bunny from a Jellyfin library (© Blender Foundation, CC BY 3.0).*
 
-*Clip to come: a video from an add-on, pictures filling in as it plays.*
+![Seeking in Big Buck Bunny from an add-on, with pictures Marquee made itself](docs/screens/scrub-open.gif)
+
+*The same film from an add-on: Marquee made these pictures itself while it played.*
 
 ### 4. Sound that works with your soundbar
 
@@ -68,19 +72,29 @@ Marquee checks what your TV and soundbar can take. When they can't take DTS, DTS
 
 Search titles, people and cast, with similar titles on every page and a page for every cast member. Once you pick a title, the source list is yours to narrow: tap a filter chip, and only the matching sources stay. It is an expert's view today, and the ranking of sources keeps getting better.
 
-*Clip to come: narrowing a source list with filter chips, and a cast page (open-licence films only).*
+![Searching for Sintel and opening it](docs/screens/search.gif)
+
+![A title page with its Starring and Director line](docs/screens/starring.gif)
+
+![Sources arriving from two add-ons, then narrowed to 1080p with a filter chip](docs/screens/sources-filter.gif)
+
+*Demo add-on serving Blender open movies (CC BY), recorded on the emulator.*
+
+*Clip to come: Discover.*
 
 ### 6. Live sport that finds a better source
 
 During a live game, Marquee quietly tests your other sources one at a time. If one is better, it tells you for 10 seconds, and one press of OK switches over. When a stream is spiky but still delivering, Marquee keeps a bigger cushion behind live after a stall and drifts back as the line settles. It can't fix a broken stream, but it will work with an uneven one. And if a source dies, the next one picks up at the same second.
 
-*Clip to come: "Better source found" and the switch.*
+![Live TV: sources checked in the background, the stats panel, then Better source found](docs/screens/live-sources.gif)
+
+*A stand-in live channel with three sources, playing Tears of Steel (© Blender Foundation, CC BY 3.0). The first source stalls; the others are checked one at a time and the better one is offered.*
 
 ### 7. Live TV in the same app
 
 We wanted one app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
 
-*Clip to come: the channel list and switching channels (open-licence footage only).*
+*The clip above opens on the channel list.*
 
 ## Built to be yours
 
