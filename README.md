@@ -50,7 +50,7 @@ Marquee plays from the front straight away. A second, low-priority request waits
 
 Hold left or right and a small picture shows exactly where you will land. Most apps only have these pictures for a library that made them ahead of time. Marquee makes them itself, for any on-demand video from any source, in the background while you watch and without slowing playback. Within minutes the whole video is covered: a sitcom episode quickly, a four-hour event takes longer.
 
-With the optional home server the pictures are stored and shared, so every TV in the house has them next time. Files from your Jellyfin or Emby library use the library's own pictures from the first second.
+With the optional sidecar the pictures are stored and shared, so every TV in the house has them next time. Files from your Jellyfin or Emby library use the library's own pictures from the first second.
 
 ![Holding Right on Big Buck Bunny: the preview card shows where you will land](docs/screens/scrub.gif)
 
@@ -98,11 +98,14 @@ One app for everything, live TV included. Add any M3U or M3U8 playlist with an X
 
 - **Open protocols.** Stremio and Nuvio add-ons work everywhere in the app, and Trakt is built in. Want JustWatch or something else? Use an add-on, or add a direct integration.
 - **Point your coding agent at it.** The code is small enough for you, or your favourite coding agent, to follow. Ask for the change you want.
-- **An optional sidecar server.** [marquee-server](server/README.md) is a small Go service for your home network. It shares scrub pictures and settings between TVs, talks to tools like Radarr, and can host WebAssembly plugins for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
+- **An optional sidecar.** [marquee-server](server/README.md) is a small Go service that runs as one Docker container next to the setup you may already have. The app on its own only plays; the sidecar does the jobs a TV app can't do well by itself:
+  - **Downloads.** Press Download on a title and the sidecar hands it to Radarr, Radarr sends it to your download client, and when the file lands in your library it shows up in Marquee as the Top pick for that title.
+  - **Shared scrub pictures and settings**, so every TV in the house has them.
+  - **Plugins**, including WebAssembly ones, for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
 
-![How Marquee fits together: content sources and info feed the app on your TV; the optional home server hosts plugins](docs/screens/how-it-fits.svg)
+![How Marquee fits together: content sources and info feed the app on your TV; the optional sidecar hosts plugins](docs/screens/how-it-fits.svg)
 
-*Solid arrows work on their own. Dotted links appear only when the optional home server is set up.*
+*Solid arrows work on their own. Dotted links appear only when the optional sidecar is set up.*
 
 ## Also included
 
@@ -114,7 +117,7 @@ Profiles for everyone in the house with QR sign-in from your phone, My List and 
 |---|---|
 | `app/` | The TV app, in Kotlin: screens, player, sources, settings |
 | `native/ffmpeg/` | A custom FFmpeg build with only what the sound converter needs: the DTS and TrueHD decoders and the Dolby Digital encoder |
-| `server/` | The optional home server, in Go |
+| `server/` | The optional sidecar (marquee-server), in Go, shipped as a Docker container |
 | `tools/` | Scripts for building, releasing and checking screens on the emulator |
 
 The app leans on a few well-known libraries rather than writing its own: Media3 (ExoPlayer) to play video, OkHttp for the network, Coil for pictures, ZXing for sign-in QR codes, and Kotlin coroutines for the side threads. Every library and its licence is listed in [NOTICE.md](NOTICE.md).
