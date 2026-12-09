@@ -18,7 +18,7 @@ import (
 )
 
 // DefaultCatalog is the one used until the admin page changes the list.
-const DefaultCatalog = "https://raw.githubusercontent.com/bchoor/marquee-plugins-public/main/catalog.json"
+const DefaultCatalog = "https://raw.githubusercontent.com/bchoor/marquee-plugins/main/catalog.json"
 
 // CatalogRef is a catalog's address and the optional token for a private repo.
 type CatalogRef struct {
