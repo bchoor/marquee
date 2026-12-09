@@ -265,9 +265,16 @@ class Source(val addon: Addon, val json: JSONObject) {
         ?: fileName.ifEmpty { url.substringBefore('?') }) + "@" + provider
 
     /**
-     * The same file from the same provider, whichever add-on found it: the list shows it once
+     * The same file, whichever add-on found it (Bikram, 2026-12-09: one card per file): read from the stream's own
+     * fields only. Its info hash and file index when it has one, else its file name and size (whole GB, since add-ons
+     * round differently). A file in your library stays its own card. The list keeps the best-scored copy.
      */
-    val same: String = if (fileName.isNotEmpty()) "${fileName.trim().lowercase()}@$provider" else key
+    val same: String = when {
+        local -> key
+        json.optString("infoHash").isNotEmpty() -> "${json.optString("infoHash").lowercase()}/${json.optInt("fileIdx", 0)}"
+        fileName.isNotEmpty() -> "${fileName.trim().lowercase()}|${Math.round(sizeBytes / 1e9)}"
+        else -> key
+    }
 
 
     val headers: JSONObject? = json.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
