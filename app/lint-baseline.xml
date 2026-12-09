@@ -1387,16 +1387,6 @@
             column="6"/>
     </issue>
 
-    <issue
-        id="Overdraw"
-        message="Possible overdraw: Root element paints background `@android:color/black` with a theme that also paints a background (inferred theme is `@style/Theme_Dxbi_Player`)"
-        errorLine1="    android:background=&quot;@android:color/black&quot;>"
-        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_player.xml"
-            line="6"
-            column="5"/>
-    </issue>
 
     <issue
         id="UnusedResources"
