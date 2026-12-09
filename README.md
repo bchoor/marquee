@@ -78,7 +78,7 @@ During a live game, Marquee quietly tests your other sources one at a time. If o
 
 ### 7. Live TV in the same app
 
-We wanted one app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Xtream Codes logins aren't supported yet.
+We wanted one app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
 
 *Clip to come: the channel list with the guide.*
 
