@@ -48,20 +48,20 @@ ca=$(echo "$c" | grep -c '|ADD-ON A$'); cb=$(echo "$c" | grep -c '|ADD-ON B$'); 
 if [ "$ca" = 0 ] && [ "$cb" = 1 ] && [ "$cc" = 2 ]; then res C1 1 "A $ca, B $cb, C $cc"; else res C1 0 "A $ca, B $cb, C $cc: $c"; fi
 if [ "$n" = 3 ]; then res C3 1 "$n cards ($(log | grep -o 'keys: .*' | tail -1))"; else res C3 0 "$n cards"; fi
 # C2: add-on B's copy marked DOWN
-stop; home --es testProviders 2 --es testPick "''" --es testDead "$DEAD"; title
+stop; home --es testProviders 2 --es testPick "''" --es testDead "'$DEAD'"; title
 c=$(cards); echo "$c" > "$OUT/cards-dead.txt"
 ca=$(echo "$c" | grep -c '|ADD-ON A$'); cb=$(echo "$c" | grep -c '|ADD-ON B$'); dn=$(echo "$c" | grep -c '|DOWN|')
 if [ "$ca" = 1 ] && [ "$cb" = 0 ] && [ "$dn" = 0 ]; then res C2 1 "4K card is add-on A's copy, none DOWN"; else res C2 0 "A $ca, B $cb, DOWN $dn: $c"; fi
 
 # C4: with the Jellyfin copy, then Add-on B ticked
-stop; home --es testProviders 1 --es testPick "Add-on B"; title
+stop; home --es testProviders 1 --es testPick "'Add-on B'"; title
 f=$(log | grep -o 'from: .*' | tail -1); c=$(cards)
 others=$(echo "$c" | grep ' :: ' | grep -vc '|ADD-ON B$'); cb=$(echo "$c" | grep -c '|ADD-ON B$')
 $A shell screencap -p /sdcard/p2.png; $A pull /sdcard/p2.png "$OUT/p2-addon-b-ticked.png" >/dev/null
 if [ "$f" = "from: Jellyfin|Add-on B|Add-on C" ] && [ "$cb" -ge 1 ] && [ "$others" = 0 ]; then res C4 1 "$f; Add-on B ticked: $cb card, $others others"; else res C4 0 "'$f'; Add-on B ticked: $cb card, $others others"; fi
 
 # C5: Add-on B ticked, the title plays its pick (add-on B's source)
-stop; home --es testProviders 2 --es testPick "Add-on B" --es testTitle play; sleep 5
+stop; home --es testProviders 2 --es testPick "'Add-on B'" --es testPickTitle tt0903747 --es testTitle play; sleep 5
 s=$(log | grep -o 'stats from=.*' | tail -1)
 if [ "$s" = "stats from=Add-on B" ]; then res C5 1 "$s"; else res C5 0 "'$s'"; fi
 
