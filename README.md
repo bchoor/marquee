@@ -6,17 +6,17 @@
 
 Marquee is a foundation app. It gets the basics right (a picture the moment you press play, screens that never stutter, sound that works with your soundbar, sources that look after themselves) and stays small enough that you can shape it into your own media setup. It is not a replacement for Stremio or Nuvio. It is for people who want to customise how they watch.
 
-## Why we built it
+## Why it exists
 
 It started with sound. DTS doesn't play on many soundbars, and TrueHD doesn't pass through properly from apps that run on the TV itself. That is a limit of apps on Android-based TVs, not of the TV or the soundbar. Stremio couldn't work around it, and Nuvio's settings didn't go far enough.
 
-The few apps that did handle it ran a web browser inside an Android app shell: slow, and clunky with a remote. We wanted a native app with smooth animation and a clean look.
+The few apps that did handle it ran a web browser inside an Android app shell: slow, and clunky with a remote. Marquee is a native app instead, with smooth animation and a clean look.
 
-And we wanted one we could actually change. Mature apps in this space run from 285,000 to over 700,000 lines of code. Marquee is about 21,000, and we plan to keep it that small as we optimise. The whole app is a 4.2 MB download, and much of that is libraries, such as the video player and the FFmpeg audio converter. From day one it has used protocols people already know, Stremio and Nuvio add-ons and Trakt, rather than inventing its own.
+It is also meant to be easy to change. Mature apps in this space run from 285,000 to over 700,000 lines of code. Marquee is about 21,000, and the plan is to keep it that small while optimising. The whole app is a 4.2 MB download, and much of that is libraries, such as the video player and the FFmpeg audio converter. From day one it has used protocols people already know, Stremio and Nuvio add-ons and Trakt, rather than inventing its own.
 
 ## Where it stands
 
-| Goal | Where we are | Next |
+| Goal | Where it stands | Next |
 |---|---|---|
 | Small | 21,125 lines of app code, 4.2 MB to install | Modular builds: leave out what you don't need, such as Live TV or the sound converter, for an even smaller app |
 | Smooth | The screen thread only draws; everything slow runs on side threads | A published memory figure |
@@ -24,7 +24,7 @@ And we wanted one we could actually change. Mature apps in this space run from 2
 | Sound that works | DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 | More TVs and soundbars tested |
 | Live that holds up | Background source checks and a cushion that adapts to spiky streams | More devices and networks tested |
 
-We think these are in a good place. What we lack is data: we have tested on a Sony Bravia and a Fire TV Cube only. If you run Marquee on something else, please [tell us how it goes](https://github.com/bchoor/marquee/issues). We are also working on a Play Store release, so anyone who doesn't want to touch a thing can install it and go.
+These are in a good place. What is missing is data: Marquee has been tested on a Sony Bravia and a Fire TV Cube only. If you run it on something else, please [report how it goes](https://github.com/bchoor/marquee/issues). A Play Store release is also in progress, so anyone who doesn't want to touch a thing can install it and go.
 
 ## What makes it different
 
@@ -92,7 +92,7 @@ During a live game, Marquee quietly tests your other sources one at a time. If o
 
 ### 7. Live TV in the same app
 
-We wanted one app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
+One app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
 
 *The clip above opens on the channel list.*
 
@@ -121,7 +121,7 @@ Profiles for everyone in the house with QR sign-in from your phone, My List and 
 
 The app leans on a few well-known libraries rather than writing its own: Media3 (ExoPlayer) to play video, OkHttp for the network, Coil for pictures, ZXing for sign-in QR codes, and Kotlin coroutines for the side threads. Every library and its licence is listed in [NOTICE.md](NOTICE.md).
 
-Today these all ship in one app. We see room to split parts into modules, so you can build only what you use: leave out Live TV or the sound converter, and your app gets even smaller.
+Today these all ship in one app. There is room to split parts into modules, so you can build only what you use: leave out Live TV or the sound converter, and your app gets even smaller.
 
 ## Install
 
