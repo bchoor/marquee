@@ -130,6 +130,18 @@ Today these all ship in one app. There is room to split parts into modules, so y
 
 New builds install over the old one. To build it yourself, run **Actions → Build → Run workflow**, or see [RELEASING.md](RELEASING.md).
 
+## What Marquee is not
+
+Marquee hosts no content and ships with no add-ons. What you watch comes from the add-ons, libraries and playlists you choose to add. The app collects nothing: no analytics, ads or crash reporting (see the [privacy page](site/privacy.html)).
+
+## Feedback and contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/bchoor/marquee/issues), and pull requests too. Small, focused changes are easiest to review.
+
+## Credits
+
+The clips in this README use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel, Elephants Dream), under Creative Commons Attribution. Posters and photos in the search, cast, Discover and Like these chapters come from TMDB.
+
 ## Licence
 
 Marquee, the app and the server, is under the [GNU General Public License v3.0 or later](LICENSE). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
