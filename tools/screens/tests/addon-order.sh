@@ -36,7 +36,7 @@ case "$r" in "rows: 1 Add-on B | 2 Add-on A | · Cinemeta") res C1 1 "$r";; *) r
 
 # C5: Down from Play lands on the first card, Add-on A's 4K (WILL PLAY until Add-on B answers 6 s in)
 stop; title; key 20; sleep 6.5; a=$(arrival); after=$(focus_desc); w=$(will)
-case "$a|$after|$w" in 'focus was=a.2160p.DV.mkv '*'|'*Add-on B*'|b.2160p.mkv') res C5 1 "$a ($after), will $w";; *) res C5 0 "'$a' ($after), will $w";; esac
+case "$a|$after|$w" in 'focus was=a.2160p.DV.mkv '*'|'*'Add-on B'*'|b.2160p.mkv') res C5 1 "$a ($after), will $w";; *) res C5 0 "'$a' ($after), will $w";; esac
 m=$(log | grep -o 'anim move [^ ]*' | tail -1)
 case "$m" in "anim move "?*) res C7 1 "$m";; *) res C7 0 "'$m'";; esac
 $A shell screencap -p /sdcard/c5.png; $A pull /sdcard/c5.png "$OUT/c5-late-arrival.png" >/dev/null

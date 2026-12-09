@@ -44,7 +44,7 @@ case "$l" in *"focus was=a.1080p.mkv now=a.1080p.mkv"*) res W2 1 "$l";; *) res W
 stop; title; sleep 6.5; key 20; sleep 0.5
 f=$(focused); d=$(echo "$f" | grep -o 'content-desc="[^"]*"'); w=$(log | grep -o 'will was=[^ ]* now=[^ ]*' | tail -1 | sed 's/.* now=//')
 $A shell screencap -p /sdcard/w3.png; $A pull /sdcard/w3.png "$OUT/w3-top-after-play.png" >/dev/null
-case "$d|$w" in *Add-on B*'|b.2160p.mkv') res W3 1 "$d, will $w";; *) res W3 0 "'$d', will '$w'";; esac
+case "$d|$w" in *'Add-on B'*'|b.2160p.mkv') res W3 1 "$d, will $w";; *) res W3 0 "'$d', will '$w'";; esac
 
 # W4: more cards, scroll down, Left off the list, then Add-on B answers
 $A shell am start -n $HOME_ACT --ez testAddons true --ez testAddonsMany true >/dev/null; sleep 2

@@ -14,7 +14,7 @@ A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=com.bchoor.marquee
 HOME_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.HomeActivity
 TITLE_ACT=$PKG/com.notdxbi.dxbi.tv.marquee.TitleActivity
-DEAD=0123456789abcdef0123456789abcdef01234567/0@Add-on A
+DEAD="0123456789abcdef0123456789abcdef01234567/0@Add-on A"
 mkdir -p "$OUT"
 WORK=$(mktemp -d)
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=30 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$WORK/film.mp4"
