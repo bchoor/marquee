@@ -142,6 +142,10 @@ Bug reports and ideas are welcome in [Issues](https://github.com/bchoor/marquee/
 
 The clips in this README use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel, Elephants Dream), under Creative Commons Attribution. Posters and photos in the search, cast, Discover and Like these chapters come from TMDB.
 
+## Support
+
+Marquee is free. If it's useful to you, you can [buy the developer a coffee](https://buymeacoffee.com/PAGE-NAME).
+
 ## Licence
 
 Marquee, the app and the server, is under the [GNU General Public License v3.0 or later](LICENSE). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
