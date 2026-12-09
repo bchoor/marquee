@@ -5,7 +5,7 @@
 #   demo.sh title ID            open a film's page (openfilm:bbb, openfilm:sintel, openfilm:tos, openfilm:ed)
 #   demo.sh live                open Live TV on the demo channels, source 1 stalling 20 s from 3 s in
 #   demo.sh rec NAME SECONDS    record the screen to NAME.mp4 (here)
-#   demo.sh gif NAME [WIDTH]    NAME.mp4 to NAME.gif (12 fps, default 800 px wide)
+#   demo.sh gif NAME [WIDTH]    NAME.mp4 to NAME.gif (12 fps, default 800 px wide, yellow progress bar)
 set -eu
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 PKG=dev.icaruslab.marquee
@@ -42,7 +42,10 @@ case "${1:-}" in
     $A pull /sdcard/demo.mp4 "$NAME.mp4" >/dev/null && echo "$NAME.mp4" ;;
   gif)
     NAME=${2:?NAME}; W=${3:-800}
-    ffmpeg -loglevel error -y -i "$NAME.mp4" -vf "fps=12,scale=$W:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "$NAME.gif"
+    # a yellow bar fills along the bottom as the clip plays, so each loop's end is clear (Bikram, 2026-12-09)
+    D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$NAME.mp4")
+    ffmpeg -loglevel error -y -i "$NAME.mp4" -f lavfi -i "color=c=0xFFC400:s=${W}x6" -filter_complex \
+      "[0:v]fps=12,scale=$W:-2:flags=lanczos[v];[v][1:v]overlay=x='-W+W*min(1,(t+1/12)/$D)':y=H-6:eval=frame:shortest=1,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" "$NAME.gif"
     ls -l "$NAME.gif" ;;
   *) sed -n 2,9p "$0"; exit 1 ;;
 esac
