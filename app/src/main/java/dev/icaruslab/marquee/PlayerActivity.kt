@@ -1119,7 +1119,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun moveAudio(byMs: Long): Long {
         if (byMs == 0L) return audioDelayMs
         audioDelayMs += byMs
-        exo.seekTo(exo.currentPosition)
+        player?.let { it.seekTo(it.currentPosition) }
         return audioDelayMs
     }
 
