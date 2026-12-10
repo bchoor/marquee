@@ -89,43 +89,6 @@
             android:paddingEnd="56dp"
             android:paddingBottom="26dp">
 
-            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls) -->
-            <FrameLayout
-                android:id="@+id/scrub_lane"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:id="@+id/scrub_card"
-                    android:layout_width="320dp"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <ImageView
-                        android:id="@+id/scrub_pic"
-                        android:layout_width="320dp"
-                        android:layout_height="180dp"
-                        android:importantForAccessibility="no"
-                        android:padding="2dp"
-                        android:scaleType="centerCrop" />
-
-                    <TextView
-                        android:id="@+id/scrub_time"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:fontFeatureSettings="tnum"
-                        android:paddingStart="10dp"
-                        android:paddingTop="3dp"
-                        android:paddingEnd="10dp"
-                        android:paddingBottom="3dp"
-                        android:textSize="15sp" />
-                </LinearLayout>
-            </FrameLayout>
-
             <!-- Info: what's playing, opened from the (i) button -->
             <LinearLayout
                 android:id="@+id/info_box"
@@ -186,6 +149,43 @@
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls) -->
+            <FrameLayout
+                android:id="@+id/scrub_lane"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/scrub_card"
+                    android:layout_width="320dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/scrub_pic"
+                        android:layout_width="320dp"
+                        android:layout_height="180dp"
+                        android:importantForAccessibility="no"
+                        android:padding="2dp"
+                        android:scaleType="centerCrop" />
+
+                    <TextView
+                        android:id="@+id/scrub_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFeatureSettings="tnum"
+                        android:paddingStart="10dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="3dp"
+                        android:textSize="15sp" />
+                </LinearLayout>
+            </FrameLayout>
 
             <!-- a jump waiting for its spot: "Loading 1:12:04…" over its diamond (PlayerControls.jump) -->
             <TextView
