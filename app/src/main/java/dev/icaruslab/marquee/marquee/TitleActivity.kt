@@ -1483,7 +1483,10 @@ open class TitleActivity : PageActivity() {
         val spot = WatchState.latestEpisode(item.id)
         val last = if (spot != null && spot.second > libAt) spot.first else lib
         var at = episodes.indexOfFirst { it.optString("id") == last }
-        if (at < 0) return episodes.firstOrNull { it.optInt("season") > 0 }
+        // no spot yet: the first episode, which the loop below also steps past once it is marked watched
+        // (it returned here, so a fresh show's first episode stayed up next after "Mark as watched")
+        if (at < 0) at = episodes.indexOfFirst { it.optInt("season") > 0 }
+        if (at < 0) return null
         // watched and not part-way again: you're on the first one after it not marked watched too (it stopped one
         // past, so marking that one watched left it up next and its tick never showed; Bikram, 2026-11-30)
         while (episodes[at].optString("id").let { WatchState.watched(it) && progressMs(it) <= 0 } &&
@@ -1817,7 +1820,14 @@ open class TitleActivity : PageActivity() {
                 Play.library[item.id] = entry
                 lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
             }
-            showSeason(season)
+            // the episode that was up next is done: the remote moves to the next unwatched one, in its season
+            val moved = upNextEpisode()?.takeIf { r.next && it.optString("id") != r.id }
+            if (moved != null) {
+                season = moved.optInt("season")
+                showSeason(season)
+                select(moved.optString("id"))
+                rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == moved.optString("id") }.coerceAtLeast(0)) }
+            } else showSeason(season)
             paintPlay()
         }
     }
