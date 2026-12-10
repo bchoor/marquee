@@ -3,7 +3,7 @@
 # The agreed checks, under 2 minutes, stand-ins only
 # (tools/screens/nuvio-standin.py: Nuvio profiles Ann, Bea, Kids, Kids PIN 1234, plus a stand-in Stremio API with
 # the add-on Gamma; tools/screens/trakt-standin.py server: a Marquee server's /household). Never the live services.
-#  P1 signed out, a launch opens "Sign in to Nuvio" with "Use a Stremio account", which opens the Stremio sign-in
+#  P1 signed out, a launch opens the Stremio / Nuvio chooser; its Stremio tile opens the Stremio sign-in
 #  P2 Nuvio only: Who's watching? shows exactly Ann, Bea, Kids (pictures; Kids locked), no "Hold to manage profile",
 #     holding OK opens nothing
 #  P3 Nuvio and Stremio: the Nuvio profiles plus one Stremio card, each with its account under the name; Stremio loads
@@ -48,10 +48,10 @@ cards() { log | grep "cards t=" | tail -1 | sed 's/.*names=//'; }
 
 # --- P1: signed out of both accounts, the launch's sign-in screen
 go --es testStremio "''" --es testNuvio $DISC --es testProfiles guest --ez testSignedOut true
-waittext "Use a Stremio account" 8 p1-nuvio && has "Sign in to Nuvio" && n1=1 || n1=0
-tap "Use a Stremio account"
+waittext "Nuvio" 8 p1-chooser && has "Stremio" && n1=1 || n1=0
+tap "Stremio"
 waittext "Sign in with your phone" 6 p1-stremio && s1=1 || s1=0
-res P1 $([ $n1 = 1 ] && [ $s1 = 1 ] && echo 1 || echo 0) "Nuvio sign-in first with 'Use a Stremio account'=$n1, it opens the Stremio sign-in=$s1"
+res P1 $([ $n1 = 1 ] && [ $s1 = 1 ] && echo 1 || echo 0) "Stremio / Nuvio chooser first=$n1, Stremio opens the Stremio sign-in=$s1"
 
 # --- Nuvio sign-in by TV code (the stand-in approves it)
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null

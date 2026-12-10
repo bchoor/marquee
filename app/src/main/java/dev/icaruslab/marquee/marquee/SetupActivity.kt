@@ -36,6 +36,8 @@ class SetupActivity : AppCompatActivity() {
         addView(mark, LinearLayout.LayoutParams(dp(180), dp(180)))
         addView(label(name, 20f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         mark.contentDescription = name
-        mark.setOnClickListener { startActivity(Intent(this@SetupActivity, signIn)) }
+        // OK on the tile, or a touch anywhere on it (its name too)
+        val open = android.view.View.OnClickListener { startActivity(Intent(this@SetupActivity, signIn)) }
+        mark.setOnClickListener(open); setOnClickListener(open)
     }
 }
