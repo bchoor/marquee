@@ -446,6 +446,7 @@ class ScrubMaker(
                     val frame = try { readKey(keys, ms, aimedAt) } catch (_: Reaim) { continue } catch (e: IOException) {
                         log("picture $i skipped: ${e.javaClass.simpleName}"); null
                     }
+                    if (frame == null) log("picture $i skipped: no keyframe found where the index points")
                     if (frame != null) {
                         picture = made[frame.id]
                         if (picture == null) {
@@ -453,7 +454,9 @@ class ScrubMaker(
                             frame.bytes.position(0).limit(frame.size)
                             decodes++
                             val bitmap = decodeOne(codec, frame, gl)
-                            if (bitmap != null) {
+                            if (bitmap == null) log("picture $i skipped: the decoder gave no frame (${frame.size} bytes)")
+                            else if (blank(bitmap)) log("picture $i skipped: the decoder's frame is pure black (${frame.size} bytes)")
+                            else {
                                 jpeg.reset()
                                 bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg)
                                 picture = jpeg.toByteArray()
@@ -1086,6 +1089,12 @@ class ScrubMaker(
             }
         }
         return null
+    }
+
+    /** True when every sampled pixel is pure black: a decoder that hands back an empty buffer, not a dark scene (a scene has noise) */
+    private fun blank(b: Bitmap): Boolean {
+        for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) if (b.getPixel(x, y) and 0xFFFFFF != 0) return false
+        return true
     }
 
     /** One keyframe in, one picture out: the keyframe, then end-of-stream so the decoder gives it up, then a flush for the next */
