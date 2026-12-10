@@ -82,7 +82,7 @@ During a live game, Marquee quietly tests your other sources one at a time. If o
 
 ### 7. Live TV in the same app
 
-One app for everything, live TV included. Add M3U playlists with an XMLTV guide, sort channels into groups, star favorites, jump back through recents, and pick between a channel's sources. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
+One app for everything, live TV included. Add M3U playlists with an XMLTV guide, browse channels by group, star favorites, jump back through recents, and pick between a channel's sources. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
 
 ![Live TV in six chapters: groups, the guide with what's on now and next, playlists, favorites, recents, then picking a channel's source](docs/screens/live-tv.gif)
 
