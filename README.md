@@ -50,7 +50,7 @@ Marquee plays from the front straight away. A second, low-priority request waits
 
 Hold left or right and a small picture shows exactly where you will land. Most apps only have these pictures for a library that made them ahead of time. Marquee makes them itself, for any on-demand video from any source, in the background while you watch and without slowing playback. Within minutes the whole video is covered: a sitcom episode quickly, a four-hour event takes longer.
 
-With the optional sidecar the pictures are stored and shared, so every TV in the house has them next time. Files from your Jellyfin or Emby library use the library's own pictures from the first second.
+With the optional sidecar the pictures are stored and shared, so every TV in the house has them next time. Files from your Jellyfin library use the library's own pictures from the first second.
 
 ![Scrub pictures in three chapters: holding Right, a film from an add-on, and how the pictures are made](docs/screens/scrub.gif)
 
