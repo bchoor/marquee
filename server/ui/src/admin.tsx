@@ -255,7 +255,7 @@ function ServerConn({ s, id, name, info, prefix, getUrl }: { s: Settings; id: st
           test: asTest(it.test),
           note: fromEnv([url, key].filter(Boolean) as Field[]) ? envNote : undefined,
           fields: [
-            { id: `${prefix}_URL`, label: 'Address', placeholder: 'http://h4ultra.lan.homeyfy.com:8096' },
+            { id: `${prefix}_URL`, label: 'Address', placeholder: 'http://media-server.local:8096' },
             { id: `${prefix}_API_KEY`, label: 'API key', secret: true },
           ],
           getUrl,

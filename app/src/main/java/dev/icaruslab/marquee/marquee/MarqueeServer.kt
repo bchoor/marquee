@@ -22,6 +22,23 @@ object MarqueeServer {
 
     fun normal(u: String) = u.trim().trimEnd('/').let { if (it.startsWith("http")) it else "https://$it" }
 
+    /** The server's token (Settings > Server token): SERVER_TOKEN, or the server-token file in its data folder */
+    val token: String get() = Prefs.text("server_token").trim()
+
+    /** Whether [url] is this server: same scheme, host and port, so the token never goes anywhere else */
+    fun isServer(url: okhttp3.HttpUrl, base: String = address): Boolean {
+        val s = base.takeIf { it.isNotEmpty() }?.let { normal(it).toHttpUrlOrNull() } ?: return false
+        return url.scheme == s.scheme && url.host == s.host && url.port == s.port
+    }
+
+    /** Sends the token to this server as a Bearer header (every client that can call the server adds it) */
+    val auth = okhttp3.Interceptor { chain ->
+        val req = chain.request()
+        val t = token
+        if (t.isEmpty() || req.header("Authorization") != null || !isServer(req.url)) chain.proceed(req)
+        else chain.proceed(req.newBuilder().header("Authorization", "Bearer $t").build())
+    }
+
     internal val http by lazy { Api.http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
 
     /** The server's features (its /server.json), as last read: "tmdb", "omdb", "jellyfin", … */
@@ -54,9 +71,11 @@ object MarqueeServer {
     }
 
     /** Why [base] is not a working marquee-server with scrub pictures, or null when it is */
-    suspend fun test(base: String): String? = withContext(Dispatchers.IO) {
+    suspend fun test(base: String, tok: String = token): String? = withContext(Dispatchers.IO) {
         try {
-            http.newCall(Request.Builder().url(normal(base) + "/server.json").build()).execute().use { r ->
+            val req = Request.Builder().url(normal(base) + "/server.json").apply { if (tok.isNotEmpty()) header("Authorization", "Bearer $tok") }
+            http.newCall(req.build()).execute().use { r ->
+                if (r.code == 401) return@use if (tok.isEmpty()) "That server needs its token: add it under Server token." else "The server refused that token."
                 if (!r.isSuccessful) return@use "That address didn't answer as a Marquee server."
                 val doc = JSONObject(r.body?.string().orEmpty())
                 when {

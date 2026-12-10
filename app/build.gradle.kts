@@ -13,8 +13,10 @@ val keystoreProps = Properties().apply {
 }
 fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
 
-// Service keys baked in at build from CI secrets (MARQUEE_TMDB_KEY, MARQUEE_TRAKT_ID,
-// MARQUEE_TRAKT_SECRET), stored masked as numbers so they are not a plain string in the APK (Keys.kt unmasks)
+// A plain build value from the environment or keystore.properties; empty when neither has it
+fun buildValue(env: String): String = (System.getenv(env) ?: keystoreProps.getProperty(env) ?: "").trim().replace("\"", "")
+
+// Service keys baked in at build from CI secrets (MARQUEE_TMDB_KEY, MARQUEE_TRAKT_ID), stored masked as numbers so they are not a plain string in the APK (Keys.kt unmasks)
 val keyMask = intArrayOf(0x5A, 0x13, 0xC7, 0x2E, 0x91, 0x6B, 0x3D, 0xE4)
 fun maskedKey(env: String): String {
     val v = (System.getenv(env) ?: keystoreProps.getProperty(env) ?: "").trim().toByteArray()
@@ -46,7 +48,6 @@ android {
     defaultConfig {
         buildConfigField("int[]", "K_TMDB", maskedKey("MARQUEE_TMDB_KEY"))
         buildConfigField("int[]", "K_TRAKT_ID", maskedKey("MARQUEE_TRAKT_ID"))
-        buildConfigField("int[]", "K_TRAKT_SECRET", maskedKey("MARQUEE_TRAKT_SECRET"))
     }
 
     // Two builds of the same app (same id and key, so either installs over the other):
@@ -58,9 +59,10 @@ android {
             dimension = "store"
             isDefault = true
             buildConfigField("boolean", "PLAY", "false")
-            buildConfigField("String", "EMBY_DEFAULT", "\"http://192.168.4.7:8096\"")
-            buildConfigField("String", "LIVE_PLAYLIST", "\"https://iptv.lan.homeyfy.com/playlist.m3u\"")
-            buildConfigField("String", "LIVE_EPG", "\"https://iptv.lan.homeyfy.com/epg.xml.gz\"")
+            // home-network defaults come from the build's environment (CI variables), never from this file
+            buildConfigField("String", "EMBY_DEFAULT", "\"${buildValue("MARQUEE_EMBY_DEFAULT")}\"")
+            buildConfigField("String", "LIVE_PLAYLIST", "\"${buildValue("MARQUEE_LIVE_PLAYLIST")}\"")
+            buildConfigField("String", "LIVE_EPG", "\"${buildValue("MARQUEE_LIVE_EPG")}\"")
         }
         create("play") {
             dimension = "store"

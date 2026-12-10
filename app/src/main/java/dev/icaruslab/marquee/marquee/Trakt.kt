@@ -36,7 +36,7 @@ object Trakt {
     private val site get() = Prefs.text("test_trakt_api").ifEmpty { "https://trakt.tv" }
 
     val clientId get() = Prefs.text("trakt_client_id").trim().ifEmpty { Keys.traktId }
-    private val clientSecret get() = Prefs.text("trakt_client_secret").trim().ifEmpty { Keys.traktSecret }
+    private val clientSecret get() = Prefs.text("trakt_client_secret").trim()
     /** The Trakt app is set up on this TV: without it Marquee never calls Trakt */
     /** A PKCE Trakt app has no secret: the ID alone is enough, as on marquee-server (trakt.go app()) */
     val available get() = clientId.isNotEmpty()

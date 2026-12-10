@@ -206,7 +206,7 @@ object Api {
         // headers carry printable ASCII only
         tvName = (named ?: tvName).filter { it in ' '..'~' }.trim().take(40).ifEmpty { "Marquee TV" }
         http = base().cache(okhttp3.Cache(java.io.File(context.cacheDir, "http"), 64L * 1024 * 1024))
-            .addInterceptor(ours).addNetworkInterceptor(keep).build()
+            .addInterceptor(ours).addInterceptor(MarqueeServer.auth).addNetworkInterceptor(keep).build()
     }
 
     var authKey: String?
