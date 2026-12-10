@@ -142,6 +142,8 @@ Bug reports and ideas are welcome in [Issues](https://github.com/bchoor/marquee/
 
 The clips in this README use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel, Elephants Dream), under Creative Commons Attribution. Posters and photos in the search, cast, Discover and Like these chapters come from TMDB.
 
+Built with [Claude Code](https://claude.com/claude-code).
+
 ## Support
 
 Marquee is free. If it's useful to you, you can [buy the developer a coffee](https://buymeacoffee.com/bchoor).
