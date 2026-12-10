@@ -1,0 +1,8 @@
+// The site is an assets-only Worker: every file in this folder is served as is (see .assetsignore for what is left out).
+// Deploy from this folder: npx wrangler deploy
+{
+  "name": "marquee-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": ".", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
+  "routes": [{ "pattern": "marquee.icaruslab.dev", "custom_domain": true }]
+}

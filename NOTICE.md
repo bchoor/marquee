@@ -35,5 +35,6 @@ even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE
   (`app/src/main/java/androidx/media3/decoder/ffmpeg/`, `native/ffmpeg/ffmpeg_jni.cc`): Apache 2.0,
   Copyright The Android Open Source Project.
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) Bold (`res/font/space_grotesk_bold.ttf`): SIL Open Font License 1.1.
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [Inter](https://github.com/rsms/inter) web fonts for the website (`site/fonts/`, Latin subset from fontsource): SIL Open Font License 1.1.
 - marquee-server's container image (`server/Dockerfile`): Debian bookworm base packages, under their own licences.
 - marquee-server's admin page (`server/ui/`) bundles React, TanStack Query, TanStack Router and @columenlabs/lumen-ui: MIT.
