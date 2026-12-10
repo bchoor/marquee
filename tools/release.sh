@@ -8,6 +8,7 @@ set -euo pipefail
 v="${1:?usage: tools/release.sh VERSION NOTES.md}"; notes="${2:?usage: tools/release.sh VERSION NOTES.md}"
 [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "'$v' is not MAJOR.MINOR.PATCH"; exit 1; }
 [ -s "$notes" ] || { echo "notes file $notes is missing or empty"; exit 1; }
+"$(dirname "$0")/text-guard.sh" "$notes" || { echo "release notes carry private or non-generic text; fix them first"; exit 1; }
 cd "$(git rev-parse --show-toplevel)"
 git fetch -q origin main --tags
 cur="$(git show origin/main:version.txt)"
