@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetches the open films for the README demo and cuts everything the demo stand-ins serve (tools/demo/README.md).
 # Blender open movies, Creative Commons Attribution: Big Buck Bunny, Sintel, Tears of Steel (CC BY 3.0), Elephants Dream (CC BY 2.5).
-# Usage: prep.sh DEMO_DIR [LIVE_BASE]   (about 5 GB; files already there are kept)
+# Usage: prep.sh DEMO_DIR [LIVE_BASE]   (about 5.5 GB; files already there are kept)
 set -eu
 DIR=${1:?DEMO_DIR}; LIVE_BASE=${2:-http://10.0.2.2:8098}
 # download.blender.org answers scripts with a Cloudflare check (403), so the films come from Blender's NLUUG mirror,
@@ -57,13 +57,43 @@ if [ ! -s h1080/s100.ts ]; then
   wait
 fi
 ffmpeg -loglevel error -y -i "$DIR/art/tos-backdrop.jpg" -frames:v 1 -vf "crop=720:720,scale=200:200" logo.png
-# three channels, each with three sources: 720p English 10 Mbps, 1080p Spanish 10 Mbps, 1080p English 24 Mbps
+# the Live TV tour (Bikram, 2026-12-09: groups, playlists, favourites, recents, sources and a guide): 90 s of each film as
+# its own channel's segments, 720p and 1080p (f/<film>/h720, f/<film>/h1080), and a logo from its own frames
+for film in bbb:bbb_sunflower_1080p_30fps_normal.mp4:60 sintel:Sintel.2010.1080p.mkv:120 ed:ed_hd.avi:200 tos:tears_of_steel_1080p.mov:300; do
+  key=${film%%:*}; rest=${film#*:}; src=${rest%%:*}; at=${rest##*:}
+  [ -s "f/$key/h1080/s40.ts" ] && continue
+  mkdir -p "f/$key/h720" "f/$key/h1080"
+  for size in 1280x720:h720:5M 1920x1080:h1080:8M; do
+    IFS=: read -r wh d rate <<< "$size"
+    ffmpeg -loglevel error -y -ss "$at" -t 90 -i "$DIR/media/$src" -vf "scale=$wh,fps=25" \
+      -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -keyint_min 50 -sc_threshold 0 -b:v "$rate" -maxrate "$rate" -bufsize 4M \
+      -c:a aac -b:a 128k -ac 2 -f hls -hls_time 2 -hls_list_size 0 -hls_segment_filename "f/$key/$d/s%d.ts" "f/$key/$d/all.m3u8" &
+  done
+  wait
+  ffmpeg -loglevel error -y -i "$DIR/art/$key-backdrop.jpg" -frames:v 1 -vf "crop=720:720,scale=200:200" "f/$key/logo.png"
+done
+# Our playlist: the Open Movies group (three channels, each with three sources: 720p English 10 Mbps, 1080p Spanish 10 Mbps,
+# 1080p English 24 Mbps) and the tour's Animation and Sci-Fi groups; a second playlist, Open Archive (its groups written
+# "Open Archive / <group>", as Live TV names an added playlist's groups). A channel's sources: /f/<film>/<height>-<lang>-<mbps>/.
+# The guide (epg.xml.gz) is written by demo.sh live-tv, around the time of the recording.
+ch() { # tvg-id group name film source...
+  local id=$1 g=$2 name=$3 film=$4; shift 4
+  for s in "$@"; do printf '#EXTINF:-1 tvg-id="%s" tvg-logo="%s/f/%s/logo.png" group-title="%s",%s\n%s/f/%s/%s/index.m3u8\n' "$id" "$LIVE_BASE" "$film" "$g" "$name" "$LIVE_BASE" "$film" "$s"; done
+}
 {
-  echo "#EXTM3U"
+  echo "#EXTM3U url-tvg=\"$LIVE_BASE/epg.xml.gz\""
   for n in 1 2 3; do
     for s in m/720-en-10 m/1080-es-10 m/1080-en-24; do
       printf '#EXTINF:-1 tvg-id="open%d" tvg-logo="%s/logo.png" group-title="Open Movies",Open Movies %d\n%s/%s/index.m3u8\n' "$n" "$LIVE_BASE" "$n" "$LIVE_BASE" "$s"
     done
   done
+  ch bunny Animation "Bunny Toons" bbb 720-en-8 1080-en-16
+  ch sintel Animation "Dragon Tales" sintel 1080-en-16 720-es-8
+  ch dream Animation "Dream Machine" ed 720-en-8
+  ch robots Sci-Fi "Robot Watch" tos 1080-en-16 720-en-8 1080-es-16
+  ch machines Sci-Fi "Machine Hour" ed 1080-en-16 720-en-8
+  ch classic "Open Archive / Classics" "Archive Classics" bbb 720-en-8 1080-en-16
+  ch fantasy "Open Archive / Classics" "Archive Fantasy" sintel 720-en-8
+  ch future "Open Archive / Loops" "Future Loop" tos 1080-en-16 720-en-8
 } > playlist.m3u
 echo "ready: $DIR"
