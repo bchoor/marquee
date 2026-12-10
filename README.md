@@ -154,7 +154,7 @@ Marquee hosts no content and ships with no add-ons. What you watch comes from th
 
 ## Feedback and contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/bchoor/marquee/issues), and pull requests too. Small, focused changes are easiest to review.
+Bug reports and ideas are welcome in [Issues](https://github.com/bchoor/marquee/issues), and pull requests too. Small, focused changes are easiest to review. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
