@@ -56,10 +56,15 @@ android {
             dimension = "store"
             isDefault = true
             buildConfigField("boolean", "PLAY", "false")
+            // where the in-app Updates row looks for the newest release; MARQUEE_UPDATE_FEED points it at a stand-in (emulator tests)
+            val feed = System.getenv("MARQUEE_UPDATE_FEED")?.trim().orEmpty().ifEmpty { "https://api.github.com/repos/bchoor/marquee/releases/latest" }
+            buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
         }
         create("play") {
             dimension = "store"
             buildConfigField("boolean", "PLAY", "true")
+            // Google Play forbids self-updating: no feed, no update code (the stub Updater is off)
+            buildConfigField("String", "UPDATE_FEED", "\"\"")
         }
     }
 
