@@ -5,7 +5,7 @@
 # Usage: tools/text-guard.sh FILE...   (or text on stdin). Prints the offending lines, never the secret list.
 set -uo pipefail
 generic='(^|[^0-9.])(10\.[0-9]+\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+)([^0-9]|$)'
-names='\.lan\b|\.local\b|\.internal\b|\.home\.arpa|claude\.ai|claude\.com|Claude Code|Requested by|project thread|claude-projects-attribution|Co-Authored-By|Generated (by|with)'
+names='\.lan\b|\.local\b|\.internal\b|\.home\.arpa|claude\.ai|claude\.com|Claude Code|Requested by|project thread|claude-projects-attribution|Co-Authored-By|Generated (by|with)|mac[ -]?mini|macbook|runner-b|fire tv cube'
 secrets='(api[_-]?key|token|secret|passw(or)?d)[A-Za-z_]*[[:space:]]*[:=][[:space:]]*[A-Za-z0-9_/+=-]{12,}|://[^/[:space:]:@]+:[^/[:space:]@]+@'
 mail='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}'
 fail=0
