@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   guard:
@@ -26,6 +27,22 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+      # The assistant tool appends a footer to PR bodies on every edit. Strip it first (GITHUB_TOKEN edits do
+      # not add it back), so the PR ends up clean and the check below reads the cleaned body.
+      - name: Strip the assistant footer from the PR body
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -u
+          printf '%s\n' "$PR_BODY" | tools/strip-footer.sh > "$RUNNER_TEMP/body.md"
+          if [ "$(printf '%s\n' "$PR_BODY" | tools/strip-footer.sh)" != "$(printf '%s' "$PR_BODY")" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/pulls/$PR_NUMBER" -F body=@"$RUNNER_TEMP/body.md" --silent
+            echo "PR body footer stripped"
+            echo "PR_BODY_CLEAN=1" >> "$GITHUB_ENV"
+          fi
       # Text comes in through env, never pasted into the script.
       - name: Check the text
         env:
@@ -39,6 +56,7 @@ jobs:
           REL_BODY: ${{ github.event.release.body }}
         run: |
           set -u
+          [ -f "$RUNNER_TEMP/body.md" ] && PR_BODY="$(cat "$RUNNER_TEMP/body.md")"
           { printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$PR_TITLE" "$PR_BODY" "$ISSUE_TITLE" "$ISSUE_BODY" "$COMMENT_BODY" "$REL_NAME" "$REL_BODY"; } > "$RUNNER_TEMP/text.txt"
           tools/text-guard.sh "$RUNNER_TEMP/text.txt"
       - name: Check release notes files in the PR
