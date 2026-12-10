@@ -92,8 +92,6 @@ open class SettingsActivity : PageActivity() {
             Row.Opt("Memory cap", "", "buf_mb", Prefs.MEMORY_CAP.map { "$it MB" }, 1) { refreshMeter() },
             Row.Meter(),
             Row.Opt("Start playing after", "Seconds loaded before the picture starts", "buf_start", Prefs.START_AFTER.map { "$it s" }, 0),
-            Row.Head("Starting a film"),
-            Row.Sw("Fast start", "Starts every film at once; seeks wait a moment for the index", "early_start", true),
             Row.Head("Timeline"),
             Row.Chips("Scrub steps", "A press of Left or Right moves the smallest one on; holding the key moves up to the next every 1.5 s", listOf("5 s", "10 s", "30 s", "1 min", "2 min"),
                 { i -> Prefs.SCRUB_STEPS[i] in Prefs.scrubSteps },
@@ -593,6 +591,7 @@ open class SettingsActivity : PageActivity() {
             "Move".takeIf { ranked },
             ("Catalogs: " + if (Prefs.catalogsOn(a.id)) "On" else "Off").takeIf { a.homeCatalogs().isNotEmpty() },
             ("Sources & subtitles: " + if (Prefs.streamsOn(a.id)) "On" else "Off").takeIf { hasSources(a) },
+            ("Fast start: " + (if (Prefs.fastFor(a.id)) "On" else "Off")).takeIf { hasSources(a) },
         )
         if (items.isEmpty()) return
         AlertDialog.Builder(this)
@@ -601,6 +600,7 @@ open class SettingsActivity : PageActivity() {
                 when {
                     items[i] == "Move" -> moving = a.id
                     items[i].startsWith("Catalogs") -> Prefs.setCatalogs(a.id, !Prefs.catalogsOn(a.id))
+                    items[i].startsWith("Fast start") -> Prefs.setFast(a.id, !Prefs.fastFor(a.id))
                     else -> Prefs.setStreams(a.id, !Prefs.streamsOn(a.id))
                 }
                 render()

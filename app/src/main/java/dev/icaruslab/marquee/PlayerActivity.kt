@@ -563,12 +563,13 @@ class PlayerActivity : AppCompatActivity() {
             .readTimeout(if (peer) 150L else 30L, TimeUnit.SECONDS)
             .connectTimeout(20, TimeUnit.SECONDS)
             .build()
-        // Fast start (Settings > Player, on by default): every non-live film shows its picture first, the index on its own (FastIndex)
+        // Fast start (per add-on, Settings > Add-ons): a non-live film of an add-on that has it on shows its picture first, the index on its own (FastIndex)
         easy?.close()
-        easy = if (dev.icaruslab.marquee.marquee.Prefs.earlyStart && !isLive && !peer) FastIndex(http, url, headers.toMutableMap().apply {
+        val fastOn = stream.optBoolean("fast", false)
+        easy = if (fastOn && !isLive && !peer) FastIndex(http, url, headers.toMutableMap().apply {
             if (!ownAgent) put("User-Agent", "Marquee/${BuildConfigVersion.name(this@PlayerActivity)}") }) else null
         // one line per play (host only): whether this film starts early, for the checks
-        Timber.tag(FastIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (dev.icaruslab.marquee.marquee.Prefs.earlyStart) "setting" else "setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
+        Timber.tag(FastIndex.TAG).i("early start ${if (easy != null) "on" else "off"} (${if (fastOn) "add-on setting" else "add-on setting off"}${if (isLive) ", live" else ""}) host ${Uri.parse(url).host}")
         val online = OkHttpDataSource.Factory(http)
             .setUserAgent(if (ownAgent) null else "Marquee/${BuildConfigVersion.name(this)}")
             .setDefaultRequestProperties(headers)

@@ -150,8 +150,12 @@ object Prefs {
     val subtitleSize get() = listOf(0.045f, 0.055f, 0.067f)[choice("sub_size", 0).coerceIn(0, 2)]
     val subtitleBox get() = choice("sub_bg", 0) == 1
     val matchFrameRate get() = on("match_fps", true)
-    /** Settings → Player → Fast start: every non-live film starts from the front at once, its end index read on the side (default on) */
-    val earlyStart get() = on("early_start", true)
+    /**
+     * Fast start, per add-on (Bikram, 2026-12-10): its films start from the front at once, the end index read on the side.
+     * Off for every add-on until he turns it on (Settings > Add-ons > OK): it helps some sources and slows others.
+     */
+    fun fastFor(addonId: String): Boolean = addonId in set("fast_on")
+    fun setFast(addonId: String, on: Boolean) = setSet("fast_on", set("fast_on").let { if (on) it + addonId else it - addonId })
     /** Settings → Stream list → Rank sources by: false resolution then add-on order (default), true add-on order then resolution */
     val addonFirst get() = choice("rank_by", 0) == 1
     /** Settings → Subtitles: subtitles dimmed on HDR10, HLG and Dolby Vision video (as Nuvio does, one fixed level) */

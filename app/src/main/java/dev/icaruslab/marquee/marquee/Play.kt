@@ -250,6 +250,8 @@ object Play : PlaybackBus.Listener {
             .put("subtitle", listOf(episodeLabel, listOf(source.resLabel, source.audio).filter { it.isNotEmpty() }.joinToString(" · ")).filter { it.isNotEmpty() }.joinToString("  ·  "))
             .put("sourceKey", source.key)
             .put("provider", source.provider)
+            // Fast start is the add-on's own setting (Settings > Add-ons)
+            .put("fast", Prefs.fastFor(source.addon.id))
             .put("accent", "#FF8A3D")
             .put("clock", true)
             .put("plain", true)

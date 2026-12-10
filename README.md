@@ -56,13 +56,15 @@ Marquee is written in Kotlin for the TV, not wrapped around a web page. It is sm
 
 ### 2. Press play. It plays.
 
-Many video files keep their index, the map of where each second lives, at the very end. A typical player fetches that map before it shows anything. When the file has to be warmed first, as with many on-demand sources, that takes several seconds and sometimes several minutes.
+Some sources are slow to start, because the file has to be fetched from a cold store first. Many video files keep their index, the map of where each second lives, at the very end, and a typical player waits for it before it shows anything.
 
-Marquee plays from the front straight away. A second, low-priority request waits for the index in the background, and when it lands, Marquee slips it into the player without a pause. A source that used to take minutes now usually shows a picture in under 10 seconds. A cold file that has to be warmed first can still take longer, but it no longer waits for the index on top of that.
+Fast start plays from the front straight away, much like live TV. Meanwhile a separate background task loads the end index lazily, in parallel. As soon as it arrives, the full experience (seeking and scrub pictures) switches on, and nothing playing is interrupted. You start watching at once instead of waiting for the whole file.
+
+Fast start suits some sources and not others, so it is a setting for each add-on (Settings > Add-ons), off until you turn it on.
 
 ![Side by side on the same slow file: with Fast start off the player waits for the index; with Marquee's fast start it plays at once and the index arrives later](docs/screens/fast-start.gif)
 
-*The same film (Sintel, © Blender Foundation, CC BY 3.0) from a stand-in source whose index takes 15 seconds to read, recorded on the emulator. Left, Fast start off: the first frame comes at 15.6 s. Right, fast start on: the first frame comes at 0.9 s, and the index slips in at 15.3 s while the film plays. Real cold sources can take 1 to 3 minutes.*
+*The same film (Sintel, © Blender Foundation, CC BY 3.0) from a stand-in source with a slow index, recorded on the emulator. Left, Fast start off: the picture waits for the index. Right, Fast start on: the picture starts at once and the index slips in while the film plays.*
 
 ### 3. Scrub pictures for any video
 
