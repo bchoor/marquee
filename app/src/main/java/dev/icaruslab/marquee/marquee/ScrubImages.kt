@@ -14,7 +14,7 @@ import kotlin.concurrent.thread
 import timber.log.Timber
 
 /**
- * Scrub pictures for a stream that says how to get them (its `scrub` hint, marquee-server docs/plugins.md), for one this
+ * Scrub pictures for a stream that says how to get them (its `scrub` hint, marquee-server docs/extensions.md), for one this
  * TV cannot read itself (an encrypted stream). `kind: "images"`: [url] gives one JPEG for the second put in place of
  * `{s}`, one every [everyS] seconds. Each picture is fetched, made small like [ScrubMaker]'s, shown as soon as it lands,
  * and the set goes to the Marquee server the same way (a part set about once a minute and on close, the full set at the

@@ -40,7 +40,7 @@ object PrefsSync {
     private const val RECENT = "live_recent/"
 
     /** The server's name for this TV's profile ("" is the household there, so every profile gets an "@") */
-    private fun serverProfile() = "@" + Plugins.profile
+    private fun serverProfile() = "@" + Extensions.profile
 
     private fun base(): String? = MarqueeServer.address.takeIf { it.isNotEmpty() }?.let { MarqueeServer.normal(it) }
 

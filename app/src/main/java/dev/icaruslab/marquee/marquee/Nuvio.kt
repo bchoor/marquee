@@ -23,7 +23,7 @@ import timber.log.Timber
  * run time from its discovery file, so no key is built into the app. The sign-in stays on this TV.
  *
  * Profiles map onto Marquee's: the account's first profile is the main one (""), the others are keyed by
- * their name as Marquee writes it ([Plugins.profileName]), so "Kids" is "kids" everywhere else in the app.
+ * their name as Marquee writes it ([Extensions.profileName]), so "Kids" is "kids" everywhere else in the app.
  */
 object Nuvio {
     private const val OFFICIAL = "https://api.nuvio.tv/.well-known/nuvio"
@@ -176,9 +176,9 @@ object Nuvio {
 
     /** Signs this TV out of Nuvio: the Stremio account (if signed in) is its one profile again */
     fun signOut() {
-        val was = Plugins.profile
+        val was = Extensions.profile
         forget()
-        if (was.isNotEmpty() && was !in Plugins.profiles) Prefs.setText("profile", "")
+        if (was.isNotEmpty() && was !in Extensions.profiles) Prefs.setText("profile", "")
         Session.addons = emptyList()
     }
 
@@ -202,7 +202,7 @@ object Nuvio {
             val name = p.optString("name").ifEmpty { "Profile $index" }
             val url = p.optString("avatar_url").takeIf { it.startsWith("http") }
                 ?: catalog[p.optString("avatar_id")].orEmpty()
-            out.put(JSONObject().put("index", index).put("key", if (i == 0) "" else Plugins.profileName(name).ifEmpty { "profile-$index" })
+            out.put(JSONObject().put("index", index).put("key", if (i == 0) "" else Extensions.profileName(name).ifEmpty { "profile-$index" })
                 .put("name", name).put("avatar", url).put("color", p.optString("avatar_color_hex"))
                 .put("pin", pins[index] == true).put("primaryAddons", p.optBoolean("uses_primary_addons")))
         }
@@ -210,7 +210,7 @@ object Nuvio {
         Prefs.setText("nuvio_rows", JSONArray(list).toString())
         val changed = out.toString() != Prefs.text("nuvio_profiles")
         Prefs.setText("nuvio_profiles", out.toString())
-        if (Plugins.profile.isNotEmpty() && profiles.none { it.key == Plugins.profile }) { Prefs.setText("profile", ""); Session.addons = emptyList() }
+        if (Extensions.profile.isNotEmpty() && profiles.none { it.key == Extensions.profile }) { Prefs.setText("profile", ""); Session.addons = emptyList() }
         changed
     }
 
@@ -225,9 +225,9 @@ object Nuvio {
     /** Renames a profile on the account; this TV keeps using it if it was in use */
     suspend fun renameProfile(key: String, name: String) {
         val p = profile(key) ?: return
-        val using = Plugins.profile == key
+        val using = Extensions.profile == key
         saveProfiles { rows -> rows.firstOrNull { it.optInt("profile_index") == p.index }?.put("name", name) }
-        if (using) profiles.firstOrNull { it.index == p.index }?.let { Plugins.useProfile(it.key) }
+        if (using) profiles.firstOrNull { it.index == p.index }?.let { Extensions.useProfile(it.key) }
     }
 
     /** Removes a profile from the account (never the first) */
@@ -292,7 +292,7 @@ object Nuvio {
             .map { u -> if (u.substringBefore('?').endsWith("/manifest.json")) u else u.substringBefore('?').trimEnd('/') + "/manifest.json" + u.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" } }
             .map { u -> async { try { Addon(u, Api.read(u, 10_000) { it }) } catch (_: Exception) { null } } }
             .awaitAll().filterNotNull()
-            .also { list -> if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons ${Plugins.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
+            .also { list -> if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons ${Extensions.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
     }
 
     // ---- My List (the profile's library in the account, as Nuvio's own apps keep it: sync_*_library RPCs) ----

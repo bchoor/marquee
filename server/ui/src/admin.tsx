@@ -380,9 +380,9 @@ function TvsSettings() {
   );
 }
 
-/* ---------- Plugins ---------- */
+/* ---------- Extensions ---------- */
 
-type PluginEntry = {
+type ExtensionEntry = {
   id: string;
   source: string;
   version: string;
@@ -392,7 +392,7 @@ type PluginEntry = {
   granted_secrets: string[];
   prev?: { version: string };
 };
-type PluginStatus = {
+type ExtensionStatus = {
   id: string;
   kind: 'wasm' | 'http';
   up: boolean;
@@ -402,7 +402,7 @@ type PluginStatus = {
   host?: string;
   manifest?: { name: string; version: string; settings_page?: boolean; capabilities?: string[] };
 };
-type PluginCheck = {
+type ExtensionCheck = {
   staged: string;
   sha256: string;
   source: string;
@@ -412,17 +412,17 @@ type PluginCheck = {
   warnings?: string[];
   manifest: { id: string; name: string; version: string; allowed_hosts?: string[]; secrets?: { id: string; label?: string }[] };
 };
-type PluginSecret = { id: string; label?: string; set: boolean; from: string; env: string };
+type ExtensionSecret = { id: string; label?: string; set: boolean; from: string; env: string };
 
-const usePlugins = () => useQuery({ queryKey: ['plugins'], queryFn: () => api<{ installed: PluginEntry[]; plugins: PluginStatus[] }>('/admin/plugins') });
+const useExtensions = () => useQuery({ queryKey: ['extensions'], queryFn: () => api<{ installed: ExtensionEntry[]; extensions: ExtensionStatus[] }>('/admin/extensions') });
 
-/** What a checked plugin asks for, shown before Install. */
-function CheckSummary({ c }: { c: PluginCheck }) {
+/** What a checked extension asks for, shown before Install. */
+function CheckSummary({ c }: { c: ExtensionCheck }) {
   const m = c.manifest;
   return (
     <FactList
       facts={[
-        { label: 'Plugin', value: `${m.name} ${m.version}${c.update_of ? ` (now ${c.update_of})` : ''}` },
+        { label: 'Extension', value: `${m.name} ${m.version}${c.update_of ? ` (now ${c.update_of})` : ''}` },
         { label: 'sha256', value: `${c.sha256.slice(0, 12)}…` },
         { label: 'Wants to reach', value: (m.allowed_hosts ?? []).join(', ') || 'nothing', wrap: true },
         { label: 'Reads secrets', value: (m.secrets ?? []).map((s) => s.id).join(', ') || 'none', wrap: true },
@@ -434,11 +434,11 @@ function CheckSummary({ c }: { c: PluginCheck }) {
 /** Checks a source, shows what it asks for, installs on confirm. An update that asks for more needs a second confirm. */
 function useInstall() {
   const qc = useQueryClient();
-  const [check, setCheck] = useState<PluginCheck>();
+  const [check, setCheck] = useState<ExtensionCheck>();
   const [more, setMore] = useState(false);
   const moreRef = useRef(false); // set before the first dialog closes, so closing it does not drop the check
   const [err, setErr] = useState<string>();
-  const run = async (f: () => Promise<PluginCheck>) => {
+  const run = async (f: () => Promise<ExtensionCheck>) => {
     setErr(undefined);
     try {
       setCheck(await f());
@@ -454,11 +454,11 @@ function useInstall() {
       setMore(true);
       return;
     }
-    await api('/admin/plugins/install', json('POST', { staged: check.staged, source: check.source, confirm_new: confirmNew }, 60_000));
+    await api('/admin/extensions/install', json('POST', { staged: check.staged, source: check.source, confirm_new: confirmNew }, 60_000));
     moreRef.current = false;
     setCheck(undefined);
     setMore(false);
-    await qc.invalidateQueries({ queryKey: ['plugins'] });
+    await qc.invalidateQueries({ queryKey: ['extensions'] });
   };
   const dialogs = check && (
     <>
@@ -499,26 +499,26 @@ function useInstall() {
   return { run, dialogs, err };
 }
 
-function AddPlugin() {
+function AddExtension() {
   const [src, setSrc] = useState('');
   const { run, dialogs, err } = useInstall();
   return (
     <div className="flex flex-col gap-3">
       <SettingField label="From a URL or file path" info="A .wasm file: https://… (a release asset) or file:///… on the server.">
         <div className="flex gap-2">
-          <Input value={src} placeholder="https://…/plugin.wasm" onChange={(e) => setSrc(e.target.value)} />
-          <Button size="sm" variant="outline" disabled={!src.trim()} onClick={() => run(() => api<PluginCheck>('/admin/plugins/check', json('POST', { source: src.trim() }, 120_000)))}>
+          <Input value={src} placeholder="https://…/extension.wasm" onChange={(e) => setSrc(e.target.value)} />
+          <Button size="sm" variant="outline" disabled={!src.trim()} onClick={() => run(() => api<ExtensionCheck>('/admin/extensions/check', json('POST', { source: src.trim() }, 120_000)))}>
             Check
           </Button>
         </div>
       </SettingField>
-      <SettingField label="Upload a file" info="A .wasm plugin from your computer.">
+      <SettingField label="Upload a file" info="A .wasm extension from your computer.">
         <Input
           type="file"
           accept=".wasm,application/wasm"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) run(() => api<PluginCheck>('/admin/plugins/check', { method: 'POST', headers: { 'Content-Type': 'application/wasm' }, body: f, timeoutMs: 120_000 }));
+            if (f) run(() => api<ExtensionCheck>('/admin/extensions/check', { method: 'POST', headers: { 'Content-Type': 'application/wasm' }, body: f, timeoutMs: 120_000 }));
             e.target.value = '';
           }}
         />
@@ -529,9 +529,9 @@ function AddPlugin() {
   );
 }
 
-function PluginSecrets({ id }: { id: string }) {
+function ExtensionSecrets({ id }: { id: string }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['plugins', id, 'secrets'], queryFn: () => api<{ secrets: PluginSecret[] }>(`/admin/plugins/${id}/secrets`) });
+  const q = useQuery({ queryKey: ['extensions', id, 'secrets'], queryFn: () => api<{ secrets: ExtensionSecret[] }>(`/admin/extensions/${id}/secrets`) });
   const [vals, setVals] = useState<Record<string, string>>({});
   const list = q.data?.secrets ?? [];
   if (!list.length) return null;
@@ -546,9 +546,9 @@ function PluginSecrets({ id }: { id: string }) {
               variant="outline"
               disabled={!vals[s.id]}
               onClick={async () => {
-                await api(`/admin/plugins/${id}/secrets/${s.id}`, json('PUT', { value: vals[s.id] }));
+                await api(`/admin/extensions/${id}/secrets/${s.id}`, json('PUT', { value: vals[s.id] }));
                 setVals({ ...vals, [s.id]: '' });
-                await qc.invalidateQueries({ queryKey: ['plugins', id, 'secrets'] });
+                await qc.invalidateQueries({ queryKey: ['extensions', id, 'secrets'] });
               }}
             >
               Save
@@ -560,12 +560,12 @@ function PluginSecrets({ id }: { id: string }) {
   );
 }
 
-/** The plugin's own settings form (its GET /settings), as the plugin declares it. Secrets are never shown back. */
+/** The extension's own settings form (its GET /settings), as the extension declares it. Secrets are never shown back. */
 type SettingFieldDef = { id: string; label?: string; type: 'text' | 'secret' | 'bool' | 'list'; value?: unknown; set: boolean };
 
-function PluginSettingsForm({ id }: { id: string }) {
+function ExtensionSettingsForm({ id }: { id: string }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['plugins', id, 'settings'], queryFn: () => api<{ fields: SettingFieldDef[] }>(`/admin/plugins/${id}/settings`), retry: false });
+  const q = useQuery({ queryKey: ['extensions', id, 'settings'], queryFn: () => api<{ fields: SettingFieldDef[] }>(`/admin/extensions/${id}/settings`), retry: false });
   const [vals, setVals] = useState<Record<string, unknown>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
   if (q.isError) return <p className="text-destructive text-xs">{(q.error as Error).message}</p>;
@@ -599,10 +599,10 @@ function PluginSettingsForm({ id }: { id: string }) {
           onClick={async () => {
             setMsg(undefined);
             try {
-              await api(`/admin/plugins/${id}/settings`, json('PUT', vals, 20_000));
+              await api(`/admin/extensions/${id}/settings`, json('PUT', vals, 20_000));
               setVals({});
               setMsg({ ok: true, text: 'Saved' });
-              await qc.invalidateQueries({ queryKey: ['plugins', id, 'settings'] });
+              await qc.invalidateQueries({ queryKey: ['extensions', id, 'settings'] });
             } catch (e) {
               setMsg({ ok: false, text: (e as Error).message });
             }
@@ -618,8 +618,8 @@ function PluginSettingsForm({ id }: { id: string }) {
 
 type TestResult = { ok: boolean; steps: { name: string; ok: boolean; detail: string }[]; at: string };
 
-/** Calls the plugin's GET /manifest (and /download/queue for a download plugin) and says OK or why not. */
-function PluginTest({ id }: { id: string }) {
+/** Calls the extension's GET /manifest (and /download/queue for a download extension) and says OK or why not. */
+function ExtensionTest({ id }: { id: string }) {
   const qc = useQueryClient();
   const [res, setRes] = useState<TestResult>();
   const [err, setErr] = useState<string>();
@@ -635,8 +635,8 @@ function PluginTest({ id }: { id: string }) {
             setBusy(true);
             setErr(undefined);
             try {
-              setRes(await api<TestResult>(`/admin/plugins/${id}/test`, { method: 'POST', timeoutMs: 35_000 }));
-              await qc.invalidateQueries({ queryKey: ['plugins'] });
+              setRes(await api<TestResult>(`/admin/extensions/${id}/test`, { method: 'POST', timeoutMs: 35_000 }));
+              await qc.invalidateQueries({ queryKey: ['extensions'] });
             } catch (e) {
               setRes(undefined);
               setErr((e as Error).message);
@@ -661,7 +661,7 @@ function PluginTest({ id }: { id: string }) {
 
 /* ---------- Browse ---------- */
 
-type CatalogPlugin = {
+type CatalogExtension = {
   id: string;
   name: string;
   description: string;
@@ -679,13 +679,13 @@ type CatalogPlugin = {
   installed_kind?: string;
   installed_version?: string;
 };
-type BrowseResult = { catalogs: { url: string; host: string; ok: boolean; error?: string; count: number }[]; plugins: CatalogPlugin[] };
+type BrowseResult = { catalogs: { url: string; host: string; ok: boolean; error?: string; count: number }[]; extensions: CatalogExtension[] };
 type CatalogList = { catalogs: { url: string; host: string; has_token: boolean }[]; default: boolean };
 
 const KIND_WORDS: Record<string, string> = { movie: 'movies', episode: 'episodes', event: 'events' };
 const PLAY_CAPS = ['stream', 'catalog', 'signin', 'license'];
 
-function What({ p }: { p: CatalogPlugin }) {
+function What({ p }: { p: CatalogExtension }) {
   const play = p.capabilities.some((c) => PLAY_CAPS.includes(c));
   const dl = p.capabilities.includes('download');
   return (
@@ -697,8 +697,8 @@ function What({ p }: { p: CatalogPlugin }) {
   );
 }
 
-/** Registers a running plugin service by its base address, with no restart. */
-function AddByAddress({ p, onDone }: { p?: CatalogPlugin; onDone: () => void }) {
+/** Registers a running extension service by its base address, with no restart. */
+function AddByAddress({ p, onDone }: { p?: CatalogExtension; onDone: () => void }) {
   const [url, setUrl] = useState('');
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -707,7 +707,7 @@ function AddByAddress({ p, onDone }: { p?: CatalogPlugin; onDone: () => void }) 
       <div className="flex gap-2">
         <Input
           value={url}
-          aria-label={p ? `Address of ${p.id}` : 'Plugin address'}
+          aria-label={p ? `Address of ${p.id}` : 'Extension address'}
           placeholder={`http://host${p?.default_listen ?? ':8100'}`}
           onChange={(e) => setUrl(e.target.value)}
         />
@@ -719,7 +719,7 @@ function AddByAddress({ p, onDone }: { p?: CatalogPlugin; onDone: () => void }) 
             setBusy(true);
             setErr(undefined);
             try {
-              await api('/admin/plugins/http', json('POST', { url: url.trim() }, 20_000));
+              await api('/admin/extensions/http', json('POST', { url: url.trim() }, 20_000));
               setUrl('');
               onDone();
             } catch (e) {
@@ -739,16 +739,16 @@ function AddByAddress({ p, onDone }: { p?: CatalogPlugin; onDone: () => void }) 
 
 function CatalogEditor() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['plugins', 'catalogs'], queryFn: () => api<CatalogList>('/admin/plugins/catalogs') });
+  const q = useQuery({ queryKey: ['extensions', 'catalogs'], queryFn: () => api<CatalogList>('/admin/extensions/catalogs') });
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [err, setErr] = useState<string>();
   const save = async (body: unknown) => {
     setErr(undefined);
     try {
-      await api('/admin/plugins/catalogs', json('PUT', body));
-      await qc.invalidateQueries({ queryKey: ['plugins', 'catalogs'] });
-      await qc.invalidateQueries({ queryKey: ['plugins', 'browse'] });
+      await api('/admin/extensions/catalogs', json('PUT', body));
+      await qc.invalidateQueries({ queryKey: ['extensions', 'catalogs'] });
+      await qc.invalidateQueries({ queryKey: ['extensions', 'browse'] });
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -799,14 +799,14 @@ function CatalogEditor() {
   );
 }
 
-function BrowsePlugins() {
+function BrowseExtensions() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['plugins', 'browse'], queryFn: () => api<BrowseResult>('/admin/plugins/browse', { timeoutMs: 25_000 }), retry: false });
+  const q = useQuery({ queryKey: ['extensions', 'browse'], queryFn: () => api<BrowseResult>('/admin/extensions/browse', { timeoutMs: 25_000 }), retry: false });
   const { run, dialogs, err } = useInstall();
   const [open, setOpen] = useState<string>();
   const done = async () => {
     setOpen(undefined);
-    await qc.invalidateQueries({ queryKey: ['plugins'] });
+    await qc.invalidateQueries({ queryKey: ['extensions'] });
   };
   return (
     <div className="flex flex-col gap-4">
@@ -818,7 +818,7 @@ function BrowsePlugins() {
         </p>
       ))}
       <div className="flex flex-col gap-2" data-testid="browse-list">
-        {q.data?.plugins.map((p) => (
+        {q.data?.extensions.map((p) => (
           <div key={p.id} className="flex flex-col gap-2 rounded-md border p-3" data-testid={`browse-${p.id}`}>
             <div className="flex items-start gap-3">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -832,7 +832,7 @@ function BrowsePlugins() {
               {p.installed ? (
                 <Badge variant={p.up ? 'success' : 'warning'}>{p.up ? 'Installed · up' : 'Installed · down'}</Badge>
               ) : p.wasm ? (
-                <Button size="sm" variant="outline" onClick={() => run(() => api<PluginCheck>('/admin/plugins/check', json('POST', { source: p.wasm }, 120_000)))}>
+                <Button size="sm" variant="outline" onClick={() => run(() => api<ExtensionCheck>('/admin/extensions/check', json('POST', { source: p.wasm }, 120_000)))}>
                   Install
                 </Button>
               ) : (
@@ -853,11 +853,11 @@ function BrowsePlugins() {
             )}
           </div>
         ))}
-        {q.data && q.data.plugins.length === 0 && <p className="text-muted-foreground text-sm">No plugins in the catalogs.</p>}
+        {q.data && q.data.extensions.length === 0 && <p className="text-muted-foreground text-sm">No extensions in the catalogs.</p>}
       </div>
       {err && <p className="text-destructive text-xs">{err}</p>}
       {dialogs}
-      <SettingField label="A plugin that is not in a catalog" info="The base address of a running plugin service, such as http://host:8100. Its id comes from its manifest.">
+      <SettingField label="An extension that is not in a catalog" info="The base address of a running extension service, such as http://host:8100. Its id comes from its manifest.">
         <AddByAddress onDone={done} />
       </SettingField>
       <details>
@@ -870,12 +870,12 @@ function BrowsePlugins() {
   );
 }
 
-function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
+function ExtensionRow({ e, st }: { e?: ExtensionEntry; st?: ExtensionStatus }) {
   const qc = useQueryClient();
   const { run, dialogs, err } = useInstall();
   const [problem, setProblem] = useState<string>();
   const id = (e?.id ?? st?.id) as string;
-  const refresh = () => qc.invalidateQueries({ queryKey: ['plugins'] });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['extensions'] });
   const act = async (f: () => Promise<unknown>) => {
     setProblem(undefined);
     try {
@@ -895,29 +895,29 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
       icon={<SettingIcon icon={PuzzleIcon} />}
       health={health}
       healthTitle={st?.error}
-      toggle={e && { checked: e.enabled, label: 'On', onCheckedChange: (on) => act(() => api(`/admin/plugins/${id}/enabled`, json('PUT', { enabled: on }))) }}
+      toggle={e && { checked: e.enabled, label: 'On', onCheckedChange: (on) => act(() => api(`/admin/extensions/${id}/enabled`, json('PUT', { enabled: on }))) }}
     >
       <div className="flex flex-col gap-3 py-2 text-sm">
         {st?.manifest?.settings_page && (
-          <a className="text-primary underline" href={`/plugins/${id}/settings/page`} target="_blank" rel="noreferrer">
+          <a className="text-primary underline" href={`/extensions/${id}/settings/page`} target="_blank" rel="noreferrer">
             Settings
           </a>
         )}
-        {e && <PluginSecrets id={id} />}
-        {st?.up && st.manifest?.capabilities?.includes('settings') && <PluginSettingsForm id={id} />}
+        {e && <ExtensionSecrets id={id} />}
+        {st?.up && st.manifest?.capabilities?.includes('settings') && <ExtensionSettingsForm id={id} />}
         {st?.kind === 'http' && st.up && !st.manifest?.capabilities?.includes('settings') && (
-          <p className="text-muted-foreground">This plugin is set up through its own environment (see its README); nothing to fill in here.</p>
+          <p className="text-muted-foreground">This extension is set up through its own environment (see its README); nothing to fill in here.</p>
         )}
-        {st && !(e && !e.enabled) && <PluginTest id={id} />}
+        {st && !(e && !e.enabled) && <ExtensionTest id={id} />}
         {e && (
           <div className="flex flex-wrap gap-2">
             {e.source !== 'upload' && (
-              <Button size="sm" variant="outline" onClick={() => run(() => api<PluginCheck>(`/admin/plugins/${id}/check`, { method: 'POST', timeoutMs: 120_000 }))}>
+              <Button size="sm" variant="outline" onClick={() => run(() => api<ExtensionCheck>(`/admin/extensions/${id}/check`, { method: 'POST', timeoutMs: 120_000 }))}>
                 Update
               </Button>
             )}
             {e.prev && (
-              <LumenConfirm destructive={false} title={`Go back to ${e.prev.version}?`} action="Roll back" onConfirm={() => act(() => api(`/admin/plugins/${id}/rollback`, { method: 'POST', timeoutMs: 60_000 }))}>
+              <LumenConfirm destructive={false} title={`Go back to ${e.prev.version}?`} action="Roll back" onConfirm={() => act(() => api(`/admin/extensions/${id}/rollback`, { method: 'POST', timeoutMs: 60_000 }))}>
                 <Button size="sm" variant="outline">
                   Roll back to {e.prev.version}
                 </Button>
@@ -927,7 +927,7 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
               title={`Remove ${id}?`}
               description="Its file is deleted. Its saved data is kept, so installing it again picks up where it left off."
               action="Remove"
-              onConfirm={() => act(() => api(`/admin/plugins/${id}`, { method: 'DELETE' }))}
+              onConfirm={() => act(() => api(`/admin/extensions/${id}`, { method: 'DELETE' }))}
             >
               <Button size="sm" variant="outline">
                 Remove…
@@ -938,7 +938,7 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
         {!e && st?.kind === 'http' && (
           <div className="flex flex-col gap-2">
             <p className="text-muted-foreground">
-              {st.origin === 'added' ? `HTTP service at ${st.host}, added on this page.` : 'Set in MARQUEE_PLUGINS as an HTTP service.'}
+              {st.origin === 'added' ? `HTTP service at ${st.host}, added on this page.` : 'Set in MARQUEE_EXTENSIONS as an HTTP service.'}
             </p>
             {st.origin === 'added' && (
               <div>
@@ -946,7 +946,7 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
                   title={`Remove ${id}?`}
                   description="The server stops using this address. The service itself keeps running."
                   action="Remove"
-                  onConfirm={() => act(() => api(`/admin/plugins/${id}`, { method: 'DELETE' }))}
+                  onConfirm={() => act(() => api(`/admin/extensions/${id}`, { method: 'DELETE' }))}
                 >
                   <Button size="sm" variant="outline">
                     Remove…
@@ -963,27 +963,27 @@ function PluginRow({ e, st }: { e?: PluginEntry; st?: PluginStatus }) {
   );
 }
 
-function InstalledPlugins() {
-  const q = usePlugins();
+function InstalledExtensions() {
+  const q = useExtensions();
   if (q.isError) return <p className="text-destructive text-sm">{(q.error as Error).message}</p>;
   if (!q.data) return <p className="text-muted-foreground text-sm">Loading…</p>;
-  const { installed, plugins } = q.data;
-  const ids = [...new Set([...installed.map((e) => e.id), ...plugins.map((p) => p.id)])].sort();
+  const { installed, extensions } = q.data;
+  const ids = [...new Set([...installed.map((e) => e.id), ...extensions.map((p) => p.id)])].sort();
   return (
     <div className="flex flex-col gap-4">
       {ids.length > 0 && (
         <LumenExpandList>
           {ids.map((id) => (
-            <PluginRow key={id} e={installed.find((e) => e.id === id)} st={plugins.find((p) => p.id === id)} />
+            <ExtensionRow key={id} e={installed.find((e) => e.id === id)} st={extensions.find((p) => p.id === id)} />
           ))}
         </LumenExpandList>
       )}
-      <AddPlugin />
+      <AddExtension />
     </div>
   );
 }
 
-function PluginsSettings() {
+function ExtensionsSettings() {
   return (
     <Tabs defaultValue="installed">
       <TabsList>
@@ -991,10 +991,10 @@ function PluginsSettings() {
         <TabsTrigger value="browse">Browse</TabsTrigger>
       </TabsList>
       <TabsContent value="installed" className="pt-3">
-        <InstalledPlugins />
+        <InstalledExtensions />
       </TabsContent>
       <TabsContent value="browse" className="pt-3">
-        <BrowsePlugins />
+        <BrowseExtensions />
       </TabsContent>
     </Tabs>
   );
@@ -1013,7 +1013,7 @@ export const settingsGroups: SettingsGroupDef[] = [
       },
       { id: 'pictures', title: 'Scrub pictures', icon: ImagesIcon, description: 'Thumbnails for seeking. The TVs make them; the server keeps them and hands them to the next TV.', content: <PicturesSettings /> },
       { id: 'tvs', title: 'TVs', icon: TvIcon, description: 'TVs that have connected to this server.', content: <TvsSettings /> },
-      { id: 'plugins', title: 'Plugins', icon: PuzzleIcon, description: 'Content sources added to Marquee. Each runs sandboxed and reaches only the hosts it lists.', content: <PluginsSettings /> },
+      { id: 'extensions', title: 'Extensions', icon: PuzzleIcon, description: 'Content sources added to Marquee. Each runs sandboxed and reaches only the hosts it lists.', content: <ExtensionsSettings /> },
       {
         id: 'alerts',
         title: 'Alerts',

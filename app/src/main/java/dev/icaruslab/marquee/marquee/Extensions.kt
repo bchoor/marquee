@@ -12,16 +12,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 /**
- * Content plugins on the Marquee server (marquee-server docs/plugins.md). Each one the TV turns on in
- * Settings → Plugins becomes an add-on (the server's Stremio view of it), so its rows, title pages and
+ * Content extensions on the Marquee server (marquee-server docs/extensions.md). Each one the TV turns on in
+ * Settings → Extensions becomes an add-on (the server's Stremio view of it), so its rows, title pages and
  * sources use the app's own screens, and gets its own page in the side menu. Its rows stay off Home.
  * Off unless turned on: with none on, nothing here is asked for.
  */
-object Plugins {
-    /** Add-on ids of plugins: "marquee.plugin.<plugin id>" */
-    private const val PREFIX = "marquee.plugin."
-    /** Side menu keys of plugin pages: "plugin:<plugin id>" */
-    const val PAGE = "plugin:"
+object Extensions {
+    /** Add-on ids of extensions: "marquee.extension.<extension id>" */
+    private const val PREFIX = "marquee.extension."
+    /** Side menu keys of extension pages: "extension:<extension id>" */
+    const val PAGE = "extension:"
 
     class Info(val id: String, val name: String, val up: Boolean, val signIn: Boolean)
 
@@ -29,30 +29,35 @@ object Plugins {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val base get() = MarqueeServer.normal(MarqueeServer.address)
 
-    /** The plugins this TV turned on, as "id=Name" lines (kept with the name, so the side menu needs no call) */
+    /** The extensions this TV turned on, as "id=Name" lines (kept with the name, so the side menu needs no call) */
     val on: List<Pair<String, String>>
-        get() = if (!MarqueeServer.connected) emptyList() else Prefs.set("plugins_on").mapNotNull { l ->
+        get() = if (!MarqueeServer.connected) emptyList() else onSet().mapNotNull { l ->
             l.split('=', limit = 2).takeIf { it.size == 2 && it[0].isNotEmpty() }?.let { it[0] to it[1] }
         }.sortedBy { it.second }
 
-    fun setOn(id: String, name: String, yes: Boolean) =
-        Prefs.setSet("plugins_on", Prefs.set("plugins_on").filterNot { it.startsWith("$id=") }.toSet().let { if (yes) it + "$id=$name" else it })
+    private fun onSet(): Set<String> = Prefs.set("extensions_on").ifEmpty { Prefs.set("plugins_on") }
+
+    fun setOn(id: String, name: String, yes: Boolean) {
+        val next = onSet().filterNot { it.startsWith("$id=") }.toSet().let { if (yes) it + "$id=$name" else it }
+        Prefs.setSet("plugins_on", emptySet()) // the key an earlier release used: read above until this first save
+        Prefs.setSet("extensions_on", next)
+    }
 
     fun isOn(id: String) = on.any { it.first == id }
 
-    /** Whether an add-on is a plugin's (its rows go on the plugin's page, not Home) */
+    /** Whether an add-on is an extension's (its rows go on the extension's page, not Home) */
     fun owns(a: Addon) = a.id.startsWith(PREFIX)
-    fun pluginOf(a: Addon) = a.id.removePrefix(PREFIX)
+    fun extensionOf(a: Addon) = a.id.removePrefix(PREFIX)
 
-    /** A plugin's title or episode id ("<plugin>:…") */
+    /** An extension's title or episode id ("<extension>:…") */
     fun ownsId(id: String) = on.any { id.startsWith(it.first + ":") }
 
-    /** The server's plugins (GET /plugins); empty without a server or on any error */
+    /** The server's extensions (GET /extensions); empty without a server or on any error */
     suspend fun list(): List<Info> = if (!MarqueeServer.connected) emptyList() else withContext(Dispatchers.IO) {
         try {
-            MarqueeServer.http.newCall(Request.Builder().url("$base/plugins").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
+            MarqueeServer.http.newCall(Request.Builder().url("$base/extensions").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
                 if (!r.isSuccessful) return@use emptyList()
-                JSONObject(r.body?.string().orEmpty()).optJSONArray("plugins").objects().map { p ->
+                JSONObject(r.body?.string().orEmpty()).optJSONArray("extensions").objects().map { p ->
                     val m = p.optJSONObject("manifest")
                     Info(p.optString("id"), m?.optString("name")?.ifEmpty { null } ?: p.optString("id"), p.optBoolean("up"),
                         m?.optJSONArray("capabilities").strings().contains("signin"))
@@ -61,19 +66,19 @@ object Plugins {
         } catch (_: Exception) { emptyList() }
     }
 
-    /** The turned-on plugins as add-ons, after the account's own; a plugin that is down is left out */
+    /** The turned-on extensions as add-ons, after the account's own; an extension that is down is left out */
     suspend fun addons(): List<Addon> = on.mapNotNull { (id, _) ->
-        val url = "$base/plugins/$id/stremio/manifest.json"
+        val url = "$base/extensions/$id/stremio/manifest.json"
         try { Api.read(url, 10_000) { Addon(url, it) } } catch (_: Exception) { null }
     }
 
     // ---- Sign-in (device code) ----
     class Code(val code: String, val url: String, val intervalS: Int)
 
-    /** Whether the plugin is signed in, and as whom ("" when it doesn't say) */
+    /** Whether the extension is signed in, and as whom ("" when it doesn't say) */
     suspend fun signedIn(id: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         try {
-            MarqueeServer.http.newCall(Request.Builder().url("$base/plugins/$id/signin").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
+            MarqueeServer.http.newCall(Request.Builder().url("$base/extensions/$id/signin").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
                 if (!r.isSuccessful) return@use false to ""
                 JSONObject(r.body?.string().orEmpty()).let { it.optBoolean("signed_in") to it.optString("account") }
             }
@@ -81,19 +86,19 @@ object Plugins {
     }
 
     suspend fun signInStart(id: String): Code? = withContext(Dispatchers.IO) {
-        try { post("$base/plugins/$id/signin/start", JSONObject())?.let { Code(it.optString("code"), it.optString("url"), it.optInt("interval_s", 5).coerceIn(2, 30)) } }
+        try { post("$base/extensions/$id/signin/start", JSONObject())?.let { Code(it.optString("code"), it.optString("url"), it.optInt("interval_s", 5).coerceIn(2, 30)) } }
         catch (_: Exception) { null }
     }
 
     /** "pending", "done", "expired" or "error" */
     suspend fun signInPoll(id: String): String = withContext(Dispatchers.IO) {
-        try { post("$base/plugins/$id/signin/poll", JSONObject())?.optString("state")?.ifEmpty { null } ?: "error" } catch (_: Exception) { "error" }
+        try { post("$base/extensions/$id/signin/poll", JSONObject())?.optString("state")?.ifEmpty { null } ?: "error" } catch (_: Exception) { "error" }
     }
 
     // ---- Progress ----
     /**
-     * Where a plugin episode was left ("<plugin>:<series>:<season>:<episode>"), for the plugin's own Up next
-     * (POST /plugins/{id}/stream/progress). Sent when the player closes or the episode finishes.
+     * Where an extension episode was left ("<extension>:<series>:<season>:<episode>"), for the extension's own Up next
+     * (POST /extensions/{id}/stream/progress). Sent when the player closes or the episode finishes.
      */
     fun progress(videoId: String, ms: Long, durationMs: Long) {
         val id = on.firstOrNull { videoId.startsWith(it.first + ":") }?.first ?: return
@@ -103,7 +108,7 @@ object Plugins {
         val episode = f[f.size - 1].toIntOrNull() ?: return
         val body = JSONObject().put("series", f.dropLast(2).joinToString(":")).put("season", season).put("episode", episode)
             .put("ms", ms).put("duration_ms", durationMs)
-        scope.launch { try { post("$base/plugins/$id/stream/progress", body) } catch (_: Exception) { } }
+        scope.launch { try { post("$base/extensions/$id/stream/progress", body) } catch (_: Exception) { } }
     }
 
     private fun post(url: String, body: JSONObject): JSONObject? =
@@ -115,7 +120,7 @@ object Plugins {
     /**
      * The profile in use on this TV. Profiles come only from accounts: a Nuvio account's profiles ("" is its first),
      * and the Stremio account's one profile ("" when it is the only account, [STREMIO] beside a Nuvio account).
-     * Calls to the server carry it (X-Marquee-Profile), so Trakt and plugins answer for that profile.
+     * Calls to the server carry it (X-Marquee-Profile), so Trakt and extensions answer for that profile.
      */
     val profile: String get() = Prefs.text("profile")
 

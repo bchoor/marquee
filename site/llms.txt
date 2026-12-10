@@ -9,7 +9,7 @@ Key facts:
 - Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus and Atmos pass through.
 - Live TV from M3U/M3U8 playlists with an XMLTV guide; during live games it tests other sources and offers a better one.
 - Profiles with QR sign-in from a phone, My List, trailers, a night dimmer and a stream stats panel; Trakt built in.
-- Optional sidecar, marquee-server: one Docker container that adds downloads to your library, shared scrub pictures and settings, and plugins.
+- Optional sidecar, marquee-server: one Docker container that adds downloads to your library, shared scrub pictures and settings, and extensions.
 - Install: APKs (marquee-arm32, marquee-arm64) from the latest GitHub release; a Play Store release is in progress.
 
 ## Pages

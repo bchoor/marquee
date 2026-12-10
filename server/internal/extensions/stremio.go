@@ -1,4 +1,4 @@
-package plugins
+package extensions
 
 import (
 	"context"
@@ -13,16 +13,16 @@ import (
 	"time"
 )
 
-// A Stremio add-on view of every plugin, so the TV app shows a plugin's rows,
+// A Stremio add-on view of every extension, so the TV app shows an extension's rows,
 // title pages and sources with the screens it already has:
 //
-//	/plugins/{id}/stremio/manifest.json
-//	/plugins/{id}/stremio/catalog/{type}/{row}.json
-//	/plugins/{id}/stremio/meta/{type}/{id}.json
-//	/plugins/{id}/stremio/stream/{type}/{id}.json
+//	/extensions/{id}/stremio/manifest.json
+//	/extensions/{id}/stremio/catalog/{type}/{row}.json
+//	/extensions/{id}/stremio/meta/{type}/{id}.json
+//	/extensions/{id}/stremio/stream/{type}/{id}.json
 //
-// Ids are "<plugin>:<plugin item id>" for titles and
-// "<plugin>:<series id>:<season>:<episode>" for episodes, the usual Stremio
+// Ids are "<extension>:<extension item id>" for titles and
+// "<extension>:<series id>:<season>:<episode>" for episodes, the usual Stremio
 // shape. A stream answer adds two fields Stremio does not have: "manifestType"
 // ("dash") and "drm" {type, licenseUrl, licenseHeaders}, which the app's
 // player reads. The profile header goes through, so each profile gets its
@@ -55,7 +55,7 @@ type season struct {
 }
 
 // episodes of a series are kept a few minutes, so a title page and the
-// stream asked from it cost one round of plugin calls
+// stream asked from it cost one round of extension calls
 type epCache struct {
 	at    time.Time
 	items []item
@@ -67,8 +67,8 @@ var (
 	errMiss = errors.New("not found")
 )
 
-// call asks a plugin for JSON, passing the TV's profile and name through.
-func (h *Host) call(ctx context.Context, p *plugin, r *http.Request, path string, out any) error {
+// call asks an extension for JSON, passing the TV's profile and name through.
+func (h *Host) call(ctx context.Context, p *extension, r *http.Request, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base.String()+path, nil)
 	if err != nil {
 		return err
@@ -82,23 +82,23 @@ func (h *Host) call(ctx context.Context, p *plugin, r *http.Request, path string
 	client := h.clientFor(p, 60*time.Second) // a long season list takes a while
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New("plugin unreachable")
+		return errors.New("extension unreachable")
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return errMiss
 	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("plugin answered %d", resp.StatusCode)
+		return fmt.Errorf("extension answered %d", resp.StatusCode)
 	}
 	return json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 32<<20)).Decode(out)
 }
 
-// Stremio serves /plugins/{id}/stremio/{rest}.
+// Stremio serves /extensions/{id}/stremio/{rest}.
 func (h *Host) Stremio(w http.ResponseWriter, r *http.Request, id, rest string) {
 	p := h.get(id)
 	if p == nil || p.isDisabled() {
-		jsonError(w, http.StatusNotFound, "no plugin "+safe(id))
+		jsonError(w, http.StatusNotFound, "no extension "+safe(id))
 		return
 	}
 	p.mu.Lock()
@@ -110,7 +110,7 @@ func (h *Host) Stremio(w http.ResponseWriter, r *http.Request, id, rest string) 
 		m = p.st.Manifest
 		p.mu.Unlock()
 		if m == nil {
-			jsonError(w, http.StatusBadGateway, "plugin "+id+" is down")
+			jsonError(w, http.StatusBadGateway, "extension "+id+" is down")
 			return
 		}
 	}
@@ -135,7 +135,7 @@ func (h *Host) Stremio(w http.ResponseWriter, r *http.Request, id, rest string) 
 	case errors.Is(err, errMiss):
 		jsonError(w, http.StatusNotFound, "not found")
 	case err != nil:
-		h.log.Warn("plugin", "id", id, "host", p.base.Host, "err", err)
+		h.log.Warn("extension", "id", id, "host", p.base.Host, "err", err)
 		jsonError(w, http.StatusBadGateway, err.Error())
 	default:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -144,7 +144,7 @@ func (h *Host) Stremio(w http.ResponseWriter, r *http.Request, id, rest string) 
 	}
 }
 
-func (h *Host) stManifest(r *http.Request, p *plugin, m *Manifest) (any, error) {
+func (h *Host) stManifest(r *http.Request, p *extension, m *Manifest) (any, error) {
 	var rows struct {
 		Rows []row `json:"rows"`
 	}
@@ -155,7 +155,7 @@ func (h *Host) stManifest(r *http.Request, p *plugin, m *Manifest) (any, error) 
 		}
 	}
 	return map[string]any{
-		"id": "marquee.plugin." + p.id, "name": m.Name, "version": m.Version,
+		"id": "marquee.extension." + p.id, "name": m.Name, "version": m.Version,
 		"description": m.Name + " through marquee-server",
 		"resources":   []string{"catalog", "meta", "stream"},
 		"types":       []string{"series", "movie"},
@@ -164,7 +164,7 @@ func (h *Host) stManifest(r *http.Request, p *plugin, m *Manifest) (any, error) 
 	}, nil
 }
 
-func (h *Host) stCatalog(r *http.Request, p *plugin, rowID string) (any, error) {
+func (h *Host) stCatalog(r *http.Request, p *extension, rowID string) (any, error) {
 	var out struct {
 		Items []item `json:"items"`
 	}
@@ -180,7 +180,7 @@ func (h *Host) stCatalog(r *http.Request, p *plugin, rowID string) (any, error) 
 
 // preview is a card. An episode (an Up next card) stands for its series, with
 // the episode's picture and name.
-func (h *Host) preview(p *plugin, it item) map[string]any {
+func (h *Host) preview(p *extension, it item) map[string]any {
 	if it.Type == "episode" {
 		desc := strings.TrimSpace(fmt.Sprintf("S%d E%d · %s", it.Season, it.Episode, it.Title))
 		return map[string]any{
@@ -202,7 +202,7 @@ func (h *Host) preview(p *plugin, it item) map[string]any {
 	return m
 }
 
-func (h *Host) stMeta(r *http.Request, p *plugin, full string) (any, error) {
+func (h *Host) stMeta(r *http.Request, p *extension, full string) (any, error) {
 	sid, ok := strings.CutPrefix(full, p.id+":")
 	if !ok || sid == "" {
 		return nil, errMiss
@@ -240,7 +240,7 @@ func (h *Host) stMeta(r *http.Request, p *plugin, full string) (any, error) {
 }
 
 // episodes are every season's episodes, kept five minutes per profile.
-func (h *Host) episodes(r *http.Request, p *plugin, sid string, seasons []season) ([]item, error) {
+func (h *Host) episodes(r *http.Request, p *extension, sid string, seasons []season) ([]item, error) {
 	key := p.id + "|" + r.Header.Get("X-Marquee-Profile") + "|" + sid
 	epMu.Lock()
 	c, ok := epKeep[key]
@@ -272,7 +272,7 @@ func (h *Host) episodes(r *http.Request, p *plugin, sid string, seasons []season
 	return all, nil
 }
 
-func (h *Host) stStream(r *http.Request, p *plugin, full string) (any, error) {
+func (h *Host) stStream(r *http.Request, p *extension, full string) (any, error) {
 	rest, ok := strings.CutPrefix(full, p.id+":")
 	if !ok || rest == "" {
 		return nil, errMiss
@@ -340,9 +340,9 @@ func (h *Host) stStream(r *http.Request, p *plugin, full string) (any, error) {
 	p.mu.Unlock()
 	s := map[string]any{"url": st.ManifestURL, "name": name, "title": name, "manifestType": st.ManifestType,
 		// filename names this one episode or film: the app keeps a source's DOWN mark and audio choice by it,
-		// and with only the plugin's name every title of the plugin shared one mark (one failed start
+		// and with only the extension's name every title of the extension shared one mark (one failed start
 		// showed all of them DOWN)
-		"behaviorHints": map[string]any{"notWebReady": true, "bingeGroup": "plugin-" + p.id, "filename": p.id + "-" + itemID}}
+		"behaviorHints": map[string]any{"notWebReady": true, "bingeGroup": "extension-" + p.id, "filename": p.id + "-" + itemID}}
 	if len(st.Headers) > 0 {
 		s["behaviorHints"].(map[string]any)["proxyHeaders"] = map[string]any{"request": st.Headers}
 	}
@@ -360,7 +360,7 @@ func (h *Host) stStream(r *http.Request, p *plugin, full string) (any, error) {
 	if len(subs) > 0 {
 		s["subtitles"] = subs
 	}
-	// how the app makes scrub pictures for a stream it cannot read itself (docs/plugins.md); passed on
+	// how the app makes scrub pictures for a stream it cannot read itself (docs/extensions.md); passed on
 	// as given, the host never fetches or logs the link
 	if sc := st.Scrub; sc != nil && sc.Kind != "" {
 		hint := map[string]any{"kind": sc.Kind}

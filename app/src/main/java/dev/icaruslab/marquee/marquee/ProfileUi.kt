@@ -40,7 +40,7 @@ object ProfileUi {
         }
         val box = android.widget.FrameLayout(act).apply { val p = act.dp(24); setPadding(p, act.dp(8), p, 0); addView(field) }
         val d = AlertDialog.Builder(act)
-            .setTitle("${Plugins.profileLabel(name)}: enter PIN")
+            .setTitle("${Extensions.profileLabel(name)}: enter PIN")
             .setView(box)
             .setPositiveButton("Open", null)
             .setNegativeButton("Cancel", null)
@@ -50,7 +50,7 @@ object ProfileUi {
             if (pin.isEmpty()) return
             act.lifecycleScope.launch {
                 val wrong = try { Nuvio.checkPin(name, pin) } catch (e: Exception) { "Couldn't check the PIN (${e.message})" }
-                if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("pin ${Plugins.profileLabel(name)}: ${wrong ?: "ok"}")
+                if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("pin ${Extensions.profileLabel(name)}: ${wrong ?: "ok"}")
                 if (wrong == null) { d.dismiss(); open() }
                 else { field.text.clear(); Toast.makeText(act, wrong, Toast.LENGTH_SHORT).show() }
             }
@@ -62,7 +62,7 @@ object ProfileUi {
 
     /** A profile's picture: the letter in a ring at once, then its Trakt picture (round) when it has one and [still] holds */
     fun avatar(act: AppCompatActivity, name: String, size: Int, still: () -> Boolean, show: (android.graphics.drawable.Drawable) -> Unit) {
-        val label = Plugins.profileLabel(name)
+        val label = Extensions.profileLabel(name)
         show(LetterIcon(label, act))
         // a Nuvio account's profile shows its Nuvio picture; else its Trakt one
         val url = Nuvio.avatar(name).ifEmpty { Trakt.avatar(name) }
@@ -101,7 +101,7 @@ object ProfileUi {
     private fun one(act: AppCompatActivity, key: String, done: () -> Unit) {
         val items = listOfNotNull("Rename", if (key.isEmpty()) null else "Remove profile")
         AlertDialog.Builder(act)
-            .setTitle(Plugins.profileLabel(key))
+            .setTitle(Extensions.profileLabel(key))
             .setItems(items.toTypedArray()) { _, i -> if (items[i] == "Rename") rename(act, key, done) else remove(act, key, done) }
             .setNegativeButton("Back") { _, _ -> manage(act, done) }
             .setOnCancelListener { manage(act, done) }
@@ -144,17 +144,17 @@ object ProfileUi {
     }
 
     private fun rename(act: AppCompatActivity, key: String, done: () -> Unit) {
-        val f = field(act, Plugins.profileLabel(key))
+        val f = field(act, Extensions.profileLabel(key))
         AlertDialog.Builder(act).setTitle("Rename").setView(box(act, f))
             .setPositiveButton("Save") { _, _ ->
                 val n = f.text.toString().trim().take(32)
-                if (n.isEmpty() || n == Plugins.profileLabel(key)) manage(act, done) else save(act, done) { Nuvio.renameProfile(key, n) }
+                if (n.isEmpty() || n == Extensions.profileLabel(key)) manage(act, done) else save(act, done) { Nuvio.renameProfile(key, n) }
             }
             .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.create().doneSaves(f).show()
     }
 
     private fun remove(act: AppCompatActivity, key: String, done: () -> Unit) {
-        AlertDialog.Builder(act).setTitle("Remove ${Plugins.profileLabel(key)}?")
+        AlertDialog.Builder(act).setTitle("Remove ${Extensions.profileLabel(key)}?")
             .setMessage("It is removed from the Nuvio account, on every device.")
             .setPositiveButton("Remove") { _, _ -> save(act, done) { Nuvio.removeProfile(key) } }
             .setNegativeButton("Cancel") { _, _ -> manage(act, done) }.setOnCancelListener { manage(act, done) }.show()

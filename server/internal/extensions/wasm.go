@@ -1,13 +1,13 @@
-package plugins
+package extensions
 
-// WebAssembly plugins: a plugin is one .wasm file run inside this process on
+// WebAssembly extensions: an extension is one .wasm file run inside this process on
 // wazero (through the Extism SDK). It answers the same contract as an HTTP
-// plugin through one export, handle, so the routes above it (Serve, Stremio,
-// manifest checks) do not know the difference: a wasm plugin is reached
+// extension through one export, handle, so the routes above it (Serve, Stremio,
+// manifest checks) do not know the difference: a wasm extension is reached
 // through an http.RoundTripper that calls handle instead of the network.
 //
-// A plugin cannot touch the disk, the environment or the network. It gets
-// four host functions (docs/plugins.md, "WebAssembly plugins"):
+// An extension cannot touch the disk, the environment or the network. It gets
+// four host functions (docs/extensions.md, "WebAssembly extensions"):
 // mq_http (only to the hosts its manifest lists), mq_kv_* (its own store),
 // mq_secret (only the secrets its manifest lists) and mq_log.
 
@@ -36,7 +36,7 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
-// Host ceilings: a plugin may ask for less, never more.
+// Host ceilings: an extension may ask for less, never more.
 const (
 	maxMemoryMB   = 128
 	maxCallS      = 60
@@ -53,7 +53,7 @@ const (
 	manifestCallS = 10
 )
 
-// WasmManifest is the manifest a wasm plugin returns from its manifest export:
+// WasmManifest is the manifest a wasm extension returns from its manifest export:
 // the HTTP manifest plus what the host must know before running it.
 type WasmManifest struct {
 	Manifest
@@ -66,7 +66,7 @@ type WasmManifest struct {
 	} `json:"limits"`
 }
 
-// SecretDecl is one secret a plugin may read with mq_secret.
+// SecretDecl is one secret an extension may read with mq_secret.
 type SecretDecl struct {
 	ID       string `json:"id"`
 	Label    string `json:"label,omitempty"`
@@ -91,14 +91,14 @@ type reply struct {
 	BodyB64 string            `json:"body_b64"`
 }
 
-// runtime is shared by every wasm plugin: one compile cache on disk, so a
-// restart does not compile each plugin again.
+// runtime is shared by every wasm extension: one compile cache on disk, so a
+// restart does not compile each extension again.
 type runtime struct {
 	cache wazero.CompilationCache
 	log   *slog.Logger
 
 	kvMu sync.Mutex
-	kvs  map[string]*kvStore // one store per kv.json, shared by every version of a plugin
+	kvs  map[string]*kvStore // one store per kv.json, shared by every version of an extension
 }
 
 func newRuntime(dir string, log *slog.Logger) *runtime {
@@ -106,7 +106,7 @@ func newRuntime(dir string, log *slog.Logger) *runtime {
 	if dir != "" {
 		c, err := wazero.NewCompilationCacheWithDir(filepath.Join(dir, ".cache"))
 		if err != nil {
-			log.Warn("plugin compile cache off", "err", err)
+			log.Warn("extension compile cache off", "err", err)
 		} else {
 			rt.cache = c
 		}
@@ -130,7 +130,7 @@ func (rt *runtime) kvFor(path string) *kvStore {
 	return s
 }
 
-// dropKV forgets a store and stops it writing, so a removed plugin's data
+// dropKV forgets a store and stops it writing, so a removed extension's data
 // stays removed while its last calls finish.
 func (rt *runtime) dropKV(path string) {
 	rt.kvMu.Lock()
@@ -144,10 +144,10 @@ func (rt *runtime) dropKV(path string) {
 	}
 }
 
-// wasmPlugin is one loaded module and its pool of instances.
-type wasmPlugin struct {
+// wasmExtension is one loaded module and its pool of instances.
+type wasmExtension struct {
 	id      string
-	dir     string // <data>/plugins/<id>: kv.json, secrets.json
+	dir     string // <data>/extensions/<id>: kv.json, secrets.json
 	man     *WasmManifest
 	sha     string
 	rt      *runtime
@@ -160,11 +160,11 @@ type wasmPlugin struct {
 	allowed []string
 }
 
-// compile turns wasm bytes into a ready plugin. It compiles once with the host
-// ceilings to read the manifest, then again with the plugin's own limits when
+// compile turns wasm bytes into a ready extension. It compiles once with the host
+// ceilings to read the manifest, then again with the extension's own limits when
 // they are lower (the second compile comes from the cache).
-func (rt *runtime) compile(ctx context.Context, id, dir string, wasm []byte, secrets func(string, string) string) (*wasmPlugin, error) {
-	w := &wasmPlugin{id: id, dir: dir, rt: rt, sha: sha256hex(wasm)}
+func (rt *runtime) compile(ctx context.Context, id, dir string, wasm []byte, secrets func(string, string) string) (*wasmExtension, error) {
+	w := &wasmExtension{id: id, dir: dir, rt: rt, sha: sha256hex(wasm)}
 	if dir != "" {
 		w.kv = rt.kvFor(filepath.Join(dir, "kv.json"))
 	} else {
@@ -192,7 +192,7 @@ func (rt *runtime) compile(ctx context.Context, id, dir string, wasm []byte, sec
 }
 
 // readManifest calls the manifest export with no host functions beyond stubs
-// that refuse everything, so a plugin cannot do anything before it is approved.
+// that refuse everything, so an extension cannot do anything before it is approved.
 func (rt *runtime) readManifest(ctx context.Context, wasm []byte) (*WasmManifest, error) {
 	m, err := rt.readManifestOnce(ctx, wasm, rt.cache)
 	if err != nil && rt.cache != nil {
@@ -210,12 +210,12 @@ func (rt *runtime) readManifestOnce(ctx context.Context, wasm []byte, cache waze
 	defer code.Close(context.Background())
 	inst, err := code.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: moduleConfig()})
 	if err != nil {
-		return nil, errors.New("plugin would not start")
+		return nil, errors.New("extension would not start")
 	}
 	defer inst.Close(context.Background())
 	_, out, err := inst.CallWithContext(ctx, "manifest", nil)
 	if err != nil {
-		return nil, errors.New("plugin has no working manifest export")
+		return nil, errors.New("extension has no working manifest export")
 	}
 	var r reply
 	if err := json.Unmarshal(out, &r); err != nil || r.Status != http.StatusOK {
@@ -255,7 +255,7 @@ func (rt *runtime) build(ctx context.Context, wasm []byte, memMB, callS int, fun
 	code, err := rt.buildWith(ctx, wasm, memMB, callS, funcs, rt.cache)
 	if err != nil && rt.cache != nil {
 		if code, err = rt.buildWith(ctx, wasm, memMB, callS, funcs, nil); err == nil {
-			rt.log.Warn("plugin compiled without the cache: delete <data>/plugins/.cache if this repeats")
+			rt.log.Warn("extension compiled without the cache: delete <data>/extensions/.cache if this repeats")
 		}
 	}
 	return code, err
@@ -272,12 +272,12 @@ func (rt *runtime) buildWith(ctx context.Context, wasm []byte, memMB, callS int,
 		Timeout: uint64(callS) * 1000,
 	}, extism.PluginConfig{EnableWasi: true, RuntimeConfig: rc}, funcs)
 	if err != nil {
-		return nil, errors.New("not a usable WebAssembly plugin")
+		return nil, errors.New("not a usable WebAssembly extension")
 	}
 	return code, nil
 }
 
-// moduleConfig gives a plugin real clocks and randomness, and nothing else:
+// moduleConfig gives an extension real clocks and randomness, and nothing else:
 // no files, no environment, no arguments, output discarded.
 func moduleConfig() wazero.ModuleConfig {
 	return wazero.NewModuleConfig().WithSysWalltime().WithSysNanotime().WithSysNanosleep().WithRandSource(rand.Reader)
@@ -285,7 +285,7 @@ func moduleConfig() wazero.ModuleConfig {
 
 // instance takes an idle instance, or makes one while fewer than poolSize
 // are alive; past that it waits for one to come back.
-func (w *wasmPlugin) instance(ctx context.Context) (*extism.Plugin, error) {
+func (w *wasmExtension) instance(ctx context.Context) (*extism.Plugin, error) {
 	select {
 	case p := <-w.pool:
 		return p, nil
@@ -307,7 +307,7 @@ func (w *wasmPlugin) instance(ctx context.Context) (*extism.Plugin, error) {
 	return p, nil
 }
 
-func (w *wasmPlugin) release(p *extism.Plugin, ok bool) {
+func (w *wasmExtension) release(p *extism.Plugin, ok bool) {
 	if ok {
 		select {
 		case w.pool <- p:
@@ -320,26 +320,26 @@ func (w *wasmPlugin) release(p *extism.Plugin, ok bool) {
 }
 
 // call runs one export with the envelope and returns the decoded reply.
-func (w *wasmPlugin) call(ctx context.Context, export string, in []byte) (*reply, error) {
+func (w *wasmExtension) call(ctx context.Context, export string, in []byte) (*reply, error) {
 	p, err := w.instance(ctx)
 	if err != nil {
-		return nil, errors.New("plugin would not start")
+		return nil, errors.New("extension would not start")
 	}
 	_, out, err := p.CallWithContext(ctx, export, in)
 	if err != nil {
 		w.release(p, false)
-		return nil, errors.New("plugin failed")
+		return nil, errors.New("extension failed")
 	}
 	w.release(p, true)
 	var r reply
 	if err := json.Unmarshal(out, &r); err != nil || r.Status == 0 {
-		return nil, errors.New("plugin failed")
+		return nil, errors.New("extension failed")
 	}
 	return &r, nil
 }
 
 // close frees the module and its instances.
-func (w *wasmPlugin) close() {
+func (w *wasmExtension) close() {
 	for {
 		select {
 		case p := <-w.pool:
@@ -352,7 +352,7 @@ func (w *wasmPlugin) close() {
 }
 
 // tick runs the optional tick export (token refresh and the like).
-func (w *wasmPlugin) tick(ctx context.Context) {
+func (w *wasmExtension) tick(ctx context.Context) {
 	if w.man.TickS <= 0 {
 		return
 	}
@@ -374,19 +374,19 @@ func (w *wasmPlugin) tick(ctx context.Context) {
 			_, _, err = p.CallWithContext(ctx, "tick", nil)
 			w.release(p, err == nil)
 			if err != nil {
-				w.rt.log.Warn("plugin tick failed", "id", w.id)
+				w.rt.log.Warn("extension tick failed", "id", w.id)
 			}
 		}
 	}
 }
 
-// transport makes a wasm plugin look like an HTTP service to the rest of the host.
-type transport struct{ w func() *wasmPlugin }
+// transport makes a wasm extension look like an HTTP service to the rest of the host.
+type transport struct{ w func() *wasmExtension }
 
 func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	w := t.w()
 	if w == nil {
-		return jsonResp(r, http.StatusNotFound, "plugin is disabled"), nil
+		return jsonResp(r, http.StatusNotFound, "extension is disabled"), nil
 	}
 	op, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	env := envelope{
@@ -422,8 +422,8 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		err = errors.New("status out of range")
 	}
 	if err != nil {
-		w.rt.log.Warn("plugin call failed", "id", w.id, "op", op)
-		return jsonResp(r, http.StatusBadGateway, "plugin failed"), nil
+		w.rt.log.Warn("extension call failed", "id", w.id, "op", op)
+		return jsonResp(r, http.StatusBadGateway, "extension failed"), nil
 	}
 	body, _ := base64.StdEncoding.DecodeString(rep.BodyB64)
 	resp := &http.Response{
@@ -466,7 +466,7 @@ func hostFn(name string, fn func(ctx context.Context, in []byte) []byte) extism.
 var hostFuncNames = []string{"mq_http", "mq_kv_get", "mq_kv_set", "mq_kv_delete", "mq_kv_list", "mq_secret", "mq_log"}
 
 // refuseAll is every host function answering nothing: used while the
-// manifest is read, before the plugin is approved.
+// manifest is read, before the extension is approved.
 func refuseAll() []extism.HostFunction {
 	out := make([]extism.HostFunction, 0, len(hostFuncNames))
 	for _, n := range hostFuncNames {
@@ -477,7 +477,7 @@ func refuseAll() []extism.HostFunction {
 	return out
 }
 
-func (w *wasmPlugin) hostFuncs() []extism.HostFunction {
+func (w *wasmExtension) hostFuncs() []extism.HostFunction {
 	return []extism.HostFunction{
 		hostFn("mq_http", w.hostHTTP),
 		hostFn("mq_kv_get", func(_ context.Context, k []byte) []byte { return w.kv.get(string(k)) }),
@@ -537,7 +537,7 @@ type httpResp struct {
 	Error   string            `json:"error,omitempty"`
 }
 
-func (w *wasmPlugin) hostHTTP(ctx context.Context, in []byte) []byte {
+func (w *wasmExtension) hostHTTP(ctx context.Context, in []byte) []byte {
 	var q httpReq
 	if err := json.Unmarshal(in, &q); err != nil {
 		return mustJSON(httpResp{Error: "bad request"})
@@ -548,7 +548,7 @@ func (w *wasmPlugin) hostHTTP(ctx context.Context, in []byte) []byte {
 		if u != nil {
 			host = u.Hostname()
 		}
-		w.rt.log.Warn("plugin http refused", "id", w.id, "host", safe(host))
+		w.rt.log.Warn("extension http refused", "id", w.id, "host", safe(host))
 		return mustJSON(httpResp{Error: "host not allowed: " + safe(host)})
 	}
 	body, _ := base64.StdEncoding.DecodeString(q.BodyB64)
@@ -580,7 +580,7 @@ func (w *wasmPlugin) hostHTTP(ctx context.Context, in []byte) []byte {
 		if errors.As(err, &ue) && strings.Contains(ue.Err.Error(), "not allowed") {
 			msg = ue.Err.Error()
 		}
-		w.rt.log.Info("plugin http failed", "id", w.id, "host", u.Hostname(), "why", failReason(ctx, err))
+		w.rt.log.Info("extension http failed", "id", w.id, "host", u.Hostname(), "why", failReason(ctx, err))
 		return mustJSON(httpResp{Error: msg})
 	}
 	defer resp.Body.Close()
@@ -592,11 +592,11 @@ func (w *wasmPlugin) hostHTTP(ctx context.Context, in []byte) []byte {
 	for k := range resp.Header {
 		out.Headers[strings.ToLower(k)] = resp.Header.Get(k)
 	}
-	w.rt.log.Debug("plugin http", "id", w.id, "host", u.Hostname(), "status", resp.StatusCode)
+	w.rt.log.Debug("extension http", "id", w.id, "host", u.Hostname(), "status", resp.StatusCode)
 	return mustJSON(out)
 }
 
-// failReason names why a plugin's request got no answer, in a few fixed words
+// failReason names why an extension's request got no answer, in a few fixed words
 // (never the error text itself, which can carry the link)
 func failReason(ctx context.Context, err error) string {
 	switch {
@@ -626,7 +626,7 @@ func failReason(ctx context.Context, err error) string {
 	return "other"
 }
 
-func (w *wasmPlugin) allowedHost(h string) bool {
+func (w *wasmExtension) allowedHost(h string) bool {
 	h = strings.ToLower(h)
 	for _, a := range w.allowed {
 		a = strings.ToLower(a)
@@ -658,7 +658,7 @@ func hostPatternOK(h string) bool {
 	return strings.ContainsAny(last, "abcdefghijklmnopqrstuvwxyz")
 }
 
-// urlRE finds URLs in a plugin's log line; each is cut to its host.
+// urlRE finds URLs in an extension's log line; each is cut to its host.
 var urlRE = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+`)
 
 // redact keeps only the host of every URL in s.
@@ -671,26 +671,26 @@ func redact(s string) string {
 	})
 }
 
-func (w *wasmPlugin) logLine(level, msg string) {
+func (w *wasmExtension) logLine(level, msg string) {
 	if len(msg) > logMsgMax {
 		msg = msg[:logMsgMax] + " …(cut)"
 	}
 	msg = redact(msg)
 	switch strings.ToLower(level) {
 	case "error":
-		w.rt.log.Error("plugin", "id", w.id, "msg", msg)
+		w.rt.log.Error("extension", "id", w.id, "msg", msg)
 	case "warn", "warning":
-		w.rt.log.Warn("plugin", "id", w.id, "msg", msg)
+		w.rt.log.Warn("extension", "id", w.id, "msg", msg)
 	case "debug", "trace":
-		w.rt.log.Debug("plugin", "id", w.id, "msg", msg)
+		w.rt.log.Debug("extension", "id", w.id, "msg", msg)
 	default:
-		w.rt.log.Info("plugin", "id", w.id, "msg", msg)
+		w.rt.log.Info("extension", "id", w.id, "msg", msg)
 	}
 }
 
 /* ---------- key-value store ---------- */
 
-// kvStore is a plugin's own store: one JSON file, mode 600, written whole
+// kvStore is an extension's own store: one JSON file, mode 600, written whole
 // and atomically on every change. Values are bytes (base64 in the file).
 type kvStore struct {
 	path string
@@ -814,10 +814,10 @@ func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
 func moveAside(path string, log *slog.Logger) {
 	to := path + ".corrupt-" + time.Now().UTC().Format("20060102T150405")
 	if err := os.Rename(path, to); err != nil {
-		log.Error("plugin state file unreadable and could not be moved aside", "file", filepath.Base(path), "err", err)
+		log.Error("extension state file unreadable and could not be moved aside", "file", filepath.Base(path), "err", err)
 		return
 	}
-	log.Error("plugin state file unreadable: kept aside, starting empty", "file", filepath.Base(path), "kept", filepath.Base(to))
+	log.Error("extension state file unreadable: kept aside, starting empty", "file", filepath.Base(path), "kept", filepath.Base(to))
 }
 
 func clamp(v, def, ceil int) int {

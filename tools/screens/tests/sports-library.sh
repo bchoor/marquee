@@ -3,13 +3,13 @@
 # stand-ins only, each check under 2 minutes:
 #  - tools/screens/sports-live-standin.py, DETAIL=1: the Stremio API with SerioussportSync's Abu Dhabi Grand Prix replay
 #    (2025-12-07) and a Cinemeta-like film (tt0111161)
-#  - tools/screens/downloads-standin.py, FILE=1: the Marquee server whose download plugin says event 169 (the Abu Dhabi
+#  - tools/screens/downloads-standin.py, FILE=1: the Marquee server whose download extension says event 169 (the Abu Dhabi
 #    race) has its file (POST /test/file turns it off for L2)
 #  - tools/screens/jellyfin-standin.py: an Episode named "Abu Dhabi Grand Prix - Race" (1080p mp4 MediaSource) and The Shawshank Redemption
 #    (IMDb tt0111161); /Videos/{id}/stream.mp4 serves a test mp4. The app signs in with "testJellyfin" (as home-hub.sh)
 # The replay is opened by remote: Sports > RERUNS > F1 > Abu Dhabi Grand Prix. Prints PASS/FAIL per check.
 #  L1 with the file imported, the replay page's first source card is the Jellyfin copy (its chip JELLYFIN, 1080p);
-#     the plugin's /download/item answer says has_file true
+#     the extension's /download/item answer says has_file true
 #  L2 with hasFile false: no Jellyfin card, Download shows
 #  L3 OK on the Jellyfin card plays it: the player opens and the stand-in Jellyfin serves the test mp4
 #     (/Videos/jf-abu/stream.mp4, bytes sent)
@@ -99,7 +99,7 @@ $A shell pm clear $PKG >/dev/null
 
 # --- L1: the file is in, its Jellyfin copy is the first card
 t=$(date +%s)
-sev=$(curl -s "$LS/plugins/dl/download/item?$evq")
+sev=$(curl -s "$LS/extensions/dl/download/item?$evq")
 start_home; open_replay
 c1=$(waitcard 'JELLYFIN' 20); dump l1-replay
 first=$(echo "$c1" | head -1)
@@ -125,7 +125,7 @@ key 4 1
 # --- L2: no file, no Jellyfin card, Download back
 t=$(date +%s)
 curl -s -X POST -d '{"on": false}' -H 'Content-Type: application/json' 127.0.0.1:$SERVER/test/file >/dev/null
-sev2=$(curl -s "$LS/plugins/dl/download/item?$evq")
+sev2=$(curl -s "$LS/extensions/dl/download/item?$evq")
 start_home; open_replay
 waitnode "Download" 15; sleep 3; dump l2-replay
 c2=$(cards "$OUT/l2-replay.xml"); ic2=$(icons "$OUT/l2-replay.xml")

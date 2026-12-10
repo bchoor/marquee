@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
- * In the player's place while a download plugin fetches a "download first" source (Bikram, 2026-12-04): its progress,
+ * In the player's place while a download extension fetches a "download first" source (Bikram, 2026-12-04): its progress,
  * read every 5 s from the server's /downloads, and the film starts by itself when it is ready. Cancel (or Back) only
  * closes this screen: the download goes on, the Sources card says DOWNLOADING 42%, and picking it again comes back here.
  */
@@ -89,7 +89,7 @@ class DownloadActivity : AppCompatActivity() {
         } else follow(send = false)
     }
 
-    /** Watches the server's queue every 5 s until it can play; [send] first hands the stream to the plugin, which starts the download */
+    /** Watches the server's queue every 5 s until it can play; [send] first hands the stream to the extension, which starts the download */
     private fun follow(send: Boolean) {
         lifecycleScope.launch {
             if (send) {
@@ -107,7 +107,7 @@ class DownloadActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (!done) {
                     val read = try { withContext(Dispatchers.IO) { Downloads.fetch(listOf(hash)) }; true } catch (_: Exception) { false }
-                    // the server's word, else this TV's own note that it was sent (a plugin can take a while to list it)
+                    // the server's word, else this TV's own note that it was sent (an extension can take a while to list it)
                     val st = Downloads.status(source)
                     if (st != null && !st.sent) listed = true
                     if (read && st == null && listed) { gone(); return@repeatOnLifecycle }
@@ -149,7 +149,7 @@ class DownloadActivity : AppCompatActivity() {
         note("shows ${st.percent}% ready=${st.ready} state=${st.state} peers=${st.peers}")
     }
 
-    /** Listed, then gone (the plugin cancels a download nobody shares): say so, then close */
+    /** Listed, then gone (the extension cancels a download nobody shares): say so, then close */
     private fun gone() {
         if (done) return
         done = true

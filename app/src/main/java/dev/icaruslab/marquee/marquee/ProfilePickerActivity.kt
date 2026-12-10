@@ -41,14 +41,14 @@ class ProfilePickerActivity : AppCompatActivity() {
         }
     }
 
-    private fun names() = listOf("") + Plugins.profiles
-    private fun show(): List<String> = gate.showPicker(names(), Plugins.profile, { open(it) }) { ProfileUi.manage(this) { show() } }
+    private fun names() = listOf("") + Extensions.profiles
+    private fun show(): List<String> = gate.showPicker(names(), Extensions.profile, { open(it) }) { ProfileUi.manage(this) { show() } }
 
     /** A profile picked: its own sign-ins from the Nuvio account, then Home, then a Play Next card's title or a video cut off by a crash */
     private fun open(name: String) {
         if (picked) return
         picked = true
-        Plugins.useProfile(name)
+        Extensions.useProfile(name)
         gate.release(name)
         lifecycleScope.launch {
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } }
@@ -70,7 +70,7 @@ class ProfilePickerActivity : AppCompatActivity() {
         if (event.keyCode != KeyEvent.KEYCODE_BACK || picked) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_UP) when {
             gate.pinShown -> gate.closePin()
-            intent.getBooleanExtra(SWITCH, false) -> open(Plugins.profile)
+            intent.getBooleanExtra(SWITCH, false) -> open(Extensions.profile)
             else -> quitMarquee()
         }
         return true

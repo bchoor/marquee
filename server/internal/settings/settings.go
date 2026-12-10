@@ -20,10 +20,10 @@ var Keys = map[string]bool{ // name -> secret
 	"JELLYFIN_URL":     false,
 	"JELLYFIN_API_KEY": true,
 	"TMDB_TOKEN":       true,
-	// JSON the plugin pages keep here: the catalogs (their tokens included)
-	// and the HTTP plugins added by address. Never sent back as is.
-	"PLUGIN_CATALOGS": true,
-	"PLUGIN_HTTP":     true,
+	// JSON the extension pages keep here: the catalogs (their tokens included)
+	// and the HTTP extensions added by address. Never sent back as is.
+	"EXTENSION_CATALOGS": true,
+	"EXTENSION_HTTP":     true,
 }
 
 // Store is the file and the environment under it.
@@ -39,6 +39,15 @@ func Open(dataDir string, env func(string) string) *Store {
 	s := &Store{path: filepath.Join(dataDir, "settings.json"), vals: map[string]string{}, env: env}
 	if b, err := os.ReadFile(s.path); err == nil {
 		_ = json.Unmarshal(b, &s.vals)
+	}
+	// the two keys the extension pages keep here were named for plugins
+	for old, now := range map[string]string{"PLUGIN_CATALOGS": "EXTENSION_CATALOGS", "PLUGIN_HTTP": "EXTENSION_HTTP"} {
+		if v, ok := s.vals[old]; ok {
+			if _, have := s.vals[now]; !have {
+				s.vals[now] = v
+			}
+			delete(s.vals, old)
+		}
 	}
 	for k := range s.vals {
 		if _, ok := Keys[k]; !ok {

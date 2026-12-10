@@ -12,7 +12,7 @@ restarted app must refresh. Every request is logged as "METHOD PATH" (grant type
 
 POST /test/hub {"on": true} (tools/screens/tests/home-hub.sh): profile 1 gains "Stand-in Streaming" (catalogs
 Netflix movies and shows, HBO Max movies, Popular movies), the Stremio library has a title part-way and one on My List,
-a stand-in Jellyfin answers under /jf, a Marquee server under / serves the "hulu" plugin's Up next, and the profiles'
+a stand-in Jellyfin answers under /jf, a Marquee server under / serves the "hulu" extension's Up next, and the profiles'
 My Lists (sync_*_library: profile 2 has one film) are kept; /test/library shows them and every library call. Each profile
 has watch progress (sync_pull_watch_progress), and Stand-in Cinemeta answers title details.
 """
@@ -95,10 +95,10 @@ class H(BaseHTTPRequestHandler):
             it = {"Id": "j2" if series else "j1", "Name": "JF Show" if series else "JF Movie", "Type": "Series" if series else "Movie",
                   "ProviderIds": {"Imdb": "tt0108778" if series else "tt0076759"}, "ImageTags": {"Primary": "x"}}
             return self.send(200, {"Items": [it]})
-        if u.path == "/plugins/hulu/stremio/manifest.json":
-            return self.send(200, {"id": "marquee.plugin.hulu", "name": "Hulu", "version": "1.0.0", "resources": ["catalog"], "types": ["series"],
+        if u.path == "/extensions/hulu/stremio/manifest.json":
+            return self.send(200, {"id": "marquee.extension.hulu", "name": "Hulu", "version": "1.0.0", "resources": ["catalog"], "types": ["series"],
                                    "catalogs": [{"type": "series", "id": "upnext", "name": "Up next"}]})
-        if u.path == "/plugins/hulu/stremio/catalog/series/upnext.json":
+        if u.path == "/extensions/hulu/stremio/catalog/series/upnext.json":
             return self.send(200, {"metas": [{"id": "hulu:show1", "type": "series", "name": "Hulu Show", "poster": BASE + "/img/p.png"}]})
         if u.path.startswith("/addon/streaming/catalog/"):
             t, c = u.path.split("/")[4], u.path.split("/")[5].replace(".json", "")

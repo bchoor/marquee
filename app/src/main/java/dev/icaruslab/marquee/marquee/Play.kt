@@ -238,7 +238,7 @@ object Play : PlaybackBus.Listener {
         Prefs.setText("last_source:$videoId", source.key)
         // no add-on subtitles up front (Bikram, 2026-11-27): the file's own tracks play, and the subtitle
         // menu's "Find subtitles…" asks the add-ons (OpenSubtitles) only when he wants one. A stream's own
-        // subtitle files (a plugin's, marquee-server docs/plugins.md) are its tracks, like a file's, so they come along
+        // subtitle files (an extension's, marquee-server docs/extensions.md) are its tracks, like a file's, so they come along
         val subtitles = JSONArray()
         source.json.optJSONArray("subtitles")?.let { own ->
             for (i in 0 until own.length()) own.optJSONObject(i)?.takeIf { it.optString("url").isNotEmpty() }?.let { subtitles.put(JSONObject(it.toString())) }
@@ -263,10 +263,10 @@ object Play : PlaybackBus.Listener {
             // how long the title is: a file far shorter than it is a failed-file clip (0: not known)
             .put("titleMs", titleMs)
         source.headers?.let { stream.put("headers", it) }
-        // a plugin's stream: DASH, and the licence URL the TV's own Widevine asks (marquee-server docs/plugins.md)
+        // an extension's stream: DASH, and the licence URL the TV's own Widevine asks (marquee-server docs/extensions.md)
         source.json.optString("manifestType").ifEmpty { null }?.let { stream.put("manifestType", it) }
         source.json.optJSONObject("drm")?.let { stream.put("drm", it) }
-        // how to get scrub pictures for a stream this TV cannot read itself (marquee-server docs/plugins.md, ScrubImages)
+        // how to get scrub pictures for a stream this TV cannot read itself (marquee-server docs/extensions.md, ScrubImages)
         source.json.optJSONObject("scrub")?.let { stream.put("scrub", it) }
         // debug builds only (HomeActivity "testDeadAfterMs"): the first try waits that long for its first picture, a fallback the usual 20 s
         if (dev.icaruslab.marquee.BuildConfig.DEBUG && !fallback) Prefs.text("test_dead_after").toLongOrNull()?.takeIf { it > 0 }?.let { stream.put("deadAfterMs", it) }
@@ -318,7 +318,7 @@ object Play : PlaybackBus.Listener {
         // kept until the player closes or is left on purpose: if the app dies first (a crash, a kill, an
         // install over it), the next launch reopens this video at its spot (Bikram, 2026-11-29)
         armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
-            .put("label", episodeLabel).put("cut", playingCut).put("profile", Plugins.profile).put("pid", android.os.Process.myPid()).toString()
+            .put("label", episodeLabel).put("cut", playingCut).put("profile", Extensions.profile).put("pid", android.os.Process.myPid()).toString()
         Prefs.setText(INTERRUPTED, armed)
         Timber.tag("MarqueeLog").i("playback start ${item.name} host ${LogFile.host(source.url)} from ${resumeMs / 1000}s")
         PlaybackBus.started(json)
@@ -455,7 +455,7 @@ object Play : PlaybackBus.Listener {
     @Volatile var nuvioList: List<Item>? = null
     @Volatile var traktList: List<Item>? = null
 
-    private val onNuvio: Boolean get() = Nuvio.signedIn && !Plugins.isStremio(Plugins.profile)
+    private val onNuvio: Boolean get() = Nuvio.signedIn && !Extensions.isStremio(Extensions.profile)
 
     /** My List as shown: the account's list first, then Trakt's titles it doesn't have */
     val list: List<Item> get() {
@@ -476,23 +476,23 @@ object Play : PlaybackBus.Listener {
      * during the read come back here through Session.ensureAddons).
      */
     suspend fun readLibrary(): List<JSONObject> {
-        if (!Nuvio.signedIn || Plugins.isStremio(Plugins.profile)) return Api.library()
+        if (!Nuvio.signedIn || Extensions.isStremio(Extensions.profile)) return Api.library()
         if (readingNuvio) return emptyList()
         readingNuvio = true
-        try { return Nuvio.progress(Plugins.profile) } finally { readingNuvio = false }
+        try { return Nuvio.progress(Extensions.profile) } finally { readingNuvio = false }
     }
     @Volatile private var readingNuvio = false
 
     /** A Nuvio profile's spot also goes to its Nuvio progress (Bikram, 2026-12-03: "it needs to be both") */
     fun toNuvio(entry: JSONObject) {
-        if (!Nuvio.signedIn || Plugins.isStremio(Plugins.profile)) return
-        val key = Plugins.profile
+        if (!Nuvio.signedIn || Extensions.isStremio(Extensions.profile)) return
+        val key = Extensions.profile
         scope.launch { try { Nuvio.saveProgress(key, entry); note("nuvio progress ${entry.optString("_id")} at ${entry.optJSONObject("state")?.optLong("timeOffset")}") } catch (_: Exception) { } }
     }
 
     /** Reads My List's Nuvio and Trakt parts again (the Stremio library's is read with the library itself) */
     suspend fun refreshList() {
-        if (onNuvio) nuvioList = try { Nuvio.library(Plugins.profile) } catch (_: Exception) { nuvioList }
+        if (onNuvio) nuvioList = try { Nuvio.library(Extensions.profile) } catch (_: Exception) { nuvioList }
         if (Trakt.signedIn) traktList = Trakt.watchlist() ?: traktList
     }
 
@@ -504,7 +504,7 @@ object Play : PlaybackBus.Listener {
         try {
             // queued until Trakt takes it (Trakt.flush)
             if (Trakt.signedIn) { Trakt.setWatchlist(item, on); traktList = edit(traktList ?: emptyList()) }
-            if (onNuvio) { Nuvio.setInLibrary(Plugins.profile, item, on); nuvioList = edit(nuvioList ?: emptyList()) }
+            if (onNuvio) { Nuvio.setInLibrary(Extensions.profile, item, on); nuvioList = edit(nuvioList ?: emptyList()) }
             else {
                 val entry = Api.libraryItem(library[item.id], item).put("removed", !on).put("temp", false)
                 Api.libraryPut(entry)
@@ -519,7 +519,7 @@ object Play : PlaybackBus.Listener {
         Trakt.setWatchlist(item, false)
         traktList = traktList?.filter { it.id != item.id }
         if (onNuvio && nuvioList?.any { it.id == item.id } == true) scope.launch {
-            try { Nuvio.setInLibrary(Plugins.profile, item, false) } catch (_: Exception) { }
+            try { Nuvio.setInLibrary(Extensions.profile, item, false) } catch (_: Exception) { }
         }
         nuvioList = nuvioList?.filter { it.id != item.id }
     }
@@ -597,8 +597,8 @@ object Play : PlaybackBus.Listener {
         val report = when { pauseSent -> "paused"; !paused && now - sentAt >= 10_000 -> "playing"; else -> null }
         if (report != null) sentAt = now
         WatchState.stopped(item, playingVideo, positionMs, durationMs, done = false, report = report, cut = playingCut)
-        // a plugin's title stays out of the Stremio library (the plugin keeps its own Up next)
-        if (Plugins.ownsId(item.id)) return
+        // an extension's title stays out of the Stremio library (the extension keeps its own Up next)
+        if (Extensions.ownsId(item.id)) return
         val entry = Api.libraryItem(library[item.id], item).put("removed", false)
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)

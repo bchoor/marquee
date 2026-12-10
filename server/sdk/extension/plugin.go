@@ -1,6 +1,6 @@
 //go:build wasip1
 
-package plugin
+package extension
 
 import (
 	"bytes"
@@ -182,7 +182,7 @@ func (transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// KVGet reads a key from the plugin's store; nil when it is not set.
+// KVGet reads a key from the extension's store; nil when it is not set.
 func KVGet(key string) []byte {
 	b := call(mqKVGet, []byte(key))
 	if len(b) == 0 {

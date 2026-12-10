@@ -1,6 +1,6 @@
-package plugins
+package extensions
 
-// What the admin page's Configure and Test need from a plugin that is already
+// What the admin page's Configure and Test need from an extension that is already
 // set up: its settings form (GET/PUT /settings) and a live check of its routes.
 // Nothing here logs a path or a query; answers shown on the page have every URL
 // cut to its host.
@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// SettingField is one field of a plugin's own settings form. A secret's value
+// SettingField is one field of an extension's own settings form. A secret's value
 // is never passed on: Set says whether it holds one.
 type SettingField struct {
 	ID    string `json:"id"`
@@ -41,7 +41,7 @@ type TestResult struct {
 	At    time.Time  `json:"at"`
 }
 
-// scrubURLs cuts every URL in text to its host (plugin errors can echo links
+// scrubURLs cuts every URL in text to its host (extension errors can echo links
 // that carry keys) and shortens it for the page.
 func scrubURLs(s string) string {
 	s = redact(s)
@@ -51,9 +51,9 @@ func scrubURLs(s string) string {
 	return s
 }
 
-// pcall makes one request to a plugin the way the host does (token, transport)
+// pcall makes one request to an extension the way the host does (token, transport)
 // and reads up to 4 MB. The error never holds the URL.
-func (h *Host) pcall(ctx context.Context, p *plugin, method, path string, body []byte) (int, []byte, error) {
+func (h *Host) pcall(ctx context.Context, p *extension, method, path string, body []byte) (int, []byte, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -87,11 +87,11 @@ func answerError(code int, b []byte) string {
 	return fmt.Sprintf("answered %d", code)
 }
 
-// Test reads the plugin's manifest and, when it lists download, its queue.
+// Test reads the extension's manifest and, when it lists download, its queue.
 func (h *Host) Test(ctx context.Context, id string) (*TestResult, error) {
 	p := h.get(id)
 	if p == nil {
-		return nil, errors.New("no plugin " + safe(id))
+		return nil, errors.New("no extension " + safe(id))
 	}
 	res := &TestResult{OK: true, At: time.Now().UTC()}
 	step := func(name string, ok bool, detail string) {
@@ -99,7 +99,7 @@ func (h *Host) Test(ctx context.Context, id string) (*TestResult, error) {
 		res.OK = res.OK && ok
 	}
 	if p.isDisabled() {
-		step("manifest", false, "the plugin is turned off")
+		step("manifest", false, "the extension is turned off")
 		return res, nil
 	}
 	code, b, err := h.pcall(ctx, p, http.MethodGet, "/manifest", nil)
@@ -114,7 +114,7 @@ func (h *Host) Test(ctx context.Context, id string) (*TestResult, error) {
 	case m.ID != id:
 		step("manifest", false, fmt.Sprintf("manifest id %q does not match %q", safe(m.ID), id))
 	case m.API != API:
-		step("manifest", false, fmt.Sprintf("plugin speaks api %d, host speaks %d", m.API, API))
+		step("manifest", false, fmt.Sprintf("extension speaks api %d, host speaks %d", m.API, API))
 	default:
 		step("manifest", true, strings.TrimSpace(scrubURLs(m.Name)+" "+scrubURLs(m.Version)))
 	}
@@ -134,27 +134,27 @@ func (h *Host) Test(ctx context.Context, id string) (*TestResult, error) {
 			step("download queue", true, fmt.Sprintf("%d in the queue", len(q.Queue)))
 		}
 	}
-	h.check(ctx, p) // the plugin list shows what this test saw
+	h.check(ctx, p) // the extension list shows what this test saw
 	return res, nil
 }
 
-func (h *Host) settingsPlugin(id string) (*plugin, error) {
+func (h *Host) settingsExtension(id string) (*extension, error) {
 	p := h.get(id)
 	if p == nil || p.isDisabled() {
-		return nil, errors.New("no plugin " + safe(id))
+		return nil, errors.New("no extension " + safe(id))
 	}
 	p.mu.Lock()
 	m := p.st.Manifest
 	p.mu.Unlock()
 	if m == nil || !hasCap(m, "settings") {
-		return nil, errors.New("the plugin has no settings of its own")
+		return nil, errors.New("the extension has no settings of its own")
 	}
 	return p, nil
 }
 
-// SettingsForm reads the plugin's GET /settings, secrets without their values.
+// SettingsForm reads the extension's GET /settings, secrets without their values.
 func (h *Host) SettingsForm(ctx context.Context, id string) ([]SettingField, error) {
-	p, err := h.settingsPlugin(id)
+	p, err := h.settingsExtension(id)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (h *Host) SettingsForm(ctx context.Context, id string) ([]SettingField, err
 		Fields []SettingField `json:"fields"`
 	}
 	if json.Unmarshal(b, &in) != nil {
-		return nil, errors.New("the plugin's settings are not valid JSON")
+		return nil, errors.New("the extension's settings are not valid JSON")
 	}
 	for i := range in.Fields {
 		f := &in.Fields[i]
@@ -190,9 +190,9 @@ func (h *Host) SettingsForm(ctx context.Context, id string) ([]SettingField, err
 	return in.Fields, nil
 }
 
-// PutSettings passes {"<id>": value} on to the plugin's PUT /settings.
+// PutSettings passes {"<id>": value} on to the extension's PUT /settings.
 func (h *Host) PutSettings(ctx context.Context, id string, vals map[string]any) error {
-	p, err := h.settingsPlugin(id)
+	p, err := h.settingsExtension(id)
 	if err != nil {
 		return err
 	}
