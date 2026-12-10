@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Marquee: privacy</title>
 <meta name="description" content="Marquee collects nothing: no analytics, ads or crash reporting.">
+<link rel="canonical" href="https://marquee.icaruslab.dev/privacy">
+<meta property="og:title" content="Marquee: privacy">
+<meta property="og:description" content="Marquee collects nothing: no analytics, ads or crash reporting.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://marquee.icaruslab.dev/privacy">
+<meta name="twitter:card" content="summary">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -16,13 +22,19 @@
     <p class="date">Updated 10 December 2026</p>
     <p><b>Marquee collects nothing.</b> It has no analytics, no ads and no crash reporting, and the developer runs no server for it. The developer never receives any information about you or what you watch.</p>
     <h2>What stays on your TV</h2>
-    <p>Your settings, profiles, watch progress, search history, and the sign-in sessions for services you connect (for example a Stremio, Nuvio, Jellyfin, Emby or Trakt session, or an OMDb key you type in). They are kept in Marquee's private storage on the TV and are deleted when you uninstall Marquee or clear its data. Passwords are sent only to the service you sign in to; Marquee keeps the session that service gives back, never the password.</p>
+    <p>Your settings, profiles, watch progress, search history, and the sign-in sessions for services you connect (for example a Stremio, Nuvio, Jellyfin or Trakt session). They are kept in Marquee's private storage on the TV and are deleted when you uninstall Marquee or clear its data. Passwords are sent only to the service you sign in to; Marquee keeps the session that service gives back, never the password.</p>
+    <h2>What goes to services you connect</h2>
+    <ul>
+      <li><b>Trakt</b>, if you connect it: your watch history, watchlist and what is playing, so Trakt can keep track.</li>
+      <li><b>Nuvio</b>, if you sign in: Marquee reads your profiles and add-ons from it. A Jellyfin sign-in made in Marquee and the address of your own marquee-server are also saved to your Nuvio account, so your other TVs signed in to it get them.</li>
+      <li><b>Your own marquee-server</b>, if you set one up: favourite and recent channels, pinned collections, add-on order and the channel playlist, so every TV in the house shows the same. Sign-ins and tokens are not sent there.</li>
+    </ul>
     <h2>Who Marquee talks to</h2>
-    <p>Only the services you use, directly from your TV: the media servers, add-ons and playlists you connect; Stremio's public catalog and artwork services for titles and pictures; TMDB and OMDb for posters, details and ratings; Trakt and Nuvio if you connect them; and YouTube for trailers. Each of those services has its own privacy policy. Connections to a media server on your home network may use plain HTTP if that is how your server is set up.</p>
+    <p>Only the services you use, directly from your TV: the media servers, add-ons and playlists you connect; your own marquee-server if you set one up; Stremio's public catalog and artwork services for titles and pictures; TMDB for posters, details and ratings; Trakt and Nuvio if you connect them; and YouTube for trailers. Each of those services has its own privacy policy. Connections to a media server on your home network may use plain HTTP if that is how your server is set up.</p>
     <h2>The optional sidecar</h2>
     <p>marquee-server is software you run yourself, on your own machine. What it stores (scrub pictures, shared settings, plugin data) stays on that machine. The developer has no access to it.</p>
     <h2>This website</h2>
-    <p>This site sets no cookies, runs no analytics and loads nothing from other sites. Its host, Cloudflare, handles the network requests needed to serve the pages.</p>
+    <p>This site sets no cookies. It counts page views with Cloudflare Web Analytics, which works without cookies and does not follow you across sites; that is the one script it loads from another site. Its host, Cloudflare, handles the network requests needed to serve the pages.</p>
     <h2>Children</h2>
     <p>Marquee is not directed at children and collects no data from anyone.</p>
     <h2>Changes</h2>

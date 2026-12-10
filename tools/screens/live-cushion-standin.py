@@ -17,6 +17,8 @@ Sources for the source checks (tools/screens/tests/live-probe.sh), each its own 
 - MEDIA_DIR/playlist.m3u, when there, is the channel list served
 - /vod.m3u8: every segment and an end (a rerun: not live)
 - /s/m/..., /s/one/...: the /m/ and /one/ sources under /s/, where a title page's test sources live
+- /f/<film>/<height>-<lang>-<mbps>/...: the same as /m/, from MEDIA_DIR/f/<film>/h<height> (the README's Live TV tour,
+  one film a channel; tools/demo/prep.sh)
 Usage: live-cushion-standin.py PORT LOGFILE MEDIA_DIR [MBPS_PATTERN]"""
 import os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,7 +56,13 @@ def send_at(w, body, mbps):
         if ahead > 0: time.sleep(ahead)
 
 OWNER = [None]
-SRC = re.compile(r"^/(m|one)/(\d+)-([a-z]{2,3})-(\d+)/(index\.m3u8|live\.m3u8|s(\d+)\.ts)$")
+SRC = re.compile(r"^/(m|one|f/\w+)/(\d+)-([a-z]{2,3})-(\d+)/(index\.m3u8|live\.m3u8|s(\d+)\.ts)$")
+COUNTS = {}
+
+def count_in(d):
+    # segments in a source's folder (the film channels each have their own)
+    if d not in COUNTS: COUNTS[d] = len([f for f in os.listdir(d) if f.endswith(".ts")]) if os.path.isdir(d) else 0
+    return COUNTS[d]
 
 def gap_until(p):
     # "TIME" holds every request; "TIME PREFIX" only those whose path starts with PREFIX (one source)
@@ -64,15 +72,18 @@ def gap_until(p):
         return float(parts[0]) if parts else 0.0
     except (OSError, ValueError): return 0.0
 
-def media_playlist(clock, seg_dir="h/"):
-    # starts with a full window, so a channel opens like a real one
-    newest = min(WINDOW + int((time.time() - T0) / SEG), COUNT)
+def media_playlist(clock, seg_dir="h/", count=None):
+    # starts with a full window, so a channel opens like a real one; a film channel loops its segments
+    count = COUNT if count is None else count
+    newest = WINDOW + int((time.time() - T0) / SEG)
+    if count == COUNT: newest = min(newest, COUNT)
     first = max(0, newest - WINDOW)
     lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:%d" % SEG, "#EXT-X-MEDIA-SEQUENCE:%d" % first]
     for i in range(first, newest):
         if clock:
             at = T0 + (i - WINDOW) * SEG
             lines.append("#EXT-X-PROGRAM-DATE-TIME:" + time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at)) + ".%03dZ" % int((at % 1) * 1000))
+        if count != COUNT and i > 0 and i % count == 0: lines.append("#EXT-X-DISCONTINUITY")
         lines += ["#EXTINF:%d.0," % SEG, "%ss%d.ts" % (seg_dir, i)]
     return "\n".join(lines) + "\n"
 
@@ -102,9 +113,15 @@ class H(BaseHTTPRequestHandler):
                         '#EXT-X-STREAM-INF:BANDWIDTH=8200000,RESOLUTION=%dx%d,AUDIO="a"\nlive.m3u8\n' % (lang, lang, h * 16 // 9, h)).encode()
                 kind = "application/vnd.apple.mpegurl"
             elif leaf == "live.m3u8":
-                body = media_playlist(True, "").encode(); kind = "application/vnd.apple.mpegurl"
+                film = host[2:] if host.startswith("f/") else None
+                cnt = count_in(os.path.join(MEDIA, "f", film, "h%d" % h)) if film else None
+                body = media_playlist(True, "", cnt).encode(); kind = "application/vnd.apple.mpegurl"
             else:
-                path = os.path.join(MEDIA, "h" if h == 720 else "h%d" % h, "s%s.ts" % n)
+                if host.startswith("f/"):
+                    d = os.path.join(MEDIA, "f", host[2:], "h%d" % h)
+                    path = os.path.join(d, "s%d.ts" % (int(n) % max(1, count_in(d))))
+                else:
+                    path = os.path.join(MEDIA, "h" if h == 720 else "h%d" % h, "s%s.ts" % n)
                 if not os.path.isfile(path): self.send_error(404); return
                 with open(path, "rb") as f: body = f.read()
                 kind = "video/mp2t"; pace = mbps

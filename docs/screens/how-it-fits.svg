@@ -10,7 +10,7 @@
   <rect x="20" y="70" width="300" height="120" rx="12" fill="#fff" stroke="#c4dad2" stroke-width="2"/>
   <text x="40" y="104" font-size="22" font-weight="700" fill="#14201c">Content sources</text>
   <text x="40" y="134" font-size="16" fill="#3d4a45">Stremio and Nuvio add-ons,</text>
-  <text x="40" y="158" font-size="16" fill="#3d4a45">Jellyfin or Emby, M3U playlists</text>
+  <text x="40" y="158" font-size="16" fill="#3d4a45">Jellyfin, M3U playlists</text>
   <rect x="20" y="220" width="300" height="100" rx="12" fill="#fff" stroke="#c4dad2" stroke-width="2"/>
   <text x="40" y="254" font-size="22" font-weight="700" fill="#14201c">Info</text>
   <text x="40" y="284" font-size="16" fill="#3d4a45">TMDB details, Trakt progress</text>

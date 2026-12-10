@@ -653,9 +653,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
     }
 
-    /** Signed out: Nuvio's sign-in first (it offers a Stremio account too) */
+    /** Signed out: the Stremio or Nuvio chooser */
     private fun signIn() {
-        startActivity(Intent(this, NuvioLoginActivity::class.java))
+        startActivity(Intent(this, SetupActivity::class.java))
         finish()
     }
 

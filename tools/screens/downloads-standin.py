@@ -24,10 +24,13 @@ Every call is logged to LOGFILE as "METHOD path" (grabs as "GRAB item release ti
 links and bodies are never logged.
 KINDS=movie (or any comma list) limits the kinds the plugin takes (sports-page.sh: no events).
 DEMO_FILM="tt2285752|Tears of Steel|Tears.of.Steel.2012" (README clip, tools/demo): that film's releases carry its name, a grab
-of it reaches 100% in about 12 s and is then "ready" with its file, and DEMO_DONE (a path) is written then, so the stand-in
-Jellyfin (its DEMO_DONE) lists the film in the library. PLUGIN_NAME: the name the plugin gives (default "Test downloads").
+of it downloads at a home line's speed (25 to 60 MB/s, changing a little every second; Bikram, 2026-12-09: "675 megabytes per
+second just doesn't make sense"), its percent and time left following from its size, and once at 100% it is "ready" with its
+file, and DEMO_DONE (a path) is written then, so the stand-in Jellyfin (its DEMO_DONE) lists the film in the library.
+  GET  /test/jump?s=<seconds>                 (test only) moves every demo download that many seconds on, so a clip can cut the
+                                              wait (shown in the clip as a time jump) without speeding the numbers up PLUGIN_NAME: the name the plugin gives (default "Test downloads").
 Usage: downloads-standin.py PORT LOGFILE [FILM_URL]"""
-import json, os, sys, time
+import json, math, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
@@ -70,18 +73,33 @@ STATE = {"grabs": [], "sends": [], "deleted": [], "removed": []}
 
 def demo_item(item): return bool(DEMO) and item == "m-" + DEMO[0]
 
+JUMP = [0.0]   # seconds added by /test/jump
+
+def demo_speed(e):
+    # bytes a second, e seconds after the grab: about 42 MB/s, between about 25 and 60
+    return 42e6 + 12e6 * math.sin(0.7 * e) + 6e6 * math.sin(1.9 * e)
+
+def demo_done(e):
+    # bytes after e seconds: demo_speed summed (its integral)
+    return 42e6 * e + 12e6 / 0.7 * (1 - math.cos(0.7 * e)) + 6e6 / 1.9 * (1 - math.cos(1.9 * e))
+
+def demo_elapsed(g): return time.time() - g["at"] + JUMP[0]
+
 def pct_of(g):
     if demo_item(g["item"]):
-        p = min(100.0, 10.0 + 7.5 * (time.time() - g["at"]))
+        p = min(100.0, 100.0 * demo_done(demo_elapsed(g)) / g["release"]["size"])
         if p >= 100 and DEMO_DONE and not os.path.exists(DEMO_DONE): open(DEMO_DONE, "w").write(g["item"])
         return p
     return min(95.0, 10.0 + 3.0 * (time.time() - g["at"]))
 
-def entry(key, item, title, pct, size, state, speed, peers):
+def entry(key, item, title, pct, size, state, speed, peers, g=None):
     left = 100 - pct
-    if demo_item(item): speed = int(size * 0.075)   # the demo's 7.5 % a second, so its time left agrees
+    eta = int(left * 30)
+    if g is not None and demo_item(item):
+        # the demo: the speed of this second, and the time left at about the average speed
+        speed = int(demo_speed(demo_elapsed(g))); eta = int(size * left / 100 / 42e6)
     return {"plugin": "dl", "key": key, "item": item, "title": title, "percent": round(pct, 1), "speed": 0 if state == "ready" else speed,
-            "eta_s": 0 if state == "ready" else int(left / 7.5 if demo_item(item) else left * 30), "size": size, "done": int(size * pct / 100), "state": state,
+            "eta_s": 0 if state == "ready" else eta, "size": size, "done": int(size * pct / 100), "state": state,
             "peers": peers, "cancel_in_s": -1}
 
 def queue():
@@ -90,7 +108,7 @@ def queue():
         out.append(entry(h, "", "Film", p, 4_000_000_000, "ready" if p >= 100 else ("queued" if p <= 0 else "downloading"), 18_000_000, 12))
     for k, g in GRABS.items():
         pct = pct_of(g)
-        out.append(entry(k, g["item"], TITLES.get(g["item"], g["item"]), pct, g["release"]["size"], "ready" if pct >= 100 else "downloading", 40_000_000, -1))
+        out.append(entry(k, g["item"], TITLES.get(g["item"], g["item"]), pct, g["release"]["size"], "ready" if pct >= 100 else "downloading", 40_000_000, -1, g))
     return out
 
 def item_state(item):
@@ -123,6 +141,8 @@ class H(BaseHTTPRequestHandler):
                 return
         if method == "POST" and p == "/test/file":
             FILE["on"] = bool(self.body().get("on")); return self.send(200, FILE)
+        if p == "/test/jump":
+            JUMP[0] += float(q.get("s", ["0"])[0]); return self.send(200, {"jump_s": JUMP[0]})
         if p == "/set":
             h = q["hash"][0].lower(); STREAMS[h] = float(q.get("p", ["0"])[0]); return self.send(200, {"ok": True, h: STREAMS[h]})
         if p.startswith("/resolve/"):

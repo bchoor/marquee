@@ -1,8 +1,6 @@
-## What this changes
+## What changed and why
 
-## How you tested it
-(Emulator or device, and the steps.)
+## How it was checked
 
-- [ ] Small and focused
-- [ ] Nothing slow on the main thread; lists use `swapIn`
-- [ ] Copied code is listed in `REUSE.toml` and `NOTICE.md`
+<!-- Public text: no private addresses or host names, e-mails, keys, provider names, or assistant/requester lines.
+     The Text guard check fails the PR if any slip in. -->
