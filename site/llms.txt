@@ -1,0 +1,25 @@
+# Marquee
+
+> Marquee is a small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons. It is free and open source under the GPL-3.0. It hosts no content, ships with no add-ons and collects no data.
+
+Key facts:
+- Native Kotlin app for TV remotes, about 21,000 lines of code and a 4.2 MB download.
+- Fast start: slow on-demand sources usually show a picture in under 10 seconds instead of waiting for the file's index.
+- Scrub pictures for any on-demand video, made on the TV in the background; Jellyfin libraries use their own.
+- Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus and Atmos pass through.
+- Live TV from M3U/M3U8 playlists with an XMLTV guide; during live games it tests other sources and offers a better one.
+- Profiles with QR sign-in from a phone, My List, trailers, a night dimmer and a stream stats panel; Trakt built in.
+- Optional sidecar, marquee-server: one Docker container that adds downloads to your library, shared scrub pictures and settings, and plugins.
+- Install: APKs (marquee-arm32, marquee-arm64) from the latest GitHub release; a Play Store release is in progress.
+
+## Pages
+
+- [Home](https://marquee.icaruslab.dev/): features, clips and install steps
+- [Privacy](https://marquee.icaruslab.dev/privacy): what stays on the TV and what goes to services the viewer connects
+- [Terms of use](https://marquee.icaruslab.dev/terms): licence, no content, responsibilities, no warranty
+
+## Source
+
+- [Source code and README](https://github.com/bchoor/marquee)
+- [Releases](https://github.com/bchoor/marquee/releases/latest)
+- [Issues and feedback](https://github.com/bchoor/marquee/issues)
