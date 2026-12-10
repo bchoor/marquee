@@ -111,13 +111,13 @@ One app for everything, live TV included. Add M3U playlists with an XMLTV guide,
 - **Open protocols.** Stremio and Nuvio add-ons work everywhere in the app, and Trakt is built in. Want JustWatch or something else? Use an add-on, or add a direct integration.
 - **Point your coding agent at it.** The code is small enough for you, or your favourite coding agent, to follow. Ask for the change you want.
 - **An optional sidecar.** [marquee-server](server/README.md) is a small Go service that runs as one Docker container next to the setup you may already have. The app on its own only plays; the sidecar does the jobs a TV app can't do well by itself:
-  - **Downloads.** Press Download on a title and the sidecar hands it to movielib, movielib sends it to your download client, and when the file lands in your library it shows up in Marquee as the Top pick for that title.
+  - **Downloads.** Press Download on a title and the sidecar hands it to your library manager, which sends it to your download client, and when the file lands in your library it shows up in Marquee as the Top pick for that title.
   - **Shared scrub pictures and settings**, so every TV in the house has them.
   - **Plugins**, including WebAssembly ones, for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
 
-![Download on Tears of Steel: the sidecar finds releases through movielib, movielib hands one to the download client, and the finished file becomes the top source, from your own library](docs/screens/download.gif)
+![Download on Tears of Steel: the sidecar finds releases through your library manager, which hands one to the download client, and the finished file becomes the top source, from your own library](docs/screens/download.gif)
 
-*The download flow on the emulator, with stand-ins for movielib, the download client and Jellyfin, and the open film Tears of Steel (© Blender Foundation, CC BY 3.0). The download is shortened and sped up; Marquee itself finds the finished file in the library, ranks it first and plays it.*
+*The download flow on the emulator, with stand-ins for the library manager, the download client and Jellyfin, and the open film Tears of Steel (© Blender Foundation, CC BY 3.0). The download is shortened and sped up; Marquee itself finds the finished file in the library, ranks it first and plays it.*
 
 ![How Marquee fits together: content sources and info feed the app on your TV; the optional sidecar hosts plugins](docs/screens/how-it-fits.svg)
 
@@ -159,6 +159,8 @@ Bug reports and ideas are welcome in [Issues](https://github.com/bchoor/marquee/
 ## Credits
 
 The clips in this README use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel, Elephants Dream), under Creative Commons Attribution. Posters and photos in the search, cast, Discover and Like these chapters come from TMDB.
+
+Built with [Claude Code](https://claude.com/claude-code).
 
 ## Support
 
