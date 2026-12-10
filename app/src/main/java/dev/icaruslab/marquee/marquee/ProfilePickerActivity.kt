@@ -21,10 +21,10 @@ class ProfilePickerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // nobody signed in (Bikram, 2026-12-04: "if there are nothing logged in ... It should just go to the sign in to Nuvio"):
-        // Nuvio's sign-in at once, no Who's watching?; debug builds show the preview unless "testSignedOut"
+        // nobody signed in (Bikram, 2026-12-04: "if there are nothing logged in ... It should just go to the sign in to Nuvio"; 2026-12-10: a Stremio or Nuvio chooser first):
+        // the chooser at once, no Who's watching?; debug builds show the preview unless "testSignedOut"
         if (!Api.signedIn && !BuildConfig.PLAY && (!Api.preview || intent.hasExtra("testSignedOut"))) {
-            startActivity(Intent(this, NuvioLoginActivity::class.java))
+            startActivity(Intent(this, SetupActivity::class.java))
             finish(); return
         }
         gate = StartGate(this)
