@@ -1,6 +1,8 @@
 module github.com/bchoor/marquee/server
 
-go 1.24.0
+go 1.26.0
+
+toolchain go1.26.12
 
 require (
 	github.com/extism/go-pdk v1.1.3

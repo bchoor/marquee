@@ -131,7 +131,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /admin/extensions/{id}/secrets", s.adminExtensionSecrets)
 	mux.HandleFunc("PUT /admin/extensions/{id}/secrets/{name}", s.adminExtensionSecretSet)
 
-	return cors(s.auth(noSandboxedAdmin(s.named(legacyPaths(s, mux)))))
+	return cors(s.auth(noSandboxed(s.named(legacyPaths(s, mux)))))
 }
 
 // named puts the request's client name (X-Marquee-Client, else its address)
@@ -298,16 +298,25 @@ func writeJSON(w http.ResponseWriter, status int, cache string, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// cors adds the permissive CORS header to every
-// response and answers preflights before auth runs.
+// cors answers browsers from other sites only on the Stremio add-on routes
+// (/extensions/{id}/stremio/...), which Stremio's web app calls from its own origin.
+// Everything else is for the TV app and the admin page (same origin), so a page
+// from another site gets no CORS answer and cannot read the server's replies.
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !stremioPath(r.URL.Path) {
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", "*")
-		h.Set("Access-Control-Expose-Headers", "Retry-After, X-Scrub-Final, X-Server-Error, X-Server-Cache, ETag")
 		if r.Method == http.MethodOptions {
-			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Marquee-Client, X-Marquee-Version, X-Marquee-Profile")
+			h.Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			h.Set("Access-Control-Allow-Headers", "Content-Type")
 			h.Set("Access-Control-Max-Age", "86400")
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -316,25 +325,45 @@ func cors(next http.Handler) http.Handler {
 	})
 }
 
-// noSandboxedAdmin refuses /admin/ calls from an opaque origin ("Origin:
-// null"): extension pages are served sandboxed, so an extension's page cannot drive
-// the admin routes even when it can see the token in its own /k/ URL.
-func noSandboxedAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
-		if _, rest, ok := strings.Cut(strings.TrimPrefix(p, "/k/"), "/"); ok && strings.HasPrefix(p, "/k/") {
-			p = "/" + rest
+// stremioPath: /extensions/{id}/stremio/..., also behind a /k/<token>/ prefix.
+func stremioPath(p string) bool {
+	p = stripKey(p)
+	rest, ok := strings.CutPrefix(p, "/extensions/")
+	if !ok {
+		return false
+	}
+	_, op, _ := strings.Cut(rest, "/")
+	return op == "stremio" || strings.HasPrefix(op, "stremio/")
+}
+
+// stripKey drops a /k/<token> prefix from a path (the token itself is checked in auth).
+func stripKey(p string) string {
+	if rest, ok := strings.CutPrefix(p, "/k/"); ok {
+		if _, after, found := strings.Cut(rest, "/"); found {
+			return "/" + after
 		}
-		if strings.HasPrefix(p, "/admin/") && r.Header.Get("Origin") == "null" {
-			writeJSON(w, http.StatusForbidden, "no-store", map[string]string{"error": "admin routes refuse sandboxed pages"})
+	}
+	return p
+}
+
+// noSandboxed refuses calls from an opaque origin ("Origin: null") everywhere but
+// /extensions/...: extension pages are served sandboxed, so an extension's page can
+// call its extension but cannot read the household keys, prefs or admin routes,
+// even when it can see the token in its own /k/ URL.
+func noSandboxed(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") == "null" && !strings.HasPrefix(stripKey(r.URL.Path), "/extensions/") {
+			writeJSON(w, http.StatusForbidden, "no-store", map[string]string{"error": "sandboxed pages may call only extensions"})
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// auth enforces SERVER_TOKEN: "Authorization: Bearer <t>" or a "/k/<t>/" path
-// prefix, which is stripped before routing. /healthz and /icon.png are always open.
+// auth enforces the server token: "Authorization: Bearer <t>" or a "/k/<t>/" path
+// prefix, which is stripped before routing. /healthz, /icon.png and the admin page's
+// own files are always open. main always sets a token (SERVER_TOKEN or the one it
+// keeps in the data folder), so the API is never open.
 func (s *server) auth(next http.Handler) http.Handler {
 	token := s.Config.Token
 	if token == "" {

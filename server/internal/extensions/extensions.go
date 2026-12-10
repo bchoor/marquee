@@ -344,7 +344,7 @@ func (h *Host) check(ctx context.Context, p *extension) {
 }
 
 func (h *Host) manifest(ctx context.Context, p *extension) (*Manifest, error) {
-	m, err := h.manifestFrom(ctx, h.clientFor(p, 10*time.Second), p.base)
+	m, err := h.manifestFrom(ctx, h.clientFor(p, 10*time.Second), p.base, p.id)
 	if err != nil {
 		return nil, err
 	}
@@ -355,12 +355,12 @@ func (h *Host) manifest(ctx context.Context, p *extension) (*Manifest, error) {
 }
 
 // manifestFrom reads GET /manifest at base. The error text never holds the URL.
-func (h *Host) manifestFrom(ctx context.Context, c *http.Client, base *url.URL) (*Manifest, error) {
+func (h *Host) manifestFrom(ctx context.Context, c *http.Client, base *url.URL, id string) (*Manifest, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String()+"/manifest", nil)
 	if err != nil {
 		return nil, err
 	}
-	h.sign(req)
+	h.sign(req, id)
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, errors.New("unreachable") // the error text holds the URL; keep it out
@@ -376,10 +376,19 @@ func (h *Host) manifestFrom(ctx context.Context, c *http.Client, base *url.URL) 
 	return &m, nil
 }
 
-func (h *Host) sign(r *http.Request) {
-	if h.token != "" {
-		r.Header.Set("X-Marquee-Extension-Token", h.token)
-		r.Header.Set("X-Marquee-Plugin-Token", h.token) // extensions built before the rename read this one; dropped after this release
+// sign adds the extension token: the extension's own MARQUEE_EXTENSION_TOKEN_<ID> when set,
+// else the shared MARQUEE_EXTENSION_TOKEN. An own token keeps one extension from calling
+// another with what it was sent. id is empty while an address is added, before its id is known.
+func (h *Host) sign(r *http.Request, id string) {
+	t := h.token
+	if id != "" {
+		if own := strings.TrimSpace(os.Getenv("MARQUEE_EXTENSION_TOKEN_" + envPart(id))); own != "" {
+			t = own
+		}
+	}
+	if t != "" {
+		r.Header.Set("X-Marquee-Extension-Token", t)
+		r.Header.Set("X-Marquee-Plugin-Token", t) // extensions built before the rename read this one
 	}
 }
 
@@ -460,7 +469,7 @@ func (h *Host) newProxy(p *extension) *httputil.ReverseProxy {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(p.base)
 			pr.Out.Host = p.base.Host
-			h.sign(pr.Out)
+			h.sign(pr.Out, p.id)
 		},
 		// an extension answers on this server's own origin, next to /admin: its
 		// pages run sandboxed (an opaque origin) and it sets no cookies

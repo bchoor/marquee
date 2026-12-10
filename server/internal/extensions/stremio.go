@@ -73,7 +73,7 @@ func (h *Host) call(ctx context.Context, p *extension, r *http.Request, path str
 	if err != nil {
 		return err
 	}
-	h.sign(req)
+	h.sign(req, p.id)
 	for _, k := range []string{"X-Marquee-Profile", "X-Marquee-Client"} {
 		if v := r.Header.Get(k); v != "" {
 			req.Header.Set(k, v)

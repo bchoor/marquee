@@ -32,7 +32,7 @@ import {
   TvIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ago, api, bytes, json } from './api';
+import { ago, api, bytes, json, keyed } from './api';
 
 /* ---------- data ---------- */
 
@@ -899,7 +899,7 @@ function ExtensionRow({ e, st }: { e?: ExtensionEntry; st?: ExtensionStatus }) {
     >
       <div className="flex flex-col gap-3 py-2 text-sm">
         {st?.manifest?.settings_page && (
-          <a className="text-primary underline" href={`/extensions/${id}/settings/page`} target="_blank" rel="noreferrer">
+          <a className="text-primary underline" href={keyed(`/extensions/${id}/settings/page`)} target="_blank" rel="noreferrer">
             Settings
           </a>
         )}

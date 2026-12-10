@@ -24,6 +24,7 @@ A working reference extension with no account behind it lives in
 |---|---|
 | `MARQUEE_EXTENSIONS` | `id=url,id=url`. `id` is lower-case letters, digits and dashes, and must equal the extension's manifest `id`. A `file:///….wasm` path or an `https://….wasm` URL installs a WebAssembly extension (a file is installed again when it changes; a URL once, then updated from the admin page). Any other `http(s)` URL is an HTTP extension's base URL. |
 | `MARQUEE_EXTENSION_TOKEN` | Optional shared secret. The host sends it on every call to an HTTP extension as `X-Marquee-Extension-Token`; an extension should refuse calls without it. |
+| `MARQUEE_EXTENSION_TOKEN_<ID>` | That extension's own secret, sent in place of the shared one (id upper-cased, `-` as `_`). Give every extension its own, so one extension never holds what unlocks another. |
 | `MARQUEE_EXTENSION_FETCH_TOKEN` | Optional bearer token for downloading `.wasm` files from GitHub (private release assets). Sent to GitHub hosts only. |
 | `EXTENSION_CATALOGS`, `EXTENSION_HTTP` | Kept in `<data>/settings.json` (mode 600) by the admin page's Browse tab: the catalog list (tokens included) and the HTTP extensions added by address. Not meant to be set by hand. |
 | `MARQUEE_EXTENSION_<ID>__<SECRET>` | A WebAssembly extension's secret (see below): id and secret upper-cased, `-` as `_`, joined by a **double** underscore, e.g. `MARQUEE_EXTENSION_EXAMPLE__API_KEY`. Wins over a value typed on the admin page. |

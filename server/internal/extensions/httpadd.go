@@ -40,7 +40,7 @@ func (h *Host) AddHTTP(ctx context.Context, raw string) (*Status, error) {
 	}
 	h.installMu.Lock()
 	defer h.installMu.Unlock()
-	m, err := h.manifestFrom(ctx, h.client, base)
+	m, err := h.manifestFrom(ctx, h.client, base, "")
 	if err != nil {
 		return nil, fmt.Errorf("no extension answers at %s: %w", base.Host, err)
 	}

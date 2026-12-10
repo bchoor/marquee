@@ -265,6 +265,17 @@ func (s *server) adminSave(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "nothing to save"})
 		return
 	}
+	// a new address takes its key with it: the saved key is never sent to an address it was not saved for
+	for _, k := range in.keys {
+		if !strings.HasSuffix(k, "_URL") {
+			continue
+		}
+		keyName := strings.TrimSuffix(k, "_URL") + "_API_KEY"
+		if v, ok := vals[k]; ok && v != "" && v != strings.TrimSpace(s.Settings.Getenv(k)) && vals[keyName] == "" && s.Settings.Getenv(keyName) != "" {
+			writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "Type the API key again for the new address"})
+			return
+		}
+	}
 	res := testResult{OK: true, Detail: "Saved", At: time.Now().UTC()}
 	if in.test != nil && !allEmpty(vals) {
 		next := func(k string) string {
