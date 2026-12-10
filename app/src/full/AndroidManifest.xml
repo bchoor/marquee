@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full build only (the Play build may not install other APKs): the in-app Updates row, Updater.kt -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Hears the installer's answer: asks the TV to show its Install? screen, or says why it failed -->
+        <receiver
+            android:name="dev.icaruslab.marquee.marquee.UpdateReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

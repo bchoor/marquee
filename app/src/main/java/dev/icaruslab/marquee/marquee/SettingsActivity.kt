@@ -195,7 +195,7 @@ open class SettingsActivity : PageActivity() {
                 }
             },
         ) },
-        Section("App", R.drawable.ic_mq_settings, "") { listOf(
+        Section("App", R.drawable.ic_mq_settings, "") { listOfNotNull(
             Row.Opt("Screensaver", "Dim the screen when paused", "screensaver", listOf("Off", "5 min", "10 min"), 1),
             Row.Sw("Night dimmer", "Darkens every screen and the player", Night.ON, false) { grabbed = null; Night.refresh() },
             Row.Slider("Dimmer strength", "Off to 80% dark. OK to pick it up, Left and Right to change, OK to set", Night.STEP, Night.ON, Night.STEP_DEFAULT, Night.STEPS) { Night.refresh() },
@@ -205,12 +205,21 @@ open class SettingsActivity : PageActivity() {
             },
             Row.Soon("Send log", "For a bug report: coming in a later release"),
             Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },
+            // the full build only: checks the newest release and installs it (Updater.kt; the Play build's stub is off)
+            if (Updater.available) Row.Action("Updates", Updater.desc(), Updater.button()) { Updater.press(this) } else null,
         ) },
     ) }
+
+    override fun onDestroy() {
+        Updater.onChange = null
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        // the Updates row's text changes while it checks and downloads
+        Updater.onChange = { if (!isDestroyed) render() }
         lifecycleScope.launch { val shared = Household.pull(); if (Trakt.refresh() || shared) render() }
         lifecycleScope.launch { loadExtensions() }
         // a browse page: the side menu's icons on the left, Settings' own sections beside them (mock: Settings is reached from the menu, Back opens it)
