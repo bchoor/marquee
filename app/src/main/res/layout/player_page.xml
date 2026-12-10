@@ -152,12 +152,14 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls). No height of its own:
+            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls). No net height (180 - 184 + 4 = 0):
                  the card rises from the timeline over whatever is above, so the Info card stays put -->
             <FrameLayout
                 android:id="@+id/scrub_lane"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
+                android:layout_height="180dp"
+                android:layout_marginTop="-184dp"
+                android:layout_marginBottom="4dp"
                 android:visibility="gone">
 
                 <LinearLayout
