@@ -38,12 +38,12 @@ type Config struct {
 	// ScrubEnabled: keep and serve the scrub pictures the TVs hand in.
 	ScrubEnabled bool
 
-	// Plugins: "id=http://host:port,..." (docs/plugins.md); empty = no plugins.
-	Plugins     string
-	PluginToken string // sent to every plugin as X-Marquee-Plugin-Token
-	// PluginFetchToken: bearer token for downloading wasm plugins from GitHub
+	// Extensions: "id=http://host:port,..." (docs/extensions.md); empty = no extensions.
+	Extensions     string
+	ExtensionToken string // sent to every extension as X-Marquee-Extension-Token
+	// ExtensionFetchToken: bearer token for downloading wasm extensions from GitHub
 	// (private release assets); sent to github.com hosts only.
-	PluginFetchToken string
+	ExtensionFetchToken string
 }
 
 // Load parses the environment through getenv (os.Getenv in production).
@@ -78,17 +78,17 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	c := Config{
-		Listen:           str("SERVER_LISTEN", ":8098"),
-		Token:            str("SERVER_TOKEN", ""),
-		Data:             str("SERVER_DATA", "/data"),
-		Jellyfin:         server("JELLYFIN"),
-		Emby:             server("EMBY"),
-		TMDBToken:        str("TMDB_TOKEN", ""),
-		UIDir:            str("SERVER_UI", "/app/ui"),
-		ScrubEnabled:     flag("SCRUB_ENABLED", true),
-		Plugins:          str("MARQUEE_PLUGINS", ""),
-		PluginToken:      str("MARQUEE_PLUGIN_TOKEN", ""),
-		PluginFetchToken: str("MARQUEE_PLUGIN_FETCH_TOKEN", ""),
+		Listen:              str("SERVER_LISTEN", ":8098"),
+		Token:               str("SERVER_TOKEN", ""),
+		Data:                str("SERVER_DATA", "/data"),
+		Jellyfin:            server("JELLYFIN"),
+		Emby:                server("EMBY"),
+		TMDBToken:           str("TMDB_TOKEN", ""),
+		UIDir:               str("SERVER_UI", "/app/ui"),
+		ScrubEnabled:        flag("SCRUB_ENABLED", true),
+		Extensions:          str("MARQUEE_EXTENSIONS", ""),
+		ExtensionToken:      str("MARQUEE_EXTENSION_TOKEN", ""),
+		ExtensionFetchToken: str("MARQUEE_EXTENSION_FETCH_TOKEN", ""),
 	}
 
 	if len(errs) > 0 {

@@ -702,14 +702,14 @@ abstract class PageActivity : AppCompatActivity() {
 
 /**
  * The side menu: icons on every page; ◀ at the left edge opens it with names. The current area is gold.
- * Search, Discover, Home, Live TV, Shows, Movies, Collections, Sports, My List, each plugin turned on in Settings
+ * Search, Discover, Home, Live TV, Shows, Movies, Collections, Sports, My List, each extension turned on in Settings
  * (its first letter in a ring), Settings.
  */
 class SideMenu(private val act: android.app.Activity, private var here: String, private val pick: (String) -> Unit) {
     class Entry(val key: String, val icon: Int, val name: String, val drawable: android.graphics.drawable.Drawable? = null)
 
     private val entries = listOf(
-        Entry("profile", 0, Plugins.profileLabel(Plugins.profile), LetterIcon(Plugins.profileLabel(Plugins.profile), act)),
+        Entry("profile", 0, Extensions.profileLabel(Extensions.profile), LetterIcon(Extensions.profileLabel(Extensions.profile), act)),
         Entry("search", R.drawable.ic_mq_search, "Search"),
         Entry("discover", R.drawable.ic_mq_discover, "Discover"),
         Entry(HomeActivity.HOME, R.drawable.ic_mq_home, "Home"),
@@ -720,7 +720,7 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
         Entry(HomeActivity.SPORTS, R.drawable.ic_mq_sports, "Sports"),
         Entry(HomeActivity.ANIME, R.drawable.ic_mq_anime, "Anime"),
         Entry(HomeActivity.MY_LIST, Icons.MY_LIST, "My List"),
-    ) + Plugins.on.map { (id, name) -> Entry(Plugins.PAGE + id, 0, name, LetterIcon(name, act)) } + listOf(
+    ) + Extensions.on.map { (id, name) -> Entry(Extensions.PAGE + id, 0, name, LetterIcon(name, act)) } + listOf(
         Entry("settings", R.drawable.ic_mq_settings, "Settings"),
     )
     private val items = LinkedHashMap<String, LinearLayout>()
@@ -763,7 +763,7 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
     }
 
     /** The active profile's picture: its Nuvio one, else its Trakt one ("" none), as on Who's watching? */
-    private fun pic() = Nuvio.avatar(Plugins.profile).ifEmpty { Trakt.avatar(Plugins.profile) }
+    private fun pic() = Nuvio.avatar(Extensions.profile).ifEmpty { Trakt.avatar(Extensions.profile) }
 
     /** The active profile's picture in place of its letter ring */
     private fun avatar() {
@@ -783,7 +783,7 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
         val prefs = act.getSharedPreferences("marquee", android.content.Context.MODE_PRIVATE)
         items["profile"]?.let { item ->
             item.visibility = if (Api.signedIn) View.VISIBLE else View.GONE
-            val label = Plugins.profileLabel(Plugins.profile)
+            val label = Extensions.profileLabel(Extensions.profile)
             item.contentDescription = label
             (item.getChildAt(1) as TextView).text = label
             if (pic().isEmpty()) (item.getChildAt(0) as ImageView).setImageDrawable(LetterIcon(label, act))
@@ -847,7 +847,7 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
     }
 }
 
-/** A plugin's menu icon: its first letter in a ring, coloured by the menu's tint like the other icons */
+/** An extension's menu icon: its first letter in a ring, coloured by the menu's tint like the other icons */
 internal class LetterIcon(name: String, ctx: android.content.Context) : android.graphics.drawable.Drawable() {
     private val letter = name.trim().take(1).lowercase()
     private val stroke = ctx.dp(2).toFloat()

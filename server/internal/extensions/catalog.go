@@ -1,7 +1,7 @@
-package plugins
+package extensions
 
-// Catalogs: JSON lists of plugins somebody publishes (the shape is in
-// docs/plugins.md, "Browse"). The admin page's Browse tab fetches each one,
+// Catalogs: JSON lists of extensions somebody publishes (the shape is in
+// docs/extensions.md, "Browse"). The admin page's Browse tab fetches each one,
 // merges them and marks what this server already has.
 
 import (
@@ -18,7 +18,7 @@ import (
 )
 
 // DefaultCatalog is the one used until the admin page changes the list.
-const DefaultCatalog = "https://raw.githubusercontent.com/bchoor/marquee-plugins/main/catalog.json"
+const DefaultCatalog = "https://raw.githubusercontent.com/bchoor/marquee-extensions/main/catalog.json"
 
 // CatalogRef is a catalog's address and the optional token for a private repo.
 type CatalogRef struct {
@@ -58,7 +58,7 @@ type catalogEntry struct {
 	Wasm          string            `json:"wasm,omitempty"` // a .wasm URL: installed here, no service to run
 }
 
-// BrowseItem is one catalog plugin and what this server knows of it.
+// BrowseItem is one catalog extension and what this server knows of it.
 type BrowseItem struct {
 	catalogEntry
 	Catalog          string `json:"catalog"` // the catalog's host
@@ -77,10 +77,10 @@ type CatalogReport struct {
 	Count int    `json:"count"`
 }
 
-// BrowseResult is GET /admin/plugins/browse.
+// BrowseResult is GET /admin/extensions/browse.
 type BrowseResult struct {
-	Catalogs []CatalogReport `json:"catalogs"`
-	Plugins  []BrowseItem    `json:"plugins"`
+	Catalogs   []CatalogReport `json:"catalogs"`
+	Extensions []BrowseItem    `json:"extensions"`
 }
 
 func (h *Host) fetchCatalog(ctx context.Context, ref CatalogRef) ([]catalogEntry, error) {
@@ -105,8 +105,9 @@ func (h *Host) fetchCatalog(ctx context.Context, ref CatalogRef) ([]catalogEntry
 		return nil, fmt.Errorf("%s answered %d", u.Hostname(), resp.StatusCode)
 	}
 	var c struct {
-		API     int            `json:"api"`
-		Plugins []catalogEntry `json:"plugins"`
+		API        int            `json:"api"`
+		Extensions []catalogEntry `json:"extensions"`
+		Legacy     []catalogEntry `json:"plugins"` // catalogs written before the rename; read for one more release
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&c); err != nil {
 		return nil, errors.New("not a catalog (invalid JSON)")
@@ -114,7 +115,10 @@ func (h *Host) fetchCatalog(ctx context.Context, ref CatalogRef) ([]catalogEntry
 	if c.API != 1 {
 		return nil, fmt.Errorf("catalog speaks api %d, host speaks 1", c.API)
 	}
-	return c.Plugins, nil
+	if len(c.Extensions) == 0 {
+		return c.Legacy, nil
+	}
+	return c.Extensions, nil
 }
 
 // Browse fetches every catalog at once and merges them: the first catalog to
@@ -134,7 +138,7 @@ func (h *Host) Browse(ctx context.Context, refs []CatalogRef) *BrowseResult {
 		}()
 	}
 	wg.Wait()
-	out := &BrowseResult{Catalogs: []CatalogReport{}, Plugins: []BrowseItem{}}
+	out := &BrowseResult{Catalogs: []CatalogReport{}, Extensions: []BrowseItem{}}
 	status := map[string]Status{}
 	for _, s := range h.List() {
 		status[s.ID] = s
@@ -148,7 +152,7 @@ func (h *Host) Browse(ctx context.Context, refs []CatalogRef) *BrowseResult {
 		rep := CatalogReport{URL: r.URL, Host: host, OK: res[i].err == nil}
 		if res[i].err != nil {
 			rep.Error = res[i].err.Error()
-			h.log.Warn("plugin catalog", "host", host, "err", rep.Error)
+			h.log.Warn("extension catalog", "host", host, "err", rep.Error)
 		}
 		for _, e := range res[i].es {
 			if !idRE.MatchString(e.ID) || seen[e.ID] {
@@ -168,7 +172,7 @@ func (h *Host) Browse(ctx context.Context, refs []CatalogRef) *BrowseResult {
 					it.InstalledVersion = s.Manifest.Version
 				}
 			}
-			out.Plugins = append(out.Plugins, it)
+			out.Extensions = append(out.Extensions, it)
 		}
 		out.Catalogs = append(out.Catalogs, rep)
 	}

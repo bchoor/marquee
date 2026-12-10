@@ -2,12 +2,12 @@
 # Sports replay page (criteria: project file sports-detail/criteria.md), R1-R4, under 2 minutes, stand-ins only:
 # tools/screens/sports-live-standin.py with DETAIL=1 is a Stremio API with SerioussportSync (UFC, F1), Nuvio Live Sports
 # and a Cinemeta-like add-on with one film (tt0111161); tools/screens/downloads-standin.py (KINDS=movie) is the Marquee server
-# with a download plugin that takes films only. SSS's meta answers the
+# with a download extension that takes films only. SSS's meta answers the
 # Abu Dhabi Grand Prix (f1:AbuDhabiGrandPrix) as the real add-on does: type movie, a 1280x720 background (made here:
 # grey with a red, green, blue and yellow 160 px square in its four corners), a blank logo, genres ["Formula 1"],
 # country, releaseInfo 2025-12-07, no imdb_id. The page is opened by remote: Sports > RERUNS > F1 > Abu Dhabi Grand Prix.
 #  R1 the replay page's icon row has no Download, Cancel download or Replace your copy (uiautomator content-desc),
-#     with a server whose plugin takes no events (the film page in R4 shows Download from the same server)
+#     with a server whose extension takes no events (the film page in R4 shows Download from the same server)
 #  R2 the header picture's ImageView is 16:9 (bounds, within 2 px) and the whole image shows: in the screenshot's
 #     crop of it, the four corner squares are there and square (a cropped picture cuts their height), each about
 #     160/1280 of the width
@@ -97,8 +97,8 @@ ricons=$(icons "$OUT/replay.xml")
 
 # --- R1: no Download, Cancel download or Replace your copy anywhere on the page
 bad=$(grep -o -E 'content-desc="(Download|Cancel download|Replace your copy)"' "$OUT/replay.xml" | paste -sd, -)
-asked=$(grep -c 'GET /downloads/plugins' "$WORK/server.log")
-res R1 $([ "$(front)" = TitleActivity ] && [ -z "$bad" ] && [ -n "$ricons" ] && echo 1 || echo 0) "icons='$ricons' download-type icons='$bad' plugin list asked=$asked"
+asked=$(grep -c 'GET /downloads/extensions' "$WORK/server.log")
+res R1 $([ "$(front)" = TitleActivity ] && [ -z "$bad" ] && [ -n "$ricons" ] && echo 1 || echo 0) "icons='$ricons' download-type icons='$bad' extension list asked=$asked"
 
 # --- R2: the picture's box is 16:9 and the whole image shows (corner squares present and square)
 box=$(picture "$OUT/replay.xml")

@@ -12,9 +12,9 @@ import (
 	"strings"
 
 	"github.com/bchoor/marquee/server/internal/config"
+	"github.com/bchoor/marquee/server/internal/extensions"
 	"github.com/bchoor/marquee/server/internal/mediaserver"
 	"github.com/bchoor/marquee/server/internal/meta"
-	"github.com/bchoor/marquee/server/internal/plugins"
 	"github.com/bchoor/marquee/server/internal/prefs"
 	"github.com/bchoor/marquee/server/internal/settings"
 	"github.com/bchoor/marquee/server/internal/shared"
@@ -59,7 +59,7 @@ type Options struct {
 	Settings *settings.Store // values set on the admin page
 	TVs      *tvs.Book
 
-	Plugins *plugins.Host // always set; with no plugins every route answers 404
+	Extensions *extensions.Host // always set; with no extensions every route answers 404
 
 	Shared *shared.Store // what the TVs share: Trakt app keys and profiles, DOWN marks
 	Prefs  *prefs.Store  // favourites, recents and settings per profile (SQLite); nil answers 503
@@ -99,11 +99,11 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /prefs", s.prefsGet)
 	mux.HandleFunc("PUT /prefs", s.prefsPut)
 
-	mux.HandleFunc("GET /plugins", s.pluginList)
+	mux.HandleFunc("GET /extensions", s.extensionList)
 	mux.HandleFunc("GET /downloads", s.downloadQueue)
-	mux.HandleFunc("GET /downloads/plugins", s.downloadPlugins)
-	mux.HandleFunc("/plugins/{id}/{op}", s.pluginCall)
-	mux.HandleFunc("/plugins/{id}/{op}/{rest...}", s.pluginCall)
+	mux.HandleFunc("GET /downloads/extensions", s.downloadExtensions)
+	mux.HandleFunc("/extensions/{id}/{op}", s.extensionCall)
+	mux.HandleFunc("/extensions/{id}/{op}/{rest...}", s.extensionCall)
 
 	mux.HandleFunc("GET /usage", s.usage)
 	mux.HandleFunc("GET /admin/overview", s.adminOverview)
@@ -114,24 +114,24 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /admin/settings", s.adminSettings)
 	mux.HandleFunc("PUT /admin/settings/{id}", s.adminSave)
 	mux.HandleFunc("POST /admin/settings/{id}/test", s.adminTest)
-	mux.HandleFunc("GET /admin/plugins", s.adminPlugins)
-	mux.HandleFunc("GET /admin/plugins/catalogs", s.adminPluginCatalogs)
-	mux.HandleFunc("PUT /admin/plugins/catalogs", s.adminPluginCatalogsSet)
-	mux.HandleFunc("GET /admin/plugins/browse", s.adminPluginBrowse)
-	mux.HandleFunc("POST /admin/plugins/http", s.adminPluginAddHTTP)
-	mux.HandleFunc("POST /admin/plugins/{id}/test", s.adminPluginTest)
-	mux.HandleFunc("GET /admin/plugins/{id}/settings", s.adminPluginSettings)
-	mux.HandleFunc("PUT /admin/plugins/{id}/settings", s.adminPluginSettingsSet)
-	mux.HandleFunc("POST /admin/plugins/check", s.adminPluginCheck)
-	mux.HandleFunc("POST /admin/plugins/install", s.adminPluginInstall)
-	mux.HandleFunc("POST /admin/plugins/{id}/check", s.adminPluginUpdateCheck)
-	mux.HandleFunc("POST /admin/plugins/{id}/rollback", s.adminPluginRollback)
-	mux.HandleFunc("PUT /admin/plugins/{id}/enabled", s.adminPluginEnabled)
-	mux.HandleFunc("DELETE /admin/plugins/{id}", s.adminPluginRemove)
-	mux.HandleFunc("GET /admin/plugins/{id}/secrets", s.adminPluginSecrets)
-	mux.HandleFunc("PUT /admin/plugins/{id}/secrets/{name}", s.adminPluginSecretSet)
+	mux.HandleFunc("GET /admin/extensions", s.adminExtensions)
+	mux.HandleFunc("GET /admin/extensions/catalogs", s.adminExtensionCatalogs)
+	mux.HandleFunc("PUT /admin/extensions/catalogs", s.adminExtensionCatalogsSet)
+	mux.HandleFunc("GET /admin/extensions/browse", s.adminExtensionBrowse)
+	mux.HandleFunc("POST /admin/extensions/http", s.adminExtensionAddHTTP)
+	mux.HandleFunc("POST /admin/extensions/{id}/test", s.adminExtensionTest)
+	mux.HandleFunc("GET /admin/extensions/{id}/settings", s.adminExtensionSettings)
+	mux.HandleFunc("PUT /admin/extensions/{id}/settings", s.adminExtensionSettingsSet)
+	mux.HandleFunc("POST /admin/extensions/check", s.adminExtensionCheck)
+	mux.HandleFunc("POST /admin/extensions/install", s.adminExtensionInstall)
+	mux.HandleFunc("POST /admin/extensions/{id}/check", s.adminExtensionUpdateCheck)
+	mux.HandleFunc("POST /admin/extensions/{id}/rollback", s.adminExtensionRollback)
+	mux.HandleFunc("PUT /admin/extensions/{id}/enabled", s.adminExtensionEnabled)
+	mux.HandleFunc("DELETE /admin/extensions/{id}", s.adminExtensionRemove)
+	mux.HandleFunc("GET /admin/extensions/{id}/secrets", s.adminExtensionSecrets)
+	mux.HandleFunc("PUT /admin/extensions/{id}/secrets/{name}", s.adminExtensionSecretSet)
 
-	return cors(s.auth(noSandboxedAdmin(s.named(mux))))
+	return cors(s.auth(noSandboxedAdmin(s.named(legacyPaths(s, mux)))))
 }
 
 // named puts the request's client name (X-Marquee-Client, else its address)
@@ -317,7 +317,7 @@ func cors(next http.Handler) http.Handler {
 }
 
 // noSandboxedAdmin refuses /admin/ calls from an opaque origin ("Origin:
-// null"): plugin pages are served sandboxed, so a plugin's page cannot drive
+// null"): extension pages are served sandboxed, so an extension's page cannot drive
 // the admin routes even when it can see the token in its own /k/ URL.
 func noSandboxedAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

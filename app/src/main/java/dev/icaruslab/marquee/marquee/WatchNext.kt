@@ -61,7 +61,7 @@ object WatchNext {
         val ctx = app ?: return
         val episode = item.type == "series"
         val parts = videoId.split(':')
-        val intent = Intent(ctx, ProfilePickerActivity::class.java).setAction(ACTION).putExtra(ProfilePickerActivity.PROFILE, Plugins.profile)
+        val intent = Intent(ctx, ProfilePickerActivity::class.java).setAction(ACTION).putExtra(ProfilePickerActivity.PROFILE, Extensions.profile)
             .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
             .putExtra("poster", item.poster).putExtra("background", item.background)
             .putExtra("description", item.description).putExtra("year", item.year).putExtra("videoId", if (episode) videoId else "")

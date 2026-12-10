@@ -255,8 +255,8 @@ object Emby {
     }
 
     /**
-     * A sports replay's library copy, by name: the download plugin says the replay has its file, and Jellyfin lists it
-     * under the plugin's title or the file's own name. Found by name (the whole library is never read), then kept only
+     * A sports replay's library copy, by name: the download extension says the replay has its file, and Jellyfin lists it
+     * under the extension's title or the file's own name. Found by name (the whole library is never read), then kept only
      * when Jellyfin's name or the file's name is that name. [names] are the names Jellyfin may have given it.
      */
     suspend fun byNames(names: List<String>): List<Source> {

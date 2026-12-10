@@ -113,13 +113,13 @@ One app for everything, live TV included. Add M3U playlists with an XMLTV guide,
 - **An optional sidecar.** [marquee-server](server/README.md) is a small Go service that runs as one Docker container next to the setup you may already have. The app on its own only plays; the sidecar does the jobs a TV app can't do well by itself:
   - **Downloads.** Press Download on a title and the sidecar hands it to your library manager, which sends it to your download client, and when the file lands in your library it shows up in Marquee as the Top pick for that title.
   - **Shared scrub pictures and settings**, so every TV in the house has them.
-  - **Plugins**, including WebAssembly ones, for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
+  - **Extensions**, including WebAssembly ones, for things that can't run as an add-on. These are proofs of concept, not a formal interface yet.
 
 ![Download on Tears of Steel: the sidecar finds releases through your library manager, which hands one to the download client, and the finished file becomes the top source, from your own library](docs/screens/download.gif)
 
 *The download flow on the emulator, with stand-ins for the library manager, the download client and Jellyfin, and the open film Tears of Steel (© Blender Foundation, CC BY 3.0). The download is shortened and sped up; Marquee itself finds the finished file in the library, ranks it first and plays it.*
 
-![How Marquee fits together: content sources and info feed the app on your TV; the optional sidecar hosts plugins](docs/screens/how-it-fits.svg)
+![How Marquee fits together: content sources and info feed the app on your TV; the optional sidecar hosts extensions](docs/screens/how-it-fits.svg)
 
 *Solid arrows work on their own. Dotted links appear only when the optional sidecar is set up.*
 

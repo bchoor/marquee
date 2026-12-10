@@ -19,7 +19,7 @@ object NuvioSync {
     private const val MAIN = 1
 
     /** The Nuvio profile index of [key], or null for a Stremio profile / no Nuvio account */
-    private fun index(key: String): Int? = if (!Nuvio.signedIn || Plugins.isStremio(key)) null
+    private fun index(key: String): Int? = if (!Nuvio.signedIn || Extensions.isStremio(key)) null
         else (Nuvio.profile(key) ?: Nuvio.profiles.firstOrNull()?.takeIf { key.isEmpty() })?.index
 
     private suspend fun servers(i: Int): JSONArray {
@@ -32,7 +32,7 @@ object NuvioSync {
      * (with neither, a sign-in that came from the account is signed out; one made on this TV stays), and the Marquee
      * server's address. True when something changed.
      */
-    suspend fun pull(key: String = Plugins.profile): Boolean {
+    suspend fun pull(key: String = Extensions.profile): Boolean {
         val i = index(key) ?: return false
         var changed = false
         fun jellyfin(list: JSONArray) = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
@@ -51,7 +51,7 @@ object NuvioSync {
     }
 
     /** Sends this TV's Jellyfin sign-in to the profile in use, replacing that profile's Jellyfin entry for the same user */
-    suspend fun pushJellyfin(key: String = Plugins.profile) {
+    suspend fun pushJellyfin(key: String = Extensions.profile) {
         val i = index(key) ?: return
         val mine = Emby.synced() ?: return
         val list = servers(i)

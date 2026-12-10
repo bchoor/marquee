@@ -67,7 +67,7 @@ class PlayerActivity : AppCompatActivity() {
     private var drm: MediaItem.DrmConfiguration? = null
     private var mime: String? = null
 
-    /** "drm": {"type": "widevine", "licenseUrl", "licenseHeaders": {}} from a plugin stream, or null */
+    /** "drm": {"type": "widevine", "licenseUrl", "licenseHeaders": {}} from an extension stream, or null */
     private fun drmOf(stream: JSONObject): MediaItem.DrmConfiguration? {
         val d = stream.optJSONObject("drm") ?: return null
         if (d.optString("type") != "widevine") return null
@@ -598,7 +598,7 @@ class PlayerActivity : AppCompatActivity() {
         val once = androidx.media3.datasource.ResolvingDataSource.Factory(dev.icaruslab.marquee.marquee.YtChunks(online), resolver)
         // a link that opens to a "this file is gone" clip is a dead source: it says so (see DeadWatch)
         val inner = once
-        // a stream that names its manifest type (a plugin's DASH or HLS) opens with a small manifest: never judged by size
+        // a stream that names its manifest type (an extension's DASH or HLS) opens with a small manifest: never judged by size
         val mainUri = if (stream.optString("manifestType").isNotEmpty()) Uri.EMPTY else Uri.parse(url)
         // a DASH manifest whose ContentProtection names its scheme by a UUID without dashes (Hulu's) is mended before parsing
         val dashUri = if (stream.optString("manifestType") == "dash") Uri.parse(url) else Uri.EMPTY
@@ -734,7 +734,7 @@ class PlayerActivity : AppCompatActivity() {
                 c.onScrub = { r.hold("the timeline is being moved") }
                 gateReads(exo, r, c)
             } else if (hint != null) {
-                // the stream says how to get its pictures (a stream this TV cannot read, marquee-server docs/plugins.md)
+                // the stream says how to get its pictures (a stream this TV cannot read, marquee-server docs/extensions.md)
                 val (m, why) = dev.icaruslab.marquee.marquee.ScrubImages.of(hint, scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow }, { roomNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = "Failed: $why" } },
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: dev.icaruslab.marquee.marquee.ScrubMaker.PART_EVERY_MS)
@@ -760,7 +760,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val subtitles = startingSubtitles(stream)
 
-        // a plugin stream (marquee-server docs/plugins.md) may be DASH with a Widevine licence URL;
+        // an extension stream (marquee-server docs/extensions.md) may be DASH with a Widevine licence URL;
         // the TV's own Widevine decrypts it
         drm = drmOf(stream)
         mime = if (stream.optString("manifestType") == "dash") androidx.media3.common.MimeTypes.APPLICATION_MPD else null

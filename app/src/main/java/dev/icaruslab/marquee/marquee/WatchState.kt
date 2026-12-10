@@ -18,7 +18,7 @@ object WatchState {
     class Spot(val pct: Float, val ms: Long, val durationMs: Long, val at: Long)
 
     /** Each profile keeps its own spots and marks on this TV, in [Store] (the main profile is "") */
-    private val profile get() = Plugins.profile
+    private val profile get() = Extensions.profile
     /** The episodes marked watched on this TV, for the current profile */
     private val mineWatched get() = Store.marks(profile, "mine")
     /** Debug test hook: [id] counts as marked watched on this TV */
@@ -30,7 +30,7 @@ object WatchState {
         @Volatile var remoteIds: Map<String, Long> = emptyMap()
     }
     @Volatile private var seenHolder = Seen("")
-    private val seen: Seen get() = seenHolder.let { if (it.profile == Plugins.profile) it else Seen(Plugins.profile).also { n -> seenHolder = n } }
+    private val seen: Seen get() = seenHolder.let { if (it.profile == Extensions.profile) it else Seen(Extensions.profile).also { n -> seenHolder = n } }
     private var remote: Map<String, Spot>
         get() = seen.remote
         set(v) { seen.remote = v }
@@ -100,8 +100,8 @@ object WatchState {
     @Synchronized
     fun stopped(item: Item, videoId: String, ms: Long, durationMs: Long, done: Boolean, report: String? = "stopped", cut: String = "") {
         if (videoId.isEmpty() || durationMs <= 0) return
-        // a plugin's episode: the plugin keeps its own Up next (Trakt has no ids for it)
-        if (Plugins.ownsId(videoId) && (done || report == "stopped")) Plugins.progress(videoId, if (done) durationMs else ms, durationMs)
+        // an extension's episode: the extension keeps its own Up next (Trakt has no ids for it)
+        if (Extensions.ownsId(videoId) && (done || report == "stopped")) Extensions.progress(videoId, if (done) durationMs else ms, durationMs)
         // one row: this spot written, or the finished one's cuts taken off (Store keeps the newest 400)
         if (done) Store.removeSpots(profile, localCuts(local(), videoId))
         else Store.putSpot(profile, key(videoId, cut), Spot((ms.toDouble() / durationMs).toFloat(), ms, durationMs, System.currentTimeMillis()))

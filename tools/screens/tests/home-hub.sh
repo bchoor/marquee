@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # A cleaner Home with one My List; no Hub page (removed, Bikram 2026-12-03) (criteria: marquee/home-hub/criteria.md).
 # Stand-ins only: tools/screens/nuvio-standin.py (two Nuvio profiles, the stand-in keys "ann" and "bea" (from main), a Stremio API, a Jellyfin under /jf,
-# a Marquee server with the "hulu" plugin, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
+# a Marquee server with the "hulu" extension, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
 # and tools/screens/trakt-standin.py (a Trakt API). Never the live services.
 #  C1    Home (Trakt signed in) has exactly Continue watching, Live TV, My List, Recently added, Recommended, Trending
 #  C2    a Nuvio profile with Trakt: My List is its Nuvio list combined with its Trakt watchlist, each title once
 #  C18   a title only on the Trakt watchlist (saved outside Marquee) is in that My List
 #  C6    with Trakt signed in, a save goes to Nuvio and Trakt, and a removal leaves both
-#  H1    the side menu has no Hub entry; the Hulu plugin has its own entry again
-#  H2    the Hulu entry's page shows the plugin's Up next row
+#  H1    the side menu has no Hub entry; the Hulu extension has its own entry again
+#  H2    the Hulu entry's page shows the extension's Up next row
 #  H3    no service catalog (Netflix, HBO Max) on Movies or Shows; other catalogs (Popular) stay on Movies
 #  H4    an old link to the Hub page opens Home, never a Hub page
 #  C7    a Nuvio profile without Trakt: My List is its Nuvio list; add and remove reach Nuvio for that profile
@@ -48,7 +48,7 @@ go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT
 n=0; until curl -s -o /dev/null http://127.0.0.1:$PORT/.well-known/nuvio && curl -s -o /dev/null http://127.0.0.1:$TPORT/users/settings || [ $n -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
 [ "$(curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/hub)" = '{"hub": true}' ] || echo "setup: the stand-in's hub data is off"
 # --- setup: Nuvio by TV code (as nuvio-account.sh C1: the code shows, then the stand-in approves it), then the Stremio
-# account, Jellyfin, Live TV, the server's Hulu plugin, Trakt for profile A
+# account, Jellyfin, Live TV, the server's Hulu extension, Trakt for profile A
 go --es testNuvio $B/.well-known/nuvio --es testProfile "''" --es testProfiles "''" --ez testNuvioLogin true
 n=0; until grep -q "poll_tv_login_session" "$WORK/nuvio.log" || [ $n -ge 40 ]; do sleep 0.3; n=$((n + 1)); done
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
@@ -58,7 +58,7 @@ if ! waitlog "signed in as" 15; then
   dump setup-nuvio; grep -o ' text="[^"]*"' "$WORK/u.xml" | head -15
 fi
 go --es testStremio $B/api --es testProfile "''" --es testJellyfin $B/jf --es testLive $B/img --es testServer $B \
-   --es testPlugins hulu=Hulu --es testTrakt http://10.0.2.2:$TPORT --es testTraktId cid-test --es testTraktSecret sec-test --ez testTraktSignIn true
+   --es testExtensions hulu=Hulu --es testTrakt http://10.0.2.2:$TPORT --es testTraktId cid-test --es testTraktSecret sec-test --ez testTraktSignIn true
 waitlog "signed in:" 10 || echo "setup: no Trakt sign-in"
 
 # --- C1/C2: Home
@@ -101,9 +101,9 @@ waitlog "nuvio progress tt0114709" 6
 c19=$(curl -s -X POST -d '{}' http://127.0.0.1:$PORT/test/library | python3 -I -c 'import sys, json; print(";".join(c for c in json.load(sys.stdin)["calls"] if c.startswith("progress")))')
 res C19 $([ "$c19" = "progress 1 tt0944947_s2e4 1200000/3600000;progress-delete 1 tt0114709" ] && echo 1 || echo 0) "Nuvio got: $c19"
 
-# --- H2: the Hulu plugin's own page
-go --es page plugin:hulu
-hp=$(waitpage plugin:hulu "Up next" 12)
+# --- H2: the Hulu extension's own page
+go --es page extension:hulu
+hp=$(waitpage extension:hulu "Up next" 12)
 res H2 $(printf '%s' "$hp" | grep -q "Up next:Hulu Show" && echo 1 || echo 0) "Hulu page rows: $hp"
 
 # --- H4: an old link to the Hub page

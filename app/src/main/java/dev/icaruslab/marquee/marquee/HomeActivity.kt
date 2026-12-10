@@ -43,8 +43,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
         // a sports game on now plays full screen like a Live TV channel, the ◀ panel around it (Bikram, 2026-12-07)
-        else -> if (Sports.isLiveGame(it)) SportsLive.open(this, it.id) else { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Plugins.ownsId(it.videoId)) }
-        // (a plugin's Up next card plays its episode)
+        else -> if (Sports.isLiveGame(it)) SportsLive.open(this, it.id) else { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Extensions.ownsId(it.videoId)) }
+        // (an extension's Up next card plays its episode)
     } })
 
     /** The card that opened a title (its row's name and the title), so coming back puts the remote on it again */
@@ -118,14 +118,14 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         setFrame(browseLayout(null, hero, body))
         zones(rowsZone, panelZone)
         // a page the menu no longer has (an old link to the removed Hub) opens Home
-        intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS) || it in Plugins.on.map { p -> Plugins.PAGE + p.first } }?.let { page = it; menu.mark(it) }
+        intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS) || it in Extensions.on.map { p -> Extensions.PAGE + p.first } }?.let { page = it; menu.mark(it) }
         if (BuildConfig.DEBUG) testHook(intent)
     }
 
     /** Loads every row; once all are in, each page's layout is kept (a load cut short by a profile change keeps nothing) */
     private fun startLoad() {
-        loadedFor = Plugins.profile
-        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("home rows for ${Plugins.profileLabel(loadedFor)}")
+        loadedFor = Extensions.profile
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("home rows for ${Extensions.profileLabel(loadedFor)}")
         val job = loadAll()
         loadJob = job
         lifecycleScope.launch { job.join(); if (loadJob === job && !job.isCancelled) settle() }
@@ -170,7 +170,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // "testTraktSignIn": the current profile signs in by device code (the stand-in takes the code at once)
         if (i.getBooleanExtra("testTraktSignIn", false)) lifecycleScope.launch {
             val c = Trakt.startSignIn() ?: run { Timber.tag("MarqueeTrakt").i("sign-in: no code"); return@launch }
-            repeat(10) { kotlinx.coroutines.delay(c.intervalS * 1000L); if (Trakt.pollSignIn(c) == "done") { Timber.tag("MarqueeTrakt").i("signed in: ${Plugins.profileLabel(Plugins.profile)} as ${Trakt.userName}"); return@launch } }
+            repeat(10) { kotlinx.coroutines.delay(c.intervalS * 1000L); if (Trakt.pollSignIn(c) == "done") { Timber.tag("MarqueeTrakt").i("signed in: ${Extensions.profileLabel(Extensions.profile)} as ${Trakt.userName}"); return@launch } }
         }
         // "testMark": a film marked watched, put on the watchlist and given thumbs up, as the current profile (trakt-app.sh T7)
         if (i.hasExtra("testMark")) Item("tt0111161", "movie", "Test film", "", "", "", "").let { f -> Trakt.watched(f, f.id); Trakt.setWatchlist(f, true); Trakt.setThumb(f, "up") }
@@ -178,7 +178,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testResumeAt")?.let { vid -> lifecycleScope.launch {
             WatchState.refresh()
             val s = WatchState.spotFor(vid, "")
-            Timber.tag("MarqueeTrakt").i("resume ${Plugins.profileLabel(Plugins.profile)} $vid ms=${s?.ms ?: 0} pct=${s?.let { "%.2f".format(it.pct * 100) } ?: "0"}")
+            Timber.tag("MarqueeTrakt").i("resume ${Extensions.profileLabel(Extensions.profile)} $vid ms=${s?.ms ?: 0} pct=${s?.let { "%.2f".format(it.pct * 100) } ?: "0"}")
         } }
         // "testSources": a base URL whose test.mp4 the title page offers as two test sources
         i.getStringExtra("testSources")?.let { Prefs.setText("test_sources", it); Prefs.setText("test_order", i.getStringExtra("testOrder").orEmpty()) }
@@ -204,8 +204,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         i.getStringExtra("testDead")?.split(',')?.filter { it.isNotEmpty() }?.forEach { DeadSources.mark(it) }
         // "testPickTitle": whose From filter testPick sets (the test film tt0111161 when not given)
         i.getStringExtra("testPick")?.let { TitleFilters.set(i.getStringExtra("testPickTitle") ?: "tt0111161", "From", it.split(',').filter { c -> c.isNotEmpty() }.toSet()) }
-        // "testPlugins": the plugins turned on, "id=Name,..." ("" none); "testProfile": this TV's profile (tools/screens/tests/plugins.sh)
-        i.getStringExtra("testPlugins")?.let { Prefs.setSet("plugins_on", it.split(',').filter { p -> p.contains('=') }.toSet()) }
+        // "testExtensions": the extensions turned on, "id=Name,..." ("" none); "testProfile": this TV's profile (tools/screens/tests/extensions.sh)
+        i.getStringExtra("testExtensions")?.let { Prefs.setSet("extensions_on", it.split(',').filter { p -> p.contains('=') }.toSet()) }
         i.getStringExtra("testProfile")?.let { Prefs.setText("profile", it) }
         // "testProfiles": profiles left on this TV by an older version, "a,b" ("" none); they are never shown (tools/screens/tests/accounts.sh P5)
         i.getStringExtra("testProfiles")?.let { Prefs.setSet("profiles", it.split(',').filter { p -> p.isNotEmpty() }.toSet()) }
@@ -261,7 +261,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override fun showArea(key: String): Boolean {
         when (key) {
             HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS -> showPage(key)
-            in Plugins.on.map { Plugins.PAGE + it.first } -> showPage(key)
+            in Extensions.on.map { Extensions.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
             "live" -> if (overLive) backToLive() else return false
             // over Live TV, Settings is see-through too, so the channel keeps playing (Bikram, 2026-11-26)
@@ -405,7 +405,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
-    private fun catalogSettings() = "${Plugins.on}|${Plugins.profile}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.available && Trakt.rowsOn}|${Trakt.signedIn}"
+    private fun catalogSettings() = "${Extensions.on}|${Extensions.profile}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.available && Trakt.rowsOn}|${Trakt.signedIn}"
 
     private fun showPage(p: String) {
         page = p
@@ -483,11 +483,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             page == ANIME -> allRows.filter { it.kind == ANIME }
             page == SPORTS -> picked?.let { Sports.entryRows(it, sportsCols()) }.orEmpty()
             page.startsWith(SPORTS + "/") -> Sports.folderRows(page.substringAfter('/'), sportsCols())
-            // a plugin's own page (Hulu): its rows only
-            page in Plugins.on.map { Plugins.PAGE + it.first } -> allRows.filter { it.kind == page }
+            // an extension's own page (Hulu): its rows only
+            page in Extensions.on.map { Extensions.PAGE + it.first } -> allRows.filter { it.kind == page }
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
-                allRows.filter { it.kind != ANIME && !it.kind.startsWith(Plugins.PAGE) }.mapNotNull { r ->
+                allRows.filter { it.kind != ANIME && !it.kind.startsWith(Extensions.PAGE) }.mapNotNull { r ->
                     r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
                 }
             }
@@ -641,10 +641,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             lifecycleScope.launch { refreshLibrary(); refreshLive(); refreshKeepGoing() }
             // My List from Trakt or the Nuvio profile: another TV (or Nuvio's own app) may have changed it
             if (Play.listSource != "stremio") lifecycleScope.launch { Play.refreshList(); placeLibraryRows() }
-            if (Plugins.on.isNotEmpty()) lifecycleScope.launch { loadPlugins(Session.addons) }
+            if (Extensions.on.isNotEmpty()) lifecycleScope.launch { loadExtensions(Session.addons) }
         }
         // reads what the server offers (downloads, ratings) before a title page asks
-        Downloads.plugins()
+        Downloads.extensions()
         // back on Home: Trakt's rows and watch state again (another TV may have changed them); keys and profiles from the server
         if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull(); if (PrefsSync.pull()) render() } }
         if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }
@@ -685,7 +685,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             addFront(got)
         }
         // Trakt's Recommended and Trending
-        if (LogFile.debugLogging) Timber.tag("MarqueeTrakt").d("home load: ${Plugins.profileLabel(Plugins.profile)} signed in ${Trakt.signedIn}")
+        if (LogFile.debugLogging) Timber.tag("MarqueeTrakt").d("home load: ${Extensions.profileLabel(Extensions.profile)} signed in ${Trakt.signedIn}")
         if (Trakt.available && Trakt.rowsOn) launch {
             val trakt = withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } }.orEmpty()
             traktTitles = trakt.map { it.title }
@@ -697,14 +697,14 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             withTimeoutOrNull(20_000) { Play.refreshList() }
             placeLibraryRows()
         }
-        // Settings → Plugins: each turned-on plugin's rows, for its own page
-        launch { loadPlugins(addons) }
+        // Settings → Extensions: each turned-on extension's rows, for its own page
+        launch { loadExtensions(addons) }
         // up to 20 add-on catalogs for Movies and Shows; a streaming service's catalog (Netflix, HBO Max…) is never
         // loaded (Bikram, 2026-12-03: one consolidated view, whichever service a title is on)
         // Sports: SerioussportSync's events, for the Sports page only (never Home, Shows or Movies)
         launch { Sports.load(addons); if (page == SPORTS || page.startsWith(SPORTS + "/")) showPageAgain() }
         launch { Sports.loadLive(addons); if (page == SPORTS) showPageAgain() }
-        val all = addons.filter { Prefs.catalogsOn(it.id) && !Plugins.owns(it) && !Sports.owns(it) && !Sports.live(it) }.flatMap { it.homeCatalogs() }
+        val all = addons.filter { Prefs.catalogsOn(it.id) && !Extensions.owns(it) && !Sports.owns(it) && !Sports.live(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
         val catalogs = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
         // every catalog is asked at once; rows still appear in the add-ons' order
@@ -740,15 +740,15 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
 
     /**
-     * The rows of each turned-on plugin (Up next, its shows), for its page in the side menu; never on Home.
+     * The rows of each turned-on extension (Up next, its shows), for its page in the side menu; never on Home.
      * Asked again each time Home comes back, so Up next moves on after an episode.
      */
-    private suspend fun loadPlugins(addons: List<Addon>) {
-        for (a in addons.filter { Plugins.owns(it) }) {
-            val kind = Plugins.PAGE + Plugins.pluginOf(a)
+    private suspend fun loadExtensions(addons: List<Addon>) {
+        for (a in addons.filter { Extensions.owns(it) }) {
+            val kind = Extensions.PAGE + Extensions.extensionOf(a)
             val got = a.homeCatalogs().mapNotNull { c ->
                 val items = withTimeoutOrNull(20_000) {
-                    try { Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects().map(::pluginCard) } } catch (_: Exception) { null }
+                    try { Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects().map(::extensionCard) } } catch (_: Exception) { null }
                 } ?: return@mapNotNull null
                 // an episode row (Up next) is wide, with the episode's picture
                 Row(c.name, items.map { it.first }, wide = items.isNotEmpty() && items.all { it.second }, kind = kind)
@@ -760,8 +760,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
     }
 
-    /** A plugin's card, and whether it is an episode (landscape): "S2 E964  ·  Dec 1" under the show's name */
-    private fun pluginCard(m: JSONObject): Pair<Item, Boolean> {
+    /** An extension's card, and whether it is an episode (landscape): "S2 E964  ·  Dec 1" under the show's name */
+    private fun extensionCard(m: JSONObject): Pair<Item, Boolean> {
         val episode = m.optString("posterShape") == "landscape"
         val item = Item.from(m)
         if (!episode) return item to false

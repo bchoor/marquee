@@ -6,15 +6,15 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bchoor/marquee/server/internal/plugins"
+	"github.com/bchoor/marquee/server/internal/extensions"
 	"github.com/bchoor/marquee/server/internal/usage"
 )
 
-// downloadQueue is GET /downloads: the queue of every download plugin that is
-// up, merged, each entry with its "plugin". ?keys= goes to each plugin as is.
-// A plugin that errors is skipped and named in "errors".
+// downloadQueue is GET /downloads: the queue of every download extension that is
+// up, merged, each entry with its "extension". ?keys= goes to each extension as is.
+// An extension that errors is skipped and named in "errors".
 func (s *server) downloadQueue(w http.ResponseWriter, r *http.Request) {
-	q, errs := s.Plugins.DownloadQueue(r.Context(), r.URL.Query().Get("keys"))
+	q, errs := s.Extensions.DownloadQueue(r.Context(), r.URL.Query().Get("keys"))
 	out := map[string]any{"queue": q}
 	if len(errs) > 0 {
 		out["errors"] = errs
@@ -22,13 +22,13 @@ func (s *server) downloadQueue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, "no-store", out)
 }
 
-// downloadPlugins is GET /downloads/plugins: [{id,name,kinds,send}].
-func (s *server) downloadPlugins(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, "no-store", s.Plugins.DownloadPlugins())
+// downloadExtensions is GET /downloads/extensions: [{id,name,kinds,send}].
+func (s *server) downloadExtensions(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, "no-store", s.Extensions.DownloadExtensions())
 }
 
-func downloadMsg(e plugins.DownloadEvent) string {
-	b, _ := json.Marshal(map[string]string{"type": "download", "plugin": e.Plugin, "item": e.Item, "state": e.State})
+func downloadMsg(e extensions.DownloadEvent) string {
+	b, _ := json.Marshal(map[string]string{"type": "download", "extension": e.Extension, "item": e.Item, "state": e.State})
 	return "event: download\ndata: " + string(b) + "\n\n"
 }
 
@@ -44,8 +44,8 @@ func (h *hub) publish(msg string) {
 	}
 }
 
-// subscribeMsgs listens for plugin download events. The first listener starts
-// the 30 s poll of the plugins' queues and wires the plugins' webhook events.
+// subscribeMsgs listens for extension download events. The first listener starts
+// the 30 s poll of the extensions' queues and wires the extensions' webhook events.
 func (h *hub) subscribeMsgs(s *server) (<-chan string, func()) {
 	ch := make(chan string, 16)
 	h.mu.Lock()
@@ -53,9 +53,9 @@ func (h *hub) subscribeMsgs(s *server) (<-chan string, func()) {
 	start := !h.pstart
 	h.pstart = true
 	h.mu.Unlock()
-	if start && s.Plugins != nil {
-		s.Plugins.OnDownload(func(e plugins.DownloadEvent) { h.publish(downloadMsg(e)) })
-		go h.watchPlugins(s)
+	if start && s.Extensions != nil {
+		s.Extensions.OnDownload(func(e extensions.DownloadEvent) { h.publish(downloadMsg(e)) })
+		go h.watchExtensions(s)
 	}
 	return ch, func() {
 		h.mu.Lock()
@@ -70,9 +70,9 @@ func (h *hub) msgListeners() int {
 	return len(h.msgs)
 }
 
-// watchPlugins reads the merged queue every 30 s while anyone listens and
+// watchExtensions reads the merged queue every 30 s while anyone listens and
 // sends an event for each entry whose state changed since the last read.
-func (h *hub) watchPlugins(s *server) {
+func (h *hub) watchExtensions(s *server) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	last := map[string]string{}
@@ -83,25 +83,25 @@ func (h *hub) watchPlugins(s *server) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(usage.WithClient(context.Background(), "server"), 20*time.Second)
-		q, errs := s.Plugins.DownloadQueue(ctx, "")
+		q, errs := s.Extensions.DownloadQueue(ctx, "")
 		cancel()
 		seen := map[string]string{}
 		for _, e := range q {
-			plugin, _ := e["plugin"].(string)
+			extension, _ := e["extension"].(string)
 			key, _ := e["key"].(string)
 			item, _ := e["item"].(string)
 			state, _ := e["state"].(string)
 			if item == "" {
 				item = key
 			}
-			id := plugin + "|" + key
+			id := extension + "|" + key
 			seen[id] = state
 			if !first && last[id] != state {
-				h.publish(downloadMsg(plugins.DownloadEvent{Plugin: plugin, Item: item, State: state}))
+				h.publish(downloadMsg(extensions.DownloadEvent{Extension: extension, Item: item, State: state}))
 			}
 		}
-		for id, st := range last { // a plugin that errored keeps its last known states
-			if _, ok := seen[id]; !ok && errs[pluginOf(id)] != "" {
+		for id, st := range last { // an extension that errored keeps its last known states
+			if _, ok := seen[id]; !ok && errs[extensionOf(id)] != "" {
 				seen[id] = st
 			}
 		}
@@ -109,7 +109,7 @@ func (h *hub) watchPlugins(s *server) {
 	}
 }
 
-func pluginOf(id string) string {
+func extensionOf(id string) string {
 	for i := 0; i < len(id); i++ {
 		if id[i] == '|' {
 			return id[:i]

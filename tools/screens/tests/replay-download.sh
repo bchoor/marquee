@@ -3,11 +3,11 @@
 # check under 2 minutes:
 #  - tools/screens/sports-live-standin.py, DETAIL=1: the Stremio API with SerioussportSync (its Abu Dhabi Grand Prix
 #    replay, 2025-12-07, f1:AbuDhabiGrandPrix) and a Cinemeta-like film (tt0111161)
-#  - tools/screens/downloads-standin.py: the Marquee server with one download plugin that takes films, episodes and
-#    events (item 169 is the Abu Dhabi race; a search answers 4 releases, one of them rejected by the plugin)
+#  - tools/screens/downloads-standin.py: the Marquee server with one download extension that takes films, episodes and
+#    events (item 169 is the Abu Dhabi race; a search answers 4 releases, one of them rejected by the extension)
 # The replay is opened by remote: Sports > RERUNS > F1 > Abu Dhabi Grand Prix. State from uiautomator dumps and the
 # stand-ins' logs; raw dumps and screenshots go to $OUT. Prints PASS/FAIL per check.
-#  S1 the replay page shows Download (content-desc) when the server's /downloads/plugins lists a plugin that takes events
+#  S1 the replay page shows Download (content-desc) when the server's /downloads/extensions lists an extension that takes events
 #  S2 OK on Download lists that event's releases: the app found item 169 by event+day+name, the panel says "3 from Test
 #     downloads", no card names Qatar or Qualifying, no error text; the server's own answer lists 4, one rejected
 #  S3 OK on the first release, then Download in the dialog: the server gets that one grab; the page shows "Downloading x%";
@@ -92,17 +92,17 @@ $A install -r "$APK" >/dev/null
 $A shell settings put global window_animation_scale 0; $A shell settings put global transition_animation_scale 0
 $A shell pm clear $PKG >/dev/null
 
-# --- S1: the replay page, with a plugin that takes events on the server
+# --- S1: the replay page, with an extension that takes events on the server
 t=$(date +%s)
-sj=$(curl -s $LS/downloads/plugins)
+sj=$(curl -s $LS/downloads/extensions)
 $A logcat -c; $A shell am start -n $HOME_ACT --es testStremio $B/api --es testServer $S --es page sports >/dev/null
 waitpanel "> RERUNS=4 @" 25 >/dev/null
 open_replay
 waitnode "Download" 15; dump s1-replay
 ric=$(icons "$OUT/s1-replay.xml")
-ev=$(grep -E '^GET /plugins/dl/download/item' "$WORK/server.log" | paste -sd, -)
+ev=$(grep -E '^GET /extensions/dl/download/item' "$WORK/server.log" | paste -sd, -)
 res S1 $([ "$(front)" = TitleActivity ] && echo ",$ric," | grep -q ',Download,' && echo "$sj" | grep -q '"event"' && echo 1 || echo 0) \
-  "icons='$ric'; /downloads/plugins: $sj; the server was asked: $ev ($(( $(date +%s) - t )) s)"
+  "icons='$ric'; /downloads/extensions: $sj; the server was asked: $ev ($(( $(date +%s) - t )) s)"
 
 # --- S2 + S5 (replay): OK on Download
 t=$(date +%s)
@@ -111,8 +111,8 @@ waitnode '.*(from Test downloads|has no releases for this event yet|failed).*' 3
 line=$(texts | grep -F 'Saves to' | head -1)
 cards=$(texts | grep -iE 'formula|abu|qatar|qualifying' | paste -sd'|' -)
 bad=$(texts | grep -iE "qatar|qualifying|couldn't|error|failed" | paste -sd'|' -)
-srch=$(grep -E '^GET /plugins/dl/download/releases' "$WORK/server.log" | paste -sd, -)
-res S2 $(echo "$line" | grep -qF '3 from Test downloads' && [ -z "$bad" ] && [ "$srch" = "GET /plugins/dl/download/releases" ] && echo 1 || echo 0) \
+srch=$(grep -E '^GET /extensions/dl/download/releases' "$WORK/server.log" | paste -sd, -)
+res S2 $(echo "$line" | grep -qF '3 from Test downloads' && [ -z "$bad" ] && [ "$srch" = "GET /extensions/dl/download/releases" ] && echo 1 || echo 0) \
   "line='$line'; the server searched: $srch; release texts: '$cards'; Qatar/Qualifying/error texts: '${bad:-none}' ($(( $(date +%s) - t )) s)"
 s5r="$line"
 
@@ -138,11 +138,11 @@ res S3 $([ -n "$a" ] && [ -n "$b" ] && echo "$a" | grep -qE 'Downloading [0-9]+%
   "picked '$first'; dialog '$dq'; the server: $gl; page: '$a'; back on '$back', reopened: '$b'; icons '$ic3'; grabs $g1 then $g2 ($(( $(date +%s) - t )) s)"
 
 # the server's own answer for the event (after the grab: a search doesn't change the queue)
-rel=$(curl -s -m60 "$LS/plugins/dl/download/releases?item=169" | python3 -I -c 'import json,sys; r=json.load(sys.stdin)["releases"]; print("%d, %d rejected: %s" % (len(r), sum(1 for x in r if x.get("rejected")), " | ".join(x["title"] for x in r)))')
-echo "server /plugins/dl/download/releases?item=169 -> $rel" | tee -a "$OUT/result.txt"
+rel=$(curl -s -m60 "$LS/extensions/dl/download/releases?item=169" | python3 -I -c 'import json,sys; r=json.load(sys.stdin)["releases"]; print("%d, %d rejected: %s" % (len(r), sum(1 for x in r if x.get("rejected")), " | ".join(x["title"] for x in r)))')
+echo "server /extensions/dl/download/releases?item=169 -> $rel" | tee -a "$OUT/result.txt"
 case "$rel" in "4, 1 rejected: "*) ;; *) echo "FAIL S2: the server listed $rel" | tee -a "$OUT/result.txt"; fail=1;; esac
 
-# --- the film page (sports-page.sh's R4 setup, the stand-in server has the plugin)
+# --- the film page (sports-page.sh's R4 setup, the stand-in server has the extension)
 film() {
     $A shell am force-stop $PKG; $A logcat -c
     $A shell am start -n $HOME_ACT --es testStremio $B/api --es testServer $S >/dev/null; sleep 3
@@ -182,7 +182,7 @@ print("%d branch=[%s] main=[%s] mean pixel difference=%.2f" % (sys.argv[3] == sy
 PY
 )
     ok6=$([ "${ban%% *}" = 1 ] && [ "$fic" = "$mic" ] && echo 1 || echo 0)
-    same="main icons='$mic'; banner ${ban#* } (main has no plugin server, so its panel line is not compared: '$mline')"
+    same="main icons='$mic'; banner ${ban#* } (main has no extension server, so its panel line is not compared: '$mline')"
 fi
 res S6 $(has Download && has "Thumbs up" && has "Thumbs down" && has "More like this" && [ "$ok6" = 1 ] && echo 1 || echo 0) "icons='$fic'; $same ($(( $(date +%s) - t )) s)"
 

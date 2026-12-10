@@ -79,7 +79,7 @@ open class SettingsActivity : PageActivity() {
 
     private val sections by lazy { listOf(
         Section("Profiles", R.drawable.ic_mq_person, "Who is watching, and the accounts their profiles and add-ons come from.") { listOf(
-            Row.Action("Watching now", "${Plugins.profileLabel(Plugins.profile)} · ${Plugins.accountLabel(Plugins.profile)} profile", "Switch") { ProfileUi.picker(this) },
+            Row.Action("Watching now", "${Extensions.profileLabel(Extensions.profile)} · ${Extensions.accountLabel(Extensions.profile)} profile", "Switch") { ProfileUi.picker(this) },
             if (!Nuvio.signedIn) Row.Action("Nuvio account", "Not signed in: up to 6 profiles, each with its own add-ons", "Sign in") { startActivity(Intent(this, NuvioLoginActivity::class.java)) }
             else Row.Action("Nuvio account", "Signed in as ${Nuvio.email.ifEmpty { "your account" }} · profiles and add-ons from Nuvio", "Sign out") { nuvioSignOut() },
             if (Api.authKey == null) Row.Action("Stremio account", "Not signed in: one profile, with the account's add-ons", "Sign in") { startActivity(Intent(this, LoginActivity::class.java)) }
@@ -155,7 +155,7 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("IMDb score", "From Cinemeta, no key needed", "r_imdb", true),
             Row.Head("Trakt"),
             // each profile signs in to its own Trakt account, once on each TV
-            if (Trakt.available) Row.Action("Trakt account", "${Plugins.profileLabel(Plugins.profile)}'s account on this TV · " +
+            if (Trakt.available) Row.Action("Trakt account", "${Extensions.profileLabel(Extensions.profile)}'s account on this TV · " +
                 Trakt.userName.ifEmpty { "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign out") { if (Trakt.userName.isEmpty()) traktSignIn() else { Trakt.signOut(); render() } } else null,
             if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Recommended and Trending from Trakt", "trakt_rows", true) else null,
             Row.Head("TMDB"),
@@ -174,10 +174,10 @@ open class SettingsActivity : PageActivity() {
             // (the Play build has no Download button)
             *(if (BuildConfig.PLAY || !MarqueeServer.connected) emptyArray() else arrayOf<Row>(
                 Row.Info("Downloads", "Through your Marquee server: titles your library doesn't have get a Download button") {
-                    if (Downloads.plugins().isNotEmpty()) "On" else "Off · install a download plugin on the server's Settings page"
+                    if (Downloads.extensions().isNotEmpty()) "On" else "Off · install a download extension on the server's Settings page"
                 },
             )),
-            *pluginRows().toTypedArray(),
+            *extensionRows().toTypedArray(),
         ) },
         // Live TV's own group (Bikram, 2026-12-07: "a live TV group in settings where we can configure different things, and sports would be one section in there")
         Section("Live TV", R.drawable.ic_mq_tv, "Channels played full screen with the ◀ channel list.") { listOf(
@@ -210,7 +210,7 @@ open class SettingsActivity : PageActivity() {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
         lifecycleScope.launch { val shared = Household.pull(); if (Trakt.refresh() || shared) render() }
-        lifecycleScope.launch { loadPlugins() }
+        lifecycleScope.launch { loadExtensions() }
         // a browse page: the side menu's icons on the left, Settings' own sections beside them (mock: Settings is reached from the menu, Back opens it)
         val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(Ui.RAIL), 0, 0, 0) }
         rail = LinearLayout(this).apply {
@@ -316,7 +316,7 @@ open class SettingsActivity : PageActivity() {
 
     /** Builds the section's rows again (after a change that alters them), keeping the remote's place */
     private fun render() {
-        // a load that finishes inside onCreate, before the page is built (Plugins.list() with no server returns at once): onCreate draws it
+        // a load that finishes inside onCreate, before the page is built (Extensions.list() with no server returns at once): onCreate draws it
         if (!::list.isInitialized) return
         val focusedIndex = rowViews.indexOfFirst { it?.isFocused == true }
         val stay = inRows && focusedIndex >= 0
@@ -324,7 +324,7 @@ open class SettingsActivity : PageActivity() {
         rows = sections[current].rows()
         // debug: what the Trakt rows say and which users this TV knows, for tools/screens/tests/trakt-app.sh
         if (LogFile.debugLogging) sections.firstOrNull { it.name == "Ratings & tracking" }?.let { s -> Timber.tag("MarqueeTrakt").d("settings: " +
-            s.rows().filter { it.title.startsWith("Trakt") }.joinToString(" | ") { "${it.title}=${it.desc}" } + " | profiles=" + (listOf("") + Plugins.profiles).joinToString(",") { Plugins.profileLabel(it) }) }
+            s.rows().filter { it.title.startsWith("Trakt") }.joinToString(" | ") { "${it.title}=${it.desc}" } + " | profiles=" + (listOf("") + Extensions.profiles).joinToString(",") { Extensions.profileLabel(it) }) }
         // debug: the Profiles rows in order, for tools/screens/tests/accounts.sh (P5)
         if (LogFile.debugLogging) sections.firstOrNull { it.name == "Profiles" }?.let { s -> Timber.tag("MarqueeProfile").d("account rows: " + s.rows().joinToString(" | ") { it.title }) }
         if (LogFile.debugLogging && rows.any { it is Row.AddonLine }) Timber.tag("MarqueeOrder").d("rows: " + rows.filterIsInstance<Row.AddonLine>().joinToString(" | ") { r ->
@@ -666,37 +666,37 @@ open class SettingsActivity : PageActivity() {
     }
 
     // ---- Actions ----
-    // ---- Plugins and profiles (shown only when the Marquee server has plugins: otherwise Settings is as before) ----
-    /** The server's plugins, and whether each turned-on one is signed in */
-    private var plugins: List<Plugins.Info> = emptyList()
-    private val pluginSigned = HashMap<String, Pair<Boolean, String>>()
+    // ---- Extensions and profiles (shown only when the Marquee server has extensions: otherwise Settings is as before) ----
+    /** The server's extensions, and whether each turned-on one is signed in */
+    private var extensions: List<Extensions.Info> = emptyList()
+    private val extensionSigned = HashMap<String, Pair<Boolean, String>>()
 
-    private suspend fun loadPlugins() {
-        plugins = Plugins.list()
-        for (p in plugins) if (Plugins.isOn(p.id) && p.signIn) pluginSigned[p.id] = Plugins.signedIn(p.id)
-        if (plugins.isNotEmpty() || Plugins.profile.isNotEmpty()) render()
+    private suspend fun loadExtensions() {
+        extensions = Extensions.list()
+        for (p in extensions) if (Extensions.isOn(p.id) && p.signIn) extensionSigned[p.id] = Extensions.signedIn(p.id)
+        if (extensions.isNotEmpty() || Extensions.profile.isNotEmpty()) render()
     }
 
-    /** Settings → Local library → Plugins: each plugin on or off, and its sign-in */
-    private fun pluginRows(): List<Row> {
-        if (plugins.isEmpty()) return emptyList()
-        val out = mutableListOf<Row>(Row.Head("Plugins"))
-        for (p in plugins) {
-            val on = Plugins.isOn(p.id)
+    /** Settings → Local library → Extensions: each extension on or off, and its sign-in */
+    private fun extensionRows(): List<Row> {
+        if (extensions.isEmpty()) return emptyList()
+        val out = mutableListOf<Row>(Row.Head("Extensions"))
+        for (p in extensions) {
+            val on = Extensions.isOn(p.id)
             val state = when {
                 !p.up -> "Not answering on the server"
                 !on -> "Off · its rows get their own page in the side menu"
                 !p.signIn -> "On · its page is in the side menu"
-                else -> pluginSigned[p.id]?.let { (yes, who) -> if (yes) "On · signed in" + (if (who.isNotEmpty()) " as $who" else "") else "On · not signed in" } ?: "On · checking…"
+                else -> extensionSigned[p.id]?.let { (yes, who) -> if (yes) "On · signed in" + (if (who.isNotEmpty()) " as $who" else "") else "On · not signed in" } ?: "On · checking…"
             }
             out += Row.Action(p.name, state, if (on) "Turn off" else "Turn on") {
-                Plugins.setOn(p.id, p.name, !on)
-                Session.addons = emptyList() // Home asks for the add-ons again, with this plugin or without it
-                if (!on && p.signIn) lifecycleScope.launch { pluginSigned[p.id] = Plugins.signedIn(p.id); render() }
+                Extensions.setOn(p.id, p.name, !on)
+                Session.addons = emptyList() // Home asks for the add-ons again, with this extension or without it
+                if (!on && p.signIn) lifecycleScope.launch { extensionSigned[p.id] = Extensions.signedIn(p.id); render() }
                 render()
             }
-            if (on && p.signIn && pluginSigned[p.id]?.first == false)
-                out += Row.Action("Sign in to ${p.name}", "Shows a code to enter on ${p.name}'s activation page, on your phone", "Sign in") { pluginSignIn(p) }
+            if (on && p.signIn && extensionSigned[p.id]?.first == false)
+                out += Row.Action("Sign in to ${p.name}", "Shows a code to enter on ${p.name}'s activation page, on your phone", "Sign in") { extensionSignIn(p) }
         }
         return out
     }
@@ -708,12 +708,12 @@ open class SettingsActivity : PageActivity() {
         codeDialog("Sign in to Trakt", c.user, c.url, c.intervalS, qr = "${c.url}?user_code=${c.user}") { Trakt.pollSignIn(c) }
     }
 
-    private fun pluginSignIn(p: Plugins.Info) = lifecycleScope.launch {
-        val c = Plugins.signInStart(p.id) ?: run {
+    private fun extensionSignIn(p: Extensions.Info) = lifecycleScope.launch {
+        val c = Extensions.signInStart(p.id) ?: run {
             Toast.makeText(this@SettingsActivity, "${p.name} didn't give a sign-in code", Toast.LENGTH_LONG).show(); return@launch
         }
         codeDialog("Sign in to ${p.name}", c.code, c.url, c.intervalS) {
-            Plugins.signInPoll(p.id).also { if (it == "done") pluginSigned[p.id] = Plugins.signedIn(p.id) }
+            Extensions.signInPoll(p.id).also { if (it == "done") extensionSigned[p.id] = Extensions.signedIn(p.id) }
         }
     }
 
@@ -889,7 +889,7 @@ open class SettingsActivity : PageActivity() {
             .setMessage("Your account, add-ons and library stay as they are. You'll sign in again with your phone.")
             .setPositiveButton("Sign out") { _, _ ->
                 Api.authKey = null
-                if (Plugins.profile == Plugins.STREMIO) Prefs.setText("profile", "")
+                if (Extensions.profile == Extensions.STREMIO) Prefs.setText("profile", "")
                 Play.library.clear()
                 Session.addons = emptyList()
                 startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) ProfilePickerActivity::class.java else SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

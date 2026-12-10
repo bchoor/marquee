@@ -11,8 +11,8 @@ import (
 // of polling. Each event is a name with an empty JSON body; the TV reloads
 // what it names:
 //
-//	event: download       a plugin download changed state; the body is
-//	                      {"type":"download","plugin","item","state"}
+//	event: download       an extension download changed state; the body is
+//	                      {"type":"download","extension","item","state"}
 //
 // A comment line every 25 s keeps proxies from closing an idle stream.
 func (s *server) events(w http.ResponseWriter, r *http.Request) {

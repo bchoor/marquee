@@ -1,13 +1,13 @@
-// Command plugin-example is the reference marquee-server plugin: the smallest
-// working implementation of the contract in docs/plugins.md. It serves a
+// Command extension-example is the reference marquee-server extension: the smallest
+// working implementation of the contract in docs/extensions.md. It serves a
 // catalog of public test videos (one clear, one Widevine-protected with
 // Google's public test licence server) behind a fake device-code sign-in, so
 // every operation can be exercised end to end without any account.
 //
-// Run:   go run ./examples/plugin-example            (listens on :8099)
-// Wire:  MARQUEE_PLUGINS=example=http://localhost:8099 marquee-server
+// Run:   go run ./examples/extension-example            (listens on :8099)
+// Wire:  MARQUEE_EXTENSIONS=example=http://localhost:8099 marquee-server
 //
-// Copy this file to start a new plugin. Keep the shapes; replace the data.
+// Copy this file to start a new extension. Keep the shapes; replace the data.
 package main
 
 import (
@@ -21,7 +21,7 @@ import (
 	"sync"
 )
 
-// Item is one title, as every catalog operation returns it (docs/plugins.md).
+// Item is one title, as every catalog operation returns it (docs/extensions.md).
 type Item struct {
 	ID          string `json:"id"`
 	Type        string `json:"type"` // movie | series | episode | live
@@ -75,8 +75,8 @@ type state struct {
 	settings map[string]string
 }
 
-// newMux is the whole plugin. serve.go runs it as an HTTP service; wasm.go
-// runs the same handlers inside marquee-server as a WebAssembly plugin.
+// newMux is the whole extension. serve.go runs it as an HTTP service; wasm.go
+// runs the same handlers inside marquee-server as a WebAssembly extension.
 func newMux() *http.ServeMux {
 	st := &state{settings: map[string]string{"greeting": "Hello", "show_movie": "true"}}
 
@@ -90,7 +90,7 @@ func newMux() *http.ServeMux {
 		})
 	})
 
-	// Sign-in: start → show code → app polls → done. A real plugin calls its
+	// Sign-in: start → show code → app polls → done. A real extension calls its
 	// provider here and stores the resulting token itself (never in the host).
 	mux.HandleFunc("GET /signin", func(w http.ResponseWriter, _ *http.Request) {
 		st.mu.Lock()
@@ -127,7 +127,7 @@ func newMux() *http.ServeMux {
 	})
 
 	// Catalog. The X-Marquee-Profile header names the app profile asking; a
-	// plugin may answer each profile differently (a curated list, its own progress).
+	// extension may answer each profile differently (a curated list, its own progress).
 	mux.HandleFunc("GET /catalog/rows", func(w http.ResponseWriter, r *http.Request) {
 		if !signedIn(st, w) {
 			return
@@ -202,7 +202,7 @@ func newMux() *http.ServeMux {
 
 	// Stream: where the player fetches the manifest, and how it gets a licence.
 	// license.url may point at the provider directly (as here) or back through
-	// the host at /plugins/{id}/license/{item} when the provider needs a
+	// the host at /extensions/{id}/license/{item} when the provider needs a
 	// wrapped request; the player always sends the raw Widevine challenge.
 	mux.HandleFunc("GET /stream/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !signedIn(st, w) {
@@ -221,14 +221,14 @@ func newMux() *http.ServeMux {
 		}
 	})
 	// License pass-through, for providers that wrap the challenge. This demo
-	// does not need it, so it says so; a plugin that does would POST the
+	// does not need it, so it says so; an extension that does would POST the
 	// challenge to its provider here and return the licence bytes.
 	mux.HandleFunc("POST /license/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, 501, map[string]string{"error": "this plugin hands the player the licence URL directly"})
+		write(w, 501, map[string]string{"error": "this extension hands the player the licence URL directly"})
 	})
 
 	// Settings: plain fields the host's admin page can draw, plus an optional
-	// HTML page of the plugin's own for anything richer (a curated list).
+	// HTML page of the extension's own for anything richer (a curated list).
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, 200, map[string]any{"fields": []map[string]any{
 			{"id": "greeting", "label": "Row title greeting", "type": "text", "value": st.get("greeting")},
@@ -257,8 +257,8 @@ func newMux() *http.ServeMux {
 	})
 	mux.HandleFunc("GET /settings/page", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><title>Example plugin</title><h1>Example plugin</h1><p>Greeting: " +
-			html.EscapeString(st.get("greeting")) + "</p><p>A real plugin puts richer settings here, such as a curated list of shows.</p>"))
+		_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><title>Example extension</title><h1>Example extension</h1><p>Greeting: " +
+			html.EscapeString(st.get("greeting")) + "</p><p>A real extension puts richer settings here, such as a curated list of shows.</p>"))
 	})
 
 	return mux

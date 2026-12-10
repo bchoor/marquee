@@ -73,8 +73,8 @@ const fromTmdb = (x: TmdbItem, type?: 'movie' | 'series'): Title => ({
   rating: x.vote_average ? x.vote_average.toFixed(1) : undefined,
 });
 
-// The download plugin contract (docs/plugins.md): neutral fields, no provider names.
-type DownloadPlugin = { id: string; name: string; kinds: string[]; send: boolean };
+// The download extension contract (docs/extensions.md): neutral fields, no provider names.
+type DownloadExtension = { id: string; name: string; kinds: string[]; send: boolean };
 type Release = { id: string; title: string; size: number; quality: string; age_h?: number; peers?: number; source?: string; rejected?: boolean; reason?: string };
 type QueueItem = {
   key: string;
@@ -83,7 +83,7 @@ type QueueItem = {
   percent: number;
   eta_s?: number;
   state: string;
-  plugin: string;
+  extension: string;
 };
 
 const sizeLabel = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 0 ? `${Math.round(b / 1e6)} MB` : '–');
@@ -127,29 +127,29 @@ const Grid = ({ items, onOpen }: { items: Title[]; onOpen: (t: Title) => void })
   </div>
 );
 
-/* ---------- title drawer: releases from the first download plugin for its kind ---------- */
+/* ---------- title drawer: releases from the first download extension for its kind ---------- */
 
 function TitleDrawer({ t, onClose }: { t: Title | null; onClose: () => void }) {
   const kind = t?.type === 'movie' ? 'movie' : 'episode';
   const qc = useQueryClient();
-  const plugins = useQuery({ queryKey: ['dlplugins'], queryFn: () => api<DownloadPlugin[]>('/downloads/plugins'), staleTime: 60_000 });
-  const plugin = t?.type === 'movie' ? plugins.data?.find((p) => p.kinds.includes(kind)) : undefined;
+  const extensions = useQuery({ queryKey: ['dlextensions'], queryFn: () => api<DownloadExtension[]>('/downloads/extensions'), staleTime: 60_000 });
+  const extension = t?.type === 'movie' ? extensions.data?.find((p) => p.kinds.includes(kind)) : undefined;
   const item = useQuery({
-    queryKey: ['dlitem', plugin?.id, t?.tmdb],
-    enabled: !!t && !!plugin,
-    queryFn: () => api<{ item: { id: string; title: string; state: string; has_file: boolean } }>(`/plugins/${plugin?.id}/download/item?tmdb=${t?.tmdb}`).then((r) => r.item),
+    queryKey: ['dlitem', extension?.id, t?.tmdb],
+    enabled: !!t && !!extension,
+    queryFn: () => api<{ item: { id: string; title: string; state: string; has_file: boolean } }>(`/extensions/${extension?.id}/download/item?tmdb=${t?.tmdb}`).then((r) => r.item),
   });
   const rel = useQuery({
-    queryKey: ['releases', plugin?.id, item.data?.id],
+    queryKey: ['releases', extension?.id, item.data?.id],
     enabled: !!item.data && !item.data.has_file,
     staleTime: 5 * 60_000,
-    queryFn: () => api<{ releases: Release[] }>(`/plugins/${plugin?.id}/download/releases?item=${encodeURIComponent(item.data?.id ?? '')}`, { timeoutMs: 160_000 }).then((r) => r.releases.filter((x) => !x.rejected)),
+    queryFn: () => api<{ releases: Release[] }>(`/extensions/${extension?.id}/download/releases?item=${encodeURIComponent(item.data?.id ?? '')}`, { timeoutMs: 160_000 }).then((r) => r.releases.filter((x) => !x.rejected)),
   });
   const [pick, setPick] = useState<string>();
   useEffect(() => setPick(rel.data?.[0]?.id), [rel.data]);
   const grab = useMutation({
     mutationFn: (r: Release) =>
-      api(`/plugins/${plugin?.id}/download/grab`, {
+      api(`/extensions/${extension?.id}/download/grab`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ item: item.data?.id, release: r.id }),
@@ -162,7 +162,7 @@ function TitleDrawer({ t, onClose }: { t: Title | null; onClose: () => void }) {
   const list = rel.data ?? [];
   const chosen = list.find((r) => r.id === pick);
   const have = t.inLibrary || item.data?.has_file;
-  const canDownload = !!plugin && !have;
+  const canDownload = !!extension && !have;
 
   const footer = canDownload ? (
     <Button size="sm" disabled={!chosen || grab.isPending || grab.isSuccess} onClick={() => chosen && grab.mutate(chosen)}>
@@ -186,14 +186,14 @@ function TitleDrawer({ t, onClose }: { t: Title | null; onClose: () => void }) {
         {t.poster && <img src={t.poster} alt="" className="aspect-[2/3] w-24 shrink-0 rounded-md object-cover ring-1 ring-border" />}
         <p className="min-w-0 text-muted-foreground text-sm leading-relaxed">{t.overview || 'No description.'}</p>
       </div>
-      {t.type === 'movie' && plugins.isSuccess && !plugin && (
-        <NoteLine icon={InfoIcon} title="No download plugin." note="Install one under Settings, Plugins." />
+      {t.type === 'movie' && extensions.isSuccess && !extension && (
+        <NoteLine icon={InfoIcon} title="No download extension." note="Install one under Settings, Extensions." />
       )}
       {grab.isError && <NoteLine icon={InfoIcon} title="Not sent." note={(grab.error as Error).message} />}
       {grab.isSuccess && <NoteLine icon={DownloadIcon} title="Sent." note="It shows under Downloads." />}
       {canDownload && (
-        <DrawerSection icon={DownloadIcon} title="Releases" count={rel.isSuccess ? list.length : null} defaultOpen hint={`From ${plugin?.name}, in its order.`}>
-          {(item.isPending || rel.isPending) && <p className="py-3 text-muted-foreground text-sm">Asking the plugin. This can take up to a minute…</p>}
+        <DrawerSection icon={DownloadIcon} title="Releases" count={rel.isSuccess ? list.length : null} defaultOpen hint={`From ${extension?.name}, in its order.`}>
+          {(item.isPending || rel.isPending) && <p className="py-3 text-muted-foreground text-sm">Asking the extension. This can take up to a minute…</p>}
           {item.isError && <p className="py-3 text-destructive text-sm">{(item.error as Error).message}</p>}
           {rel.isError && <p className="py-3 text-destructive text-sm">{(rel.error as Error).message}</p>}
           {rel.isSuccess && list.length === 0 && <p className="py-3 text-muted-foreground text-sm">No releases found.</p>}
@@ -431,12 +431,12 @@ function useEvents() {
 
 function Downloads() {
   const q = useQueue();
-  const plugins = useQuery({ queryKey: ['dlplugins'], queryFn: () => api<DownloadPlugin[]>('/downloads/plugins'), staleTime: 60_000 });
-  const name = (id: string) => plugins.data?.find((p) => p.id === id)?.name ?? id;
+  const extensions = useQuery({ queryKey: ['dlextensions'], queryFn: () => api<DownloadExtension[]>('/downloads/extensions'), staleTime: 60_000 });
+  const name = (id: string) => extensions.data?.find((p) => p.id === id)?.name ?? id;
   return (
     <LumenLayout
       crumbs={[{ label: 'Downloads' }]}
-      meta="Live from the download plugins"
+      meta="Live from the download extensions"
       cards={[
         {
           id: 'dl',
@@ -453,10 +453,10 @@ function Downloads() {
                 { label: 'Title', grow: true },
                 { label: 'Progress' },
                 { label: 'Left', right: true },
-                { label: 'Plugin', hideOnPhone: true },
+                { label: 'Extension', hideOnPhone: true },
               ]}
               rows={(q.data ?? []).map((d) => ({
-                key: `${d.plugin}/${d.key}`,
+                key: `${d.extension}/${d.key}`,
                 cells: [
                   <span key="t" className="truncate" title={d.title}>{d.title}</span>,
                   <div key="p" className="flex w-28 items-center gap-2 sm:w-36">
@@ -464,7 +464,7 @@ function Downloads() {
                     <span className="w-12 truncate text-muted-foreground text-xs sm:w-16">{stateLabel[d.state] || `${Math.round(d.percent)}%`}</span>
                   </div>,
                   <span key="l" className="num">{d.state === 'downloading' ? left(d.eta_s) : '–'}</span>,
-                  name(d.plugin),
+                  name(d.extension),
                 ],
               }))}
             />

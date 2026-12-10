@@ -67,13 +67,13 @@ object Trakt {
     }
 
     /** The current profile is signed in to Trakt on this TV */
-    val signedIn get() = available && token(Plugins.profile) != null
+    val signedIn get() = available && token(Extensions.profile) != null
     /** Debug logs only: whether [profile] has a sign-in on this TV */
     /** [profile]'s Trakt name; "" when it isn't signed in here */
     fun userOf(profile: String) = if (available) token(profile)?.user.orEmpty() else ""
     fun signedInAs(profile: String) = available && token(profile) != null
     /** The current profile's Trakt name; "" when it isn't signed in here */
-    val userName get() = if (available) token(Plugins.profile)?.user.orEmpty() else ""
+    val userName get() = if (available) token(Extensions.profile)?.user.orEmpty() else ""
 
     /** A profile's Trakt picture ("" = the main profile); "" when none is known */
     fun avatar(profile: String) = Prefs.text("trakt_avatar:$profile")
@@ -144,7 +144,7 @@ object Trakt {
     }
 
     /** A call as [profile]; null when it isn't signed in. A 401 refreshes the token and tries once more */
-    private suspend fun user(method: String, path: String, body: JSONObject? = null, profile: String = Plugins.profile): Answer? {
+    private suspend fun user(method: String, path: String, body: JSONObject? = null, profile: String = Extensions.profile): Answer? {
         if (!available) return null
         val b = bearer(profile) ?: return null
         val a = send(method, path, body, b)
@@ -168,7 +168,7 @@ object Trakt {
     }
 
     /** One check of a sign-in: "pending", "done", or "stop" (refused, expired or cancelled on trakt.tv) */
-    suspend fun pollSignIn(c: Code, profile: String = Plugins.profile): String = withContext(Dispatchers.IO) {
+    suspend fun pollSignIn(c: Code, profile: String = Extensions.profile): String = withContext(Dispatchers.IO) {
         try {
             val a = send("POST", "/oauth/device/token", JSONObject().put("code", c.device).app())
             when (a.code) {
@@ -185,7 +185,7 @@ object Trakt {
     }
 
     /** Forgets the current profile's sign-in on this TV */
-    fun signOut(p: String = Plugins.profile) {
+    fun signOut(p: String = Extensions.profile) {
         val t = token(p) ?: return
         keep(p, null)
         scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).app()) } catch (_: Exception) {} }
@@ -207,7 +207,7 @@ object Trakt {
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         if (!signedIn) return@withContext false
         val before = userName
-        loadAccount(Plugins.profile)
+        loadAccount(Extensions.profile)
         before != userName
     }
 
@@ -285,7 +285,7 @@ object Trakt {
     /** Waiting sends, each with its profile, one row each in [Store]: a refused or failed one stays and goes with the next */
     private val sending = Mutex()
 
-    private fun queue(method: String, path: String, body: JSONObject, profile: String = Plugins.profile) {
+    private fun queue(method: String, path: String, body: JSONObject, profile: String = Extensions.profile) {
         if (!available || token(profile) == null) return
         Store.queueAdd(JSONObject().put("profile", profile).put("method", method).put("path", path).put("body", body))
         scope.launch { flush() }
@@ -350,7 +350,7 @@ object Trakt {
      * "stopped" /scrobble/stop. The 5 s heartbeat goes to the Marquee server only ([WatchState]).
      * [profile] is the profile that played it (the crash catch-up sends for the one that was on).
      */
-    fun playing(item: Item, videoId: String, ms: Long, durationMs: Long, state: String, profile: String = Plugins.profile) {
+    fun playing(item: Item, videoId: String, ms: Long, durationMs: Long, state: String, profile: String = Extensions.profile) {
         if (!item.id.startsWith("tt") || durationMs <= 0) return
         val path = when (state) {
             "playing" -> if (started == "$profile|$videoId") return else "/scrobble/start".also { started = "$profile|$videoId" }
@@ -372,14 +372,14 @@ object Trakt {
     private var thumbsOf: String? = null
     private val thumbMap = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val thumbs: MutableMap<String, String> get() {
-        if (thumbsOf != Plugins.profile) {
+        if (thumbsOf != Extensions.profile) {
             thumbMap.clear()
             try { val o = JSONObject(Prefs.text(thumbsKey()).ifEmpty { "{}" }); o.keys().forEach { k -> thumbMap[k] = o.optString(k) } } catch (_: Exception) {}
-            thumbsOf = Plugins.profile
+            thumbsOf = Extensions.profile
         }
         return thumbMap
     }
-    private fun thumbsKey() = if (Plugins.profile.isEmpty()) "thumbs" else "thumbs:${Plugins.profile}"
+    private fun thumbsKey() = if (Extensions.profile.isEmpty()) "thumbs" else "thumbs:${Extensions.profile}"
     private fun saveThumbs() = Prefs.setText(thumbsKey(), JSONObject(thumbs.toMap()).toString())
 
     /** "up", "down" or "" for a film or a whole show */

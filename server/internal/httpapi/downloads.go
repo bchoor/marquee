@@ -2,10 +2,10 @@ package httpapi
 
 import "sync"
 
-// hub carries plugin download events to /events listeners (see plugindl.go).
+// hub carries extension download events to /events listeners (see extensiondl.go).
 type hub struct {
 	mu     sync.Mutex
-	msgs   map[chan string]bool // named events with a body (plugin downloads)
+	msgs   map[chan string]bool // named events with a body (extension downloads)
 	pstart bool
 }
 
