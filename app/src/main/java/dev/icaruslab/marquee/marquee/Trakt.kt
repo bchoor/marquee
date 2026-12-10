@@ -427,7 +427,8 @@ object Trakt {
 
     // ---- Watch state (WatchState.refresh) ----
 
-    class Progress(val playback: List<Triple<String, Float, Long>>, val playbackIds: Map<String, Long>, val watched: Set<String>)
+    /** [cards]: the paused spots as Continue watching cards (newest first), with when each was paused, so a title only Trakt knows still shows */
+    class Progress(val playback: List<Triple<String, Float, Long>>, val playbackIds: Map<String, Long>, val watched: Set<String>, val cards: List<Pair<Item, Long>> = emptyList())
 
     /** The profile's paused spots (id, 0..1, when) and watched films and episodes; null when Trakt didn't answer */
     suspend fun progress(): Progress? = withContext(Dispatchers.IO) {
@@ -436,6 +437,7 @@ object Trakt {
         try {
             val spots = mutableListOf<Triple<String, Float, Long>>()
             val pids = HashMap<String, Long>()
+            val cards = mutableListOf<Pair<Item, Long>>()
             for (kind in listOf("movies", "episodes")) {
                 val a = user("GET", "/sync/playback/$kind?limit=200") ?: return@withContext null
                 if (a.code != 200) return@withContext null
@@ -449,6 +451,13 @@ object Trakt {
                     if (id == null || !id.startsWith("tt")) continue
                     val at = try { java.time.Instant.parse(o.optString("paused_at")).toEpochMilli() } catch (_: Exception) { 0L }
                     spots += Triple(id, (o.optDouble("progress") / 100).toFloat(), at)
+                    val pct = (o.optDouble("progress") / 100).toFloat().coerceIn(0f, 1f)
+                    val isEp = kind == "episodes"
+                    val base = card(o.optJSONObject(if (isEp) "show" else "movie") ?: JSONObject(), if (isEp) "series" else "movie")
+                    if (base != null) {
+                        val ep = if (isEp) o.optJSONObject("episode")?.let { "S${it.optInt("season")} E${it.optInt("number")}" }.orEmpty() else ""
+                        cards += base.copy(progress = pct, videoId = if (isEp) id else "", subtitle = listOf(ep, "${(pct * 100).toInt()}% watched").filter { it.isNotEmpty() }.joinToString(" · ")) to at
+                    }
                     pids[id] = o.optLong("id")
                 }
             }
@@ -469,7 +478,7 @@ object Trakt {
                 }
                 if (arr.length() < 500) break
             }
-            Progress(spots.sortedByDescending { it.third }, pids, watched)
+            Progress(spots.sortedByDescending { it.third }, pids, watched, cards.sortedByDescending { it.second })
         } catch (_: Exception) { null }
     }
 }
