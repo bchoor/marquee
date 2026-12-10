@@ -377,6 +377,8 @@ class ScrubMaker(
         fun aim(now: Int) = (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
         // a spot is tried once: made, or skipped when it cannot be; spots an earlier play made are not made again
         val tried = BooleanArray(n) { pics[it] != null }
+        /** Spots whose read or decode failed once: each is read again after the rest, then given up */
+        val failed = BooleanArray(n)
         val loaded = tried.count { it }
         var done = loaded
         var decodes = 0
@@ -424,7 +426,13 @@ class ScrubMaker(
                     log("aim: ${pos / 1000} s")
                 }
                 while (at < order.size && tried[order[at]]) at++
-                if (at >= order.size) break
+                if (at >= order.size) {
+                    // the spots that failed once are read again, once, after the rest
+                    val again = (0 until n).filter { failed[it] && !tried[it] }
+                    if (again.isEmpty()) break
+                    order = again; at = 0; log("again: ${again.size} spots")
+                    continue
+                }
                 val i = order[at]
                 val ms = i * UNIT_MS
                 val known = keys.id(ms)
@@ -465,6 +473,7 @@ class ScrubMaker(
                         }
                     }
                 }
+                if (picture == null && !failed[i]) { failed[i] = true; at++; continue }
                 pics[i] = picture
                 tried[i] = true
                 done++
