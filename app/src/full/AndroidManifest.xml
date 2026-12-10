@@ -9,5 +9,13 @@
         <receiver
             android:name="dev.icaruslab.marquee.marquee.UpdateReceiver"
             android:exported="false" />
+        <!-- Opens Marquee again once an update started from the Updates row is in place -->
+        <receiver
+            android:name="dev.icaruslab.marquee.marquee.ReopenReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

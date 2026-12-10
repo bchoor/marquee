@@ -34,6 +34,8 @@ import java.util.Locale
 object Updater {
     private const val TAG = "MarqueeUpdate"
     private const val PROD_ID = "dev.icaruslab.marquee"
+    internal const val PREFS = "updater"
+    internal const val REOPEN_UNTIL = "reopen_until"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** The Dev app (.dev) must never install the production APK */
@@ -207,6 +209,8 @@ object Updater {
             apk.inputStream().use { inp -> s.openWrite("marquee.apk", 0, apk.length()).use { o -> inp.copyTo(o); s.fsync(o) } }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
             val pi = PendingIntent.getBroadcast(ctx, id, Intent(ctx, UpdateReceiver::class.java).setPackage(ctx.packageName), flags)
+            // the new version reopens Marquee once it is in place (ReopenReceiver), only after an update started here
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(REOPEN_UNTIL, System.currentTimeMillis() + 10 * 60_000).commit()
             Timber.tag(TAG).i("session $id committed")
             s.commit(pi.intentSender)
         }
@@ -226,6 +230,7 @@ object Updater {
             // on success Android restarts the app with the new version: nothing to show
             PackageInstaller.STATUS_SUCCESS -> {}
             else -> {
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(REOPEN_UNTIL).apply()
                 Toast.makeText(ctx, "Update failed: $msg", Toast.LENGTH_LONG).show()
                 set(Phase.ERROR, "Update failed: ${msg.ifEmpty { "status $status" }}")
             }
@@ -236,4 +241,22 @@ object Updater {
 /** Receives the installer's status for [Updater] (declared in the full build's manifest, not exported) */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Updater.result(context, intent)
+}
+
+/**
+ * After Marquee replaced itself from the Updates row, Android leaves the TV on its home screen: this opens Marquee
+ * again. It acts only within 10 minutes of an update started in the app, so an install from a computer never opens it.
+ */
+class ReopenReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val prefs = context.getSharedPreferences(Updater.PREFS, Context.MODE_PRIVATE)
+        val until = prefs.getLong(Updater.REOPEN_UNTIL, 0)
+        prefs.edit().remove(Updater.REOPEN_UNTIL).apply()
+        if (System.currentTimeMillis() > until) return
+        val pm = context.packageManager
+        val open = pm.getLeanbackLaunchIntentForPackage(context.packageName) ?: pm.getLaunchIntentForPackage(context.packageName) ?: return
+        Timber.tag("MarqueeUpdate").i("updated: reopening")
+        try { context.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Timber.tag("MarqueeUpdate").w("reopen failed: ${e.javaClass.simpleName}") }
+    }
 }
