@@ -2,6 +2,24 @@
 
 **A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons.**
 
+<p align="center">
+  <a href="https://github.com/bchoor/marquee/releases/latest"><b>⬇️ Download Marquee for your TV</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/bchoor/marquee/issues"><b>💬 Report a bug or ask</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://buymeacoffee.com/bchoor"><b>☕ Support Marquee</b></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/bchoor/marquee/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/bchoor/marquee?label=release&color=d9381e"></a>
+  <img alt="Android TV · Google TV · Fire TV" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20TV-222">
+  <a href="LICENSE"><img alt="license GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-222"></a>
+  <a href="https://buymeacoffee.com/bchoor"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00?logo=buymeacoffee&logoColor=white"></a>
+</p>
+
+> [!NOTE]
+> Marquee is a personal project, shared in case it is useful to others. It is built with the help of AI coding agents. It is not affiliated with or endorsed by Stremio or Nuvio, and it hosts no content.
+
 <!-- DEMO VIDEO: the short demo goes here. -->
 
 Marquee is a foundation app. It gets the basics right (a picture the moment you press play, screens that never stutter, sound that works with your soundbar, sources that look after themselves) and stays small enough that you can shape it into your own media setup. It is not a replacement for Stremio or Nuvio. It is for people who want to customise how they watch.
