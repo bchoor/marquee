@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fails when text meant for the public (PR, issue, release notes) carries private or non-generic detail:
+# private addresses, LAN host names, e-mail addresses, keys, links with a login, assistant or requester
+# lines, and any extra words in $TEXT_GUARD_WORDS (an ERE kept in a repo secret, so this file names no provider).
+# Usage: tools/text-guard.sh FILE...   (or text on stdin). Prints the offending lines, never the secret list.
+set -uo pipefail
+generic='(^|[^0-9.])(10\.[0-9]+\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+)([^0-9]|$)'
+names='\.lan\b|\.local\b|\.internal\b|\.home\.arpa|claude\.ai|claude\.com|Claude Code|Requested by|project thread|claude-projects-attribution|Co-Authored-By|Generated (by|with)|mac[ -]?mini|macbook|runner-b|fire tv cube'
+secrets='(api[_-]?key|token|secret|passw(or)?d)[A-Za-z_]*[[:space:]]*[:=][[:space:]]*[A-Za-z0-9_/+=-]{12,}|://[^/[:space:]:@]+:[^/[:space:]@]+@'
+mail='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}'
+fail=0
+check() { # label, ERE, text-file
+  local hits; hits="$(grep -nEi -- "$2" "$3" | grep -v '10\.0\.2\.2' || true)"
+  [ -n "$hits" ] && { echo "text-guard: $1:"; echo "$hits" | cut -c1-160; fail=1; }
+  return 0
+}
+in="$(mktemp)"; trap 'rm -f "$in"' EXIT
+if [ $# -gt 0 ]; then cat -- "$@" > "$in"; else cat > "$in"; fi
+check "private address" "$generic" "$in"
+check "private name or assistant line" "$names" "$in"
+check "key, token or login in a link" "$secrets" "$in"
+check "e-mail address" "$mail" "$in"
+[ -n "${TEXT_GUARD_WORDS:-}" ] && check "word on the private list" "$TEXT_GUARD_WORDS" "$in"
+[ "$fail" -eq 0 ] && echo "text-guard: clean"
+exit "$fail"
