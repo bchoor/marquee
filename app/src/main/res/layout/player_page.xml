@@ -22,6 +22,7 @@
         android:id="@+id/controls"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
         android:visibility="invisible">
 
         <View
@@ -83,6 +84,7 @@
             android:id="@+id/controls_bottom"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
             android:layout_gravity="bottom"
             android:orientation="vertical"
             android:paddingStart="56dp"
@@ -150,18 +152,19 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls) -->
+            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls). No height of its own:
+                 the card rises from the timeline over whatever is above, so the Info card stays put -->
             <FrameLayout
                 android:id="@+id/scrub_lane"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
+                android:layout_height="0dp"
                 android:visibility="gone">
 
                 <LinearLayout
                     android:id="@+id/scrub_card"
                     android:layout_width="320dp"
                     android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
                     android:gravity="center_horizontal"
                     android:orientation="vertical">
 
