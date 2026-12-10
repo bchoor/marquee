@@ -28,6 +28,8 @@ object WatchState {
         @Volatile var remote: Map<String, Spot> = emptyMap()
         /** Trakt's id for each paused spot, so a watched title's spot can be taken off */
         @Volatile var remoteIds: Map<String, Long> = emptyMap()
+        /** Trakt's paused titles as Continue watching cards, newest first, with when */
+        @Volatile var remoteCards: List<Pair<Item, Long>> = emptyList()
     }
     @Volatile private var seenHolder = Seen("")
     private val seen: Seen get() = seenHolder.let { if (it.profile == Extensions.profile) it else Seen(Extensions.profile).also { n -> seenHolder = n } }
@@ -38,6 +40,8 @@ object WatchState {
         get() = seen.remoteIds
         set(v) { seen.remoteIds = v }
     fun playbackId(id: String) = remoteIds[id]
+    /** Trakt's paused titles for Continue watching; none when the profile isn't signed in to Trakt */
+    fun traktCards(): List<Pair<Item, Long>> = if (Trakt.signedIn) seen.remoteCards else emptyList()
     /** Kept across restarts, so a mark that is new on Trakt (the other TV finished it) is told apart */
     private var remoteWatched: Set<String>
         get() = Store.marks(profile, "trakt")
@@ -144,6 +148,7 @@ object WatchState {
         val changed = fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != mine.remote.mapValues { it.value.pct }
         mine.remote = spots
         mine.remoteIds = p.playbackIds
+        mine.remoteCards = p.cards
         remoteWatched = w
         changed
     }

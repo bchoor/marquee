@@ -647,7 +647,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         Downloads.extensions()
         // back on Home: Trakt's rows and watch state again (another TV may have changed them); keys and profiles from the server
         if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull(); if (PrefsSync.pull()) render() } }
-        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { WatchState.refresh() }
+        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { if (WatchState.refresh()) placeLibraryRows() }
         loadedOnce = true
         // a page picked from Live TV's side menu opens once Live has closed
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
@@ -826,7 +826,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** Continue watching, the Live TV row right under it, and My List go first; they change only when what's in them changed */
     private fun placeLibraryRows() {
         if (!libraryRead) return
-        val cw = Session.continueWatching(Play.library.values).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) }
+        val cw = Session.continueWatching(Play.library.values, WatchState.traktCards()).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) }
         val live = liveCards.takeIf { it.isNotEmpty() }?.let { Row(LIVE_ROW, it, wide = true, kind = Live.TYPE) }
         // My List: the profile's account list combined with its Trakt watchlist (Play.list)
         val mine = Play.list.takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }

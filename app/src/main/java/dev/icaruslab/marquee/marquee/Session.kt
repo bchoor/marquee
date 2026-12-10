@@ -133,21 +133,30 @@ object Session {
         return if (Regex("""tt\d+:\d+:\d+""").matches(video)) "series" else e.optString("type")
     }
 
-    /** Library entries in progress, newest first */
-    fun continueWatching(library: Collection<JSONObject>): List<Item> = library
-        .filter { !it.optBoolean("removed") && (it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 }
-        .sortedByDescending { it.optJSONObject("state")?.optString("lastWatched").orEmpty() }
-        .take(20)
-        .map { e ->
-            val s = e.optJSONObject("state")!!
-            val video = s.optString("video_id").takeIf { it != "null" }.orEmpty()
-            val parts = video.split(':')
-            val ep = if (typeOf(e) == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
-            val left = ((s.optLong("duration") - s.optLong("timeOffset")) / 60_000).coerceAtLeast(1)
-            Item(e.optString("_id"), typeOf(e), e.optString("name"), e.optString("poster"), "", "", "",
-                progress = (s.optLong("timeOffset").toFloat() / s.optLong("duration").coerceAtLeast(1)).coerceIn(0f, 1f),
-                videoId = video, subtitle = listOf(ep, "$left min left").filter { it.isNotEmpty() }.joinToString(" · "))
-        }
+    /**
+     * Continue watching: the account library's entries in progress (Stremio or Nuvio) together with Trakt's paused
+     * titles when the profile is signed in to Trakt (Bikram, 2026-12-10), each title once, the newest spot first.
+     */
+    fun continueWatching(library: Collection<JSONObject>, trakt: List<Pair<Item, Long>> = emptyList()): List<Item> {
+        fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (_: Exception) { 0L }
+        val mine = library
+            .filter { !it.optBoolean("removed") && (it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 }
+            .map { e ->
+                val s = e.optJSONObject("state")!!
+                val video = s.optString("video_id").takeIf { it != "null" }.orEmpty()
+                val parts = video.split(':')
+                val ep = if (typeOf(e) == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
+                val left = ((s.optLong("duration") - s.optLong("timeOffset")) / 60_000).coerceAtLeast(1)
+                Item(e.optString("_id"), typeOf(e), e.optString("name"), e.optString("poster"), "", "", "",
+                    progress = (s.optLong("timeOffset").toFloat() / s.optLong("duration").coerceAtLeast(1)).coerceIn(0f, 1f),
+                    videoId = video, subtitle = listOf(ep, "$left min left").filter { it.isNotEmpty() }.joinToString(" · ")) to ms(s.optString("lastWatched"))
+            }
+        // Trakt's spot stands in for a title the library doesn't have, or has older
+        val byId = mine.associateBy { it.first.id }
+        val extra = trakt.filter { (i, at) -> byId[i.id]?.let { at > it.second + 10_000 } ?: true }.distinctBy { it.first.id }
+        return (mine.filter { m -> extra.none { it.first.id == m.first.id } } + extra)
+            .sortedByDescending { it.second }.take(20).map { it.first }
+    }
 
     /** "Resume" (with the episode, for a show) when the title was left part-way, else "Play" */
     fun playWord(item: Item): String {
