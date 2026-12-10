@@ -591,7 +591,7 @@ open class SettingsActivity : PageActivity() {
             "Move".takeIf { ranked },
             ("Catalogs: " + if (Prefs.catalogsOn(a.id)) "On" else "Off").takeIf { a.homeCatalogs().isNotEmpty() },
             ("Sources & subtitles: " + if (Prefs.streamsOn(a.id)) "On" else "Off").takeIf { hasSources(a) },
-            ("Fast start: " + (if (Prefs.fastFor(a.id)) "On" else "Off") + if (Prefs.recommended(a.id)) " (recommended)" else "").takeIf { hasSources(a) },
+            ("Fast start: " + (if (Prefs.fastFor(a.id)) "On" else "Off")).takeIf { hasSources(a) },
         )
         if (items.isEmpty()) return
         AlertDialog.Builder(this)

@@ -152,23 +152,10 @@ object Prefs {
     val matchFrameRate get() = on("match_fps", true)
     /**
      * Fast start, per add-on (Bikram, 2026-12-10): its films start from the front at once, the end index read on the side.
-     * His own choice (Settings > Add-ons > OK) wins; with none, an add-on whose links are direct files is recommended (on)
-     * and any other is off. "Direct" is learnt from the links the add-on has given (noteLinks).
+     * Off for every add-on until he turns it on (Settings > Add-ons > OK): it helps some sources and slows others.
      */
-    fun fastFor(addonId: String): Boolean = when (addonId) {
-        in set("fast_on") -> true
-        in set("fast_off") -> false
-        else -> recommended(addonId)
-    }
-    fun recommended(addonId: String) = addonId in set("fast_direct")
-    fun setFast(addonId: String, on: Boolean) {
-        setSet("fast_on", set("fast_on").let { if (on) it + addonId else it - addonId })
-        setSet("fast_off", set("fast_off").let { if (on) it - addonId else it + addonId })
-    }
-    /** An add-on's link as it gives it: a direct file (no infoHash, not a "/resolve/" redirect) marks the add-on recommended */
-    fun noteLinks(addonId: String, direct: Boolean) {
-        if (direct != recommended(addonId)) setSet("fast_direct", set("fast_direct").let { if (direct) it + addonId else it - addonId })
-    }
+    fun fastFor(addonId: String): Boolean = addonId in set("fast_on")
+    fun setFast(addonId: String, on: Boolean) = setSet("fast_on", set("fast_on").let { if (on) it + addonId else it - addonId })
     /** Settings → Stream list → Rank sources by: false resolution then add-on order (default), true add-on order then resolution */
     val addonFirst get() = choice("rank_by", 0) == 1
     /** Settings → Subtitles: subtitles dimmed on HDR10, HLG and Dolby Vision video (as Nuvio does, one fixed level) */

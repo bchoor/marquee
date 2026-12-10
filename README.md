@@ -60,7 +60,7 @@ Some sources are slow to start, because the file has to be fetched from a cold s
 
 Fast start plays from the front straight away, much like live TV. Meanwhile a separate background task loads the end index lazily, in parallel. As soon as it arrives, the full experience (seeking and scrub pictures) switches on, and nothing playing is interrupted. You start watching at once instead of waiting for the whole file.
 
-Fast start is a setting for each add-on (Settings > Add-ons). Add-ons that give direct files are marked as recommended and start with it on; the others start with it off.
+Fast start suits some sources and not others, so it is a setting for each add-on (Settings > Add-ons), off until you turn it on.
 
 ![Side by side on the same slow file: with Fast start off the player waits for the index; with Marquee's fast start it plays at once and the index arrives later](docs/screens/fast-start.gif)
 
