@@ -20,7 +20,7 @@ It is also meant to be easy to change. Mature apps in this space run from 285,00
 |---|---|---|
 | Small | 21,125 lines of app code, 4.2 MB to install | Modular builds: leave out what you don't need, such as Live TV or the sound converter, for an even smaller app |
 | Smooth | The screen thread only draws; everything slow runs on side threads | A published memory figure |
-| Fast to play | Slow on-demand sources usually start in under 10 seconds instead of minutes | On by default for every video |
+| Fast to play | Slow on-demand sources usually start in under 10 seconds instead of minutes; a cold file can take longer | On by default for every video |
 | Sound that works | DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 | More TVs and soundbars tested |
 | Live that holds up | Background source checks and a cushion that adapts to spiky streams | More devices and networks tested |
 
@@ -40,7 +40,7 @@ Marquee is written in Kotlin for the TV, not wrapped around a web page. It is sm
 
 Many video files keep their index, the map of where each second lives, at the very end. A typical player fetches that map before it shows anything. When the file has to be warmed first, as with many on-demand sources, that takes several seconds and sometimes several minutes.
 
-Marquee plays from the front straight away. A second, low-priority request waits for the index in the background, and when it lands, Marquee slips it into the player without a pause. A source that used to take minutes now usually shows a picture in under 10 seconds.
+Marquee plays from the front straight away. A second, low-priority request waits for the index in the background, and when it lands, Marquee slips it into the player without a pause. A source that used to take minutes now usually shows a picture in under 10 seconds. A cold file that has to be warmed first can still take longer, but it no longer waits for the index on top of that.
 
 ![Side by side on the same slow file: with Fast start off the player waits for the index; with Marquee's fast start it plays at once and the index arrives later](docs/screens/fast-start.gif)
 
