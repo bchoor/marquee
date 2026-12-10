@@ -377,6 +377,8 @@ class ScrubMaker(
         fun aim(now: Int) = (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
         // a spot is tried once: made, or skipped when it cannot be; spots an earlier play made are not made again
         val tried = BooleanArray(n) { pics[it] != null }
+        /** Spots whose read or decode failed once: each is read again after the rest, then given up */
+        val failed = BooleanArray(n)
         val loaded = tried.count { it }
         var done = loaded
         var decodes = 0
@@ -424,7 +426,13 @@ class ScrubMaker(
                     log("aim: ${pos / 1000} s")
                 }
                 while (at < order.size && tried[order[at]]) at++
-                if (at >= order.size) break
+                if (at >= order.size) {
+                    // the spots that failed once are read again, once, after the rest
+                    val again = (0 until n).filter { failed[it] && !tried[it] }
+                    if (again.isEmpty()) break
+                    order = again; at = 0; log("again: ${again.size} spots")
+                    continue
+                }
                 val i = order[at]
                 val ms = i * UNIT_MS
                 val known = keys.id(ms)
@@ -443,9 +451,11 @@ class ScrubMaker(
                     }
                     keys.plan(next)
                     if (!reading) { reading = true; log("reads: 1 in flight") }
+                    var readFailed = false
                     val frame = try { readKey(keys, ms, aimedAt) } catch (_: Reaim) { continue } catch (e: IOException) {
-                        log("picture $i skipped: ${e.javaClass.simpleName}"); null
+                        log("picture $i skipped: ${e.javaClass.simpleName}"); readFailed = true; null
                     }
+                    if (frame == null && !readFailed) log("picture $i skipped: no keyframe found where the index points")
                     if (frame != null) {
                         picture = made[frame.id]
                         if (picture == null) {
@@ -453,7 +463,9 @@ class ScrubMaker(
                             frame.bytes.position(0).limit(frame.size)
                             decodes++
                             val bitmap = decodeOne(codec, frame, gl)
-                            if (bitmap != null) {
+                            if (bitmap == null) log("picture $i skipped: the decoder gave no frame (${frame.size} bytes)")
+                            else if (blank(bitmap)) log("picture $i skipped: the decoder's frame is black (${frame.size} bytes)")
+                            else {
                                 jpeg.reset()
                                 bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg)
                                 picture = jpeg.toByteArray()
@@ -462,6 +474,7 @@ class ScrubMaker(
                         }
                     }
                 }
+                if (picture == null && !failed[i]) { failed[i] = true; at++; continue }
                 pics[i] = picture
                 tried[i] = true
                 done++
@@ -1086,6 +1099,15 @@ class ScrubMaker(
             }
         }
         return null
+    }
+
+    /** True when every sampled pixel is black to within 4 levels a channel (the colour conversion leaves a cast of 1): a decoder that hands back an empty buffer, not a dark scene (a scene has noise) */
+    private fun blank(b: Bitmap): Boolean {
+        for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) {
+            val c = b.getPixel(x, y)
+            if ((c shr 16 and 0xFF) > 4 || (c shr 8 and 0xFF) > 4 || (c and 0xFF) > 4) return false
+        }
+        return true
     }
 
     /** One keyframe in, one picture out: the keyframe, then end-of-stream so the decoder gives it up, then a flush for the next */
