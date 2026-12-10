@@ -82,11 +82,11 @@ During a live game, Marquee quietly tests your other sources one at a time. If o
 
 ### 7. Live TV in the same app
 
-One app for everything, live TV included. Add any M3U or M3U8 playlist with an XMLTV guide. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
+One app for everything, live TV included. Add M3U playlists with an XMLTV guide, sort channels into groups, star favorites, jump back through recents, and pick between a channel's sources. Public playlists can bring in free channels from services like Samsung TV Plus, Pluto TV and Plex; which ones you use is up to you. Only M3U playlists are supported at this time.
 
-![The Live TV channel list over a playing channel: Open Movies, three channels, each with three sources](docs/screens/live-channels.png)
+![Live TV in six chapters: groups, the guide with what's on now and next, playlists, favorites, recents, then picking a channel's source](docs/screens/live-tv.gif)
 
-*Press Left while watching and the channel list opens over the picture; the number on each channel is how many sources it has. Demo playlist of open films (Tears of Steel, © Blender Foundation, CC BY 3.0), recorded on the emulator.*
+*Six chapters, named in the tabs above the video; the dimmed screen points at what to watch. A demo playlist and guide of open films (Blender Foundation, CC BY 3.0), recorded on the emulator.*
 
 ## Built to be yours
 
