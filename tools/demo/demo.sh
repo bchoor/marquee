@@ -4,6 +4,7 @@
 #   demo.sh home                open Marquee on the demo add-ons (stand-in account, no other sign-in)
 #   demo.sh title ID            open a film's page (openfilm:bbb, openfilm:sintel, openfilm:tos, openfilm:ed)
 #   demo.sh live                open Live TV on the demo channels, source 1 stalling 20 s from 3 s in
+#   demo.sh live-tv             open Live TV for the tour: two playlists, their groups, a guide written for now, two channels already watched
 #   demo.sh rec NAME SECONDS    record the screen to NAME.mp4 (here)
 #   demo.sh gif NAME [WIDTH]    NAME.mp4 to NAME.gif (12 fps, default 800 px wide, yellow progress bar)
 #   demo.sh chapters OUT.gif "Label=clip.gif[@speed]" ...   one GIF from several clips, each a chapter (its label in a corner),
@@ -37,6 +38,12 @@ case "${1:-}" in
     $A shell "run-as $PKG rm -f files/live-playlist.m3u"
     $A shell am start -n $HOME_ACT --es testLive http://10.0.2.2:8098 --es testLiveRecent "'Open Movies|open1'" --es testLiveLast "'Open Movies|open1'" --ez testLiveOpen true >/dev/null
     sleep 3; echo "$(( $(date +%s) + 20 )) /m/720-en-10/" > "$DIR/live/gap" ;;
+  live-tv)
+    DIR=$(cat "$STATE/dir")
+    python3 "$HERE/live-guide.py" "$DIR/live/epg.xml.gz"
+    $A shell am force-stop $PKG
+    $A shell "run-as $PKG sh -c 'rm -f files/live-playlist*.m3u files/live-epg.xml.gz'"
+    $A shell am start -n $HOME_ACT --es testLive http://10.0.2.2:8098 --es testLiveRecent "'Animation|sintel,Sci-Fi|machines'" --es testLiveLast "'Animation|bunny'" --ez testLiveOpen true >/dev/null ;;
   rec)
     NAME=${2:?NAME}; SECS=${3:?SECONDS}
     $A shell rm -f /sdcard/demo.mp4
