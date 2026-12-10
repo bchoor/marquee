@@ -451,10 +451,11 @@ class ScrubMaker(
                     }
                     keys.plan(next)
                     if (!reading) { reading = true; log("reads: 1 in flight") }
+                    var readFailed = false
                     val frame = try { readKey(keys, ms, aimedAt) } catch (_: Reaim) { continue } catch (e: IOException) {
-                        log("picture $i skipped: ${e.javaClass.simpleName}"); null
+                        log("picture $i skipped: ${e.javaClass.simpleName}"); readFailed = true; null
                     }
-                    if (frame == null) log("picture $i skipped: no keyframe found where the index points")
+                    if (frame == null && !readFailed) log("picture $i skipped: no keyframe found where the index points")
                     if (frame != null) {
                         picture = made[frame.id]
                         if (picture == null) {
@@ -463,7 +464,7 @@ class ScrubMaker(
                             decodes++
                             val bitmap = decodeOne(codec, frame, gl)
                             if (bitmap == null) log("picture $i skipped: the decoder gave no frame (${frame.size} bytes)")
-                            else if (blank(bitmap)) log("picture $i skipped: the decoder's frame is pure black (${frame.size} bytes)")
+                            else if (blank(bitmap)) log("picture $i skipped: the decoder's frame is black (${frame.size} bytes)")
                             else {
                                 jpeg.reset()
                                 bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg)
@@ -1100,9 +1101,12 @@ class ScrubMaker(
         return null
     }
 
-    /** True when every sampled pixel is pure black: a decoder that hands back an empty buffer, not a dark scene (a scene has noise) */
+    /** True when every sampled pixel is black to within 4 levels a channel (the colour conversion leaves a cast of 1): a decoder that hands back an empty buffer, not a dark scene (a scene has noise) */
     private fun blank(b: Bitmap): Boolean {
-        for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) if (b.getPixel(x, y) and 0xFFFFFF != 0) return false
+        for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) {
+            val c = b.getPixel(x, y)
+            if ((c shr 16 and 0xFF) > 4 || (c shr 8 and 0xFF) > 4 || (c and 0xFF) > 4) return false
+        }
         return true
     }
 
