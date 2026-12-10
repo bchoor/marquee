@@ -127,8 +127,8 @@ class StartGate(private val activity: AppCompatActivity) {
         picker = page
         val first = start ?: row.getChildAt(0)
         first?.post { first.requestFocus() }
-        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("cards t=${elapsed()} names=${names.joinToString(",") { Plugins.profileLabel(it) + "/" + Plugins.accountLabel(it) }}")
-        return names.map { Plugins.profileLabel(it) }
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("cards t=${elapsed()} names=${names.joinToString(",") { Extensions.profileLabel(it) + "/" + Extensions.accountLabel(it) }}")
+        return names.map { Extensions.profileLabel(it) }
     }
 
     /** One profile: a round avatar (its picture, else its letter on its colour), the ring when focused, ★ and PRIMARY on the main one */
@@ -136,7 +136,7 @@ class StartGate(private val activity: AppCompatActivity) {
         val ctx = activity
         val primary = name.isEmpty()
         val color = colorOf(name)
-        val label = Plugins.profileLabel(name)
+        val label = Extensions.profileLabel(name)
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -177,7 +177,7 @@ class StartGate(private val activity: AppCompatActivity) {
         val nameView = ctx.label(label, 17f, Ui.MUTED).apply { gravity = Gravity.CENTER }
         box.addView(nameView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(12) })
         // both accounts signed in: each card says which account its profile and add-ons come from
-        if (Nuvio.signedIn && Api.authKey != null) box.addView(ctx.label(Plugins.accountLabel(name), 13f, Ui.MUTED).apply { gravity = Gravity.CENTER },
+        if (Nuvio.signedIn && Api.authKey != null) box.addView(ctx.label(Extensions.accountLabel(name), 13f, Ui.MUTED).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(2) })
         box.addView(ctx.label(if (primary) "PRIMARY" else "", 11f, GOLD, bold = true).apply { gravity = Gravity.CENTER; letterSpacing = 0.07f },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(20)).apply { topMargin = ctx.dp(8) })
@@ -215,7 +215,7 @@ class StartGate(private val activity: AppCompatActivity) {
     /** Nuvio's PIN screen: four boxes filled from the remote's digits, checked by Nuvio at the fourth */
     private fun askPin(name: String, pick: (String) -> Unit) {
         val ctx = activity
-        val label = Plugins.profileLabel(name)
+        val label = Extensions.profileLabel(name)
         val page = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -296,7 +296,7 @@ class StartGate(private val activity: AppCompatActivity) {
         pin = null
         view.removeView(p)
         picker?.visibility = View.VISIBLE
-        val back = pinFrom ?: (picker as? ViewGroup)?.findViewWithTag<View>(Plugins.profile)
+        val back = pinFrom ?: (picker as? ViewGroup)?.findViewWithTag<View>(Extensions.profile)
         back?.post { back.requestFocus() }
     }
 
@@ -308,7 +308,7 @@ class StartGate(private val activity: AppCompatActivity) {
         paint(colorOf(name), true)
         loading.visibility = View.VISIBLE
         // debug: what the loading screen shows, for tools/screens/tests/nuvio-account.sh (D4)
-        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("loading ${Plugins.profileLabel(name)} tint=${hex(colorOf(name))} shown=${loading.isShown}" +
+        if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("loading ${Extensions.profileLabel(name)} tint=${hex(colorOf(name))} shown=${loading.isShown}" +
             " word=${(loading.getChildAt(0) as? TextView)?.text} spinner=${loading.getChildAt(1) is ProgressBar && loading.getChildAt(1).isShown} t=${elapsed()}")
         holding = false
         if (ready) leave()
@@ -343,7 +343,7 @@ class StartGate(private val activity: AppCompatActivity) {
         /** A profile's colour: its Nuvio colour, else one of Nuvio's by its place */
         fun colorOf(name: String): Int {
             Nuvio.profile(name)?.color?.takeIf { it.startsWith("#") }?.let { c -> try { return Color.parseColor(c) } catch (_: Exception) { } }
-            val i = (listOf("") + Plugins.profiles).indexOf(name).coerceAtLeast(0)
+            val i = (listOf("") + Extensions.profiles).indexOf(name).coerceAtLeast(0)
             return PALETTE[i % PALETTE.size]
         }
 

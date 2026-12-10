@@ -61,9 +61,9 @@ open class TitleActivity : PageActivity() {
      * trailer, More like this, cast or IMDb score.
      */
     private var sport = false
-    /** What the download plugin calls this page's thing: a replay is an event (Bikram, 2026-12-07), an episode one (2026-12-08), else a film */
+    /** What the download extension calls this page's thing: a replay is an event (Bikram, 2026-12-07), an episode one (2026-12-08), else a film */
     private val dlKind: String get() = when { sport -> "event"; mode == Mode.EPISODE -> "episode"; else -> "movie" }
-    /** The plugin's item for this page, once found */
+    /** The extension's item for this page, once found */
     private var dlFound: Downloads.Found? = null
     /** What names this page's download in the server's queue: its item id, and a sent stream's key */
     private var dlKeys: List<String> = emptyList()
@@ -76,9 +76,9 @@ open class TitleActivity : PageActivity() {
         }
         else -> target.id.substringBefore(':').let { imdb -> Downloads.Ids(imdb = imdb, tmdb = Tmdb.seedFor(imdb, "movie")?.id?.takeIf { it > 0 } ?: 0) }
     }
-    /** The plugin's name for the card and the messages */
-    private val dlName: String get() = dlFound?.plugin?.name ?: Downloads.plugins().firstOrNull { dlKind in it.kinds }?.name ?: "your server"
-    /** What the thing is called in "<plugin> has no releases for this ___ yet" */
+    /** The extension's name for the card and the messages */
+    private val dlName: String get() = dlFound?.extension?.name ?: Downloads.extensions().firstOrNull { dlKind in it.kinds }?.name ?: "your server"
+    /** What the thing is called in "<extension> has no releases for this ___ yet" */
     private val dlNoun: String get() = when (dlKind) { "event" -> "event"; "episode" -> "episode"; else -> "film" }
     /** Where a download lands, for the Download panel (Bikram, 2026-12-07: "where is it getting downloaded to?") */
     private val dlDestination: String get() = "${Emby.serverName} · " + when (dlKind) { "event" -> "Sports"; "episode" -> "TV"; else -> "Movies" }
@@ -240,7 +240,7 @@ open class TitleActivity : PageActivity() {
     private lateinit var filterZone: Zone
     private lateinit var sourcesZone: Zone
 
-    // ---- Download (a title not in Emby): the panel lists the plugin's releases, and OK sends one ----
+    // ---- Download (a title not in Emby): the panel lists the extension's releases, and OK sends one ----
     private var downloading = false
     private val releases = mutableListOf<Source>()
     private val releaseCounts = LinkedHashMap<String, Int>()
@@ -839,12 +839,12 @@ open class TitleActivity : PageActivity() {
         }
         if (mode != Mode.EPISODE && !sport && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
         if (mode == Mode.MOVIE || (mode == Mode.EPISODE && Downloads.enabled("episode"))) {
-            // a sports replay and an episode download through the plugin that takes their kind; no "replace your copy" for them
+            // a sports replay and an episode download through the extension that takes their kind; no "replace your copy" for them
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
             if (mode == Mode.MOVIE && !sport) list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
-        // an episode with no plugin for it on the server: Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
+        // an episode with no extension for it on the server: Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
         if (mode == Mode.EPISODE && !Downloads.enabled("episode")) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
         list.forEachIndexed { i, b ->
             icons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { if (i > 0) marginStart = dp(8) })
@@ -1417,7 +1417,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** A replay's day as "2025-12-07", for its download plugin: the add-on's release date, else the card's "Sun, Dec 7, 2025" */
+    /** A replay's day as "2025-12-07", for its download extension: the add-on's release date, else the card's "Sun, Dec 7, 2025" */
     private fun sportIso(): String {
         val m = showMeta
         for (k in listOf("released", "releaseInfo")) {
@@ -2012,7 +2012,7 @@ open class TitleActivity : PageActivity() {
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
-        // a replay also lists the streams its download plugin offers, as an add-on's (Bikram, 2026-12-08)
+        // a replay also lists the streams its download extension offers, as an add-on's (Bikram, 2026-12-08)
         val replays = sport && Downloads.enabled("event")
         if (askers.isEmpty() && !emby && !replays) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
         asking = askers.size + (if (emby) 1 else 0) + (if (replays) 1 else 0)
@@ -2093,7 +2093,7 @@ open class TitleActivity : PageActivity() {
                     }
                 }
             }
-            // a title Emby doesn't have can be downloaded through a plugin: the ⬇ button shows once Emby has answered
+            // a title Emby doesn't have can be downloaded through an extension: the ⬇ button shows once Emby has answered
             if (mode == Mode.MOVIE || mode == Mode.COLLECTION || mode == Mode.EPISODE) launch { embyJob?.join(); decideDownload() }
             if (autoplay) {
                 // the first add-on with sources has started it already (playFirstAnswer); this is for none having any
@@ -2488,8 +2488,8 @@ open class TitleActivity : PageActivity() {
     // ================================================================ Download
 
     /**
-     * After Emby answers (Bikram: a film 2026-11-27, a replay 2026-12-07, an episode 2026-12-08): the download plugin's own item
-     * for the page's thing says whether it is downloaded, on its way, or neither (⬇). One the plugin has no item for still gets ⬇;
+     * After Emby answers (Bikram: a film 2026-11-27, a replay 2026-12-07, an episode 2026-12-08): the download extension's own item
+     * for the page's thing says whether it is downloaded, on its way, or neither (⬇). One the extension has no item for still gets ⬇;
      * the panel then says why. A film your library has gets ↻ (replace your copy); an episode your library has gets no Download at all.
      */
     private fun decideDownload() {
@@ -2520,7 +2520,7 @@ open class TitleActivity : PageActivity() {
                 p != null && line != null && !p.done -> { sent = true; b.visibility = View.GONE; note(line); bar(p.pct); follow() }
                 p?.done == true || found.hasFile -> {
                     if (dlKind == "movie") {
-                        // the plugin has a file Emby hasn't picked up yet: it's a copy you have, so ↻ replaces it
+                        // the extension has a file Emby hasn't picked up yet: it's a copy you have, so ↻ replaces it
                         redownload = true
                         b.visibility = View.GONE
                         replaceButton?.visibility = View.VISIBLE
@@ -2532,7 +2532,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Your library's copy: a film's or an episode's by IMDb id, a sports replay's once its plugin says it has the file */
+    /** Your library's copy: a film's or an episode's by IMDb id, a sports replay's once its extension says it has the file */
     private suspend fun librarySources(t: Item, id: String): List<Source> =
         if (sport) Downloads.librarySources(t, sportIso()) else Emby.sources(t, id)
 
@@ -2562,7 +2562,7 @@ open class TitleActivity : PageActivity() {
                     val p = try { Downloads.progress(keys, found) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                     when {
                         p == null -> {}
-                        // the plugin has the file: its copy joins the sources once Jellyfin lists it
+                        // the extension has the file: its copy joins the sources once Jellyfin lists it
                         p.done -> { cancelButton?.visibility = View.GONE; bar(-1); awaitEmby(); return@launch }
                         p.line != null -> { gone = 0; cancelButton?.visibility = View.VISIBLE; replaceButton?.visibility = View.GONE; note(p.line.orEmpty()); bar(p.pct) }
                         // left the queue without a file (cancelled or failed): Download comes back
@@ -2575,7 +2575,7 @@ open class TitleActivity : PageActivity() {
     }
 
     /**
-     * The plugin has the file: Marquee looks again until Emby lists it, then the sources reload with your copy.
+     * The extension has the file: Marquee looks again until Emby lists it, then the sources reload with your copy.
      * Emby's push ("the library changed") makes it look at once; it also looks every 20 s, for 15 minutes.
      */
     private fun awaitEmby() {
@@ -2648,7 +2648,7 @@ open class TitleActivity : PageActivity() {
 
     /**
      * ⬇: the panel lists what can be downloaded, best first, with the same cards and filter. The add-on's
-     * own streams the plugin can fetch are there at once; the plugin's own releases join them when they answer.
+     * own streams the extension can fetch are there at once; the extension's own releases join them when they answer.
      */
     private fun enterDownload() {
         if (downloading) { toRight(); return }
@@ -2656,7 +2656,7 @@ open class TitleActivity : PageActivity() {
         givenWay = false
         showAll = false
         forgetSources()
-        // only a film's add-on streams can be handed to a plugin that takes streams; a replay's or an episode's are its own plugin's releases only
+        // only a film's add-on streams can be handed to an extension that takes streams; a replay's or an episode's are its own extension's releases only
         val pushed = if (dlKind != "movie") emptyList() else sources.mapNotNull { fromStream(it) }
         val have = releases.map { it.key }.toSet()
         releases.addAll(pushed.filter { it.key !in have })
@@ -2670,7 +2670,7 @@ open class TitleActivity : PageActivity() {
         releaseJob = lifecycleScope.launch {
             var why: String? = null
             try {
-                val got = pluginReleases()
+                val got = extensionReleases()
                 val keys = releases.map { it.key }.toSet()
                 releases.addAll(got.filter { it.key !in keys })
                 indexersDone = true
@@ -2692,7 +2692,7 @@ open class TitleActivity : PageActivity() {
         for (s in releases) releaseCounts.merge(short(s.addon.name), 1, Int::plus)
     }
 
-    /** "6 from add-ons · searching…", "6 from add-ons · 14 from Plugin · best first" */
+    /** "6 from add-ons · searching…", "6 from add-ons · 14 from Extension · best first" */
     private fun releaseLine(failed: String? = null): String {
         val pushed = releases.count { it.json.has("send") }
         val listed = releases.size - pushed
@@ -2710,13 +2710,13 @@ open class TitleActivity : PageActivity() {
         return parts.joinToString("  ·  ")
     }
 
-    /** An add-on's stream as a release a plugin that takes streams can fetch at once: the card stays the add-on's, so it ranks, filters and reads as on the play list */
+    /** An add-on's stream as a release an extension that takes streams can fetch at once: the card stays the add-on's, so it ranks, filters and reads as on the play list */
     private fun fromStream(s: Source): Source? {
         if (s.local || !Downloads.canSend || Downloads.keyOf(s) == null) return null
         return Source(s.addon, JSONObject(s.json.toString()).put("send", true))
     }
 
-    /** The plugin's item for this page (found once, kept); throws when it has none */
+    /** The extension's item for this page (found once, kept); throws when it has none */
     private suspend fun dlItem(): Downloads.Found = movieLock.withLock {
         dlFound?.let { return@withLock it }
         val ids = dlIds() ?: throw ApiError("$dlName doesn't have this $dlNoun yet")
@@ -2726,8 +2726,8 @@ open class TitleActivity : PageActivity() {
         f
     }
 
-    /** The plugin's releases, through the server */
-    private suspend fun pluginReleases(): List<Source> = Downloads.releases(dlItem())
+    /** The extension's releases, through the server */
+    private suspend fun extensionReleases(): List<Source> = Downloads.releases(dlItem())
 
     private fun waiting() {
         val wait = downloading && searching
@@ -2770,7 +2770,7 @@ open class TitleActivity : PageActivity() {
             .show()
     }
 
-    /** Sends the release picked: a release goes to its plugin, an add-on's stream to the plugin that takes streams */
+    /** Sends the release picked: a release goes to its extension, an add-on's stream to the extension that takes streams */
     private fun sendNow(s: Source) {
         Toast.makeText(this, "Sending to your Marquee server…", Toast.LENGTH_SHORT).show()
         val film = target.id
@@ -2779,13 +2779,13 @@ open class TitleActivity : PageActivity() {
             val to = try {
                 if (streamKey != null) Downloads.send(film, s.json)
                 else {
-                    // a release picked before the plugin answered: its item is there once it has
+                    // a release picked before the extension answered: its item is there once it has
                     if (dlFound == null) releaseJob?.join()
                     val f = dlItem()
-                    // a copy the plugin still has goes first, so the release picked here always imports
+                    // a copy the extension still has goes first, so the release picked here always imports
                     if (redownload) Downloads.remove(f, files = true)
                     Downloads.grab(f, s)
-                    f.plugin.name
+                    f.extension.name
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Toast.makeText(this@TitleActivity, "Couldn't send it (${e.message})", Toast.LENGTH_LONG).show()

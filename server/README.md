@@ -8,16 +8,16 @@
 
 - **Scrub pictures, made once.** A TV makes the pictures while it plays and hands them in. The next TV, or the next play, starts with them ready. A film closed halfway keeps what was made, and another copy of the same film reuses them. The server stores and serves the pictures; it never makes them and never reads a stream.
 - **Settings that follow you.** Favourites, recents, settings, profiles, your Trakt app keys, and sources any TV found dead, shared by every TV.
-- **Downloads from the title page.** Any installed download plugin takes a movie, an episode or a game, and the TV shows its progress with a cancel button.
+- **Downloads from the title page.** Any installed download extension takes a movie, an episode or a game, and the TV shows its progress with a cancel button.
 - **Your Jellyfin or Emby library,** and movie and people lookups, with the key kept on the server.
-- **Plugins.** Add your own content sources, each with its own sign-in and catalog. They show up on the TV like any add-on. See the [plugin guide](docs/plugins.md).
-- **An admin page** in your browser, for settings, plugins, TVs and scrub pictures.
+- **Extensions.** Add your own content sources, each with its own sign-in and catalog. They show up on the TV like any add-on. See the [extension guide](docs/extensions.md).
+- **An admin page** in your browser, for settings, extensions, TVs and scrub pictures.
 
-The server knows no download service by name. Each one is a plugin, and the server only passes calls through.
+The server knows no download service by name. Each one is an extension, and the server only passes calls through.
 
 ## Small
 
-8,676 lines of Go: the standard library, plus SQLite for settings and a WebAssembly runtime for plugins. A small admin page. One Docker image.
+8,676 lines of Go: the standard library, plus SQLite for settings and a WebAssembly runtime for extensions. A small admin page. One Docker image.
 
 ## Install
 
@@ -57,7 +57,7 @@ Everything is optional. The admin page (Settings, Integrations) can set the keys
 | `EMBY_URL`, `EMBY_API_KEY`, `EMBY_USER_ID`, `EMBY_PUBLIC_URL` | unset | same, for Emby |
 | `TMDB_TOKEN` | unset | read token or API key |
 | `SCRUB_ENABLED` | `true` | keep and serve the scrub pictures the TVs hand in |
-| `MARQUEE_PLUGINS`, `MARQUEE_PLUGIN_TOKEN` | unset | plugins as `id=url,...` (more can be browsed and added on the admin page); see [docs/plugins.md](docs/plugins.md) and the [example plugin](examples/plugin-example/main.go) |
+| `MARQUEE_EXTENSIONS`, `MARQUEE_EXTENSION_TOKEN` | unset | extensions as `id=url,...` (more can be browsed and added on the admin page); see [docs/extensions.md](docs/extensions.md) and the [example extension](examples/extension-example/main.go) |
 
 ## Routes
 
@@ -68,7 +68,7 @@ Open routes: `GET /healthz`, `GET /icon.png`. Everything else needs the token wh
 | `GET /server.json` | capability document |
 | `GET /tmdb/3/...` | cached TMDB lookups. The answer carries `X-Server-Cache` (hit, miss or stale) |
 | `GET /search/people` | people search |
-| `GET /events` | server-sent events: `download` when a plugin download changes state, and a `: ping` comment every 25 s |
+| `GET /events` | server-sent events: `download` when an extension download changes state, and a `: ping` comment every 25 s |
 | `GET` / `PUT /household` | what every TV shares: `{traktClientId,traktClientSecret,mainName,profiles:[{name,avatar}],updatedAt}`. A PUT older than the held copy answers 409. A PUT with a Trakt Client ID that Trakt refuses answers 422 (502 when Trakt can't be reached) and nothing is kept. The app calls Trakt itself |
 | `GET` / `POST /dead-sources` | sources marked DOWN on any TV: `{"marks":{key:{at,dead}}}`. `dead: false` is a clear, the newer mark wins, a week is kept |
 | `GET` / `PUT /prefs?profile=` | favourites, recents and settings, one key per row in `<SERVER_DATA>/marquee.db` (SQLite). GET answers `{"prefs":[{profile,key,value,at}]}` for that profile plus the household (profile `""`). PUT takes one key `{key,value,at,deleted}`; a change older than the held one answers 409. Keys: `live_fav/<channel>`, `live_recent/<channel>`, `setting/<name>` |
@@ -76,9 +76,9 @@ Open routes: `GET /healthz`, `GET /icon.png`. Everything else needs the token wh
 | `PUT /scrub/{fileKey}.bif?...` | a client hands in the finished BIF (at most 64 MB). A file that already has its set keeps it |
 | `PUT` / `GET /scrub/{fileKey}.part.bif?...` | the pictures made so far (an empty entry for each spot not made yet), sent about every minute and when the film closes. Never served as the full set, and removed when the full set arrives. Another play starts from the best part set and makes only the missing spots |
 | `DELETE /scrub/{fileKey}` | 200, does nothing; older apps send it when playback ends |
-| `GET /downloads`, `GET /downloads/plugins` | the merged queue of every download plugin, and the download plugins |
-| `GET /plugins`, `/plugins/{id}/{op}/...` | configured plugins and whether each is up, and calls passed through to a plugin |
-| `GET /plugins/{id}/stremio/manifest.json` | the same plugin as a Stremio add-on (rows, meta, streams with DRM details) |
+| `GET /downloads`, `GET /downloads/extensions` | the merged queue of every download extension, and the download extensions |
+| `GET /extensions`, `/extensions/{id}/{op}/...` | configured extensions and whether each is up, and calls passed through to an extension |
+| `GET /extensions/{id}/stremio/manifest.json` | the same extension as a Stremio add-on (rows, meta, streams with DRM details) |
 | `/admin/...`, `GET /usage` | what the admin page uses |
 
 ## Keeping it safe

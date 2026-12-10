@@ -1,4 +1,4 @@
-package plugins
+package extensions
 
 import (
 	"bytes"
@@ -11,28 +11,28 @@ import (
 	"time"
 )
 
-// DownloadInfo is the manifest's "download" field (docs/plugins.md, "Download").
+// DownloadInfo is the manifest's "download" field (docs/extensions.md, "Download").
 type DownloadInfo struct {
 	Kinds []string `json:"kinds"`          // movie, episode, event
 	Send  bool     `json:"send,omitempty"` // answers POST /download/send
 }
 
-// DownloadEvent is one state change a plugin reports at POST /download/hook.
+// DownloadEvent is one state change an extension reports at POST /download/hook.
 type DownloadEvent struct {
-	Plugin string `json:"plugin"`
-	Item   string `json:"item"`
-	State  string `json:"state"`
+	Extension string `json:"extension"`
+	Item      string `json:"item"`
+	State     string `json:"state"`
 }
 
-// DownloadPlugin is one entry of GET /downloads/plugins.
-type DownloadPlugin struct {
+// DownloadExtension is one entry of GET /downloads/extensions.
+type DownloadExtension struct {
 	ID    string   `json:"id"`
 	Name  string   `json:"name"`
 	Kinds []string `json:"kinds"`
 	Send  bool     `json:"send"`
 }
 
-// OnDownload sets the function called for each event a plugin's hook reports.
+// OnDownload sets the function called for each event an extension's hook reports.
 func (h *Host) OnDownload(f func(DownloadEvent)) {
 	if h == nil {
 		return
@@ -42,9 +42,9 @@ func (h *Host) OnDownload(f func(DownloadEvent)) {
 	h.mu.Unlock()
 }
 
-// downloaders are the plugins that are up and list "download".
-func (h *Host) downloaders() []*plugin {
-	var out []*plugin
+// downloaders are the extensions that are up and list "download".
+func (h *Host) downloaders() []*extension {
+	var out []*extension
 	for _, p := range h.all() {
 		p.mu.Lock()
 		m := p.st.Manifest
@@ -67,9 +67,9 @@ func hasCap(m *Manifest, c string) bool {
 	return false
 }
 
-// DownloadPlugins lists the plugins that offer downloads.
-func (h *Host) DownloadPlugins() []DownloadPlugin {
-	out := []DownloadPlugin{}
+// DownloadExtensions lists the extensions that offer downloads.
+func (h *Host) DownloadExtensions() []DownloadExtension {
+	out := []DownloadExtension{}
 	if h == nil {
 		return out
 	}
@@ -81,13 +81,13 @@ func (h *Host) DownloadPlugins() []DownloadPlugin {
 		if kinds == nil {
 			kinds = []string{}
 		}
-		out = append(out, DownloadPlugin{ID: p.id, Name: m.Name, Kinds: kinds, Send: m.Download.Send})
+		out = append(out, DownloadExtension{ID: p.id, Name: m.Name, Kinds: kinds, Send: m.Download.Send})
 	}
 	return out
 }
 
-// DownloadQueue merges every download plugin's GET /download/queue (same keys
-// query), adding "plugin" to each entry. A plugin that errors is skipped and
+// DownloadQueue merges every download extension's GET /download/queue (same keys
+// query), adding "extension" to each entry. An extension that errors is skipped and
 // named in the second result.
 func (h *Host) DownloadQueue(ctx context.Context, keys string) ([]map[string]any, map[string]string) {
 	queue := []map[string]any{}
@@ -106,7 +106,7 @@ func (h *Host) DownloadQueue(ctx context.Context, keys string) ([]map[string]any
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[i].q, out[i].err = h.pluginQueue(ctx, p, keys)
+			out[i].q, out[i].err = h.extensionQueue(ctx, p, keys)
 		}()
 	}
 	wg.Wait()
@@ -120,7 +120,7 @@ func (h *Host) DownloadQueue(ctx context.Context, keys string) ([]map[string]any
 	return queue, errs
 }
 
-func (h *Host) pluginQueue(ctx context.Context, p *plugin, keys string) ([]map[string]any, string) {
+func (h *Host) extensionQueue(ctx context.Context, p *extension, keys string) ([]map[string]any, string) {
 	u := p.base.String() + "/download/queue"
 	if keys != "" {
 		u += "?keys=" + url.QueryEscape(keys)
@@ -145,12 +145,13 @@ func (h *Host) pluginQueue(ctx context.Context, p *plugin, keys string) ([]map[s
 		return nil, "queue is not valid JSON"
 	}
 	for _, e := range body.Queue {
-		e["plugin"] = p.id
+		e["extension"] = p.id
+		e["plugin"] = p.id // the name TVs on an older release read; dropped after this release
 	}
 	return body.Queue, ""
 }
 
-// bufWriter holds a plugin's answer so the host can read it before passing it on.
+// bufWriter holds an extension's answer so the host can read it before passing it on.
 type bufWriter struct {
 	h    http.Header
 	code int
@@ -162,8 +163,8 @@ func (b *bufWriter) WriteHeader(c int)           { b.code = c }
 func (b *bufWriter) Write(p []byte) (int, error) { return b.buf.Write(p) }
 
 // serveHook passes POST /download/hook through, then sends each event in the
-// plugin's answer {"events":[{"item","state"}]} to the OnDownload function.
-func (h *Host) serveHook(w http.ResponseWriter, r *http.Request, p *plugin) {
+// extension's answer {"events":[{"item","state"}]} to the OnDownload function.
+func (h *Host) serveHook(w http.ResponseWriter, r *http.Request, p *extension) {
 	bw := &bufWriter{h: http.Header{}, code: http.StatusOK}
 	p.proxy.ServeHTTP(bw, r)
 	for k, v := range bw.h {
@@ -187,7 +188,7 @@ func (h *Host) serveHook(w http.ResponseWriter, r *http.Request, p *plugin) {
 		return
 	}
 	for _, e := range body.Events {
-		e.Plugin = p.id
+		e.Extension = p.id
 		f(e)
 	}
 }

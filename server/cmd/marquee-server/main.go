@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/bchoor/marquee/server/internal/config"
+	"github.com/bchoor/marquee/server/internal/extensions"
 	"github.com/bchoor/marquee/server/internal/httpapi"
 	"github.com/bchoor/marquee/server/internal/mediaserver"
 	"github.com/bchoor/marquee/server/internal/meta"
-	"github.com/bchoor/marquee/server/internal/plugins"
 	"github.com/bchoor/marquee/server/internal/prefs"
 	"github.com/bchoor/marquee/server/internal/scrub"
 	"github.com/bchoor/marquee/server/internal/settings"
@@ -29,9 +29,13 @@ import (
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
+	legacy := config.AliasLegacyEnv()
 	dataDir := os.Getenv("SERVER_DATA")
 	if dataDir == "" {
 		dataDir = "/data"
+	}
+	if len(legacy) > 0 {
+		log.Warn("old variable names still work for this release; rename them", "names", legacy)
 	}
 	st := settings.Open(dataDir, os.Getenv) // values set on the admin page win over the environment
 	cfg, err := config.Load(st.Getenv)
@@ -60,25 +64,25 @@ func main() {
 		go tmdb.Probe(ctx)
 	}
 
-	pluginList, err := plugins.Parse(cfg.Plugins)
+	extensionList, err := extensions.Parse(cfg.Extensions)
 	if err != nil {
-		log.Error("MARQUEE_PLUGINS", "err", err) // the good entries still load
+		log.Error("MARQUEE_EXTENSIONS", "err", err) // the good entries still load
 	}
-	// HTTP plugins added by address on the admin page (Settings, Plugins, Browse)
+	// HTTP extensions added by address on the admin page (Settings, Extensions, Browse)
 	added := map[string]*url.URL{}
 	var addedRaw map[string]string
-	if json.Unmarshal([]byte(st.Getenv("PLUGIN_HTTP")), &addedRaw) == nil {
+	if json.Unmarshal([]byte(st.Getenv("EXTENSION_HTTP")), &addedRaw) == nil {
 		for id, raw := range addedRaw {
 			if u, err := url.Parse(raw); err == nil && u.Host != "" {
 				added[id] = u
 			}
 		}
 	}
-	ext := plugins.New(ctx, plugins.Options{List: pluginList, Token: cfg.PluginToken, FetchToken: cfg.PluginFetchToken, Data: cfg.Data, Log: log,
+	ext := extensions.New(ctx, extensions.Options{List: extensionList, Token: cfg.ExtensionToken, FetchToken: cfg.ExtensionFetchToken, Data: cfg.Data, Log: log,
 		Added: added,
 		SaveAdded: func(m map[string]string) error {
 			b, _ := json.Marshal(m)
-			return st.Set(map[string]string{"PLUGIN_HTTP": string(b)})
+			return st.Set(map[string]string{"EXTENSION_HTTP": string(b)})
 		}})
 	go ext.Watch(ctx)
 
@@ -110,11 +114,11 @@ func main() {
 			TMDB:    tmdb,
 			Scrub:   scrubber,
 
-			Settings: st,
-			TVs:      tvs.Open(cfg.Data),
-			Plugins:  ext,
-			Shared:   shared.Open(cfg.Data),
-			Prefs:    db,
+			Settings:   st,
+			TVs:        tvs.Open(cfg.Data),
+			Extensions: ext,
+			Shared:     shared.Open(cfg.Data),
+			Prefs:      db,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

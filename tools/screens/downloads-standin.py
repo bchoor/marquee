@@ -1,34 +1,34 @@
 #!/usr/bin/env python3
-"""Stand-in Marquee server with one download plugin ("dl"), for tools/screens/tests/download-first.sh and replay-download.sh
-(and sports-library.sh). It answers the server routes the app calls (marquee-server docs/plugins.md, "Download") and nothing
+"""Stand-in Marquee server with one download extension ("dl"), for tools/screens/tests/download-first.sh and replay-download.sh
+(and sports-library.sh). It answers the server routes the app calls (marquee-server docs/extensions.md, "Download") and nothing
 else of a real server, so the app is pointed at it with testServer.
   GET  /server.json                           {"name":"marquee-server","features":{}}
   GET  /events                                an event stream that stays open (no events)
-  GET  /downloads/plugins                     [{"id":"dl","name":"Test downloads","kinds":["movie","episode","event"],"send":true}]
+  GET  /downloads/extensions                     [{"id":"dl","name":"Test downloads","kinds":["movie","episode","event"],"send":true}]
   GET  /downloads[?keys=a,b]                  {"queue":[Entry]}: every download, or those whose key or item is in keys
-  GET  /plugins/dl/download/item?...          {"item":{"id","title","state","has_file"}} for a film (id m-<imdb>), an episode
+  GET  /extensions/dl/download/item?...          {"item":{"id","title","state","has_file"}} for a film (id m-<imdb>), an episode
                                               (e-<imdb>-<season>-<episode>) or the replay of 2025-12-07 "Abu Dhabi Grand Prix"
                                               (id 169; has_file when FILE is on); anything else: 404
-  GET  /plugins/dl/download/releases?item=    {"releases":[...]} after a 1.5 s search: for 169 three releases of the race and one
-                                              the plugin rejected (the qualifying); EMPTY=1: none
-  POST /plugins/dl/download/grab              {"item","release"}: queues it, its percent 10 at the grab, +3 a second, to 95
-  POST /plugins/dl/download/send              {"item","stream"}: queues the stream by its info hash at 0%
-  DELETE /plugins/dl/download/queue/{key}     cancels (404 when it holds nothing)
-  DELETE /plugins/dl/download/item/{item}     removes the item and its files (event 169 has no file after it)
-  GET  /plugins/dl/stremio/manifest.json      the plugin as an add-on, and .../stream/movie/dl:169.json: one stream of the replay
+  GET  /extensions/dl/download/releases?item=    {"releases":[...]} after a 1.5 s search: for 169 three releases of the race and one
+                                              the extension rejected (the qualifying); EMPTY=1: none
+  POST /extensions/dl/download/grab              {"item","release"}: queues it, its percent 10 at the grab, +3 a second, to 95
+  POST /extensions/dl/download/send              {"item","stream"}: queues the stream by its info hash at 0%
+  DELETE /extensions/dl/download/queue/{key}     cancels (404 when it holds nothing)
+  DELETE /extensions/dl/download/item/{item}     removes the item and its files (event 169 has no file after it)
+  GET  /extensions/dl/stremio/manifest.json      the extension as an add-on, and .../stream/movie/dl:169.json: one stream of the replay
   GET  /resolve/<hash>/...                    302 to the film (argv[3]) once the stream's percent is 100, else 404
   GET  /set?hash=<40 hex>&p=<0-100>           (test only) a stream's percent; 100 marks it ready
   GET  /state                                 (test only) {"grabs":[...],"sends":[...],"deleted":[...],"removed":[...]}
   POST /test/file {"on": true|false}          (test only) event 169 has its file or not (FILE=1 starts it on)
 Every call is logged to LOGFILE as "METHOD path" (grabs as "GRAB item release title", sends as "SEND item key"); stream
 links and bodies are never logged.
-KINDS=movie (or any comma list) limits the kinds the plugin takes (sports-page.sh: no events).
+KINDS=movie (or any comma list) limits the kinds the extension takes (sports-page.sh: no events).
 DEMO_FILM="tt2285752|Tears of Steel|Tears.of.Steel.2012" (README clip, tools/demo): that film's releases carry its name, a grab
 of it downloads at a home line's speed (25 to 60 MB/s, changing a little every second; Bikram, 2026-12-09: "675 megabytes per
 second just doesn't make sense"), its percent and time left following from its size, and once at 100% it is "ready" with its
 file, and DEMO_DONE (a path) is written then, so the stand-in Jellyfin (its DEMO_DONE) lists the film in the library.
   GET  /test/jump?s=<seconds>                 (test only) moves every demo download that many seconds on, so a clip can cut the
-                                              wait (shown in the clip as a time jump) without speeding the numbers up PLUGIN_NAME: the name the plugin gives (default "Test downloads").
+                                              wait (shown in the clip as a time jump) without speeding the numbers up EXTENSION_NAME: the name the extension gives (default "Test downloads").
 Usage: downloads-standin.py PORT LOGFILE [FILM_URL]"""
 import json, math, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -38,7 +38,7 @@ PORT = int(sys.argv[1]); LOG = open(sys.argv[2], "a")
 FILM = sys.argv[3] if len(sys.argv) > 3 else "http://10.0.2.2:8096/film.mp4"
 EMPTY = os.environ.get("EMPTY") == "1"
 FILE = {"on": os.environ.get("FILE") == "1"}   # event 169 downloaded (tools/screens/tests/sports-library.sh)
-PLUGIN = {"id": "dl", "name": os.environ.get("PLUGIN_NAME", "Test downloads"), "kinds": os.environ.get("KINDS", "movie,episode,event").split(","), "send": True}
+EXTENSION = {"id": "dl", "name": os.environ.get("EXTENSION_NAME", "Test downloads"), "kinds": os.environ.get("KINDS", "movie,episode,event").split(","), "send": True}
 
 def release(rid, title, size, quality, source, peers, rejected=False, reason=""):
     return {"id": rid, "title": title, "size": size, "quality": quality, "age_h": 20, "peers": peers, "source": source,
@@ -98,7 +98,7 @@ def entry(key, item, title, pct, size, state, speed, peers, g=None):
     if g is not None and demo_item(item):
         # the demo: the speed of this second, and the time left at about the average speed
         speed = int(demo_speed(demo_elapsed(g))); eta = int(size * left / 100 / 42e6)
-    return {"plugin": "dl", "key": key, "item": item, "title": title, "percent": round(pct, 1), "speed": 0 if state == "ready" else speed,
+    return {"extension": "dl", "key": key, "item": item, "title": title, "percent": round(pct, 1), "speed": 0 if state == "ready" else speed,
             "eta_s": 0 if state == "ready" else eta, "size": size, "done": int(size * pct / 100), "state": state,
             "peers": peers, "cancel_in_s": -1}
 
@@ -151,18 +151,18 @@ class H(BaseHTTPRequestHandler):
             if STREAMS[h] >= 100:
                 self.send_response(302); self.send_header("Location", FILM); self.send_header("Content-Length", "0"); self.end_headers(); return
             return self.send(404, b"downloading", "text/plain")
-        if method == "GET" and p == "/downloads/plugins": return self.send(200, [PLUGIN])
+        if method == "GET" and p == "/downloads/extensions": return self.send(200, [EXTENSION])
         if method == "GET" and p == "/downloads":
             keys = [k for k in q.get("keys", [""])[0].split(",") if k]
             return self.send(200, {"queue": [e for e in queue() if not keys or e["key"].lower() in keys or e["item"] in keys]})
-        if parts[:3] == ["plugins", "dl", "stremio"]:
+        if parts[:3] == ["extensions", "dl", "stremio"]:
             if p.endswith("/manifest.json"):
-                return self.send(200, {"id": "dl", "name": PLUGIN["name"], "version": "1", "types": ["movie"], "resources": ["stream"], "idPrefixes": ["dl:"], "catalogs": []})
+                return self.send(200, {"id": "dl", "name": EXTENSION["name"], "version": "1", "types": ["movie"], "resources": ["stream"], "idPrefixes": ["dl:"], "catalogs": []})
             if len(parts) > 5 and parts[3] == "stream" and unquote(parts[5]).startswith("dl:169"):
                 return self.send(200, {"streams": [{"name": "Test downloads\n1080p", "title": "Abu.Dhabi.Grand.Prix.2025.1080p.WEB.mkv\n💾 6 GB", "url": FILM,
                                                     "behaviorHints": {"filename": "Abu.Dhabi.Grand.Prix.2025.1080p.WEB.mkv"}}]})
             return self.send(200, {"streams": []})
-        if parts[:3] == ["plugins", "dl", "download"] and len(parts) >= 4:
+        if parts[:3] == ["extensions", "dl", "download"] and len(parts) >= 4:
             op = parts[3]
             if method == "GET" and op == "item":
                 if q.get("event"):
@@ -196,7 +196,7 @@ class H(BaseHTTPRequestHandler):
                 LOG.write("SEND %s %s\n" % (b.get("item", ""), h)); LOG.flush()
                 STATE["sends"].append({"item": b.get("item", ""), "key": h})
                 STREAMS.setdefault(h, 0.0)
-                return self.send(200, {"queued": True, "to": PLUGIN["name"]})
+                return self.send(200, {"queued": True, "to": EXTENSION["name"]})
             if method == "DELETE" and op == "queue" and len(parts) == 5:
                 key = unquote(parts[4]); gone = STREAMS.pop(key.lower(), None) is not None or GRABS.pop(key, None) is not None
                 if gone: STATE["deleted"].append(key)

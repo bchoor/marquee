@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # "Download first" sources (Bikram, 2026-12-04): the source's progress in the player's place, never DOWN. The six agreed
-# checks, under 2 minutes, against stand-ins only: the stand-in Marquee server with one download plugin
-# (tools/screens/downloads-standin.py, 8098: /downloads, /plugins/dl/download/send, /resolve) and a test film (8096).
+# checks, under 2 minutes, against stand-ins only: the stand-in Marquee server with one download extension
+# (tools/screens/downloads-standin.py, 8098: /downloads, /extensions/dl/download/send, /resolve) and a test film (8096).
 # Debug hook testProviders=download lists one [XB download] stream. Screen state from uiautomator and dumpsys, progress from
 # the log (MarqueeDownload).
 #  C1 pick the DOWNLOAD FIRST card: the progress screen shows, no DOWN badge, no "source is down"
