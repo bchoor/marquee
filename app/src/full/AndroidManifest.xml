@@ -5,9 +5,13 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application>
-        <!-- Hears the installer's answer: asks the TV to show its Install? screen, or says why it failed -->
-        <receiver
-            android:name="dev.icaruslab.marquee.marquee.UpdateReceiver"
-            android:exported="false" />
+        <!-- Hears the installer's answer: asks the TV to show its Install? screen, reopens Marquee once updated, or says
+             why it failed. No window of its own. -->
+        <activity
+            android:name="dev.icaruslab.marquee.marquee.UpdateStatusActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>
