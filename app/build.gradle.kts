@@ -13,9 +13,6 @@ val keystoreProps = Properties().apply {
 }
 fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
 
-// A plain build value from the environment or keystore.properties; empty when neither has it
-fun buildValue(env: String): String = (System.getenv(env) ?: keystoreProps.getProperty(env) ?: "").trim().replace("\"", "")
-
 // Service keys baked in at build from CI secrets (MARQUEE_TMDB_KEY, MARQUEE_TRAKT_ID), stored masked as numbers so they are not a plain string in the APK (Keys.kt unmasks)
 val keyMask = intArrayOf(0x5A, 0x13, 0xC7, 0x2E, 0x91, 0x6B, 0x3D, 0xE4)
 fun maskedKey(env: String): String {
@@ -52,24 +49,17 @@ android {
 
     // Two builds of the same app (same id and key, so either installs over the other):
     //   full  everything, for our own TVs and the GitHub releases
-    //   play  the Google Play build: no NewPipe trailers, no downloads, no home-network defaults, TVs only
+    //   play  the Google Play build: no NewPipe trailers, no downloads, TVs only
     flavorDimensions += "store"
     productFlavors {
         create("full") {
             dimension = "store"
             isDefault = true
             buildConfigField("boolean", "PLAY", "false")
-            // home-network defaults come from the build's environment (CI variables), never from this file
-            buildConfigField("String", "EMBY_DEFAULT", "\"${buildValue("MARQUEE_EMBY_DEFAULT")}\"")
-            buildConfigField("String", "LIVE_PLAYLIST", "\"${buildValue("MARQUEE_LIVE_PLAYLIST")}\"")
-            buildConfigField("String", "LIVE_EPG", "\"${buildValue("MARQUEE_LIVE_EPG")}\"")
         }
         create("play") {
             dimension = "store"
             buildConfigField("boolean", "PLAY", "true")
-            buildConfigField("String", "EMBY_DEFAULT", "\"\"")
-            buildConfigField("String", "LIVE_PLAYLIST", "\"\"")
-            buildConfigField("String", "LIVE_EPG", "\"\"")
         }
     }
 

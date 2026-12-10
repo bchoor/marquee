@@ -18,7 +18,7 @@
 </p>
 
 > [!NOTE]
-> Marquee is a personal project, shared in case it is useful to others. It is built with the help of AI coding agents. It is not affiliated with or endorsed by Stremio or Nuvio, and it hosts no content.
+> Marquee is a personal project, shared in case it is useful to others. It is built with the help of AI coding agents. It is not affiliated with or endorsed by Stremio or Nuvio, and it hosts no content. Marquee uses Trakt but is not endorsed or certified by Trakt.
 
 <!-- DEMO VIDEO: the short demo goes here. -->
 

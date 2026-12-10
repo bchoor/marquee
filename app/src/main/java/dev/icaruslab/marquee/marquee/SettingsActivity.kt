@@ -184,12 +184,12 @@ open class SettingsActivity : PageActivity() {
         // Live TV's own group (Bikram, 2026-12-07: "a live TV group in settings where we can configure different things, and sports would be one section in there")
         Section("Live TV", R.drawable.ic_mq_tv, "Channels played full screen with the ◀ channel list.") { listOf(
             Row.Head("Channels"),
-            Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }.ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
+            Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
                 pasteKey("Channel playlist", "live_playlist", "The address of an M3U channel playlist (http or https). Live TV lists its channels.") { u ->
                     if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null
                 }
             },
-            Row.Action("Channel guide", Prefs.text("live_epg").ifEmpty { BuildConfig.LIVE_EPG }.ifEmpty { "None · paste an XMLTV address for what's on" }, "Paste") {
+            Row.Action("Channel guide", Prefs.text("live_epg").ifEmpty { "None · paste an XMLTV address for what's on" }, "Paste") {
                 pasteKey("Channel guide", "live_epg", "The address of an XMLTV guide (.xml or .xml.gz) for the playlist's channels.") { u ->
                     if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null
                 }

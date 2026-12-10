@@ -117,9 +117,6 @@ jobs:
           MARQUEE_KEY_PASSWORD: ${{ secrets.MARQUEE_KEYSTORE_PASSWORD || secrets.DXBI_TV_KEYSTORE_PASSWORD }}
           MARQUEE_TMDB_KEY: ${{ secrets.MARQUEE_TMDB_KEY }}
           MARQUEE_TRAKT_ID: ${{ secrets.MARQUEE_TRAKT_ID }}
-          MARQUEE_EMBY_DEFAULT: ${{ vars.MARQUEE_EMBY_DEFAULT }}
-          MARQUEE_LIVE_PLAYLIST: ${{ vars.MARQUEE_LIVE_PLAYLIST }}
-          MARQUEE_LIVE_EPG: ${{ vars.MARQUEE_LIVE_EPG }}
 
       - uses: actions/upload-artifact@v4
         if: env.DEBUG == 'true'
