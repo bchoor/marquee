@@ -46,6 +46,9 @@ object Ui {
     const val EMBY = 0xFF2E7D5B.toInt()
     const val DOWNLOADS = 0xFF9A5B12.toInt()
     const val ADDON_NEUTRAL = 0xFF4A5068.toInt()
+    // first run's chooser tiles (SetupActivity)
+    const val SETUP_STREMIO = 0xFF5B4BB5.toInt()
+    const val SETUP_NUVIO = 0xFF1E6E8C.toInt()
     /** The add-ons' chip colours, by place in the add-on order (Settings → Add-ons), cycling */
     val ADDON_PALETTE = intArrayOf(0xFF5B4BB5.toInt(), 0xFF1E6E8C.toInt(), 0xFF2A5FA8.toInt(), 0xFF9A5B12.toInt())
     // the start gate (Who's watching?, PIN, loading), as NuvioTV has them

@@ -15,8 +15,8 @@ class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        tiles.addView(tile("Stremio", 0xFF5B4BB5.toInt(), LoginActivity::class.java))
-        tiles.addView(tile("Nuvio", 0xFF1E6E8C.toInt(), NuvioLoginActivity::class.java), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(96) })
+        tiles.addView(tile("Stremio", Ui.SETUP_STREMIO, LoginActivity::class.java))
+        tiles.addView(tile("Nuvio", Ui.SETUP_NUVIO, NuvioLoginActivity::class.java), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(96) })
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
