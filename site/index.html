@@ -3,105 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Marquee: a fast player for Android TV</title>
-<meta name="description" content="Marquee is a free, open-source video player for Android TV. Your media server, free catalogs and watchlist in one app built for the remote.">
+<title>Marquee: a small, fast streaming app for Android TV</title>
+<meta name="description" content="A small, fast, native streaming app for Google TV, Android TV and Fire TV, compatible with Stremio and Nuvio add-ons. Free and open source.">
 <meta property="og:title" content="Marquee">
-<meta property="og:description" content="A fast, open-source video player for Android TV, built for the remote.">
+<meta property="og:description" content="Press play. It plays. A small, fast, native streaming app for Android-based TVs.">
+<meta property="og:image" content="https://marquee.icaruslab.dev/media/home-rows.jpg">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap">
-<style>
-/* One look: the TV's own navy, with the ticket's tangerine as the only accent. */
-:root{
-  --navy:#0B1026; --navy-2:#121939; --navy-3:#1B2450; --line:#263064;
-  --fg:#ECEDF3; --muted:#A3A8BD; --tang:#FF8A3D; --peach:#FFD9C2;
-  --display:"Space Grotesk",ui-sans-serif,system-ui,sans-serif;
-  --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-  color-scheme:dark;
-}
-*{box-sizing:border-box}
-html,body{margin:0}
-body{background:var(--navy);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.6}
-a{color:var(--peach)}
-a:focus-visible,.btn:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
-.wrap{max-width:1120px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
-h1,h2,h3{font-family:var(--display);margin:0;line-height:1.1;text-wrap:balance}
-p{margin:0}
-nav{display:flex;align-items:center;justify-content:space-between;padding-block:22px;gap:16px}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--fg)}
-.brand img{width:40px;height:40px;border-radius:10px}
-.brand b{font-family:var(--display);font-size:20px;letter-spacing:.14em;color:var(--tang)}
-nav .links{display:flex;gap:20px;font-size:15px}
-nav .links a{color:var(--muted);text-decoration:none}
-nav .links a:hover{color:var(--fg)}
-@media (max-width:520px){nav .links a:not(:last-child){display:none}}
-
-.hero{padding-block:56px 72px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center}
-@media (max-width:860px){.hero{grid-template-columns:minmax(0,1fr);padding-top:24px}}
-.hero h1{font-size:clamp(40px,6vw,68px);letter-spacing:-.01em}
-.hero h1 span{color:var(--tang)}
-.hero .lede{color:var(--muted);font-size:19px;max-width:34ch;margin-top:20px}
-.ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px}
-.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:999px;font-weight:600;text-decoration:none;font-size:16px}
-.btn.primary{background:var(--tang);color:#1A0E05}
-.btn.ghost{border:1px solid var(--line);color:var(--fg)}
-.small{font-size:13px;color:var(--muted);margin-top:14px}
-
-/* the TV */
-.tv{position:relative}
-.tv .screen{aspect-ratio:16/9;max-width:100%;border-radius:12px;border:10px solid #05070F;overflow:hidden;position:relative;container-type:inline-size;
-  background:linear-gradient(90deg,#0B1026 32%,rgba(11,16,38,.2)),linear-gradient(160deg,#2B1B3F,#7A2E3A 60%,#E0703A);box-shadow:0 30px 80px rgba(0,0,0,.55)}
-.tv .stand{width:28%;height:10px;margin:0 auto;background:#05070F;border-radius:0 0 8px 8px}
-.screen .t{position:absolute;left:5cqw;top:7cqw;display:flex;flex-direction:column;gap:1.2cqw;max-width:46cqw}
-.screen .t b{font-family:var(--display);font-size:5.4cqw}
-.screen .t span{font-size:2.2cqw;color:#C9CCDA}
-.screen .chips{display:flex;gap:1cqw;margin-top:.6cqw}
-.screen .chip{font-size:1.8cqw;padding:.3cqw 1.1cqw;border-radius:.6cqw;background:rgba(255,255,255,.14)}
-.screen .chip.dv{background:#C9A227;color:#1B1405}
-.screen .row{position:absolute;left:5cqw;right:0;bottom:5cqw;display:flex;gap:1.6cqw}
-.screen .p{flex:0 0 12cqw;aspect-ratio:2/3;border-radius:1cqw;position:relative;overflow:hidden}
-.screen .p i{position:absolute;left:8%;right:8%;bottom:7%;font-style:normal;font-family:var(--display);font-weight:700;font-size:1.9cqw;line-height:1.05}
-.screen .p.fo{box-shadow:0 0 0 .5cqw var(--peach);transform:scale(1.07)}
-.g1{background:linear-gradient(150deg,#1B1B1B,#4A4A4A 50%,#BFBFBF)}
-.g2{background:linear-gradient(155deg,#3B0E0E,#8C1C1C 55%,#F08A5D)}
-.g3{background:linear-gradient(165deg,#1A1F4A,#3E4FA8 60%,#F2C14E)}
-.g4{background:linear-gradient(170deg,#0F2C2E,#1F6E63 55%,#B8D99A)}
-.g5{background:linear-gradient(160deg,#10213A,#2C5C8A 55%,#9FD3E6)}
-.g6{background:linear-gradient(150deg,#2A2410,#7D6A2A 55%,#EAD9A0)}
-
-section{padding-block:64px;border-top:1px solid var(--line)}
-.sec-h{display:flex;flex-direction:column;gap:10px;margin-bottom:32px;max-width:60ch}
-.sec-h h2{font-size:clamp(28px,3.4vw,38px)}
-.sec-h p{color:var(--muted)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:28px 36px}
-.feat{display:flex;flex-direction:column;gap:8px;min-width:0}
-.feat h3{font-size:19px;display:flex;align-items:center;gap:10px}
-.feat h3::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--tang);transform:rotate(45deg)}
-.feat p{color:var(--muted)}
-
-/* sound path: what goes in, what reaches the soundbar */
-.path{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-@media (max-width:700px){.path{grid-template-columns:minmax(0,1fr)}}
-.path div{background:var(--navy-2);padding:20px 22px;display:flex;flex-direction:column;gap:6px}
-.path b{font-family:var(--display);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--peach)}
-.path span{font-size:15px}
-.path em{font-style:normal;color:var(--muted);font-size:14px}
-
-.sources{display:flex;flex-wrap:wrap;gap:10px}
-.sources span{border:1px solid var(--line);background:var(--navy-2);border-radius:10px;padding:10px 16px;font-weight:500}
-
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;counter-reset:s}
-.step{background:var(--navy-2);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:8px;counter-increment:s;min-width:0}
-.step::before{content:counter(s);font-family:var(--display);font-weight:700;font-size:28px;color:var(--tang)}
-.step p{color:var(--muted)}
-code{font-size:14px;background:var(--navy-3);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
-
-.shot{margin:0;display:flex;flex-direction:column;gap:10px}
-.shot img{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);display:block}
-.shot figcaption{font-size:13px;color:var(--muted)}
-footer{border-top:1px solid var(--line);padding-block:36px 48px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:10px}
-footer .row{display:flex;gap:20px;flex-wrap:wrap}
-</style>
+<link rel="preload" href="/fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="wrap">
@@ -109,74 +18,161 @@ footer .row{display:flex;gap:20px;flex-wrap:wrap}
     <a class="brand" href="/"><img src="/icon.svg" alt=""><b>MARQUEE</b></a>
     <div class="links"><a href="#features">Features</a><a href="#install">Install</a><a href="https://github.com/bchoor/marquee">Source</a></div>
   </nav>
+</div>
 
-  <div class="hero">
+<div class="intro" id="intro">
+  <div class="wrap pin">
     <div>
-      <h1>Your library on the <span>big screen</span>, fast.</h1>
-      <p class="lede">A free, open-source video player for Android TV. Under 4.4 MB, quick on small processors and little memory, with nothing cut from the look.</p>
+      <div class="beats">
+        <div class="beat on"><span class="k">Android TV · Google TV · Fire TV</span><h1>Press play. It plays.</h1><p>A small, fast, native streaming app, compatible with Stremio and Nuvio add-ons. Free and open source.</p></div>
+        <div class="beat"><span class="k">Fast start</span><h2>A picture in about 3 seconds.</h2><p>Slow on-demand sources that used to take minutes start straight away. The file's index arrives later, without a pause.</p></div>
+        <div class="beat"><span class="k">Scrub pictures</span><h2>See where you'll land.</h2><p>Hold left or right and a small picture shows the spot. Marquee makes them itself, for any video from any source.</p></div>
+      </div>
       <div class="ctas">
-        <a class="btn primary" href="https://github.com/bchoor/marquee/releases/latest">Download for Android TV</a>
+        <a class="btn primary" href="https://github.com/bchoor/marquee/releases/latest">Download for your TV</a>
         <a class="btn ghost" href="https://github.com/bchoor/marquee">View the source</a>
       </div>
-      <p class="small">Android TV and Google TV 7.0 or newer, 32- and 64-bit ARM. Google Play listing coming soon.</p>
+      <div class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
     </div>
     <div class="tv" aria-hidden="true">
       <div class="screen">
-        <div class="t"><b>Metropolis</b><span>1927 · Sci-fi · From your library</span><div class="chips"><span class="chip">4K</span><span class="chip dv">Dolby Vision</span><span class="chip">Atmos</span></div></div>
-        <div class="row"><div class="p g1 fo"><i>Nosferatu</i></div><div class="p g2"><i>Night of the Living Dead</i></div><div class="p g3"><i>His Girl Friday</i></div><div class="p g4"><i>The General</i></div><div class="p g6"><i>Sherlock Jr.</i></div><div class="p g5"><i>Charade</i></div></div>
+        <video class="on" src="/media/home-rows.mp4" poster="/media/home-rows.jpg" muted loop playsinline autoplay preload="auto"></video>
+        <video data-src="/media/fast-start.mp4" muted loop playsinline preload="none"></video>
+        <video data-src="/media/scrub.mp4" muted loop playsinline preload="none"></video>
       </div>
       <div class="stand"></div>
     </div>
   </div>
+  <span class="hint" aria-hidden="true">Scroll</span>
 </div>
 
-<section id="features"><div class="wrap">
-  <div class="sec-h"><h2>Made for the couch</h2><p>Every screen works with a D-pad. No mouse, no touchscreen, no waiting on a web page.</p></div>
-  <div class="grid">
-    <div class="feat"><h3>Best version first</h3><p>When a title has several files, Marquee lists the best picture and sound first: 4K over 1080p, Dolby Vision over HDR over SDR, Atmos over the rest.</p></div>
-    <div class="feat"><h3>Small and quick</h3><p>Under 4.4 MB, with one download per processor. Built for TVs with small processors and little free memory, and it keeps its blur, animation and artwork.</p></div>
-    <div class="feat"><h3>The TV's own decoder</h3><p>Every video format the TV's hardware can decode plays on it directly, including 4K HDR10 and Dolby Vision. Subtitles are small, low and easy to read.</p></div>
-    <div class="feat"><h3>Stats while you watch</h3><p>Video, sound, network, buffer and display in columns, so you can see why a stream stutters.</p></div>
-    <div class="feat"><h3>Resume where you were</h3><p>Open a show and the focus lands on the episode you were watching. Press OK and it carries on.</p></div>
-    <div class="feat"><h3>Trailers and ratings</h3><p>Trailers on every title page. IMDb and Rotten Tomatoes scores beside the poster.</p></div>
-  </div>
+<section id="features"><div class="wrap row fade">
+  <div class="txt"><span class="num">01</span><h2>Small, native and smooth</h2>
+    <p>Written in Kotlin for the TV, not wrapped around a web page. About 21,000 lines of code and a 4.2 MB download, where mature apps in this space run from 285,000 to over 700,000 lines.</p>
+    <p>The thread that draws the screen only draws. Everything slow runs on side threads, so moving the remote never stutters.</p></div>
+  <figure><video data-src="/media/home-rows.mp4" data-poster="/media/home-rows.jpg" muted loop playsinline preload="none" aria-label="Moving across the rows of a catalog"></video>
+    <figcaption>Demo add-on serving Blender open movies (CC BY), recorded on the emulator.</figcaption></figure>
 </div></section>
 
-<section><div class="wrap">
-  <div class="sec-h"><h2>Every channel reaches your soundbar</h2><p>Some TVs won't hand TrueHD to the soundbar, and some soundbars can't play DTS. Marquee re-encodes those in real time, so you keep surround sound.</p></div>
-  <div class="path">
-    <div><b>In the file</b><span>DTS, DTS-HD, TrueHD</span><em>Formats many soundbars can't take</em></div>
-    <div><b>On the TV</b><span>Decoded, then re-encoded live</span><em>All channels kept</em></div>
-    <div><b>To the soundbar</b><span>Dolby Digital 5.1, 640 kb/s</span><em>Dolby Digital Plus and Atmos pass straight through</em></div>
-  </div>
-  <figure class="shot" style="margin-top:28px"><img src="https://raw.githubusercontent.com/bchoor/marquee/main/docs/screens/sound-live.png" alt="Marquee's stats showing DTS 5.1 converted live to Dolby Digital 5.1" loading="lazy" width="960" height="540"><figcaption>DTS 5.1 in, Dolby Digital 5.1 out, live on a 32-bit Sony Bravia at 9% of its 4 cores. Big Buck Bunny, &copy; Blender Foundation, CC BY 3.0.</figcaption></figure>
+<section><div class="wrap row flip fade">
+  <div class="txt"><span class="num">02</span><h2>Press play. It plays.</h2>
+    <p>Many video files keep their index at the very end, and a typical player waits for it before showing anything. Marquee plays from the front straight away and slips the index in when it lands.</p>
+    <p>A source that took minutes now shows a picture in about 3 seconds.</p></div>
+  <figure><video data-src="/media/fast-start.mp4" data-poster="/media/fast-start.jpg" muted loop playsinline preload="none" aria-label="Side by side on the same slow file: without fast start the player waits; with it the film plays at once"></video>
+    <figcaption>Same film, same slow stand-in source. Left, fast start off: first frame at 15.6 s. Right, on: first frame at 0.9 s. Sintel, © Blender Foundation, CC BY 3.0.</figcaption></figure>
 </div></section>
 
-<section><div class="wrap">
-  <div class="sec-h"><h2>See what the stream is doing</h2><p>Press the stats button for video, sound, network, buffer and display in columns, live.</p></div>
-  <figure class="shot"><img src="https://raw.githubusercontent.com/bchoor/marquee/main/docs/screens/stats-overlay.png" alt="Marquee's stream stats over Big Buck Bunny" loading="lazy" width="1920" height="1080"><figcaption>Big Buck Bunny, © Blender Foundation, CC BY 3.0.</figcaption></figure>
+<section><div class="wrap row fade">
+  <div class="txt"><span class="num">03</span><h2>Scrub pictures for any video</h2>
+    <p>Hold left or right and a small picture shows exactly where you'll land. Marquee makes these itself, in the background while you watch, for any on-demand video from any source.</p>
+    <p>Files from a Jellyfin or Emby library use the library's own pictures from the first second.</p></div>
+  <figure><video data-src="/media/scrub.mp4" data-poster="/media/scrub.jpg" muted loop playsinline preload="none" aria-label="Scrub pictures: holding Right, a film from an add-on, and how the pictures are made"></video>
+    <figcaption>Big Buck Bunny and Sintel, © Blender Foundation, CC BY 3.0. Sped up in places.</figcaption></figure>
 </div></section>
 
-<section><div class="wrap">
-  <div class="sec-h"><h2>Bring your own sources</h2><p>Marquee comes empty. It plays what you connect, and you choose what that is.</p></div>
-  <div class="sources"><span>Emby media server</span><span>Trakt watchlist</span><span>TMDB catalogs</span><span>M3U channel playlists</span><span>Stremio-compatible add-ons</span></div>
-  <p class="small" style="margin-top:18px">Marquee does not host, provide or sell any content. You are responsible for having the right to watch what you connect.</p>
+<section><div class="wrap row flip fade">
+  <div class="txt"><span class="num">04</span><h2>Sound that works with your soundbar</h2>
+    <p>When the TV or soundbar can't take DTS, DTS-HD or TrueHD, Marquee converts the track live to Dolby Digital 5.1 at 640 kb/s, so the room never goes quiet. Dolby Digital Plus and Atmos pass straight through.</p>
+    <p>Video goes to the TV's own decoder, so 4K, HDR10 and Dolby Vision look as they do in the TV's own apps.</p></div>
+  <figure><img src="/media/sound-live.jpg" alt="The stats panel showing DTS 5.1 converted live to Dolby Digital 5.1" loading="lazy" width="1280" height="720">
+    <figcaption>Drawn from the current stats panel with example values. Big Buck Bunny, © Blender Foundation, CC BY 3.0.</figcaption></figure>
 </div></section>
 
-<section id="install"><div class="wrap">
-  <div class="sec-h"><h2>Install</h2><p>Until the Google Play listing is live, install the APK from the latest release.</p></div>
+<section><div class="wrap row fade">
+  <div class="txt"><span class="num">05</span><h2>Find the title, then the right source</h2>
+    <p>Search titles, people and cast, with similar titles on every page. Once you pick a title, the source list is yours to narrow: tap a filter chip and only the matching sources stay.</p></div>
+  <figure><video data-src="/media/sources-filter.mp4" data-poster="/media/sources-filter.jpg" muted loop playsinline preload="none" aria-label="Narrowing a title's sources with filter chips"></video>
+    <figcaption>Demo add-on serving Big Buck Bunny, © Blender Foundation, CC BY 3.0.</figcaption></figure>
+</div></section>
+
+<section><div class="wrap row flip fade">
+  <div class="txt"><span class="num">06</span><h2>Live sport that finds a better source</h2>
+    <p>During a live game, Marquee quietly tests your other sources one at a time. If one is better, it says so for 10 seconds, and one press of OK switches over.</p>
+    <p>On a spiky stream it keeps a bigger cushion behind live, and if a source dies the next one picks up at the same second.</p></div>
+  <figure><video data-src="/media/live-sources.mp4" data-poster="/media/live-sources.jpg" muted loop playsinline preload="none" aria-label="Sources checked in the background, then Better source found"></video>
+    <figcaption>A stand-in live channel with three sources playing Tears of Steel, © Blender Foundation, CC BY 3.0. Sped up in the middle.</figcaption></figure>
+</div></section>
+
+<section><div class="wrap row fade">
+  <div class="txt"><span class="num">07</span><h2>Live TV in the same app</h2>
+    <p>Add any M3U or M3U8 playlist with an XMLTV guide. Press Left while watching and the channel list opens over the picture.</p></div>
+  <figure><img src="/media/live-channels.jpg" alt="The Live TV channel list over a playing channel" loading="lazy" width="1280" height="720">
+    <figcaption>Demo playlist of open films. Tears of Steel, © Blender Foundation, CC BY 3.0.</figcaption></figure>
+</div></section>
+
+<section><div class="wrap row flip fade">
+  <div class="txt"><h2>Built to be yours</h2>
+    <div class="list" style="grid-template-columns:minmax(0,1fr)">
+      <div><b>Open protocols</b><span>Stremio and Nuvio add-ons work everywhere in the app, and Trakt is built in.</span></div>
+      <div><b>Point your coding agent at it</b><span>The code is small enough to follow. Ask for the change you want.</span></div>
+      <div><b>An optional sidecar</b><span>marquee-server, one small Docker container, adds downloads to your library, shared scrub pictures and settings, and plugins.</span></div>
+    </div></div>
+  <figure><video data-src="/media/download.mp4" data-poster="/media/download.jpg" muted loop playsinline preload="none" aria-label="Download on Tears of Steel: the finished file becomes the top source"></video>
+    <figcaption>The download flow with stand-in services. Tears of Steel, © Blender Foundation, CC BY 3.0. Shortened and sped up.</figcaption></figure>
+</div>
+<div class="wrap fade" style="margin-top:48px"><figure><img src="/media/how-it-fits.svg" alt="How Marquee fits together: sources and info feed the app on your TV; the optional sidecar hosts plugins" loading="lazy"><figcaption>Solid arrows work on their own. Dotted links appear only with the optional sidecar.</figcaption></figure></div>
+</section>
+
+<section><div class="wrap fade">
+  <div class="sec-h"><h2>Also included</h2></div>
+  <div class="chips"><span>Profiles for the whole house</span><span>QR sign-in from your phone</span><span>My List and progress per profile</span><span>Trailers</span><span>Night dimmer</span><span>Stream stats panel</span></div>
+</div></section>
+
+<section id="install"><div class="wrap fade">
+  <div class="sec-h"><h2>Install</h2><p>A Play Store release is in progress. Until then, install the APK from the latest release.</p></div>
   <div class="steps">
-    <div class="step"><h3>Allow the install</h3><p>On the TV, open Settings, then Apps, then Security, and allow installs from the app you'll use, such as Downloader.</p></div>
-    <div class="step"><h3>Get the APK</h3><p>Open <code>github.com/bchoor/marquee/releases/latest</code> on the TV and download the APK for its processor: <code>arm32</code> for most TVs, <code>arm64</code> for 64-bit ones. Or from a computer: <code>adb install -r</code> with the file.</p></div>
-    <div class="step"><h3>Connect a source</h3><p>Open Marquee, go to Settings, and connect your Emby server or Trakt. New releases install over the old one.</p></div>
+    <div class="step"><h3>Get the APK</h3><p>From the <a href="https://github.com/bchoor/marquee/releases/latest">latest release</a>: <code>marquee-arm32</code> for most TVs, <code>marquee-arm64</code> for 64-bit ones.</p></div>
+    <div class="step"><h3>Install it on your TV</h3><p>Allow installs from the app you'll use, such as Downloader, or run <code>adb install -r</code> from a computer.</p></div>
+    <div class="step"><h3>Open Marquee and sign in</h3><p>New builds install over the old one.</p></div>
   </div>
+</div></section>
+
+<section><div class="wrap fade">
+  <div class="sec-h"><h2>What Marquee is not</h2>
+    <p>Marquee hosts no content and ships with no add-ons. What you watch comes from the add-ons, libraries and playlists you choose to add. The app collects nothing: no analytics, ads or crash reporting.</p></div>
 </div></section>
 
 <div class="wrap">
   <footer>
-    <div class="row"><a href="https://github.com/bchoor/marquee">Source code</a><a href="https://github.com/bchoor/marquee/releases">Releases</a><a href="/privacy">Privacy</a><a href="https://github.com/bchoor/marquee/blob/main/NOTICE.md">Licences</a></div>
-    <p>Marquee is free to use. It is open source under the GPL-3.0. Marquee is not made or endorsed by Stremio, Emby, Trakt or TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    <div class="links"><a href="https://github.com/bchoor/marquee">Source code</a><a href="https://github.com/bchoor/marquee/releases">Releases</a><a href="https://github.com/bchoor/marquee/issues">Feedback</a><a href="https://buymeacoffee.com/bchoor">Buy the developer a coffee</a><a href="/privacy">Privacy</a><a href="/terms">Terms of use</a></div>
+    <p>Marquee is free and open source under the GPL-3.0. Clips use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel) under Creative Commons Attribution. Marquee is not made or endorsed by Stremio, Nuvio, Emby, Jellyfin, Trakt or TMDB.</p>
   </footer>
 </div>
+
+<script>
+(() => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Hero: scroll progress through the pinned block picks one of three beats.
+  const intro = document.getElementById("intro"), beats = intro.querySelectorAll(".beat"),
+        vids = intro.querySelectorAll("video"), dots = intro.querySelectorAll(".dots i"), hint = intro.querySelector(".hint");
+  let cur = 0;
+  const show = i => {
+    if (i === cur) return; cur = i;
+    beats.forEach((b, j) => b.classList.toggle("on", j === i));
+    dots.forEach((d, j) => d.classList.toggle("on", j === i));
+    vids.forEach((v, j) => { v.classList.toggle("on", j === i); if (j === i) { if (!v.src) v.src = v.dataset.src; v.currentTime = 0; v.play().catch(() => {}); } else v.pause(); });
+  };
+  if (still) vids[0].removeAttribute("autoplay"), vids[0].pause();
+  else addEventListener("scroll", () => {
+    const r = intro.getBoundingClientRect(), span = r.height - innerHeight;
+    const p = Math.min(Math.max(-r.top / span, 0), 0.999);
+    show(Math.floor(p * 3));
+    hint.style.opacity = p > 0.05 ? 0 : 1;
+  }, {passive: true});
+  // Rows: fade in once; a clip loads and plays only while it is on screen.
+  const near = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) { e.target.poster = e.target.dataset.poster; near.unobserve(e.target); }
+  }), {rootMargin: "600px 0px"});
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    const el = e.target;
+    if (el.tagName !== "VIDEO") { if (e.isIntersecting) { el.classList.add("seen"); io.unobserve(el); } return; }
+    if (e.isIntersecting) { if (!el.src) el.src = el.dataset.src; if (!still) el.play().catch(() => {}); }
+    else el.pause();
+  }), {threshold: 0.25});
+  document.querySelectorAll(".fade, figure video").forEach(el => io.observe(el));
+  document.querySelectorAll("figure video").forEach(v => near.observe(v));
+  if (still) document.querySelectorAll("figure video").forEach(v => v.controls = true);
+})();
+</script>
 </body>
 </html>
