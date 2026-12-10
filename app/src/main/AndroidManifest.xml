@@ -83,6 +83,13 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name="dev.icaruslab.marquee.marquee.SetupActivity"
+            android:colorMode="wideColorGamut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name="dev.icaruslab.marquee.marquee.NuvioLoginActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"

@@ -892,7 +892,7 @@ open class SettingsActivity : PageActivity() {
                 if (Plugins.profile == Plugins.STREMIO) Prefs.setText("profile", "")
                 Play.library.clear()
                 Session.addons = emptyList()
-                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) ProfilePickerActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Nuvio.signedIn) ProfilePickerActivity::class.java else SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)
@@ -905,7 +905,7 @@ open class SettingsActivity : PageActivity() {
             .setMessage("Your Nuvio account, profiles and add-ons stay as they are. This TV keeps only the Stremio account's profile and add-ons.")
             .setPositiveButton("Sign out") { _, _ ->
                 Nuvio.signOut()
-                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) ProfilePickerActivity::class.java else NuvioLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                startActivity(Intent(this, if (BuildConfig.PLAY || Api.signedIn) ProfilePickerActivity::class.java else SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             .setNegativeButton("Cancel", null)
