@@ -3,118 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Marquee privacy</title>
-<meta name="description" content="Marquee is a free, open-source video player for Android TV. Your media server, free catalogs and watchlist in one app built for the remote.">
-<meta property="og:title" content="Marquee">
-<meta property="og:description" content="A fast, open-source video player for Android TV, built for the remote.">
+<title>Marquee: privacy</title>
+<meta name="description" content="Marquee collects nothing: no analytics, ads or crash reporting.">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap">
-<style>
-/* One look: the TV's own navy, with the ticket's tangerine as the only accent. */
-:root{
-  --navy:#0B1026; --navy-2:#121939; --navy-3:#1B2450; --line:#263064;
-  --fg:#ECEDF3; --muted:#A3A8BD; --tang:#FF8A3D; --peach:#FFD9C2;
-  --display:"Space Grotesk",ui-sans-serif,system-ui,sans-serif;
-  --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-  color-scheme:dark;
-}
-*{box-sizing:border-box}
-html,body{margin:0}
-body{background:var(--navy);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.6}
-a{color:var(--peach)}
-a:focus-visible,.btn:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
-.wrap{max-width:1120px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
-h1,h2,h3{font-family:var(--display);margin:0;line-height:1.1;text-wrap:balance}
-p{margin:0}
-nav{display:flex;align-items:center;justify-content:space-between;padding-block:22px;gap:16px}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--fg)}
-.brand img{width:40px;height:40px;border-radius:10px}
-.brand b{font-family:var(--display);font-size:20px;letter-spacing:.14em;color:var(--tang)}
-nav .links{display:flex;gap:20px;font-size:15px}
-nav .links a{color:var(--muted);text-decoration:none}
-nav .links a:hover{color:var(--fg)}
-
-.hero{padding-block:56px 72px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center}
-@media (max-width:860px){.hero{grid-template-columns:minmax(0,1fr);padding-top:24px}}
-.hero h1{font-size:clamp(40px,6vw,68px);letter-spacing:-.01em}
-.hero h1 span{color:var(--tang)}
-.hero .lede{color:var(--muted);font-size:19px;max-width:34ch;margin-top:20px}
-.ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px}
-.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:999px;font-weight:600;text-decoration:none;font-size:16px}
-.btn.primary{background:var(--tang);color:#1A0E05}
-.btn.ghost{border:1px solid var(--line);color:var(--fg)}
-.small{font-size:13px;color:var(--muted);margin-top:14px}
-
-/* the TV */
-.tv{position:relative}
-.tv .screen{aspect-ratio:16/9;max-width:100%;border-radius:12px;border:10px solid #05070F;overflow:hidden;position:relative;container-type:inline-size;
-  background:linear-gradient(90deg,#0B1026 32%,rgba(11,16,38,.2)),linear-gradient(160deg,#2B1B3F,#7A2E3A 60%,#E0703A);box-shadow:0 30px 80px rgba(0,0,0,.55)}
-.tv .stand{width:28%;height:10px;margin:0 auto;background:#05070F;border-radius:0 0 8px 8px}
-.screen .t{position:absolute;left:5cqw;top:7cqw;display:flex;flex-direction:column;gap:1.2cqw;max-width:46cqw}
-.screen .t b{font-family:var(--display);font-size:5.4cqw}
-.screen .t span{font-size:2.2cqw;color:#C9CCDA}
-.screen .chips{display:flex;gap:1cqw;margin-top:.6cqw}
-.screen .chip{font-size:1.8cqw;padding:.3cqw 1.1cqw;border-radius:.6cqw;background:rgba(255,255,255,.14)}
-.screen .chip.dv{background:#C9A227;color:#1B1405}
-.screen .row{position:absolute;left:5cqw;right:0;bottom:5cqw;display:flex;gap:1.6cqw}
-.screen .p{flex:0 0 12cqw;aspect-ratio:2/3;border-radius:1cqw;position:relative;overflow:hidden}
-.screen .p i{position:absolute;left:8%;right:8%;bottom:7%;font-style:normal;font-family:var(--display);font-weight:700;font-size:1.9cqw;line-height:1.05}
-.screen .p.fo{box-shadow:0 0 0 .5cqw var(--peach);transform:scale(1.07)}
-.g1{background:linear-gradient(150deg,#1B1B1B,#4A4A4A 50%,#BFBFBF)}
-.g2{background:linear-gradient(155deg,#3B0E0E,#8C1C1C 55%,#F08A5D)}
-.g3{background:linear-gradient(165deg,#1A1F4A,#3E4FA8 60%,#F2C14E)}
-.g4{background:linear-gradient(170deg,#0F2C2E,#1F6E63 55%,#B8D99A)}
-.g5{background:linear-gradient(160deg,#10213A,#2C5C8A 55%,#9FD3E6)}
-.g6{background:linear-gradient(150deg,#2A2410,#7D6A2A 55%,#EAD9A0)}
-
-section{padding-block:64px;border-top:1px solid var(--line)}
-.sec-h{display:flex;flex-direction:column;gap:10px;margin-bottom:32px;max-width:60ch}
-.sec-h h2{font-size:clamp(28px,3.4vw,38px)}
-.sec-h p{color:var(--muted)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:28px 36px}
-.feat{display:flex;flex-direction:column;gap:8px;min-width:0}
-.feat h3{font-size:19px;display:flex;align-items:center;gap:10px}
-.feat h3::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--tang);transform:rotate(45deg)}
-.feat p{color:var(--muted)}
-
-/* sound path: what goes in, what reaches the soundbar */
-.path{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-@media (max-width:700px){.path{grid-template-columns:minmax(0,1fr)}}
-.path div{background:var(--navy-2);padding:20px 22px;display:flex;flex-direction:column;gap:6px}
-.path b{font-family:var(--display);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--peach)}
-.path span{font-size:15px}
-.path em{font-style:normal;color:var(--muted);font-size:14px}
-
-.sources{display:flex;flex-wrap:wrap;gap:10px}
-.sources span{border:1px solid var(--line);background:var(--navy-2);border-radius:10px;padding:10px 16px;font-weight:500}
-
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;counter-reset:s}
-.step{background:var(--navy-2);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:8px;counter-increment:s;min-width:0}
-.step::before{content:counter(s);font-family:var(--display);font-weight:700;font-size:28px;color:var(--tang)}
-.step p{color:var(--muted)}
-code{font-size:14px;background:var(--navy-3);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
-
-footer{border-top:1px solid var(--line);padding-block:36px 48px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:10px}
-footer .row{display:flex;gap:20px;flex-wrap:wrap}
-</style>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="wrap">
   <nav><a class="brand" href="/"><img src="/icon.svg" alt=""><b>MARQUEE</b></a><div class="links"><a href="/">Home</a><a href="https://github.com/bchoor/marquee">Source</a></div></nav>
-  <article style="max-width:68ch;padding-block:32px 64px;display:flex;flex-direction:column;gap:18px">
-    <h1 style="font-size:40px">Privacy</h1>
-    <p class="small" style="margin:0">Updated 26 November 2026</p>
-    <p><b>Marquee collects nothing.</b> It has no analytics, no ads, no crash reporting and no server of its own. The developer never receives any information about you or what you watch.</p>
-    <h2 style="font-size:24px;margin-top:12px">What stays on your TV</h2>
-    <p style="color:var(--muted)">Your settings, watch progress, search history, and the sign-in sessions for services you connect (for example a Stremio, Emby or Trakt session, or an OMDb key you type in). They are kept in Marquee's private storage on the TV and are deleted when you uninstall Marquee or clear its data. Passwords are sent only to the service you sign in to; Marquee keeps the session that service gives back, never the password.</p>
-    <h2 style="font-size:24px;margin-top:12px">Who Marquee talks to</h2>
-    <p style="color:var(--muted)">Only the services you use, directly from your TV: the media servers, add-ons and playlists you connect; TMDB and OMDb for posters, details and ratings; Trakt if you connect it; and YouTube for trailers. Each of those services has its own privacy policy. Connections to a media server on your home network may use plain HTTP if that is how your server is set up.</p>
-    <h2 style="font-size:24px;margin-top:12px">Children</h2>
-    <p style="color:var(--muted)">Marquee is not directed at children and collects no data from anyone.</p>
-    <h2 style="font-size:24px;margin-top:12px">Contact</h2>
-    <p style="color:var(--muted)">Open an issue at <a href="https://github.com/bchoor/marquee/issues">github.com/bchoor/marquee/issues</a>.</p>
+  <article class="doc">
+    <h1>Privacy</h1>
+    <p class="date">Updated 10 December 2026</p>
+    <p><b>Marquee collects nothing.</b> It has no analytics, no ads and no crash reporting, and the developer runs no server for it. The developer never receives any information about you or what you watch.</p>
+    <h2>What stays on your TV</h2>
+    <p>Your settings, profiles, watch progress, search history, and the sign-in sessions for services you connect (for example a Stremio, Nuvio, Jellyfin, Emby or Trakt session, or an OMDb key you type in). They are kept in Marquee's private storage on the TV and are deleted when you uninstall Marquee or clear its data. Passwords are sent only to the service you sign in to; Marquee keeps the session that service gives back, never the password.</p>
+    <h2>Who Marquee talks to</h2>
+    <p>Only the services you use, directly from your TV: the media servers, add-ons and playlists you connect; Stremio's public catalog and artwork services for titles and pictures; TMDB and OMDb for posters, details and ratings; Trakt and Nuvio if you connect them; and YouTube for trailers. Each of those services has its own privacy policy. Connections to a media server on your home network may use plain HTTP if that is how your server is set up.</p>
+    <h2>The optional sidecar</h2>
+    <p>marquee-server is software you run yourself, on your own machine. What it stores (scrub pictures, shared settings, plugin data) stays on that machine. The developer has no access to it.</p>
+    <h2>This website</h2>
+    <p>This site sets no cookies, runs no analytics and loads nothing from other sites. Its host, Cloudflare, handles the network requests needed to serve the pages.</p>
+    <h2>Children</h2>
+    <p>Marquee is not directed at children and collects no data from anyone.</p>
+    <h2>Changes</h2>
+    <p>Any change to this page is posted here with a new date.</p>
+    <h2>Contact</h2>
+    <p>Open an issue at <a href="https://github.com/bchoor/marquee/issues">github.com/bchoor/marquee/issues</a>.</p>
   </article>
+  <footer><div class="links"><a href="/">Home</a><a href="/privacy">Privacy</a><a href="/terms">Terms of use</a><a href="https://github.com/bchoor/marquee/issues">Contact</a></div></footer>
 </div>
 </body>
 </html>
