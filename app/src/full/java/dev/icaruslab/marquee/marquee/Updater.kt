@@ -1,14 +1,13 @@
 package dev.icaruslab.marquee.marquee
 
-import android.app.Activity
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
@@ -207,9 +206,7 @@ object Updater {
         installer.openSession(id).use { s ->
             apk.inputStream().use { inp -> s.openWrite("marquee.apk", 0, apk.length()).use { o -> inp.copyTo(o); s.fsync(o) } }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            // the answer opens a screen of ours, not a receiver: Android lets the installer start it once the new version
-            // is in, so Marquee comes back by itself (a receiver may not open a screen from the background)
-            val pi = PendingIntent.getActivity(ctx, id, Intent(ctx, UpdateStatusActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            val pi = PendingIntent.getBroadcast(ctx, id, Intent(ctx, UpdateReceiver::class.java).setPackage(ctx.packageName), flags)
             Timber.tag(TAG).i("session $id committed")
             s.commit(pi.intentSender)
         }
@@ -226,13 +223,8 @@ object Updater {
                 val next = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 if (next != null) ctx.startActivity(next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            // the new version is in: open Marquee again (Android leaves the TV on its home screen otherwise)
-            PackageInstaller.STATUS_SUCCESS -> {
-                val pm = ctx.packageManager
-                val open = pm.getLeanbackLaunchIntentForPackage(ctx.packageName) ?: pm.getLaunchIntentForPackage(ctx.packageName)
-                Timber.tag(TAG).i("updated: reopening")
-                if (open != null) ctx.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-            }
+            // on success Android restarts the app with the new version: nothing to show
+            PackageInstaller.STATUS_SUCCESS -> {}
             else -> {
                 Toast.makeText(ctx, "Update failed: $msg", Toast.LENGTH_LONG).show()
                 set(Phase.ERROR, "Update failed: ${msg.ifEmpty { "status $status" }}")
@@ -241,11 +233,7 @@ object Updater {
     }
 }
 
-/** Receives the installer's answer for [Updater]: no screen of its own, it passes the answer on and closes */
-class UpdateStatusActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        Updater.result(this, intent)
-        finish()
-    }
+/** Receives the installer's status for [Updater] (declared in the full build's manifest, not exported) */
+class UpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Updater.result(context, intent)
 }
