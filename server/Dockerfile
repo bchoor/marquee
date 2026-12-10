@@ -9,7 +9,7 @@ RUN bun install --frozen-lockfile
 COPY ui/ ./
 RUN bunx --bun vite build
 
-FROM golang:1.24-bookworm AS build
+FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

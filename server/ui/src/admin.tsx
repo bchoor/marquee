@@ -32,7 +32,7 @@ import {
   TvIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ago, api, bytes, json } from './api';
+import { ago, api, bytes, json, keyed } from './api';
 
 /* ---------- data ---------- */
 
@@ -255,7 +255,7 @@ function ServerConn({ s, id, name, info, prefix, getUrl }: { s: Settings; id: st
           test: asTest(it.test),
           note: fromEnv([url, key].filter(Boolean) as Field[]) ? envNote : undefined,
           fields: [
-            { id: `${prefix}_URL`, label: 'Address', placeholder: 'http://home-server.home.example.example.com:8096' },
+            { id: `${prefix}_URL`, label: 'Address', placeholder: 'http://media-server.local:8096' },
             { id: `${prefix}_API_KEY`, label: 'API key', secret: true },
           ],
           getUrl,
@@ -899,7 +899,7 @@ function ExtensionRow({ e, st }: { e?: ExtensionEntry; st?: ExtensionStatus }) {
     >
       <div className="flex flex-col gap-3 py-2 text-sm">
         {st?.manifest?.settings_page && (
-          <a className="text-primary underline" href={`/extensions/${id}/settings/page`} target="_blank" rel="noreferrer">
+          <a className="text-primary underline" href={keyed(`/extensions/${id}/settings/page`)} target="_blank" rel="noreferrer">
             Settings
           </a>
         )}

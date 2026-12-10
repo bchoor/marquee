@@ -1,6 +1,5 @@
 package dev.icaruslab.marquee.marquee
 
-import dev.icaruslab.marquee.BuildConfig
 import android.content.Context
 import android.content.Intent
 import dev.icaruslab.marquee.PlayerActivity
@@ -18,7 +17,7 @@ import timber.log.Timber
  */
 object Live {
     /** The channel playlist: one pasted in Settings, else the build's own (none in the Play build) */
-    val playlist: String get() = Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }
+    val playlist: String get() = Prefs.text("live_playlist")
     const val RECENT = "Recent"
     /** A channel shown as a card (Home's Live TV row): its id is the channel's, its poster the channel's logo */
     const val TYPE = "live"

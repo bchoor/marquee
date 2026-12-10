@@ -171,6 +171,8 @@ open class SettingsActivity : PageActivity() {
             Row.Action("Server address", MarqueeServer.address.removePrefix("https://").removePrefix("http://").let { a ->
                 if (a.isEmpty()) "Not set · your own Marquee server adds preview pictures to streams" else "$a · preview pictures for streams"
             }, if (MarqueeServer.connected) "Change" else "Add") { serverDialog() },
+            Row.Action("Server token", if (MarqueeServer.token.isEmpty()) "Not set · the server's SERVER_TOKEN, or its server-token file" else "Set · sent only to your Marquee server",
+                if (MarqueeServer.token.isEmpty()) "Add" else "Change") { tokenDialog() },
             // (the Play build has no Download button)
             *(if (BuildConfig.PLAY || !MarqueeServer.connected) emptyArray() else arrayOf<Row>(
                 Row.Info("Downloads", "Through your Marquee server: titles your library doesn't have get a Download button") {
@@ -182,12 +184,12 @@ open class SettingsActivity : PageActivity() {
         // Live TV's own group (Bikram, 2026-12-07: "a live TV group in settings where we can configure different things, and sports would be one section in there")
         Section("Live TV", R.drawable.ic_mq_tv, "Channels played full screen with the ◀ channel list.") { listOf(
             Row.Head("Channels"),
-            Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { BuildConfig.LIVE_PLAYLIST }.ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
+            Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
                 pasteKey("Channel playlist", "live_playlist", "The address of an M3U channel playlist (http or https). Live TV lists its channels.") { u ->
                     if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null
                 }
             },
-            Row.Action("Channel guide", Prefs.text("live_epg").ifEmpty { BuildConfig.LIVE_EPG }.ifEmpty { "None · paste an XMLTV address for what's on" }, "Paste") {
+            Row.Action("Channel guide", Prefs.text("live_epg").ifEmpty { "None · paste an XMLTV address for what's on" }, "Paste") {
                 pasteKey("Channel guide", "live_epg", "The address of an XMLTV guide (.xml or .xml.gz) for the playlist's channels.") { u ->
                     if (!u.startsWith("http://") && !u.startsWith("https://")) "That isn't an http or https address" else null
                 }
@@ -809,6 +811,11 @@ open class SettingsActivity : PageActivity() {
             phone = "https://my-server.local:8098", saved = { u -> try { NuvioSync.pushServer(u) } catch (_: Exception) {} }) { u ->
             MarqueeServer.test(u)
         }
+
+    /** The Marquee server's token: checked against the server when an address is set; never shown or shared */
+    private fun tokenDialog() =
+        pasteKey("Server token", "server_token", "Your Marquee server's token: SERVER_TOKEN, or the server-token file in its data folder.",
+            phone = "the server's token") { t -> if (MarqueeServer.connected) MarqueeServer.test(MarqueeServer.address, t) else null }
 
     /** A pasted key: [check] says why it's wrong (null when it's fine); only a good key is saved */
     private fun pasteKey(title: String, pref: String, message: String, phone: String? = null, saved: suspend (String) -> Unit = {}, check: suspend (String) -> String?) {

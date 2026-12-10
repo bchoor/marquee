@@ -1,6 +1,5 @@
 package dev.icaruslab.marquee.marquee
 
-import dev.icaruslab.marquee.BuildConfig
 import android.content.Context
 import android.util.Xml
 import okhttp3.OkHttpClient
@@ -19,7 +18,7 @@ import timber.log.Timber
  */
 object Epg {
     /** The channel guide (XMLTV): one pasted in Settings, else the build's own (none in the Play build) */
-    val URL: String get() = Prefs.text("live_epg").ifEmpty { BuildConfig.LIVE_EPG }
+    val URL: String get() = Prefs.text("live_epg")
     private const val MAX_AGE_MS = 8 * 60 * 60 * 1000L
 
     class Prog(val title: String, val sub: String, val start: Long, val stop: Long)

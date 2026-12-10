@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives Marquee on an emulator (or a TV: ADB_SERIAL=192.0.2.10:5555) through steps.txt and saves,
+# Drives Marquee on an emulator (or a TV: ADB_SERIAL=<tv-address>:5555) through steps.txt and saves,
 # for every step, the screen as <n>-<name>.png and the view tree as <n>-<name>.xml in $OUT.
 # A step line is:  name: KEY KEY ...   with keys LEFT RIGHT UP DOWN OK HOLD (long OK) BACK PLAY PAUSE MENU DEL (Backspace) ESC (hides the keyboard) ENTER (the keyboard search key) SEARCHKEY (the remote's Search key)
 # WAIT<s> (sleep s seconds), READY:<text> (wait until a text on screen contains it, any case, every 0.5 s, fail after 15 s;

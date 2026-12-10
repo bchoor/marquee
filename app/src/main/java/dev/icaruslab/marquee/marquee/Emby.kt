@@ -1,6 +1,5 @@
 package dev.icaruslab.marquee.marquee
 
-import dev.icaruslab.marquee.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,7 +22,6 @@ import java.util.concurrent.TimeUnit
 object Emby {
     const val ADDON_ID = "marquee.emby"
     /** Our own server in the full build; the Play build starts with none */
-    const val DEFAULT_SERVER = BuildConfig.EMBY_DEFAULT
 
     /** The library's sources carry this add-on, so the ranking, cards and filters treat them like any other.
      *  Named after the server it really is (Jellyfin or Emby), which the source card and the stats show. */
@@ -34,7 +32,7 @@ object Emby {
 
     // ---- What's kept on the TV ----
     var server: String
-        get() = Prefs.text("emby_server").ifEmpty { DEFAULT_SERVER }
+        get() = Prefs.text("emby_server")
         set(v) = Prefs.setText("emby_server", v)
     private var token: String
         get() = Prefs.text("emby_token")

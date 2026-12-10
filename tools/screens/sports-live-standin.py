@@ -193,7 +193,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"metas": page(metas, p[len("/live/catalog/tv/"):])})
         if PLAY and p.startswith("/live/stream/tv/nuvio_sport_"):
             gid = p[len("/live/stream/tv/nuvio_sport_"):-len(".json")]
-            # the add-on's own wait (its STREAM_SOFT_DEADLINE_MS, default 6 s, kept on home-server): SD in the environment, else 6000
+            # the add-on's own wait (its STREAM_SOFT_DEADLINE_MS, default 6 s, kept on the home server): SD in the environment, else 6000
             sd = int(os.environ.get("SD", "6000"))
             with LOCK: CALLS[gid] = CALLS.get(gid, 0) + 1; n = CALLS[gid]
             delay, streams = PLAY.get(gid, lambda n, sd: (0, []))(n, sd)

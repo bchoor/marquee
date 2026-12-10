@@ -44,7 +44,18 @@ func main() {
 		os.Exit(2)
 	}
 	if cfg.Token == "" {
-		log.Warn("SERVER_TOKEN unset: API is open; keep the server on the LAN only")
+		// the API is never open: with no SERVER_TOKEN the server keeps its own (the value is never logged)
+		t, made, err := config.KeptToken(cfg.Data)
+		if err != nil {
+			log.Error("SERVER_TOKEN unset and the data folder has no usable token file", "file", config.TokenFile, "err", err)
+			os.Exit(2)
+		}
+		cfg.Token = t
+		if made {
+			log.Warn("SERVER_TOKEN unset: made a token; give it to the TVs and the admin page", "file", cfg.Data+"/"+config.TokenFile)
+		} else {
+			log.Info("SERVER_TOKEN unset: using the token kept in the data folder", "file", cfg.Data+"/"+config.TokenFile)
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -50,7 +50,7 @@ Everything is optional. The admin page (Settings, Integrations) can set the keys
 | Variable | Default | Notes |
 |---|---|---|
 | `SERVER_LISTEN` | `:8098` | |
-| `SERVER_TOKEN` | unset | shared token; unset = open (LAN only) |
+| `SERVER_TOKEN` | unset | shared token; unset = the server makes one on first start and keeps it in `<SERVER_DATA>/server-token` (mode 600). The API is never open. |
 | `SERVER_DATA` | `/data` | |
 | `JELLYFIN_URL`, `JELLYFIN_API_KEY`, `JELLYFIN_USER_ID` | unset | |
 | `JELLYFIN_PUBLIC_URL` | = `JELLYFIN_URL` | base put in stream URLs |
@@ -61,7 +61,7 @@ Everything is optional. The admin page (Settings, Integrations) can set the keys
 
 ## Routes
 
-Open routes: `GET /healthz`, `GET /icon.png`. Everything else needs the token when one is set.
+Open routes: `GET /healthz`, `GET /icon.png` and the admin page's files. Everything else needs the token. Only the Stremio add-on routes (`/extensions/{id}/stremio/...`) answer other web sites (CORS); calls from a sandboxed page (`Origin: null`) reach only `/extensions/...`.
 
 | Route | Returns |
 |---|---|
@@ -84,7 +84,7 @@ Open routes: `GET /healthz`, `GET /icon.png`. Everything else needs the token wh
 ## Keeping it safe
 
 - Keep it on the home network. Never expose it to the internet.
-- With `SERVER_TOKEN` set, send `Authorization: Bearer <token>` or prefix the path with `/k/<token>/`.
+- Send the token as `Authorization: Bearer <token>`, or prefix the path with `/k/<token>/` where a header can't be sent. The admin page asks for it once and keeps it in that browser.
 - What the TVs share (`/household`, `/dead-sources`) lives in `<SERVER_DATA>` (mode 600), and the household's Trakt client secret sits there like the server's other keys. It is never logged.
 - Stream URLs are never logged, only their host.
 

@@ -559,6 +559,7 @@ class PlayerActivity : AppCompatActivity() {
         // the link's login, when it has one in the address, goes out as a header (UrlLogin); a peer stream
         // waits longer for its first bytes, which come only after its details and first pieces arrive
         val http = dev.icaruslab.marquee.marquee.UrlLogin.on(OkHttpClient.Builder())
+            .addInterceptor(dev.icaruslab.marquee.marquee.MarqueeServer.auth)
             .readTimeout(if (peer) 150L else 30L, TimeUnit.SECONDS)
             .connectTimeout(20, TimeUnit.SECONDS)
             .build()

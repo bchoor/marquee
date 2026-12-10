@@ -129,7 +129,7 @@ func (h *Host) extensionQueue(ctx context.Context, p *extension, keys string) ([
 	if err != nil {
 		return nil, "bad request"
 	}
-	h.sign(req)
+	h.sign(req, p.id)
 	resp, err := h.clientFor(p, 15*time.Second).Do(req)
 	if err != nil {
 		return nil, "unreachable" // the error text holds the URL; keep it out

@@ -66,7 +66,7 @@ func (h *Host) pcall(ctx context.Context, p *extension, method, path string, bod
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
-	h.sign(req)
+	h.sign(req, p.id)
 	resp, err := h.clientFor(p, 15*time.Second).Do(req)
 	if err != nil {
 		return 0, nil, errors.New("unreachable")
