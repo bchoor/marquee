@@ -20,11 +20,10 @@ texts() { $A shell rm -f /sdcard/u.xml; $A shell uiautomator dump /sdcard/u.xml 
 # waits up to $2 s for a text on screen
 waittext() { local until=$(( $(date +%s) + $2 )); while [ "$(date +%s)" -lt "$until" ]; do texts "$3" | grep -qF "$1" && return 0; sleep 1; done; return 1; }
 
-# --- the server and the example extension, from marquee-server (the extension branch until it merges, then main)
+# --- the server and the example extension, built from this checkout
 T0=$(date +%s)
-git clone -q --depth 1 -b claude/project-thread-ig6s0a https://github.com/bchoor/marquee-server "$WORK/ms" 2>/dev/null \
-  || git clone -q --depth 1 https://github.com/bchoor/marquee-server "$WORK/ms"
-(cd "$WORK/ms" && CGO_ENABLED=0 go build -o "$WORK/server" ./cmd/marquee-server & cd "$WORK/ms" && CGO_ENABLED=0 go build -o "$WORK/example" ./examples/extension-example & wait)
+MS="$(git rev-parse --show-toplevel)/server"   # the server and its example extension are in this repo
+(cd "$MS" && CGO_ENABLED=0 go build -o "$WORK/server" ./cmd/marquee-server & cd "$MS" && CGO_ENABLED=0 go build -o "$WORK/example" ./examples/extension-example & wait)
 echo "server built in $(( $(date +%s) - T0 )) s"
 EXTENSION_LISTEN=127.0.0.1:18201 "$WORK/example" >"$OUT/example.log" 2>&1 &
 EX=$!
