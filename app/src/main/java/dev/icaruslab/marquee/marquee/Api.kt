@@ -94,6 +94,10 @@ data class Item(
     val videoId: String = "",
     val subtitle: String = "",
     val rating: String = "",
+    /** Continue watching: the time still to go ("7 min left", "1h 12m left"), or "" */
+    val left: String = "",
+    /** Continue watching: the episode's own name, when the source gave it, or "" */
+    val episode: String = "",
 ) {
     companion object {
         fun from(m: JSONObject) = traced("mq.parse") { Item(

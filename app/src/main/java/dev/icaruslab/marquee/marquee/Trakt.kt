@@ -439,7 +439,8 @@ object Trakt {
             val pids = HashMap<String, Long>()
             val cards = mutableListOf<Pair<Item, Long>>()
             for (kind in listOf("movies", "episodes")) {
-                val a = user("GET", "/sync/playback/$kind?limit=200") ?: return@withContext null
+                // extended=full: each title's runtime, so its card says the time left like every other card
+                val a = user("GET", "/sync/playback/$kind?limit=200&extended=full") ?: return@withContext null
                 if (a.code != 200) return@withContext null
                 val arr = JSONArray(a.body)
                 for (i in 0 until arr.length()) {
@@ -455,8 +456,14 @@ object Trakt {
                     val isEp = kind == "episodes"
                     val base = card(o.optJSONObject(if (isEp) "show" else "movie") ?: JSONObject(), if (isEp) "series" else "movie")
                     if (base != null) {
-                        val ep = if (isEp) o.optJSONObject("episode")?.let { "S${it.optInt("season")} E${it.optInt("number")}" }.orEmpty() else ""
-                        cards += base.copy(progress = pct, videoId = if (isEp) id else "", subtitle = listOf(ep, "${(pct * 100).toInt()}% watched").filter { it.isNotEmpty() }.joinToString(" · ")) to at
+                        val episode = if (isEp) o.optJSONObject("episode") else null
+                        val ep = episode?.let { "S${it.optInt("season")} E${it.optInt("number")}" }.orEmpty()
+                        // the time left from the runtime Trakt gives (minutes); "" when it gives none
+                        val runtime = (episode ?: o.optJSONObject("movie"))?.optInt("runtime") ?: 0
+                        val left = if (runtime > 0) Session.leftText(Math.round(runtime * (1 - pct)).toLong()) else ""
+                        val name = episode?.optString("title")?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
+                        cards += base.copy(progress = pct, videoId = if (isEp) id else "", subtitle = listOf(ep, left).filter { it.isNotEmpty() }.joinToString(" · "),
+                            left = left, episode = name) to at
                     }
                     pids[id] = o.optLong("id")
                 }

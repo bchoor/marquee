@@ -1410,7 +1410,7 @@ open class TitleActivity : PageActivity() {
             Mode.EPISODE -> {
                 val mins = episodeMinutes(ep)
                 val left = minutesLeft(videoId)
-                meta.set(listOf(runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "",
+                meta.set(listOf(runtimeText(mins), if (left > 0) Session.leftText(left.toLong()) else "",
                     ep?.optString("imdbRating")?.takeIf { it.isNotEmpty() && it != "null" && Prefs.showImdb }?.let { "IMDb $it" }.orEmpty()), lead = false, genres = MetaLine.genres(m), language = language)
             }
             Mode.COLLECTION -> {}
@@ -1540,7 +1540,7 @@ open class TitleActivity : PageActivity() {
             val shown = aired?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")).orEmpty()
             val sub = when {
                 aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
-                else -> listOf(shown, runtimeText(mins), if (left > 0) "${runtimeText(left)} left" else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+                else -> listOf(shown, runtimeText(mins), if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
             }
             TitleRow(id, "E$n  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode $n" }}", sub,
                 ep.optString("thumbnail"), poster = false, progress = progressOf(id), done = done && id != next, next = id == next, json = ep,
@@ -2289,7 +2289,7 @@ open class TitleActivity : PageActivity() {
             playButton.sub = when {
                 best == null && (asking > 0 || pendingLoad) -> "Finding sources…"
                 best == null -> if (sources.isEmpty()) "No sources" else ""
-                left > 0 && at > 30_000 -> "${runtimeText(left)} left"
+                left > 0 && at > 30_000 -> Session.leftText(left.toLong())
                 else -> ""
             }
             restartButton?.visibility = if (at > 30_000) View.VISIBLE else View.GONE
@@ -2303,7 +2303,7 @@ open class TitleActivity : PageActivity() {
         playButton.sub = when {
             best == null && asking > 0 -> "Finding sources…"
             best == null -> if (asking == 0 && sources.isEmpty()) "No sources" else ""
-            else -> listOfNotNull(if (left > 0 && resumeMs() > 30_000) "${runtimeText(left)} left" else null, if (best.local) "Your copy" else null,
+            else -> listOfNotNull(if (left > 0 && resumeMs() > 30_000) Session.leftText(left.toLong()) else null, if (best.local) "Your copy" else null,
                 listOf(best.resLabel, best.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")).joinToString(" · ")
         }
     }
@@ -2321,11 +2321,12 @@ open class TitleActivity : PageActivity() {
     /** How far into [id] you are (a film, or one episode of the show) */
     private fun progressMs(id: String): Long = progressOn(id).first
 
-    /** "1h 25m watched · 1h 12m left" for a part-watched film, else "" */
+    /** "1h 12m left" for a part-watched film, else "" */
     private fun watchedText(id: String): String {
         val (at, len) = progressOn(id)
         if (at <= 0 || len <= at) return ""
-        return "${runtimeText((at / 60_000).toInt().coerceAtLeast(1))} watched · ${runtimeText(((len - at) / 60_000).toInt().coerceAtLeast(1))} left"
+        // the one time-left label, as on the Continue watching cards (Bikram, 2026-12-11)
+        return Session.leftText((len - at) / 60_000)
     }
 
     private fun progressOf(id: String): Float {
