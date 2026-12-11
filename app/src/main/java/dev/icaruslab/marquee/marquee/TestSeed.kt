@@ -11,6 +11,7 @@ import timber.log.Timber
  * Debug builds only (tools/screens/tests/home-live.sh): seeds Home with a Continue watching row (the
  * preview library) and a small channel playlist with recently watched channels, on main's code as well as
  * this change's, so the test runs the same on both. Uses only Prefs and the playlist file the app keeps.
+ * Every value is kept on this TV only (setTextQuiet): a seed never reaches the server's household settings.
  */
 object TestSeed {
     /** The library Api.library() answers with in the debug preview (signed out); empty when none was seeded */
@@ -42,20 +43,20 @@ object TestSeed {
         // "testJellyfin": a stand-in Jellyfin's address, signed in as a test user ("" signs out) (tools/screens/tests/home-hub.sh)
         i.getStringExtra("testJellyfin")?.let { base ->
             for ((k, v) in listOf("emby_server" to base, "emby_token" to if (base.isEmpty()) "" else "tok", "emby_user_id" to if (base.isEmpty()) "" else "u1",
-                "emby_user_name" to "test", "emby_kind" to "jellyfin")) Prefs.setText(k, v)
+                "emby_user_name" to "test", "emby_kind" to "jellyfin")) Prefs.setTextQuiet(k, v)
         }
-        if (i.hasExtra("testSlowMs")) Prefs.setText("test_slow", i.getIntExtra("testSlowMs", 0).toString())
+        if (i.hasExtra("testSlowMs")) Prefs.setTextQuiet("test_slow", i.getIntExtra("testSlowMs", 0).toString())
         // "testPeopleMs": Search's people answer comes this much later (tools/screens/tests/search-cue.sh)
-        if (i.hasExtra("testTmdbSample")) Prefs.setText("test_tmdb_sample", if (i.getBooleanExtra("testTmdbSample", false)) "1" else "")
-        if (i.hasExtra("testPeopleMs")) Prefs.setText("test_people_ms", i.getIntExtra("testPeopleMs", 0).toString())
+        if (i.hasExtra("testTmdbSample")) Prefs.setTextQuiet("test_tmdb_sample", if (i.getBooleanExtra("testTmdbSample", false)) "1" else "")
+        if (i.hasExtra("testPeopleMs")) Prefs.setTextQuiet("test_people_ms", i.getIntExtra("testPeopleMs", 0).toString())
         // "testLibrary": two titles part-way through, so Home has a Continue watching row
         // "testShowType": the kind the show's entry was written with (tools/screens/tests/cw-show.sh: not "series")
-        if (i.hasExtra("testLibrary")) Prefs.setText("test_library", JSONArray()
+        if (i.hasExtra("testLibrary")) Prefs.setTextQuiet("test_library", JSONArray()
             .put(entry("tt0903747", i.getStringExtra("testShowType") ?: "series", "Breaking Bad", "tt0903747:1:2", "2026-11-30T10:00:00.000Z"))
             .put(entry("tt0111161", "movie", "The Shawshank Redemption", "tt0111161", "2026-11-29T10:00:00.000Z"))
             .toString())
         // "testWatchlist": two films on My List, nothing in progress (tools/screens/tests/poster-cards.sh)
-        if (i.hasExtra("testWatchlist")) Prefs.setText("test_library", JSONArray()
+        if (i.hasExtra("testWatchlist")) Prefs.setTextQuiet("test_library", JSONArray()
             .put(JSONObject().put("_id", "tt30144839").put("type", "movie").put("name", "Film In Cinemas").put("poster", "").put("removed", false).put("temp", false).put("_mtime", "2026-11-30T10:00:00.000Z"))
             .put(JSONObject().put("_id", "tt26581740").put("type", "movie").put("name", "Film Streaming").put("poster", "").put("removed", false).put("temp", false).put("_mtime", "2026-11-29T10:00:00.000Z"))
             .toString())
@@ -67,7 +68,7 @@ object TestSeed {
                 .put("removed", false).put("temp", false).put("_mtime", "2026-11-28T10:%02d:00.000Z".format(59 - list.length())))
             for (n in 1..films) put("movie", "Film $n", "tt91%05d".format(n))
             for (n in 1..shows) put("series", "Show $n", "tt92%05d".format(n))
-            Prefs.setText("test_library", list.toString())
+            Prefs.setTextQuiet("test_library", list.toString())
         }
         // "testLive": a base URL serving test.mp4 and logo.png; four channels, three of them watched (C3 newest)
         i.getStringExtra("testLive")?.let { base ->
@@ -77,9 +78,9 @@ object TestSeed {
             val file = i.getStringExtra("testLiveFile") ?: "test.mp4"
             for (n in 1..4) for (f in file.split('|')) m3u.append("#EXTINF:-1 tvg-id=\"c$n\" tvg-logo=\"$base/logo.png\" group-title=\"US News\",Channel $n\n$base/${f.replace("{n}", "$n")}\n")
             File(ctx.filesDir, "live-playlist.m3u").writeText(m3u.toString())
-            Prefs.setText("live_playlist", "$base/playlist.m3u")
+            Prefs.setTextQuiet("live_playlist", "$base/playlist.m3u")
             // the guide, when the stand-in serves one (tools/screens/tests/live-redesign.sh)
-            Prefs.setText("live_epg", "$base/epg.xml.gz")
+            Prefs.setTextQuiet("live_epg", "$base/epg.xml.gz")
             // recent channels, newest first, into the app's store
             Store.clearLiveRecent()
             val now = System.currentTimeMillis()
