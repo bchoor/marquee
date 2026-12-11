@@ -710,8 +710,8 @@ open class SettingsActivity : PageActivity() {
             val on = Extensions.isOn(p.id)
             val state = when {
                 !p.up -> "Not answering on the server"
-                !on -> "Off · its rows get their own page in the side menu"
-                !p.signIn -> "On · its page is in the side menu"
+                !on -> "Off"
+                !p.signIn -> "On" + if (Extensions.hasRows(p.id)) " · its page is in the side menu" else ""
                 else -> extensionSigned[p.id]?.let { (yes, who) -> if (yes) "On · signed in" + (if (who.isNotEmpty()) " as $who" else "") else "On · not signed in" } ?: "On · checking…"
             }
             out += Row.Action(p.name, state, if (on) "Turn off" else "Turn on") {
