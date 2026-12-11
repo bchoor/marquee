@@ -22,9 +22,11 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
     private var chained = false
     private var until = 0L
 
-    init { android.util.Log.i("MarqueeMkv", "wrapped") }
-
-    override fun seek(position: Long, timeUs: Long) { step = Step.PASS; inner.seek(position, timeUs) }
+    // the loader's first call is seek(0): the front is still to be read; any later seek is the player's, and the file is known by then
+    override fun seek(position: Long, timeUs: Long) {
+        if (position > 0 || step == Step.FETCH || step == Step.READ) step = Step.PASS
+        inner.seek(position, timeUs)
+    }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
         if (step == Step.PEEK) {
