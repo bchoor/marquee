@@ -35,6 +35,9 @@ func mqSecret(uint64) uint64
 //go:wasmimport extism:host/user mq_log
 func mqLog(uint64) uint64
 
+//go:wasmimport extism:host/user mq_history
+func mqHistory(uint64) uint64
+
 // call passes bytes to a host function and returns its answer.
 func call(fn func(uint64) uint64, in []byte) []byte {
 	m := pdk.AllocateBytes(in)
@@ -251,4 +254,25 @@ func Profile(r *http.Request) string {
 		return p
 	}
 	return "default"
+}
+
+// HistoryEntry is where a profile left one title, as the host keeps it.
+type HistoryEntry struct {
+	Series     string `json:"series"`
+	Season     int    `json:"season"`
+	Episode    int    `json:"episode"`
+	Ms         int64  `json:"ms"`
+	DurationMs int64  `json:"duration_ms"`
+	Finished   bool   `json:"finished"`
+	At         string `json:"at"`
+}
+
+// History is the profile's watch history the host keeps for this extension
+// (every POST /stream/progress), newest first.
+func History(profile string) []HistoryEntry {
+	var h struct {
+		Items []HistoryEntry `json:"items"`
+	}
+	_ = json.Unmarshal(call(mqHistory, []byte(profile)), &h)
+	return h.Items
 }

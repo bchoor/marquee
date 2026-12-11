@@ -40,6 +40,21 @@ func (s *server) adminExtensions(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, "no-store", map[string]any{"installed": s.Extensions.Entries(), "extensions": s.Extensions.List()})
 }
 
+// adminExtensionViews lists every extension's views and profiles (views.go in
+// the extensions package); adminExtensionView is one view for one profile.
+func (s *server) adminExtensionViews(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, "no-store", map[string]any{"extensions": s.Extensions.Views()})
+}
+
+func (s *server) adminExtensionView(w http.ResponseWriter, r *http.Request) {
+	v := s.Extensions.View(r.PathValue("id"), r.PathValue("view"), r.URL.Query().Get("profile"))
+	if v == nil {
+		writeJSON(w, http.StatusNotFound, "no-store", map[string]string{"error": "no such view"})
+		return
+	}
+	writeJSON(w, http.StatusOK, "no-store", v)
+}
+
 // adminExtensionCheck takes {"source": "https://...wasm" | "file:///...wasm"},
 // or an uploaded file as the raw body (Content-Type application/wasm or
 // application/octet-stream).

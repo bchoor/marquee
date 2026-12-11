@@ -97,8 +97,10 @@ type runtime struct {
 	cache wazero.CompilationCache
 	log   *slog.Logger
 
-	kvMu sync.Mutex
-	kvs  map[string]*kvStore // one store per kv.json, shared by every version of an extension
+	kvMu   sync.Mutex
+	kvs    map[string]*kvStore      // one store per kv.json, shared by every version of an extension
+	caches map[string]*answerCache  // kept answers per extension dir (cache.go)
+	hist   map[string]*historyStore // watch history per extension dir (cache.go)
 }
 
 func newRuntime(dir string, log *slog.Logger) *runtime {
@@ -463,7 +465,7 @@ func hostFn(name string, fn func(ctx context.Context, in []byte) []byte) extism.
 	}, []extism.ValueType{extism.ValueTypePTR}, []extism.ValueType{extism.ValueTypePTR})
 }
 
-var hostFuncNames = []string{"mq_http", "mq_kv_get", "mq_kv_set", "mq_kv_delete", "mq_kv_list", "mq_secret", "mq_log"}
+var hostFuncNames = []string{"mq_http", "mq_kv_get", "mq_kv_set", "mq_kv_delete", "mq_kv_list", "mq_secret", "mq_log", "mq_history"}
 
 // refuseAll is every host function answering nothing: used while the
 // manifest is read, before the extension is approved.
@@ -511,6 +513,10 @@ func (w *wasmExtension) hostFuncs() []extism.HostFunction {
 				}
 			}
 			return nil
+		}),
+		hostFn("mq_history", func(_ context.Context, profile []byte) []byte {
+			b, _ := json.Marshal(map[string]any{"items": w.rt.historyFor(w.dir).list(string(profile))})
+			return b
 		}),
 		hostFn("mq_log", func(_ context.Context, in []byte) []byte {
 			var l struct{ Level, Msg string }

@@ -99,8 +99,10 @@ Every list is paged with `offset` and `limit` and answers `total` when known.
 {"id":"provider id","type":"movie|series|episode|live","title":"...","description":"...",
  "year":2024,"poster":"2:3 URL","backdrop":"16:9 URL","still":"episode 16:9 URL",
  "series_id":"...","season":1,"episode":3,"duration_s":1409,"air_date":"2026-12-01",
- "ids":{"tmdb":97257,"imdb":"tt..."}}
+ "ids":{"tmdb":97257,"imdb":"tt..."},"progress":36}
 ```
+
+`progress` is optional: how far the profile got (0-100), when the source knows it.
 
 Image URLs must load without a token, because the TV fetches them directly.
 `ids` lets the app merge a title with what it already knows.
@@ -195,7 +197,7 @@ what it can touch.
 |---|---|
 | `manifest` | Answers `GET /manifest`. Called once with every host function refused, before the extension is approved. |
 | `handle` | Every other call. Input is the request as JSON: `{"method","op","path","query","profile","client","headers","body_b64"}`; output `{"status","headers","body_b64"}`. `op` and `path` are the HTTP route split at its first `/`, so the contract above is unchanged. |
-| `tick` | Optional. Called every `tick_s` seconds (at least 60) for background work such as a token refresh. |
+| `tick` | Optional. Called every `tick_s` seconds (at least 60) for background work. Prefer the host's cache (below): it renews answers only when someone looks. |
 
 The Go kit, [`sdk/extension`](../sdk/extension), turns these into a normal
 `http.Handler`: an extension keeps its net/http handlers. See
@@ -229,7 +231,32 @@ All in the `extism:host/user` namespace; each takes and returns one memory block
 | `mq_http` | `{"method","url","headers","body_b64"}` → `{"status","headers","body_b64"}` or `{"error"}` | `https` only, host in `allowed_hosts` (redirects too), 20 MB answer, 30 s. Leaves from the server. |
 | `mq_kv_get` / `mq_kv_set` / `mq_kv_delete` / `mq_kv_list` | key → value; `{"key","value"}` (value base64); key; prefix → `["key",…]` | Key 1–256 bytes, value 1 MB, 50 MB an extension. Kept in `<data>/extensions/<id>/kv.json`, mode 600. Per-profile data is a key convention: `p/<profile>/…`. |
 | `mq_secret` | id → value (empty when unset or not declared) | Environment first, then the admin page. |
+| `mq_history` | profile → `{"items":[{"series","season","episode","ms","duration_ms","finished","at"}]}`, newest first | The profile's history kept by the host (below). Read only. |
 | `mq_log` | `{"level","msg"}` | Every URL in `msg` is cut to its host; lines over 2 KB are cut. Never log tokens. |
+
+### Cache and history
+
+The host keeps an extension's answers and its watch history, so an extension
+needs no cache or history of its own.
+
+- **Cache.** A `GET catalog/...` answer with `Cache-Control: max-age=N` is kept
+  per profile in `<data>/extensions/<id>/cache/` (survives restarts; kept per
+  extension version). The next look gets the kept copy at once; once it is older
+  than N seconds (at most 7 days), the host asks the extension again in the
+  background and keeps the new answer. Nothing runs on a timer. A `POST`, `PUT`
+  or `DELETE` through the host for a profile (progress, settings) marks that
+  profile's answers old; one with no profile marks every profile's. Answers
+  over 8 MB are passed on but not kept.
+- **History.** Every `POST /stream/progress` is kept per profile in
+  `<data>/extensions/<id>/history.json` (last spot per `series`, 90% or more
+  counts as `finished`, at most 2000 a profile), then passed on to the
+  extension as before. A wasm extension reads it with `mq_history`.
+- **Views.** A manifest's `views` (`[{"id","title","row"}]` for a kept row,
+  `{"id","title","history":true}` for the history) puts the extension in the
+  admin page's sidebar (Extensions > extension > profile, one tab per view).
+  `GET /admin/extensions/views` lists them with the profiles that have
+  something kept; `GET /admin/extensions/{id}/views/{view}?profile=` is one
+  table. Both read only what the host keeps and never call the extension.
 
 ### Installing
 

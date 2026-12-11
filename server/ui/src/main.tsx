@@ -31,6 +31,7 @@ import './app.css';
 
 import { api, keyed } from './api';
 import { Overview, Pictures, Tvs, settingsGroups, useNotes } from './admin';
+import { ExtensionNav, ExtensionPage } from './views';
 
 const IMG = 'https://image.tmdb.org/t/p/w342';
 
@@ -561,6 +562,7 @@ function Frame() {
       appLabel="Marquee Server"
       brand={<span className="flex items-center gap-2 px-2 font-semibold"><FilmIcon className="size-4" />Marquee Server</span>}
       nav={
+        <>
         <NavGroup
           items={[
             { title: 'Search', to: '/', icon: SearchIcon, exact: true },
@@ -572,6 +574,8 @@ function Frame() {
             { title: 'Usage', to: '/ui/usage', icon: GaugeIcon },
           ]}
         />
+        <ExtensionNav />
+        </>
       }
       user={{ email: 'household', name: 'Household' }}
       settingsGroups={settingsGroups}
@@ -605,6 +609,7 @@ const routeTree = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/ui/overview', component: Overview }),
   createRoute({ getParentRoute: () => root, path: '/ui/pictures', component: Pictures }),
   createRoute({ getParentRoute: () => root, path: '/ui/tvs', component: Tvs }),
+  createRoute({ getParentRoute: () => root, path: '/ui/ext/$id/$profile', component: ExtensionPage }),
 ]);
 const router = createRouter({ routeTree });
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
