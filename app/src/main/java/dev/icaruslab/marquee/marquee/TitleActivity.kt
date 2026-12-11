@@ -123,6 +123,15 @@ open class TitleActivity : PageActivity() {
     /** Each season's trailers (YouTube ids), seasons without one left out; the "Trailers" chip lists them all */
     private var trailers: List<Pair<Int, List<Pair<String, String>>>> = emptyList()
     private var season = 1
+    /** Counts each listing of a season, so rows built off the main thread for an older one are dropped */
+    private var rowsGen = 0
+    /**
+     * A show from an extension: one source per episode, so no sources panel. OK on an episode plays it, ◀ ▶ change
+     * the season, Back steps out; hold OK > Sources slides the panel in from the right (Bikram, 2026-12-11)
+     */
+    private val single by lazy { mode == Mode.SHOW && !asOverlay && Extensions.ownsId(item.id) }
+    /** The sources panel slid in over the list ([single] shows only) */
+    private var panelOut = false
     private var films: List<Collections.Film> = emptyList()
     private val filmMinutes = HashMap<String, Int>()
     private var rowFocus: Job? = null
@@ -348,7 +357,8 @@ open class TitleActivity : PageActivity() {
             if (mode == Mode.COLLECTION) { loadFilms(); return@launch }
             if (Trakt.loadThumbs()) paintThumbs()
             val m = Session.meta(item.type, item.id)
-            if (m != null) fill(m) else if (mode == Mode.SHOW && videoId.isEmpty()) headNote.text = "Couldn't load the episodes"
+            if (m != null) fill(m) else if (mode == Mode.SHOW) rows.set(emptyList())
+            if (m == null && mode == Mode.SHOW && videoId.isEmpty()) headNote.text = "Couldn't load the episodes"
         }
     }
 
@@ -409,7 +419,8 @@ open class TitleActivity : PageActivity() {
             }
             Mode.SHOW, Mode.COLLECTION -> {
                 if (mode == Mode.SHOW) {
-                    pills = PillRow(this, pick = { i -> seasons.getOrNull(i)?.let { if (it != season) showSeason(it) } }, hold = ::seasonHeld)
+                    pills = PillRow(this, pick = { i -> if (!single) seasons.getOrNull(i)?.let { if (it != season) showSeason(it) } },
+                        hold = { i, v -> seasonHeld(if (single) seasons.indexOf(season) else i, v) })
                     left.addView(pills.view, column(top = GAP - 4))
                 }
                 rowsList = scrollList(this).apply {
@@ -445,6 +456,8 @@ open class TitleActivity : PageActivity() {
                     } else {
                         layoutManager = KeylineLayout(context)
                         adapter = rows
+                        // a show's episodes as grey rows until its details come (Bikram, 2026-12-11: skeletons)
+                        if (mode == Mode.SHOW) rows.skeletons(4)
                     }
                 }
                 if (mode == Mode.COLLECTION) {
@@ -459,8 +472,10 @@ open class TitleActivity : PageActivity() {
             }
         }
         val coll = mode == Mode.COLLECTION
-        page.addView(left, FrameLayout.LayoutParams(dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
+        // with no sources panel the episodes take the page's whole width
+        page.addView(left, FrameLayout.LayoutParams(if (single) FrameLayout.LayoutParams.MATCH_PARENT else dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE)
+            if (single) marginEnd = dp(Ui.EDGE)
             topMargin = dp(if (coll) Ui.LINE_TOP else Ui.TITLE_TOP)
             bottomMargin = dp(if (coll) Ui.COLL_LIST_BOTTOM else Ui.TITLE_BOTTOM)
         })
@@ -468,6 +483,7 @@ open class TitleActivity : PageActivity() {
         if (asOverlay) left.visibility = View.GONE
         panel = sourcesPanel()
         page.addView(panel, panelPlace(beside = false))
+        if (single) panel.visibility = View.GONE
         setFrame(page)
         sheet = Sheet(this, "Filter sources")
         addSheet(sheet)
@@ -1198,6 +1214,21 @@ open class TitleActivity : PageActivity() {
             lz.entry = { currentFocus?.takeIf { pills.contains(it) }?.focusSearch(View.FOCUS_DOWN)?.takeIf { lz.contains(it) } ?: upNext() }
             pillsZone?.down = Exit.To { lz.apply { last = null; lastPos = androidx.recyclerview.widget.RecyclerView.NO_POSITION } }
         }
+        if (single) {
+            // no panel to the right: ◀ ▶ change the season, Back from the list goes to the season line, then leaves
+            val seasonKeys: (View, Int, android.view.KeyEvent) -> Boolean? = { _, dir, e ->
+                if (dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT) { if (e.repeatCount == 0) seasonStep(if (dir == View.FOCUS_LEFT) -1 else 1); true } else null
+            }
+            iconsZone.right = Exit.Stay
+            iconsZone.up = Exit.Stay
+            pillsZone?.right = Exit.Stay
+            pillsZone?.step = seasonKeys
+            listZone?.right = Exit.Stay
+            listZone?.step = seasonKeys
+            listZone?.back = Exit.To { pillsZone!! }
+            sourcesZone.left = Exit.Do { closePanel() }
+            filterZone.left = Exit.Do { closePanel() }
+        }
         val start = if (asOverlay) filterZone else listZone ?: iconsZone
         zones(start, *(leftZones + listOfNotNull(castZone)).toTypedArray(), filterZone, sourcesZone)
     }
@@ -1214,7 +1245,33 @@ open class TitleActivity : PageActivity() {
     /** The name in the header: a collection drops its " Collection" (mock: MISSION: IMPOSSIBLE) */
     private fun shownName() = if (mode == Mode.COLLECTION) item.name.replace(Regex("""\s+collection$""", RegexOption.IGNORE_CASE), "") else item.name
 
-    private fun toRight() { focus(rightZone()) }
+    private fun toRight() { if (single && !panelOut) openPanel() else focus(rightZone()) }
+
+    /** [single] shows: the sources panel slides in from the right over the list, and takes the remote */
+    private fun openPanel() {
+        if (panelOut) return
+        panelOut = true
+        panel.visibility = View.VISIBLE
+        panel.translationX = dp(Ui.PANEL_W + Ui.PANEL_MARGIN).toFloat()
+        panel.animate().translationX(0f).setDuration(200).start()
+        panel.post { focus(rightZone()) }
+    }
+
+    /** Back or ◀ on the slid-in panel: it slides out and the remote goes back to the episode */
+    private fun closePanel() {
+        if (!panelOut) return
+        panelOut = false
+        panel.animate().translationX(dp(Ui.PANEL_W + Ui.PANEL_MARGIN).toFloat()).setDuration(160).withEndAction { if (!panelOut) panel.visibility = View.GONE }.start()
+        listZone?.let { focus(it) }
+    }
+
+    /** ◀ ▶ on a [single] show: the season before or after, the remote on its UP NEXT row (else its first) */
+    private fun seasonStep(by: Int) {
+        val to = seasons.filter { it != TRAILERS }.let { it.getOrNull(it.indexOf(season) + by) } ?: return
+        val inList = currentFocus?.let { inside(rowsList, it) } == true
+        showSeason(to)
+        if (inList) rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) }
+    }
 
     private fun toLeft() {
         val z = lastOf(iconsZone, *listOfNotNull(pillsZone, listZone, collZone).toTypedArray()) ?: listZone ?: iconsZone
@@ -1245,6 +1302,7 @@ open class TitleActivity : PageActivity() {
     }
 
     override fun back() {
+        if (panelOut && !sheetOpen && !menu.isOpen) { closePanel(); return }
         if (downloading && !sheetOpen && !menu.isOpen) { leaveDownload(); return }
         super.back()
     }
@@ -1460,7 +1518,7 @@ open class TitleActivity : PageActivity() {
         val all = m.optJSONArray("videos").objects()
         // Specials (season 0) go last
         episodes = all.sortedWith(compareBy<JSONObject>({ if (it.optInt("season") == 0) Int.MAX_VALUE else it.optInt("season") }, { it.optInt("episode") }))
-        if (episodes.isEmpty()) return
+        if (episodes.isEmpty()) { rows.set(emptyList()); return }
         seasons = episodes.map { it.optInt("season") }.distinct()
         val current = upNextEpisode()
         val start = episodes.firstOrNull { it.optString("id") == videoId } ?: current ?: episodes.first()
@@ -1495,6 +1553,15 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun paintPills() {
+        if (single) {
+            // one line for the season you're in, with arrows where ◀ ▶ lead (mock 2026-12-11)
+            val list = seasons.filter { it != TRAILERS }
+            val i = list.indexOf(season)
+            val n = episodes.count { it.optInt("season") == season }
+            val words = "${if (i > 0) "‹   " else ""}${if (season == 0) "Specials" else "Season $season"}  ·  $n episodes${if (i in 0 until list.size - 1) "   ›" else ""}"
+            pills.set(listOf(words), listOf(words), 0)
+            return
+        }
         pills.set(seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "Season $it" },
             seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "S$it" }, seasons.indexOf(season))
     }
@@ -1515,10 +1582,16 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    private fun showSeason(s: Int) {
+    /**
+     * Lists season [s]. Only the rows around the one you're on (or UP NEXT) are built at once; the others keep their
+     * rows from before (coming back from the player), or show as grey skeletons until all are built off the main thread
+     * (Bikram, 2026-12-11: a 972-episode season blacked the screen on return). [full] rebuilds every row (marks changed)
+     */
+    private fun showSeason(s: Int, full: Boolean = false) {
         season = s
-        pills.choose(seasons.indexOf(s))
+        if (single) paintPills() else pills.choose(seasons.indexOf(s))
         if (s == TRAILERS) {
+            rowsGen++
             // every season's trailers in season order, the same rows as an episode's (Bikram, 2026-12-02)
             rows.set(trailers.flatMap { (n, ids) ->
                 // TMDB's own name for each video, so what plays is clear (Bikram, 2026-12-04: trailers didn't match)
@@ -1526,31 +1599,56 @@ open class TitleActivity : PageActivity() {
             })
             return
         }
+        val gen = ++rowsGen
         val next = upNextEpisode()?.optString("id")
-        val list = episodes.filter { it.optInt("season") == s }.map { ep ->
+        val eps = episodes.filter { it.optInt("season") == s }
+        val had = rows.items.filter { !it.skeleton && !it.next }.associateBy { it.id }
+        val around = eps.indexOfFirst { it.optString("id") == videoId }.takeIf { it >= 0 } ?: eps.indexOfFirst { it.optString("id") == next }.coerceAtLeast(0)
+        val near = if (eps.size <= NEAR * 4) eps.indices else (around - NEAR).coerceAtLeast(0) until (around + NEAR).coerceAtMost(eps.size)
+        val list = eps.mapIndexed { i, ep ->
             val id = ep.optString("id")
-            val n = ep.optInt("episode")
-            // watched: what Trakt or this TV marked, nothing guessed, so a mark can be undone (Bikram, 2026-11-30)
-            val done = WatchState.watched(id)
-            val mins = episodeMinutes(ep)
-            val left = minutesLeft(id)
-            val day = ep.optString("released").take(10)
-            // the air date, when the add-on has one (Bikram, 2026-11-28)
-            val aired = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null }
-            val shown = aired?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")).orEmpty()
-            val sub = when {
-                aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
-                else -> listOf(shown, runtimeText(mins), if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
-            }
-            TitleRow(id, "E$n  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode $n" }}", sub,
-                ep.optString("thumbnail"), poster = false, progress = progressOf(id), done = done && id != next, next = id == next, json = ep,
-                desc = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty())
+            if (i in near || id == next) episodeRow(ep, next) else had[id] ?: TitleRow(id, "", "", "", poster = false, skeleton = true)
         }
         rows.set(list)
         val at = list.indexOfFirst { it.id == videoId }
         if (at > 0) rowsList.scrollToPosition(at)
-        // from TMDB in one call for the season (through the server, which caches it): each episode's score, and the
-        // plot where the add-on has none (Cinemeta has none for Seinfeld)
+        if (!full && list.none { it.skeleton }) { seasonScores(s); return }
+        // the rest, built off the main thread; a newer listing meanwhile wins
+        lifecycleScope.launch {
+            val all = withContext(kotlinx.coroutines.Dispatchers.Default) { try { eps.map { episodeRow(it, next) } } catch (_: Exception) { null } } ?: eps.map { episodeRow(it, next) }
+            if (gen != rowsGen) return@launch
+            rows.set(all)
+            seasonScores(s)
+        }
+    }
+
+    /** One episode's row: its name, air date, length, what's left, watched or UP NEXT */
+    private fun episodeRow(ep: JSONObject, next: String?): TitleRow {
+        val id = ep.optString("id")
+        val n = ep.optInt("episode")
+        // watched: what Trakt or this TV marked, nothing guessed, so a mark can be undone (Bikram, 2026-11-30)
+        val done = WatchState.watched(id)
+        val mins = episodeMinutes(ep)
+        val left = minutesLeft(id)
+        val day = ep.optString("released").take(10)
+        // the air date, when the add-on has one (Bikram, 2026-11-28)
+        val aired = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null }
+        val shown = aired?.format(DAY).orEmpty()
+        val sub = when {
+            aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
+            else -> listOf(shown, runtimeText(mins), if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        }
+        return TitleRow(id, "E$n  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode $n" }}", sub,
+            ep.optString("thumbnail"), poster = false, progress = progressOf(id), done = done && id != next, next = id == next, json = ep,
+            desc = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty())
+    }
+
+    /**
+     * From TMDB in one call for the season (through the server, which caches it): each episode's score, and the
+     * plot where the add-on has none (Cinemeta has none for Seinfeld). TMDB knows shows by IMDb id only
+     */
+    private fun seasonScores(s: Int) {
+        if (!item.id.startsWith("tt")) return
         lifecycleScope.launch {
             val tm = try { Tmdb.season(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
             if (season != s || tm.isEmpty()) return@launch
@@ -1774,6 +1872,8 @@ open class TitleActivity : PageActivity() {
         val started = progressMs(r.id)
         val entries = mutableListOf(
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
+        // no panel on the page: its sources slide in from the right (Bikram, 2026-12-11)
+        if (single) entries.add(0, QuickMenu.Entry(Icons.REPLACE, "Sources") { if (r.id != videoId) select(r.id); openPanel() })
         if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
         entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playRow(r, fromStart = true) }
         if (!r.done) entries += QuickMenu.Entry(Icons.watched(false), "Mark as watched") { markWatched(r) }
@@ -1824,10 +1924,10 @@ open class TitleActivity : PageActivity() {
             val moved = upNextEpisode()?.takeIf { r.next && it.optString("id") != r.id }
             if (moved != null) {
                 season = moved.optInt("season")
-                showSeason(season)
+                showSeason(season, full = true)
                 select(moved.optString("id"))
                 rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == moved.optString("id") }.coerceAtLeast(0)) }
-            } else showSeason(season)
+            } else showSeason(season, full = true)
             paintPlay()
         }
     }
@@ -1858,10 +1958,10 @@ open class TitleActivity : PageActivity() {
         val next = upNextEpisode()
         if (next != null) {
             season = next.optInt("season")
-            showSeason(season)
+            showSeason(season, full = true)
             select(next.optString("id"))
             rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) }
-        } else showSeason(season)
+        } else showSeason(season, full = true)
         paintPlay()
     }
 
@@ -1870,7 +1970,7 @@ open class TitleActivity : PageActivity() {
         WatchState.unmarkedWatched(r.id)
         Trakt.watched(item, r.id, on = false)
         if (LogFile.debugLogging) Timber.tag("Marquee").d("show: ${r.id} unwatched, trakt on=false")
-        showSeason(season)
+        showSeason(season, full = true)
         paintPlay()
     }
 
@@ -2862,8 +2962,8 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
         // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
-        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season) }
-        // back from the player: the rows' progress and ticks
+        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season, full = true) }
+        // back from the player: the rows' progress and ticks, rebuilt only around the episode played (the page is kept)
         when (mode) {
             Mode.SHOW -> if (episodes.isNotEmpty()) showSeason(season)
             Mode.COLLECTION -> if (films.isNotEmpty()) paintFilms()
@@ -2874,6 +2974,9 @@ open class TitleActivity : PageActivity() {
     companion object {
         /** The "season" the Trailers chip stands for */
         private const val TRAILERS = -1
+        /** Rows built at once on each side of the one you're on; a season up to 4x this is built whole */
+        private const val NEAR = 10
+        private val DAY = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
         private const val GAP = 10
         private const val LOGO_W = 300
         private const val LOGO_H = 52
