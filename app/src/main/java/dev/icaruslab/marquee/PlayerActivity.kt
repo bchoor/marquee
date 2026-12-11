@@ -666,7 +666,7 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive && sportsGame == null) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
 
         val movie = AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).setUsage(C.USAGE_MEDIA).build()
-        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: f }
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: dev.icaruslab.marquee.marquee.MkvFrontFirst.wrap(f) }
         Bitrates.reset()
         // the stats panel's measured bitrates count samples as they're read (Bitrates); every subtitle
         // track stays loaded, so picking one doesn't stop the picture (KeepTextFactory)
