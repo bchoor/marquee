@@ -760,7 +760,11 @@ class PlayerActivity : AppCompatActivity() {
         startingTracks(exo, stream)
         if (dev.icaruslab.marquee.marquee.Prefs.nightMode) sound.mode = dev.icaruslab.marquee.player.VoiceLift.MODES.first { it.label == "Night mode" }
 
-        val subtitles = startingSubtitles(stream)
+        // a DASH stream (an extension's) can have several periods (a clear bumper, then the show), and a side-loaded
+        // subtitle file has one: joined, the player stops at once with IllegalMergeException, so every such episode
+        // "failed" and its source was marked down (Bikram, 2026-12-11: Hulu never played). Its captions wait
+        val dash = stream.optString("manifestType") == "dash"
+        val subtitles = if (dash) emptyList() else startingSubtitles(stream)
 
         // an extension stream (marquee-server docs/extensions.md) may be DASH with a Widevine licence URL;
         // the TV's own Widevine decrypts it
