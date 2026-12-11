@@ -29,7 +29,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
 
-import { api, keyed } from './api';
+import { api } from './api';
 import { Overview, Pictures, Tvs, settingsGroups, useNotes } from './admin';
 import { ExtensionNav, ExtensionPage } from './views';
 
@@ -423,7 +423,7 @@ function useQueue() {
 function useEvents() {
   const qc = useQueryClient();
   useEffect(() => {
-    const es = new EventSource(keyed('/events'));
+    const es = new EventSource('/events');
     es.addEventListener('download', () => qc.invalidateQueries({ queryKey: ['queue'] }));
     es.onopen = () => qc.invalidateQueries({ queryKey: ['queue'] }); // also after a server restart
     return () => es.close();

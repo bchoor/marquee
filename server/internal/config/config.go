@@ -34,6 +34,9 @@ type Config struct {
 
 	// UIDir holds the admin web page (index.html + assets); empty or missing = no page.
 	UIDir string
+	// DashboardHosts: extra names the admin page may be opened at without a login
+	// (comma list, "*.example.net" allowed); addresses and .lan/.local names always work.
+	DashboardHosts string
 
 	// ScrubEnabled: keep and serve the scrub pictures the TVs hand in.
 	ScrubEnabled bool
@@ -85,6 +88,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Emby:                server("EMBY"),
 		TMDBToken:           str("TMDB_TOKEN", ""),
 		UIDir:               str("SERVER_UI", "/app/ui"),
+		DashboardHosts:      str("SERVER_DASHBOARD_HOSTS", ""),
 		ScrubEnabled:        flag("SCRUB_ENABLED", true),
 		Extensions:          str("MARQUEE_EXTENSIONS", ""),
 		ExtensionToken:      str("MARQUEE_EXTENSION_TOKEN", ""),
