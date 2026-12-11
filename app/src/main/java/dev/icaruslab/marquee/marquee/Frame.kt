@@ -1492,7 +1492,9 @@ fun android.content.Context.statusLabel() = label("", 14f, Ui.MUTED)
  * read "S12" and the one under the remote is spelled out, with "16 of 36" after the row. The row
  * scrolls inside its own width and keeps room on every side for the focused pill's ring and grow.
  */
-class PillRow(private val ctx: android.content.Context, private val pick: (Int) -> Unit) {
+class PillRow(private val ctx: android.content.Context, private val pick: (Int) -> Unit,
+              /** Hold OK on a pill (a show's season: mark it watched or not) */
+              private val hold: ((Int, View) -> Unit)? = null) {
     private val row = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -1523,6 +1525,7 @@ class PillRow(private val ctx: android.content.Context, private val pick: (Int) 
                 setPadding(ctx.dp(11), ctx.dp(4), ctx.dp(11), ctx.dp(4))
                 isSelected = i == chosen
                 setOnClickListener { pick(i) }
+                if (hold != null) setOnLongClickListener { v -> hold.invoke(i, v); true }
                 val grow = onFocusChangeListener
                 setOnFocusChangeListener { v, has ->
                     grow?.onFocusChange(v, has)
