@@ -7,7 +7,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -85,6 +87,37 @@ object MarqueeServer {
                 }
             }
         } catch (_: Exception) { "Marquee couldn't reach that address." }
+    }
+
+    /** Asks the server for a pairing code: (id, code), or null when it can't be reached or is out of codes */
+    suspend fun pairStart(): Pair<String, String>? = withContext(Dispatchers.IO) {
+        try {
+            val body = JSONObject().put("name", Api.tvName).toString().toRequestBody("application/json".toMediaType())
+            http.newCall(Request.Builder().url(normal(address) + "/pair/start").post(body).build()).execute().use { r ->
+                if (!r.isSuccessful) return@use null
+                val j = JSONObject(r.body?.string().orEmpty())
+                j.optString("id") to j.optString("code")
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /** One look at a pairing: "approved" (the token is saved), "denied", "gone", "pending", or "error" */
+    suspend fun pairPoll(id: String): String = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(Request.Builder().url(normal(address) + "/pair/poll?id=$id").build()).execute().use { r ->
+                if (r.code == 404) return@use "gone"
+                if (!r.isSuccessful) return@use "error"
+                val j = JSONObject(r.body?.string().orEmpty())
+                val st = j.optString("status")
+                if (st == "approved" && j.optString("token").isNotEmpty()) Prefs.setText("server_token", j.getString("token"))
+                st
+            }
+        } catch (_: Exception) { "error" }
+    }
+
+    /** Whether the server wants a token this TV doesn't have (so it should pair) */
+    suspend fun needsPairing(): Boolean = connected && token.isEmpty() && withContext(Dispatchers.IO) {
+        try { http.newCall(Request.Builder().url(normal(address) + "/server.json").build()).execute().use { it.code == 401 } } catch (_: Exception) { false }
     }
 
     /**

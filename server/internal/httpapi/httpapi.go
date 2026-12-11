@@ -69,6 +69,7 @@ var fileKeyRE = regexp.MustCompile(`^(bt|fn|jf|em)-[A-Za-z0-9_-]{1,96}$`)
 
 type server struct {
 	Options
+	pairs *pairBook
 }
 
 // New returns the complete handler: CORS, then auth, then the routes.
@@ -76,7 +77,7 @@ func New(o Options) http.Handler {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	s := &server{o}
+	s := &server{Options: o, pairs: newPairBook()}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
@@ -109,6 +110,11 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /admin/overview", s.adminOverview)
 	mux.HandleFunc("GET /admin/scrub", s.adminScrub)
 	mux.HandleFunc("DELETE /admin/scrub", s.adminScrubClear)
+	mux.HandleFunc("POST /pair/start", s.pairStart)
+	mux.HandleFunc("GET /pair/poll", s.pairPoll)
+	mux.HandleFunc("GET /admin/pair", s.adminPairList)
+	mux.HandleFunc("POST /admin/pair/{code}/approve", s.adminPairApprove)
+	mux.HandleFunc("POST /admin/pair/{code}/deny", s.adminPairDeny)
 	mux.HandleFunc("GET /admin/tvs", s.adminTVs)
 	mux.HandleFunc("DELETE /admin/tvs/{name}", s.adminTVForget)
 	mux.HandleFunc("GET /admin/settings", s.adminSettings)
@@ -373,7 +379,7 @@ func (s *server) auth(next http.Handler) http.Handler {
 		return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/icon.png" || uiPath(r.URL.Path) {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/icon.png" || r.URL.Path == "/pair/start" || r.URL.Path == "/pair/poll" || uiPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
