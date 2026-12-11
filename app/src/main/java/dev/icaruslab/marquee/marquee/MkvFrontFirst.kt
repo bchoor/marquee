@@ -7,6 +7,7 @@ import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
+import timber.log.Timber
 
 /**
  * Matroska files that keep Info or Tracks after the first Cluster (named in the SeekHead) start at once: the reader is shown
@@ -28,6 +29,7 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
         if (step == Step.PEEK) {
             plan = try { if (input.position == 0L) MkvIndex.plan(peek(input, 65_536)) else null } catch (_: Exception) { input.resetPeekPosition(); null }
             todo += plan?.fetch.orEmpty()
+            Timber.tag("MkvFront").i(if (plan == null) "plan: none" else "plan: cluster at ${plan!!.clusterPos}, fetch ${todo.map { "${Integer.toHexString(it.first)}@${it.second}" }}, chain ${plan!!.chain}")
             step = if (plan == null) Step.PASS else Step.FRONT
         }
         val p = plan
@@ -45,7 +47,7 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
             else -> {}
         }
         if (step == Step.FETCH) {
-            if (todo.isEmpty()) { step = Step.PASS; seekPosition.position = p!!.clusterPos; return Extractor.RESULT_SEEK }
+            if (todo.isEmpty()) { Timber.tag("MkvFront").i("back to the first cluster at ${p!!.clusterPos}"); step = Step.PASS; seekPosition.position = p!!.clusterPos; return Extractor.RESULT_SEEK }
             val (_, pos) = todo[0]
             if (pos < 0) {
                 // named only through a second SeekHead: read its entries first
@@ -62,7 +64,7 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
                 if (todo[0].second < 0) { todo.removeAt(0); return read(input, seekPosition) }
                 return read(input, seekPosition)
             }
-            if (input.position != pos) { seekPosition.position = pos; return Extractor.RESULT_SEEK }
+            if (input.position != pos) { Timber.tag("MkvFront").i("seek to ${Integer.toHexString(todo[0].first)} at $pos"); seekPosition.position = pos; return Extractor.RESULT_SEEK }
             val h = Ebml(peek(input, 16))
             if (!h.head(0) || h.size < 0) { todo.removeAt(0); return read(input, seekPosition) }
             until = pos + h.data + h.size
