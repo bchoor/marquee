@@ -22,12 +22,12 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="wrap">
+<header class="bar" id="bar"><div class="wrap">
   <nav>
     <a class="brand" href="/"><img src="/icon.svg" alt=""><b>MARQUEE</b></a>
-    <div class="links"><a href="#features">Features</a><a href="#install">Install</a><a href="https://github.com/bchoor/marquee">Source</a></div>
+    <div class="links"><a href="#features"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></svg><span>Features</span></a><a href="#install"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 1.5v9M4 7l4 4 4-4M2 14h12"/></svg><span>Install</span></a><a href="https://github.com/bchoor/marquee"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>Source</span></a></div>
   </nav>
-</div>
+</div></header>
 
 <div class="intro" id="intro">
   <div class="wrap pin">
@@ -143,13 +143,22 @@
 
 <div class="wrap">
   <footer>
-    <div class="links"><a href="https://github.com/bchoor/marquee">Source code</a><a href="https://github.com/bchoor/marquee/releases">Releases</a><a href="https://github.com/bchoor/marquee/issues">Feedback</a><a href="https://buymeacoffee.com/bchoor">Buy the developer a coffee</a><a href="/privacy">Privacy</a><a href="/terms">Terms of use</a></div>
-    <p>Marquee is free and open source under the GPL-3.0. Clips use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel) under Creative Commons Attribution. Marquee is not made or endorsed by Stremio, Nuvio, Emby, Jellyfin, Trakt or TMDB.</p>
+    <div class="top">
+      <a class="brand" href="/"><img src="/icon.svg" alt=""><b>MARQUEE</b></a>
+      <div class="links"><a href="https://github.com/bchoor/marquee">Source<i>↗</i></a><a href="https://github.com/bchoor/marquee/releases">Releases<i>↗</i></a><a href="https://github.com/bchoor/marquee/issues">Feedback<i>↗</i></a><a href="https://buymeacoffee.com/bchoor">Buy the developer a coffee<i>↗</i></a></div>
+    </div>
+    <div class="legal">
+      <p>Free and open source under the GPL-3.0. <a href="/privacy">Privacy</a> · <a href="/terms">Terms of use</a></p>
+      <p>Clips use open films from the Blender Foundation (Big Buck Bunny, Sintel, Tears of Steel) under Creative Commons Attribution. Marquee is not made or endorsed by Stremio, Nuvio, Emby, Jellyfin, Trakt or TMDB.</p>
+    </div>
   </footer>
 </div>
 
 <script>
 (() => {
+  const bar = document.getElementById("bar");
+  const onS = () => bar.classList.toggle("on", scrollY > 8);
+  addEventListener("scroll", onS, {passive:true}); onS();
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Hero: scroll progress through the pinned block picks one of three beats.
   const intro = document.getElementById("intro"), beats = intro.querySelectorAll(".beat"),
