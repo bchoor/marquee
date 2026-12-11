@@ -174,6 +174,8 @@ open class SettingsActivity : PageActivity() {
             }, if (MarqueeServer.connected) "Change" else "Add") { serverDialog() },
             Row.Action("Server token", if (MarqueeServer.token.isEmpty()) "Not set · the server's SERVER_TOKEN, or its server-token file" else "Set · sent only to your Marquee server",
                 if (MarqueeServer.token.isEmpty()) "Add" else "Change") { tokenDialog() },
+            *(if (!MarqueeServer.connected || MarqueeServer.token.isNotEmpty()) emptyArray() else arrayOf<Row>(
+                Row.Action("Pair this TV", "Shows a code; approve it on your server's admin page and the token arrives by itself", "Pair") { showPairDialog { render() } })),
             // (the Play build has no Download button)
             *(if (BuildConfig.PLAY || !MarqueeServer.connected) emptyArray() else arrayOf<Row>(
                 Row.Info("Downloads", "Through your Marquee server: titles your library doesn't have get a Download button") {

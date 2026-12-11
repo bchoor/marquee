@@ -129,6 +129,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val job = loadAll()
         loadJob = job
         lifecycleScope.launch { job.join(); if (loadJob === job && !job.isCancelled) settle() }
+        // a server that wants a token this TV lacks: offer pairing once per launch
+        if (!pairAsked) lifecycleScope.launch { if (MarqueeServer.needsPairing()) { pairAsked = true; showPairDialog { recreate() } } }
     }
 
     /**
@@ -914,3 +916,5 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         private val LIBRARY_ROWS = setOf(CONTINUE, LIVE_ROW, MY_LIST_ROW)
     }
 }
+
+private var pairAsked = false

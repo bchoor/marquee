@@ -132,12 +132,42 @@ function TvTable({ tvs }: { tvs: TV[] }) {
   );
 }
 
+type Pending = { code: string; name: string; address: string; ageS: number };
+
+// TVs that asked to pair and wait for someone to say yes
+function PairRequests() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['pair'], queryFn: () => api<{ pending: Pending[] }>('/admin/pair').then((r) => r.pending), refetchInterval: 3_000 });
+  const act = async (code: string, what: 'approve' | 'deny') => {
+    await api(`/admin/pair/${encodeURIComponent(code)}/${what}`, { method: 'POST' });
+    await qc.invalidateQueries({ queryKey: ['pair'] });
+  };
+  const list = q.data ?? [];
+  if (!list.length) return <p className="p-4 text-muted-foreground text-sm">No TV is asking to pair. On a TV, open Settings, Server token, Pair.</p>;
+  return (
+    <div className="divide-y">
+      {list.map((p) => (
+        <div key={p.code} className="flex items-center justify-between gap-3 p-4 text-sm">
+          <span>
+            <span className="font-mono text-base tracking-widest">{p.code}</span>
+            <span className="ml-3 text-muted-foreground">{p.name || 'A TV'} · {p.address} · {p.ageS}s ago</span>
+          </span>
+          <span className="flex gap-2">
+            <Button size="sm" onClick={() => act(p.code, 'approve')}>Approve</Button>
+            <Button size="sm" variant="outline" onClick={() => act(p.code, 'deny')}>Deny</Button>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Tvs() {
   const q = useTVs();
   return (
     <LumenLayout
       crumbs={[{ label: 'TVs' }]}
-      cards={[{ id: 'tvs', title: 'TVs that use this server', kind: 'table', children: q.isError ? <p className="p-4 text-destructive text-sm">{(q.error as Error).message}</p> : <TvTable tvs={q.data ?? []} /> }]}
+      cards={[{ id: 'pair', title: 'TVs asking to pair', kind: 'table', children: <PairRequests /> }, { id: 'tvs', title: 'TVs that use this server', kind: 'table', children: q.isError ? <p className="p-4 text-destructive text-sm">{(q.error as Error).message}</p> : <TvTable tvs={q.data ?? []} /> }]}
     />
   );
 }
