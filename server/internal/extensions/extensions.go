@@ -9,10 +9,12 @@
 package extensions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -446,6 +448,9 @@ func (h *Host) Serve(w http.ResponseWriter, r *http.Request, id, op, rest string
 	}
 	r2.URL.RawPath = ""
 	r2.Header.Del("Authorization") // the server token is ours, never the extension's
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.noteChange(r2, p, op, rest)
+	}
 	start := time.Now()
 	rw := &status{ResponseWriter: w, code: http.StatusOK}
 	if op == "download" && rest == "hook" && r.Method == http.MethodPost {
@@ -559,4 +564,22 @@ func migrateLegacyDir(data, dir string, log *slog.Logger) {
 		}
 	}
 	log.Info("moved the extensions folder from the old name")
+}
+
+// noteChange runs before a call that may change what an extension answers: a
+// progress report is kept in the profile's history, and the profile's kept
+// answers turn old so the next look renews them (cache.go).
+func (h *Host) noteChange(r *http.Request, p *extension, op, rest string) {
+	prof := r.Header.Get("X-Marquee-Profile")
+	if op == "stream" && rest == "progress" && r.Body != nil {
+		b, err := io.ReadAll(io.LimitReader(r.Body, 1<<12+1))
+		_ = r.Body.Close()
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		r.ContentLength = int64(len(b))
+		var e HistoryEntry
+		if err == nil && len(b) <= 1<<12 && json.Unmarshal(b, &e) == nil {
+			h.historyOf(p.id).add(prof, e)
+		}
+	}
+	h.cacheOf(p).markOld(prof)
 }

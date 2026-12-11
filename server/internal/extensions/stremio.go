@@ -68,30 +68,14 @@ var (
 )
 
 // call asks an extension for JSON, passing the TV's profile and name through.
+// An answer the extension marks with a max-age comes from the host's cache
+// (cache.go).
 func (h *Host) call(ctx context.Context, p *extension, r *http.Request, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base.String()+path, nil)
+	b, err := h.cached(ctx, p, r, path)
 	if err != nil {
 		return err
 	}
-	h.sign(req, p.id)
-	for _, k := range []string{"X-Marquee-Profile", "X-Marquee-Client"} {
-		if v := r.Header.Get(k); v != "" {
-			req.Header.Set(k, v)
-		}
-	}
-	client := h.clientFor(p, 60*time.Second) // a long season list takes a while
-	resp, err := client.Do(req)
-	if err != nil {
-		return errors.New("extension unreachable")
-	}
-	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return errMiss
-	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("extension answered %d", resp.StatusCode)
-	}
-	return json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 32<<20)).Decode(out)
+	return json.Unmarshal(b, out)
 }
 
 // Stremio serves /extensions/{id}/stremio/{rest}.
