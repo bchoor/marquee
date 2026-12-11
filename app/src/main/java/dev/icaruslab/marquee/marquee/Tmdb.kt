@@ -187,6 +187,13 @@ object Tmdb {
     fun languageName(code: String): String = code.takeIf { it.length in 2..3 && it != "xx" }
         ?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH) }?.takeIf { it.isNotEmpty() && !it.equals(code, true) }.orEmpty()
 
+    private val codesByName: Map<String, String> by lazy {
+        java.util.Locale.getISOLanguages().associateBy({ java.util.Locale(it).getDisplayLanguage(java.util.Locale.ENGLISH).lowercase() }, { it })
+    }
+
+    /** "French" → "FR": an English language name as its two-letter code, the name itself when unknown */
+    fun languageCode(name: String): String = codesByName[name.trim().lowercase()]?.uppercase() ?: name.trim().uppercase()
+
     private val languages = ConcurrentHashMap<String, String>()
 
     /** A film's or show's original language by IMDb id ("Hindi"), one TMDB lookup each, kept; "" without TMDB */

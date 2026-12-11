@@ -1252,7 +1252,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
         }
         // the title's original language as an outlined tag before the genres (Bikram, 2026-12-06: Hindi, English)
         // the tag is hidden for the viewer's own language: Settings audio, else Settings subtitles, else the system's
-        // (Bikram, 2026-12-06: globe tag, hide the default language so it scales)
+        // (Bikram, 2026-12-06: hide the default language so it scales; 2026-12-11: two-letter code, no globe)
         val home = Tmdb.languageName(Prefs.homeLanguage)
         if (language.isNotBlank() && !language.equals(home, true)) { view.addView(langTag(language), lp(view.childCount == 0).apply { if (view.childCount > 0) marginStart = ctx.dp(10) }); n++ }
         line.chipStart = if (genres.isEmpty()) Int.MAX_VALUE else n   // other code adds children to some lines: only our chips are ever dropped
@@ -1264,17 +1264,10 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
         }
     }
 
-    /** The original language: a small globe, then muted capitals in a thin outline, no fill, the chips' height at most */
-    private fun langTag(name: String) = ctx.label(name.uppercase(), sizeSp - 2f, Ui.MUTED, bold = true).apply {
+    /** The original language: its two-letter code (FR) in a thin outlined pill, no fill, so it reads as a language and not a quality chip */
+    private fun langTag(name: String) = ctx.label(Tmdb.languageCode(name), sizeSp - 2f, Ui.MUTED, bold = true).apply {
         isSingleLine = true
         letterSpacing = 0.06f
-        icon(ctx, dev.icaruslab.marquee.R.drawable.ic_mq_globe)?.mutate()?.let { g ->
-            val px = (textSize * 0.95f).toInt()
-            g.setBounds(0, 0, px, px)
-            g.setTint(Ui.MUTED)
-            setCompoundDrawables(g, null, null, null)
-            compoundDrawablePadding = ctx.dp(4)
-        }
         background = round(Ui.CLEAR, 4, ctx, 1, Ui.MUTED)
         setPadding(ctx.dp(6), ctx.dp(CHIP_PAD_TOP), ctx.dp(6), ctx.dp(CHIP_PAD_BOTTOM))
     }
