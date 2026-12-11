@@ -86,6 +86,37 @@ internal object MkvIndex {
         return Front(segData.toLong(), segSize, seek, scale, durUs, langs)
     }
 
+    /** Where the first Cluster starts and what the file names only after it: [fetch] (element ID, absolute byte or -1), [chain] a second SeekHead's byte or -1 */
+    class Plan(val segData: Long, val clusterPos: Long, val fetch: List<Pair<Int, Long>>, val chain: Long)
+
+    /**
+     * A Matroska reader needs Info and Tracks before the first Cluster. Some files keep them after it and name them in
+     * the SeekHead (proven 2026-12-11: a ripped episode with Tracks in the last 5 KB, so Media3 read all 892 MB to find them).
+     * [head] (the file's first bytes): the plan to read each such element from where the SeekHead says; null when nothing is out of place.
+     */
+    fun plan(head: ByteArray): Plan? {
+        val e = Ebml(head)
+        if (!e.head(0) || e.id != 0x1A45_DFA3 || e.size < 0) return null
+        if (!e.head((e.data + e.size).toInt()) || e.id != 0x1853_8067) return null
+        val segData = e.data.toLong()
+        val seek = HashMap<Int, Long>()
+        val seen = HashSet<Int>()
+        var cluster = -1L
+        val w = Ebml(head)
+        w.each(e.data, head.size) { id, data, end ->
+            if (cluster >= 0) return@each
+            if (id == CLUSTER) cluster = w.at.toLong()
+            else if (id == SEEK_HEAD && end <= head.size) { if (seek.isEmpty()) seek.putAll(seekEntries(head, data, end.toInt(), segData)) }
+            else seen += id
+        }
+        if (cluster < 0) return null
+        val need = listOf(INFO, TRACKS).filter { it !in seen }
+        if (need.isEmpty()) return null
+        val chain = seek[SEEK_HEAD] ?: -1L
+        if (need.any { it !in seek } && chain < 0) return null
+        return Plan(segData, cluster, need.map { it to (seek[it] ?: -1L) }, chain)
+    }
+
     /**
      * The Cues element [cues] (whole, from its ID) as the same seek map Media3 builds from them
      * (MatroskaExtractor.buildSeekMap, 1.5.1: each CuePoint's time and its first cluster position); null when unusable.
