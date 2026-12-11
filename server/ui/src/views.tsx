@@ -1,12 +1,12 @@
 // Extension views (docs/extensions.md, "Cache and history"): what the server
 // keeps of each extension per profile, as read-only tables. The sidebar lists
 // Extensions > {extension · view} > profiles; nothing here calls an extension.
-import { DetailsTable, LumenLayout, SidebarSection } from '@columenlabs/lumen-ui';
+import { LumenLayout, SidebarSection } from '@columenlabs/lumen-ui';
 import { Badge } from '@columenlabs/lumen-ui/ui/badge';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { Tabs, TabsList, TabsTrigger } from '@columenlabs/lumen-ui/ui/tabs';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ListIcon } from 'lucide-react';
 import { ago, api } from './api';
 
@@ -101,24 +101,31 @@ function ViewTable({ id, view, profile }: { id: string; view: string; profile: s
   else if (d) meta = 'Nothing kept yet: it fills the first time a TV opens this row.';
   const err = q.isError ? <p className="p-4 text-destructive text-sm">{(q.error as Error).message}</p> : null;
   const table = !d ? null : d.view.history ? (
-    <DetailsTable
-      head={[{ label: 'Show', grow: true }, { label: 'Episode' }, { label: 'Resume at', right: true }, { label: 'Watched' }, { label: 'Updated', right: true, hideOnPhone: true }]}
+    <Grid
+      head={['Show', 'Episode', 'Resume at', 'Updated']}
+      right={[false, false, true, true]}
       rows={d.items.map((r) => ({
         key: r.id,
-        cells: [r.show || r.id, spot(r), r.length_ms ? `${clock(r.resume_ms)} / ${clock(r.length_ms)}` : '', r.watched ? <Badge key="w">Watched</Badge> : '–', r.updated ? ago(r.updated) : ''],
+        cells: [
+          <Name key="n" main={r.show || r.id} />,
+          <span key="e" className="text-muted-foreground">{spot(r)}</span>,
+          r.watched ? <Badge key="w">Watched</Badge> : r.length_ms ? (
+            <Bar key="b" pct={Math.round((100 * (r.resume_ms ?? 0)) / r.length_ms)} label={`${clock(r.resume_ms)} / ${clock(r.length_ms)}`} />
+          ) : '',
+          <span key="u" className="text-muted-foreground">{r.updated ? ago(r.updated) : ''}</span>,
+        ],
       }))}
     />
   ) : (
-    <DetailsTable
-      head={[{ label: '' }, { label: 'Title', grow: true }, { label: 'Episode' }, { label: 'Watched', right: true }, { label: 'Type', hideOnPhone: true }]}
+    <Grid
+      head={['Title', 'Episode', 'Watched']}
+      right={[false, false, true]}
       rows={d.items.map((r, i) => ({
         key: `${r.id}-${i}`,
         cells: [
-          r.poster ? <img key="p" src={r.poster} alt="" className="h-12 w-auto rounded" loading="lazy" /> : '',
-          r.show ? (r.title ? `${r.show} · ${r.title}` : r.show) : r.title,
-          spot(r),
-          r.progress ? `${r.progress}%` : '',
-          r.type ?? '',
+          <Name key="n" poster={r.poster ?? ''} main={r.show || r.title || r.id} sub={r.show && r.title ? r.title : r.type} />,
+          <span key="e" className="text-muted-foreground">{spot(r)}</span>,
+          r.progress ? <Bar key="b" pct={r.progress} label={`${r.progress}%`} /> : <span key="b" className="text-muted-foreground">–</span>,
         ],
       }))}
     />
@@ -126,8 +133,56 @@ function ViewTable({ id, view, profile }: { id: string; view: string; profile: s
   const empty = d && !d.items.length ? null : undefined;
   return (
     <div>
-      {meta && <p className="px-4 pt-3 text-muted-foreground text-xs">{meta}</p>}
+      {meta && <p className="px-4 py-2 text-muted-foreground text-xs">{meta}</p>}
       {err ?? (empty === null ? null : table)}
+    </div>
+  );
+}
+
+/** A compact table: one tight line per row, hairline dividers, hover tint. */
+function Grid({ head, right, rows }: { head: string[]; right: boolean[]; rows: { key: string; cells: ReactNode[] }[] }) {
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="border-b text-muted-foreground text-xs">
+          {head.map((h, i) => (
+            <th key={h} className={`px-4 py-2 font-medium ${right[i] ? 'text-right' : 'text-left'}`}>{h}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.key} className="border-b last:border-0 hover:bg-muted/40">
+            {r.cells.map((c, i) => (
+              <td key={i} className={`px-4 py-1.5 align-middle ${right[i] ? 'text-right' : ''} ${i === 0 ? 'w-full' : 'whitespace-nowrap'}`}>{c}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Title cell: small poster, name, and a quieter second line. */
+function Name({ poster, main, sub }: { poster?: string; main: string; sub?: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      {poster !== undefined && (poster ? <img src={poster} alt="" className="h-9 w-6 shrink-0 rounded-sm object-cover" /> : <div className="h-9 w-6 shrink-0 rounded-sm bg-muted" />)}
+      <div className="min-w-0 leading-tight">
+        <div className="truncate font-medium">{main}</div>
+        {sub && <div className="truncate text-muted-foreground text-xs">{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** A thin progress bar with its number beside it. */
+function Bar({ pct, label }: { pct: number; label: string }) {
+  const w = Math.max(0, Math.min(100, pct));
+  return (
+    <div className="flex items-center justify-end gap-2">
+      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${w}%` }} /></div>
+      <span className="w-20 text-right text-muted-foreground text-xs tabular-nums">{label}</span>
     </div>
   );
 }
