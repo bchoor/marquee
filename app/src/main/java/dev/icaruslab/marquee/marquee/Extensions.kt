@@ -45,6 +45,12 @@ object Extensions {
 
     fun isOn(id: String) = on.any { it.first == id }
 
+    /** Extensions whose add-on view lists rows: only these get a page in the side menu (the others, downloads only, have nothing to show there) */
+    fun hasRows(id: String) = Prefs.set("extensions_rows").contains(id)
+
+    /** Records which of the [seen] extensions list rows; extensions not seen this time keep their last answer */
+    fun noteRows(seen: Set<String>, withRows: Set<String>) = Prefs.setSet("extensions_rows", (Prefs.set("extensions_rows") - seen) + withRows)
+
     /** Whether an add-on is an extension's (its rows go on the extension's page, not Home) */
     fun owns(a: Addon) = a.id.startsWith(PREFIX)
     fun extensionOf(a: Addon) = a.id.removePrefix(PREFIX)

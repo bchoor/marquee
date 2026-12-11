@@ -744,7 +744,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
      * Asked again each time Home comes back, so Up next moves on after an episode.
      */
     private suspend fun loadExtensions(addons: List<Addon>) {
-        for (a in addons.filter { Extensions.owns(it) }) {
+        val mine = addons.filter { Extensions.owns(it) }
+        Extensions.noteRows(mine.map { Extensions.extensionOf(it) }.toSet(),
+            mine.filter { (it.manifest.optJSONArray("catalogs")?.length() ?: 0) > 0 }.map { Extensions.extensionOf(it) }.toSet())
+        menu.shown()
+        for (a in mine) {
             val kind = Extensions.PAGE + Extensions.extensionOf(a)
             val got = a.homeCatalogs().mapNotNull { c ->
                 val items = withTimeoutOrNull(20_000) {

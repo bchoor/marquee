@@ -797,6 +797,8 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
         for ((key, on) in listOf(HomeActivity.MOVIES to Prefs.showMovies, HomeActivity.COLLECTIONS to Prefs.showMovies, HomeActivity.SHOWS to Prefs.showShows,
             HomeActivity.ANIME to prefs.getBoolean("anime", false), HomeActivity.MY_LIST to Prefs.showLibrary))
             items[key]?.visibility = if (on) View.VISIBLE else View.GONE
+        // an extension's page only when it lists rows: a downloads-only extension has nothing to show there
+        for ((id, _) in Extensions.on) items[Extensions.PAGE + id]?.visibility = if (Extensions.hasRows(id)) View.VISIBLE else View.GONE
     }
 
     fun mark(key: String) { here = key; paint() }
