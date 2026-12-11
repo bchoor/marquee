@@ -7,7 +7,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -385,6 +388,16 @@ func (s *server) auth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if s.dashboardCall(r) {
+			// An extension's own settings page needs the key in its address (its calls
+			// carry no header), so hand the browser to that address.
+			if strings.HasSuffix(r.URL.Path, "/settings/page") && strings.HasPrefix(r.URL.Path, "/extensions/") {
+				http.Redirect(w, r, "/k/"+url.PathEscape(token)+r.URL.Path, http.StatusFound)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		if rest, found := strings.CutPrefix(r.URL.Path, "/k/"); found {
 			t, path, _ := strings.Cut(rest, "/")
 			if !ok(t) {
@@ -403,6 +416,58 @@ func (s *server) auth(next http.Handler) http.Handler {
 		}
 		unauthorized(w)
 	})
+}
+
+// dashboardCall: the admin page opens with no login. A browser tells the server a
+// call comes from a page of the server's own address (Sec-Fetch-Site), and the Host
+// must be a home-network name, so a web page that points its own name at the server
+// (DNS rebinding) is not taken for the dashboard. Only the routes the page uses open
+// this way; the TV routes (household, prefs, scrub, add-on streams) still need the token.
+func (s *server) dashboardCall(r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-Site") != "same-origin" || !s.homeHost(r.Host) {
+		return false
+	}
+	p := r.URL.Path
+	for _, pre := range []string{"/admin/", "/downloads", "/search/people", "/tmdb/3/", "/events", "/healthz"} {
+		if p == pre || strings.HasPrefix(p, pre) {
+			return true
+		}
+	}
+	if rest, ok := strings.CutPrefix(p, "/extensions/"); ok {
+		_, op, _ := strings.Cut(rest, "/")
+		return op == "settings/page" || strings.HasPrefix(op, "download/")
+	}
+	return false
+}
+
+// homeHost: an address, localhost, a name with no dot, a .local/.lan/.home.arpa/.internal
+// name, or a name from SERVER_DASHBOARD_HOSTS (comma list; "*.example.lan" matches any prefix).
+func (s *server) homeHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	if host == "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil || host == "localhost" || !strings.Contains(host, ".") {
+		return true
+	}
+	for _, suf := range []string{".local", ".lan", ".home.arpa", ".internal"} {
+		if strings.HasSuffix(host, suf) {
+			return true
+		}
+	}
+	for _, h := range strings.Split(strings.ToLower(s.Config.DashboardHosts), ",") {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			continue
+		}
+		if suf, ok := strings.CutPrefix(h, "*"); ok && strings.HasSuffix(host, suf) || h == host {
+			return true
+		}
+	}
+	return false
 }
 
 func unauthorized(w http.ResponseWriter) {
