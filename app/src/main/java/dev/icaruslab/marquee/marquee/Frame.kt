@@ -727,13 +727,18 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
     var isOpen = false
         private set
 
-    val view: LinearLayout = LinearLayout(act).apply {
+    private val list: LinearLayout = LinearLayout(act).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
         // the icons sit centred in the 76 dp rail: 16 + 10 + 24 + 10 + 16
         setPadding(act.dp(16), 0, act.dp(16), 0)
-        background = shutBackground()
         clipChildren = false
+    }
+
+    /** The items in a scroller: with many extensions on, the list is taller than the screen and the remote scrolls it to Settings */
+    val view: android.widget.ScrollView = vScroll(act, list).apply {
+        isFillViewport = true
+        background = shutBackground()
     }
 
     init {
@@ -755,7 +760,7 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
                 setOnClickListener { pick(e.key) }
             }
             items[e.key] = item
-            view.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            list.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         shown()
         paint()
