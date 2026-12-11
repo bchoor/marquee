@@ -93,7 +93,7 @@ open class SettingsActivity : PageActivity() {
             Row.Meter(),
             Row.Opt("Start playing after", "Seconds loaded before the picture starts", "buf_start", Prefs.START_AFTER.map { "$it s" }, 0),
             Row.Head("Starting a film"),
-            Row.Action("Fast start", "Starts a film at once and reads its index on the side. Pick the add-ons it is for: it suits some sources and slows others",
+            Row.Action("Start before index", "Starts a film at once and reads its index on the side. Pick the add-ons it is for: it suits some sources and slows others",
                 Session.addons.filter { hasSources(it) && Prefs.fastFor(it.id) }.size.let { if (it == 0) "None" else "$it add-on${if (it > 1) "s" else ""}" }) { fastStartPicker() },
             Row.Head("Timeline"),
             Row.Chips("Scrub steps", "A press of Left or Right moves the smallest one on; holding the key moves up to the next every 1.5 s", listOf("5 s", "10 s", "30 s", "1 min", "2 min"),
@@ -603,7 +603,7 @@ open class SettingsActivity : PageActivity() {
         if (all.isEmpty()) return
         val on = BooleanArray(all.size) { Prefs.fastFor(all[it].id) }
         AlertDialog.Builder(this)
-            .setTitle("Fast start for")
+            .setTitle("Start before index for")
             .setMultiChoiceItems(all.map { it.name }.toTypedArray(), on) { _, i, checked -> on[i] = checked; Prefs.setFast(all[i].id, checked) }
             .setPositiveButton("OK", null)
             .setOnDismissListener { render() }
