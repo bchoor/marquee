@@ -409,7 +409,7 @@ open class TitleActivity : PageActivity() {
             }
             Mode.SHOW, Mode.COLLECTION -> {
                 if (mode == Mode.SHOW) {
-                    pills = PillRow(this) { i -> seasons.getOrNull(i)?.let { if (it != season) showSeason(it) } }
+                    pills = PillRow(this, pick = { i -> seasons.getOrNull(i)?.let { if (it != season) showSeason(it) } }, hold = ::seasonHeld)
                     left.addView(pills.view, column(top = GAP - 4))
                 }
                 rowsList = scrollList(this).apply {
@@ -1830,6 +1830,39 @@ open class TitleActivity : PageActivity() {
             } else showSeason(season)
             paintPlay()
         }
+    }
+
+    /** Hold OK on a season chip: the whole season watched or not, in one go (Bikram, 2026-12-11) */
+    private fun seasonHeld(i: Int, v: View) {
+        val s = seasons.getOrNull(i)?.takeIf { it != TRAILERS } ?: return
+        QuickMenu.menu(this, v, listOf(
+            QuickMenu.Entry(Icons.watched(false), "Mark season watched") { markSeason(s, true) },
+            QuickMenu.Entry(Icons.watched(true), "Mark season unwatched") { markSeason(s, false) }))
+    }
+
+    /** Every episode of season [s] watched or not, here and on Trakt; UP NEXT then moves to the first one not watched */
+    private fun markSeason(s: Int, on: Boolean) {
+        val ids = episodes.filter { it.optInt("season") == s }.map { it.optString("id") }
+        for (id in ids) {
+            if (on) WatchState.markedWatched(id) else WatchState.unmarkedWatched(id)
+            Trakt.watched(item, id, on)
+        }
+        // the library's one spot, when it is in this season, loses its place (as one episode's mark does)
+        if (on) Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") in ids }?.let { e ->
+            val entry = Api.libraryItem(e, item)
+            entry.getJSONObject("state").put("timeOffset", 0)
+            Play.library[item.id] = entry
+            lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
+        }
+        if (LogFile.debugLogging) Timber.tag("Marquee").d("show: season $s ${if (on) "watched" else "unwatched"}, ${ids.size} episodes")
+        val next = upNextEpisode()
+        if (next != null) {
+            season = next.optInt("season")
+            showSeason(season)
+            select(next.optString("id"))
+            rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) }
+        } else showSeason(season)
+        paintPlay()
     }
 
     /** Marked watched by mistake: no longer watched, here and on Trakt (Bikram, 2026-11-30: there was no undo) */
