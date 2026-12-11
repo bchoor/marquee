@@ -1382,17 +1382,38 @@ class Hero(private val act: AppCompatActivity, private val tmdbScore: Boolean = 
         plot.text = item.description
         if (item.type == Collections.TYPE) { showCollection(item); return }
         val scoreName = if (tmdbScore) "TMDB" else "IMDb"
-        meta.set(MetaLine.of(Session.yearOf(item), "", "", item.rating, item, scoreName) + item.subtitle)
+        // an episode card: "S2 E5 · Breakage" leads the meta line, and the episode's own plot and TMDB score replace the show's
+        val tag = Session.episodeTag(item)
+        val season = item.videoId.split(':').let { if (it.size >= 3) it[it.size - 2].toIntOrNull() else null }
+        val number = item.videoId.split(':').lastOrNull()?.toIntOrNull()
+        var epName = if (tag.isEmpty()) "" else Session.episodeName(item)
+        var epScore = ""
+        fun lead() = if (tag.isEmpty()) emptyList() else listOf(listOf(tag, epName).filter { it.isNotEmpty() }.joinToString(" · "))
+        meta.set(lead() + MetaLine.of(Session.yearOf(item), "", "", if (tag.isEmpty()) item.rating else epScore, if (tag.isEmpty()) item else null, if (tag.isEmpty()) scoreName else "TMDB") + (if (tag.isEmpty()) item.subtitle else ""))
         job = act.lifecycleScope.launch {
             delay(250)
             val m = Session.meta(item.type, item.id) ?: return@launch
             if (shown != key) return@launch
+            var epPlot = ""
+            if (tag.isNotEmpty() && season != null && number != null) {
+                val v = m.optJSONArray("videos").objects().firstOrNull { v -> v.optString("id") == item.videoId ||
+                    (v.optInt("season", -1) == season && (v.optInt("episode", -1) == number || v.optInt("number", -1) == number)) }
+                if (v != null) {
+                    if (epName.isEmpty()) epName = v.optString("name").ifEmpty { v.optString("title") }.takeIf { it != "null" }.orEmpty()
+                    epPlot = v.optString("overview").ifEmpty { v.optString("description") }.takeIf { it != "null" }.orEmpty()
+                }
+                val t = try { Tmdb.season(item.id.substringBefore(':'), season)[number] } catch (_: Exception) { null }
+                if (t != null) { epScore = t.score; if (epPlot.isEmpty()) epPlot = t.overview }
+                if (shown != key) return@launch
+                if (epPlot.isNotEmpty()) plot.text = epPlot
+            }
             // the card's own note (the episode, "Coming") stays after the details arrive
             var lang = ""
             fun paint() {
-                meta.set(MetaLine.of(m.optString("releaseInfo", m.optString("year")).takeIf { it != "null" }.orEmpty().ifEmpty { Session.yearOf(item) },
+                meta.set(lead() + MetaLine.of(m.optString("releaseInfo", m.optString("year")).takeIf { it != "null" }.orEmpty().ifEmpty { Session.yearOf(item) },
                     m.optString("runtime").takeIf { it != "null" }.orEmpty(), "",
-                    if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating, item, scoreName) + item.subtitle, genres = MetaLine.genres(m), language = lang)
+                    if (tag.isNotEmpty()) epScore else if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating,
+                    if (tag.isEmpty()) item else null, if (tag.isEmpty()) scoreName else "TMDB") + (if (tag.isEmpty()) item.subtitle else ""), genres = MetaLine.genres(m), language = lang)
             }
             paint()
             people.text = peopleLine(m)
