@@ -834,7 +834,7 @@ open class SettingsActivity : PageActivity() {
     private fun serverDialog() =
         pasteKey("Marquee server", "server_url", "Your Marquee server's address, such as https://my-server.local:8098. Marquee checks that it answers before saving it.",
             phone = "https://my-server.local:8098", saved = { u -> try { NuvioSync.pushServer(u) } catch (_: Exception) {} }) { u ->
-            MarqueeServer.test(u)
+            MarqueeServer.test(u, pairing = true)
         }
 
     /** The Marquee server's token: checked against the server when an address is set; never shown or shared */

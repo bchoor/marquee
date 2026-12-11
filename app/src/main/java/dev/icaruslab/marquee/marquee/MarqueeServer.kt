@@ -72,11 +72,15 @@ object MarqueeServer {
         } catch (_: Exception) {}
     }
 
-    /** Why [base] is not a working marquee-server with scrub pictures, or null when it is */
-    suspend fun test(base: String, tok: String = token): String? = withContext(Dispatchers.IO) {
+    /**
+     * Why [base] is not a working marquee-server with scrub pictures, or null when it is.
+     * With [pairing], a server that answers 401 to a TV with no token passes: the TV pairs next.
+     */
+    suspend fun test(base: String, tok: String = token, pairing: Boolean = false): String? = withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url(normal(base) + "/server.json").apply { if (tok.isNotEmpty()) header("Authorization", "Bearer $tok") }
             http.newCall(req.build()).execute().use { r ->
+                if (r.code == 401 && pairing && tok.isEmpty()) return@use null
                 if (r.code == 401) return@use if (tok.isEmpty()) "That server needs its token: add it under Server token." else "The server refused that token."
                 if (!r.isSuccessful) return@use "That address didn't answer as a Marquee server."
                 val doc = JSONObject(r.body?.string().orEmpty())
