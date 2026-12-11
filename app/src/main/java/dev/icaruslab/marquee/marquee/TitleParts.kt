@@ -329,6 +329,8 @@ data class TitleRow(
     val desc: String = "",
     /** The episode's TMDB score ("8.4"), shown at the end of its date line (Bikram, 2026-11-29) */
     val score: String = "",
+    /** A grey placeholder in the episode's place, filled in when its row is built (Bikram, 2026-12-11: skeletons) */
+    val skeleton: Boolean = false,
 )
 
 /**
@@ -350,6 +352,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         // only a row whose words or picture changed is drawn again; its add-on JSON is not shown, so it is left out
         swapIn(before, list, TitleRow::id) { a, b -> a.copy(json = null) == b.copy(json = null) }
     }
+
+    /** Grey placeholder rows while a show's episodes load, the same size as real ones */
+    fun skeletons(n: Int) = set((0 until n).map { TitleRow("skeleton:$it", "", "", "", poster = false, skeleton = true) })
 
     /** Rows that go before the rest (a season's trailers) */
     fun addTop(list: List<TitleRow>) {
@@ -450,10 +455,16 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
 
     override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
         // everything the row shows (Smooth lists check, debug builds)
-        listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.id == chosen, r.id == startingId) }) {
+        listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.skeleton, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
+        // a placeholder: bars where the words go, and the remote passes it by
+        val skel = r.skeleton
+        h.row.isFocusable = !skel
+        h.title.skeleton(skel, 1)
+        h.sub.skeleton(skel, 1)
+        h.desc.skeleton(skel, 2)
         if (h.title.text.toString() != r.title) h.title.text = r.title
         h.title.scrollOnce(h.row.hasFocus())
         h.title.setTextColor(if (trailer) Ui.PEACH else Ui.TEXT)
@@ -466,9 +477,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             setSpan(android.text.style.ForegroundColorSpan(Ui.TEXT), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(StyleSpan(android.graphics.Typeface.BOLD), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        h.sub.visibility = if (h.sub.text.isEmpty()) View.GONE else View.VISIBLE
-        h.desc.text = r.desc
-        h.desc.visibility = if (r.desc.isEmpty()) View.GONE else View.VISIBLE
+        h.sub.visibility = if (h.sub.text.isEmpty() && !skel) View.GONE else View.VISIBLE
+        h.desc.text = if (skel) "\n" else r.desc
+        h.desc.visibility = if (r.desc.isEmpty() && !skel) View.GONE else View.VISIBLE
         h.tick.visibility = if (r.done && !trailer) View.VISIBLE else View.GONE
         h.next.visibility = if (r.next && !trailer) View.VISIBLE else View.GONE
         h.row.alpha = if (r.done && !r.next) 0.55f else 1f
@@ -483,7 +494,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
         // read by the emulator checks (tools/screens/tests/show-episodes.txt): which row is up next, which is ticked
         h.row.contentDescription = r.title + (if (r.next && !trailer) " · up next" else "") + (if (r.done && !trailer) " · watched" else "")
-        h.row.setOnFocusChangeListener { _, has -> h.title.scrollOnce(has); if (has) onFocus(r) }
+        h.row.setOnFocusChangeListener { _, has -> h.title.scrollOnce(has); if (has && !skel) onFocus(r) }
         h.row.setOnClickListener { onPick(r) }
         h.row.setOnLongClickListener { v -> onHold(r, v); true }
     }

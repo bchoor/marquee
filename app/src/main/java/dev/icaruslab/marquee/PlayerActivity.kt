@@ -682,7 +682,7 @@ class PlayerActivity : AppCompatActivity() {
         playerView.player = exo
         subSource = dataSource
         overlay?.release()
-        overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs } }
+        overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs + mainStartMs } }
         val accent = try { Color.parseColor(stream.optString("accent")) } catch (_: Exception) { Color.parseColor("#E50914") }
         zoom = dev.icaruslab.marquee.player.Framing(playerView)
         subtitlesOnScreen()
@@ -762,7 +762,8 @@ class PlayerActivity : AppCompatActivity() {
 
         // a DASH stream (an extension's) can have several periods (a clear bumper, then the show), and a side-loaded
         // subtitle file has one: joined, the player stops at once with IllegalMergeException, so every such episode
-        // "failed" and its source was marked down (Bikram, 2026-12-11: Hulu never played). Its captions wait
+        // "failed" and its source was marked down (Bikram, 2026-12-11: Hulu never played). Its captions are drawn
+        // over the picture instead (overlaySubtitles)
         val dash = stream.optString("manifestType") == "dash"
         val subtitles = if (dash) emptyList() else startingSubtitles(stream)
 
@@ -783,6 +784,8 @@ class PlayerActivity : AppCompatActivity() {
         addedSubs.clear(); parsedSubs.clear(); overlay?.hide()
         subSeen.clear(); stream.optJSONArray("subtitles")?.let { l -> for (i in 0 until l.length()) subSeen += l.optJSONObject(i)?.optString("url").orEmpty() }
         subSearch = stream.optJSONArray("subtitleSearch")
+        mainStartMs = 0L
+        if (dash) overlaySubtitles(stream)
         separateAudio = stream.optString("audioUrl").isNotEmpty()
         val startMs = stream.optLong("startMs", 0L).coerceAtLeast(0L)
         val audioUrl = stream.optString("audioUrl")
@@ -805,6 +808,7 @@ class PlayerActivity : AppCompatActivity() {
             // one line per play when the first subtitle words reach the screen (no text, no address): screenshots
             // of a protected stream are black, so this is how a check can see subtitles showed
             private var cuesSeen = false
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { mainStartMs = mainStart(timeline) }
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 if (cuesSeen || cueGroup.cues.isEmpty()) return
                 cuesSeen = true
@@ -1115,6 +1119,50 @@ class PlayerActivity : AppCompatActivity() {
                 .build()
         }
         return out
+    }
+
+    /** Where the show starts in a stream in parts (a short intro, then the show): its caption files are timed from there */
+    @Volatile private var mainStartMs = 0L
+
+    /** The start of the longest part of the stream, 0 for a stream in one part */
+    private fun mainStart(t: androidx.media3.common.Timeline): Long {
+        if (t.isEmpty || t.periodCount < 2) return 0L
+        val w = t.getWindow(0, androidx.media3.common.Timeline.Window())
+        val p = androidx.media3.common.Timeline.Period()
+        var longest = -1L
+        var at = 0L
+        for (i in w.firstPeriodIndex..w.lastPeriodIndex) {
+            t.getPeriod(i, p)
+            if (p.durationMs > longest) { longest = p.durationMs; at = p.positionInWindowMs }
+        }
+        return at.coerceAtLeast(0L)
+    }
+
+    /**
+     * A DASH stream's own caption files, drawn over the picture ([SubOverlay]) rather than joined to the video:
+     * listed under Subtitles, and the one in Settings' language (or marked to start) turned on (Bikram, 2026-12-11)
+     */
+    private fun overlaySubtitles(stream: JSONObject) {
+        val exo = player ?: return
+        val source = subSource ?: return
+        val list = stream.optJSONArray("subtitles") ?: return
+        val files = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.filter { it.optString("url").isNotEmpty() }
+        val name = stream.optString("name").ifEmpty { "Source" }
+        val subs = files.map { FoundSub(it.optString("url"), it.optString("lang"), name, matched = true, loaded = true) }
+        addedSubs += subs
+        val want = stream.optString("subtitleLanguage")
+        fun lang3(l: String) = try { java.util.Locale.forLanguageTag(l).isO3Language } catch (_: Exception) { l }
+        val first = files.indexOfFirst { (want.isNotEmpty() && lang3(it.optString("lang")) == lang3(want)) || it.optBoolean("start") }
+        if (first < 0) return
+        val sub = subs[first]
+        val mime = files[first].optString("mime").ifEmpty { SubtitleLook.mimeOf(sub.url) }
+        lifecycleScope.launch {
+            val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubOverlay.load(source, sub.url, mime) }
+            if (player !== exo || parsed == null) return@launch
+            parsedSubs[sub.url] = parsed
+            showOwn(sub, parsed)
+            Timber.tag("MarqueeSubs").i("captions over the picture: ${parsed.lines.size} lines, show starts at ${mainStartMs} ms")
+        }
     }
 
     /** Moves the subtitles by [byMs] and returns where they are now */
