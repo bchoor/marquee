@@ -513,7 +513,7 @@ data class FilmRow(
     val starring: String,
     val desc: String,
     val progress: Float,
-    /** "1h 25m watched · 1h 12m left", or "" */
+    /** "1h 12m left", or "" */
     val watched: String,
     val done: Boolean,
     /** "lib" in the library, "dl" downloading, "" neither (only what a source or the server said) */

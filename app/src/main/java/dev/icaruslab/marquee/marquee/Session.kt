@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import timber.log.Timber
 
 /** What every screen shares while the app runs */
 object Session {
@@ -146,16 +147,55 @@ object Session {
                 val video = s.optString("video_id").takeIf { it != "null" }.orEmpty()
                 val parts = video.split(':')
                 val ep = if (typeOf(e) == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
-                val left = ((s.optLong("duration") - s.optLong("timeOffset")) / 60_000).coerceAtLeast(1)
+                val left = leftText((s.optLong("duration") - s.optLong("timeOffset")) / 60_000)
                 Item(e.optString("_id"), typeOf(e), e.optString("name"), e.optString("poster"), "", "", "",
                     progress = (s.optLong("timeOffset").toFloat() / s.optLong("duration").coerceAtLeast(1)).coerceIn(0f, 1f),
-                    videoId = video, subtitle = listOf(ep, "$left min left").filter { it.isNotEmpty() }.joinToString(" · ")) to ms(s.optString("lastWatched"))
+                    videoId = video, subtitle = listOf(ep, left).filter { it.isNotEmpty() }.joinToString(" · "), left = left) to ms(s.optString("lastWatched"))
             }
         // Trakt's spot stands in for a title the library doesn't have, or has older
         val byId = mine.associateBy { it.first.id }
         val extra = trakt.filter { (i, at) -> byId[i.id]?.let { at > it.second + 10_000 } ?: true }.distinctBy { it.first.id }
         return (mine.filter { m -> extra.none { it.first.id == m.first.id } } + extra)
             .sortedByDescending { it.second }.take(20).map { it.first }
+    }
+
+    /**
+     * The one time-left label (Bikram, 2026-12-11: "45% watched" here and "36 min left" there was inconsistent):
+     * "7 min left" under an hour, "1h 12m left" or "2h left" from an hour up
+     */
+    fun leftText(minutes: Long): String {
+        val m = minutes.coerceAtLeast(1)
+        return when { m < 60 -> "$m min left"; m % 60 == 0L -> "${m / 60}h left"; else -> "${m / 60}h ${m % 60}m left" }
+    }
+
+    /** "S2 E5" for a show's episode card, else "" */
+    fun episodeTag(item: Item): String {
+        val parts = item.videoId.split(':')
+        return if (item.type == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
+    }
+
+    /** Episode names by episode id ("tt0903747:1:2"), read once from the show's details */
+    private val episodeNames = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val askingEpisode = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The card's episode name when known (memory only, for focus changes), else "" */
+    fun episodeName(item: Item): String = item.episode.ifEmpty { episodeNames[item.videoId].orEmpty() }
+
+    /** Reads the episode's name from the show's details off the main thread, then calls [done]; nothing when known or not an episode */
+    fun findEpisode(item: Item, done: () -> Unit) {
+        if (episodeTag(item).isEmpty() || episodeName(item).isNotEmpty() || !askingEpisode.add(item.videoId)) return
+        captionScope.launch {
+            val name = captionLimit.withPermit { withTimeoutOrNull(8_000) { withContext(Dispatchers.IO) {
+                val m = meta(item.type, item.id.substringBefore(':')) ?: return@withContext null
+                val parts = item.videoId.split(':')
+                val season = parts[parts.size - 2].toIntOrNull(); val number = parts.last().toIntOrNull()
+                m.optJSONArray("videos").objects().firstOrNull { v -> v.optString("id") == item.videoId ||
+                    (v.optInt("season", -1) == season && (v.optInt("episode", -1) == number || v.optInt("number", -1) == number)) }
+                    ?.let { v -> v.optString("name").ifEmpty { v.optString("title") }.takeIf { it.isNotEmpty() && it != "null" } }
+            } } }
+            askingEpisode.remove(item.videoId)
+            if (name != null) { episodeNames[item.videoId] = name; done() }
+        }
     }
 
     /** "Resume" (with the episode, for a show) when the title was left part-way, else "Play" */
@@ -181,9 +221,16 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
                    /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
                    private val compact: Boolean = false,
                    /** Sports: the name and date go under the picture, never over its art (Bikram, 2026-12-04) */
-                   val below: Boolean = false) :
+                   val below: Boolean = false,
+                   /**
+                    * Continue watching (Bikram, 2026-12-11, option B): the words under the picture, the bar inside the focus
+                    * ring, the episode's name on the focused card, and no grow on focus (a grown card clips at the screen edge)
+                    */
+                   val resume: Boolean = false) :
     RecyclerView.Adapter<CardsAdapter.Holder>() {
     private var items: List<Item> = items
+    /** The name and its line go under the picture: Sports and Continue watching */
+    private val under = below || resume
 
     /** The row's cards changed: only the cards whose content changed are drawn again ([swapIn]) */
     fun set(list: List<Item>) {
@@ -208,14 +255,14 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
     override fun onDetachedFromRecyclerView(rv: RecyclerView) { Trakt.thumbWatchers.remove(thumbWatch) }
 
     // Sports cards (name under the picture) are their own type: rows share one pool, and a recycled wide card would bring its words on the picture
-    override fun getItemViewType(position: Int) = if (wide) (if (below) 2 else 1) else 0
+    override fun getItemViewType(position: Int) = if (wide) (if (resume) 3 else if (below) 2 else 1) else 0
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
         val w = ctx.dp(if (wide) (if (compact) 176 else 200) else (if (compact) 100 else 112))
         val h = ctx.dp(if (wide) (if (compact) 99 else 112) else (if (compact) 150 else 168))
         val card = FrameLayout(ctx).apply {
-            layoutParams = if (wide && !below) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
+            layoutParams = if (wide && !under) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
             // the one focus card: ring on the card's own 8 dp edge (the old ring was 10 dp on an 8 dp card)
             focusCard(8, Ui.SURFACE_2)
         }
@@ -228,18 +275,26 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
         var bar: View? = null
         if (wide) {
             val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL
-                if (below) setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) else setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
-            val t2 = ctx.label("", 13f, bold = true).apply { if (below) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
-            sub = ctx.label("", 11f, Ui.MUTED).apply { if (below) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
+                if (under) setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) else setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
+            val t2 = ctx.label("", 13f, bold = true).apply { if (under) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
+            sub = ctx.label("", 11f, Ui.MUTED).apply { if (under) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
             words.addView(t2); words.addView(sub)
-            if (!below) card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            if (!under) card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             card.tag = t2
-            val track = View(ctx).apply { setBackgroundColor(Ui.HERO_TRACK) }
-            card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
-            bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
-            card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
+            if (resume) {
+                // inside the 3 dp focus ring, so the ring never covers it (it did, on the card's bottom edge)
+                val track = View(ctx).apply { background = round(Ui.HERO_TRACK, 2, ctx) }
+                card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(4), Gravity.BOTTOM).apply { setMargins(ctx.dp(8), 0, ctx.dp(8), ctx.dp(8)) })
+                bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
+                card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(4), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(8), 0, 0, ctx.dp(8)) })
+            } else {
+                val track = View(ctx).apply { setBackgroundColor(Ui.HERO_TRACK) }
+                card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
+                bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
+                card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
+            }
         }
-        if (wide && below) {
+        if (wide && under) {
             val box = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 clipChildren = false
@@ -288,7 +343,8 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             holder.card.setOnLongClickListener { true }
             holder.card.setOnKeyListener(null)
             holder.card.setOnFocusChangeListener { v, has ->
-                v.animate().scaleX(if (has) Ui.GROW else 1f).scaleY(if (has) Ui.GROW else 1f).setDuration(120).start()
+                val grow = if (resume) 1f else Ui.GROW
+                v.animate().scaleX(if (has) grow else 1f).scaleY(if (has) grow else 1f).setDuration(120).start()
                 if (has) onFocus(item)
             }
             if (holder.card.hasFocus()) onFocus(item)
@@ -315,11 +371,17 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
                 holder.sub?.text = if (item.type == Collections.TYPE) item.subtitle
                     else Session.withThumb(holder.card.context, listOf(item.subtitle, Session.yearOf(item), Session.scoresLine(item)).filter { it.isNotEmpty() }.joinToString("  ·  "), item)
             }
-            fillWide()
-            if (item.type != Collections.TYPE) {
-                Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
+            if (resume) {
+                paintResume(holder, item, holder.card.hasFocus())
+                Session.findEpisode(item) { if (holder.bindingAdapterPosition == position) paintResume(holder, item, holder.card.hasFocus()) }
+            } else {
+                fillWide()
+                if (item.type != Collections.TYPE) {
+                    Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
+                }
             }
-            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (holder.card.layoutParams.width * item.progress).toInt() }
+            val track = if (resume) holder.card.layoutParams.width - holder.card.dp(16) else holder.card.layoutParams.width
+            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (track * item.progress).toInt() }
             holder.image.load(backdropFor(item))
         } else {
             holder.image.load(item.poster.ifEmpty { null })
@@ -342,15 +404,37 @@ class CardsAdapter(items: List<Item>, val wide: Boolean, private val onFocus: (I
             if (e.action == android.view.KeyEvent.ACTION_UP) { if (channel) onOpen(item) else v.context.activity()?.let { QuickMenu.play(it, item) } }
             true
         }
+        val grow = if (resume) 1f else Ui.GROW
         holder.card.setOnFocusChangeListener { v, has ->
             if (has) v.unclipParents()
             v.brighten(has)
-            v.animate().scaleX(if (has) Ui.GROW else 1f).scaleY(if (has) Ui.GROW else 1f).setDuration(120).start()
+            v.animate().scaleX(if (has) grow else 1f).scaleY(if (has) grow else 1f).setDuration(120).start()
             v.elevation = if (has) v.dp(6).toFloat() else 0f
+            // Continue watching: the focused card names its episode (from memory only; the name was read at bind)
+            if (resume && !channel && item.type != Collections.TYPE) paintResume(holder, item, has)
             if (has) onFocus(item)
         }
         // a card that keeps the focus while it is given another title (a new page's rows) shows the new one up top
         if (holder.card.hasFocus()) onFocus(item)
+    }
+
+    /**
+     * A Continue watching card's two lines under its picture (option B):
+     *   at rest   "Breaking Bad" / "S1 E2 · 7 min left" (grey)
+     *   focused   "S1 E2 · Cat's in the Bag..." / "7 min left" (white); a film keeps its name
+     */
+    private fun paintResume(holder: Holder, item: Item, focused: Boolean) {
+        val top = holder.card.tag as android.widget.TextView
+        val tag = Session.episodeTag(item)
+        if (focused && tag.isNotEmpty()) {
+            top.text = listOf(tag, Session.episodeName(item)).filter { it.isNotEmpty() }.joinToString(" · ")
+            holder.sub?.text = item.left
+        } else {
+            top.text = item.name
+            holder.sub?.text = if (focused) item.left else listOf(tag, item.left).filter { it.isNotEmpty() }.joinToString(" · ")
+        }
+        holder.sub?.setTextColor(if (focused) Ui.TEXT else Ui.MUTED)
+        if (LogFile.debugLogging) Timber.tag("MarqueeCw").d("card ${item.id} focused=$focused: ${top.text} / ${holder.sub?.text}")
     }
 }
 
@@ -359,7 +443,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
                   /** Home's posters (100 dp), on every page of rows */
                   private val compact: Boolean = true) : RecyclerView.Adapter<RowsAdapter.Holder>() {
     val rows = mutableListOf<Row>()
-    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16) }
+    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16); setMaxRecycledViews(3, 16) }
 
     /**
      * Each row's own sideways place (its first card on screen and that card's offset), kept as the row scrolls, and put
@@ -443,10 +527,11 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         // the same row with new cards: only the changed cards are drawn again, and the row keeps its place
         val cards = holder.list.adapter as? CardsAdapter
         val below = row.kind == Sports.KIND
-        if (cards != null && holder.shows == row.title && cards.wide == row.wide && cards.below == below) cards.set(row.items)
+        val resume = row.title == HomeActivity.CONTINUE
+        if (cards != null && holder.shows == row.title && cards.wide == row.wide && cards.below == below && cards.resume == resume) cards.set(row.items)
         else {
             if (holder.shows != row.title) keep(holder)
-            holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact, below = below)
+            holder.list.adapter = CardsAdapter(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume)
         }
         holder.shows = row.title
         putBack(holder)
