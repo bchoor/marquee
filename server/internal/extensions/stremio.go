@@ -42,6 +42,7 @@ type item struct {
 	Season      int    `json:"season"`
 	Episode     int    `json:"episode"`
 	AirDate     string `json:"air_date"`
+	Progress    int    `json:"progress"` // 0-100: how far the profile got, when the source knows
 }
 
 type row struct {

@@ -42,6 +42,8 @@ type cacheEntry struct {
 	At      time.Time       `json:"at"`
 	MaxAgeS int             `json:"max_age_s"`
 	Profile string          `json:"profile"`
+	Path    string          `json:"path"`
+	Version string          `json:"version"`
 	Stale   bool            `json:"stale,omitempty"`
 	Body    json.RawMessage `json:"body"`
 }
@@ -126,15 +128,7 @@ func (c *answerCache) write(key string, e *cacheEntry) {
 // markOld makes every kept answer of a profile ("" for all of them) old, so
 // the next look renews it. Answers still on disk are read in first.
 func (c *answerCache) markOld(profile string) {
-	if c.dir != "" {
-		if names, err := os.ReadDir(c.dir); err == nil {
-			for _, n := range names {
-				if k, ok := strings.CutSuffix(n.Name(), ".json"); ok {
-					c.get(k)
-				}
-			}
-		}
-	}
+	c.loadAll()
 	c.mu.Lock()
 	var changed []string
 	for k, e := range c.entries {
@@ -150,6 +144,22 @@ func (c *answerCache) markOld(profile string) {
 	c.mu.Unlock()
 	for k, e := range snap {
 		c.write(k, &e)
+	}
+}
+
+// loadAll reads in every answer still only on disk.
+func (c *answerCache) loadAll() {
+	if c.dir == "" {
+		return
+	}
+	names, err := os.ReadDir(c.dir)
+	if err != nil {
+		return
+	}
+	for _, n := range names {
+		if k, ok := strings.CutSuffix(n.Name(), ".json"); ok {
+			c.get(k)
+		}
 	}
 }
 
@@ -250,7 +260,7 @@ func (h *Host) cached(ctx context.Context, p *extension, r *http.Request, path s
 				defer c.done(key)
 				ctx, cancel := context.WithTimeout(h.ctx, 2*time.Minute)
 				defer cancel()
-				h.renew(ctx, p, c, key, prof, hdr, path)
+				h.renew(ctx, p, c, key, prof, ver, hdr, path)
 			}()
 		}
 		return e.Body, nil
@@ -260,12 +270,12 @@ func (h *Host) cached(ctx context.Context, p *extension, r *http.Request, path s
 		return nil, err
 	}
 	if age > 0 && len(b) <= cacheBodyMax && json.Valid(b) {
-		c.put(key, &cacheEntry{At: time.Now(), MaxAgeS: age, Profile: prof, Body: b})
+		c.put(key, &cacheEntry{At: time.Now(), MaxAgeS: age, Profile: prof, Path: path, Version: ver, Body: b})
 	}
 	return b, nil
 }
 
-func (h *Host) renew(ctx context.Context, p *extension, c *answerCache, key, prof string, hdr http.Header, path string) {
+func (h *Host) renew(ctx context.Context, p *extension, c *answerCache, key, prof, ver string, hdr http.Header, path string) {
 	b, age, err := h.ask(ctx, p, hdr, path)
 	if err != nil {
 		// the old copy stays; it is tried again on the next look
@@ -273,7 +283,7 @@ func (h *Host) renew(ctx context.Context, p *extension, c *answerCache, key, pro
 		return
 	}
 	if age > 0 && len(b) <= cacheBodyMax && json.Valid(b) {
-		c.put(key, &cacheEntry{At: time.Now(), MaxAgeS: age, Profile: prof, Body: b})
+		c.put(key, &cacheEntry{At: time.Now(), MaxAgeS: age, Profile: prof, Path: path, Version: ver, Body: b})
 	}
 }
 

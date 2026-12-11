@@ -49,6 +49,8 @@ type Manifest struct {
 	Live         bool          `json:"live,omitempty"`
 	SettingsPage bool          `json:"settings_page,omitempty"`
 	Download     *DownloadInfo `json:"download,omitempty"`
+	// Views are what the admin page shows of the extension per profile (views.go).
+	Views []ViewDecl `json:"views,omitempty"`
 }
 
 // Status is one extension as GET /extensions lists it.

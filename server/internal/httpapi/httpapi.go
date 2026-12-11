@@ -115,6 +115,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("PUT /admin/settings/{id}", s.adminSave)
 	mux.HandleFunc("POST /admin/settings/{id}/test", s.adminTest)
 	mux.HandleFunc("GET /admin/extensions", s.adminExtensions)
+	mux.HandleFunc("GET /admin/extensions/views", s.adminExtensionViews)
+	mux.HandleFunc("GET /admin/extensions/{id}/views/{view}", s.adminExtensionView)
 	mux.HandleFunc("GET /admin/extensions/catalogs", s.adminExtensionCatalogs)
 	mux.HandleFunc("PUT /admin/extensions/catalogs", s.adminExtensionCatalogsSet)
 	mux.HandleFunc("GET /admin/extensions/browse", s.adminExtensionBrowse)
