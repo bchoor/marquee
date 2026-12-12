@@ -134,7 +134,7 @@ func newMux() *http.ServeMux {
 		}
 		rows := []map[string]any{{"id": "shows", "title": st.get("greeting") + ", " + profile(r), "items": []Item{series}}}
 		if st.get("show_movie") == "true" {
-			rows = append(rows, map[string]any{"id": "movies", "title": "Movies", "items": []Item{movie}})
+			rows = append(rows, map[string]any{"id": "movies", "title": "Movies", "display": "ranked", "items": []Item{movie}})
 		}
 		write(w, 200, map[string]any{"rows": rows})
 	})

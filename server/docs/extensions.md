@@ -85,7 +85,7 @@ Every list is paged with `offset` and `limit` and answers `total` when known.
 
 | Call | Answer |
 |---|---|
-| `GET /catalog/rows` | `{"rows":[{"id","title","items":[Item]}]}`: the extension's home rows, which may differ per `X-Marquee-Profile`. |
+| `GET /catalog/rows` | `{"rows":[{"id","title","display","items":[Item]}]}`: the extension's home rows, which may differ per `X-Marquee-Profile`. `display` is optional: `ranked` (numbered, in the order given) or `tiles` (name tiles); anything else is ignored. |
 | `GET /catalog/rows/{row}` | `{"items":[Item],"total","offset"}`: one row, paged. |
 | `GET /catalog/series/{id}` | `{"series":Item,"seasons":[{"number","title","episodes"}]}` |
 | `GET /catalog/series/{id}/season/{n}` | `{"items":[Item],"total","offset"}`: episodes in order. |
