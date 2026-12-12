@@ -48,6 +48,9 @@ interface Skin {
 
     /** How the top of that page looks (see [TitleLook]); Classic's unless the skin says otherwise */
     val title: TitleLook get() = TitleLook()
+
+    /** How Search looks (see [SearchLook]); Classic's unless the skin says otherwise */
+    val search: SearchLook get() = SearchLook()
 }
 
 /** The top of a browse page. Every line keeps its height, so the rows under it never move. */

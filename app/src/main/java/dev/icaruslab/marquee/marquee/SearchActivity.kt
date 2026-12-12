@@ -11,6 +11,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
+import dev.icaruslab.marquee.marquee.skin.skinTab
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -24,11 +25,15 @@ import timber.log.Timber
  * field (Android's SearchView; the keyboard has its own mic key), "6 results", and the recent searches; under it the hero and the result
  * rows with full-size posters. Every add-on that can search is asked as you type.
  * Opened with [PICK] (Discover's + Add a title), OK on a poster brings that title back instead.
+ *
+ * A skin whose [dev.icaruslab.marquee.marquee.skin.SearchLook.matinee] is on (Modern) draws its own page from the same
+ * data: the app's letter keyboard and suggestions down the left while you type (the rows beside them), tabs on the page
+ * line (All, Movies, Shows, Collections with their counts), and the results searched as you type.
  */
 class SearchActivity : PageActivity() {
-    /** Search keeps the Classic look in every skin */
-    override val skin: dev.icaruslab.marquee.marquee.skin.Skin = dev.icaruslab.marquee.marquee.skin.Skins.classic
     override val area = "search"
+    /** The Modern page (SearchLook.matinee) */
+    private val matinee by lazy { skin.search.matinee }
     private val pick by lazy { intent.getBooleanExtra(PICK, false) }
     override val topLevel get() = !pick
 
@@ -46,6 +51,12 @@ class SearchActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (matinee) buildMatinee() else buildClassic()
+        afterBuild()
+    }
+
+    /** Classic: Android's search box and the TV's keyboard, the recent searches on the page line */
+    private fun buildClassic() {
         // Android's own SearchView: its text box, its magnifier and its clear (X) button. The TV's keyboard
         // (Gboard) owns every key while it is up: ▼ ▲ ◀ ▶ move over its keys and Back closes it. Once it is
         // closed, the frame's zones take the remote. Nothing here reads keys before the keyboard (docs/search.md).
@@ -101,7 +112,10 @@ class SearchActivity : PageActivity() {
         // ▼ from the search line: the frame's rule for every page (the results' first card, once laid out). A new answer
         // forgets where the remote was in the old one (show, clearResults).
         zones(lineZone, lineZone, results)
+    }
 
+    /** Both looks: the last search, the words typed, mic words */
+    private fun afterBuild() {
         // the last search is still there when you come back to Search
         val kept = if (pick) null else last
         // after the app was closed, the last search is asked again at once
@@ -111,8 +125,9 @@ class SearchActivity : PageActivity() {
         if (kept != null) {
             box.setText(kept.query)
             box.setSelection(kept.query.length)
-            rows.rows.addAll(kept.rows)
-            rows.swapIn(emptyList(), kept.rows, Row::title)
+            val shown = shownRows(kept.rows)
+            rows.rows.addAll(shown)
+            rows.swapIn(emptyList(), shown, Row::title)
             count.text = kept.count
         }
 
@@ -127,12 +142,16 @@ class SearchActivity : PageActivity() {
                 if (q.trim() != shownQuery) {
                     if (q.trim().length >= 2) narrow(q) else clearResults("")
                 }
-                // the fetch runs only on OK / the keyboard's Search key
+                // Classic: the fetch runs only on OK / the keyboard's Search key. Modern: once the typing pauses
+                if (matinee) {
+                    suggest()
+                    if (q.trim().length >= 2 && q.trim() != shownQuery) job = lifecycleScope.launch { kotlinx.coroutines.delay(TYPE_PAUSE_MS); search(q) }
+                }
             }
         })
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         showRecent()
-        box.requestFocus()
+        focusBox()
         if (again != null) {
             box.setText(again)
             box.setSelection(again.length)
@@ -140,6 +159,261 @@ class SearchActivity : PageActivity() {
             job = lifecycleScope.launch { search(again) }
         }
         spoken?.let { box.post { ask(it) } }
+    }
+
+    // ---- The Modern page (SearchLook.matinee) ----
+    private lateinit var keys: dev.icaruslab.marquee.marquee.skin.LetterKeys
+    private lateinit var keysPanel: android.widget.LinearLayout
+    private lateinit var keysZone: Zone
+    private lateinit var suggestHead: TextView
+    private val suggestions = mutableListOf<TextView>()
+    private val tabViews = mutableListOf<TextView>()
+    /** The tab picked: [TAB_ALL], [TAB_MOVIES], [TAB_SHOWS] or [TAB_COLLECTIONS] */
+    private var tab = TAB_ALL
+    /** Every row of the answer, before the tab picks from it */
+    private var full: List<Row> = emptyList()
+    /** The keyboard is out (the rows sit beside it) */
+    private var typing = false
+    /** Where the hero and the rows start with the keyboard put away */
+    private var heroStart = -1
+    private var rowsStart = -1
+
+    private fun buildMatinee() {
+        // the words typed: shown in a box on the page line, typed only by the app's keyboard (never the TV's)
+        box = EditText(this).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            showSoftInputOnFocus = false
+            isSingleLine = true
+            textSize = 15f
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.MUTED)
+            hint = if (pick) "A movie or show you liked" else "Titles, people, collections"
+            background = round(Ui.SURFACE_2, 18, this@SearchActivity)
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            val d = androidx.core.content.ContextCompat.getDrawable(context, dev.icaruslab.marquee.R.drawable.ic_mq_search)!!.mutate()
+            d.setTint(Ui.MUTED); d.setBounds(0, 0, dp(16), dp(16))
+            setCompoundDrawablesRelative(d, null, null, null)
+            compoundDrawablePadding = dp(8)
+        }
+        count = label("", 11f, Ui.MUTED)
+        recentWord = label("")
+        val tabRow = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        TAB_NAMES.forEachIndexed { i, n ->
+            val t = skinTab(n, 14f).apply {
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                isSelected = i == tab
+                // the remote on a tab shows it: the rows under it change at once
+                setOnFocusChangeListener { _, has -> if (has && tab != i) pickTab(i) }
+                setOnClickListener { pickTab(i) }
+                visibility = if (i == TAB_ALL) View.VISIBLE else View.GONE
+            }
+            tabViews += t
+            tabRow.addView(t, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(4) })
+        }
+        line = PageLine(this).add(box, width = dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH)).add(tabRow).add(count, push = true)
+        hero = skin.hero(this)
+        list = rowsList(this, rows)
+        val frame = skin.browse(this, line, hero, list)
+
+        // down the left while typing: the keyboard, then the suggestions (or the recent searches)
+        keys = dev.icaruslab.marquee.marquee.skin.LetterKeys(this) { type(it) }
+        keysPanel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundColor(Ui.BG)
+            setPadding(dp(Ui.EDGE), dp(10), dp(KEYS_GAP), 0)
+            clipChildren = false; clipToPadding = false
+            addView(keys.view, android.widget.LinearLayout.LayoutParams(dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            suggestHead = label("", 10f, Ui.MUTED, bold = true).apply { letterSpacing = 0.15f }
+            addView(suggestHead, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16); bottomMargin = dp(4) })
+            repeat(SUGGESTIONS) {
+                val sv = label("", 14f, Ui.TEXT).apply {
+                    isFocusable = true
+                    isClickable = true
+                    setPadding(dp(6), dp(4), dp(6), dp(4))
+                    background = android.graphics.drawable.StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL_FOCUSED, 6, this@SearchActivity))
+                        addState(intArrayOf(), round(android.graphics.Color.TRANSPARENT, 6, this@SearchActivity))
+                    }
+                    setOnClickListener { v -> (v.tag as? String)?.let { q -> searchNow(q) } }
+                    visibility = View.GONE
+                }
+                suggestions += sv
+                addView(sv, android.widget.LinearLayout.LayoutParams(dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+        }
+        val page = android.widget.FrameLayout(this)
+        page.addView(frame, match())
+        page.addView(keysPanel, android.widget.FrameLayout.LayoutParams(dp(Ui.EDGE + dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH + KEYS_GAP), android.widget.FrameLayout.LayoutParams.MATCH_PARENT).apply {
+            topMargin = dp(Ui.LINE_TOP + Ui.LINE_H)
+        })
+        setFrame(page)
+
+        // the zones: the keyboard (and suggestions) on the left, the tabs on the line, the rows
+        val lineZone = zone("line", line.view) { entry = { tabViews.getOrNull(tab)?.takeIf { it.isShown } ?: tabViews[TAB_ALL] } }
+        keysZone = zone("keys", keysPanel) { entry = { keys.first } }
+        results = rowsZone("results", list)
+        keysZone.up = Exit.To { lineZone }
+        keysZone.right = Exit.To { results }
+        lineZone.down = Exit.To { results }
+        lineZone.left = Exit.Do { openKeys() }
+        results.up = Exit.To { lineZone }
+        // ◀ past the first card and Back bring the keyboard out again
+        results.left = Exit.Do { openKeys() }
+        results.back = Exit.Do { openKeys() }
+        zones(keysZone, keysZone, lineZone, results)
+        // the keyboard steps aside once the remote is on the rows or the tabs, and comes back with it
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            if (now == null) return@addOnGlobalFocusChangeListener
+            when {
+                keysZone.contains(now) -> typingOn(true)
+                results.contains(now) -> typingOn(false)
+            }
+        }
+        list.post { typingOn(true) }
+    }
+
+    /** The keyboard out (the hero and rows beside it) or put away (the page at full width) */
+    private fun typingOn(on: Boolean) {
+        val h = hero.view.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+        val r = list.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+        if (heroStart < 0) { heroStart = h.marginStart; rowsStart = r.marginStart }
+        if (on == typing) return
+        typing = on
+        val shift = if (on) dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH + KEYS_GAP) else 0
+        h.marginStart = heroStart + shift
+        r.marginStart = rowsStart + shift
+        hero.view.layoutParams = h
+        list.layoutParams = r
+        keysPanel.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    /** The keyboard comes out and takes the remote */
+    private fun openKeys() {
+        typingOn(true)
+        keysPanel.post { focus(keysZone) }
+    }
+
+    /** Where the remote goes to type: the box (Classic) or the keyboard (Modern) */
+    private fun focusBox() { if (matinee) openKeys() else box.requestFocus() }
+
+    /** A key of the app's keyboard (or a hardware key): the words change and are searched once the typing pauses */
+    private fun type(k: String) {
+        val now = box.text.toString()
+        val next = when (k) {
+            dev.icaruslab.marquee.marquee.skin.LetterKeys.DELETE -> now.dropLast(1)
+            dev.icaruslab.marquee.marquee.skin.LetterKeys.CLEAR -> ""
+            " " -> if (now.isEmpty() || now.endsWith(" ")) now else "$now "
+            else -> now + k
+        }
+        if (next != now) { box.setText(next); box.setSelection(next.length) }
+    }
+
+    /** A suggestion or a recent search: those words, searched now, the remote on the results */
+    private fun searchNow(q: String) {
+        box.setText(q); box.setSelection(q.length)
+        remember(q)
+        job?.cancel()
+        job = lifecycleScope.launch { search(q); goToResults() }
+    }
+
+    /** Letters, digits, space and delete from a keyboard or the remote's number keys type into the Modern box */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (matinee && event.action == KeyEvent.ACTION_DOWN) {
+            val c = event.unicodeChar.takeIf { it != 0 }?.toChar()?.lowercaseChar()
+            val k = when {
+                event.keyCode == KeyEvent.KEYCODE_DEL -> dev.icaruslab.marquee.marquee.skin.LetterKeys.DELETE
+                c != null && (c.isLetterOrDigit() || c == ' ') -> c.toString()
+                else -> null
+            }
+            if (k != null) { type(k); if (!typing) openKeys(); return true }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * The suggestions under the keyboard: the result titles holding the words typed (the matching part in bold),
+     * or, with nothing typed, the recent searches. OK searches it.
+     */
+    private fun suggest() {
+        if (!matinee) return
+        val q = box.text.toString().trim()
+        val n = norm(q)
+        val words: List<String> = if (q.isEmpty()) history().take(SUGGESTIONS)
+            else full.filter { it.kind != "pending" }.flatMap { it.items }.map { it.name }.filter { it.isNotEmpty() && n in norm(it) }
+                .distinctBy { norm(it) }.take(SUGGESTIONS)
+        suggestHead.text = when { words.isEmpty() -> ""; q.isEmpty() -> "RECENT"; else -> "SUGGESTIONS" }
+        suggestions.forEachIndexed { i, v ->
+            val w = words.getOrNull(i)
+            v.tag = w
+            v.visibility = if (w == null) View.GONE else View.VISIBLE
+            if (w != null) v.text = boldMatch(w, q)
+        }
+    }
+
+    /** [name] with the first place it holds [q] in bold (case and punctuation aside) */
+    private fun boldMatch(name: String, q: String): CharSequence {
+        val at = if (q.isEmpty()) -1 else name.lowercase().indexOf(q.lowercase())
+        if (at < 0) return name
+        return android.text.SpannableString(name).apply {
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at, at + q.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /**
+     * The rows the picked tab shows, from every row of the answer ([full] keeps them all). Movies and Shows keep each
+     * row's titles of that kind (a person's work, the titles matching); Collections keeps the collections rows.
+     * The tabs' counts are painted here too; a tab with nothing in it is hidden (All always shows).
+     */
+    private fun shownRows(all: List<Row>): List<Row> {
+        if (!matinee) return all
+        full = all
+        val real = all.filter { it.kind != "pending" }
+        fun titles(type: String) = real.filter { it.kind != "collections" }.flatMap { r -> r.items.filter { it.type == type } }.distinctBy { it.id }.size
+        val counts = intArrayOf(
+            real.flatMap { it.items }.distinctBy { it.id }.size,
+            titles("movie"),
+            titles("series"),
+            real.filter { it.kind == "collections" }.flatMap { it.items }.distinctBy { it.id }.size,
+        )
+        tabViews.forEachIndexed { i, t ->
+            t.text = tabText(TAB_NAMES[i], counts[i])
+            t.visibility = if (i == TAB_ALL || counts[i] > 0) View.VISIBLE else View.GONE
+        }
+        // a tab that emptied: back to All
+        if (tab != TAB_ALL && counts[tab] == 0) { tab = TAB_ALL; tabViews.forEachIndexed { i, t -> t.isSelected = i == tab } }
+        return when (tab) {
+            TAB_MOVIES -> keepType(all, "movie")
+            TAB_SHOWS -> keepType(all, "series")
+            TAB_COLLECTIONS -> all.filter { it.kind == "collections" }
+            else -> all
+        }
+    }
+
+    private fun keepType(all: List<Row>, type: String) = all.filter { it.kind != "collections" && it.kind != "pending" }
+        .mapNotNull { r -> r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { if (it.size == r.items.size) r else r.copy(items = it) } }
+
+    private fun tabText(name: String, n: Int): CharSequence {
+        if (n <= 0) return name
+        val s = android.text.SpannableStringBuilder(name).append("  ")
+        val at = s.length
+        s.append(n.toString())
+        s.setSpan(android.text.style.RelativeSizeSpan(0.8f), at, s.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return s
+    }
+
+    /** A tab picked: the rows change in place (swapIn), the remote stays on the tab */
+    private fun pickTab(i: Int) {
+        tab = i
+        tabViews.forEachIndexed { j, t -> t.isSelected = j == i }
+        val next = shownRows(full)
+        val before = rows.rows.toList()
+        rows.rows.clear()
+        rows.rows.addAll(next)
+        rows.swapIn(before, next, Row::title)
+        forget(results)
+        list.scrollToPosition(0)
+        next.firstOrNull { it.kind != "pending" }?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
     }
 
     /** The query of an ACTION_SEARCH intent (the remote's mic), or null */
@@ -157,7 +431,7 @@ class SearchActivity : PageActivity() {
         Timber.tag("MarqueeVoice").i("search intent (${q.length} chars)")
         box.setText(q)
         box.setSelection(q.length)
-        box.requestFocus()
+        focusBox()
         remember(q)
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
         job?.cancel()
@@ -166,6 +440,7 @@ class SearchActivity : PageActivity() {
 
     /** The remote's Search key while Search is open: the remote goes to the box and its keyboard opens */
     fun searchKey() {
+        if (matinee) { openKeys(); return }
         box.requestFocus()
         box.post {
             @Suppress("DEPRECATION")
@@ -185,6 +460,7 @@ class SearchActivity : PageActivity() {
 
     private fun clearResults(status: String) {
         shownQuery = ""
+        if (matinee) shownRows(emptyList())
         forget(results)
         val before = rows.rows.toList()
         rows.rows.clear()
@@ -236,6 +512,7 @@ class SearchActivity : PageActivity() {
     }
 
     private fun showRecent() {
+        if (matinee) { suggest(); return }
         for (r in recents) line.view.removeView(r)
         recents.clear()
         val past = history().take(RECENT_SHOWN)
@@ -245,7 +522,7 @@ class SearchActivity : PageActivity() {
                 setPadding(dp(9), dp(3), dp(9), dp(3))
                 setOnClickListener { box.setText(q); box.setSelection(q.length); remember(q); job?.cancel(); job = lifecycleScope.launch { search(q); goToResults() } }
                 // Hold OK forgets it
-                setOnLongClickListener { saveHistory(history().filterNot { it == q }); showRecent(); recents.firstOrNull()?.requestFocus() ?: box.requestFocus(); true }
+                setOnLongClickListener { saveHistory(history().filterNot { it == q }); showRecent(); recents.firstOrNull()?.requestFocus() ?: focusBox(); true }
             }
             recents += chip
             line.add(chip)
@@ -270,7 +547,7 @@ class SearchActivity : PageActivity() {
         }
         fun show(done: Boolean) {
             if (held && !done && !titlesIn) return
-            val next = ranked(fresh + (if (done) emptyList() else pending()), q)
+            val next = shownRows(ranked(fresh + (if (done) emptyList() else pending()), q))
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
@@ -281,6 +558,7 @@ class SearchActivity : PageActivity() {
             if (list.focusedChild == null) { list.scrollToPosition(0); forget(results) }
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull { it.kind != "pending" }?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
+            if (matinee) suggest()
         }
         shownQuery = q
         val gen = ++searches
@@ -370,6 +648,8 @@ class SearchActivity : PageActivity() {
         show(true)
         Timber.tag("Marquee").i("search \"$q\": shown=${this.rows.rows.map { "${it.title}:${it.items.size}" }} found=$found")
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
+        // Modern: the tabs carry the counts; the line only speaks when nothing was found
+        if (matinee && found > 0) count.text = ""
         if (!pick) { last = Kept(q, fresh.toList(), count.text.toString()); prefs.edit().putString("last_search", q).apply() }
     }
 
@@ -443,6 +723,16 @@ class SearchActivity : PageActivity() {
         const val PICKED_TYPE = "picked_type"
         const val PICKED_NAME = "picked_name"
         private const val RECENT_SHOWN = 3
+        /** Modern: the typing pause after which the words are searched, in ms */
+        private const val TYPE_PAUSE_MS = 600L
+        /** Modern: the suggestions under the keyboard, and the room between the keyboard and the rows (dp) */
+        private const val SUGGESTIONS = 5
+        private const val KEYS_GAP = 24
+        private const val TAB_ALL = 0
+        private const val TAB_MOVIES = 1
+        private const val TAB_SHOWS = 2
+        private const val TAB_COLLECTIONS = 3
+        private val TAB_NAMES = listOf("All", "Movies", "Shows", "Collections")
 
         /** The last search and its rows, while the app runs: Search opens showing them */
         private class Kept(val query: String, val rows: List<Row>, val count: String)

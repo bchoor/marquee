@@ -62,6 +62,9 @@ object ModernSkin : Skin {
         plotSp = 14f, plotLines = 3, plotW = 0, matinee = true,
         collNameSp = 34f, collMetaSp = 14f, collDescSp = 14f, collDescLines = 3)
 
+    // Search: the letter keyboard and suggestions on the left while you type, tabs on the page line
+    override val search = dev.icaruslab.marquee.marquee.skin.SearchLook(matinee = true)
+
     private const val ART_W = 720
     private const val ART_H = 400
     private const val HERO_TOP = 30
