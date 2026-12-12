@@ -868,7 +868,7 @@ open class TitleActivity : PageActivity() {
         playButton = icon(Icons.PLAY, "Play").apply { setOnClickListener { pick()?.let { play(it) } } }
         if (mode == Mode.MOVIE || mode == Mode.EPISODE) list += playButton else playButton.visibility = View.GONE
         // mock 2026-11-28: Resume, restart, +, thumbs up, thumbs down, Trailer, More like this, Download
-        if (mode == Mode.MOVIE) list += icon(Icons.RESTART, "Play from the start").apply {
+        if (mode == Mode.MOVIE || (mode == Mode.SHOW && matinee)) list += icon(Icons.RESTART, "Play from the start").apply {
             visibility = View.GONE
             setOnClickListener { pick()?.let { startOver = true; play(it) } }
             restartButton = this
@@ -1354,8 +1354,9 @@ open class TitleActivity : PageActivity() {
     private lateinit var mSeasonScroll: View
     private lateinit var mSourcesBox: FrameLayout
     private lateinit var mBody: LinearLayout
-    private var mSourcesChip: TextView? = null
-    private var mStripTag: TextView? = null
+    private lateinit var mProgress: LinearLayout
+    private lateinit var mProgressBar: View
+    private lateinit var mProgressLeft: TextView
     private lateinit var mEmpty: TextView
     /** The drawer's middle: the rows, or the sources in their place (Bikram, 2026-12-12: pick a source like a cast member) */
     private lateinit var mListBox: FrameLayout
@@ -1373,7 +1374,7 @@ open class TitleActivity : PageActivity() {
     private var drawerTabsZone: Zone? = null
 
     // no Trailers tab: the trailer button sits in the icon row (Bikram, 2026-12-12)
-    private fun matineeTabs() = if (mode == Mode.MOVIE) listOf(LIKE, CAST) else listOf(EPISODES, LIKE, CAST)
+    private fun matineeTabs() = listOf(EPISODES, LIKE, CAST)
     private fun matineeTabName(t: Int) = when (t) {
         EPISODES -> if (mode == Mode.MOVIE) "Sources" else "Episodes"
         LIKE -> "Similar titles"; CAST -> "Cast"; else -> "Trailers"
@@ -1387,7 +1388,6 @@ open class TitleActivity : PageActivity() {
      * reads, parses and plays stays one code path; only where things sit differs.
      */
     private fun buildMatinee(page: FrameLayout) {
-        if (mode == Mode.MOVIE) tabNow = LIKE
         val look = skin.title
         if (!::rowsList.isInitialized) rowsList = scrollList(this).apply { itemAnimator = null; layoutManager = KeylineLayout(context); adapter = rows }
         // the hero: name, story, meta line, people, then the buttons and the big Resume
@@ -1415,18 +1415,18 @@ open class TitleActivity : PageActivity() {
             setOnLongClickListener { openPanel(); true }
         }
         mResumeText = findTexts(mResume).first()
-        if (mode == Mode.MOVIE && testCue == "b") {
-            // a film: Resume and, beside it, a chip that says what Resume plays and that there are more; ▶ or OK slides the sources in
-            mResume.minimumWidth = dp(RESUME_W_FILM)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-            row.addView(mResume)
-            val chip = pillButton(null, "Sources  ›").apply { isFocusable = true; setOnClickListener { openPanel() } }
-            mSourcesChip = findTexts(chip).first()
-            row.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
-            mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-        } else mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        // how far you are: a thin bar under Resume and the time left (hidden until there is progress)
+        mProgress = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
+        val track = FrameLayout(this).apply { background = round(Ui.TRACK, 2, this@TitleActivity) }
+        mProgressBar = View(this).apply { background = round(Ui.ACCENT, 2, this@TitleActivity) }
+        track.addView(mProgressBar, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
+        mProgress.addView(track, LinearLayout.LayoutParams(dp(RESUME_W - 20), dp(4)))
+        mProgressLeft = label("", 13f, Ui.MUTED, lines = 1)
+        mProgress.addView(mProgressLeft, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
+        mHeroButtons.addView(mProgress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); marginStart = dp(10) })
         hero.addView(mHeroButtons, column(top = 22))
-        page.addView(hero, FrameLayout.LayoutParams(dp(if (mode == Mode.MOVIE) HERO_W_FILM else HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+        page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
         })
         mHeroParts += hero
@@ -1480,22 +1480,11 @@ open class TitleActivity : PageActivity() {
         body.addView(mSourcesBox, LinearLayout.LayoutParams(dp(Ui.PANEL_W), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(16) })
         mBody = body
         if (mode == Mode.MOVIE) {
-            // a film: the page stays full-screen; ▶ from Resume slides the sources panel in from the right edge
-            body.removeView(mSourcesBox)
-            // at rest: drawn already, parked off the right edge with a ghosted strip showing, ready to slide in
-            mSourcesBox.alpha = GHOST
-            mSourcesBox.translationX = dp(Ui.PANEL_W_MOVIE + FILM_END - PEEK).toFloat()
-            if (testCue == "a") {
-                val tag = label("SOURCES  ‹", 13f, Ui.MUTED, bold = true, lines = 1).apply {
-                    letterSpacing = 0.2f; gravity = Gravity.CENTER; rotation = -90f; translationX = dp((300 - PEEK) / 2).toFloat()
-                }
-                mStripTag = tag
-                page.addView(tag, FrameLayout.LayoutParams(dp(300), dp(PEEK), Gravity.END or Gravity.CENTER_VERTICAL))
-            }
-            page.addView(mSourcesBox, FrameLayout.LayoutParams(dp(Ui.PANEL_W_MOVIE), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
-                // full height, with a little air top and bottom (Bikram, 2026-12-12)
-                topMargin = dp(FILM_END); bottomMargin = dp(FILM_END); marginEnd = dp(FILM_END)
-            })
+            // a film: no episodes, so its Sources tab opens the drawer on the sources alone, from the left edge
+            // (under the tabs) across the screen; the filter sidebar slides in from the right as ever
+            listBox.visibility = View.GONE
+            mSourcesBox.alpha = 1f
+            mSourcesBox.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(SLIDE + Ui.EDGE / 2) }
         }
         mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(SLIDE), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(16)
@@ -1563,7 +1552,7 @@ open class TitleActivity : PageActivity() {
         for (strip in listOf(mTabs, mDrawerTabs)) for (i in 0 until strip.childCount) strip.getChildAt(i).let { it.isSelected = it.tag == t }
         mSeasonScroll.visibility = if (t == EPISODES && mode == Mode.SHOW) View.VISIBLE else View.GONE
         // a film's first tab is its sources; any other tab puts the rows back
-        if (mode == Mode.SHOW) sourcesShown(false)
+        sourcesShown(mode == Mode.MOVIE && t == EPISODES)
         if (panelOut) return
         if (t == EPISODES) showSeason(season) else {
             rowsGen++
@@ -1631,24 +1620,22 @@ open class TitleActivity : PageActivity() {
         if (!matinee || !::mResumeText.isInitialized) return
         val resume = resumeMs() > 30_000
         val words = if (resume) "Resume" else "Play"
-        if (mode == Mode.MOVIE && testCue == "c") {
-            val best = pick()
-            val q = best?.let { listOf(it.resLabel, when { it.dv && !it.dv7 -> "DV"; it.hdr -> "HDR"; else -> "" }).filter { p -> p.isNotEmpty() }.joinToString(" ") }.orEmpty()
-            mResumeText.text = listOf(words, q).filter { it.isNotEmpty() }.joinToString("  ·  ") + "   ›"
-            return
+        // what it plays: the episode (a show), and the source it will use: quality and add-on (Bikram, 2026-12-12)
+        val ep = if (mode == Mode.SHOW && videoId.isNotEmpty()) seasonEpisode(videoId).let { (s, e) -> "S$s E$e" } else ""
+        // "4K DV Atmos (27.1 GB) [Add-on A]"
+        val src = pick()?.let { b ->
+            val q = listOf(b.resLabel.takeIf { it != "?" }.orEmpty(), when { b.dv && !b.dv7 -> "DV"; b.hdr -> "HDR"; else -> "" },
+                if (b.audio.contains("Atmos")) "Atmos" else "").filter { it.isNotEmpty() }.joinToString(" ")
+            listOf(q, if (b.size.isNotEmpty()) "(${b.size})" else "", "[${b.addon.name}]").filter { it.isNotEmpty() }.joinToString(" ")
+        }.orEmpty()
+        val pct = if (videoId.isEmpty()) 0f else progressOf(videoId)
+        if (::mProgress.isInitialized) {
+            mProgress.visibility = if (resume && pct > 0f) View.VISIBLE else View.GONE
+            val left = minutesLeft(videoId)
+            mProgressLeft.text = listOf("${(pct * 100).toInt()}% watched", if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+            mProgressBar.post { mProgressBar.layoutParams = mProgressBar.layoutParams.apply { width = ((mProgressBar.parent as View).width * pct).toInt() }; mProgressBar.requestLayout() }
         }
-        mResumeText.text = if (mode == Mode.SHOW && videoId.isNotEmpty()) "$words  ·  ${seasonEpisode(videoId).let { (s, e) -> "S$s E$e" }}" else words
-    }
-
-    /** A film's chip by Resume: "4K DV · 4 sources ›", the quality Resume plays and how many there are */
-    private fun paintSourcesChip() {
-        val n = adapter.items.size + adapter.more
-        mStripTag?.text = if (n > 0) "SOURCES  $n  ‹" else "SOURCES  ‹"
-        if (mode == Mode.MOVIE && testCue == "c") paintResume()
-        val chip = mSourcesChip ?: return
-        val best = pick()
-        val q = best?.let { listOf(it.resLabel, when { it.dv && !it.dv7 -> "DV"; it.hdr -> "HDR"; else -> "" }).filter { p -> p.isNotEmpty() }.joinToString(" ") }.orEmpty()
-        chip.text = listOf(q, if (n > 0) "$n source${if (n == 1) "" else "s"}" else "Sources").filter { it.isNotEmpty() }.joinToString("  ·  ") + "  ›"
+        mResumeText.text = listOf(words, ep, src).filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
@@ -1665,7 +1652,7 @@ open class TitleActivity : PageActivity() {
      */
     private fun matineeSources(on: Boolean) {
         if (on) {
-            if (!drawerOpen && mode == Mode.SHOW) openDrawer(EPISODES)
+            if (!drawerOpen) { openDrawer(EPISODES); if (mode == Mode.MOVIE) return }
             if (mode == Mode.SHOW) {
                 val r = (currentFocus?.let { rowsList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
                 if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id)
@@ -1675,33 +1662,26 @@ open class TitleActivity : PageActivity() {
         } else {
             if (!panelOut) return
             sourcesShown(false)
-            if (mode == Mode.MOVIE) mResume.requestFocus() else listZone?.let { focus(it) }
+            if (mode == Mode.MOVIE) closeDrawer() else listZone?.let { focus(it) }
         }
     }
 
     private fun sourcesShown(on: Boolean) {
         panelOut = on
         val film = mode == Mode.MOVIE
-        // a show's other tabs hide the sources; a film shows them on its page. Each fade runs on a GPU layer (smooth)
-        if (!film) mSourcesBox.visibility = if (tabNow == EPISODES) View.VISIBLE else View.GONE
+        // a show's other tabs hide the sources, a film's too. Each move and fade runs on a GPU layer (smooth)
+        mSourcesBox.visibility = if (tabNow == EPISODES) View.VISIBLE else View.GONE
         panel.visibility = View.VISIBLE
         panel.translationX = 0f
-        if (film) for (v in mHeroParts) v.animate().alpha(if (on) MUTED_LIST else 1f).setDuration(220).withLayer().start()
         if (on) mEmpty.visibility = View.GONE
+        if (film) return
         val d = 220L
-        if (!film) mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).withLayer().start()
-        if (!film) mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).withLayer().start()
+        mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).withLayer().start()
+        mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).withLayer().start()
         // the episodes dim, all but the one whose sources these are
         val mine = rows.items.indexOfFirst { it.id == videoId }.let { rowView(it) }
-        for (i in 0 until rowsList.childCount) rowsList.getChildAt(i).let { it.animate().alpha(if (on && !film && it != mine) MUTED_LIST else 1f).setDuration(d).withLayer().start() }
-
-        if (film) {
-            // the panel slides in from the right edge, and back out; the best-source card makes way
-            val parked = dp(Ui.PANEL_W_MOVIE + FILM_END - PEEK).toFloat()
-            mSourcesBox.visibility = View.VISIBLE
-            mStripTag?.animate()?.alpha(if (on) 0f else 1f)?.setDuration(d)?.withLayer()?.start()
-            mSourcesBox.animate().translationX(if (on) 0f else parked).alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
-        } else mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
+        for (i in 0 until rowsList.childCount) rowsList.getChildAt(i).let { it.animate().alpha(if (on && it != mine) MUTED_LIST else 1f).setDuration(d).withLayer().start() }
+        mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
     }
 
     private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
@@ -2859,7 +2839,7 @@ open class TitleActivity : PageActivity() {
     private fun paintHeading() {
         if (!::summary.isInitialized) return
         waiting()
-        paintSourcesChip()
+        paintResume()
         // each group with ticks: what's ticked, in the chips' order
         val parts = groups().mapNotNull { g ->
             val p = pickedIn(g)
@@ -3462,14 +3442,6 @@ open class TitleActivity : PageActivity() {
         private const val EPISODES = 0
         private const val BLOCK = 100
         private const val HERO_W = 480
-        /** A film's hero leaves room for its ghosted sources on the right */
-        private const val HERO_W_FILM = 420
-        private const val FILM_END = 24
-        private const val RESUME_W_FILM = 220
-        /** Debug builds (emulator mockups): how a film's page shows its sources are there: "a" labelled strip, "b" chip, "c" on Resume */
-        var testCue = "b"
-        /** How much of a film's parked sources panel shows at the right edge */
-        private const val PEEK = 40
         private const val HERO_TOP = 64
         private const val RESUME_W = 300
         private const val YOUR_W = 280
