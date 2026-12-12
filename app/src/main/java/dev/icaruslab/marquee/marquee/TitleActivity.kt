@@ -1482,15 +1482,18 @@ open class TitleActivity : PageActivity() {
             // not the whole width: cards that long read badly on a big screen
             mSourcesBox.layoutParams = LinearLayout.LayoutParams(dp(FILM_SOURCES_W), LinearLayout.LayoutParams.MATCH_PARENT)
         }
-        mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(slide()), FrameLayout.LayoutParams.MATCH_PARENT).apply {
+        // the body slides left inside a frame that ends at the menu's edge, so what slides out never shows under the menu
+        val clip = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
+        clip.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(slide()), FrameLayout.LayoutParams.MATCH_PARENT))
+        mDrawer.addView(clip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(16)
         })
         page.addView(mDrawer, match())
         paintSeasonList()
     }
 
-    /** How far the drawer slides for the sources: past the seasons (a show); a collection has none, so its sources sit on screen */
-    private fun slide() = if (mode == Mode.COLLECTION) 0 else SLIDE
+    /** How far the drawer slides for the sources: past the seasons (a show), or (a collection) most of the sources' width, so the film cards get the room */
+    private fun slide() = if (mode == Mode.COLLECTION) Ui.PANEL_W - COLL_PEEK else SLIDE
 
     private fun findTexts(v: View): List<TextView> = when (v) {
         is TextView -> listOf(v)
@@ -3495,6 +3498,8 @@ open class TitleActivity : PageActivity() {
         private const val SEASONS_W = 230
         /** How far the drawer slides left to light the sources: the seasons keep a sliver */
         private const val SLIDE = SEASONS_W - 48
+        /** How much of a collection's sources shows at the right edge before ▶ slides them in */
+        private const val COLL_PEEK = 260
         private const val GHOST = 0.35f
         private const val MUTED_LIST = 0.45f
         private const val DRAWER_ALPHA = 245

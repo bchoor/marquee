@@ -421,6 +421,26 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     /** 0 an episode's still, 1 a small poster, 2 a film card: the big poster with its people and what OK does */
     override fun getItemViewType(position: Int) = if (!items[position].poster) 0 else if (big) 2 else 1
 
+    /** The film card the remote is on (or was, before it moved to the sources): the only one shown open */
+    private var openId = ""
+
+    /**
+     * A film card open (the selected one: big poster, people, three lines of story, the Resume row)
+     * or shut (small poster, title, facts, one line of story).
+     */
+    private fun fold(h: Holder, open: Boolean) {
+        val ctx = h.row.context
+        (h.thumb.layoutParams as LinearLayout.LayoutParams).let { lp ->
+            val w = ctx.dp(if (open) OPEN_W else SHUT_W); val ht = ctx.dp(if (open) OPEN_H else SHUT_H)
+            if (lp.width != w || lp.height != ht) { lp.width = w; lp.height = ht; h.thumb.layoutParams = lp }
+        }
+        h.title.textSize = if (open) 22f else 16f
+        if (!open) { h.people.visibility = View.GONE; h.people2.visibility = View.GONE }
+        h.desc.maxLines = if (open) 3 else 1
+        h.desc.textSize = if (open) 14f else 12.5f
+        h.resume?.view?.visibility = if (open) View.VISIBLE else View.GONE
+    }
+
     /** The picture's width for a row kind */
     private fun picW(type: Int) = when (type) { 2 -> FilmRows.BIG_W; 1 -> 36; else -> if (big) 150 else 96 }
 
@@ -497,7 +517,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
         // everything the row shows (Smooth lists check, debug builds)
         listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.skeleton,
-            r.people, r.tag, r.action, r.left, r.src, r.id == chosen, r.id == startingId) }) {
+            r.people, r.tag, r.action, r.left, r.src, r.id == openId, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
@@ -538,9 +558,12 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         }
         h.tag.visibility = if (h.tag.childCount > 0) View.VISIBLE else View.GONE
         h.resume?.set(r.action, if (r.done) 0f else r.progress, r.left, r.src)
-        val w = ctx.dp(picW(h.itemViewType)) - ctx.dp(8)
+        val open = film && r.id == openId
+        if (film) fold(h, open)
+        val w = ctx.dp(if (film) (if (open) OPEN_W else SHUT_W) else picW(h.itemViewType)) - ctx.dp(8)
         val p = r.progress.coerceIn(0f, 1f)
-        val shows = p > 0f && !r.done && !trailer && !film
+        // a film card shows its progress in the Resume row when open, on its poster when shut
+        val shows = p > 0f && !r.done && !trailer && !open
         h.track.visibility = if (shows) View.VISIBLE else View.GONE
         h.bar.visibility = h.track.visibility
         h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (w * p).toInt() }
@@ -551,10 +574,25 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.row.contentDescription = r.title + (if (r.next && !trailer) " · up next" else "") + (if (r.done && !trailer) " · watched" else "")
         h.row.setOnFocusChangeListener { _, has ->
             h.title.scrollOnce(has)
+            // a film card opens with the remote and stays open while the remote is on its sources
+            if (has && film && openId != r.id) {
+                val was = items.indexOfFirst { it.id == openId }
+                openId = r.id
+                if (was >= 0) notifyItemChanged(was)
+                notifyItemChanged(h.bindingAdapterPosition)
+            }
             if (has && !skel) onFocus(r)
         }
         h.row.setOnClickListener { onPick(r) }
         h.row.setOnLongClickListener { v -> onHold(r, v); true }
+    }
+
+    companion object {
+        /** A film card's poster, open and shut */
+        const val OPEN_W = 150
+        const val OPEN_H = 225
+        const val SHUT_W = 64
+        const val SHUT_H = 96
     }
 }
 
