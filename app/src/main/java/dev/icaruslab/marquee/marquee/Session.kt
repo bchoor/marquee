@@ -223,10 +223,12 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
                   /** Home's posters (100 dp), on every page of rows */
                   private val compact: Boolean = true,
                   /** The skin the cards are drawn in: the page's own (Search keeps Classic), read when the first row is made */
-                  skinOf: () -> dev.icaruslab.marquee.marquee.skin.Skin = { Skins.current }) : RecyclerView.Adapter<RowsAdapter.Holder>() {
+                  skinOf: () -> dev.icaruslab.marquee.marquee.skin.Skin = { Skins.current },
+                  /** The remote's poster opens into a Spotlight card (Modern's Search and a person's page) */
+                  private val spotlight: Boolean = false) : RecyclerView.Adapter<RowsAdapter.Holder>() {
     val rows = mutableListOf<Row>()
     private val skin by lazy(skinOf)
-    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16); setMaxRecycledViews(3, 16) }
+    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16); setMaxRecycledViews(3, 16); setMaxRecycledViews(6, 24) }
 
     /**
      * Each row's own sideways place (its first card on screen and that card's offset), kept as the row scrolls, and put
@@ -313,7 +315,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         if (cards != null && holder.shows == row.title && cards.display == row.display && (cards.wide == row.wide || row.display == "tiles") && cards.below == below && cards.resume == resume) cards.set(row.items)
         else {
             if (holder.shows != row.title) keep(holder)
-            holder.list.adapter = skin.cards(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume, display = row.display)
+            holder.list.adapter = skin.cards(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume, display = row.display, spotlight = spotlight)
         }
         holder.shows = row.title
         putBack(holder)

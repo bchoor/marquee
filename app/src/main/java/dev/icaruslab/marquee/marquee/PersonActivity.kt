@@ -29,7 +29,7 @@ class PersonActivity : PageActivity() {
     override val area = HomeActivity.MOVIES
     override val topLevel = false
 
-    private val rows = RowsAdapter({ focused(it) }, { Session.open(this, it) }, skinOf = { skin })
+    private val rows = RowsAdapter({ focused(it) }, { Session.open(this, it) }, skinOf = { skin }, spotlight = true)
     private lateinit var list: RecyclerView
     private lateinit var backdrop: ImageView
     private lateinit var portrait: ImageView

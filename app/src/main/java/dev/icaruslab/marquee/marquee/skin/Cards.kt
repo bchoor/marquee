@@ -44,7 +44,9 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                     * The look the source asked for (docs/design.md): "ranked", a big number beside each poster, in the
                     * order given; "tiles", wide tiles with the name large on the art. "" for the cards' own shape.
                     */
-                   override val display: String = "") :
+                   override val display: String = "",
+                   /** The remote's poster opens into a [Spotlight] card (size Row) beside its picture: Modern's Search */
+                   private val spotlight: Boolean = false) :
     CardRow<Cards.Holder>() {
     private val ranked = display == "ranked" && !wide
     private val tiles = display == "tiles" && wide
@@ -64,7 +66,9 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                  /** [CardLook.posterName]: the name under a poster; [CardLook.logoOnArt]: the logo on a Continue watching picture */
                  val name: android.widget.TextView? = null, val logo: ImageView? = null, val info: View? = null,
                  /** Ranked rows: the card's place, beside it */
-                 val rank: android.widget.TextView? = null) : RecyclerView.ViewHolder(view) {
+                 val rank: android.widget.TextView? = null,
+                 /** [spotlight] rows: the words shown beside the picture while the card is open */
+                 val spot: Spotlight? = null) : RecyclerView.ViewHolder(view) {
         /** A placeholder card's slow pulse, stopped when the holder shows a title again */
         var pulse: android.animation.ObjectAnimator? = null
     }
@@ -79,7 +83,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
     override fun onDetachedFromRecyclerView(rv: RecyclerView) { Trakt.thumbWatchers.remove(thumbWatch) }
 
     // Sports cards (name under the picture) are their own type: rows share one pool, and a recycled wide card would bring its words on the picture
-    override fun getItemViewType(position: Int) = if (tiles) 5 else if (ranked) 4 else if (wide) (if (resume) 3 else if (below) 2 else 1) else 0
+    override fun getItemViewType(position: Int) = if (tiles) 5 else if (ranked) 4 else if (wide) (if (resume) 3 else if (below) 2 else 1) else if (spotlight) 6 else 0
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
@@ -179,12 +183,63 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             pair.addView(box)
             return Holder(pair, card, image, title, sub, bar, year, rating, theaters, name = name, info = info, rank = place)
         }
-        return Holder(box, card, image, title, sub, bar, year, rating, theaters, name = name, info = info)
+        var spot: Spotlight? = null
+        if (spotlight) {
+            // the picture keeps the poster's width at the card's start; the words take the rest of the open card
+            image.layoutParams = FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START)
+            title.layoutParams = FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
+            spot = Spotlight(ctx, Spotlight.Size.ROW).apply {
+                view.setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(10), ctx.dp(6))
+                view.visibility = View.GONE
+            }
+            card.addView(spot.view, FrameLayout.LayoutParams(openW(ctx) - w, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
+            // the year and score stay under the picture, not across the open card
+            info.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            name?.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        return Holder(box, card, image, title, sub, bar, year, rating, theaters, name = name, info = info, spot = spot)
+    }
+
+    /** [spotlight]: the details read for the open card (the same reader as the hero's), and the card now open */
+    private var facts: HeroFacts? = null
+    private var open: Holder? = null
+
+    /** Three posters and the two gaps between them: an open Spotlight card */
+    private fun openW(ctx: android.content.Context) = ctx.dp((if (compact) look.posterCompact else look.poster).first * 3 + look.gap * 2)
+
+    /** A Spotlight card opens with the remote (wider, the words beside the picture) and shuts when it leaves */
+    private fun fold(holder: Holder, item: Item, on: Boolean) {
+        val spot = holder.spot ?: return
+        val ctx = holder.card.context
+        val w = if (on) openW(ctx) else ctx.dp((if (compact) look.posterCompact else look.poster).first)
+        if (holder.card.layoutParams.width != w) {
+            holder.card.layoutParams = holder.card.layoutParams.apply { width = w }
+            holder.itemView.layoutParams = holder.itemView.layoutParams.apply { width = w }
+        }
+        spot.view.visibility = if (on) View.VISIBLE else View.GONE
+        spot.focused(on)
+        if (on) {
+            // made here, not with the card: rows share one pool of cards, so a card can come from another row
+            if (facts == null) (ctx.activity() as? androidx.appcompat.app.AppCompatActivity)?.let { act ->
+                facts = HeroFacts(act, false) { f -> open?.spot?.paint(f) }
+            }
+            open = holder
+            spot.clear()
+            facts?.clear()
+            facts?.show(item)
+            // the open card fits on screen: the row moves left by what it pushes past the edge
+            holder.itemView.post {
+                val rv = holder.itemView.parent as? RecyclerView ?: return@post
+                val over = holder.itemView.right - (rv.width - rv.paddingEnd)
+                if (over > 0) rv.scrollBy(over, 0)
+            }
+        } else if (open === holder) { open = null; facts?.clear() }
     }
 
     // a ranked card shows its place, so its place is part of what it shows
     override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(if (ranked) items[position] to position else items[position]) {
         val item = items[position]
+        if (holder.spot != null && !holder.card.hasFocus()) fold(holder, item, false)
         holder.pulse?.cancel(); holder.pulse = null; holder.card.alpha = 1f
         holder.title.text = item.name
         holder.card.contentDescription = item.name
@@ -275,8 +330,10 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             if (e.action == android.view.KeyEvent.ACTION_UP) { if (channel) onOpen(item) else v.context.activity()?.let { QuickMenu.play(it, item) } }
             true
         }
-        val grow = if (resume) 1f else Ui.GROW
+        val grow = if (resume || spotlight) 1f else Ui.GROW
+        fold(holder, item, holder.card.hasFocus())
         holder.card.setOnFocusChangeListener { v, has ->
+            fold(holder, item, has)
             if (has) v.unclipParents()
             v.brighten(has)
             v.animate().scaleX(if (has) grow else 1f).scaleY(if (has) grow else 1f).setDuration(120).start()
