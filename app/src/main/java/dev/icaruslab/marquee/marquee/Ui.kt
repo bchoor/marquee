@@ -818,7 +818,7 @@ fun IconPill.show(t: Icons.Toggle) {
 
 
 /**
- * The one way a Marquee list changes (CLAUDE.md, "Smooth lists"): rows that stay keep their place (and the
+ * The one way a Marquee list changes (AGENTS.md, "Smooth lists"): rows that stay keep their place (and the
  * remote's spot), only what was added or dropped moves, and a card is drawn again only when what it shows
  * changed. Filtering, "More" and new results never reload the page, jump the focus or redraw the rest.
  * [key] says which item is which. An item is redrawn when it is no longer equal (`==`) to what it was, so a
@@ -842,7 +842,7 @@ object BoundCards { val last = java.util.WeakHashMap<androidx.recyclerview.widge
 
 /**
  * Debug builds: a card's bind is the section "mq.bind", or "mq.bind.same" when the card already showed [now]
- * (a redraw that changed nothing: CLAUDE.md, Smooth lists). Release builds run [block] only.
+ * (a redraw that changed nothing: AGENTS.md, The main thread only draws). Release builds run [block] only.
  */
 inline fun androidx.recyclerview.widget.RecyclerView.ViewHolder.bound(now: Any, block: () -> Unit) {
     if (!dev.icaruslab.marquee.BuildConfig.DEBUG) return block()

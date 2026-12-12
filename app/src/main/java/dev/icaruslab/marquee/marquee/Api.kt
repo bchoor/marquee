@@ -219,7 +219,7 @@ object Api {
 
     /**
      * One add-on answer, fetched and turned into what the page shows off the main thread, so the main thread only
-     * draws (CLAUDE.md, "Smooth lists"). Every add-on call goes through here; [parse] never touches a view.
+     * draws (AGENTS.md, "Smooth lists"). Every add-on call goes through here; [parse] never touches a view.
      */
     suspend fun <T> read(url: String, timeoutMs: Long = 0, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs)) }
 
@@ -401,7 +401,7 @@ class ApiError(message: String) : Exception(message)
 
 /**
  * A module's work for a page (TMDB, Collections): fetching, parsing and turning answers into cards all run here,
- * off the main thread; the page gets finished results (CLAUDE.md, "Smooth lists")
+ * off the main thread; the page gets finished results (AGENTS.md, "Smooth lists")
  */
 suspend fun <T> offMain(block: suspend kotlinx.coroutines.CoroutineScope.() -> T): T = withContext(Dispatchers.Default, block)
 

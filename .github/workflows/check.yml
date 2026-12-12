@@ -63,12 +63,12 @@ jobs:
 
       - name: Smooth lists (no full-list redraw, no add-on answer read on the main thread)
         run: |
-          # CLAUDE.md "Smooth lists": every list changes through swapIn() in Ui.kt
+          # AGENTS.md "The main thread only draws": every list changes through swapIn() in Ui.kt
           if grep -rnE "notifyDataSetChanged|notifyItemRangeChanged" app/src --include=*.kt; then
-            echo "::error::A list redraws every card. Change it with swapIn() (Ui.kt) instead; see CLAUDE.md, Smooth lists"; exit 1
+            echo "::error::A list redraws every card. Change it with swapIn() (Ui.kt) instead; see AGENTS.md, The main thread only draws"; exit 1
           fi
           if grep -rn "Api\.get(" app/src --include=*.kt; then
-            echo "::error::Use Api.read(url) { parse }, so the answer is parsed off the main thread; see CLAUDE.md, Smooth lists"; exit 1
+            echo "::error::Use Api.read(url) { parse }, so the answer is parsed off the main thread; see AGENTS.md, The main thread only draws"; exit 1
           fi
 
       - name: Android lint and debug APK

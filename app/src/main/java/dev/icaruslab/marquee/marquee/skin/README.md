@@ -44,7 +44,7 @@ What stays in the app, shared by every skin:
   only to `Skin`. Add the skin to `Skins.all`.
 - A skin's `key` is stored in settings: never change it once released.
 - Colours are named tokens: in `Ui.kt`, or in the skin's own `Tokens.kt` (the Check workflow allows both).
-- Smooth lists (CLAUDE.md): a card redraws only when its item changed (`swapIn`), and a focus change only paints
+- Smooth lists (AGENTS.md): a card redraws only when its item changed (`swapIn`), and a focus change only paints
   what is already in memory. `MainWatch` and `tools/screens/smooth.sh` check it.
 - Every line of the hero keeps its height (`label(..., reserve = true)`), so the rows under it never jump.
 - Use the UI kit (`Ui.kt`: `label`, `pillButton`, `iconButton`, `badge`, `focusCard`, `scrollList`), never raw
