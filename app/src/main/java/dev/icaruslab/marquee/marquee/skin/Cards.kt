@@ -218,7 +218,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             if (holder.card.hasFocus()) onFocus(item)
             return@bound
         }
-        // a Live TV channel: its logo whole on the card, its group under its name; OK plays it
+        // a Live TV channel: its logo whole on the card (or what's on now), the programme or its group under its name; OK plays it
         val channel = item.type == Live.TYPE
         holder.image.scaleType = if (channel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         holder.image.setPadding(if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(12) else 0, if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(30) else 0)
@@ -226,9 +226,12 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             // the name shows once, in the card's bottom line (never also behind a see-through logo)
             holder.title.text = ""
             (holder.card.tag as android.widget.TextView).text = item.name
+            // under it the programme on now (else its group), with a bar of how much of it has aired
             holder.sub?.text = item.subtitle
-            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = 0 }
-            holder.image.load(item.poster.ifEmpty { null })
+            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (holder.card.layoutParams.width * item.progress).toInt() }
+            // the programme's own picture fills the card when the guide has one, else the channel's logo whole
+            if (item.background.isNotEmpty()) { holder.image.scaleType = ImageView.ScaleType.CENTER_CROP; holder.image.setPadding(0, 0, 0, 0) }
+            holder.image.load(item.background.ifEmpty { item.poster }.ifEmpty { null })
         } else if (wide) {
             // the name shows once, in the card's bottom line: the loading title under the picture would show
             // through as a second, offset copy on a card with no picture (Sports)

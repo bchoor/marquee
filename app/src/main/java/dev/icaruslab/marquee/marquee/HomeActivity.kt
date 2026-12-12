@@ -849,7 +849,14 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (overLive) return
         liveCards = try { Live.recentCards(this) } catch (_: Exception) { return }
         placeLibraryRows()
+        // the guide not read yet: read once (the copy kept on the TV), then the cards again with what's on now
+        if (!Epg.ready && !guideAsked && liveCards.isNotEmpty() && Epg.URL.isNotEmpty()) {
+            guideAsked = true
+            Epg.load(this) { if (Epg.ready) lifecycleScope.launch { refreshLive() } }
+        }
     }
+    /** The guide was asked for once in this Home's life */
+    private var guideAsked = false
 
     /** Continue watching, the Live TV row right under it, and My List go first; they change only when what's in them changed */
     private fun placeLibraryRows() {

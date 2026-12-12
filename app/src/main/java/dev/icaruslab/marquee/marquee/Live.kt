@@ -193,13 +193,19 @@ object Live {
     }
 
     /**
-     * Home's Live TV row: the channels watched most recently, newest first (up to 10), as cards.
+     * Home's Live TV row: the channels watched most recently, newest first (up to 10), as cards, each with
+     * the programme on now and the share of it aired when the guide has them.
      * Reads the playlist kept on the TV when Live TV has not loaded it yet; runs off the main thread.
      */
     suspend fun recentCards(ctx: Context): List<Item> = offMain {
         if (channels.isEmpty()) cache(ctx).takeIf { it.exists() }?.let { parse(it.readText()) }
         recent().filter { it.copies.isNotEmpty() }.take(10)
-            .map { c -> Item(c.id, TYPE, c.name, c.logo, "", "", "", subtitle = c.group) }
+            .map { c ->
+                // the picture: the playlist's logo, else the guide's for the channel; the programme on now and how far in it is, from the guide
+                val now = Epg.nowNext(c.tvg).first
+                Item(c.id, TYPE, c.name, c.logo.ifEmpty { Epg.icon(c.tvg) }, now?.icon.orEmpty(), "", "",
+                    progress = now?.elapsed() ?: 0f, subtitle = now?.title ?: c.group)
+            }
     }
 
     /** Live TV full screen on this channel (a card in Home's Live TV row) */
