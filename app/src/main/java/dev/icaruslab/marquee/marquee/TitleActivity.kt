@@ -1364,7 +1364,6 @@ open class TitleActivity : PageActivity() {
     private val mHeroParts = mutableListOf<View>()
     private var mYour: LinearLayout? = null
     private var mYourPic: ImageView? = null
-    private var mYourBar: View? = null
     private var mYourTitle: TextView? = null
     private var mYourDesc: TextView? = null
     private var drawerOpen = false
@@ -1444,14 +1443,10 @@ open class TitleActivity : PageActivity() {
             val pic = FrameLayout(this).apply { background = round(Ui.SURFACE_2, 8, this@TitleActivity); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
             mYourPic = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             pic.addView(mYourPic, match())
-            val track = FrameLayout(this).apply { background = round(Ui.TRACK, 2, this@TitleActivity) }
-            mYourBar = View(this).apply { setBackgroundColor(Ui.ACCENT) }
-            track.addView(mYourBar, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
-            pic.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(4), Gravity.BOTTOM).apply { setMargins(dp(10), 0, dp(10), dp(8)) })
             your.addView(pic, LinearLayout.LayoutParams(dp(YOUR_W), dp(YOUR_W * 9 / 16)).apply { topMargin = dp(6) })
             mYourTitle = label("", 16f, bold = true, lines = 1, reserve = true)
             your.addView(mYourTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-            mYourDesc = label("", 12f, Ui.MUTED, lines = 2, reserve = true)
+            mYourDesc = label("", 14f, Ui.TEXT, lines = 3, reserve = true).apply { alpha = 0.85f }
             your.addView(mYourDesc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
             page.addView(your, FrameLayout.LayoutParams(dp(YOUR_W), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 marginEnd = dp(YOUR_END); bottomMargin = dp(TAB_BAR_H + 24)
@@ -1615,11 +1610,9 @@ open class TitleActivity : PageActivity() {
         val id = ep.optString("id")
         ep.optString("thumbnail").takeIf { it.startsWith("http") }?.let { mYourPic?.load(it) }
         mYourTitle?.text = "S${ep.optInt("season")} E${ep.optInt("episode")}  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode ${ep.optInt("episode")}" }}"
-        val left = minutesLeft(id)
         val story = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty()
-        mYourDesc?.text = listOf(story, if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
-        val p = progressOf(id)
-        mYourBar?.let { bar -> (bar.parent as View).post { bar.layoutParams = bar.layoutParams.apply { width = ((bar.parent as View).width * p).toInt() }; bar.requestLayout() } }
+        // progress lives beside Resume only (Bikram, 2026-12-12); the card is a plain frame with the story
+        mYourDesc?.text = story
         if (!drawerOpen) your.visibility = View.VISIBLE
     }
 
@@ -1682,7 +1675,8 @@ open class TitleActivity : PageActivity() {
         panel.visibility = View.VISIBLE
         panel.translationX = 0f
         if (on) mEmpty.visibility = View.GONE
-        if (film) return
+        // a film's Sources tab is the panel alone; its other tabs are the rows alone
+        if (film) { mListBox.visibility = if (on) View.GONE else View.VISIBLE; return }
         val d = 220L
         mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).withLayer().start()
         mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).withLayer().start()
