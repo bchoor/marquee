@@ -533,9 +533,10 @@ class SearchActivity : PageActivity() {
         val q = text.trim()
         // the old answer is gone already (afterTextChanged); the new one comes in row by row, best first
         val fresh = mutableListOf<Row>()
-        // rows from the last query stay on screen until every add-on has answered; then one swap. People and
-        // collections come after, in rows of their own that say they are still searching
-        val held = rows.rows.isNotEmpty() && q.length >= 2
+        // the last query's rows (already narrowed to the letters typed) stay until a row of the same kind arrives:
+        // each add-on's answer shows the moment it is in, never waiting for the others. People and collections
+        // come after, in rows of their own that say they are still searching
+        val held = if (q.length >= 2) rows.rows.filter { it.kind != "pending" } else emptyList()
         var titlesIn = false
         // the sources still out: a row each, of pulsing cards, until their answer takes its place
         var peopleOut = !pick && q.length >= 3
@@ -546,8 +547,8 @@ class SearchActivity : PageActivity() {
             if (peopleOut) add(Row(PEOPLE_PENDING, waiting(6), kind = "pending"))
         }
         fun show(done: Boolean) {
-            if (held && !done && !titlesIn) return
-            val next = shownRows(ranked(fresh + (if (done) emptyList() else pending()), q))
+            val kept = if (titlesIn) emptyList() else held.filter { h -> fresh.none { it.title == h.title } }
+            val next = shownRows(ranked(fresh + kept + (if (done) emptyList() else pending()), q))
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
@@ -584,9 +585,11 @@ class SearchActivity : PageActivity() {
             show(false)
             found += items.size
         }
-        val asked = catalogs.map { c ->
-            c to coroutineScope.async {
-                try {
+        // answers are drawn in the order they arrive, so a slow add-on never holds back a fast one
+        val arrived = kotlinx.coroutines.channels.Channel<Pair<Catalog, List<Item>?>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        catalogs.forEach { c ->
+            coroutineScope.launch {
+                val got = try {
                     withTimeoutOrNull(15_000) {
                         try {
                             Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
@@ -595,15 +598,18 @@ class SearchActivity : PageActivity() {
                         } catch (_: Exception) { null }
                     }
                 } finally { answered++; paintCount() }
+                arrived.send(c to got)
             }
         }
         if (!pick) {
             collections.invokeOnCompletion { list.post { answered++; paintCount() } }
             people.invokeOnCompletion { list.post { answered++; paintCount() } }
         }
-        for ((c, answer) in asked) {
-            val items = answer.await()?.let { fillCaptions(it) }?.let { exactFirst(it, q) } ?: continue
-            if (items.isEmpty()) continue
+        // the year and rating under each poster fill in on the card itself (Session.caption), never before the row shows
+        repeat(catalogs.size) {
+            val (c, answer) = arrived.receive()
+            val items = answer?.let { exactFirst(it, q) } ?: return@repeat
+            if (items.isEmpty()) return@repeat
             // one row per kind: a second add-on's answers join the first one's row
             val title = typeName(c.type)
             val at = fresh.indexOfFirst { it.title == title }
@@ -629,7 +635,7 @@ class SearchActivity : PageActivity() {
         // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
         val titled = fresh.filter { it.kind != "collections" }
         val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
-        Timber.tag("Marquee").i("search \"$q\": rows=${fresh.map { "${it.title}:${it.items.size}" }} people=${who?.rows?.size} strong=${who?.strong} exact=$exact held=$held")
+        Timber.tag("Marquee").i("search \"$q\": rows=${fresh.map { "${it.title}:${it.items.size}" }} people=${who?.rows?.size} strong=${who?.strong} exact=$exact held=${held.isNotEmpty()}")
         if (who != null && who.strong && !exact && rows.isNotEmpty()) {
             val matches = titled.flatMap { it.items }.distinctBy { it.id }
             // the person's rows, then the word matches, then any collections
@@ -684,19 +690,6 @@ class SearchActivity : PageActivity() {
         return items.sortedBy { when (norm(it.name)) { n -> 0; else -> if (norm("${it.name} ${it.year}") == n) 0 else 1 } }
     }
 
-    /** Search answers often leave out the year and IMDb rating shown under each poster: read them from the title's details */
-    private suspend fun fillCaptions(items: List<Item>): List<Item> {
-        val scope = lifecycleScope
-        return items.mapIndexed { i, it ->
-            if ((it.year.isNotEmpty() && it.rating.isNotEmpty()) || i >= 30) scope.async { it }
-            else scope.async {
-                val m = withTimeoutOrNull(5_000) { Session.meta(it.type, it.id) } ?: return@async it
-                val full = Item.from(m)
-                it.copy(year = it.year.ifEmpty { full.year }, rating = it.rating.ifEmpty { full.rating })
-            }
-        }.map { it.await() }
-    }
-
     /**
      * The keyboard's Search key, or a recent search: the keyboard closes (the standard IME call)
      * and the remote goes to the first result through the frame's results zone.
@@ -724,7 +717,7 @@ class SearchActivity : PageActivity() {
         const val PICKED_NAME = "picked_name"
         private const val RECENT_SHOWN = 3
         /** Modern: the typing pause after which the words are searched, in ms */
-        private const val TYPE_PAUSE_MS = 600L
+        private const val TYPE_PAUSE_MS = 250L
         /** Modern: the suggestions under the keyboard, and the room between the keyboard and the rows (dp) */
         private const val SUGGESTIONS = 5
         private const val KEYS_GAP = 24
