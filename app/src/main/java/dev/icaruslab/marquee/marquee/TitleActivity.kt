@@ -1505,6 +1505,13 @@ open class TitleActivity : PageActivity() {
             mSourcesBox.alpha = 1f
             // not the whole width: cards that long read badly on a big screen
             mSourcesBox.layoutParams = LinearLayout.LayoutParams(dp(FILM_SOURCES_W), LinearLayout.LayoutParams.MATCH_PARENT)
+            // and never under the filter sheet: the cards end a gap short of where the sheet opens, so both show side by side
+            mSourcesBox.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val at = IntArray(2).also { v.getLocationInWindow(it) }[0] - body.translationX.toInt()
+                val w = (resources.displayMetrics.widthPixels - dp(Ui.SHEET_W) - dp(SHEET_GAP) - at).coerceIn(dp(SHEET_GAP), dp(FILM_SOURCES_W))
+                val lp = v.layoutParams
+                if (lp.width != w) v.post { lp.width = w; v.layoutParams = lp }
+            }
         }
         // the body slides left inside a frame that ends at the menu's edge, so what slides out never shows under the menu
         val clip = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
@@ -3591,6 +3598,8 @@ open class TitleActivity : PageActivity() {
         private const val BLOCK = 100
         private const val HERO_W = 480
         private const val FILM_SOURCES_W = 600
+        /** The room between a film's source cards and the open filter sheet */
+        private const val SHEET_GAP = 14
         private const val HERO_TOP = 64
         private const val YOUR_W = 280
         private const val YOUR_END = 56
