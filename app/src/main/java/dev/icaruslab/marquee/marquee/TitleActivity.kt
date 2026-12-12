@@ -1355,10 +1355,7 @@ open class TitleActivity : PageActivity() {
     private lateinit var mSourcesBox: FrameLayout
     private lateinit var mBody: LinearLayout
     private lateinit var mProgress: LinearLayout
-    private var mResumeSub: TextView? = null
-    private var mSrcChip: LinearLayout? = null
-    private var mChipRow: LinearLayout? = null
-    private var mSrcLine: TextView? = null
+    private lateinit var mSourceLine: TextView
     private lateinit var mProgressBar: View
     private lateinit var mProgressLeft: TextView
     private lateinit var mEmpty: TextView
@@ -1412,35 +1409,29 @@ open class TitleActivity : PageActivity() {
         mHeroButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         playButton.visibility = View.GONE
         mHeroButtons.addView(icons.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        mResume = pillButton(Icons.PLAY, if (mode == Mode.MOVIE) "Play" else "Play from the start", primary = true, sub = if (testButton == "two") "" else null).apply {
-            minimumWidth = dp(RESUME_W)
+        // a small Resume (or Play) button; beside it, quietly, how far you are and the source it plays
+        // (Bikram, 2026-12-12: the button stays small, the bar short, nothing near the tabs)
+        mResume = pillButton(Icons.PLAY, if (mode == Mode.MOVIE) "Play" else "Play from the start", primary = true).apply {
             isFocusable = true
             setOnClickListener { resumeNow() }
             setOnLongClickListener { openPanel(); true }
         }
         mResumeText = findTexts(mResume).first()
-        mResumeSub = findTexts(mResume).getOrNull(1)
-        if (testButton == "chip") {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-            mSrcChip = pillButton(null, "Sources  ›").apply { isFocusable = true; setOnClickListener { openPanel() } }
-            row.addView(mSrcChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
-            mChipRow = row
-        }
-        mChipRow?.let { row -> row.addView(mResume, 0); mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }) }
-            ?: mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-        // how far you are: a thin bar under Resume and the time left (hidden until there is progress)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        row.addView(mResume)
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mProgress = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
         val track = FrameLayout(this).apply { background = round(Ui.TRACK, 2, this@TitleActivity) }
         mProgressBar = View(this).apply { background = round(Ui.ACCENT, 2, this@TitleActivity) }
         track.addView(mProgressBar, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
-        mProgress.addView(track, LinearLayout.LayoutParams(dp(RESUME_W - 20), dp(4)))
-        mProgressLeft = label("", 13f, Ui.MUTED, lines = 1)
-        mProgress.addView(mProgressLeft, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
-        mHeroButtons.addView(mProgress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); marginStart = dp(10) })
-        if (testButton == "under") {
-            mSrcLine = label("", 13f, Ui.MUTED, lines = 1)
-            mHeroButtons.addView(mSrcLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); marginStart = dp(10) })
-        }
+        mProgress.addView(track, LinearLayout.LayoutParams(dp(PROGRESS_W), dp(4)))
+        mProgressLeft = label("", 13f, Ui.TEXT, bold = true, lines = 1)
+        mProgress.addView(mProgressLeft, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        info.addView(mProgress)
+        mSourceLine = label("", 12f, Ui.MUTED, lines = 1)
+        info.addView(mSourceLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(18) })
+        mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         hero.addView(mHeroButtons, column(top = 22))
         page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
@@ -1648,13 +1639,11 @@ open class TitleActivity : PageActivity() {
         if (::mProgress.isInitialized) {
             mProgress.visibility = if (resume && pct > 0f) View.VISIBLE else View.GONE
             val left = minutesLeft(videoId)
-            mProgressLeft.text = listOf("${(pct * 100).toInt()}% watched", if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+            mProgressLeft.text = if (left > 0) Session.leftText(left.toLong()) else "${(pct * 100).toInt()}% watched"
             mProgressBar.post { mProgressBar.layoutParams = mProgressBar.layoutParams.apply { width = ((mProgressBar.parent as View).width * pct).toInt() }; mProgressBar.requestLayout() }
         }
         mResumeText.text = listOf(words, ep).filter { it.isNotEmpty() }.joinToString("  ·  ")
-        mResumeSub?.text = src
-        mSrcLine?.text = if (src.isEmpty()) "" else "Plays  $src"
-        mSrcChip?.let { c -> findTexts(c).first().text = listOf(q, best?.addon?.name.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  ").ifEmpty { "Sources" } + "  ›" }
+        if (::mSourceLine.isInitialized) mSourceLine.text = src
     }
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
@@ -3463,10 +3452,7 @@ open class TitleActivity : PageActivity() {
         private const val BLOCK = 100
         private const val HERO_W = 480
         private const val FILM_SOURCES_W = 600
-        /** Debug builds (emulator mockups): the Resume button's layout, "two" (source on a second line), "under" (below), "chip" (its own button) */
-        var testButton = "two"
         private const val HERO_TOP = 64
-        private const val RESUME_W = 300
         private const val YOUR_W = 280
         private const val YOUR_END = 56
         private const val TAB_BAR_H = 72
