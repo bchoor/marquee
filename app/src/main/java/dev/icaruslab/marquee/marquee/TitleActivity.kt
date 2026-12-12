@@ -2347,7 +2347,7 @@ open class TitleActivity : PageActivity() {
      * The film cards (the Classic card's data: poster, year, rating, length, EXT, people, story, progress, library),
      * each saying on focus what OK does. The film whose sources are in also names the source it plays.
      */
-    private fun matineeFilmRows() = films.map { f ->
+    private fun matineeFilmRows(): List<TitleRow> { val upNext = (Collections.standing(films).next ?: films.lastOrNull())?.id; return films.map { f ->
         val m = filmMeta[f.id]
         fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
         val imdb = text("imdbRating").ifEmpty { f.rating }.takeIf { it != "null" && Prefs.showImdb }.orEmpty()
@@ -2359,9 +2359,9 @@ open class TitleActivity : PageActivity() {
         val left = watchedText(f.id)
         val src = if (::target.isInitialized && target.id == f.id) sourceWords() else ""
         TitleRow(f.id, f.title, sub, "https://images.metahub.space/poster/medium/${f.id}/img", poster = true,
-            progress = progressOf(f.id), done = Collections.watched(f.id), next = f.id == videoId, desc = text("description"),
+            progress = progressOf(f.id), done = Collections.watched(f.id), next = f.id == upNext, desc = text("description"),
             people = people, tag = filmLib[f.id].orEmpty(), action = if (left.isNotEmpty()) "Resume" else "Play", left = left, src = src)
-    }
+    } }
 
     /** TMDB's official trailer for the title, else the add-on's ([fallback]) */
     private fun officialTrailer(title: Item, fallback: String?) = lifecycleScope.launch {
