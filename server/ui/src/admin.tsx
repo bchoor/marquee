@@ -11,8 +11,11 @@ import {
   LumenExpandRow,
   LumenLayout,
   NoteLine,
+  SettingActions,
+  SettingColumns,
   SettingField,
   SettingIcon,
+  SettingValue,
   type SettingsGroupDef,
   Tile,
   TileRow,
@@ -431,7 +434,7 @@ type ExtensionStatus = {
   error?: string;
   origin?: 'env' | 'added';
   host?: string;
-  manifest?: { name: string; version: string; settings_page?: boolean; profile_map?: boolean; capabilities?: string[] };
+  manifest?: { name: string; version: string; settings_page?: boolean; profile_map?: boolean; signin?: string[]; capabilities?: string[] };
 };
 type ExtensionCheck = {
   staged: string;
@@ -560,34 +563,46 @@ function AddExtension() {
   );
 }
 
-function ExtensionSecrets({ id }: { id: string }) {
+function ExtensionSecrets({ id, signin }: { id: string; signin: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['extensions', id, 'secrets'], queryFn: () => api<{ secrets: ExtensionSecret[] }>(`/admin/extensions/${id}/secrets`) });
   const [vals, setVals] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<string>();
   const list = q.data?.secrets ?? [];
   if (!list.length) return null;
   return (
-    <>
+    <div className="flex flex-col gap-1">
+      <p className="font-medium">Account</p>
+      {signin && (
+        <SettingField label="Sign-in">
+          <span className="text-sm">{list.some((s) => s.set) ? 'Signed in ✓' : 'Not signed in'}</span>
+        </SettingField>
+      )}
       {list.map((s) => (
         <SettingField key={s.id} label={s.label || s.id} info={`Or set ${s.env} in the container, which wins.`}>
-          <div className="flex gap-2">
-            <Input type="password" value={vals[s.id] ?? ''} placeholder={s.set ? `set (${s.from})` : 'not set'} onChange={(e) => setVals({ ...vals, [s.id]: e.target.value })} />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!vals[s.id]}
-              onClick={async () => {
-                await api(`/admin/extensions/${id}/secrets/${s.id}`, json('PUT', { value: vals[s.id] }));
-                setVals({ ...vals, [s.id]: '' });
-                await qc.invalidateQueries({ queryKey: ['extensions', id, 'secrets'] });
-              }}
-            >
-              Save
-            </Button>
-          </div>
+          {s.set && editing !== s.id ? (
+            <SettingValue value="••••••" label={s.label || s.id} onReplace={() => setEditing(s.id)} replaceLabel="Edit" />
+          ) : (
+            <div className="flex gap-2">
+              <Input type="password" value={vals[s.id] ?? ''} placeholder={s.set ? `set (${s.from})` : 'not set'} onChange={(e) => setVals({ ...vals, [s.id]: e.target.value })} />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!vals[s.id]}
+                onClick={async () => {
+                  await api(`/admin/extensions/${id}/secrets/${s.id}`, json('PUT', { value: vals[s.id] }));
+                  setVals({ ...vals, [s.id]: '' });
+                  setEditing(undefined);
+                  await qc.invalidateQueries({ queryKey: ['extensions', id, 'secrets'] });
+                }}
+              >
+                Save
+              </Button>
+            </div>
+          )}
         </SettingField>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -596,7 +611,7 @@ type SettingFieldDef = { id: string; label?: string; type: 'text' | 'secret' | '
 
 type TvProfile = { key: string; name: string; account: string };
 type ProfileMap = { options: { id: string; name: string; note?: string }[]; picked: string; in_use?: string; by?: string; error?: string };
-const AUTO = '__auto__';
+const AUTO = '__none__';
 
 /** Which of the extension account's own profiles each TV profile uses (docs/extensions.md, profile-map). */
 function ProfileMapping({ id }: { id: string }) {
@@ -639,24 +654,25 @@ function ProfileMapping({ id }: { id: string }) {
     }
   };
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <p className="font-medium">Profile mapping</p>
       {accounts.map((acc) => (
-        <div key={acc} className="flex flex-col gap-1">
+        <div key={acc} className="flex flex-col">
           {acc && <p className="text-muted-foreground text-xs">{acc} account</p>}
+          <SettingColumns columns={1} max="14rem">
           {rows
             .filter((r) => r.account === acc)
             .map((r) => {
               const cur = m[r.key];
               const used = options.find((o) => o.id === cur?.in_use);
               return (
-                <SettingField key={r.key || 'first'} label={r.name || 'Profile'} info={used ? `In use: ${used.name}${cur?.by ? ` (${cur.by})` : ''}` : cur?.error}>
+                <SettingField key={r.key || 'first'} label={r.name || 'Profile'} info={used ? `In use: ${used.name}${cur?.by ? ` (${cur.by})` : ''}` : (cur?.error ?? cur?.by)}>
                   <Select value={cur?.picked ? cur.picked : AUTO} onValueChange={(v) => pick(r.key, v)}>
-                    <SelectTrigger size="sm" className="min-w-40">
+                    <SelectTrigger size="sm" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={AUTO}>Automatic</SelectItem>
+                      <SelectItem value={AUTO}>None</SelectItem>
                       {options.map((o) => (
                         <SelectItem key={o.id} value={o.id}>
                           {o.name}
@@ -668,9 +684,10 @@ function ProfileMapping({ id }: { id: string }) {
                 </SettingField>
               );
             })}
+          </SettingColumns>
         </div>
       ))}
-      <p className="text-muted-foreground text-xs">Read live from the account, so a new profile appears by itself. Automatic: the profile with the same name, else the main one.</p>
+      <p className="text-muted-foreground text-xs">Read live from the account, so a new profile appears by itself. None: that profile has no Hulu.</p>
       {msg && <p className="text-destructive text-xs">{msg}</p>}
     </div>
   );
@@ -998,6 +1015,16 @@ function ExtensionRow({ e, st }: { e?: ExtensionEntry; st?: ExtensionStatus }) {
       setProblem((x as Error).message);
     }
   };
+  const [test, setTest] = useState<{ at: string; ok: boolean; detail?: string; error?: string } | null>(null);
+  const runTest = async () => {
+    try {
+      const r = await api<TestResult>(`/admin/extensions/${id}/test`, { method: 'POST', timeoutMs: 35_000 });
+      setTest({ at: r.at, ok: r.ok, detail: r.steps.map((t) => `${t.name}: ${t.detail}`).join(' · ') });
+      await refresh();
+    } catch (x) {
+      setTest({ at: new Date().toISOString(), ok: false, error: (x as Error).message });
+    }
+  };
   const health = e && !e.enabled ? null : st?.up ? 'works' : 'failed';
   const version = e?.version ?? st?.manifest?.version;
   return (
@@ -1017,37 +1044,30 @@ function ExtensionRow({ e, st }: { e?: ExtensionEntry; st?: ExtensionStatus }) {
           </a>
         )}
         {st?.up && st.manifest?.profile_map && <ProfileMapping id={id} />}
-        {e && <ExtensionSecrets id={id} />}
+        {e && <ExtensionSecrets id={id} signin={!!st?.manifest?.signin?.length} />}
         {st?.up && st.manifest?.capabilities?.includes('settings') && <ExtensionSettingsForm id={id} />}
         {st?.kind === 'http' && st.up && !st.manifest?.capabilities?.includes('settings') && (
           <p className="text-muted-foreground">This extension is set up through its own environment (see its README); nothing to fill in here.</p>
         )}
-        {st && !(e && !e.enabled) && <ExtensionTest id={id} />}
+        {st && !(e && !e.enabled) && !e && <ExtensionTest id={id} />}
         {e && (
-          <div className="flex flex-wrap gap-2">
+          <SettingActions
+            test={test}
+            onTest={runTest}
+            remove={{
+              label: 'Remove',
+              title: `Remove ${id}?`,
+              description: 'Its file is deleted. Its saved data is kept, so installing it again picks up where it left off.',
+              action: 'Remove',
+              run: () => act(() => api(`/admin/extensions/${id}`, { method: 'DELETE' })),
+            }}
+          >
             {e.source !== 'upload' && (
               <Button size="sm" variant="outline" onClick={() => run(() => api<ExtensionCheck>(`/admin/extensions/${id}/check`, { method: 'POST', timeoutMs: 120_000 }))}>
                 Update
               </Button>
             )}
-            {e.prev && (
-              <LumenConfirm destructive={false} title={`Go back to ${e.prev.version}?`} action="Roll back" onConfirm={() => act(() => api(`/admin/extensions/${id}/rollback`, { method: 'POST', timeoutMs: 60_000 }))}>
-                <Button size="sm" variant="outline">
-                  Roll back to {e.prev.version}
-                </Button>
-              </LumenConfirm>
-            )}
-            <LumenConfirm
-              title={`Remove ${id}?`}
-              description="Its file is deleted. Its saved data is kept, so installing it again picks up where it left off."
-              action="Remove"
-              onConfirm={() => act(() => api(`/admin/extensions/${id}`, { method: 'DELETE' }))}
-            >
-              <Button size="sm" variant="outline">
-                Remove…
-              </Button>
-            </LumenConfirm>
-          </div>
+          </SettingActions>
         )}
         {!e && st?.kind === 'http' && (
           <div className="flex flex-col gap-2">

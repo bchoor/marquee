@@ -153,8 +153,8 @@ the licence bytes. An extension that always uses the provider's URL may answer 5
 | `GET /settings` | `{"fields":[{"id","label","type":"text|secret|bool|list","value"}]}`, simple fields the admin page draws. |
 | `PUT /settings` | Body `{"<id>": value}`. Answer `{"saved":true}`. |
 | `GET /settings/page` | Optional HTML page of the extension's own (`settings_page: true`), for richer settings such as a curated list of shows. The admin page opens it through the host. Every extension answer gets `Content-Security-Policy: sandbox allow-scripts allow-forms` and loses `Set-Cookie`, so the page runs on an opaque origin; it calls its own routes with relative URLs, and `/admin/` refuses it. |
-| `GET /settings/profile-map?profile=<key>` | Optional (`profile_map: true`): which of the extension account's own profiles a TV profile uses. Answer `{"options":[{"id","name","note"}],"picked":"","in_use":"<id>","by":"<why>","error":""}`. `options` are read live from the account, so a new profile appears by itself; `picked` is the saved choice ("" = automatic). The admin page draws one row per TV profile. |
-| `PUT /settings/profile-map?profile=<key>` | Body `{"id":"<option id>"}`; `""` returns to automatic. Answer `{"saved":true}`. |
+| `GET /settings/profile-map?profile=<key>` | Optional (`profile_map: true`): which of the extension account's own profiles a TV profile uses. Answer `{"options":[{"id","name","note"}],"picked":"","in_use":"<id>","by":"<why>","error":""}`. `options` are read live from the account, so a new profile appears by itself; `picked` is the saved choice ("" = none: that profile has no extension). The admin page draws one row per TV profile. |
+| `PUT /settings/profile-map?profile=<key>` | Body `{"id":"<option id>"}`; `""` returns to none. Answer `{"saved":true}`. |
 
 ### Download: `download`
 
