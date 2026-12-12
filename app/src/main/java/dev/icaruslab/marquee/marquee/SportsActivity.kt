@@ -156,26 +156,19 @@ class SportsActivity : PageActivity() {
     private fun paintLines() {
         val entries = Sports.entries(tab)
         val keep = line?.key
-        val had = catBox.hasFocus()
-        catBox.removeAllViews()
         val chosen = entries.firstOrNull { it.key == keep } ?: entries.firstOrNull()
-        for (e in entries) {
-            catBox.addView(dev.icaruslab.marquee.marquee.skin.ListLine(this, e.name, e.key == chosen?.key, count = e.count).apply {
-                tag = e.key
-                // the remote on a sport shows its games (a press is not needed)
-                setOnFocusChangeListener { v, has -> if (has && e.key != line?.key) v.post { if (v.hasFocus()) choose(e) } }
-                setOnClickListener { focus(cardsZone) }
-            })
-        }
+        // the same anchors as a show's seasons: the sport and its count; the remote on one shows its games
+        anchors.set(entries.map { e -> dev.icaruslab.marquee.marquee.skin.Anchors.Anchor(e.name, e.count,
+            focus = { if (e.key != line?.key) choose(e) }, pick = { focus(cardsZone) }) }, entries.indexOf(chosen))
         choose(chosen)
-        if (had) catsZone.entry()?.requestFocus()
     }
+
+    private val anchors by lazy { dev.icaruslab.marquee.marquee.skin.Anchors(catBox) }
 
     private fun choose(e: Sports.Entry?) {
         line = e
-        for (i in 0 until catBox.childCount) (catBox.getChildAt(i) as? dev.icaruslab.marquee.marquee.skin.ListLine)?.let { v ->
-            v.chosen(e != null && v.tag == e.key)
-        }
+        val at = Sports.entries(tab).indexOfFirst { it.key == e?.key }
+        if (at >= 0) anchors.choose(at)
         val list = e?.let { Sports.games(it) }.orEmpty()
         adapter.set(list)
         // another sport's games: the remote comes back in on the first game, not the old one's place

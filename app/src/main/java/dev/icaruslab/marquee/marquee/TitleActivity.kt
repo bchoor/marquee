@@ -1378,6 +1378,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var mDrawer: FrameLayout
     private lateinit var mDrawerTabs: LinearLayout
     private lateinit var mSeasonList: LinearLayout
+    /** The drawer's left anchors: seasons (and their blocks of 100) on Episodes, the parts of the cast on Cast */
+    private lateinit var mAnchors: dev.icaruslab.marquee.marquee.skin.Anchors
     private lateinit var mSeasonScroll: View
     private lateinit var mSourcesBox: FrameLayout
     private lateinit var mBody: LinearLayout
@@ -1487,6 +1489,11 @@ open class TitleActivity : PageActivity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
         mSeasonList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(4), dp(4), dp(4)) }
         mSeasonScroll = vScroll(this, mSeasonList)
+        mAnchors = dev.icaruslab.marquee.marquee.skin.Anchors(mSeasonList)
+        // the Cast list scrolled by hand lights the part it is in
+        mList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { if (tabNow == CAST && rv.hasFocus()) castAnchorAt((rv.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()) }
+        })
         body.addView(mSeasonScroll, LinearLayout.LayoutParams(dp(SEASONS_W), LinearLayout.LayoutParams.MATCH_PARENT))
         val listBox = FrameLayout(this)
         mListBox = listBox
@@ -1582,7 +1589,7 @@ open class TitleActivity : PageActivity() {
     private fun openTab(t: Int) {
         tabNow = t
         for (strip in listOf(mTabs, mDrawerTabs)) for (i in 0 until strip.childCount) strip.getChildAt(i).let { it.isSelected = it.tag == t }
-        mSeasonScroll.visibility = if (t == EPISODES && mode == Mode.SHOW) View.VISIBLE else View.GONE
+        mSeasonScroll.visibility = if ((t == EPISODES && mode == Mode.SHOW) || t == CAST) View.VISIBLE else View.GONE
         // the other tabs' rows are as wide as a film's sources, never the whole screen
         (mListBox.layoutParams as LinearLayout.LayoutParams).let { lp ->
             val (w, weight) = if (t == EPISODES) 0 to 1f else dp(FILM_SOURCES_W) to 0f
@@ -1592,9 +1599,10 @@ open class TitleActivity : PageActivity() {
         sourcesShown(mode == Mode.MOVIE && t == EPISODES)
         if (panelOut) return
         if (t == EPISODES && mode == Mode.COLLECTION) paintMatineeFilms()
-        else if (t == EPISODES) showSeason(season) else {
+        else if (t == EPISODES) { showSeason(season); paintSeasonList() } else {
             rowsGen++
             rows.set(tabRows(t))
+            if (t == CAST) paintCastAnchors()
         }
         mEmpty.visibility = if (rows.itemCount == 0 && t != EPISODES) View.VISIBLE else View.GONE
     }
@@ -1628,31 +1636,43 @@ open class TitleActivity : PageActivity() {
     /** The seasons at the drawer's left: one line each, and the season you're in split in blocks of 100 when longer */
     private fun paintSeasonList() {
         if (!::mSeasonList.isInitialized) return
-        val real = seasons.filter { it >= 0 }
-        val had = mSeasonList.hasFocus()
-        mSeasonList.removeAllViews()
-        for (s in real) {
+        if (tabNow != EPISODES) return
+        val list = ArrayList<dev.icaruslab.marquee.marquee.skin.Anchors.Anchor>()
+        var chosen = 0
+        for (s in seasons.filter { it >= 0 }) {
             val n = episodes.count { it.optInt("season") == s }
-            val line = seasonLine(if (s == 0) "Specials" else "Season $s", s == season, count = n) { showSeason(s); paintSeasonList() }.apply {
-                // the remote on a season shows it, as on a tab (a press is not needed)
-                setOnFocusChangeListener { v, has -> if (has && s != season) v.post { if (v.hasFocus() && s != season) { showSeason(s); paintSeasonList() } } }
-            }
-            mSeasonList.addView(line)
-            if (s == season && n > BLOCK) {
-                for (start in 0 until n step BLOCK) {
-                    val end = minOf(start + BLOCK, n)
-                    mSeasonList.addView(seasonLine("${start + 1}–$end", false, small = true) { itemAt(mList, start) }.apply {
-                        setOnFocusChangeListener { _, has -> if (has) (mList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(start, 0) }
-                    })
-                }
+            if (s == season) chosen = list.size
+            // the remote on a season shows it, as on a tab
+            list += dev.icaruslab.marquee.marquee.skin.Anchors.Anchor(if (s == 0) "Specials" else "Season $s", n,
+                focus = { if (s != season) { showSeason(s); paintSeasonList() } }, pick = { if (s != season) { showSeason(s); paintSeasonList() } })
+            // a long season: its blocks of 100 under it, each a jump in the one list
+            if (s == season && n > BLOCK) for (start in 0 until n step BLOCK) {
+                list += dev.icaruslab.marquee.marquee.skin.Anchors.Anchor("${start + 1}–${minOf(start + BLOCK, n)}", small = true,
+                    focus = { (mList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(start, 0) }, pick = { itemAt(mList, start) })
             }
         }
-        if (had) (0 until mSeasonList.childCount).map { mSeasonList.getChildAt(it) }.firstOrNull { it.isSelected }?.requestFocus()
+        mAnchors.set(list, chosen)
     }
 
-    /** A line of the season list: its name, and with [count] the episodes in a count chip at the right */
-    private fun seasonLine(text: String, chosen: Boolean, small: Boolean = false, count: Int? = null, pick: () -> Unit): View =
-        dev.icaruslab.marquee.marquee.skin.ListLine(this, text, chosen, small, count).apply { setOnClickListener { pick() } }
+    /** Cast: one anchor per part (Starring, Directed by, ...) with its count; the remote on one jumps the one list to it */
+    private fun paintCastAnchors() {
+        if (!::mAnchors.isInitialized) return
+        val heads = rows.items.withIndex().filter { it.value.heading }
+        mAnchors.set(heads.mapIndexed { i, (at, head) ->
+            val end = heads.getOrNull(i + 1)?.index ?: rows.items.size
+            dev.icaruslab.marquee.marquee.skin.Anchors.Anchor(head.title, end - at - 1,
+                // ▶ from the part goes to its first person, wherever the list could scroll to
+                focus = { listZone?.let { forget(it); it.lastPos = at + 1 }; (mList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(at, 0); mAnchors.choose(i) },
+                pick = { itemAt(mList, at + 1) })
+        }, 0)
+    }
+
+    /** The anchor of the part the Cast list shows at its top */
+    private fun castAnchorAt(pos: Int) {
+        if (pos < 0 || !::mAnchors.isInitialized) return
+        val i = rows.items.take(pos + 1).count { it.heading } - 1
+        if (i >= 0) mAnchors.choose(i)
+    }
 
     /** The episode you're on, at the hero's right: its still, how far in, its name and story */
     private fun paintYour() {
