@@ -25,6 +25,7 @@ How any coding agent (or person) works in this repository. For the server, also 
   - Lists change through `swapIn(old, new, key)` in `Ui.kt`, never `notifyDataSetChanged()`. Items are data classes holding everything the card shows, so an equal item is left alone.
   - Smoothness is measured, not assumed: debug builds log slow frames (`MainWatch`), and `tools/screens/smooth.sh` reads them.
 - **UI is modular.**
+  - Read `docs/design.md` first: one template per idea (play button, progress, source line, card), reused on every page. A new idea becomes a template before any page uses it.
   - Building blocks live in `Ui.kt` (`label`, `hScroll`, `vScroll`, `scrollList`, `pillButton`, ...). Use them, never raw views or raw scrollers.
   - Text that changes as the remote moves uses `label(..., reserve = true)` so nothing under it jumps.
   - How browse pages and title pages look is a **skin**: one folder per skin under `marquee/skin/`, behind the `Skin` interface. Read `marquee/skin/README.md` before touching a hero, a card or a browse layout. Shared parts go in the UI kit or `skin/`, never copied between skins.

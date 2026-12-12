@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import dev.icaruslab.marquee.marquee.skin.ResumeRow
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -339,6 +340,14 @@ data class TitleRow(
     val score: String = "",
     /** A grey placeholder in the episode's place, filled in when its row is built */
     val skeleton: Boolean = false,
+    /** A film's people: "Starring …" then "Director …" on the next line (the Modern film card) */
+    val people: String = "",
+    /** "lib" in the library, "dl" downloading, "" neither (the Modern film card's tag by the title) */
+    val tag: String = "",
+    /** The film card's Resume row (skin/ResumeRow.kt): the button's words ("Resume", "Play"), the time left, the source */
+    val action: String = "",
+    val left: String = "",
+    val src: String = "",
 )
 
 /**
@@ -406,24 +415,29 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
 
     class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
                  val title: TextView, val sub: TextView, val desc: TextView, val tick: TextView, val next: TextView,
-                 val spin: android.widget.ProgressBar) : RecyclerView.ViewHolder(row)
+                 val spin: android.widget.ProgressBar, val people: TextView, val people2: TextView, val tag: FrameLayout, val resume: ResumeRow?) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
-    override fun getItemViewType(position: Int) = if (items[position].poster) 1 else 0
+    /** 0 an episode's still, 1 a small poster, 2 a film card: the big poster with its people and what OK does */
+    override fun getItemViewType(position: Int) = if (!items[position].poster) 0 else if (big) 2 else 1
+
+    /** The picture's width for a row kind */
+    private fun picW(type: Int) = when (type) { 2 -> FilmRows.BIG_W; 1 -> 36; else -> if (big) 150 else 96 }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
         val poster = viewType == 1
+        val film = viewType == 2
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = if (film) Gravity.TOP else Gravity.CENTER_VERTICAL
             setPadding(ctx.dp(5), ctx.dp(5), ctx.dp(5), ctx.dp(5))
             isFocusable = true
             isClickable = true
             background = card(ctx, round(Ui.ROW, 8, ctx), Ui.SURFACE_2, 8, 2)
             layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = ctx.dp(6) }
         }
-        val w = if (poster) 36 else if (big) 150 else 96
+        val w = picW(viewType)
         val thumb = FrameLayout(ctx).apply {
             background = round(Ui.SURFACE_2, if (poster) 4 else 5, ctx)
             clipToOutline = true
@@ -442,14 +456,31 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             visibility = View.GONE
         }
         thumb.addView(spin, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.CENTER))
-        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(w), ctx.dp(if (big && !poster) 84 else 54)).apply { marginEnd = ctx.dp(if (big) 14 else 10) })
+        val h = when { film -> FilmRows.BIG_H; big && !poster -> 84; else -> 54 }
+        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(w), ctx.dp(h)).apply { marginEnd = ctx.dp(if (big) 14 else 10) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val title = ctx.label("", if (big) 15f else 13f, bold = true)
+        // the title, then (a film card) its library tag by it
+        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = ctx.label("", if (film) 17f else if (big) 15f else 13f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        head.addView(title, LinearLayout.LayoutParams(WRAP, WRAP).apply { weight = 0f })
+        val tag = FrameLayout(ctx)
+        head.addView(tag, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(8) })
         val sub = ctx.label("", if (big) 12f else 11f, Ui.MUTED)
-        words.addView(title)
+        words.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
         words.addView(sub, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
-        val desc = ctx.label("", if (big) 11.5f else 10.5f, Ui.MUTED, lines = if (big) 3 else 2)
+        // Starring on one line, Director on the next, each cut short with "…"
+        val people = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        words.addView(people, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
+        val people2 = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        words.addView(people2, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(1) })
+        val desc = ctx.label("", if (film) 12.5f else if (big) 11.5f else 10.5f, if (film) Ui.DESC else Ui.MUTED, lines = if (big) 3 else 2)
         words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
+        // a film card: the same Resume row as the title page's hero, lit with the card when the remote is on it
+        val resume = if (film) ResumeRow(ctx, follow = true).also {
+            words.isDuplicateParentStateEnabled = true
+            it.view.isDuplicateParentStateEnabled = true
+            words.addView(it.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(10) })
+        } else null
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
         row.addView(tick)
@@ -460,12 +491,13 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             setPadding(ctx.dp(4), ctx.dp(1), ctx.dp(4), ctx.dp(1))
         }
         thumb.addView(next, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(4), ctx.dp(4), 0, 0) })
-        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin)
+        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin, people, people2, tag, resume)
     }
 
     override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
         // everything the row shows (Smooth lists check, debug builds)
-        listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.skeleton, r.id == chosen, r.id == startingId) }) {
+        listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.skeleton,
+            r.people, r.tag, r.action, r.left, r.src, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
@@ -493,9 +525,22 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.tick.visibility = if (r.done && !trailer) View.VISIBLE else View.GONE
         h.next.visibility = if (r.next && !trailer) View.VISIBLE else View.GONE
         h.row.alpha = if (r.done && !r.next) 0.55f else 1f
-        val w = ctx.dp(if (r.poster) 36 else if (big) 150 else 96) - ctx.dp(8)
+        val film = h.itemViewType == 2
+        val lines = r.people.split('\n')
+        h.people.text = lines[0]
+        h.people.visibility = if (r.people.isEmpty()) View.GONE else View.VISIBLE
+        h.people2.text = lines.getOrNull(1).orEmpty()
+        h.people2.visibility = if (lines.size > 1) View.VISIBLE else View.GONE
+        h.tag.removeAllViews()
+        when (r.tag) {
+            "lib" -> h.tag.addView(ctx.badge("IN LIBRARY", Badge.LIB))
+            "dl" -> h.tag.addView(ctx.badge("DOWNLOADING", Badge.GOLD))
+        }
+        h.tag.visibility = if (h.tag.childCount > 0) View.VISIBLE else View.GONE
+        h.resume?.set(r.action, if (r.done) 0f else r.progress, r.left, r.src)
+        val w = ctx.dp(picW(h.itemViewType)) - ctx.dp(8)
         val p = r.progress.coerceIn(0f, 1f)
-        val shows = p > 0f && !r.done && !trailer
+        val shows = p > 0f && !r.done && !trailer && !film
         h.track.visibility = if (shows) View.VISIBLE else View.GONE
         h.bar.visibility = h.track.visibility
         h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (w * p).toInt() }
@@ -504,7 +549,10 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
         // read by the emulator checks (tools/screens/tests/show-episodes.txt): which row is up next, which is ticked
         h.row.contentDescription = r.title + (if (r.next && !trailer) " · up next" else "") + (if (r.done && !trailer) " · watched" else "")
-        h.row.setOnFocusChangeListener { _, has -> h.title.scrollOnce(has); if (has && !skel) onFocus(r) }
+        h.row.setOnFocusChangeListener { _, has ->
+            h.title.scrollOnce(has)
+            if (has && !skel) onFocus(r)
+        }
         h.row.setOnClickListener { onPick(r) }
         h.row.setOnLongClickListener { v -> onHold(r, v); true }
     }
