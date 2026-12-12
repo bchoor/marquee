@@ -579,10 +579,12 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.resume?.set(r.action, if (r.done) 0f else r.progress, r.left, r.src)
         val open = film && r.id == openId
         if (film) fold(h, open)
+        // a card with nothing to play (a similar title: OK opens its page) has no Resume row; its poster keeps the bar
+        if (film && r.action.isEmpty()) h.resume?.view?.visibility = View.GONE
         val w = ctx.dp(if (film) (if (open) OPEN_W else SHUT_W) else picW(h.itemViewType)) - ctx.dp(8)
         val p = r.progress.coerceIn(0f, 1f)
         // a film card shows its progress in the Resume row when open, on its poster when shut
-        val shows = p > 0f && !r.done && !trailer && !open
+        val shows = p > 0f && !r.done && !trailer && (!open || r.action.isEmpty())
         h.track.visibility = if (shows) View.VISIBLE else View.GONE
         h.bar.visibility = h.track.visibility
         h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (w * p).toInt() }
