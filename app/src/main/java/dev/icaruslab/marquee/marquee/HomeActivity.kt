@@ -537,7 +537,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val plan = RowPlan.read(page).filter { page != HOME || it.title in HOME_ROWS }
         if (plan.isEmpty()) return real
         val byTitle = real.associateBy { it.title }
-        val out = plan.map { p -> byTitle[p.title] ?: RowPlan.placeholder(p) }.toMutableList()
+        // a row not in yet shows the cards it showed last time for this profile, else placeholder cards
+        val kept = RowPlan.keptCards(page)
+        val out = plan.map { p -> byTitle[p.title] ?: kept[p.title] ?: RowPlan.placeholder(p) }.toMutableList()
         real.forEachIndexed { i, r ->
             if (out.any { it.title == r.title }) return@forEachIndexed
             val after = real.subList(0, i).lastOrNull { prev -> out.any { it.title == prev.title } }
@@ -551,7 +553,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun settle() {
         if (settled) return
         settled = true
-        for (p in planned) RowPlan.write(p, rowsFor(p))
+        for (p in planned) rowsFor(p).let { RowPlan.write(p, it); RowPlan.keepCards(p, it) }
         render()
     }
 

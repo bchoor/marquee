@@ -30,6 +30,7 @@ class MarqueeApp : Application() {
         Prefs.init(this) // first: the log reads its Debug logging switch from it
         LogFile.init(this)
         Api.init(this)
+        RowPlan.init(this)
         Play.init(this)
         Store.init(this)
         Tmdb.init(this)
