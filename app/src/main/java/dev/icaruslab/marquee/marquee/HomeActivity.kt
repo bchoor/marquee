@@ -430,6 +430,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             Sports.load(Session.addons)
             if (page == SPORTS) showPageAgain()
         }
+        // the page as it last showed for this profile, at once; fresh rows replace it as they come
+        if (p == COLLECTIONS && collectionRows.isEmpty()) collectionRows += RowPlan.keptCards(COLLECTIONS).values
+        if (p == COLLECTIONS && collectionRows.isNotEmpty() && collectionsKept == null) {
+            collectionsKept = collectionRows.associateBy { it.title }
+            loadCollections()
+        }
         if (p == COLLECTIONS && collectionRows.isEmpty()) {
             render()
             status.visibility = View.VISIBLE
@@ -485,7 +491,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun rowsFor(page: String): List<Row> = watchedHidden(when {
             // Home: your own rows only, at most six, always in this order
             page == HOME -> allRows.filter { it.title in LIBRARY_ROWS } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t } }
-            page == MY_LIST -> myListGrids() + pinnedRow()
+            page == MY_LIST -> myListGrids()
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
             page == ANIME -> allRows.filter { it.kind == ANIME }
@@ -570,6 +576,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     // ---- Movies › Collections ----
     private val collectionRows = mutableListOf<Row>()
     private var collectionsLoading = false
+    /** The Collections rows kept from last time, shown until each row's fresh answer is in (null: none drawn) */
+    private var collectionsKept: Map<String, Row>? = null
     private var candidates: List<Item> = emptyList()
 
     /** Back from a film or a collection: Keep going and the ✓ marks catch up, without moving the remote */
@@ -589,16 +597,23 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun loadCollections() {
         if (collectionsLoading) return
         collectionsLoading = true
+        if (collectionsKept == null) collectionsKept = emptyMap()
         lifecycleScope.launch {
             var keep: List<Item> = emptyList()
             var f: List<Item> = emptyList()
             val lists = linkedMapOf<String, List<Item>>("Popular" to emptyList(), "Top rated" to emptyList(), "New releases" to emptyList())
+            val kept = collectionsKept.orEmpty()
+            // a row not answered yet keeps last time's cards
+            fun row(name: String, items: List<Item>) = items.ifEmpty { kept[name]?.items.orEmpty() }.takeIf { it.isNotEmpty() }?.let { Row(name, it, wide = true, kind = COLLECTIONS) }
+            var done = false
             fun publish() {
                 val first = collectionRows.isEmpty()
                 collectionRows.clear()
-                if (keep.isNotEmpty()) collectionRows += Row(KEEP_GOING, keep, wide = true, kind = COLLECTIONS)
-                if (f.isNotEmpty()) collectionRows += Row("Featured", f, wide = true, kind = COLLECTIONS)
-                for ((name, items) in lists) if (items.isNotEmpty()) collectionRows += Row(name, items, wide = true, kind = COLLECTIONS)
+                (if (done) keep.takeIf { it.isNotEmpty() }?.let { Row(KEEP_GOING, it, wide = true, kind = COLLECTIONS) } else row(KEEP_GOING, keep))?.let { collectionRows += it }
+                row("Featured", f)?.let { collectionRows += it }
+                for ((name, items) in lists) row(name, items)?.let { collectionRows += it }
+                // kept as it stands now, so a page left before every answer is in still opens from it next time
+                RowPlan.keepCards(COLLECTIONS, collectionRows)
                 if (page != COLLECTIONS || collectionRows.isEmpty()) return
                 // the first rows land the remote on them; later ones join in place without moving it
                 if (first) showPage(COLLECTIONS) else render()
@@ -611,6 +626,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             // started collections: the featured ones and the first of each catalog
             candidates = f + lists.values.flatMap { it.take(20) }
             keep = Collections.keepGoing(candidates)
+            done = true
             publish()
             collectionsLoading = false
             if (page == COLLECTIONS && collectionRows.isEmpty()) showPage(COLLECTIONS)
@@ -910,12 +926,17 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         fun grid(title: String, items: List<Item>) = items.chunked(cols).mapIndexed { i, line ->
             Row(if (i == 0) title else "$title ${i + 1}", line, kind = MY_LIST, heading = i == 0, count = items.size)
         }
-        val (films, shows) = list.partition { it.type == "movie" }
-        return grid(MY_LIST_MOVIES, films) + grid(MY_LIST_SHOWS, shows)
+        val titles = list.filter { it.type != Collections.TYPE }
+        val (films, shows) = titles.partition { it.type == "movie" }
+        return grid(MY_LIST_MOVIES, films) + grid(MY_LIST_SHOWS, shows) + grid(MY_LIST_COLLECTIONS, savedCollections().map(Collections::marked))
     }
 
-    /** Your pinned collections, newest pin first */
-    private fun pinnedRow(): List<Row> = Collections.pinned().takeIf { it.isNotEmpty() }
+    /** The collections on My List: the ones the account's list holds, then the ones added on this TV, each once */
+    private fun savedCollections(): List<Item> =
+        (allRows.firstOrNull { it.title == MY_LIST_ROW }?.items.orEmpty().filter { it.type == Collections.TYPE } + Collections.pinned()).distinctBy { it.id }
+
+    /** Collections' own My List row: the saved collections, newest first */
+    private fun pinnedRow(): List<Row> = savedCollections().takeIf { it.isNotEmpty() }
         ?.let { listOf(Row(PINNED, it.map(Collections::marked), wide = true, kind = COLLECTIONS)) }.orEmpty()
 
     /** Keeps the focused row at the top, as Netflix does */
@@ -923,10 +944,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val CONTINUE = "Continue watching"
         const val MY_LIST_ROW = "My List"
         const val MY_LIST_MOVIES = "Movies"
+        const val MY_LIST_COLLECTIONS = "Collections"
         const val MY_LIST_SHOWS = "TV Shows"
         const val MY_LIST_EMPTY = "My List is empty. Hold OK on any title, then My List."
         const val LIVE_ROW = "Live TV"
-        const val PINNED = "Pinned collections"
+        const val PINNED = "My List"
         const val HOME = "home"
         const val SHOWS = "shows"
         const val MOVIES = "movies"
