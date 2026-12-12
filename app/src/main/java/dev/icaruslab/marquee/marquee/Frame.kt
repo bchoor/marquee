@@ -1046,6 +1046,8 @@ fun TextView.setPillText(parts: List<String>, arrow: Boolean = false, on: Boolea
     setTextColor(fg)
     compoundDrawablesRelative[0]?.setTint(if (on) Ui.BG else Ui.MUTED)
     background = ringed(if (on) Ui.PEACH else Ui.FILL, if (on) Ui.PEACH else Ui.FILL, 19, context)
+    // an on pill keeps its peach under the focus ring: its words are navy, and the plain focused fill is see-through
+    isSelected = on
 }
 
 /** A chip in a sheet or a pill row: [on] is the chosen one (peach). Focused: the white ring. */
