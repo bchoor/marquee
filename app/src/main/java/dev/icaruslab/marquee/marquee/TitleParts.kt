@@ -69,8 +69,16 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = when {
         position == fetchPos() -> -2L
-        else -> sourceAt(position)?.key?.hashCode()?.toLong() ?: -1L
+        else -> sourceAt(position)?.let { s ->
+            // two sources may share a key (same file or hash and add-on, another name or size): a repeat gets its own id,
+            // or RecyclerView throws "same stable ID" and the page closes (v0.3.16 log, Dec 11)
+            val id = uid(s)
+            var n = 0
+            for (o in items) { if (o === s) break; if (uid(o) == id) n++ }
+            (if (n == 0) id else "$id#$n").hashCode().toLong()
+        } ?: -1L
     }
+    private fun uid(s: Source) = "${s.key}|${s.fileName}|${s.sizeBytes}"
     override fun getItemCount() = items.size + (if (more > 0) 1 else 0) + (if (fetch != null) 1 else 0)
 
     /** Everything one card shows ([s] null: the "More" line), so [swapIn] redraws only the cards that changed */
@@ -91,7 +99,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         val now = cards()
         val was = drawn
         drawn = now
-        swapIn(was, now, { it.s?.key ?: if (it.fetch != null) "\u0000fetch" else "\u0000more" }, moves = true)
+        swapIn(was, now, { it.s?.let { s -> uid(s) } ?: if (it.fetch != null) "\u0000fetch" else "\u0000more" }, moves = true)
     }
     /** The source on the first card on screen */
     fun firstDrawn(): String? = drawn.firstOrNull { it.s != null }?.s?.key
