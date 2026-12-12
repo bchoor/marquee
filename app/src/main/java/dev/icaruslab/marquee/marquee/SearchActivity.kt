@@ -136,6 +136,8 @@ class SearchActivity : PageActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 job?.cancel()
+                // a letter typed by hand: the remote stays on the keyboard
+                goWhenIn = false
                 val q = s?.toString().orEmpty()
                 // a new query: the rows on screen are narrowed in place to the titles that still match, never blanked;
                 // OK fetches the fresh answer. Under 2 letters there is no search: clear.
@@ -169,9 +171,11 @@ class SearchActivity : PageActivity() {
     private val suggestions = mutableListOf<TextView>()
     private val tabViews = mutableListOf<TextView>()
     /** Per tab: a source that can still add to it is out (its tab shows a turning arc) */
-    private val busy = BooleanArray(4)
-    /** The tab picked: [TAB_ALL], [TAB_MOVIES], [TAB_SHOWS] or [TAB_COLLECTIONS] */
-    private var tab = TAB_ALL
+    private val busy = BooleanArray(TAB_NAMES.size)
+    /** The tab picked: [TAB_TITLES], [TAB_PEOPLE] or [TAB_COLLECTIONS] */
+    private var tab = TAB_TITLES
+    /** A suggestion was picked: the remote goes to the first card as soon as one is in */
+    private var goWhenIn = false
     /** Every row of the answer, before the tab picks from it */
     private var full: List<Row> = emptyList()
     /** The keyboard is out (the rows sit beside it) */
@@ -208,15 +212,20 @@ class SearchActivity : PageActivity() {
                 // the remote on a tab shows it: the rows under it change at once
                 setOnFocusChangeListener { _, has -> if (has && tab != i) pickTab(i) }
                 setOnClickListener { pickTab(i) }
-                visibility = if (i == TAB_ALL) View.VISIBLE else View.GONE
+                visibility = if (i == TAB_TITLES) View.VISIBLE else View.GONE
             }
             tabViews += t
             tabRow.addView(t, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(4) })
         }
+        // the tabs sit on a dark see-through track, so they read over a bright picture as well as a dark one
+        tabRow.background = round(Ui.PANEL, 10, this, 1, Ui.CHIP_EDGE)
+        tabRow.setPadding(dp(3), dp(3), dp(3), dp(3))
         line = PageLine(this).add(box, width = dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH)).add(tabRow).add(count, push = true)
         hero = skin.hero(this)
         list = rowsList(this, rows)
         val frame = skin.browse(this, line, hero, list)
+        // results start right under the tabs, so two rows show at once; the focused title's art stays behind them
+        hero.view.visibility = View.GONE
 
         // down the left while typing: the keyboard, then the suggestions (or the recent searches)
         keys = dev.icaruslab.marquee.marquee.skin.LetterKeys(this) { type(it) }
@@ -252,7 +261,7 @@ class SearchActivity : PageActivity() {
         setFrame(page)
 
         // the zones: the keyboard (and suggestions) on the left, the tabs on the line, the rows
-        val lineZone = zone("line", line.view) { entry = { tabViews.getOrNull(tab)?.takeIf { it.isShown } ?: tabViews[TAB_ALL] } }
+        val lineZone = zone("line", line.view) { entry = { tabViews.getOrNull(tab)?.takeIf { it.isShown } ?: tabViews[TAB_TITLES] } }
         keysZone = zone("keys", keysPanel) { entry = { keys.first } }
         results = rowsZone("results", list)
         keysZone.up = Exit.To { lineZone }
@@ -316,7 +325,9 @@ class SearchActivity : PageActivity() {
         box.setText(q); box.setSelection(q.length)
         remember(q)
         job?.cancel()
-        job = lifecycleScope.launch { search(q); goToResults() }
+        // the keyboard steps aside and the remote goes to the first card as soon as one is in
+        goWhenIn = true
+        job = lifecycleScope.launch { search(q) }
     }
 
     /** Letters, digits, space and delete from a keyboard or the remote's number keys type into the Modern box */
@@ -370,35 +381,27 @@ class SearchActivity : PageActivity() {
     private fun shownRows(all: List<Row>): List<Row> {
         if (!matinee) return all
         full = all
-        val real = all.filter { it.kind != "pending" }
-        fun titles(type: String) = real.filter { it.kind != "collections" }.flatMap { r -> r.items.filter { it.type == type } }.distinctBy { it.id }.size
-        val counts = intArrayOf(
-            real.flatMap { it.items }.distinctBy { it.id }.size,
-            titles("movie"),
-            titles("series"),
-            real.filter { it.kind == "collections" }.flatMap { it.items }.distinctBy { it.id }.size,
-        )
+        // a person's rows ("Zendaya · Starring", and the row saying people are still coming); collections; the rest are titles
+        fun person(r: Row) = r.title.contains(" · ")
+        fun collection(r: Row) = r.kind == "collections" || r.title == COLLECTIONS_PENDING
+        val byTab = listOf(all.filter { !person(it) && !collection(it) }, all.filter(::person), all.filter(::collection))
+        val counts = IntArray(byTab.size) { t -> byTab[t].filter { it.kind != "pending" }.flatMap { it.items }.distinctBy { it.id }.size }
         paintTabs(counts)
-        // a tab that emptied: back to All
-        if (tab != TAB_ALL && counts[tab] == 0 && !busy[tab]) { tab = TAB_ALL; tabViews.forEachIndexed { i, t -> t.isSelected = i == tab } }
-        return when (tab) {
-            TAB_MOVIES -> keepType(all, "movie")
-            TAB_SHOWS -> keepType(all, "series")
-            TAB_COLLECTIONS -> all.filter { it.kind == "collections" }
-            else -> all
-        }
+        // a tab that emptied: back to Movies & Shows
+        if (tab != TAB_TITLES && counts[tab] == 0 && !busy[tab]) { tab = TAB_TITLES; tabViews.forEachIndexed { i, t -> t.isSelected = i == tab } }
+        return byTab[tab]
     }
 
     /**
      * The tabs as the search stands: a tab whose sources are still out shows with a turning arc (and its count so
      * far); once they are in it shows its count, or hides when it found nothing (All always shows)
      */
-    private var lastCounts = IntArray(4)
+    private var lastCounts = IntArray(TAB_NAMES.size)
     private fun paintTabs(counts: IntArray = lastCounts) {
         lastCounts = counts
         tabViews.forEachIndexed { i, t ->
             t.text = tabText(TAB_NAMES[i], counts[i])
-            t.visibility = if (i == TAB_ALL || counts[i] > 0 || busy[i]) View.VISIBLE else View.GONE
+            t.visibility = if (i == TAB_TITLES || counts[i] > 0 || busy[i]) View.VISIBLE else View.GONE
             val arc = t.compoundDrawablesRelative[2] as? dev.icaruslab.marquee.marquee.skin.Spinner
             if (busy[i] && arc == null) {
                 val a = dev.icaruslab.marquee.marquee.skin.Spinner(dp(11), Ui.MUTED)
@@ -411,9 +414,6 @@ class SearchActivity : PageActivity() {
             }
         }
     }
-
-    private fun keepType(all: List<Row>, type: String) = all.filter { it.kind != "collections" && it.kind != "pending" }
-        .mapNotNull { r -> r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { if (it.size == r.items.size) r else r.copy(items = it) } }
 
     private fun tabText(name: String, n: Int): CharSequence {
         if (n <= 0) return name
@@ -585,19 +585,19 @@ class SearchActivity : PageActivity() {
             // until the remote reaches a result, the hero shows the first one
             if (list.focusedChild == null) next.firstOrNull { it.kind != "pending" }?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
             if (matinee) suggest()
+            if (goWhenIn && next.any { it.kind != "pending" }) { goWhenIn = false; goToResults() }
         }
         shownQuery = q
         val gen = ++searches
         if (q.length < 2) { busy.fill(false); count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
-        // the tabs each source can add to: its kind, and people (their work is films and shows)
-        val left = intArrayOf(0, catalogs.count { it.type == "movie" }, catalogs.count { it.type == "series" }, 0)
+        // the add-ons still out (Movies & Shows); people and collections have a tab each
+        var titlesLeft = catalogs.size
         fun paintBusy() {
             if (gen != searches || !matinee) return
-            busy[TAB_MOVIES] = left[TAB_MOVIES] > 0 || peopleOut
-            busy[TAB_SHOWS] = left[TAB_SHOWS] > 0 || peopleOut
+            busy[TAB_TITLES] = titlesLeft > 0
+            busy[TAB_PEOPLE] = peopleOut
             busy[TAB_COLLECTIONS] = collectionsOut
-            busy[TAB_ALL] = busy[TAB_MOVIES] || busy[TAB_SHOWS] || busy[TAB_COLLECTIONS] || !titlesIn
             paintTabs()
         }
         paintBusy()
@@ -644,7 +644,7 @@ class SearchActivity : PageActivity() {
         // the year and rating under each poster fill in on the card itself (Session.caption), never before the row shows
         repeat(catalogs.size) {
             val (c, answer) = arrived.receive()
-            when (c.type) { "movie" -> left[TAB_MOVIES]--; "series" -> left[TAB_SHOWS]-- }
+            titlesLeft--
             paintBusy()
             val items = answer ?: return@repeat
             if (items.isEmpty()) return@repeat
@@ -765,13 +765,12 @@ class SearchActivity : PageActivity() {
         /** Modern: the suggestions under the keyboard, and the room between the keyboard and the rows (dp) */
         private const val SUGGESTIONS = 5
         private const val KEYS_GAP = 24
-        private const val TAB_ALL = 0
-        private const val TAB_MOVIES = 1
-        private const val TAB_SHOWS = 2
-        private const val TAB_COLLECTIONS = 3
+        private const val TAB_TITLES = 0
+        private const val TAB_PEOPLE = 1
+        private const val TAB_COLLECTIONS = 2
         /** Everything but letters and digits, compiled once: names are compared thousands of times a search */
         private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
-        private val TAB_NAMES = listOf("All", "Movies", "Shows", "Collections")
+        private val TAB_NAMES = listOf("Movies & Shows", "People", "Collections")
 
         /** The last search and its rows, while the app runs: Search opens showing them */
         private class Kept(val query: String, val rows: List<Row>, val count: String)
