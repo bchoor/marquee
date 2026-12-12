@@ -1164,9 +1164,10 @@ open class TitleActivity : PageActivity() {
         return sources.sortedWith(compareBy({ if (it.local) 0 else 1 }, { it.addonRank }, { it.provider })).map { it.provider }.distinct()
     }
 
-    /** The sheet open: the panel moves beside it and turns almost solid; the left column dims */
+    /** The sheet open: the panel moves beside it and turns almost solid; the left column dims. Modern's sources stay exactly where they are, the sheet opens at the right */
     override fun onSheet(open: Boolean) {
-        panel.layoutParams = panelPlace(beside = open)
+        if (!matinee) panel.layoutParams = panelPlace(beside = open)
+        else sheet.view.setBackgroundColor(if (open) Ui.SHEET_PANEL else Ui.SHEET) // the sheet covers the panel's edge cleanly, nothing shows through
         panel.background = round(if (open) Ui.SHEET_PANEL else Ui.PANEL, 10, this)
         left.alpha = if (open) 0.45f else 1f
         if (open) buildSheet()
