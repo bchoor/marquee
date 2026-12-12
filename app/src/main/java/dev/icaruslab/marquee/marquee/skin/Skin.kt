@@ -44,6 +44,9 @@ interface Skin {
 
     /** The page a title opens on (a show, a film, a collection) */
     val titlePage: Class<out Activity>
+
+    /** How the top of that page looks (see [TitleLook]); Classic's unless the skin says otherwise */
+    val title: TitleLook get() = TitleLook()
 }
 
 /** The top of a browse page. Every line keeps its height, so the rows under it never move. */

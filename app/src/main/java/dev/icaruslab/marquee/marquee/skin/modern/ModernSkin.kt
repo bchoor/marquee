@@ -13,6 +13,7 @@ import dev.icaruslab.marquee.marquee.skin.CardRow
 import dev.icaruslab.marquee.marquee.skin.Cards
 import dev.icaruslab.marquee.marquee.skin.HeroPart
 import dev.icaruslab.marquee.marquee.skin.Skin
+import dev.icaruslab.marquee.marquee.skin.TitleLook
 
 /**
  * The lean-back look (code name Matinee, Bikram 2026-12-12): a large hero with the art across the right of the
@@ -52,6 +53,11 @@ object ModernSkin : Skin {
     }
 
     override val titlePage = TitleActivity::class.java
+
+    // the page's own picture is the hero: no poster box, a large logo or name, the language spelled out
+    override val title = TitleLook(poster = false, movieBanner = false, nameSp = 38f, episodeNameSp = 30f,
+        logoW = 380, logoH = 92, logoHSmall = 64, metaSp = 14f, fullLanguage = true,
+        plotSp = 14f, plotLines = 3, plotW = 0)
 
     private const val ART_W = 720
     private const val ART_H = 400

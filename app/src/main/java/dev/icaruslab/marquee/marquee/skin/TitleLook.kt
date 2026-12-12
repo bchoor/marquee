@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.icaruslab.marquee.marquee.skin
+
+/**
+ * How a skin draws the top of a title page (a show, an episode, a film). The page itself (its data, rows, sources
+ * panel, buttons and keys) is the same for every skin: [dev.icaruslab.marquee.marquee.TitleActivity] reads and
+ * parses everything off the main thread and only asks the skin how big and where. The defaults are Classic's.
+ */
+data class TitleLook(
+    /** The poster beside the name (a show or an episode). Off: the name and lines use the column's whole width */
+    val poster: Boolean = true,
+    /** A film: its picture in a box with the name over it. Off: the name or logo sits on the page's own picture */
+    val movieBanner: Boolean = true,
+    /** The name, when there is no logo art (a show; an episode uses its smaller size) */
+    val nameSp: Float = 28f,
+    val episodeNameSp: Float = 22f,
+    /** The logo art's box, in dp (an episode's is [logoHSmall] high) */
+    val logoW: Int = 300,
+    val logoH: Int = 52,
+    val logoHSmall: Int = 34,
+    /** The meta line's text size, and its language as a full name ("HINDI") instead of a code ("HI") */
+    val metaSp: Float = 13f,
+    val fullLanguage: Boolean = false,
+    /** A show's description and cast line: size, lines and width in dp (0: the column's width) */
+    val plotSp: Float = 11f,
+    val plotLines: Int = 3,
+    val plotW: Int = 250,
+)
