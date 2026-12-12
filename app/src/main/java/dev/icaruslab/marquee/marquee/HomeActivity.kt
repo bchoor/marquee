@@ -432,6 +432,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         // the page as it last showed for this profile, at once; fresh rows replace it as they come
         if (p == COLLECTIONS && collectionRows.isEmpty()) collectionRows += RowPlan.keptCards(COLLECTIONS).values
+        // nothing kept yet (the first opening): the rows to come show as placeholder cards at once, each filled as it lands
+        if (p == COLLECTIONS && collectionRows.isEmpty() && !collectionsLoading)
+            collectionRows += COLLECTION_ROWS.map { RowPlan.placeholder(RowPlan.Planned(it, true, COLLECTIONS, 6)) }
         if (p == COLLECTIONS && collectionRows.isNotEmpty() && collectionsKept == null) {
             collectionsKept = collectionRows.associateBy { it.title }
             loadCollections()
@@ -601,11 +604,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         lifecycleScope.launch {
             var keep: List<Item> = emptyList()
             var f: List<Item> = emptyList()
-            val lists = linkedMapOf<String, List<Item>>("Popular" to emptyList(), "Top rated" to emptyList(), "New releases" to emptyList())
+            val lists = linkedMapOf<String, List<Item>>(*COLLECTION_ROWS.drop(1).map { it to emptyList<Item>() }.toTypedArray())
             val kept = collectionsKept.orEmpty()
             // a row not answered yet keeps last time's cards
-            fun row(name: String, items: List<Item>) = items.ifEmpty { kept[name]?.items.orEmpty() }.takeIf { it.isNotEmpty() }?.let { Row(name, it, wide = true, kind = COLLECTIONS) }
             var done = false
+            // (placeholder cards go once loading is over and the row's answer never came)
+            fun row(name: String, items: List<Item>) = items.ifEmpty { kept[name]?.items?.takeUnless { done && it.all { i -> i.type == RowPlan.TYPE } }.orEmpty() }
+                .takeIf { it.isNotEmpty() }?.let { Row(name, it, wide = true, kind = COLLECTIONS) }
             fun publish() {
                 val first = collectionRows.isEmpty()
                 collectionRows.clear()
@@ -955,6 +960,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val ANIME = "anime"
         const val MY_LIST = "mylist"
         const val COLLECTIONS = "collections"
+        /** The Collections page's own rows, in order (Keep going and My List join them) */
+        val COLLECTION_ROWS = listOf("Featured", "Popular", "Top rated", "New releases")
         const val SPORTS = "sports"
         /** Sports' panel 1, in dp */
         private const val SPORTS_PANEL_W = 240

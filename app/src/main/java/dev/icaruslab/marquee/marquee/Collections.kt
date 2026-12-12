@@ -49,7 +49,8 @@ object Collections {
 
     private val films = ConcurrentHashMap<String, List<Film>>()
     private val items = ConcurrentHashMap<String, Item>()
-    private val limit = Semaphore(4)
+    /** The add-on's host answers each lookup slowly but takes many at once: a narrow gate stacks those waits */
+    private val limit = Semaphore(16)
 
     /** A collection row from one of the add-on's catalogs: popular, topRated or newReleases */
     suspend fun catalog(id: String): List<Item> = try {
@@ -72,7 +73,9 @@ object Collections {
     suspend fun featuredItems(): List<Item> = offMain {
         FEATURED.map { f -> async {
             items[f.id] ?: run {
-                val pic = if (f.parts.isNotEmpty()) part(f.parts.first())?.let { it.optString("background") to it.optString("poster") }
+                // TMDB answers in well under a second; the add-on's own lookup can take many seconds
+                val pic = if (f.parts.isNotEmpty()) Tmdb.collectionArt(f.parts.first().removePrefix("ctmdb."))
+                        ?: part(f.parts.first())?.let { it.optString("background") to it.optString("poster") }
                     else cinemeta(f.films.first())?.let { it.picture to "" }
                 Item(f.id, TYPE, f.name, pic?.second.orEmpty(), pic?.first.orEmpty(), f.subtitle, "").also { items[f.id] = it }
             }

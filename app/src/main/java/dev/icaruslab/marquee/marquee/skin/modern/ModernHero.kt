@@ -72,11 +72,18 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
         if (f.key != painted) {
             painted = f.key
             name.text = f.name
-            name.visibility = View.VISIBLE
+            // a title with a logo: the name waits a moment for it, so the head never shows the name and then swaps it
+            // for the logo; the name shows if the logo fails or is slow
+            name.visibility = if (f.logo.isEmpty()) View.VISIBLE else View.INVISIBLE
             logo.visibility = View.INVISIBLE
-            if (f.logo.isNotEmpty()) logo.load(f.logo) {
-                transformations(Trim)
-                listener(onSuccess = { _, _ -> if (painted == f.key) { logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE } })
+            if (f.logo.isNotEmpty()) {
+                val key = f.key
+                logo.load(f.logo) {
+                    transformations(Trim)
+                    listener(onSuccess = { _, _ -> if (painted == key) { logo.visibility = View.VISIBLE; name.visibility = View.INVISIBLE } },
+                        onError = { _, _ -> if (painted == key) name.visibility = View.VISIBLE })
+                }
+                name.postDelayed({ if (painted == key && logo.visibility != View.VISIBLE) name.visibility = View.VISIBLE }, LOGO_WAIT_MS)
             }
             if (f.backdrop.isEmpty()) backdrop.setImageDrawable(null) else backdrop.load(f.backdrop)
         }
@@ -94,6 +101,8 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
 
     companion object {
         const val WORDS_W = 520
+        /** How long the name waits for the logo before it shows instead */
+        const val LOGO_WAIT_MS = 1200L
         const val LOGO_W = 300
         const val LOGO_H = 84
         /** The episode line's room under the logo */

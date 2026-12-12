@@ -153,6 +153,13 @@ object Tmdb {
      * title's own language first (a Hindi film's in Hindi), else English; official before fan uploads; the oldest
      * first, so a re-release or a later season's trailer never stands for the title. "" when TMDB has none.
      */
+    /** A TMDB collection's pictures (wide, then poster), for a Collections tile: null when TMDB can't answer */
+    suspend fun collectionArt(id: String): Pair<String, String>? = if (!enabled) null else offMain {
+        val j = call("/collection/$id") ?: return@offMain null
+        fun pic(key: String, size: String) = j.optString(key).takeIf { it.startsWith("/") }?.let { IMG + size + it }.orEmpty()
+        (pic("backdrop_path", "w780") to pic("poster_path", "w342")).takeIf { it.first.isNotEmpty() || it.second.isNotEmpty() }
+    }
+
     suspend fun trailer(imdb: String, type: String): String = offMain {
         val key = "$type/$imdb"
         titleTrailers[key]?.let { return@offMain it }

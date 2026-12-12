@@ -108,7 +108,13 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             val t2 = ctx.label("", 13f, bold = true).apply { if (under) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
             sub = ctx.label("", 11f, Ui.MUTED).apply { if (under) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
             words.addView(t2); words.addView(sub)
-            if (!under) card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            if (!under) {
+                // words on the picture: a shade rises behind them, so they read on bright art (Live TV's programme pictures)
+                if (!tiles) card.addView(View(ctx).apply { background = fade(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                    intArrayOf(Ui.CARD_SCRIM, Ui.SCRIM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.45f, 1f)) },
+                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, h * 65 / 100, Gravity.BOTTOM))
+                card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            }
             card.tag = t2
             if (resume) {
                 // inside the 3 dp focus ring, so the ring never covers it (it did, on the card's bottom edge)

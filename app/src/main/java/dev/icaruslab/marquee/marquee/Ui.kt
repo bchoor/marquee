@@ -80,6 +80,8 @@ object Ui {
     const val FILL_FOCUSED = 0x22FFFFFF
     /** The page behind an open menu */
     const val SCRIM = 0x99000000.toInt()
+    /** The deep end of the shade behind words on a card's picture */
+    const val CARD_SCRIM = 0xD9000000.toInt()
     /** The menu item with the remote on it */
     const val MENU_FOCUS = 0x33FFFFFF
     /** The shut menu's fade, and the open menu's */

@@ -70,7 +70,8 @@ object RowPlan {
     fun keepCards(page: String, rows: List<Row>) {
         if (!::cards.isInitialized) return
         val a = JSONArray()
-        for (r in rows) a.put(JSONObject().put("t", r.title).put("w", r.wide).put("k", r.kind).put("h", r.heading).put("c", if (r.count >= 0) r.count else r.items.size).put("d", r.display)
+        // a row still all placeholders is not kept: it would come back as cards that never fill
+        for (r in rows.filter { r -> r.items.any { it.type != TYPE } }) a.put(JSONObject().put("t", r.title).put("w", r.wide).put("k", r.kind).put("h", r.heading).put("c", if (r.count >= 0) r.count else r.items.size).put("d", r.display)
             .put("i", JSONArray().apply { for (it in r.items.take(KEPT_CARDS)) put(JSONObject().put("id", it.id).put("type", it.type).put("name", it.name)
                 .put("poster", it.poster).put("background", it.background).put("description", it.description).put("year", it.year)
                 .put("progress", it.progress.toDouble()).put("videoId", it.videoId).put("subtitle", it.subtitle).put("rating", it.rating)
