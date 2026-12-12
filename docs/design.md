@@ -50,7 +50,7 @@ it looks and behaves the same wherever it appears.
 | Tag on a card | `badge(text, Badge.*)` | cards, sources, film cards |
 | Facts line (year, length, IMDb, language) | `MetaLine` | heroes, film cards |
 | Hero facts for the focused title | `HeroFacts` | browse heroes |
-| Spotlight card: a title's name, facts, genre and language chips, story, Starring and Director | `skin/Spotlight` drawing `HeroFacts.Facts`, size `ROW` or `LIST` | Modern Search and person rows (`Cards` with `spotlight`) |
+| Spotlight card: a title's name, facts, genre and language chips, story, Starring and Director | `skin/Spotlight` drawing `HeroFacts.Facts`, size `ROW` or `LIST` | Modern Search and person rows (`Cards` with `spotlight`), film cards in Similar titles and Collections (`TitleRows`) |
 | Browse card | `Cards` with the skin's `CardLook` | browse rows |
 | Ranked row (place number beside each poster) | `Cards` with `display = "ranked"` | rows whose catalog sets `display: ranked` (Modern) |
 | Tile row (wide art, name on the art) | `Cards` with `display = "tiles"` | rows whose catalog sets `display: tiles` (Modern) |

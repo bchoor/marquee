@@ -426,7 +426,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
                  val title: TextView, val sub: TextView, val desc: TextView, val tick: TextView, val next: TextView,
                  val spin: android.widget.ProgressBar, val people: TextView, val people2: TextView, val tag: FrameLayout, val resume: ResumeRow?,
-                 val meta: MetaLine?) : RecyclerView.ViewHolder(row)
+                 val meta: MetaLine?,
+                 /** A film card's words: the shared Spotlight card (size List) */
+                 val spot: dev.icaruslab.marquee.marquee.skin.Spotlight? = null) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
     /** 0 an episode's still, 1 a small poster, 2 a film card: the big poster with its people and what OK does */
@@ -445,10 +447,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             val w = ctx.dp(if (open) OPEN_W else SHUT_W); val ht = ctx.dp(if (open) OPEN_H else SHUT_H)
             if (lp.width != w || lp.height != ht) { lp.width = w; lp.height = ht; h.thumb.layoutParams = lp }
         }
-        h.title.textSize = if (open) 22f else 16f
-        if (!open) { h.people.visibility = View.GONE; h.people2.visibility = View.GONE }
-        h.desc.maxLines = if (open) 3 else 1
-        h.desc.textSize = if (open) 14f else 12.5f
+        h.spot?.fold(open, 3)
         h.resume?.view?.visibility = if (open) View.VISIBLE else View.GONE
     }
 
@@ -490,7 +489,22 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         val h = when { film -> FilmRows.BIG_H; big && !poster -> 84; else -> 54 }
         row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(w), ctx.dp(h)).apply { marginEnd = ctx.dp(if (big) 14 else 10) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        // the title, then (a film card) its library tag by it
+        if (film) {
+            // a film card's words are the shared Spotlight card; the Resume row goes under them
+            val spot = dev.icaruslab.marquee.marquee.skin.Spotlight(ctx, dev.icaruslab.marquee.marquee.skin.Spotlight.Size.LIST)
+            words.addView(spot.view, LinearLayout.LayoutParams(MATCH, WRAP))
+            val resume = ResumeRow(ctx, follow = true).also {
+                words.isDuplicateParentStateEnabled = true
+                it.view.isDuplicateParentStateEnabled = true
+                words.addView(it.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(10) })
+            }
+            row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+            val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
+            row.addView(tick)
+            val next = upNext(ctx, thumb)
+            return Holder(row, thumb, image, track, bar, spot.name, spot.kind, spot.story, tick, next, spin, spot.people[0], spot.people[1], spot.tag, resume, null, spot)
+        }
+        // the title, then its library tag by it
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val title = ctx.label("", if (film) 17f else if (big) 15f else 13f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         head.addView(title, LinearLayout.LayoutParams(WRAP, WRAP).apply { weight = 0f })
@@ -520,14 +534,19 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
         row.addView(tick)
-        // UP NEXT sits on the picture's top left corner, so the plot keeps the row's full width
+        val next = upNext(ctx, thumb)
+        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin, people, people2, tag, resume, meta)
+    }
+
+    /** UP NEXT on the picture's top left corner, so the plot keeps the row's full width */
+    private fun upNext(ctx: android.content.Context, thumb: FrameLayout): TextView {
         val next = ctx.label("UP NEXT", 8f, Ui.BG, bold = true).apply {
             letterSpacing = 0.06f
             background = round(Ui.ACCENT, 3, ctx)
             setPadding(ctx.dp(4), ctx.dp(1), ctx.dp(4), ctx.dp(1))
         }
         thumb.addView(next, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(4), ctx.dp(4), 0, 0) })
-        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin, people, people2, tag, resume, meta)
+        return next
     }
 
     override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
@@ -593,6 +612,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.tag.visibility = if (h.tag.childCount > 0) View.VISIBLE else View.GONE
         h.resume?.set(r.action, if (r.done) 0f else r.progress, r.left, r.src)
         val open = film && r.id == openId
+        // a film card: the row's facts drawn by the Spotlight card, in the shape every Spotlight card is filled with
+        if (film && !skel) h.spot?.paint(dev.icaruslab.marquee.marquee.skin.HeroFacts.Facts(r.id, r.title, parts = r.meta, genres = r.genres,
+            language = r.lang, plot = r.desc, people = lines.filter { it.isNotEmpty() }.joinToString("  ·  "), details = true), h.sub.text)
         if (film) fold(h, open)
         // a card with nothing to play (a similar title: OK opens its page) has no Resume row; its poster keeps the bar
         if (film && r.action.isEmpty()) h.resume?.view?.visibility = View.GONE
