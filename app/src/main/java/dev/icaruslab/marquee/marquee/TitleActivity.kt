@@ -129,6 +129,9 @@ open class TitleActivity : PageActivity() {
     private var season = 1
     /** A skin with tabs (see TitleLook.tabs): the titles TMDB recommends, and the show's cast, each a tab in the season strip */
     private var likes: List<Item> = emptyList()
+    /** Each similar title's details and original language, read once the list is in (cached reads) */
+    private val likeMeta = HashMap<String, JSONObject>()
+    private val likeLang = HashMap<String, String>()
     /** The cast, then the people behind the title (their part as the role: "Directed by" ...): the Cast tab, in that order */
     private var people: List<Tmdb.Person> = emptyList()
     /** Counts each listing of a season, so rows built off the main thread for an older one are dropped */
@@ -1578,9 +1581,14 @@ open class TitleActivity : PageActivity() {
     /** The rows of a tab that isn't a season: TMDB's similar titles, the cast, the trailers */
     private fun tabRows(t: Int): List<TitleRow> = when (t) {
         // the Collections card without play: poster, story, how far you are; OK opens the title's own page
+        // the hero's meta line on each card: year, runtime, score, the language spelled out, genres (once its details are in)
         LIKE -> likes.map {
-            TitleRow("$LIKE_ID${it.id}", it.name, listOf(it.year, if (it.type == "movie") "Film" else "Show", watchedText(it.id)).filter { y -> y.isNotEmpty() }.joinToString("  ·  "),
-                it.poster, poster = true, card = true, desc = it.description, progress = progressOf(it.id))
+            val m = likeMeta[it.id]
+            fun text(k: String) = m?.optString(k)?.takeIf { v -> v.isNotEmpty() && v != "null" }.orEmpty()
+            TitleRow("$LIKE_ID${it.id}", it.name, listOf(if (it.type == "movie") "Film" else "Show", watchedText(it.id)).filter { y -> y.isNotEmpty() }.joinToString("  ·  "),
+                it.poster, poster = true, card = true, desc = it.description, progress = progressOf(it.id),
+                meta = MetaLine.of(text("releaseInfo").ifEmpty { it.year }, text("runtime"), "", text("imdbRating"), it),
+                lang = likeLang[it.id].orEmpty(), genres = MetaLine.genres(m))
         }
         // the cast under Starring, then each part of the people behind it under its own heading
         CAST -> people.withIndex().groupBy { (_, p) -> if (p.role in CREW_PARTS) p.role else "Starring" }.flatMap { (part, list) ->
@@ -2094,6 +2102,12 @@ open class TitleActivity : PageActivity() {
             if (found.isEmpty()) return@launch
             likes = found
             if (drawerOpen && tabNow == LIKE) openTab(LIKE)
+            // the cards' meta lines fill in as each title's details arrive, a few at a time
+            for (chunk in found.chunked(4)) {
+                val got = chunk.map { it to async { Session.meta(it.type, it.id) to Tmdb.language(it.id, it.type) } }.map { (it, d) -> it to d.await() }
+                for ((it, d) in got) { d.first?.let { m -> likeMeta[it.id] = m }; if (d.second.isNotEmpty()) likeLang[it.id] = d.second }
+                if (drawerOpen && tabNow == LIKE && !panelOut) rows.set(tabRows(LIKE))
+            }
         }
     }
 
