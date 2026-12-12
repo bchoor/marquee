@@ -64,6 +64,8 @@ class DiscoverActivity : PageActivity() {
     private lateinit var summary: TextView
     private lateinit var count: TextView
     private lateinit var seedLine: LinearLayout
+    /** Modern Browse: the filter tokens, on the page line's right end */
+    private lateinit var tokenLine: LinearLayout
     private lateinit var status: TextView
     private lateinit var sheet: Sheet
     private var job: Job? = null
@@ -102,7 +104,10 @@ class DiscoverActivity : PageActivity() {
         summary = pill(emptyList(), icon = R.drawable.ic_mq_filter).apply { setOnClickListener { openSheet(sheet) } }
         if (tokens) summary.setPillText(listOf("+ Add filter"))
         count = label("", 11f, Ui.MUTED)
-        val line = PageLine(this).add(pageTitle("Discover")).add(tabs.view).add(summary).add(count, push = true)
+        // Modern Browse: the filters set sit on the page line itself, at its right end, so the rows keep the room
+        tokenLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        val line = PageLine(this).add(pageTitle("Discover")).add(tabs.view).add(summary)
+            .apply { if (tokens) add(tokenLine, push = true).add(count) else add(count, push = true) }
 
         seedLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
 
@@ -211,7 +216,9 @@ class DiscoverActivity : PageActivity() {
     /** Like these: "Like", each picked title with its poster (OK removes it), then + Add a title */
     private fun paintSeeds() {
         seedLine.removeAllViews()
-        seedLine.visibility = if (like || tokens) View.VISIBLE else View.GONE
+        seedLine.visibility = if (like) View.VISIBLE else View.GONE
+        tokenLine.removeAllViews()
+        tokenLine.visibility = if (tokens && !like) View.VISIBLE else View.GONE
         if (!like) { if (tokens) paintTokens(); return }
         if (seeds.isNotEmpty()) seedLine.addView(label("Like", 11f, Ui.MUTED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
         for (s in seeds.toList()) seedLine.addView(seedChip(s) {
@@ -234,10 +241,10 @@ class DiscoverActivity : PageActivity() {
             years.firstOrNull { it.second == (filter.from to filter.to) && (filter.from != 0 || filter.to != 0) }?.let { y -> add(y.first to { filter = filter.copy(from = 0, to = 0); changed(rebuild = true) }) }
             scores.firstOrNull { it.second == filter.score && filter.score > 0 }?.let { r -> add("Rating ${r.first}" to { filter = filter.copy(score = 0.0); changed(rebuild = true) }) }
         }
-        for ((name, remove) in all) seedLine.addView(ModernDiscover.token(this, name) {
-            remove(); (seedLine.getChildAt(0) ?: summary).requestFocus()
-        }, seedParams())
-        if (all.isEmpty()) seedLine.addView(label("No filters: everything. Add one to narrow it down", 12f, Ui.MUTED))
+        for ((name, remove) in all) tokenLine.addView(ModernDiscover.token(this, name) {
+            remove(); (tokenLine.getChildAt(0)?.takeIf { it.isFocusable } ?: summary).requestFocus()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (tokenLine.childCount > 0) marginStart = dp(6) })
+        if (all.isEmpty()) tokenLine.addView(label("No filters: everything", 12f, Ui.MUTED))
     }
 
     private fun seedParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.SECOND_H)).apply { marginStart = if (seedLine.childCount == 0) 0 else dp(8) }
