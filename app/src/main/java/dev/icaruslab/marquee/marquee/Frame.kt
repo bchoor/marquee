@@ -1215,7 +1215,25 @@ class Sheet(private val ctx: android.content.Context, title: String) {
     /** Any other line in the sheet (a picker that opens a list) */
     fun line(v: View) { body.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(12) }) }
 
-    fun show(on: Boolean) { view.visibility = if (on) View.VISIBLE else View.GONE }
+    private var following = false
+
+    fun show(on: Boolean) {
+        view.visibility = if (on) View.VISIBLE else View.GONE
+        if (on && !following) { following = true; view.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null && contains(now)) follow(now) } }
+    }
+
+    /** Scrolls so the chip the remote is on keeps a line of room past it, so the lines ahead show before focus reaches them */
+    private fun follow(v: View) {
+        val sv = body.parent as? android.widget.ScrollView ?: return
+        val r = android.graphics.Rect(0, 0, v.width, v.height).also { body.offsetDescendantRectToMyCoords(v, it) }
+        val room = ctx.dp(56)
+        val y = when {
+            r.bottom + room > sv.scrollY + sv.height -> r.bottom + room - sv.height
+            r.top - room < sv.scrollY -> r.top - room
+            else -> return
+        }
+        sv.smoothScrollTo(0, y.coerceIn(0, maxOf(0, body.height - sv.height)))
+    }
 
     fun focusFirst() {
         fun first(g: ViewGroup): View? {
