@@ -2274,7 +2274,8 @@ open class TitleActivity : PageActivity() {
     private fun playingKey(): String? =
         if (asOverlay && !downloading && dev.icaruslab.marquee.PlaybackBus.player != null) Play.playingKey?.takeIf { k -> sources.any { it.key == k } } else null
 
-    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).let { l ->
+    // one card per key: the list's stable ids are the keys' hashes, and two cards with one id crash the page (v0.3.16 log, Dec 11)
+    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).distinctBy { it.key }.let { l ->
         if (!downloading) l
         // Download (Bikram, 2026-11-27): the usual order, DTS last
         else l.sortedWith(compareByDescending<Source> { it.resTier }
