@@ -1,3 +1,3 @@
-# Smooth lists (CLAUDE.md): Home, then a show page. The main-thread check itself is tools/screens/smooth.sh
+# Smooth lists (AGENTS.md): Home, then a show page. The main-thread check itself is tools/screens/smooth.sh
 # (Smooth lists check workflow), which reads the debug log on Home, a show and a collection.
 smooth-home: START WAIT15
