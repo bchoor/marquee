@@ -38,6 +38,9 @@ main() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -a android
 cards() { log | grep "cards t=" | tail -1 | sed 's/.*names=//'; }
 
 
+# the stand-ins take a moment to listen; a setting posted before that is lost
+for _ in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:$PORT/.well-known/nuvio && curl -s -o /dev/null http://127.0.0.1:$SPORT/test/state && break; sleep 0.2; done
+
 # --- sign in to Nuvio by TV code (the stand-in approves it), Stremio account with five profiles
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/approve >/dev/null
 curl -s -X POST -d '{"on": true}' http://127.0.0.1:$PORT/test/stremio-profiles >/dev/null
