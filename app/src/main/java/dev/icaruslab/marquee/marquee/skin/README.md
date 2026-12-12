@@ -11,8 +11,9 @@ the skin's place in `Skins.all`, so new skins only ever go at the end.
 | Classic | `classic/` | Marquee's first look: a hero over rows of posters, and the title page with its sources beside the episodes. |
 | Modern | `modern/` | The lean-back look (code name Matinee): large art across the right, bigger rounder cards, the name under every poster and its year and score on the focused one, the title's logo on a Continue watching picture, the language spelled out. Title pages: Classic's for now. |
 
-Search is always drawn in Classic for now. The player and the profile picker are not part of
-any skin.
+Search follows the skin: Classic keeps Android's search box and the TV's keyboard; a skin whose `search` is a
+`SearchLook(matinee = true)` (Modern) gets the app's own letter keyboard (`LetterKeys`), suggestions, and tabs (All,
+Movies, Shows, Collections) on the page line. The player and the profile picker are not part of any skin.
 
 ## The interface (`Skin.kt`)
 
@@ -23,12 +24,15 @@ any skin.
 | `rowHeading(ctx)` | the text view for a row's name | `RowsAdapter` |
 | `browse(act, line, hero, body, second)` | the whole page: hero, page line, rows | Home, Discover, Search |
 | `titlePage` | the activity a title opens on | `Session.open`, a title's own links |
+| `search` | a `SearchLook`: `matinee` for the Modern Search page (letter keyboard, suggestions, tabs) | `SearchActivity` |
 | `title` | a `TitleLook`: the title page's sizes and type, and `matinee` for the Modern page (hero, Resume, Your episode, bottom tabs, drawer) | `TitleActivity` |
 
 What the skins share (in `skin/`, outside any skin's folder):
 
 - `HeroFacts`: what a hero shows for the focused title (name, logo, art, meta line, genres, language, plot, people),
   read once and painted by each skin's hero.
+- `LetterKeys`: the app's own letter keyboard for the remote (a to z, 0 to 9, space, delete, clear).
+- `skinTab`: one tab of the Modern tab bar (a title page's tabs, Search's tabs).
 - `Cards`: a row's cards and everything they do (keys, placeholders, Live TV channels, Sports, thumbs), drawn in the
   skin's `CardLook` (sizes, corner, name under posters, details on focus, logo on Continue watching).
 

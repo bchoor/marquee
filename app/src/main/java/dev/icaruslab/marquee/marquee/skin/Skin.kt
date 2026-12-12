@@ -49,6 +49,9 @@ interface Skin {
     /** How the top of that page looks (see [TitleLook]); Classic's unless the skin says otherwise */
     val title: TitleLook get() = TitleLook()
 
+    /** How Search looks (see [SearchLook]); Classic's unless the skin says otherwise */
+    val search: SearchLook get() = SearchLook()
+
     /** Discover's filters as removable tokens under the page line, with an "+ Add filter" pill (see skin/modern/ModernDiscover.kt); Classic keeps its summary pill */
     val filterTokens: Boolean get() = false
 }

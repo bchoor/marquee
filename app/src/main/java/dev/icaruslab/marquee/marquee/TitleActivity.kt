@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import dev.icaruslab.marquee.marquee.skin.skinTab
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -1508,17 +1509,8 @@ open class TitleActivity : PageActivity() {
         if (!drawer) background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BG, android.graphics.Color.TRANSPARENT), floatArrayOf(0.4f, 1f))
         clipChildren = false; clipToPadding = false
         matineeTabs().forEachIndexed { i, t ->
-            val tab = label(matineeTabName(t), 18f, Ui.MUTED, bold = true).apply {
+            val tab = skinTab(matineeTabName(t)).apply {
                 tag = t
-                isFocusable = true
-                setPadding(dp(18), dp(8), dp(18), dp(8))
-                background = android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), round(android.graphics.Color.WHITE, 20, this@TitleActivity))
-                    addState(intArrayOf(android.R.attr.state_selected), round(Ui.BUTTON, 20, this@TitleActivity))
-                    addState(intArrayOf(), round(android.graphics.Color.TRANSPARENT, 20, this@TitleActivity))
-                }
-                setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-                    intArrayOf(Ui.BG, Ui.TEXT, Ui.MUTED)))
                 if (drawer) setOnFocusChangeListener { _, has -> if (has && t != tabNow) openTab(t) }
                 setOnClickListener { if (drawer) openTab(t) else openDrawer(t) }
             }
