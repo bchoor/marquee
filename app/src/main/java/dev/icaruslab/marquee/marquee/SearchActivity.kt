@@ -26,12 +26,14 @@ import timber.log.Timber
  * Opened with [PICK] (Discover's + Add a title), OK on a poster brings that title back instead.
  */
 class SearchActivity : PageActivity() {
+    /** Search keeps the Classic look in every skin (Bikram, 2026-12-12: search is not changed yet) */
+    override val skin: dev.icaruslab.marquee.marquee.skin.Skin = dev.icaruslab.marquee.marquee.skin.Skins.classic
     override val area = "search"
     private val pick by lazy { intent.getBooleanExtra(PICK, false) }
     override val topLevel get() = !pick
 
-    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) })
-    private lateinit var hero: Hero
+    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) }, skin = skin)
+    private lateinit var hero: dev.icaruslab.marquee.marquee.skin.HeroPart
     private lateinit var box: EditText
     private lateinit var count: TextView
     private lateinit var recentWord: TextView
@@ -88,10 +90,10 @@ class SearchActivity : PageActivity() {
         count = label("", 11f, Ui.MUTED)
         recentWord = label("Recent", 11f, Ui.MUTED)
         line = PageLine(this).add(sv, width = dp(380)).add(count, push = true).add(recentWord)
-        hero = Hero(this)
+        hero = skin.hero(this)
         // the same rows as Home: same posters, same docking, same room under the last row
         list = rowsList(this, rows)
-        setFrame(browseLayout(line, hero, list))
+        setFrame(skin.browse(this, line, hero, list))
         // the zones (nav-spec.md): the search line over the result rows
         val lineZone = zone("line", line.view) { entry = { box } }
         results = rowsZone("results", list)
