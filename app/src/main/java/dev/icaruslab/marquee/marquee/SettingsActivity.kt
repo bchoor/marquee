@@ -41,6 +41,9 @@ open class SettingsActivity : PageActivity() {
     /** Opened from Live TV's side menu (LiveSettingsActivity): see-through, the channel keeps playing behind */
     protected open val overLive = false
 
+    /** Over Live TV, Home is the channel's own Home page underneath: Back from the menu returns to it */
+    override fun back() { if (overLive && menu.isOpen) finish() else super.back() }
+
     /** One row of a section */
     private sealed class Row(val title: String, val desc: String = "") {
         class Head(t: String) : Row(t)

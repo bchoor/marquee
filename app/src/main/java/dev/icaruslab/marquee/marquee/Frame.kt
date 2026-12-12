@@ -48,7 +48,7 @@ import timber.log.Timber
  *   at a zone's edge         -> that zone's exit: a neighbour zone, the side menu (◀), the filter sheet (▶), or nothing
  *   menu / sheet             -> each owns the remote while open; closing puts it back exactly where it was
  *   Back -> closes the sheet or menu; leaves a title page; on a browse page opens the menu,
- *           from the menu shows "Press Back again to exit", and Back again ends Marquee
+ *           from the menu goes to Home; on Home's menu shows "Press Back again to exit", and Back again ends Marquee
  */
 
 /**
@@ -140,6 +140,8 @@ abstract class PageActivity : AppCompatActivity() {
     open val areaKey: String get() = area
     /** A browse page (Back goes to the menu) or a title page (Back leaves it) */
     protected open val topLevel: Boolean = true
+    /** Home's own page: only here does Back from the menu ask to exit; every other browse page goes to Home */
+    protected open val atHome: Boolean get() = false
 
     lateinit var menu: SideMenu
         private set
@@ -608,7 +610,8 @@ abstract class PageActivity : AppCompatActivity() {
         when {
             sheet != null -> closeSheet()
             menu.isOpen && !topLevel -> closeMenu()
-            menu.isOpen -> askExit()
+            menu.isOpen && atHome -> askExit()
+            menu.isOpen -> { closeMenu(); go(HomeActivity.HOME) }
             else -> {
                 val z = f?.let { zoneOf(it) }
                 val b = z?.back
