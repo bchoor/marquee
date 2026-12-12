@@ -67,8 +67,8 @@ l = json.loads(h) if isinstance(h, str) else (h or [])
 print(",".join("%s/%s" % (x["name"], x["account"]) for x in l))')
 res C $([ "$got" = "$want" ] && echo 1 || echo 0) "server setting/profiles: $got"
 
-# --- B: pick Teen (the sixth card)
-$A shell input keyevent 22 22 22 22 22 23
+# --- B: pick Teen (the sixth card), by its name on screen
+tap "Teen"
 waitlog "addons stremio:" 14 && sB=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || sB=none
 res B $([ "$sB" = "Teen add-on" ] && echo 1 || echo 0) "Teen picked, add-ons: $sB"
 
