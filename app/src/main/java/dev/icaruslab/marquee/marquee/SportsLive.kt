@@ -178,7 +178,7 @@ object SportsLive {
     }
 
     /** Opens the game full screen, Live TV's player and panels around it */
-    fun open(ctx: Context, id: String) {
+    fun open(ctx: Context, id: String, source: Int = -1) {
         val stream = JSONObject()
             .put("live", true)
             .put("url", "live:")
@@ -188,6 +188,7 @@ object SportsLive {
             .put("clock", true)
             .put("plain", true)
             .put("sportsGame", id)
+            .put("sportsAt", source)
         log("open ${channel(id)?.name ?: id}")
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, stream.toString()))
     }
