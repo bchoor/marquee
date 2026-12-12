@@ -1355,6 +1355,10 @@ open class TitleActivity : PageActivity() {
     private lateinit var mSourcesBox: FrameLayout
     private lateinit var mBody: LinearLayout
     private lateinit var mProgress: LinearLayout
+    private var mResumeSub: TextView? = null
+    private var mSrcChip: LinearLayout? = null
+    private var mChipRow: LinearLayout? = null
+    private var mSrcLine: TextView? = null
     private lateinit var mProgressBar: View
     private lateinit var mProgressLeft: TextView
     private lateinit var mEmpty: TextView
@@ -1402,20 +1406,28 @@ open class TitleActivity : PageActivity() {
         val people = (if (mode == Mode.SHOW) showCast else facts)?.detach()
         if (people != null) {
             // the hero's people line: Starring and Director (a film) or Created by (a show); Cast has the rest
-            if (mode == Mode.MOVIE) { facts.maxLines = 2; facts.minLines = 2; facts.textSize = look.plotSp }
+            (people as? TextView)?.let { it.maxLines = 2; it.minLines = 2; it.textSize = look.plotSp }
             hero.addView(people, column(top = 8))
         }
         mHeroButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         playButton.visibility = View.GONE
         mHeroButtons.addView(icons.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        mResume = pillButton(Icons.PLAY, if (mode == Mode.MOVIE) "Play" else "Play from the start", primary = true).apply {
+        mResume = pillButton(Icons.PLAY, if (mode == Mode.MOVIE) "Play" else "Play from the start", primary = true, sub = if (testButton == "two") "" else null).apply {
             minimumWidth = dp(RESUME_W)
             isFocusable = true
             setOnClickListener { resumeNow() }
             setOnLongClickListener { openPanel(); true }
         }
         mResumeText = findTexts(mResume).first()
-        mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        mResumeSub = findTexts(mResume).getOrNull(1)
+        if (testButton == "chip") {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+            mSrcChip = pillButton(null, "Sources  ›").apply { isFocusable = true; setOnClickListener { openPanel() } }
+            row.addView(mSrcChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
+            mChipRow = row
+        }
+        mChipRow?.let { row -> row.addView(mResume, 0); mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }) }
+            ?: mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         // how far you are: a thin bar under Resume and the time left (hidden until there is progress)
         mProgress = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
         val track = FrameLayout(this).apply { background = round(Ui.TRACK, 2, this@TitleActivity) }
@@ -1425,6 +1437,10 @@ open class TitleActivity : PageActivity() {
         mProgressLeft = label("", 13f, Ui.MUTED, lines = 1)
         mProgress.addView(mProgressLeft, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
         mHeroButtons.addView(mProgress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); marginStart = dp(10) })
+        if (testButton == "under") {
+            mSrcLine = label("", 13f, Ui.MUTED, lines = 1)
+            mHeroButtons.addView(mSrcLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); marginStart = dp(10) })
+        }
         hero.addView(mHeroButtons, column(top = 22))
         page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
@@ -1484,7 +1500,8 @@ open class TitleActivity : PageActivity() {
             // (under the tabs) across the screen; the filter sidebar slides in from the right as ever
             listBox.visibility = View.GONE
             mSourcesBox.alpha = 1f
-            mSourcesBox.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(SLIDE + Ui.EDGE / 2) }
+            // not the whole width: cards that long read badly on a big screen (Bikram, 2026-12-12)
+            mSourcesBox.layoutParams = LinearLayout.LayoutParams(dp(FILM_SOURCES_W), LinearLayout.LayoutParams.MATCH_PARENT)
         }
         mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(SLIDE), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(16)
@@ -1622,12 +1639,11 @@ open class TitleActivity : PageActivity() {
         val words = if (resume) "Resume" else "Play"
         // what it plays: the episode (a show), and the source it will use: quality and add-on (Bikram, 2026-12-12)
         val ep = if (mode == Mode.SHOW && videoId.isNotEmpty()) seasonEpisode(videoId).let { (s, e) -> "S$s E$e" } else ""
-        // "4K DV Atmos (27.1 GB) [Add-on A]"
-        val src = pick()?.let { b ->
-            val q = listOf(b.resLabel.takeIf { it != "?" }.orEmpty(), when { b.dv && !b.dv7 -> "DV"; b.hdr -> "HDR"; else -> "" },
-                if (b.audio.contains("Atmos")) "Atmos" else "").filter { it.isNotEmpty() }.joinToString(" ")
-            listOf(q, if (b.size.isNotEmpty()) "(${b.size})" else "", "[${b.addon.name}]").filter { it.isNotEmpty() }.joinToString(" ")
-        }.orEmpty()
+        // "4K DV Atmos  ·  27.1 GB  ·  Add-on A"
+        val best = pick()
+        val q = best?.let { b -> listOf(b.resLabel.takeIf { it != "?" }.orEmpty(), when { b.dv && !b.dv7 -> "DV"; b.hdr -> "HDR"; else -> "" },
+            if (b.audio.contains("Atmos")) "Atmos" else "").filter { it.isNotEmpty() }.joinToString(" ") }.orEmpty()
+        val src = best?.let { b -> listOf(q, b.size, b.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ") }.orEmpty()
         val pct = if (videoId.isEmpty()) 0f else progressOf(videoId)
         if (::mProgress.isInitialized) {
             mProgress.visibility = if (resume && pct > 0f) View.VISIBLE else View.GONE
@@ -1635,7 +1651,10 @@ open class TitleActivity : PageActivity() {
             mProgressLeft.text = listOf("${(pct * 100).toInt()}% watched", if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
             mProgressBar.post { mProgressBar.layoutParams = mProgressBar.layoutParams.apply { width = ((mProgressBar.parent as View).width * pct).toInt() }; mProgressBar.requestLayout() }
         }
-        mResumeText.text = listOf(words, ep, src).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        mResumeText.text = listOf(words, ep).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        mResumeSub?.text = src
+        mSrcLine?.text = if (src.isEmpty()) "" else "Plays  $src"
+        mSrcChip?.let { c -> findTexts(c).first().text = listOf(q, best?.addon?.name.orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  ").ifEmpty { "Sources" } + "  ›" }
     }
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
@@ -1823,7 +1842,8 @@ open class TitleActivity : PageActivity() {
                 Mode.SHOW -> {
                     if (matinee && a.cast.isNotEmpty() && people.isEmpty()) people = a.cast
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
-                    showCast?.text = factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
+                    showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), listOf("Created by" to names(a.creators, 2)))
+                    else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
                 }
                 Mode.COLLECTION -> {}
             }
@@ -3442,6 +3462,9 @@ open class TitleActivity : PageActivity() {
         private const val EPISODES = 0
         private const val BLOCK = 100
         private const val HERO_W = 480
+        private const val FILM_SOURCES_W = 600
+        /** Debug builds (emulator mockups): the Resume button's layout, "two" (source on a second line), "under" (below), "chip" (its own button) */
+        var testButton = "two"
         private const val HERO_TOP = 64
         private const val RESUME_W = 300
         private const val YOUR_W = 280

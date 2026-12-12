@@ -93,6 +93,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (dev.icaruslab.marquee.BuildConfig.DEBUG) MainWatch.watch(15_000)
         // "testSkin": the skin's key ("modern", "classic"), as Settings would keep it (debug builds; the emulator checks)
         if (BuildConfig.DEBUG) intent.getStringExtra("testSkin")?.let { dev.icaruslab.marquee.marquee.skin.Skins.pick(it) }
+        if (BuildConfig.DEBUG) intent.getStringExtra("testButton")?.let { TitleActivity.testButton = it }
         hero = skin.hero(this)
         status = label("Loading your catalogs…", 14f, Ui.MUTED)
         // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
