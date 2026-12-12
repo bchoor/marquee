@@ -1,0 +1,26 @@
+# Modern Search: Movies & Shows, People, Collections tabs; a suggestion takes the remote to the first card
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+key left
+wait 1.5
+key ok
+wait 2
+caption Type "batman": rows start under the tabs, Movies & Shows first
+text batman
+wait 6
+caption The tabs sit on a dark track, readable on any picture
+wait 3
+caption Pick a suggestion: the keyboard steps aside, focus on the first card
+key down down down down down down down
+wait 1.5
+key ok
+wait 4
+caption Up to the tabs, then Collections
+key up
+wait 1.5
+key right
+wait 2.5
+key right
+wait 2.5
+caption End
+wait 6
