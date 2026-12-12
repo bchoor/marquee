@@ -569,9 +569,11 @@ class SearchActivity : PageActivity() {
             if (collectionsOut) add(Row(COLLECTIONS_PENDING, waiting(4), wide = true, kind = "pending"))
             if (peopleOut) add(Row(PEOPLE_PENDING, waiting(6), kind = "pending"))
         }
-        fun show(done: Boolean) {
+        suspend fun show(done: Boolean) {
             val kept = if (titlesIn) emptyList() else held.filter { h -> fresh.none { it.title == h.title } }
-            val next = shownRows(ranked(fresh + kept + (if (done) emptyList() else pending()), q))
+            val all = fresh + kept + (if (done) emptyList() else pending())
+            // ranking reads every title's name: off the main thread, so typing never waits on it
+            val next = shownRows(offMain { ranked(all, q) })
             val before = rows.rows.toList()
             rows.rows.clear()
             rows.rows.addAll(next)
@@ -613,7 +615,7 @@ class SearchActivity : PageActivity() {
         fun paintCount() { if (gen == searches && !finished) count.text = "Searching $answered of $sources" }
         paintCount()
         var found = 0
-        fun addCollections(items: List<Item>) {
+        suspend fun addCollections(items: List<Item>) {
             if (items.isEmpty()) return
             fresh.add(Row("Collections", items, wide = true, kind = "collections"))
             show(false)
@@ -628,7 +630,7 @@ class SearchActivity : PageActivity() {
                         try {
                             Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
                                 .map(Item::from).filter { it.id.isNotEmpty() }
-                                .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
+                                .map { if (it.type.isEmpty()) it.copy(type = c.type) else it }.let { exactFirst(it, q) } }
                         } catch (_: Exception) { null }
                     }
                 } finally { answered++; paintCount() }
@@ -644,7 +646,7 @@ class SearchActivity : PageActivity() {
             val (c, answer) = arrived.receive()
             when (c.type) { "movie" -> left[TAB_MOVIES]--; "series" -> left[TAB_SHOWS]-- }
             paintBusy()
-            val items = answer?.let { exactFirst(it, q) } ?: return@repeat
+            val items = answer ?: return@repeat
             if (items.isEmpty()) return@repeat
             // one row per kind: a second add-on's answers join the first one's row
             val title = typeName(c.type)
@@ -704,12 +706,13 @@ class SearchActivity : PageActivity() {
      */
     private fun ranked(rows: List<Row>, q: String): List<Row> {
         val n = norm(q)
-        fun exact(r: Row) = r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n }
+        // each row asked once: a sort asks for its key on every comparison, and a big row is thousands of names
+        val exactRows = rows.filter { r -> r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n } }.toSet()
         val person = rows.filter { it.title.contains(" · ") }
         if (person.isNotEmpty() && rows.indexOf(person.first()) == 0) return rows // strong person search: their work leads, as built
         val titles = (rows - person.toSet()).sortedBy { r ->
             when {
-                exact(r) -> 0
+                r in exactRows -> 0
                 r.kind == "collections" || r.title == COLLECTIONS_PENDING -> 3
                 r.title == "Movies" -> 1
                 else -> 2
@@ -722,11 +725,13 @@ class SearchActivity : PageActivity() {
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
-    private fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+    private fun norm(s: String) = s.lowercase().replace(NON_WORD, " ").trim()
 
     private fun exactFirst(items: List<Item>, q: String): List<Item> {
         val n = norm(q)
-        return items.sortedBy { when (norm(it.name)) { n -> 0; else -> if (norm("${it.name} ${it.year}") == n) 0 else 1 } }
+        // each title's key worked out once (a sort asks for it on every comparison)
+        val (hit, rest) = items.partition { norm(it.name) == n || norm("${it.name} ${it.year}") == n }
+        return hit + rest
     }
 
     /**
@@ -764,6 +769,8 @@ class SearchActivity : PageActivity() {
         private const val TAB_MOVIES = 1
         private const val TAB_SHOWS = 2
         private const val TAB_COLLECTIONS = 3
+        /** Everything but letters and digits, compiled once: names are compared thousands of times a search */
+        private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
         private val TAB_NAMES = listOf("All", "Movies", "Shows", "Collections")
 
         /** The last search and its rows, while the app runs: Search opens showing them */
