@@ -25,4 +25,15 @@ data class TitleLook(
     val plotSp: Float = 11f,
     val plotLines: Int = 3,
     val plotW: Int = 250,
+    /** A collection's head while open: its name, meta line and description (lines) */
+    val collNameSp: Float = 26f,
+    val collMetaSp: Float = 12f,
+    val collDescSp: Float = 12f,
+    val collDescLines: Int = 2,
+    /**
+     * The skin's own show and film page (mock "Matinee"): a hero with a big Resume button and the episode you're on,
+     * a tab bar (Episodes or Sources, Similar titles, Cast, Trailers) whose tabs open over the page, the seasons on
+     * the left in blocks of 100, and the sources only when asked for (Options, hold OK). Off: today's page.
+     */
+    val matinee: Boolean = false,
 )

@@ -21,6 +21,7 @@ any skin.
 | `rowHeading(ctx)` | the text view for a row's name | `RowsAdapter` |
 | `browse(act, line, hero, body, second)` | the whole page: hero, page line, rows | Home, Discover, Search |
 | `titlePage` | the activity a title opens on | `Session.open`, a title's own links |
+| `title` | a `TitleLook`: the title page's sizes and type, and `matinee` for the Modern page (hero, Resume, Your episode, bottom tabs, drawer) | `TitleActivity` |
 
 What the skins share (in `skin/`, outside any skin's folder):
 
@@ -49,6 +50,13 @@ What stays in the app, shared by every skin:
 - Every line of the hero keeps its height (`label(..., reserve = true)`), so the rows under it never jump.
 - Use the UI kit (`Ui.kt`: `label`, `pillButton`, `iconButton`, `badge`, `focusCard`, `scrollList`), never raw
   scrollers.
+
+## Fast by design
+
+A skin describes how things look; it never fetches, parses or loops over data. Everything slow-prone is the app's:
+data arrives finished, rows change through `swapIn`, slides and fades run on a GPU layer (`withLayer`) on views
+that stay drawn. Every affordance (sources, filters, seasons, tabs, Hold OK) is the app's, so a new skin only picks
+a layout and a look for them. Check a new skin with `tools/screens/smooth.sh`: no main-thread message over 16 ms.
 
 ## Adding a skin
 
