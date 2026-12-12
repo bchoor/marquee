@@ -31,6 +31,9 @@ it looks and behaves the same wherever it appears.
   list). It never reads a page's state, so any page can use it.
 - **Skins choose; they don't build.** A skin picks templates, sizes and tokens. Colours are named
   tokens (`Ui.kt`, a skin's `Tokens.kt`).
+- **One corner for pills.** Pills, chips, tabs, tokens and the tracks that group them all use
+  `Ui.PILL_R` (a full capsule). A pill inside a track sits concentric with it because the track's
+  padding is the same all round. Never type a corner radius for these.
 - **Fast is built in.** Templates paint only what is already in memory, change only what changed, and
   keep their room reserved so nothing jumps (see "Fast by design" in the skin README). A page that
   uses templates is fast without extra work.

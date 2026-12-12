@@ -985,7 +985,7 @@ class Tabs(ctx: android.content.Context, names: List<String>, chosen: Int, priva
     val view: LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = round(Ui.FILL, 10, ctx, 1, Ui.CHIP_EDGE)
+        background = round(Ui.FILL, Ui.PILL_R, ctx, 1, Ui.CHIP_EDGE)
         setPadding(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
         clipChildren = false
         clipToPadding = false
@@ -997,7 +997,7 @@ class Tabs(ctx: android.content.Context, names: List<String>, chosen: Int, priva
                 gravity = Gravity.CENTER
                 minWidth = ctx.dp(92)
                 setPadding(ctx.dp(14), ctx.dp(5), ctx.dp(14), ctx.dp(5))
-                background = ringed(Color.TRANSPARENT, Ui.PEACH, 7, ctx)
+                background = ringed(Color.TRANSPARENT, Ui.PEACH, Ui.PILL_R, ctx)
                 setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.MUTED)))
                 setOnClickListener { choose(i); pick(i) }
                 focusGrow(Ui.PILL_GROW)
@@ -1052,7 +1052,7 @@ fun TextView.setPillText(parts: List<String>, arrow: Boolean = false, on: Boolea
     text = s
     setTextColor(fg)
     compoundDrawablesRelative[0]?.setTint(if (on) Ui.BG else Ui.MUTED)
-    background = ringed(if (on) Ui.PEACH else Ui.FILL, if (on) Ui.PEACH else Ui.FILL, 19, context)
+    background = ringed(if (on) Ui.PEACH else Ui.FILL, if (on) Ui.PEACH else Ui.FILL, Ui.PILL_R, context)
     // an on pill keeps its peach under the focus ring: its words are navy, and the plain focused fill is see-through
     isSelected = on
 }
@@ -1060,7 +1060,7 @@ fun TextView.setPillText(parts: List<String>, arrow: Boolean = false, on: Boolea
 /** A chip in a sheet or a pill row: [on] is the chosen one (peach). Focused: the white ring. */
 fun android.content.Context.chipOf(text: String, sizeSp: Float = 13f): TextView = label(text, sizeSp, bold = true).apply {
     setPadding(dp(11), dp(5), dp(11), dp(5))
-    background = ringed(Ui.CHIP, Ui.PEACH, 19, this@chipOf)
+    background = ringed(Ui.CHIP, Ui.PEACH, Ui.PILL_R, this@chipOf)
     setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.TEXT)))
     focusGrow(Ui.PILL_GROW)
 }

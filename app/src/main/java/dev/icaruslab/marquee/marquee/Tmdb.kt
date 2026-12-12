@@ -85,6 +85,16 @@ object Tmdb {
             // a show's id and one season's episodes (the card check's episode scores)
             // a person: one name search answer and their credits (the Search screen's person rows)
             path.startsWith("/search/person") -> Api.previewAsset("tmdb-person.json")?.optJSONObject("search")
+            // Search's suggestions: the sample person, then sample films and shows whose name holds the letters typed
+            path.startsWith("/search/multi") -> {
+                val q = java.net.URLDecoder.decode(path.substringAfter("query=").substringBefore('&'), "UTF-8").lowercase()
+                val out = org.json.JSONArray()
+                Api.previewAsset("tmdb-person.json")?.optJSONObject("search")?.optJSONArray("results").objects()
+                    .filter { q in it.optString("name").lowercase() }.forEach { out.put(JSONObject(it.toString()).put("media_type", "person")) }
+                sample.optJSONArray("results").objects().filter { q in it.optString("title").lowercase() }
+                    .forEachIndexed { i, r -> out.put(JSONObject(r.toString()).put("media_type", if (i % 2 == 0) "movie" else "tv")) }
+                JSONObject().put("results", out)
+            }
             path.matches(Regex("^/person/\\d+/combined_credits$")) -> Api.previewAsset("tmdb-person.json")?.let { it.optJSONObject("credits_" + path.split('/')[2]) ?: it.optJSONObject("credits") }
             // a person's own page: their details by id (cast-profile checks: an actor, a director, an actor who directed)
             path.matches(Regex("^/person/\\d+$")) -> Api.previewAsset("tmdb-person.json")?.optJSONObject("details")?.optJSONObject(path.split('/')[2])
@@ -292,6 +302,26 @@ object Tmdb {
     private val CAMEO = Regex("""\b(cameo|special appearance|uncredited|himself|herself|themselves|self|guest|host|archive)\b""", RegexOption.IGNORE_CASE)
     private val TALK = setOf(10767, 10763, 10764) // TMDB genres: talk, news, reality
     private const val DOCUMENTARY = 99
+
+    /** One suggestion under the Search keyboard: the words to search, and what it is ("Film", "Show", "Person") */
+    data class Suggestion(val text: String, val kind: String)
+
+    /** What TMDB finds for the letters typed so far, best first: films, shows and people together (search/multi) */
+    suspend fun suggest(text: String, max: Int): List<Suggestion> = offMain {
+        if (!enabled || text.trim().length < 2) return@offMain emptyList()
+        call("/search/multi?query=${java.net.URLEncoder.encode(text.trim(), "UTF-8")}&include_adult=false")
+            ?.optJSONArray("results").objects()
+            .mapNotNull { r ->
+                when (r.optString("media_type")) {
+                    "movie" -> Suggestion(r.optString("title"), "Film")
+                    "tv" -> Suggestion(r.optString("name"), "Show")
+                    "person" -> Suggestion(r.optString("name"), "Person")
+                    else -> null
+                }?.takeIf { it.text.isNotBlank() }
+            }
+            .distinctBy { it.text.lowercase() }
+            .take(max)
+    }
 
     /**
      * People whose name matches the search (actors and directors), each as rows of their work:

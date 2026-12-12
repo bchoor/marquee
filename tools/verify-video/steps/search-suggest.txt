@@ -1,0 +1,21 @@
+# Modern Search: suggestions from TMDB as you type (films, shows, people). Debug sample answers.
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 5
+key left
+wait 1.5
+key ok
+wait 2
+caption Type "zen": TMDB suggests the person
+text zen
+wait 4
+caption Clear, type "du": films and shows
+keys del del del
+text du
+wait 4
+caption Pick a suggestion: keyboard away, first card focused
+key down down down down down down down
+wait 1.5
+key ok
+wait 6
+caption End
+wait 6

@@ -20,9 +20,9 @@ fun Context.skinTab(text: CharSequence, sizeSp: Float = 18f): TextView = label(t
     isClickable = true
     setPadding(dp(18), dp(8), dp(18), dp(8))
     background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, 20, context))
-        addState(intArrayOf(android.R.attr.state_selected), round(Ui.BUTTON, 20, context))
-        addState(intArrayOf(), round(Color.TRANSPARENT, 20, context))
+        addState(intArrayOf(android.R.attr.state_focused), round(Color.WHITE, Ui.PILL_R, context))
+        addState(intArrayOf(android.R.attr.state_selected), round(Ui.BUTTON, Ui.PILL_R, context))
+        addState(intArrayOf(), round(Color.TRANSPARENT, Ui.PILL_R, context))
     }
     setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
         intArrayOf(Ui.BG, Ui.TEXT, Ui.MUTED)))
