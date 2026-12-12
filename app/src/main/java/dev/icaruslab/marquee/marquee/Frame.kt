@@ -73,7 +73,17 @@ sealed interface Exit {
     class To(val zone: () -> Zone?) : Exit
     /** Something the screen does (leave Download) */
     class Do(val run: () -> Unit) : Exit
+    /** A step between cells of a page laid out as rows and columns ([PageActivity.grid]); [fresh]: a new press, not a held key */
+    class Move(val run: (fresh: Boolean) -> Unit) : Exit
 }
+
+/**
+ * One row of a page laid out as rows and columns ([PageActivity.grid], skin/README.md "Rows and columns"): its
+ * [cells] side by side, left to right. Coming down or up into the row lands on the cell the remote was last in,
+ * else [home], else the first one showing. [enter] runs as the remote comes into the row from another row (a tab
+ * row opens its drawer), [leaveUp] as it leaves the row upward (the drawer closes).
+ */
+class GridRow(val cells: List<Zone>, val home: Zone? = null, val enter: () -> Unit = {}, val leaveUp: () -> Unit = {})
 
 /**
  * A part of a page the remote moves inside: the page line, a grid, rows, a title page's icons or its
@@ -92,6 +102,9 @@ class Zone(val name: String, val root: View) {
     var sheet: () -> Sheet? = { null }
     /** Where the remote lands when the zone has no memory (or what it remembers is gone) */
     var entry: () -> View? = { firstFocusable(root) }
+    /** A cell of a [GridRow]: run as the remote comes into the cell from a neighbour, and as it goes to one (a panel slides in, out) */
+    var onEnter: () -> Unit = {}
+    var onLeave: () -> Unit = {}
     /** The zone's own stepping (rows by position, a value changer): true handled, false at its edge (the exit), null not its kind of view (the plain search inside the zone) */
     var step: ((from: View, dir: Int, e: KeyEvent) -> Boolean?)? = null
 
@@ -245,6 +258,51 @@ abstract class PageActivity : AppCompatActivity() {
         for (i in z.indices) {
             if (i > 0) { val above = z[i - 1]; z[i].up = Exit.To { above } }
             if (i < z.size - 1) { val below = z[i + 1]; z[i].down = Exit.To { below } }
+        }
+    }
+
+    /**
+     * The page as rows and columns, declared by its skin (skin/README.md, "Rows and columns"); the remote starts in
+     * [start]. The same rules for every row, never a move wired for one button:
+     *  - ◀ ▶ step inside a cell, then to the next cell showing in the row; past the row's ends the cell's own exit
+     *    (◀ at the far left: the menu; the last cell's ▶ stays unless that cell has its own, such as a filter sheet)
+     *  - ▲ ▼ step inside a cell (a list), then to the row above or below: its remembered cell, else its home
+     *  - a row with nothing showing is passed over
+     */
+    protected fun grid(start: Zone, rows: List<GridRow>) {
+        rows.forEachIndexed { r, row ->
+            row.cells.forEachIndexed { i, z ->
+                if (i > 0) z.left = Exit.Move { fresh -> gridSide(row, i, -1, fresh) }
+                if (i < row.cells.size - 1) { val own = z.right; z.right = Exit.Move { fresh -> gridSide(row, i, 1, fresh, own) } }
+                z.up = Exit.Move { gridRow(rows, r, -1) }
+                z.down = Exit.Move { gridRow(rows, r, 1) }
+            }
+        }
+        zones(start, *rows.flatMap { it.cells }.distinct().toTypedArray())
+    }
+
+    /** ◀ ▶ out of cell [i] of [row]: the next cell showing that way; none: ◀ opens the menu, ▶ takes the cell's [own] exit */
+    private fun gridSide(row: GridRow, i: Int, by: Int, fresh: Boolean, own: Exit = Exit.Stay) {
+        val from = row.cells[i]
+        val to = generateSequence(i + by) { it + by }.takeWhile { it in row.cells.indices }.map { row.cells[it] }.firstOrNull { it.root.isShown }
+        if (to == null) { if (by < 0) take(Exit.ToMenu, View.FOCUS_LEFT, from, fresh) else take(own, View.FOCUS_RIGHT, from, fresh); return }
+        from.onLeave()
+        to.onEnter()
+        if (!focus(to)) from.onEnter()
+    }
+
+    /** ▲ ▼ out of row [r]: the next row with a cell showing (its remembered cell, else its home, else its first) */
+    private fun gridRow(rows: List<GridRow>, r: Int, by: Int) {
+        if (r + by !in rows.indices) return
+        if (by < 0) rows[r].leaveUp()
+        var k = r + by
+        while (k in rows.indices) {
+            val row = rows[k]
+            row.enter()
+            val shown = row.cells.filter { it.root.isShown }
+            val to = lastOf(*shown.toTypedArray()) ?: row.home?.takeIf { it in shown } ?: shown.firstOrNull()
+            if (to != null) { to.onEnter(); if (focus(to)) return }
+            k += by
         }
     }
 
@@ -442,6 +500,11 @@ abstract class PageActivity : AppCompatActivity() {
                 if (!focus(z) && depth < 6) take(z.exit(dir), dir, z, fresh, depth + 1)
             }
             is Exit.Do -> exit.run()
+            is Exit.Move -> {
+                // as for a zone: a held ▲ ▼ stops at the cell's edge, leaving it takes a fresh press
+                if (!fresh && (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) && !legacyHold()) return
+                exit.run(fresh)
+            }
         }
     }
 

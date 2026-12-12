@@ -36,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import timber.log.Timber
 import dev.icaruslab.marquee.marquee.skin.ResumeRow
+import dev.icaruslab.marquee.marquee.skin.TitlePart
 
 /**
  * Every title page, one frame (the mock-up's movie, show, episode and collection pages):
@@ -1512,7 +1513,8 @@ open class TitleActivity : PageActivity() {
         matineeTabs().forEachIndexed { i, t ->
             val tab = skinTab(matineeTabName(t)).apply {
                 tag = t
-                if (drawer) setOnFocusChangeListener { _, has -> if (has && t != tabNow) openTab(t) }
+                // the page's bar only shows which tab is open: the remote comes into the drawer's own tabs (the grid's TABS row)
+                if (drawer) setOnFocusChangeListener { _, has -> if (has && t != tabNow) openTab(t) } else isFocusable = false
                 setOnClickListener { if (drawer) openTab(t) else openDrawer(t) }
             }
             addView(tab, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(10) })
@@ -1523,13 +1525,19 @@ open class TitleActivity : PageActivity() {
 
     /** Down or OK on a tab: the drawer opens over the page on it (a film's Sources: the sources slide in instead) */
     private fun openDrawer(t: Int) {
+        showDrawer(t)
+        mDrawer.post { focus(if (panelOut) rightZone() else if (rows.itemCount > 0) listZone!! else drawerTabsZone!!) }
+    }
+
+    /** The drawer over the page, open on tab [t]; the remote stays where it is (the grid moves it) */
+    private fun showDrawer(t: Int) {
+        if (drawerOpen) { if (t != tabNow) openTab(t); return }
         drawerOpen = true
         mDrawer.alpha = 0f
         mDrawer.visibility = View.VISIBLE
         mDrawer.animate().alpha(1f).setDuration(160).start()
         for (v in mHeroParts) v.visibility = View.INVISIBLE
         openTab(t)
-        mDrawer.post { focus(if (panelOut) rightZone() else if (rows.itemCount > 0) listZone!! else drawerTabsZone!!) }
     }
 
     private fun closeDrawer() {
@@ -1538,7 +1546,8 @@ open class TitleActivity : PageActivity() {
         mDrawer.animate().alpha(0f).setDuration(140).withEndAction { if (!drawerOpen) mDrawer.visibility = View.GONE }.start()
         for (v in mHeroParts) v.visibility = View.VISIBLE
         if (mode == Mode.SHOW) mYour?.visibility = if (mYourTitle?.text.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
-        tabView(mTabs, tabNow)?.requestFocus() ?: tabsZone?.let { focus(it) }
+        // the remote goes back to Resume, the row over the tabs
+        playZone?.let { focus(it) }
     }
 
     /** Shows tab [t] in the drawer: a show's episodes (the season you're in), or the other tabs' rows */
@@ -1574,7 +1583,10 @@ open class TitleActivity : PageActivity() {
         mSeasonList.removeAllViews()
         for (s in real) {
             val n = episodes.count { it.optInt("season") == s }
-            val line = seasonLine("${if (s == 0) "Specials" else "Season $s"}  ·  $n", s == season) { showSeason(s); paintSeasonList() }
+            val line = seasonLine("${if (s == 0) "Specials" else "Season $s"}  ·  $n", s == season) { showSeason(s); paintSeasonList() }.apply {
+                // the remote on a season shows it, as on a tab (a press is not needed)
+                setOnFocusChangeListener { v, has -> if (has && s != season) v.post { if (v.hasFocus() && s != season) { showSeason(s); paintSeasonList() } } }
+            }
             mSeasonList.addView(line)
             if (s == season && n > BLOCK) {
                 for (start in 0 until n step BLOCK) {
@@ -1620,6 +1632,8 @@ open class TitleActivity : PageActivity() {
     /** The big button: Resume or Play, with the episode it plays (a show) */
     private fun paintResume() {
         if (!matinee || !::mResumeRow.isInitialized) return
+        // the sources in are another episode's, one the remote only passed over: Resume stays as it was
+        if (mode == Mode.SHOW && resumeId.isNotEmpty() && videoId != resumeId) return
         val resume = resumeMs() > 30_000
         val words = if (resume) "Resume" else "Play"
         // what it plays: the episode (a show), and the source it will use: quality and add-on
@@ -1648,6 +1662,8 @@ open class TitleActivity : PageActivity() {
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
     private fun resumeNow() {
+        // the remote passed over another episode since: Resume plays its own, on its best source once they are in
+        if (mode == Mode.SHOW && resumeId.isNotEmpty() && videoId != resumeId) { autoplay = true; select(resumeId); return }
         val best = pick()
         if (best != null) { play(best); return }
         autoplay = true
@@ -1663,7 +1679,7 @@ open class TitleActivity : PageActivity() {
             if (!drawerOpen) { openDrawer(EPISODES); if (mode == Mode.MOVIE) return }
             if (mode != Mode.MOVIE) {
                 val r = (currentFocus?.let { mList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
-                if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id)
+                if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id, hover = true)
             }
             sourcesShown(true)
             mBody.post { focus(rightZone()) }
@@ -1693,45 +1709,72 @@ open class TitleActivity : PageActivity() {
         mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
     }
 
+    /** The episode Resume plays (a show): set by everything but the remote passing over a row */
+    private var resumeId = ""
+
     private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
 
+    /** Resume's own row (the grid's PLAY), where the remote goes when the drawer closes */
+    private var playZone: Zone? = null
+
+    /**
+     * The Modern page's keys: the skin's [TitleLook.rows] laid out as a grid (Frame.kt [grid]). Each part is one zone
+     * with what that part does (the tabs open the drawer, the sources slide); how the remote moves between parts comes
+     * only from where the skin put them, never from a move wired here.
+     */
     private fun matineeZones() {
-        val heroZone = zone("hero", mHeroButtons) { entry = { mResume } }
-        iconsZone = heroZone
-        val tabs = zone("tabs", mTabs) { up = Exit.To { heroZone }; entry = { tabView(mTabs, tabNow) } }
-        tabs.down = Exit.Do { (currentFocus?.tag as? Int)?.let { openDrawer(it) } }
-        heroZone.down = Exit.To { tabs }
-        // ▶ from Resume: straight to the sources (a show: the episode Resume plays, in the drawer)
-        heroZone.right = Exit.Do { openPanel() }
+        val buttons = zone("buttons", icons)
+        iconsZone = buttons
+        val play = zone("play", mResumeRow.view) { entry = { mResume } }
+        playZone = play
+        val drawerBack = Exit.Do { closeDrawer() }
+        // the tabs: the drawer's strip (the bar under the hero only shows which one is open)
+        val tabs = zone("tabs", mDrawerTabs) { entry = { tabView(mDrawerTabs, tabNow) }; back = drawerBack }
         tabsZone = tabs
-        val dTabs = zone("drawer tabs", mDrawerTabs) { entry = { tabView(mDrawerTabs, tabNow) }; back = Exit.Do { closeDrawer() } }
-        drawerTabsZone = dTabs
+        drawerTabsZone = tabs
         val list = zone("list", mList) {
             entry = { rowView(rows.items.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: mList.getChildAt(0) }
-            up = Exit.To { dTabs }
-            back = Exit.Do { closeDrawer() }
+            back = drawerBack
         }
         listZone = list
         val seasonsZ = zone("seasons", mSeasonList) {
-            right = Exit.To { if (panelOut) rightZone() else list }; up = Exit.To { dTabs }; back = Exit.Do { closeDrawer() }
+            back = drawerBack
             entry = { (0 until mSeasonList.childCount).map { mSeasonList.getChildAt(it) }.firstOrNull { it.isSelected } ?: Zone.firstFocusable(mSeasonList) }
         }
         seasonsZone = seasonsZ
-        list.left = Exit.To { if (tabNow == EPISODES && mode == Mode.SHOW) seasonsZ else null }
-        list.right = Exit.Do { if (tabNow == EPISODES && mode != Mode.MOVIE) openPanel() }
-        dTabs.down = Exit.To { list }
+        // the sources and their filter line are one part: ▲ from the first source reaches the filter line, ▲ again the row above
         val filters = { sheet }
-        // ◀ from the sources: the seasons (a show), else they close; ▲ from the filter line: the tabs
-        val sourcesLeft = Exit.Do { closePanel() }
-        filterZone = zone("filter", sourcesHead) { left = sourcesLeft; right = Exit.ToSheet; sheet = filters; entry = { summary }; up = Exit.To { if (mode != Mode.MOVIE) dTabs else null } }
-        sourcesZone = zone("sources", sourcesList) {
-            left = sourcesLeft; right = Exit.ToSheet; sheet = filters
-            entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: sourcesList.getChildAt(0) }
+        val src = zone("sources", panel) {
+            right = Exit.ToSheet; sheet = filters
+            entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: summary }
+            onEnter = { sourcesIn() }
+            onLeave = { sourcesOut() }
         }
-        filterZone.down = Exit.To { sourcesZone }
-        sourcesZone.up = Exit.To { filterZone }
-        zones(heroZone, heroZone, tabs, dTabs, seasonsZ, list, filterZone, sourcesZone)
+        filterZone = src
+        sourcesZone = src
+        val part = mapOf(TitlePart.BUTTONS to buttons, TitlePart.PLAY to play, TitlePart.TABS to tabs,
+            TitlePart.SEASONS to seasonsZ, TitlePart.LIST to list, TitlePart.SOURCES to src)
+        val rowsOf = skin.title.rows.map { parts ->
+            val cells = parts.mapNotNull { part[it] }
+            // the tab row opens the drawer as the remote comes in, and closes it as the remote leaves upward
+            if (TitlePart.TABS in parts) GridRow(cells, home = tabs, enter = { showDrawer(tabNow) }, leaveUp = { closeDrawer() })
+            else GridRow(cells, home = if (TitlePart.LIST in parts) list else null)
+        }
+        grid(play, rowsOf)
     }
+
+    /** The remote comes into the sources: a show's slide in, for the episode the remote was on (that only browses it) */
+    private fun sourcesIn() {
+        if (panelOut) return
+        if (mode != Mode.MOVIE) {
+            val r = (currentFocus?.let { mList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
+            if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id, hover = true)
+        }
+        sourcesShown(true)
+    }
+
+    /** The remote leaves the sources sideways: a show's slide back (a film's stay: they are its Sources tab) */
+    private fun sourcesOut() { if (panelOut && mode != Mode.MOVIE) sourcesShown(false) }
 
     // ================================================================ filling in
 
@@ -2059,6 +2102,8 @@ open class TitleActivity : PageActivity() {
             return
         }
         val gen = ++rowsGen
+        // another season's rows: the remote comes back in on its Up next (else its first), never the old row's number
+        if (matinee) listZone?.let { forget(it) }
         val next = upNextEpisode()?.optString("id")
         val eps = episodes.filter { it.optInt("season") == s }
         val had = rows.items.filter { !it.skeleton && !it.next }.associateBy { it.id }
@@ -2343,7 +2388,7 @@ open class TitleActivity : PageActivity() {
     private fun rowFocused(r: TitleRow) {
         rowFocus?.cancel()
         if (r.trailer.isNotEmpty() || r.id == videoId || tabRow(r)) return
-        rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); select(r.id) }
+        rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); select(r.id, hover = true) }
     }
 
     /** OK on a row plays it (resuming, on the source you used last); a trailer row plays the trailer */
@@ -2472,8 +2517,10 @@ open class TitleActivity : PageActivity() {
         paintPlay()
     }
 
-    private fun select(id: String) {
+    /** [hover]: the remote only passed over it (its sources show); Resume keeps playing what it played */
+    private fun select(id: String, hover: Boolean = false) {
         if (mode == Mode.COLLECTION) { films.firstOrNull { it.id == id }?.let { selectFilm(it) }; return }
+        if (!hover) resumeId = id
         videoId = id; aboutIn = false
         episodeLabel = labelFor(id)
         rows.choose(id)

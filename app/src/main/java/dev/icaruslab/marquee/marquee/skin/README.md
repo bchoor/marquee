@@ -9,7 +9,7 @@ the skin's place in `Skins.all`, so new skins only ever go at the end.
 | Skin | Folder | What it is |
 |---|---|---|
 | Classic | `classic/` | Marquee's first look: a hero over rows of posters, and the title page with its sources beside the episodes. |
-| Modern | `modern/` | The lean-back look (code name Matinee): large art across the right, bigger rounder cards, the name under every poster and its year and score on the focused one, the title's logo on a Continue watching picture, the language spelled out. Title pages: Classic's for now. |
+| Modern | `modern/` | The lean-back look (code name Matinee): large art across the right, bigger rounder cards, the name under every poster and its year and score on the focused one, the title's logo on a Continue watching picture, the language spelled out. Title pages: hero, Play, tabs and a drawer, moved by its rows and columns. |
 
 Search follows the skin: Classic keeps Android's search box and the TV's keyboard; a skin whose `search` is a
 `SearchLook(matinee = true)` (Modern) gets the app's own letter keyboard (`LetterKeys`), suggestions, and tabs (All,
@@ -44,6 +44,29 @@ What stays in the app, shared by every skin:
 - **How rows move.** `RowsAdapter` and `rowsList` (Session.kt) keep each row's place, dock the focused row at the
   top and change rows through `swapIn`. A skin only builds the cards and the row's heading.
 - **Keys and focus.** `PageActivity` (Frame.kt): the side menu, zones, Back, Hold OK.
+
+## Rows and columns
+
+A skin's title page (`TitleLook.rows`) is a table: rows top to bottom, each a list of `TitlePart`s left to right
+(buttons, Play, tabs, seasons, list, sources). The remote moves by that table alone (`PageActivity.grid` in Frame.kt),
+the same way on every page and in every skin; no move is wired for one button.
+
+- ◀ ▶ step inside a part, then to the next part showing in the row. Past the row's ends: nothing (◀ at the far left
+  opens the menu; the sources' ▶ opens their filter sheet).
+- ▲ ▼ step inside a part (a list), then to the row above or below: the part the remote was last in, else the row's
+  list, else its first part showing. A row with nothing showing is passed over.
+- What a part does is the app's: the tab row opens the drawer on its tab as the remote comes in and closes it as the
+  remote leaves upward; the sources slide in and out; a season shows as the remote reaches it.
+- Passing over an episode only browses it (its sources show). Resume changes only on OK.
+
+Modern's table:
+
+```
+[ buttons ]
+[ Play ]
+[ tabs ]
+[ seasons | list | sources ]
+```
 
 ## Rules for a skin
 

@@ -36,4 +36,25 @@ data class TitleLook(
      * the left in blocks of 100, and the sources only when asked for (Options, hold OK). Off: today's page.
      */
     val matinee: Boolean = false,
+    /**
+     * Where the parts of a [matinee] page sit, as rows (top to bottom) of cells (left to right). The remote moves by
+     * this table alone (skin/README.md, "Rows and columns"): another order here is another layout and the keys follow.
+     */
+    val rows: List<List<TitlePart>> = emptyList(),
 )
+
+/** The parts of a title page a skin places in [TitleLook.rows]; what each one does is the app's, the same in every skin */
+enum class TitlePart {
+    /** The icon buttons (from the start, My List, watched, ratings, trailer) */
+    BUTTONS,
+    /** The big Resume or Play button and what it plays */
+    PLAY,
+    /** The tabs (Episodes or Sources, Similar titles, Cast): the remote coming in opens the one it lands on, leaving upward closes it */
+    TABS,
+    /** A show's seasons */
+    SEASONS,
+    /** The open tab's list: episodes, films, similar titles, cast */
+    LIST,
+    /** The sources and their filter line: coming in slides them in, leaving slides them back */
+    SOURCES,
+}
