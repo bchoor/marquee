@@ -884,7 +884,7 @@ open class TitleActivity : PageActivity() {
             setOnClickListener { officialTrailer(item, trailerYt) }
             trailerButton = this
         }
-        if (mode != Mode.EPISODE && !sport && Tmdb.enabled) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
+        if (mode != Mode.EPISODE && !sport && Tmdb.enabled && !matinee) list += icon(R.drawable.ic_mq_discover, "More like this").apply { setOnClickListener { moreLikeThis() } }
         if (mode == Mode.MOVIE || (mode == Mode.EPISODE && Downloads.enabled("episode"))) {
             // a sports replay and an episode download through the extension that takes their kind; no "replace your copy" for them
             list += icon(R.drawable.ic_mq_download, "Download").apply { visibility = View.GONE; setOnClickListener { enterDownload() }; downloadButton = this }
@@ -1354,10 +1354,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var mSeasonScroll: View
     private lateinit var mSourcesBox: FrameLayout
     private lateinit var mBody: LinearLayout
-    private var mBest: View? = null
-    private var mBestTop: TextView? = null
-    private var mBestLine: TextView? = null
-    private var mBestMore: TextView? = null
+    private var mSourcesChip: TextView? = null
+    private var mStripTag: TextView? = null
     private lateinit var mEmpty: TextView
     /** The drawer's middle: the rows, or the sources in their place (Bikram, 2026-12-12: pick a source like a cast member) */
     private lateinit var mListBox: FrameLayout
@@ -1402,7 +1400,11 @@ open class TitleActivity : PageActivity() {
         hero.addView(story, column(top = 12))
         hero.addView(meta.view.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         val people = (if (mode == Mode.SHOW) showCast else facts)?.detach()
-        if (people != null) hero.addView(people, column(top = 8))
+        if (people != null) {
+            // the hero's people line: Starring and Director (a film) or Created by (a show); Cast has the rest
+            if (mode == Mode.MOVIE) { facts.maxLines = 2; facts.minLines = 2; facts.textSize = look.plotSp }
+            hero.addView(people, column(top = 8))
+        }
         mHeroButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         playButton.visibility = View.GONE
         mHeroButtons.addView(icons.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1413,7 +1415,16 @@ open class TitleActivity : PageActivity() {
             setOnLongClickListener { openPanel(); true }
         }
         mResumeText = findTexts(mResume).first()
-        mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        if (mode == Mode.MOVIE && testCue == "b") {
+            // a film: Resume and, beside it, a chip that says what Resume plays and that there are more; ▶ or OK slides the sources in
+            mResume.minimumWidth = dp(RESUME_W_FILM)
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+            row.addView(mResume)
+            val chip = pillButton(null, "Sources  ›").apply { isFocusable = true; setOnClickListener { openPanel() } }
+            mSourcesChip = findTexts(chip).first()
+            row.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
+            mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        } else mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         hero.addView(mHeroButtons, column(top = 22))
         page.addView(hero, FrameLayout.LayoutParams(dp(if (mode == Mode.MOVIE) HERO_W_FILM else HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
@@ -1469,28 +1480,22 @@ open class TitleActivity : PageActivity() {
         body.addView(mSourcesBox, LinearLayout.LayoutParams(dp(Ui.PANEL_W), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(16) })
         mBody = body
         if (mode == Mode.MOVIE) {
-            // a film: the page stays full-screen with a small best-source card where a show has Your episode;
-            // ▶ from Resume slides the whole sources panel in from the right edge
+            // a film: the page stays full-screen; ▶ from Resume slides the sources panel in from the right edge
             body.removeView(mSourcesBox)
             // at rest: drawn already, parked off the right edge with a ghosted strip showing, ready to slide in
             mSourcesBox.alpha = GHOST
             mSourcesBox.translationX = dp(Ui.PANEL_W_MOVIE + FILM_END - PEEK).toFloat()
+            if (testCue == "a") {
+                val tag = label("SOURCES  ‹", 13f, Ui.MUTED, bold = true, lines = 1).apply {
+                    letterSpacing = 0.2f; gravity = Gravity.CENTER; rotation = -90f; translationX = dp((300 - PEEK) / 2).toFloat()
+                }
+                mStripTag = tag
+                page.addView(tag, FrameLayout.LayoutParams(dp(300), dp(PEEK), Gravity.END or Gravity.CENTER_VERTICAL))
+            }
             page.addView(mSourcesBox, FrameLayout.LayoutParams(dp(Ui.PANEL_W_MOVIE), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
                 // full height, with a little air top and bottom (Bikram, 2026-12-12)
                 topMargin = dp(FILM_END); bottomMargin = dp(FILM_END); marginEnd = dp(FILM_END)
             })
-            val best = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.INVISIBLE }
-            best.addView(label("BEST SOURCE", 11f, Ui.MUTED, bold = true).apply { letterSpacing = 0.12f })
-            mBestTop = label("", 22f, bold = true, lines = 1)
-            best.addView(mBestTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-            mBestLine = label("", 13f, Ui.MUTED, lines = 2)
-            best.addView(mBestLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-            mBestMore = label("", 13f, Ui.ACCENT, bold = true, lines = 1)
-            best.addView(mBestMore, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-            page.addView(best, FrameLayout.LayoutParams(dp(YOUR_W), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-                marginEnd = dp(YOUR_END); bottomMargin = dp(TAB_BAR_H + 24)
-            })
-            mBest = best
         }
         mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(SLIDE), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(16)
@@ -1626,19 +1631,24 @@ open class TitleActivity : PageActivity() {
         if (!matinee || !::mResumeText.isInitialized) return
         val resume = resumeMs() > 30_000
         val words = if (resume) "Resume" else "Play"
-        paintBest()
+        if (mode == Mode.MOVIE && testCue == "c") {
+            val best = pick()
+            val q = best?.let { listOf(it.resLabel, when { it.dv && !it.dv7 -> "DV"; it.hdr -> "HDR"; else -> "" }).filter { p -> p.isNotEmpty() }.joinToString(" ") }.orEmpty()
+            mResumeText.text = listOf(words, q).filter { it.isNotEmpty() }.joinToString("  ·  ") + "   ›"
+            return
+        }
         mResumeText.text = if (mode == Mode.SHOW && videoId.isNotEmpty()) "$words  ·  ${seasonEpisode(videoId).let { (s, e) -> "S$s E$e" }}" else words
     }
 
-    /** A film's best-source card: what Resume plays, and how many others ▶ shows */
-    private fun paintBest() {
-        val card = mBest ?: return
-        val s = pick() ?: return
+    /** A film's chip by Resume: "4K DV · 4 sources ›", the quality Resume plays and how many there are */
+    private fun paintSourcesChip() {
         val n = adapter.items.size + adapter.more
-        mBestTop?.text = listOf(s.resLabel, when { s.dv && !s.dv7 -> "Dolby Vision"; s.hdr -> "HDR"; else -> "" }).filter { it.isNotEmpty() }.joinToString("  ·  ")
-        mBestLine?.text = listOf(s.soundLabel, s.size, s.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
-        mBestMore?.text = if (n > 1) "▶  All $n sources" else ""
-        if (!panelOut) card.visibility = View.VISIBLE
+        mStripTag?.text = if (n > 0) "SOURCES  $n  ‹" else "SOURCES  ‹"
+        if (mode == Mode.MOVIE && testCue == "c") paintResume()
+        val chip = mSourcesChip ?: return
+        val best = pick()
+        val q = best?.let { listOf(it.resLabel, when { it.dv && !it.dv7 -> "DV"; it.hdr -> "HDR"; else -> "" }).filter { p -> p.isNotEmpty() }.joinToString(" ") }.orEmpty()
+        chip.text = listOf(q, if (n > 0) "$n source${if (n == 1) "" else "s"}" else "Sources").filter { it.isNotEmpty() }.joinToString("  ·  ") + "  ›"
     }
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
@@ -1676,7 +1686,7 @@ open class TitleActivity : PageActivity() {
         if (!film) mSourcesBox.visibility = if (tabNow == EPISODES) View.VISIBLE else View.GONE
         panel.visibility = View.VISIBLE
         panel.translationX = 0f
-        if (film) for (v in mHeroParts) if (v != mBest) v.animate().alpha(if (on) MUTED_LIST else 1f).setDuration(220).withLayer().start()
+        if (film) for (v in mHeroParts) v.animate().alpha(if (on) MUTED_LIST else 1f).setDuration(220).withLayer().start()
         if (on) mEmpty.visibility = View.GONE
         val d = 220L
         if (!film) mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).withLayer().start()
@@ -1689,8 +1699,8 @@ open class TitleActivity : PageActivity() {
             // the panel slides in from the right edge, and back out; the best-source card makes way
             val parked = dp(Ui.PANEL_W_MOVIE + FILM_END - PEEK).toFloat()
             mSourcesBox.visibility = View.VISIBLE
+            mStripTag?.animate()?.alpha(if (on) 0f else 1f)?.setDuration(d)?.withLayer()?.start()
             mSourcesBox.animate().translationX(if (on) 0f else parked).alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
-            mBest?.animate()?.alpha(if (on) 0f else 1f)?.setDuration(d)?.withLayer()?.start()
         } else mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
     }
 
@@ -1767,7 +1777,8 @@ open class TitleActivity : PageActivity() {
                 // the page fills again as details refresh: TMDB's story and people stay once in (they flipped back and forth)
                 if (aboutIn) { paintMeta(); loadAbout(m); return }
                 plot.text = item.description
-                if (!sport) facts.text = factLines(listOf("Director" to names(m, "director", 2), "Starring" to names(m, "cast", 3)))
+                if (!sport) facts.text = if (matinee) factLines(listOf("Starring" to names(m, "cast", 3)), listOf("Director" to names(m, "director", 2)))
+                    else factLines(listOf("Director" to names(m, "director", 2), "Starring" to names(m, "cast", 3)))
                 paintMeta()
                 loadLikes()
             }
@@ -1814,7 +1825,9 @@ open class TitleActivity : PageActivity() {
                     if (a.overview.length > plot.text.length) plot.text = a.overview
                     tagline?.text = a.tagline
                     val cast = a.cast.map { it.name }
-                    facts.text = factLines(listOf("Director" to names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2),
+                    val directors = names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2)
+                    facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Director" to directors))
+                    else factLines(listOf("Director" to directors,
                         if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)))
                     if (cast.isNotEmpty()) fillCast(a.cast)
                     if (matinee && a.cast.isNotEmpty()) people = a.cast
@@ -2846,7 +2859,7 @@ open class TitleActivity : PageActivity() {
     private fun paintHeading() {
         if (!::summary.isInitialized) return
         waiting()
-        paintBest()
+        paintSourcesChip()
         // each group with ticks: what's ticked, in the chips' order
         val parts = groups().mapNotNull { g ->
             val p = pickedIn(g)
@@ -3452,6 +3465,9 @@ open class TitleActivity : PageActivity() {
         /** A film's hero leaves room for its ghosted sources on the right */
         private const val HERO_W_FILM = 420
         private const val FILM_END = 24
+        private const val RESUME_W_FILM = 220
+        /** Debug builds (emulator mockups): how a film's page shows its sources are there: "a" labelled strip, "b" chip, "c" on Resume */
+        var testCue = "b"
         /** How much of a film's parked sources panel shows at the right edge */
         private const val PEEK = 40
         private const val HERO_TOP = 64
