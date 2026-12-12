@@ -1,6 +1,6 @@
 # Agents guide
 
-How any coding agent (or person) works in this repository. Read this first, then `CLAUDE.md` for the app's detailed rules and `server/CLAUDE.md` for the server's.
+How any coding agent (or person) works in this repository. For the server, also read `server/CLAUDE.md`.
 
 ## What this is
 
