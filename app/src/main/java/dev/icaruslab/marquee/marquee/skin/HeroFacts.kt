@@ -89,8 +89,9 @@ class HeroFacts(private val act: AppCompatActivity, private val tmdbScore: Boole
 
     /** A Live TV channel: its group and what's on now (when the guide has it); no art */
     private fun live(item: Item, base: Facts) {
-        val now = Live.byId(item.id)?.let { Epg.nowNext(it.tvg).first }
-        paint(base.copy(backdrop = "", parts = listOfNotNull(item.subtitle.ifEmpty { null }, now?.let { "Now: ${it.title}" }), plot = now?.sub.orEmpty()))
+        val channel = Live.byId(item.id)
+        val now = channel?.let { Epg.nowNext(it.tvg).first }
+        paint(base.copy(backdrop = "", parts = listOfNotNull(channel?.group?.ifEmpty { null }, now?.let { "Now: ${it.title}" }), plot = now?.sub.orEmpty()))
     }
 
     /** A collection: how many films, their years, and their names */
