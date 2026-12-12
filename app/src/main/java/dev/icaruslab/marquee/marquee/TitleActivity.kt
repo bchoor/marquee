@@ -1588,7 +1588,11 @@ open class TitleActivity : PageActivity() {
             TitleRow("$LIKE_ID${it.id}", it.name, listOf(if (it.type == "movie") "Film" else "Show", watchedText(it.id)).filter { y -> y.isNotEmpty() }.joinToString("  ·  "),
                 it.poster, poster = true, card = true, desc = it.description, progress = progressOf(it.id),
                 meta = MetaLine.of(text("releaseInfo").ifEmpty { it.year }, text("runtime"), "", text("imdbRating"), it),
-                lang = likeLang[it.id].orEmpty(), genres = MetaLine.genres(m))
+                lang = likeLang[it.id].orEmpty(), genres = MetaLine.genres(m),
+                // two lines under the story, as a collection's film: Starring, then Director (a show's writer when it has no director)
+                people = m?.let { d -> listOf("Starring" to names(d, "cast", 3), "Director" to names(d, "director", 2),
+                    "Writer" to if (names(d, "director", 1).isEmpty() && it.type != "movie") names(d, "writer", 2) else "") }.orEmpty()
+                    .filter { p -> p.second.isNotEmpty() }.take(2).joinToString("\n") { p -> "${p.first} ${p.second}" })
         }
         // the cast under Starring, then each part of the people behind it under its own heading
         CAST -> people.withIndex().groupBy { (_, p) -> if (p.role in CREW_PARTS) p.role else "Starring" }.flatMap { (part, list) ->
