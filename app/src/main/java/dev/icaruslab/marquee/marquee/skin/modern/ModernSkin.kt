@@ -56,6 +56,8 @@ object ModernSkin : Skin {
 
     override val titlePage = TitleActivity::class.java
 
+    override val filterTokens = true
+
     // the page's own picture is the hero: no poster box, a large logo or name, the language spelled out
     override val title = TitleLook(poster = false, movieBanner = false, nameSp = 38f, episodeNameSp = 30f,
         logoW = 380, logoH = 92, logoHSmall = 64, metaSp = 14f, fullLanguage = true,

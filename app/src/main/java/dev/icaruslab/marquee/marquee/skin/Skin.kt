@@ -51,6 +51,9 @@ interface Skin {
 
     /** How Search looks (see [SearchLook]); Classic's unless the skin says otherwise */
     val search: SearchLook get() = SearchLook()
+
+    /** Discover's filters as removable tokens under the page line, with an "+ Add filter" pill (see skin/modern/ModernDiscover.kt); Classic keeps its summary pill */
+    val filterTokens: Boolean get() = false
 }
 
 /** The top of a browse page. Every line keeps its height, so the rows under it never move. */
