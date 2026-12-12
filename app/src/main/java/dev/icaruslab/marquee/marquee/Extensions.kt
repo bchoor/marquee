@@ -136,8 +136,9 @@ object Extensions {
     /** The profiles besides the first (Who's watching? lists them): none with a single account's single profile */
     val profiles: List<String> get() {
         val nuvio = Nuvio.profiles
-        if (nuvio.isEmpty()) return emptyList()
-        return nuvio.drop(1).map { it.key } + if (Api.authKey != null) listOf(STREMIO) else emptyList()
+        val stremio = Api.stremioProfiles.filter { !it.master }.map { it.key }
+        if (nuvio.isEmpty()) return stremio
+        return nuvio.drop(1).map { it.key } + if (Api.authKey != null) listOf(STREMIO) + stremio else emptyList()
     }
 
     /** The profiles of every signed-in account as the server's dashboard lists them: [{"key","name","account"}], as JSON text */
@@ -146,13 +147,17 @@ object Extensions {
         fun add(key: String, name: String, account: String) = out.put(org.json.JSONObject().put("key", key).put("name", name).put("account", account))
         if (Nuvio.signedIn) {
             Nuvio.profiles.forEach { add(it.key, it.name, "Nuvio") }
-            if (Api.authKey != null) add(STREMIO, "Stremio", "Stremio")
-        } else if (Api.authKey != null) add("", "Stremio", "Stremio")
+            if (Api.authKey != null) stremioEntries(STREMIO).forEach { add(it.first, it.second, "Stremio") }
+        } else if (Api.authKey != null) stremioEntries("").forEach { add(it.first, it.second, "Stremio") }
         return out.toString()
     }
 
+    /** The Stremio account's profiles as (key, name): its own under [own], then each sub-profile; just the one when it has one */
+    private fun stremioEntries(own: String): List<Pair<String, String>> =
+        Api.stremioProfiles.map { (if (it.master) own else it.key) to it.name }.ifEmpty { listOf(own to "Stremio") }
+
     /** The account a profile's add-ons and library come from */
-    fun isStremio(name: String) = !Nuvio.signedIn || name == STREMIO
+    fun isStremio(name: String) = !Nuvio.signedIn || name == STREMIO || Api.stremioProfiles.any { it.key == name }
 
     /** Sets this TV's profile */
     fun useProfile(name: String) {
@@ -163,7 +168,7 @@ object Extensions {
     }
 
     /** How a profile reads on screen: its Nuvio name, else "Stremio" */
-    fun profileLabel(name: String) = Nuvio.profile(name)?.name ?: "Stremio"
+    fun profileLabel(name: String) = Nuvio.profile(name)?.name ?: Api.stremioProfiles.firstOrNull { it.key == name }?.name ?: "Stremio"
 
     /** The account a profile comes from, as shown under its name */
     fun accountLabel(name: String) = if (isStremio(name)) "Stremio" else "Nuvio"
