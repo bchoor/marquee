@@ -1,0 +1,35 @@
+# Modern Search: typing, results as each source answers, tab switches
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+caption Home: Left opens the menu, Search, OK
+key left
+wait 1.5
+key ok
+wait 2
+caption Type "dune": rows appear as each source answers
+text dune
+wait 3
+caption Collections and people join when their sources answer
+wait 10
+caption Type " two": the rows narrow, new results in under half a second
+text  two
+wait 3
+caption Clear, type "batman"
+keys del del del del del del del del del
+text batman
+wait 4
+caption Down to the results, then the tabs: All, Movies, Shows
+key right right right right right right
+wait 1
+key up
+wait 1.5
+key right
+wait 1.5
+key right
+wait 1.5
+key right
+wait 1.5
+key left left
+wait 2
+caption End
+wait 1
