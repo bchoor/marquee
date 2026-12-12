@@ -290,7 +290,7 @@ object Nuvio {
             .map { it.optString("url").trim() }
             .filter { it.startsWith("http") }
             .map { u -> if (u.substringBefore('?').endsWith("/manifest.json")) u else u.substringBefore('?').trimEnd('/') + "/manifest.json" + u.substringAfter('?', "").let { if (it.isEmpty()) "" else "?$it" } }
-            .map { u -> async { try { Addon(u, Api.read(u, 10_000) { it }) } catch (_: Exception) { null } } }
+            .map { u -> async { Api.manifest(u)?.let { Addon(u, it) } } }
             .awaitAll().filterNotNull()
             .also { list -> if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons ${Extensions.profileLabel(key)}: ${list.joinToString(",") { it.name }}") }
     }
