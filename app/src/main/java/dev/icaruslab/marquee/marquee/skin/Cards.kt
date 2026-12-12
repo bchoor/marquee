@@ -17,12 +17,12 @@ private val EPISODE = Regex("""S\d+ E\d+""")
 
 /**
  * How a skin's cards look: sizes in dp (posters and wide cards, Home's [compact] ones too), the corner, and three
- * switches. [posterName]: a poster shows its name under the picture; [metaOnFocus]: the year and score under a
- * poster show only on the focused card; [logoOnArt]: a Continue watching card shows the title's logo on its picture.
+ * switches. [posterName]: a poster shows its name under the picture (the year and score always show under it);
+ * [logoOnArt]: a Continue watching card shows the title's logo on its picture.
  */
 data class CardLook(val poster: Pair<Int, Int> = 112 to 168, val posterCompact: Pair<Int, Int> = 100 to 150,
                     val wide: Pair<Int, Int> = 200 to 112, val wideCompact: Pair<Int, Int> = 176 to 99,
-                    val radius: Int = 8, val gap: Int = 12, val posterName: Boolean = false, val metaOnFocus: Boolean = false,
+                    val radius: Int = 8, val gap: Int = 12, val posterName: Boolean = false,
                     val logoOnArt: Boolean = false)
 
 /**
@@ -159,8 +159,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             name = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
             box.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(if (look.posterName) 2 else 7), ctx.dp(2), 0)
-            if (look.metaOnFocus) visibility = View.INVISIBLE }
+        val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(if (look.posterName) 2 else 7), ctx.dp(2), 0) }
         val year = ctx.label("", 11f, Ui.MUTED)
         info.addView(year, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val rating = ctx.label("", 11f, Ui.ACCENT, bold = true)
@@ -281,13 +280,14 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             // Continue watching: the focused card names its episode (from memory only; the name was read at bind)
             if (resume && !channel && item.type != Collections.TYPE) paintResume(holder, item, has)
-            // a poster's name brightens and its year and score show on the focused card only
+            // a poster's name brightens, and a long one scrolls once instead of ending in "…"
             holder.name?.setTextColor(if (has) Ui.TEXT else Ui.MUTED)
-            if (look.metaOnFocus) holder.info?.visibility = if (has) View.VISIBLE else View.INVISIBLE
+            holder.name?.scrollOnce(has)
+            (holder.card.tag as? android.widget.TextView)?.takeIf { under }?.scrollOnce(has)
             if (has) onFocus(item)
         }
         holder.name?.setTextColor(if (holder.card.hasFocus()) Ui.TEXT else Ui.MUTED)
-        if (look.metaOnFocus) holder.info?.visibility = if (holder.card.hasFocus()) View.VISIBLE else View.INVISIBLE
+        holder.name?.scrollOnce(holder.card.hasFocus())
         // a card that keeps the focus while it is given another title (a new page's rows) shows the new one up top
         if (holder.card.hasFocus()) onFocus(item)
     }

@@ -352,6 +352,10 @@ data class TitleRow(
     val heading: Boolean = false,
     /** A film card (kind 2) in a list that is not all film cards: a similar title with its story and Resume row */
     val card: Boolean = false,
+    /** The film card's meta line (MetaLine, the hero's): its parts ("2002", "IMDb 8.4"), language ("English") and genres */
+    val meta: List<String> = emptyList(),
+    val lang: String = "",
+    val genres: List<String> = emptyList(),
 )
 
 /**
@@ -421,7 +425,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
 
     class Holder(val row: LinearLayout, val thumb: FrameLayout, val image: ImageView, val track: View, val bar: View,
                  val title: TextView, val sub: TextView, val desc: TextView, val tick: TextView, val next: TextView,
-                 val spin: android.widget.ProgressBar, val people: TextView, val people2: TextView, val tag: FrameLayout, val resume: ResumeRow?) : RecyclerView.ViewHolder(row)
+                 val spin: android.widget.ProgressBar, val people: TextView, val people2: TextView, val tag: FrameLayout, val resume: ResumeRow?,
+                 val meta: MetaLine?) : RecyclerView.ViewHolder(row)
 
     override fun getItemCount() = items.size
     /** 0 an episode's still, 1 a small poster, 2 a film card: the big poster with its people and what OK does */
@@ -494,6 +499,11 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         val sub = ctx.label("", if (big) 12f else 11f, Ui.MUTED)
         words.addView(head, LinearLayout.LayoutParams(MATCH, WRAP))
         words.addView(sub, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
+        // a film card's meta line: the hero's own (score, the language spelled out, genre chips)
+        val meta = if (film) MetaLine(ctx, 12f, fullLanguage = true).also { m ->
+            m.view.visibility = View.GONE
+            words.addView(m.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
+        } else null
         // Starring on one line, Director on the next, each cut short with "…"
         val people = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         words.addView(people, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
@@ -517,13 +527,13 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             setPadding(ctx.dp(4), ctx.dp(1), ctx.dp(4), ctx.dp(1))
         }
         thumb.addView(next, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(4), ctx.dp(4), 0, 0) })
-        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin, people, people2, tag, resume)
+        return Holder(row, thumb, image, track, bar, title, sub, desc, tick, next, spin, people, people2, tag, resume, meta)
     }
 
     override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
         // everything the row shows (Smooth lists check, debug builds)
         listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.skeleton,
-            r.people, r.tag, r.action, r.left, r.src, r.heading, r.card, r.id == openId, r.id == chosen, r.id == startingId) }) {
+            r.people, r.tag, r.action, r.left, r.src, r.heading, r.card, r.meta, r.lang, r.genres, r.id == openId, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
@@ -557,6 +567,11 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             setSpan(StyleSpan(android.graphics.Typeface.BOLD), a, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         h.sub.visibility = if (h.sub.text.isEmpty() && !skel) View.GONE else View.VISIBLE
+        h.meta?.let { m ->
+            val on = r.meta.isNotEmpty() || r.genres.isNotEmpty() || r.lang.isNotEmpty()
+            m.view.visibility = if (on) View.VISIBLE else View.GONE
+            if (on) m.set(r.meta, genres = r.genres, language = r.lang)
+        }
         h.desc.text = if (skel) "\n" else r.desc
         h.desc.visibility = if (r.desc.isEmpty() && !skel) View.GONE else View.VISIBLE
         val growing = grow && h.itemViewType == 0 && !skel && !trailer

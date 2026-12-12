@@ -25,8 +25,8 @@ object ModernSkin : Skin {
     override val key = "modern"
     override val name = "Modern"
 
-    private val look = CardLook(poster = 124 to 186, posterCompact = 116 to 174, wide = 240 to 135, wideCompact = 224 to 126,
-        radius = 12, gap = 16, posterName = true, metaOnFocus = true, logoOnArt = true)
+    private val look = CardLook(poster = 116 to 174, posterCompact = 110 to 165, wide = 240 to 135, wideCompact = 224 to 126,
+        radius = 12, gap = 16, posterName = true, logoOnArt = true)
 
     override fun hero(act: AppCompatActivity, tmdbScore: Boolean): HeroPart = ModernHero(act, tmdbScore)
 
@@ -51,7 +51,7 @@ object ModernSkin : Skin {
         column.addView(hero.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = act.dp(if (line == null) HERO_TOP else 12); marginStart = act.dp(Ui.EDGE)
         })
-        column.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = act.dp(14); marginStart = act.dp(Ui.RAIL) })
+        column.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = act.dp(8); marginStart = act.dp(Ui.RAIL) })
         addView(column, match())
     }
 
