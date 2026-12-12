@@ -489,8 +489,8 @@ open class TitleActivity : PageActivity() {
 
         if (asOverlay) left.visibility = View.GONE
         panel = sourcesPanel()
-        if (matinee) mListBox.addView(panel, match()) else page.addView(panel, panelPlace(beside = false))
-        if (noPanel) panel.visibility = View.GONE
+        if (matinee) mSourcesBox.addView(panel, match()) else page.addView(panel, panelPlace(beside = false))
+        if (noPanel && !matinee) panel.visibility = View.GONE
         setFrame(page)
         sheet = Sheet(this, "Filter sources")
         addSheet(sheet)
@@ -1352,7 +1352,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var mDrawerTabs: LinearLayout
     private lateinit var mSeasonList: LinearLayout
     private lateinit var mSeasonScroll: View
-    private lateinit var mOptions: LinearLayout
+    private lateinit var mSourcesBox: FrameLayout
+    private lateinit var mBody: LinearLayout
     private lateinit var mEmpty: TextView
     /** The drawer's middle: the rows, or the sources in their place (Bikram, 2026-12-12: pick a source like a cast member) */
     private lateinit var mListBox: FrameLayout
@@ -1367,7 +1368,6 @@ open class TitleActivity : PageActivity() {
     private var tabNow = EPISODES
     private var tabsZone: Zone? = null
     private var seasonsZone: Zone? = null
-    private var optionsZone: Zone? = null
     private var drawerTabsZone: Zone? = null
 
     private fun matineeTabs() = listOf(EPISODES, LIKE, CAST, TRAILERS)
@@ -1458,14 +1458,14 @@ open class TitleActivity : PageActivity() {
         mEmpty = label("Nothing here yet", 15f, Ui.MUTED).apply { visibility = View.GONE }
         listBox.addView(mEmpty, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
         body.addView(listBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(16) })
-        val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
-        mOptions = pillButton(R.drawable.ic_mq_filter, "Options").apply { isFocusable = true; setOnClickListener { optionsFor(currentRow()) } }
-        side.addView(mOptions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(140) })
-        body.addView(side, LinearLayout.LayoutParams(dp(OPTIONS_W), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(16) })
-        mDrawer.addView(body, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
-            marginStart = dp(Ui.EDGE); marginEnd = dp(Ui.EDGE / 2); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(52)
+        // the sources sit to the right, ghosted and half off the screen; ▶ slides everything left so they light up
+        mSourcesBox = FrameLayout(this).apply { alpha = GHOST }
+        body.addView(mSourcesBox, LinearLayout.LayoutParams(dp(Ui.PANEL_W), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(16) })
+        mBody = body
+        mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(SLIDE), FrameLayout.LayoutParams.MATCH_PARENT).apply {
+            marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(52)
         })
-        mDrawer.addView(keyHints("OK" to "Play", "◀" to "Seasons", "Hold OK" to "Sources", "Back" to "Back"),
+        mDrawer.addView(keyHints("OK" to "Play", "◀" to "Seasons", "▶" to "Sources", "Back" to "Back"),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { marginStart = dp(Ui.EDGE + SEASONS_W + 16); bottomMargin = dp(14) })
         page.addView(mDrawer, match())
         paintSeasonList()
@@ -1610,14 +1610,18 @@ open class TitleActivity : PageActivity() {
     }
 
     /**
-     * The sources in the drawer, in the rows' place: a film's Sources tab, or hold OK on an episode (its sources,
-     * "for S1 E2" in their heading). Off: the rows again, the remote back on the episode (a film: the drawer closes).
+     * The sources, to the right of the episodes: ghosted until ▶ (or a film's Sources tab) slides the drawer left,
+     * the seasons to a muted sliver, the episodes muted, the sources lit. ◀ or Back slides it back.
      */
     private fun matineeSources(on: Boolean) {
         if (on) {
             if (!drawerOpen) { openDrawer(EPISODES); if (mode == Mode.MOVIE) return }
+            if (mode == Mode.SHOW) {
+                val r = (currentFocus?.let { rowsList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
+                if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id)
+            }
             sourcesShown(true)
-            mListBox.post { focus(rightZone()) }
+            mBody.post { focus(rightZone()) }
         } else {
             if (!panelOut) return
             sourcesShown(false)
@@ -1627,18 +1631,21 @@ open class TitleActivity : PageActivity() {
 
     private fun sourcesShown(on: Boolean) {
         panelOut = on
-        panel.visibility = if (on) View.VISIBLE else View.GONE
-        rowsList.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        val film = mode == Mode.MOVIE
+        // a show's other tabs hide the sources; a film shows them only on its Sources tab
+        mSourcesBox.visibility = if (tabNow == EPISODES) View.VISIBLE else View.GONE
+        panel.visibility = View.VISIBLE
+        panel.translationX = 0f
+        if (film) rowsList.visibility = if (on) View.INVISIBLE else View.VISIBLE
         if (on) mEmpty.visibility = View.GONE
+        val d = 220L
+        mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).start()
+        mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).start()
+        mListBox.animate().alpha(if (on && !film) MUTED_LIST else 1f).setDuration(d).start()
+        mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).start()
     }
 
     private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
-
-    /** Options: the episode's quick menu (sources, play from, mark), or the sources for a film */
-    private fun optionsFor(r: TitleRow?) {
-        if (r == null || mode == Mode.MOVIE) { openPanel(); return }
-        rowView(rows.items.indexOf(r))?.let { episodeMenu(r, it) } ?: openPanel()
-    }
 
     private fun matineeZones() {
         val heroZone = zone("hero", mHeroButtons) { entry = { mResume } }
@@ -1660,14 +1667,12 @@ open class TitleActivity : PageActivity() {
             entry = { (0 until mSeasonList.childCount).map { mSeasonList.getChildAt(it) }.firstOrNull { it.isSelected } ?: Zone.firstFocusable(mSeasonList) }
         }
         seasonsZone = seasonsZ
-        val opts = zone("options", mOptions) { left = Exit.To { list }; up = Exit.To { dTabs }; back = Exit.Do { closeDrawer() } }
-        optionsZone = opts
         list.left = Exit.To { if (tabNow == EPISODES) seasonsZ else null }
-        list.right = Exit.To { opts }
+        list.right = Exit.Do { if (tabNow == EPISODES && mode == Mode.SHOW) openPanel() }
         dTabs.down = Exit.To { list }
         val filters = { sheet }
         // ◀ from the sources: the seasons (a show), else they close; ▲ from the filter line: the tabs
-        val sourcesLeft = Exit.Do { if (mode == Mode.SHOW) focus(seasonsZone!!) else closePanel() }
+        val sourcesLeft = Exit.Do { closePanel() }
         filterZone = zone("filter", sourcesHead) { left = sourcesLeft; right = Exit.ToSheet; sheet = filters; entry = { summary }; up = Exit.To { dTabs } }
         sourcesZone = zone("sources", sourcesList) {
             left = sourcesLeft; right = Exit.ToSheet; sheet = filters
@@ -1675,7 +1680,7 @@ open class TitleActivity : PageActivity() {
         }
         filterZone.down = Exit.To { sourcesZone }
         sourcesZone.up = Exit.To { filterZone }
-        zones(heroZone, heroZone, tabs, dTabs, seasonsZ, list, opts, filterZone, sourcesZone)
+        zones(heroZone, heroZone, tabs, dTabs, seasonsZ, list, filterZone, sourcesZone)
     }
 
     // ================================================================ filling in
@@ -2274,7 +2279,6 @@ open class TitleActivity : PageActivity() {
 
     private fun rowHeld(r: TitleRow, v: View) {
         if (r.trailer.isNotEmpty() || tabRow(r)) return
-        if (matinee) { if (r.id != videoId) select(r.id); openPanel(); return }
         episodeMenu(r, v)
     }
 
@@ -3399,7 +3403,10 @@ open class TitleActivity : PageActivity() {
         private const val YOUR_END = 56
         private const val TAB_BAR_H = 72
         private const val SEASONS_W = 230
-        private const val OPTIONS_W = 170
+        /** How far the drawer slides left to light the sources: the seasons keep a sliver */
+        private const val SLIDE = SEASONS_W - 48
+        private const val GHOST = 0.35f
+        private const val MUTED_LIST = 0.45f
         private const val DRAWER_ALPHA = 245
         private const val CAST_ID = "cast:"
         /** Rows built at once on each side of the one you're on; a season up to 4x this is built whole */
