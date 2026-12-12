@@ -528,9 +528,10 @@ open class TitleActivity : PageActivity() {
         headLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
         headText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         headText.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
-        name = label("", 26f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val look = skin.title
+        name = label("", look.collNameSp, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         headText.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        meta = MetaLine(this, 12f)
+        meta = MetaLine(this, look.collMetaSp, look.fullLanguage)
         headText.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         headLine.addView(headText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         // the collection's own buttons, as before: My List (pins the collection) and More like this
@@ -542,7 +543,7 @@ open class TitleActivity : PageActivity() {
         headLine.addView(collIcons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
         headBox.addView(headLine, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         head.addView(headBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.COLL_BANNER_H)))
-        headDesc = label("", 12f, Ui.DESC, lines = 2).apply { setLineSpacing(0f, 1.4f) }
+        headDesc = label("", look.collDescSp, Ui.DESC, lines = look.collDescLines).apply { setLineSpacing(0f, 1.4f) }
         head.addView(headDesc, column(top = 10))
         updatePinButton()
         foldHead(open = true, force = true)
@@ -628,7 +629,7 @@ open class TitleActivity : PageActivity() {
         headText.layoutParams = (headText.layoutParams as LinearLayout.LayoutParams).apply {
             width = if (open) 0 else LinearLayout.LayoutParams.WRAP_CONTENT; weight = if (open) 1f else 0f
         }
-        name.textSize = if (open) 26f else 18f
+        name.textSize = if (open) skin.title.collNameSp else 18f
         for (v in listOf(name, meta.view)) v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply {
             marginStart = if (open) 0 else dp(10); topMargin = if (open) dp(2) else 0
         }
