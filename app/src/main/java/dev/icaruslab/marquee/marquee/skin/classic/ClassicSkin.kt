@@ -18,7 +18,7 @@ object ClassicSkin : Skin {
     override fun hero(act: AppCompatActivity, tmdbScore: Boolean): HeroPart = ClassicHero(act, tmdbScore)
 
     override fun cards(items: List<Item>, wide: Boolean, onFocus: (Item) -> Unit, onOpen: (Item) -> Unit,
-                       compact: Boolean, below: Boolean, resume: Boolean): CardRow<*> =
+                       compact: Boolean, below: Boolean, resume: Boolean, display: String): CardRow<*> =
         Cards(items, wide, onFocus, onOpen, compact = compact, below = below, resume = resume)
 
     // the row's name sits 12 dp above its cards (6 here and 6 of the list's room for the focus)

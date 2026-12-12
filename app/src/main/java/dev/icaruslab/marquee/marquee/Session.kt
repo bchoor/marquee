@@ -290,7 +290,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         return holder
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.kind, it.items, it.heading, it.count) }) {
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(rows[position].let { listOf(it.title, it.wide, it.kind, it.items, it.heading, it.count, it.display) }) {
         val row = rows[position]
         // a grid's later lines have no heading: their cards sit right under the line above
         holder.title.visibility = if (row.heading) View.VISIBLE else View.GONE
@@ -307,10 +307,10 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         val cards = holder.list.adapter as? CardRow<*>
         val below = row.kind == Sports.KIND
         val resume = row.title == HomeActivity.CONTINUE
-        if (cards != null && holder.shows == row.title && cards.wide == row.wide && cards.below == below && cards.resume == resume) cards.set(row.items)
+        if (cards != null && holder.shows == row.title && cards.display == row.display && (cards.wide == row.wide || row.display == "tiles") && cards.below == below && cards.resume == resume) cards.set(row.items)
         else {
             if (holder.shows != row.title) keep(holder)
-            holder.list.adapter = skin.cards(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume)
+            holder.list.adapter = skin.cards(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume, display = row.display)
         }
         holder.shows = row.title
         putBack(holder)

@@ -31,10 +31,11 @@ interface Skin {
 
     /**
      * One row's cards. [wide]: landscape cards; [compact]: Home's smaller cards; [below]: name and date under the
-     * picture (Sports); [resume]: a Continue watching card (episode, time left, progress).
+     * picture (Sports); [resume]: a Continue watching card (episode, time left, progress); [display]: the look
+     * the source asked for ("ranked", "tiles", or "" for the cards' own shape). A skin may draw it or ignore it.
      */
     fun cards(items: List<Item>, wide: Boolean, onFocus: (Item) -> Unit, onOpen: (Item) -> Unit,
-              compact: Boolean, below: Boolean, resume: Boolean): CardRow<*>
+              compact: Boolean, below: Boolean, resume: Boolean, display: String = ""): CardRow<*>
 
     /** A row's name over its cards ("Continue watching  20") */
     fun rowHeading(ctx: Context): android.widget.TextView
@@ -69,6 +70,8 @@ abstract class CardRow<VH : RecyclerView.ViewHolder> : RecyclerView.Adapter<VH>(
     abstract val wide: Boolean
     abstract val below: Boolean
     abstract val resume: Boolean
+    /** The look the source asked for, as drawn ("" when the skin draws the cards' own shape) */
+    abstract val display: String
     abstract fun set(list: List<Item>)
 }
 

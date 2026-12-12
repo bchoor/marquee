@@ -47,6 +47,8 @@ it looks and behaves the same wherever it appears.
 | Facts line (year, length, IMDb, language) | `MetaLine` | heroes, film cards |
 | Hero facts for the focused title | `HeroFacts` | browse heroes |
 | Browse card | `Cards` with the skin's `CardLook` | browse rows |
+| Ranked row (place number beside each poster) | `Cards` with `display = "ranked"` | rows whose catalog sets `display: ranked` (Modern) |
+| Tile row (wide art, name on the art) | `Cards` with `display = "tiles"` | rows whose catalog sets `display: tiles` (Modern) |
 | Episode or film rows | `TitleRows` (episode still, small poster, or film card) | title page lists, Modern drawer |
 | Sources list and filter | the sources panel and `Sheet` | title pages |
 | Tabs | `Tabs`, `PillRow` | title pages, browse pages |

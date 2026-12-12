@@ -39,8 +39,15 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                     * ring, the episode's name on the focused card, and no grow on focus (a grown card clips at the screen edge)
                     */
                    override val resume: Boolean = false,
-                   private val look: CardLook = CardLook()) :
+                   private val look: CardLook = CardLook(),
+                   /**
+                    * The look the source asked for (docs/design.md): "ranked", a big number beside each poster, in the
+                    * order given; "tiles", wide tiles with the name large on the art. "" for the cards' own shape.
+                    */
+                   override val display: String = "") :
     CardRow<Cards.Holder>() {
+    private val ranked = display == "ranked" && !wide
+    private val tiles = display == "tiles" && wide
     private var items: List<Item> = items
     /** The name and its line go under the picture: Sports and Continue watching */
     private val under = below || resume
@@ -55,7 +62,9 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
                  val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null,
                  /** [CardLook.posterName]: the name under a poster; [CardLook.logoOnArt]: the logo on a Continue watching picture */
-                 val name: android.widget.TextView? = null, val logo: ImageView? = null, val info: View? = null) : RecyclerView.ViewHolder(view) {
+                 val name: android.widget.TextView? = null, val logo: ImageView? = null, val info: View? = null,
+                 /** Ranked rows: the card's place, beside it */
+                 val rank: android.widget.TextView? = null) : RecyclerView.ViewHolder(view) {
         /** A placeholder card's slow pulse, stopped when the holder shows a title again */
         var pulse: android.animation.ObjectAnimator? = null
     }
@@ -70,7 +79,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
     override fun onDetachedFromRecyclerView(rv: RecyclerView) { Trakt.thumbWatchers.remove(thumbWatch) }
 
     // Sports cards (name under the picture) are their own type: rows share one pool, and a recycled wide card would bring its words on the picture
-    override fun getItemViewType(position: Int) = if (wide) (if (resume) 3 else if (below) 2 else 1) else 0
+    override fun getItemViewType(position: Int) = if (tiles) 5 else if (ranked) 4 else if (wide) (if (resume) 3 else if (below) 2 else 1) else 0
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
@@ -125,6 +134,15 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             }
             return Holder(box, card, image, title, sub, bar, null, null, logo = logo)
         }
+        if (tiles) {
+            // a tile: the art darkened, the name large across it; no second line, no bar
+            card.addView(View(ctx).apply { background = fade(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Ui.SCRIM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 1f)) }, 1, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            (card.tag as android.widget.TextView).textSize = 20f
+            sub?.visibility = View.GONE
+            bar?.visibility = View.GONE
+            (bar?.parent as? FrameLayout)?.let { f -> (0 until f.childCount).map { f.getChildAt(it) }.filter { it !== bar && it.layoutParams.height == ctx.dp(3) }.forEach { it.visibility = View.GONE } }
+        }
         if (wide) return Holder(card, card, image, title, sub, bar, null, null)
         // posters: the year on the left under the picture, the IMDb rating on the right
         val box = LinearLayout(ctx).apply {
@@ -148,15 +166,31 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         val rating = ctx.label("", 11f, Ui.ACCENT, bold = true)
         info.addView(rating)
         box.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (ranked) {
+            // ranked: the place, large, beside the poster (its bottom on the poster's bottom)
+            val place = ctx.label("", RANK_SP, Ui.TEXT, bold = true).apply { includeFontPadding = false; gravity = Gravity.END; tag = "rank" }
+            val pair = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(look.gap) }
+            }
+            box.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+            pair.addView(place, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = ctx.dp(6) })
+            place.gravity = Gravity.BOTTOM or Gravity.END
+            pair.addView(box)
+            return Holder(pair, card, image, title, sub, bar, year, rating, theaters, name = name, info = info, rank = place)
+        }
         return Holder(box, card, image, title, sub, bar, year, rating, theaters, name = name, info = info)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(items[position]) {
+    // a ranked card shows its place, so its place is part of what it shows
+    override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(if (ranked) items[position] to position else items[position]) {
         val item = items[position]
         holder.pulse?.cancel(); holder.pulse = null; holder.card.alpha = 1f
         holder.title.text = item.name
         holder.card.contentDescription = item.name
         holder.name?.text = if (item.type == RowPlan.TYPE) "" else item.name
+        holder.rank?.text = (position + 1).toString()
         holder.logo?.let { lg ->
             lg.visibility = View.INVISIBLE
             val id = item.id.substringBefore(':')
@@ -276,5 +310,9 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         holder.sub?.setTextColor(if (focused) Ui.TEXT else Ui.MUTED)
         if (LogFile.debugLogging) Timber.tag("MarqueeCw").d("card ${item.id} focused=$focused: ${top.text} / ${holder.sub?.text}")
     }
-}
 
+    private companion object {
+        /** A ranked row's place, beside its poster */
+        const val RANK_SP = 64f
+    }
+}

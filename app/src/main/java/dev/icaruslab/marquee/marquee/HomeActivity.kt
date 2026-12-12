@@ -493,7 +493,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
                 allRows.filter { it.kind != ANIME && !it.kind.startsWith(Extensions.PAGE) }.mapNotNull { r ->
-                    r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
+                    r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { r.copy(items = it) }
                 }
             }
         })
@@ -558,7 +558,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         fun watched(id: String) = Play.library[id]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
         return list.mapNotNull { r ->
             if (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW || r.kind == MY_LIST || r.kind == Sports.KIND) r
-            else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { Row(r.title, it, r.wide, r.kind) }
+            else r.items.filter { !watched(it.id) }.takeIf { it.isNotEmpty() }?.let { r.copy(items = it) }
         }
     }
 
@@ -735,7 +735,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             }
             var title = "${c.name} ${if (kind == ANIME && c.type != "anime") "Anime" else typeName(c.type)}"
             if (allRows.any { it.title == title }) title = "$title · ${c.addon.name}"
-            val row = Row(title, items, kind = kind)
+            val row = Row(title, items, kind = kind, display = c.display)
             allRows.add(row)
             render()
             landFirst()
@@ -762,7 +762,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                     try { Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects().map(::extensionCard) } } catch (_: Exception) { null }
                 } ?: return@mapNotNull null
                 // an episode row (Up next) is wide, with the episode's picture
-                Row(c.name, items.map { it.first }, wide = items.isNotEmpty() && items.all { it.second }, kind = kind)
+                Row(c.name, items.map { it.first }, wide = items.isNotEmpty() && items.all { it.second }, kind = kind, display = c.display)
             }
             val at = allRows.indexOfFirst { it.kind == kind }
             allRows.removeAll { it.kind == kind }
