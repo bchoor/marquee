@@ -986,7 +986,7 @@ class PlayerActivity : AppCompatActivity() {
                     ticks.removeCallbacks(hideNotice)
                     ticks.postDelayed(hideNotice, 3_000)
                 }
-            }, sportsStart = sportsGame).also { it.start() }
+            }, sportsStart = sportsGame, sportsAt = stream.optInt("sportsAt", -1)).also { it.start() }
         } else {
             exo.prepare()
             exo.playWhenReady = true

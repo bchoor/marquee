@@ -54,6 +54,9 @@ interface Skin {
 
     /** Discover's filters as removable tokens under the page line, with an "+ Add filter" pill (see skin/modern/ModernDiscover.kt); Classic keeps its summary pill */
     val filterTokens: Boolean get() = false
+
+    /** Sports as the episodes drawer (tabs, sports on the left, game cards, sources sliding in) instead of Home's two panels; see SportsActivity */
+    val sportsDrawer: Boolean get() = false
 }
 
 /** The top of a browse page. Every line keeps its height, so the rows under it never move. */

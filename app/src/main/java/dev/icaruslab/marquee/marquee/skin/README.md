@@ -25,6 +25,7 @@ Movies, Shows, Collections) on the page line. The player and the profile picker 
 | `browse(act, line, hero, body, second)` | the whole page: hero, page line, rows | Home, Discover, Search |
 | `titlePage` | the activity a title opens on | `Session.open`, a title's own links |
 | `search` | a `SearchLook`: `matinee` for the Modern Search page (letter keyboard, suggestions, tabs) | `SearchActivity` |
+| `sportsDrawer` | whether Sports is the episodes layout (tabs Live, Upcoming, Previously aired; sports on the left, game cards, sources sliding in) instead of Home's two panels | Menu > Sports (`SportsActivity`) |
 | `title` | a `TitleLook`: the title page's sizes and type, and `matinee` for the Modern page (hero, Resume, Your episode, bottom tabs, drawer) | `TitleActivity` |
 
 What the skins share (in `skin/`, outside any skin's folder):

@@ -599,6 +599,8 @@ abstract class PageActivity : AppCompatActivity() {
             "discover" -> startActivity(Intent(this, DiscoverActivity::class.java))
             "live" -> { Live.open(this); return }
             "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
+            HomeActivity.SPORTS -> if (skin.sportsDrawer) startActivity(Intent(this, SportsActivity::class.java))
+                else startActivity(Intent(this, HomeActivity::class.java).putExtra("page", key).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             else -> startActivity(Intent(this, HomeActivity::class.java).putExtra("page", key).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
         // one browse page replaces another; Home stays underneath them all

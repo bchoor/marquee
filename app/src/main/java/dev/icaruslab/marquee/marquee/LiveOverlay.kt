@@ -22,7 +22,7 @@ import timber.log.Timber
  * Down = recent channels (Down again = the player menu), Right = the side panel, Channel +/- = next/previous.
  * Everything is see-through: the channel keeps playing full screen behind it.
  */
-class LiveOverlay(private val act: Activity, parent: FrameLayout, private val host: Host, private val sportsStart: String? = null) {
+class LiveOverlay(private val act: Activity, parent: FrameLayout, private val host: Host, private val sportsStart: String? = null, private val sportsAt: Int = -1) {
     interface Host {
         fun play(url: String, title: String)
         /** How far behind live, in ms (0 when live) */
@@ -137,7 +137,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun startSports() {
         val c = SportsLive.channel(sportsStart!!) ?: run { host.flash("That game isn't on any more"); return }
         group = c.group
-        tune(c)
+        tune(c, sportsAt)
         allGroups().firstOrNull { it.playlist == SportsLive.FOLLOWING }?.channels?.filter { it.id != c.id }?.forEach { SportsLive.fetch(it, "followed") { if (s == S.LIST || s == S.GROUPS) render() } }
     }
 

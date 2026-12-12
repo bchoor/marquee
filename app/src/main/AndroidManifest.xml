@@ -104,6 +104,13 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name="dev.icaruslab.marquee.marquee.SportsActivity"
+            android:colorMode="wideColorGamut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name="dev.icaruslab.marquee.marquee.SourcesOverlayActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"

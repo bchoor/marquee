@@ -235,6 +235,17 @@ object Sports {
         Section.RERUNS -> if (present != true) emptyList() else folders.map { Entry(s, it.key, it.name, events[it.key].orEmpty().size) }
     }
 
+    /** A game card of the Modern Sports page: [kind] is its tab, [start] its start (live and upcoming), [day] a replay's day */
+    data class Game(val item: Item, val sport: String, val kind: Section, val start: Instant?, val day: String)
+
+    /** The games under a line of panel 1, newest or soonest first as each tab keeps them */
+    fun games(e: Entry): List<Game> = when (e.section) {
+        Section.LIVE -> liveNow.filter { it.sport == e.key }.map { Game(it.item, it.sport, e.section, it.start, "") }
+        Section.UPCOMING -> upcoming.filter { it.sport == e.key }.map { Game(it.item, it.sport, e.section, it.start, "") }
+        Section.RERUNS -> events[e.key].orEmpty().map { Game(it.item, e.name, e.section, null, it.day.format(SHORT)) }
+        Section.FOLLOWING -> emptyList()
+    }
+
     /** All of a section's games (for its header's count) */
     fun total(s: Section): Int = when (s) {
         Section.FOLLOWING -> followed().size

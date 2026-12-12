@@ -266,7 +266,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The menu's pages switch in place here; Search keeps the page it came from; over Live TV, Live TV returns to the channel */
     override fun showArea(key: String): Boolean {
         when (key) {
-            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS -> showPage(key)
+            SPORTS -> if (skin.sportsDrawer) startActivity(Intent(this, SportsActivity::class.java)) else showPage(key)
+            HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST -> showPage(key)
             in Extensions.on.map { Extensions.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
             "live" -> if (overLive) backToLive() else return false
