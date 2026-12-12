@@ -1185,7 +1185,9 @@ class Sheet(private val ctx: android.content.Context, title: String) {
  * One meta line: the parts side by side, 9 dp apart, all on one centre line. The year is white,
  * the rest muted; an IMDb or TMDB score has its number in white; Rotten Tomatoes is red.
  */
-class MetaLine(private val ctx: android.content.Context, private val sizeSp: Float = 13f) {
+class MetaLine(private val ctx: android.content.Context, private val sizeSp: Float = 13f,
+               /** The language tag spelled out in capitals ("HINDI"), not its code ("HI"): the Modern skin (Bikram, 2026-12-12) */
+               private val fullLanguage: Boolean = false) {
     /** One line that never wraps: genre chips that do not fit its width are not drawn (the rest of the line is as before) */
     private class Line(ctx: android.content.Context) : LinearLayout(ctx) {
         var chipStart = Int.MAX_VALUE
@@ -1267,7 +1269,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
     }
 
     /** The original language: its two-letter code (FR) in a thin outlined pill, no fill, so it reads as a language and not a quality chip */
-    private fun langTag(name: String) = ctx.label(Tmdb.languageCode(name), sizeSp - 2f, Ui.MUTED, bold = true).apply {
+    private fun langTag(name: String) = ctx.label(if (fullLanguage) name.trim().uppercase() else Tmdb.languageCode(name), sizeSp - 2f, Ui.MUTED, bold = true).apply {
         isSingleLine = true
         letterSpacing = 0.06f
         background = round(Ui.CLEAR, 4, ctx, 1, Ui.MUTED)

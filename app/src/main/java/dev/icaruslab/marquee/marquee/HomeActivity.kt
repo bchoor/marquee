@@ -45,7 +45,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // a sports game on now plays full screen like a Live TV channel, the ◀ panel around it (Bikram, 2026-12-07)
         else -> if (Sports.isLiveGame(it)) SportsLive.open(this, it.id) else { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Extensions.ownsId(it.videoId)) }
         // (an extension's Up next card plays its episode)
-    } })
+    } }, skinOf = { skin })
 
     /** The card that opened a title (its row's name and the title), so coming back puts the remote on it again */
     private var openedFrom: Pair<String?, String>? = null
@@ -91,6 +91,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         super.onCreate(savedInstanceState)
         // debug builds: every main-thread message over 16 ms for the page's first 15 s (tools/screens/smooth.sh)
         if (dev.icaruslab.marquee.BuildConfig.DEBUG) MainWatch.watch(15_000)
+        // "testSkin": the skin's key ("modern", "classic"), as Settings would keep it (debug builds; the emulator checks)
+        if (BuildConfig.DEBUG) intent.getStringExtra("testSkin")?.let { dev.icaruslab.marquee.marquee.skin.Skins.pick(it) }
         hero = skin.hero(this)
         status = label("Loading your catalogs…", 14f, Ui.MUTED)
         // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
@@ -635,6 +637,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // the Play build opens signed out: Stremio add-ons are optional there
         if (!Api.signedIn && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
+        // a skin picked in Settings: Home is drawn again in it (the page keeps the place it was opened on)
+        if (skin !== dev.icaruslab.marquee.marquee.skin.Skins.current) { recreate(); return }
         if (!loaded) { loaded = true; startLoad() } else {
             menu.shown()
             if (!menu.visible(menuKey(page))) page = HOME

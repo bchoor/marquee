@@ -21,7 +21,7 @@ import dev.icaruslab.marquee.marquee.skin.classic.ClassicSkin
  * Skins live in their own folder (skin/<key>/), one file per part, and are listed in [Skins.all].
  */
 interface Skin {
-    /** Kept in settings ("classic"); never changes once released */
+    /** Its name in code and in the emulator checks ("classic") */
     val key: String
     /** Shown in Settings ("Classic") */
     val name: String
@@ -72,10 +72,14 @@ abstract class CardRow<VH : RecyclerView.ViewHolder> : RecyclerView.Adapter<VH>(
 /** The skins, and the one in use */
 object Skins {
     val classic: Skin = ClassicSkin
-    val all: List<Skin> = listOf(classic)
+    val modern: Skin = dev.icaruslab.marquee.marquee.skin.modern.ModernSkin
+    val all: List<Skin> = listOf(classic, modern)
 
-    /** The skin picked in Settings (Classic until one is picked, or when the picked one is gone) */
-    val current: Skin get() = Prefs.text(KEY).let { k -> all.firstOrNull { it.key == k } } ?: classic
+    /** The skin picked in Settings (Classic until one is picked). Settings keeps its place in [all]: only ever add to the end. */
+    val current: Skin get() = all.getOrNull(Prefs.choice(KEY, 0)) ?: classic
+
+    /** Picks the skin with this [Skin.key] (the emulator checks' "testSkin") */
+    fun pick(key: String) { all.indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { Prefs.setChoice(KEY, it) } }
 
     const val KEY = "skin"
 }

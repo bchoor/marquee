@@ -53,7 +53,7 @@ class DiscoverActivity : PageActivity() {
     private var likeKinds: Set<String> = emptySet()
     private val seeds = mutableListOf<Tmdb.Seed>()
 
-    private val rows = RowsAdapter({ hero.show(it) }, { Session.open(this, it) })
+    private val rows = RowsAdapter({ hero.show(it) }, { Session.open(this, it) }, skinOf = { skin })
     private lateinit var list: RecyclerView
     private lateinit var hero: dev.icaruslab.marquee.marquee.skin.HeroPart
     private lateinit var tabs: Tabs

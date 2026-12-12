@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.icaruslab.marquee.marquee.skin.modern
+
+import android.content.Context
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatActivity
+import dev.icaruslab.marquee.marquee.*
+import dev.icaruslab.marquee.marquee.skin.CardLook
+import dev.icaruslab.marquee.marquee.skin.CardRow
+import dev.icaruslab.marquee.marquee.skin.Cards
+import dev.icaruslab.marquee.marquee.skin.HeroPart
+import dev.icaruslab.marquee.marquee.skin.Skin
+
+/**
+ * The lean-back look (code name Matinee, Bikram 2026-12-12): a large hero with the art across the right of the
+ * screen, bigger cards with rounder corners, the name under every poster and its year and score on the focused
+ * one only, and the title's logo on a Continue watching picture.
+ */
+object ModernSkin : Skin {
+    override val key = "modern"
+    override val name = "Modern"
+
+    private val look = CardLook(poster = 124 to 186, posterCompact = 116 to 174, wide = 240 to 135, wideCompact = 224 to 126,
+        radius = 12, gap = 16, posterName = true, metaOnFocus = true, logoOnArt = true)
+
+    override fun hero(act: AppCompatActivity, tmdbScore: Boolean): HeroPart = ModernHero(act, tmdbScore)
+
+    override fun cards(items: List<Item>, wide: Boolean, onFocus: (Item) -> Unit, onOpen: (Item) -> Unit,
+                       compact: Boolean, below: Boolean, resume: Boolean): CardRow<*> =
+        Cards(items, wide, onFocus, onOpen, compact = compact, below = below, resume = resume, look = look)
+
+    override fun rowHeading(ctx: Context) = ctx.label("", 18f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(8)) }
+
+    /** The art across the top right (ART_W x ART_H), the hero's words from the content edge, the rows under them */
+    override fun browse(act: PageActivity, line: PageLine?, hero: HeroPart, body: View, second: View?): FrameLayout = FrameLayout(act).apply {
+        addView(hero.art, FrameLayout.LayoutParams(act.dp(ART_W), act.dp(ART_H), Gravity.TOP or Gravity.END))
+        val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        if (line != null) column.addView(line.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(Ui.LINE_H)).apply {
+            topMargin = act.dp(Ui.LINE_TOP); marginStart = act.dp(Ui.EDGE); marginEnd = act.dp(Ui.LINE_END)
+        })
+        if (second != null) column.addView(second, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(Ui.SECOND_H)).apply {
+            topMargin = act.dp(Ui.SECOND_TOP - Ui.LINE_TOP - Ui.LINE_H); marginStart = act.dp(Ui.EDGE); marginEnd = act.dp(Ui.LINE_END)
+        })
+        column.addView(hero.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = act.dp(if (line == null) HERO_TOP else 12); marginStart = act.dp(Ui.EDGE)
+        })
+        column.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = act.dp(14); marginStart = act.dp(Ui.RAIL) })
+        addView(column, match())
+    }
+
+    override val titlePage = TitleActivity::class.java
+
+    private const val ART_W = 720
+    private const val ART_H = 400
+    private const val HERO_TOP = 30
+}

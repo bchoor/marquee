@@ -219,9 +219,10 @@ object Session {
 class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
                   /** Home's posters (100 dp), on every page of rows */
                   private val compact: Boolean = true,
-                  /** The skin the cards are drawn in (Search keeps Classic) */
-                  private val skin: dev.icaruslab.marquee.marquee.skin.Skin = Skins.current) : RecyclerView.Adapter<RowsAdapter.Holder>() {
+                  /** The skin the cards are drawn in: the page's own (Search keeps Classic), read when the first row is made */
+                  skinOf: () -> dev.icaruslab.marquee.marquee.skin.Skin = { Skins.current }) : RecyclerView.Adapter<RowsAdapter.Holder>() {
     val rows = mutableListOf<Row>()
+    private val skin by lazy(skinOf)
     private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40); setMaxRecycledViews(1, 16); setMaxRecycledViews(2, 16); setMaxRecycledViews(3, 16) }
 
     /**
