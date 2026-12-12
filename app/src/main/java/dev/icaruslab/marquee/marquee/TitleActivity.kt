@@ -489,7 +489,7 @@ open class TitleActivity : PageActivity() {
 
         if (asOverlay) left.visibility = View.GONE
         panel = sourcesPanel()
-        page.addView(panel, panelPlace(beside = false))
+        if (matinee) mListBox.addView(panel, match()) else page.addView(panel, panelPlace(beside = false))
         if (noPanel) panel.visibility = View.GONE
         setFrame(page)
         sheet = Sheet(this, "Filter sources")
@@ -1281,6 +1281,7 @@ open class TitleActivity : PageActivity() {
 
     /** [single] shows: the sources panel slides in from the right over the list, and takes the remote */
     private fun openPanel() {
+        if (matinee) { matineeSources(true); return }
         if (panelOut) return
         panelOut = true
         panel.visibility = View.VISIBLE
@@ -1291,6 +1292,7 @@ open class TitleActivity : PageActivity() {
 
     /** Back or ◀ on the slid-in panel: it slides out and the remote goes back to the episode */
     private fun closePanel() {
+        if (matinee) { matineeSources(false); return }
         if (!panelOut) return
         panelOut = false
         panel.animate().translationX(dp(Ui.PANEL_W + Ui.PANEL_MARGIN).toFloat()).setDuration(160).withEndAction { if (!panelOut) panel.visibility = View.GONE }.start()
@@ -1352,6 +1354,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var mSeasonScroll: View
     private lateinit var mOptions: LinearLayout
     private lateinit var mEmpty: TextView
+    /** The drawer's middle: the rows, or the sources in their place (Bikram, 2026-12-12: pick a source like a cast member) */
+    private lateinit var mListBox: FrameLayout
     private val mHeroParts = mutableListOf<View>()
     private var mYour: LinearLayout? = null
     private var mYourPic: ImageView? = null
@@ -1449,6 +1453,7 @@ open class TitleActivity : PageActivity() {
         mSeasonScroll = vScroll(this, mSeasonList)
         body.addView(mSeasonScroll, LinearLayout.LayoutParams(dp(SEASONS_W), LinearLayout.LayoutParams.MATCH_PARENT))
         val listBox = FrameLayout(this)
+        mListBox = listBox
         listBox.addView(rowsList.detach(), match())
         mEmpty = label("Nothing here yet", 15f, Ui.MUTED).apply { visibility = View.GONE }
         listBox.addView(mEmpty, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
@@ -1460,7 +1465,7 @@ open class TitleActivity : PageActivity() {
         mDrawer.addView(body, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE); marginEnd = dp(Ui.EDGE / 2); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(52)
         })
-        mDrawer.addView(keyHints("OK" to "Play", "◀" to "Seasons", "Hold OK" to "Options", "Back" to "Back"),
+        mDrawer.addView(keyHints("OK" to "Play", "◀" to "Seasons", "Hold OK" to "Sources", "Back" to "Back"),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { marginStart = dp(Ui.EDGE + SEASONS_W + 16); bottomMargin = dp(14) })
         page.addView(mDrawer, match())
         paintSeasonList()
@@ -1501,14 +1506,13 @@ open class TitleActivity : PageActivity() {
 
     /** Down or OK on a tab: the drawer opens over the page on it (a film's Sources: the sources slide in instead) */
     private fun openDrawer(t: Int) {
-        if (mode == Mode.MOVIE && t == EPISODES) { openPanel(); return }
         drawerOpen = true
         mDrawer.alpha = 0f
         mDrawer.visibility = View.VISIBLE
         mDrawer.animate().alpha(1f).setDuration(160).start()
         for (v in mHeroParts) v.visibility = View.INVISIBLE
         openTab(t)
-        mDrawer.post { focus(if (rows.itemCount > 0) listZone!! else drawerTabsZone!!) }
+        mDrawer.post { focus(if (panelOut) rightZone() else if (rows.itemCount > 0) listZone!! else drawerTabsZone!!) }
     }
 
     private fun closeDrawer() {
@@ -1522,10 +1526,12 @@ open class TitleActivity : PageActivity() {
 
     /** Shows tab [t] in the drawer: a show's episodes (the season you're in), or the other tabs' rows */
     private fun openTab(t: Int) {
-        if (mode == Mode.MOVIE && t == EPISODES) { openPanel(); return }
         tabNow = t
         for (strip in listOf(mTabs, mDrawerTabs)) for (i in 0 until strip.childCount) strip.getChildAt(i).let { it.isSelected = it.tag == t }
-        mSeasonScroll.visibility = if (t == EPISODES) View.VISIBLE else View.GONE
+        mSeasonScroll.visibility = if (t == EPISODES && mode == Mode.SHOW) View.VISIBLE else View.GONE
+        // a film's first tab is its sources; any other tab puts the rows back
+        sourcesShown(mode == Mode.MOVIE && t == EPISODES)
+        if (panelOut) return
         if (t == EPISODES) showSeason(season) else {
             rowsGen++
             rows.set(tabRows(t))
@@ -1603,12 +1609,35 @@ open class TitleActivity : PageActivity() {
         if (videoId.isEmpty()) upNextEpisode()?.optString("id")?.let { select(it) } else loadSources()
     }
 
+    /**
+     * The sources in the drawer, in the rows' place: a film's Sources tab, or hold OK on an episode (its sources,
+     * "for S1 E2" in their heading). Off: the rows again, the remote back on the episode (a film: the drawer closes).
+     */
+    private fun matineeSources(on: Boolean) {
+        if (on) {
+            if (!drawerOpen) { openDrawer(EPISODES); if (mode == Mode.MOVIE) return }
+            sourcesShown(true)
+            mListBox.post { focus(rightZone()) }
+        } else {
+            if (!panelOut) return
+            sourcesShown(false)
+            if (mode == Mode.MOVIE) closeDrawer() else listZone?.let { focus(it) }
+        }
+    }
+
+    private fun sourcesShown(on: Boolean) {
+        panelOut = on
+        panel.visibility = if (on) View.VISIBLE else View.GONE
+        rowsList.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        if (on) mEmpty.visibility = View.GONE
+    }
+
     private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
 
     /** Options: the episode's quick menu (sources, play from, mark), or the sources for a film */
     private fun optionsFor(r: TitleRow?) {
         if (r == null || mode == Mode.MOVIE) { openPanel(); return }
-        rowView(rows.items.indexOf(r))?.let { rowHeld(r, it) } ?: openPanel()
+        rowView(rows.items.indexOf(r))?.let { episodeMenu(r, it) } ?: openPanel()
     }
 
     private fun matineeZones() {
@@ -1627,7 +1656,7 @@ open class TitleActivity : PageActivity() {
         }
         listZone = list
         val seasonsZ = zone("seasons", mSeasonList) {
-            right = Exit.To { list }; up = Exit.To { dTabs }; back = Exit.Do { closeDrawer() }
+            right = Exit.To { if (panelOut) rightZone() else list }; up = Exit.To { dTabs }; back = Exit.Do { closeDrawer() }
             entry = { (0 until mSeasonList.childCount).map { mSeasonList.getChildAt(it) }.firstOrNull { it.isSelected } ?: Zone.firstFocusable(mSeasonList) }
         }
         seasonsZone = seasonsZ
@@ -1637,12 +1666,15 @@ open class TitleActivity : PageActivity() {
         list.right = Exit.To { opts }
         dTabs.down = Exit.To { list }
         val filters = { sheet }
-        filterZone = zone("filter", sourcesHead) { left = Exit.Do { closePanel() }; right = Exit.ToSheet; sheet = filters; entry = { summary } }
+        // ◀ from the sources: the seasons (a show), else they close; ▲ from the filter line: the tabs
+        val sourcesLeft = Exit.Do { if (mode == Mode.SHOW) focus(seasonsZone!!) else closePanel() }
+        filterZone = zone("filter", sourcesHead) { left = sourcesLeft; right = Exit.ToSheet; sheet = filters; entry = { summary }; up = Exit.To { dTabs } }
         sourcesZone = zone("sources", sourcesList) {
-            left = Exit.Do { closePanel() }; right = Exit.ToSheet; sheet = filters
+            left = sourcesLeft; right = Exit.ToSheet; sheet = filters
             entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: sourcesList.getChildAt(0) }
         }
-        stack(filterZone, sourcesZone)
+        filterZone.down = Exit.To { sourcesZone }
+        sourcesZone.up = Exit.To { filterZone }
         zones(heroZone, heroZone, tabs, dTabs, seasonsZ, list, opts, filterZone, sourcesZone)
     }
 
@@ -2242,7 +2274,12 @@ open class TitleActivity : PageActivity() {
 
     private fun rowHeld(r: TitleRow, v: View) {
         if (r.trailer.isNotEmpty() || tabRow(r)) return
-        val started = progressMs(r.id)
+        if (matinee) { if (r.id != videoId) select(r.id); openPanel(); return }
+        episodeMenu(r, v)
+    }
+
+    /** An episode's quick menu: its page, its sources (no panel on the page), play from, mark watched */
+    private fun episodeMenu(r: TitleRow, v: View) {        val started = progressMs(r.id)
         val entries = mutableListOf(
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
         // no panel on the page: its sources slide in from the right (Bikram, 2026-12-11)
