@@ -30,6 +30,9 @@ object Session {
         // debug builds: tools/screens/tests/addon-order.sh's stand-in add-ons (the emulator has no Stremio account)
         get() = if (dev.icaruslab.marquee.BuildConfig.DEBUG && Prefs.ready && Prefs.on("test_addons", false)) testAddons else field
 
+    /** The add-on list Home is fetching now: a title lookup made meanwhile (a Nuvio profile's Continue watching) waits for it instead of asking again */
+    @Volatile var addonsComing: kotlinx.coroutines.Deferred<List<Addon>>? = null
+
     private val testAddons by lazy {
         fun one(id: String, name: String, vararg res: String) =
             Addon("http://10.0.2.2:8096/$id/manifest.json", JSONObject().put("id", "test.$id").put("name", name).put("resources", org.json.JSONArray(res.toList())))
@@ -38,7 +41,7 @@ object Session {
 
     /** The account's add-ons, fetched again when the app was restarted on a later screen */
     suspend fun ensureAddons(): List<Addon> {
-        if (addons.isEmpty()) addons = try { Api.addons() } catch (_: Exception) { emptyList() }
+        if (addons.isEmpty()) addons = try { addonsComing?.takeIf { !it.isCancelled }?.await() ?: Api.addons() } catch (_: Exception) { emptyList() }
         if (Play.library.isEmpty()) try { Play.library = Play.readLibrary().associateBy { it.optString("_id") }.toMutableMap() } catch (_: Exception) { }
         return addons
     }
