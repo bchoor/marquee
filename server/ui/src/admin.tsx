@@ -618,7 +618,15 @@ function ProfileMapping({ id }: { id: string }) {
   if (tv.isError || maps.isError) return <p className="text-destructive text-xs">{((tv.error ?? maps.error) as Error).message}</p>;
   const m = maps.data;
   if (!m) return null;
-  const rows: TvProfile[] = profiles.length ? profiles : [{ key: '', name: 'This TV', account: '' }];
+  // no TV has reported its profiles yet: say so, with no stand-in row
+  if (!profiles.length)
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="font-medium">Profile mapping</p>
+        <p className="text-muted-foreground text-xs">No profiles yet. Each TV lists its Nuvio and Stremio profiles here once it runs v0.3.17 or newer and opens Who's watching?</p>
+      </div>
+    );
+  const rows: TvProfile[] = profiles;
   const options = (m[rows[0].key] ?? Object.values(m)[0])?.options ?? [];
   const accounts = [...new Set(rows.map((r) => r.account))];
   const pick = async (key: string, v: string) => {
