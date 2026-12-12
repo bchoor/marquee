@@ -489,7 +489,7 @@ open class TitleActivity : PageActivity() {
 
         if (asOverlay) left.visibility = View.GONE
         panel = sourcesPanel()
-        if (matinee) mSourcesBox.addView(panel, match()) else page.addView(panel, panelPlace(beside = false))
+        if (matinee) { mSourcesBox.addView(panel, match()); panel.translationX = 0f } else page.addView(panel, panelPlace(beside = false))
         if (noPanel && !matinee) panel.visibility = View.GONE
         setFrame(page)
         sheet = Sheet(this, "Filter sources")
@@ -1370,7 +1370,7 @@ open class TitleActivity : PageActivity() {
     private var seasonsZone: Zone? = null
     private var drawerTabsZone: Zone? = null
 
-    private fun matineeTabs() = listOf(EPISODES, LIKE, CAST, TRAILERS)
+    private fun matineeTabs() = if (mode == Mode.MOVIE) listOf(LIKE, CAST, TRAILERS) else listOf(EPISODES, LIKE, CAST, TRAILERS)
     private fun matineeTabName(t: Int) = when (t) {
         EPISODES -> if (mode == Mode.MOVIE) "Sources" else "Episodes"
         LIKE -> "Similar titles"; CAST -> "Cast"; else -> "Trailers"
@@ -1384,6 +1384,7 @@ open class TitleActivity : PageActivity() {
      * reads, parses and plays stays one code path; only where things sit differs.
      */
     private fun buildMatinee(page: FrameLayout) {
+        if (mode == Mode.MOVIE) tabNow = LIKE
         val look = skin.title
         if (!::rowsList.isInitialized) rowsList = scrollList(this).apply { itemAnimator = null; layoutManager = KeylineLayout(context); adapter = rows }
         // the hero: name, story, meta line, people, then the buttons and the big Resume
@@ -1409,7 +1410,7 @@ open class TitleActivity : PageActivity() {
         mResumeText = findTexts(mResume).first()
         mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         hero.addView(mHeroButtons, column(top = 22))
-        page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+        page.addView(hero, FrameLayout.LayoutParams(dp(if (mode == Mode.MOVIE) HERO_W_FILM else HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
         })
         mHeroParts += hero
@@ -1462,6 +1463,13 @@ open class TitleActivity : PageActivity() {
         mSourcesBox = FrameLayout(this).apply { alpha = GHOST }
         body.addView(mSourcesBox, LinearLayout.LayoutParams(dp(Ui.PANEL_W), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(16) })
         mBody = body
+        if (mode == Mode.MOVIE) {
+            // a film: its sources sit ghosted on the page itself, right of the hero; ▶ from Resume lights them
+            body.removeView(mSourcesBox)
+            page.addView(mSourcesBox, FrameLayout.LayoutParams(dp(Ui.PANEL_W_MOVIE), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END).apply {
+                topMargin = dp(HERO_TOP); bottomMargin = dp(TAB_BAR_H + 16); marginEnd = dp(FILM_END)
+            })
+        }
         mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(SLIDE), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(16)
         })
@@ -1528,7 +1536,7 @@ open class TitleActivity : PageActivity() {
         for (strip in listOf(mTabs, mDrawerTabs)) for (i in 0 until strip.childCount) strip.getChildAt(i).let { it.isSelected = it.tag == t }
         mSeasonScroll.visibility = if (t == EPISODES && mode == Mode.SHOW) View.VISIBLE else View.GONE
         // a film's first tab is its sources; any other tab puts the rows back
-        sourcesShown(mode == Mode.MOVIE && t == EPISODES)
+        if (mode == Mode.SHOW) sourcesShown(false)
         if (panelOut) return
         if (t == EPISODES) showSeason(season) else {
             rowsGen++
@@ -1613,7 +1621,7 @@ open class TitleActivity : PageActivity() {
      */
     private fun matineeSources(on: Boolean) {
         if (on) {
-            if (!drawerOpen) { openDrawer(EPISODES); if (mode == Mode.MOVIE) return }
+            if (!drawerOpen && mode == Mode.SHOW) openDrawer(EPISODES)
             if (mode == Mode.SHOW) {
                 val r = (currentFocus?.let { rowsList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
                 if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id)
@@ -1623,27 +1631,27 @@ open class TitleActivity : PageActivity() {
         } else {
             if (!panelOut) return
             sourcesShown(false)
-            if (mode == Mode.MOVIE) closeDrawer() else listZone?.let { focus(it) }
+            if (mode == Mode.MOVIE) mResume.requestFocus() else listZone?.let { focus(it) }
         }
     }
 
     private fun sourcesShown(on: Boolean) {
         panelOut = on
         val film = mode == Mode.MOVIE
-        // a show's other tabs hide the sources; a film shows them only on its Sources tab
-        mSourcesBox.visibility = if (tabNow == EPISODES) View.VISIBLE else View.GONE
+        // a show's other tabs hide the sources; a film shows them on its page. Each fade runs on a GPU layer (smooth)
+        mSourcesBox.visibility = if (tabNow == EPISODES || film) View.VISIBLE else View.GONE
         panel.visibility = View.VISIBLE
         panel.translationX = 0f
-        if (film) rowsList.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        if (film) for (v in mHeroParts) if (v != mTabs) v.animate().alpha(if (on) MUTED_LIST else 1f).setDuration(220).withLayer().start()
         if (on) mEmpty.visibility = View.GONE
         val d = 220L
-        mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).start()
-        mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).start()
+        if (!film) mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).withLayer().start()
+        if (!film) mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).withLayer().start()
         // the episodes dim, all but the one whose sources these are
         val mine = rows.items.indexOfFirst { it.id == videoId }.let { rowView(it) }
-        for (i in 0 until rowsList.childCount) rowsList.getChildAt(i).let { it.animate().alpha(if (on && !film && it != mine) MUTED_LIST else 1f).setDuration(d).start() }
+        for (i in 0 until rowsList.childCount) rowsList.getChildAt(i).let { it.animate().alpha(if (on && !film && it != mine) MUTED_LIST else 1f).setDuration(d).withLayer().start() }
 
-        mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).start()
+        mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
     }
 
     private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
@@ -1654,6 +1662,7 @@ open class TitleActivity : PageActivity() {
         val tabs = zone("tabs", mTabs) { up = Exit.To { heroZone }; entry = { tabView(mTabs, tabNow) } }
         tabs.down = Exit.Do { (currentFocus?.tag as? Int)?.let { openDrawer(it) } }
         heroZone.down = Exit.To { tabs }
+        if (mode == Mode.MOVIE) heroZone.right = Exit.Do { openPanel() }
         tabsZone = tabs
         val dTabs = zone("drawer tabs", mDrawerTabs) { entry = { tabView(mDrawerTabs, tabNow) }; back = Exit.Do { closeDrawer() } }
         drawerTabsZone = dTabs
@@ -1674,7 +1683,7 @@ open class TitleActivity : PageActivity() {
         val filters = { sheet }
         // ◀ from the sources: the seasons (a show), else they close; ▲ from the filter line: the tabs
         val sourcesLeft = Exit.Do { closePanel() }
-        filterZone = zone("filter", sourcesHead) { left = sourcesLeft; right = Exit.ToSheet; sheet = filters; entry = { summary }; up = Exit.To { dTabs } }
+        filterZone = zone("filter", sourcesHead) { left = sourcesLeft; right = Exit.ToSheet; sheet = filters; entry = { summary }; up = Exit.To { if (mode == Mode.SHOW) dTabs else null } }
         sourcesZone = zone("sources", sourcesList) {
             left = sourcesLeft; right = Exit.ToSheet; sheet = filters
             entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: sourcesList.getChildAt(0) }
@@ -3398,6 +3407,9 @@ open class TitleActivity : PageActivity() {
         private const val EPISODES = 0
         private const val BLOCK = 100
         private const val HERO_W = 480
+        /** A film's hero leaves room for its ghosted sources on the right */
+        private const val HERO_W_FILM = 420
+        private const val FILM_END = 24
         private const val HERO_TOP = 64
         private const val RESUME_W = 300
         private const val YOUR_W = 280
