@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import dev.icaruslab.marquee.marquee.*
+import dev.icaruslab.marquee.marquee.skin.TitlePart
 import dev.icaruslab.marquee.marquee.skin.CardLook
 import dev.icaruslab.marquee.marquee.skin.CardRow
 import dev.icaruslab.marquee.marquee.skin.Cards
@@ -62,6 +63,7 @@ object ModernSkin : Skin {
     override val title = TitleLook(poster = false, movieBanner = false, nameSp = 38f, episodeNameSp = 30f,
         logoW = 380, logoH = 92, logoHSmall = 64, metaSp = 14f, fullLanguage = true,
         plotSp = 14f, plotLines = 3, plotW = 0, matinee = true,
+        rows = listOf(listOf(TitlePart.BUTTONS), listOf(TitlePart.PLAY), listOf(TitlePart.TABS), listOf(TitlePart.SEASONS, TitlePart.LIST, TitlePart.SOURCES)),
         collNameSp = 34f, collMetaSp = 14f, collDescSp = 14f, collDescLines = 3)
 
     // Search: the letter keyboard and suggestions on the left while you type, tabs on the page line
