@@ -133,6 +133,10 @@ open class TitleActivity : PageActivity() {
      * the season, Back steps out; hold OK > Sources slides the panel in from the right (Bikram, 2026-12-11)
      */
     private val single by lazy { mode == Mode.SHOW && !asOverlay && Extensions.ownsId(item.id) }
+    /** The Modern skin's own page (TitleLook.matinee): a hero, a tab bar, and Down opens the episodes over it */
+    private val matinee by lazy { skin.title.matinee && !asOverlay && !sport && (mode == Mode.SHOW || mode == Mode.MOVIE) }
+    /** No sources panel on the page: it slides in when asked for (hold OK > Sources, Options) */
+    private val noPanel get() = single || matinee
     /** The sources panel slid in over the list ([single] shows only) */
     private var panelOut = false
     private var films: List<Collections.Film> = emptyList()
@@ -476,7 +480,7 @@ open class TitleActivity : PageActivity() {
         }
         val coll = mode == Mode.COLLECTION
         // with no sources panel the episodes take the page's whole width
-        page.addView(left, FrameLayout.LayoutParams(if (single) FrameLayout.LayoutParams.MATCH_PARENT else dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
+        if (matinee) buildMatinee(page) else page.addView(left, FrameLayout.LayoutParams(if (single) FrameLayout.LayoutParams.MATCH_PARENT else dp(if (coll) Ui.COLL_LIST_W else if (mode == Mode.MOVIE) Ui.TITLE_LEFT_W_MOVIE else Ui.TITLE_LEFT_W), FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE)
             if (single) marginEnd = dp(Ui.EDGE)
             topMargin = dp(if (coll) Ui.LINE_TOP else Ui.TITLE_TOP)
@@ -486,14 +490,14 @@ open class TitleActivity : PageActivity() {
         if (asOverlay) left.visibility = View.GONE
         panel = sourcesPanel()
         page.addView(panel, panelPlace(beside = false))
-        if (single) panel.visibility = View.GONE
+        if (noPanel) panel.visibility = View.GONE
         setFrame(page)
         sheet = Sheet(this, "Filter sources")
         addSheet(sheet)
         buildSheet()
         declareZones()
         if (!asOverlay) fitCheck(mode.name.lowercase(), page)
-        if (!asOverlay) playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
+        if (matinee) mResume.requestFocus() else if (!asOverlay) playButton.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
         // a collection: the chosen film's card has the white ring while the remote is on its buttons, and sits in the middle
         if (coll) rowsList.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             val inList = now != null && inside(rowsList, now)
@@ -1194,6 +1198,7 @@ open class TitleActivity : PageActivity() {
      * left column opens the menu; ▶ at the panel's edge opens the filters. In Download, ◀ leaves it.
      */
     private fun declareZones() {
+        if (matinee) { matineeZones(); return }
         val toRight = Exit.To { rightZone() }
         val toLeftSide = Exit.Do { if (downloading) leaveDownload() else toLeft() }
         val filters = { sheet }
@@ -1272,7 +1277,7 @@ open class TitleActivity : PageActivity() {
     /** The name in the header: a collection drops its " Collection" (mock: MISSION: IMPOSSIBLE) */
     private fun shownName() = if (mode == Mode.COLLECTION) item.name.replace(Regex("""\s+collection$""", RegexOption.IGNORE_CASE), "") else item.name
 
-    private fun toRight() { if (single && !panelOut) openPanel() else focus(rightZone()) }
+    private fun toRight() { if (noPanel && !panelOut) openPanel() else focus(rightZone()) }
 
     /** [single] shows: the sources panel slides in from the right over the list, and takes the remote */
     private fun openPanel() {
@@ -1289,7 +1294,7 @@ open class TitleActivity : PageActivity() {
         if (!panelOut) return
         panelOut = false
         panel.animate().translationX(dp(Ui.PANEL_W + Ui.PANEL_MARGIN).toFloat()).setDuration(160).withEndAction { if (!panelOut) panel.visibility = View.GONE }.start()
-        listZone?.let { focus(it) }
+        (if (matinee && !drawerOpen) tabsZone else listZone)?.let { focus(it) }
     }
 
     /** ◀ ▶ on a [single] show: the season before or after, the remote on its UP NEXT row (else its first) */
@@ -1330,8 +1335,315 @@ open class TitleActivity : PageActivity() {
 
     override fun back() {
         if (panelOut && !sheetOpen && !menu.isOpen) { closePanel(); return }
+        if (drawerOpen && !sheetOpen && !menu.isOpen) { closeDrawer(); return }
         if (downloading && !sheetOpen && !menu.isOpen) { leaveDownload(); return }
         super.back()
+    }
+
+    // ================================================================ Matinee: the Modern skin's own page
+
+    private lateinit var mResume: LinearLayout
+    private lateinit var mResumeText: TextView
+    private lateinit var mHeroButtons: LinearLayout
+    private lateinit var mTabs: LinearLayout
+    private lateinit var mDrawer: FrameLayout
+    private lateinit var mDrawerTabs: LinearLayout
+    private lateinit var mSeasonList: LinearLayout
+    private lateinit var mSeasonScroll: View
+    private lateinit var mOptions: LinearLayout
+    private lateinit var mEmpty: TextView
+    private val mHeroParts = mutableListOf<View>()
+    private var mYour: LinearLayout? = null
+    private var mYourPic: ImageView? = null
+    private var mYourBar: View? = null
+    private var mYourTitle: TextView? = null
+    private var mYourDesc: TextView? = null
+    private var drawerOpen = false
+    /** The open tab: [EPISODES] (or the film's sources), [LIKE], [CAST], [TRAILERS] */
+    private var tabNow = EPISODES
+    private var tabsZone: Zone? = null
+    private var seasonsZone: Zone? = null
+    private var optionsZone: Zone? = null
+    private var drawerTabsZone: Zone? = null
+
+    private fun matineeTabs() = listOf(EPISODES, LIKE, CAST, TRAILERS)
+    private fun matineeTabName(t: Int) = when (t) {
+        EPISODES -> if (mode == Mode.MOVIE) "Sources" else "Episodes"
+        LIKE -> "Similar titles"; CAST -> "Cast"; else -> "Trailers"
+    }
+
+    private fun View.detach(): View = also { (parent as? android.view.ViewGroup)?.removeView(this) }
+
+    /**
+     * Lays the page out as the mock (boards 2, 3, 7): the parts today's page already fills (name or logo, story,
+     * meta line, people, buttons, the episode list) are moved into the hero and the drawer, so everything that
+     * reads, parses and plays stays one code path; only where things sit differs.
+     */
+    private fun buildMatinee(page: FrameLayout) {
+        val look = skin.title
+        if (!::rowsList.isInitialized) rowsList = scrollList(this).apply { itemAnimator = null; layoutManager = KeylineLayout(context); adapter = rows }
+        // the hero: name, story, meta line, people, then the buttons and the big Resume
+        val hero = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        val slot = (name.parent as View).detach()
+        hero.addView(slot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(look.logoH)))
+        val story = (if (mode == Mode.SHOW) sdesc else plot).detach() as TextView
+        story.textSize = look.plotSp + 1
+        story.maxLines = 3
+        hero.addView(story, column(top = 12))
+        hero.addView(meta.view.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        val people = (if (mode == Mode.SHOW) showCast else facts)?.detach()
+        if (people != null) hero.addView(people, column(top = 8))
+        mHeroButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        playButton.visibility = View.GONE
+        mHeroButtons.addView(icons.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        mResume = pillButton(Icons.PLAY, if (mode == Mode.MOVIE) "Play" else "Play from the start", primary = true).apply {
+            minimumWidth = dp(RESUME_W)
+            isFocusable = true
+            setOnClickListener { resumeNow() }
+            setOnLongClickListener { openPanel(); true }
+        }
+        mResumeText = findTexts(mResume).first()
+        mHeroButtons.addView(mResume, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        hero.addView(mHeroButtons, column(top = 22))
+        page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
+        })
+        mHeroParts += hero
+        // the episode you're on, at the right (a show)
+        if (mode == Mode.SHOW) {
+            val your = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.INVISIBLE }
+            your.addView(label("YOUR EPISODE", 11f, Ui.ACCENT, bold = true).apply { letterSpacing = 0.1f })
+            val pic = FrameLayout(this).apply { background = round(Ui.SURFACE_2, 8, this@TitleActivity); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
+            mYourPic = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            pic.addView(mYourPic, match())
+            val track = FrameLayout(this).apply { background = round(Ui.TRACK, 2, this@TitleActivity) }
+            mYourBar = View(this).apply { setBackgroundColor(Ui.ACCENT) }
+            track.addView(mYourBar, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
+            pic.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(4), Gravity.BOTTOM).apply { setMargins(dp(10), 0, dp(10), dp(8)) })
+            your.addView(pic, LinearLayout.LayoutParams(dp(YOUR_W), dp(YOUR_W * 9 / 16)).apply { topMargin = dp(6) })
+            mYourTitle = label("", 16f, bold = true, lines = 1, reserve = true)
+            your.addView(mYourTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+            mYourDesc = label("", 12f, Ui.MUTED, lines = 2, reserve = true)
+            your.addView(mYourDesc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+            page.addView(your, FrameLayout.LayoutParams(dp(YOUR_W), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+                marginEnd = dp(YOUR_END); bottomMargin = dp(TAB_BAR_H + 24)
+            })
+            mYour = your
+            mHeroParts += your
+        }
+        // the tab bar at the foot of the page
+        mTabs = tabStrip(drawer = false)
+        page.addView(mTabs, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(TAB_BAR_H), Gravity.BOTTOM).apply { marginStart = dp(Ui.EDGE) })
+        mHeroParts += mTabs
+        // the drawer: the same tabs at the top, the seasons at the left, the list, and Options
+        mDrawer = FrameLayout(this).apply { background = round(Ui.BG, 0, this@TitleActivity).apply { alpha = DRAWER_ALPHA }; visibility = View.GONE; isClickable = true }
+        mDrawerTabs = tabStrip(drawer = true)
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = round(Ui.SURFACE, 0, this@TitleActivity) }
+        top.addView(mDrawerTabs, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        top.addView(label(item.name.uppercase(), 14f, Ui.MUTED, bold = true).apply { letterSpacing = 0.06f },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(Ui.EDGE / 2) })
+        mDrawer.addView(top, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(TAB_BAR_H)).apply { })
+        top.setPadding(dp(Ui.EDGE), 0, 0, 0)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
+        mSeasonList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        mSeasonScroll = vScroll(this, mSeasonList)
+        body.addView(mSeasonScroll, LinearLayout.LayoutParams(dp(SEASONS_W), LinearLayout.LayoutParams.MATCH_PARENT))
+        val listBox = FrameLayout(this)
+        listBox.addView(rowsList.detach(), match())
+        mEmpty = label("Nothing here yet", 15f, Ui.MUTED).apply { visibility = View.GONE }
+        listBox.addView(mEmpty, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
+        body.addView(listBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(16) })
+        val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
+        mOptions = pillButton(R.drawable.ic_mq_filter, "Options").apply { isFocusable = true; setOnClickListener { optionsFor(currentRow()) } }
+        side.addView(mOptions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(140) })
+        body.addView(side, LinearLayout.LayoutParams(dp(OPTIONS_W), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(16) })
+        mDrawer.addView(body, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+            marginStart = dp(Ui.EDGE); marginEnd = dp(Ui.EDGE / 2); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(52)
+        })
+        mDrawer.addView(keyHints("OK" to "Play", "◀" to "Seasons", "Hold OK" to "Options", "Back" to "Back"),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { marginStart = dp(Ui.EDGE + SEASONS_W + 16); bottomMargin = dp(14) })
+        page.addView(mDrawer, match())
+        paintSeasonList()
+    }
+
+    private fun findTexts(v: View): List<TextView> = when (v) {
+        is TextView -> listOf(v)
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { findTexts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    /** A row of tabs: on the page they open the drawer on that tab; in the drawer the remote on one shows it */
+    private fun tabStrip(drawer: Boolean): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        if (!drawer) background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BG, android.graphics.Color.TRANSPARENT), floatArrayOf(0.4f, 1f))
+        clipChildren = false; clipToPadding = false
+        matineeTabs().forEachIndexed { i, t ->
+            val tab = label(matineeTabName(t), 18f, Ui.MUTED, bold = true).apply {
+                tag = t
+                isFocusable = true
+                setPadding(dp(18), dp(8), dp(18), dp(8))
+                background = android.graphics.drawable.StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), round(android.graphics.Color.WHITE, 20, this@TitleActivity))
+                    addState(intArrayOf(android.R.attr.state_selected), round(Ui.BUTTON, 20, this@TitleActivity))
+                    addState(intArrayOf(), round(android.graphics.Color.TRANSPARENT, 20, this@TitleActivity))
+                }
+                setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
+                    intArrayOf(Ui.BG, Ui.TEXT, Ui.MUTED)))
+                if (drawer) setOnFocusChangeListener { _, has -> if (has && t != tabNow) openTab(t) }
+                setOnClickListener { if (drawer) openTab(t) else openDrawer(t) }
+            }
+            addView(tab, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(10) })
+        }
+    }
+
+    private fun tabView(strip: LinearLayout, t: Int): View? = (0 until strip.childCount).map { strip.getChildAt(it) }.firstOrNull { it.tag == t }
+
+    /** Down or OK on a tab: the drawer opens over the page on it (a film's Sources: the sources slide in instead) */
+    private fun openDrawer(t: Int) {
+        if (mode == Mode.MOVIE && t == EPISODES) { openPanel(); return }
+        drawerOpen = true
+        mDrawer.alpha = 0f
+        mDrawer.visibility = View.VISIBLE
+        mDrawer.animate().alpha(1f).setDuration(160).start()
+        for (v in mHeroParts) v.visibility = View.INVISIBLE
+        openTab(t)
+        mDrawer.post { focus(if (rows.itemCount > 0) listZone!! else drawerTabsZone!!) }
+    }
+
+    private fun closeDrawer() {
+        if (!drawerOpen) return
+        drawerOpen = false
+        mDrawer.animate().alpha(0f).setDuration(140).withEndAction { if (!drawerOpen) mDrawer.visibility = View.GONE }.start()
+        for (v in mHeroParts) v.visibility = View.VISIBLE
+        if (mode == Mode.SHOW) mYour?.visibility = if (mYourTitle?.text.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+        tabView(mTabs, tabNow)?.requestFocus() ?: tabsZone?.let { focus(it) }
+    }
+
+    /** Shows tab [t] in the drawer: a show's episodes (the season you're in), or the other tabs' rows */
+    private fun openTab(t: Int) {
+        if (mode == Mode.MOVIE && t == EPISODES) { openPanel(); return }
+        tabNow = t
+        for (strip in listOf(mTabs, mDrawerTabs)) for (i in 0 until strip.childCount) strip.getChildAt(i).let { it.isSelected = it.tag == t }
+        mSeasonScroll.visibility = if (t == EPISODES) View.VISIBLE else View.GONE
+        if (t == EPISODES) showSeason(season) else {
+            rowsGen++
+            rows.set(tabRows(t))
+        }
+        mEmpty.visibility = if (rows.itemCount == 0 && t != EPISODES) View.VISIBLE else View.GONE
+    }
+
+    /** The rows of a tab that isn't a season: TMDB's similar titles, the cast, the trailers */
+    private fun tabRows(t: Int): List<TitleRow> = when (t) {
+        LIKE -> likes.map { TitleRow("$LIKE_ID${it.id}", it.name, listOf(it.year, if (it.type == "movie") "Film" else "Show").filter { y -> y.isNotEmpty() }.joinToString("  ·  "), it.poster, poster = true) }
+        CAST -> people.mapIndexed { i, p -> TitleRow("$CAST_ID$i", p.name, p.role, p.photo, poster = true) }
+        TRAILERS -> if (mode == Mode.MOVIE) listOfNotNull(trailerYt?.let { TitleRow("trailer:0:$it", "Official trailer", item.name, "https://img.youtube.com/vi/$it/mqdefault.jpg", poster = false, trailer = it) })
+            else trailers.flatMap { (n, ids) -> ids.mapIndexed { i, (yt, title) -> TitleRow("trailer:$n:$yt", title.ifEmpty { "Season $n · Trailer ${i + 1}" }, "Season $n", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) } }
+        else -> emptyList()
+    }
+
+    /** The seasons at the drawer's left: one line each, and the season you're in split in blocks of 100 when longer */
+    private fun paintSeasonList() {
+        if (!::mSeasonList.isInitialized) return
+        val real = seasons.filter { it >= 0 }
+        val had = mSeasonList.hasFocus()
+        mSeasonList.removeAllViews()
+        for (s in real) {
+            val n = episodes.count { it.optInt("season") == s }
+            val line = seasonLine("${if (s == 0) "Specials" else "Season $s"}  ·  $n", s == season) { showSeason(s); paintSeasonList() }
+            mSeasonList.addView(line)
+            if (s == season && n > BLOCK) {
+                for (start in 0 until n step BLOCK) {
+                    val end = minOf(start + BLOCK, n)
+                    mSeasonList.addView(seasonLine("${start + 1}–$end", false, small = true) { itemAt(rowsList, start) }.apply {
+                        setOnFocusChangeListener { _, has -> if (has) (rowsList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(start, 0) }
+                    })
+                }
+            }
+        }
+        if (had) (0 until mSeasonList.childCount).map { mSeasonList.getChildAt(it) }.firstOrNull { it.isSelected }?.requestFocus()
+    }
+
+    private fun seasonLine(text: String, chosen: Boolean, small: Boolean = false, pick: () -> Unit) = label(text, if (small) 15f else 17f, if (chosen) Ui.ACCENT else Ui.TEXT, bold = !small).apply {
+        isFocusable = true
+        isSelected = chosen
+        setPadding(dp(12), dp(if (small) 5 else 8), dp(12), dp(if (small) 5 else 8))
+        focusCard(8, android.graphics.Color.TRANSPARENT, Ui.SURFACE_2)
+        setOnClickListener { pick() }
+    }
+
+    /** The episode you're on, at the hero's right: its still, how far in, its name and story */
+    private fun paintYour() {
+        val your = mYour ?: return
+        val ep = upNextEpisode() ?: return
+        val id = ep.optString("id")
+        ep.optString("thumbnail").takeIf { it.startsWith("http") }?.let { mYourPic?.load(it) }
+        mYourTitle?.text = "S${ep.optInt("season")} E${ep.optInt("episode")}  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode ${ep.optInt("episode")}" }}"
+        val left = minutesLeft(id)
+        val story = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty()
+        mYourDesc?.text = listOf(story, if (left > 0) Session.leftText(left.toLong()) else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+        val p = progressOf(id)
+        mYourBar?.let { bar -> (bar.parent as View).post { bar.layoutParams = bar.layoutParams.apply { width = ((bar.parent as View).width * p).toInt() }; bar.requestLayout() } }
+        if (!drawerOpen) your.visibility = View.VISIBLE
+    }
+
+    /** The big button: Resume or Play, with the episode it plays (a show) */
+    private fun paintResume() {
+        if (!matinee || !::mResumeText.isInitialized) return
+        val resume = resumeMs() > 30_000
+        val words = if (resume) "Resume" else "Play"
+        mResumeText.text = if (mode == Mode.SHOW && videoId.isNotEmpty()) "$words  ·  ${seasonEpisode(videoId).let { (s, e) -> "S$s E$e" }}" else words
+    }
+
+    /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
+    private fun resumeNow() {
+        val best = pick()
+        if (best != null) { play(best); return }
+        autoplay = true
+        if (videoId.isEmpty()) upNextEpisode()?.optString("id")?.let { select(it) } else loadSources()
+    }
+
+    private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
+
+    /** Options: the episode's quick menu (sources, play from, mark), or the sources for a film */
+    private fun optionsFor(r: TitleRow?) {
+        if (r == null || mode == Mode.MOVIE) { openPanel(); return }
+        rowView(rows.items.indexOf(r))?.let { rowHeld(r, it) } ?: openPanel()
+    }
+
+    private fun matineeZones() {
+        val heroZone = zone("hero", mHeroButtons) { entry = { mResume } }
+        iconsZone = heroZone
+        val tabs = zone("tabs", mTabs) { up = Exit.To { heroZone }; entry = { tabView(mTabs, tabNow) } }
+        tabs.down = Exit.Do { (currentFocus?.tag as? Int)?.let { openDrawer(it) } }
+        heroZone.down = Exit.To { tabs }
+        tabsZone = tabs
+        val dTabs = zone("drawer tabs", mDrawerTabs) { entry = { tabView(mDrawerTabs, tabNow) }; back = Exit.Do { closeDrawer() } }
+        drawerTabsZone = dTabs
+        val list = zone("list", rowsList) {
+            entry = { rowView(rows.items.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: rowsList.getChildAt(0) }
+            up = Exit.To { dTabs }
+            back = Exit.Do { closeDrawer() }
+        }
+        listZone = list
+        val seasonsZ = zone("seasons", mSeasonList) {
+            right = Exit.To { list }; up = Exit.To { dTabs }; back = Exit.Do { closeDrawer() }
+            entry = { (0 until mSeasonList.childCount).map { mSeasonList.getChildAt(it) }.firstOrNull { it.isSelected } ?: Zone.firstFocusable(mSeasonList) }
+        }
+        seasonsZone = seasonsZ
+        val opts = zone("options", mOptions) { left = Exit.To { list }; up = Exit.To { dTabs }; back = Exit.Do { closeDrawer() } }
+        optionsZone = opts
+        list.left = Exit.To { if (tabNow == EPISODES) seasonsZ else null }
+        list.right = Exit.To { opts }
+        dTabs.down = Exit.To { list }
+        val filters = { sheet }
+        filterZone = zone("filter", sourcesHead) { left = Exit.Do { closePanel() }; right = Exit.ToSheet; sheet = filters; entry = { summary } }
+        sourcesZone = zone("sources", sourcesList) {
+            left = Exit.Do { closePanel() }; right = Exit.ToSheet; sheet = filters
+            entry = { sourcesList.findViewHolderForAdapterPosition(0)?.itemView ?: sourcesList.getChildAt(0) }
+        }
+        stack(filterZone, sourcesZone)
+        zones(heroZone, heroZone, tabs, dTabs, seasonsZ, list, opts, filterZone, sourcesZone)
     }
 
     // ================================================================ filling in
@@ -1369,6 +1681,7 @@ open class TitleActivity : PageActivity() {
                 plot.text = item.description
                 if (!sport) facts.text = factLines(listOf("Director" to names(m, "director", 2), "Starring" to names(m, "cast", 3)))
                 paintMeta()
+                loadLikes()
             }
             Mode.EPISODE -> {
                 val ep = m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId }
@@ -1416,6 +1729,7 @@ open class TitleActivity : PageActivity() {
                     facts.text = factLines(listOf("Director" to names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2),
                         if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)))
                     if (cast.isNotEmpty()) fillCast(a.cast)
+                    if (matinee && a.cast.isNotEmpty()) people = a.cast
                 }
                 Mode.EPISODE -> {
                     if (a.overview.length > plot.text.length) plot.text = a.overview
@@ -1426,7 +1740,7 @@ open class TitleActivity : PageActivity() {
                         listOf("Directed by" to names(a.directors.ifEmpty { ep?.optJSONArray("director").strings() }, 2), "Written by" to names(a.writers.ifEmpty { ep?.optJSONArray("writer").strings() }, 2)))
                 }
                 Mode.SHOW -> {
-                    if (skin.title.tabs && !single && a.cast.isNotEmpty() && people.isEmpty()) { people = a.cast; addTab(CAST) }
+                    if (matinee && a.cast.isNotEmpty() && people.isEmpty()) people = a.cast
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
                     showCast?.text = factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
                 }
@@ -1557,6 +1871,7 @@ open class TitleActivity : PageActivity() {
         showSeason(season)
         loadSeasonTrailers()
         loadLikes()
+        paintYour()
         if (videoId != start.optString("id")) select(start.optString("id"))
         // the remote starts on the episode you'd play next, unless it has already moved
         val untouched = { currentFocus == null || inside(icons, currentFocus!!) }
@@ -1583,6 +1898,7 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun paintPills() {
+        if (matinee) paintSeasonList()
         if (single) {
             // one line for the season you're in, with arrows where ◀ ▶ lead (mock 2026-12-11)
             val list = seasons.filter { it >= 0 }
@@ -1605,17 +1921,18 @@ open class TitleActivity : PageActivity() {
             if (found.isEmpty() || seasons.filter { it >= 0 } != mine.filter { it >= 0 }) return@launch
             trailers = found
             addTab(TRAILERS)
+            if (drawerOpen && tabNow == TRAILERS) openTab(TRAILERS)
         }
     }
 
     /** A skin with tabs: TMDB's recommendations for this show, read off the main thread, as the "More like this" tab */
     private fun loadLikes() {
-        if (!skin.title.tabs || single || mode != Mode.SHOW || likes.isNotEmpty()) return
+        if (!matinee || likes.isNotEmpty()) return
         lifecycleScope.launch {
             val found = try { Tmdb.moreLikeThis(item.id.substringBefore(':'), item.type) } catch (_: Exception) { emptyList() }
             if (found.isEmpty()) return@launch
             likes = found
-            addTab(LIKE)
+            if (drawerOpen && tabNow == LIKE) openTab(LIKE)
         }
     }
 
@@ -1648,13 +1965,6 @@ open class TitleActivity : PageActivity() {
                 // TMDB's own name for each video, so what plays is clear (Bikram, 2026-12-04: trailers didn't match)
                 ids.mapIndexed { i, (yt, title) -> TitleRow("trailer:$n:$yt", title.ifEmpty { "Season $n · Trailer ${i + 1}" }, "Season $n", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) }
             })
-            return
-        }
-        if (s == LIKE || s == CAST) {
-            rowsGen++
-            // the same rows as an episode's: OK opens the title's or the person's own page
-            rows.set(if (s == LIKE) likes.map { TitleRow("$LIKE_ID${it.id}", it.name, listOf(it.year, if (it.type == "movie") "Film" else "Show").filter { y -> y.isNotEmpty() }.joinToString("  ·  "), it.poster, poster = true) }
-                else people.mapIndexed { i, p -> TitleRow("$CAST_ID$i", p.name, p.role, p.photo, poster = true) })
             return
         }
         val gen = ++rowsGen
@@ -1936,7 +2246,7 @@ open class TitleActivity : PageActivity() {
         val entries = mutableListOf(
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
         // no panel on the page: its sources slide in from the right (Bikram, 2026-12-11)
-        if (single) entries.add(0, QuickMenu.Entry(Icons.REPLACE, "Sources") { if (r.id != videoId) select(r.id); openPanel() })
+        if (noPanel) entries.add(0, QuickMenu.Entry(Icons.REPLACE, "Sources") { if (r.id != videoId) select(r.id); openPanel() })
         if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
         entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playRow(r, fromStart = true) }
         if (!r.done) entries += QuickMenu.Entry(Icons.watched(false), "Mark as watched") { markWatched(r) }
@@ -2476,6 +2786,7 @@ open class TitleActivity : PageActivity() {
 
     /** Play's words: "Play" or "Resume", then "· 28m left · Your copy · 4K DV" */
     private fun paintPlay() {
+        paintResume()
         val best = pick()
         val left = minutesLeft(videoId)
         if (mode == Mode.COLLECTION) {
@@ -3041,6 +3352,18 @@ open class TitleActivity : PageActivity() {
         private const val LIKE = -2
         private const val CAST = -3
         private const val LIKE_ID = "like:"
+        /** Matinee: the first tab (a show's episodes, a film's sources), and its sizes in dp */
+        private const val EPISODES = 0
+        private const val BLOCK = 100
+        private const val HERO_W = 480
+        private const val HERO_TOP = 64
+        private const val RESUME_W = 300
+        private const val YOUR_W = 280
+        private const val YOUR_END = 56
+        private const val TAB_BAR_H = 72
+        private const val SEASONS_W = 230
+        private const val OPTIONS_W = 170
+        private const val DRAWER_ALPHA = 245
         private const val CAST_ID = "cast:"
         /** Rows built at once on each side of the one you're on; a season up to 4x this is built whole */
         private const val NEAR = 10
