@@ -118,6 +118,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /admin/pair", s.adminPairList)
 	mux.HandleFunc("POST /admin/pair/{code}/approve", s.adminPairApprove)
 	mux.HandleFunc("POST /admin/pair/{code}/deny", s.adminPairDeny)
+	mux.HandleFunc("GET /admin/profiles", s.adminProfiles)
 	mux.HandleFunc("GET /admin/tvs", s.adminTVs)
 	mux.HandleFunc("DELETE /admin/tvs/{name}", s.adminTVForget)
 	mux.HandleFunc("GET /admin/settings", s.adminSettings)
@@ -435,7 +436,7 @@ func (s *server) dashboardCall(r *http.Request) bool {
 	}
 	if rest, ok := strings.CutPrefix(p, "/extensions/"); ok {
 		_, op, _ := strings.Cut(rest, "/")
-		return op == "settings/page" || strings.HasPrefix(op, "download/")
+		return op == "settings/page" || op == "settings/profile-map" || strings.HasPrefix(op, "download/")
 	}
 	return false
 }
