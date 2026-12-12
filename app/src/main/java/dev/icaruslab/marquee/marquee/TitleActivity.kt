@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import dev.icaruslab.marquee.marquee.skin.countChip
 import dev.icaruslab.marquee.marquee.skin.skinTab
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -1614,7 +1615,7 @@ open class TitleActivity : PageActivity() {
         mSeasonList.removeAllViews()
         for (s in real) {
             val n = episodes.count { it.optInt("season") == s }
-            val line = seasonLine("${if (s == 0) "Specials" else "Season $s"}  ·  $n", s == season) { showSeason(s); paintSeasonList() }.apply {
+            val line = seasonLine(if (s == 0) "Specials" else "Season $s", s == season, count = n) { showSeason(s); paintSeasonList() }.apply {
                 // the remote on a season shows it, as on a tab (a press is not needed)
                 setOnFocusChangeListener { v, has -> if (has && s != season) v.post { if (v.hasFocus() && s != season) { showSeason(s); paintSeasonList() } } }
             }
@@ -1631,12 +1632,22 @@ open class TitleActivity : PageActivity() {
         if (had) (0 until mSeasonList.childCount).map { mSeasonList.getChildAt(it) }.firstOrNull { it.isSelected }?.requestFocus()
     }
 
-    private fun seasonLine(text: String, chosen: Boolean, small: Boolean = false, pick: () -> Unit) = label(text, if (small) 15f else 17f, if (chosen) Ui.ACCENT else Ui.TEXT, bold = !small).apply {
-        isFocusable = true
-        isSelected = chosen
-        setPadding(dp(12), dp(if (small) 5 else 8), dp(12), dp(if (small) 5 else 8))
-        focusCard(8, android.graphics.Color.TRANSPARENT, Ui.SURFACE_2)
-        setOnClickListener { pick() }
+    /** A line of the season list: its name, and with [count] the episodes in a count chip at the right */
+    private fun seasonLine(text: String, chosen: Boolean, small: Boolean = false, count: Int? = null, pick: () -> Unit): View {
+        val words = label(text, if (small) 15f else 17f, if (chosen) Ui.ACCENT else Ui.TEXT, bold = !small)
+        val line: View = if (count == null) words else LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(countChip(count, on = chosen), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
+        }
+        return line.apply {
+            isFocusable = true
+            isSelected = chosen
+            setPadding(dp(12), dp(if (small) 5 else 8), dp(12), dp(if (small) 5 else 8))
+            focusCard(8, android.graphics.Color.TRANSPARENT, Ui.SURFACE_2)
+            setOnClickListener { pick() }
+        }
     }
 
     /** The episode you're on, at the hero's right: its still, how far in, its name and story */

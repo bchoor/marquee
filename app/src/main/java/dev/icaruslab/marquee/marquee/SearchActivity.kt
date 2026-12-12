@@ -168,6 +168,8 @@ class SearchActivity : PageActivity() {
     private lateinit var suggestHead: TextView
     private val suggestions = mutableListOf<TextView>()
     private val tabViews = mutableListOf<TextView>()
+    /** Per tab: a source that can still add to it is out (its tab shows a turning arc) */
+    private val busy = BooleanArray(4)
     /** The tab picked: [TAB_ALL], [TAB_MOVIES], [TAB_SHOWS] or [TAB_COLLECTIONS] */
     private var tab = TAB_ALL
     /** Every row of the answer, before the tab picks from it */
@@ -376,17 +378,37 @@ class SearchActivity : PageActivity() {
             titles("series"),
             real.filter { it.kind == "collections" }.flatMap { it.items }.distinctBy { it.id }.size,
         )
-        tabViews.forEachIndexed { i, t ->
-            t.text = tabText(TAB_NAMES[i], counts[i])
-            t.visibility = if (i == TAB_ALL || counts[i] > 0) View.VISIBLE else View.GONE
-        }
+        paintTabs(counts)
         // a tab that emptied: back to All
-        if (tab != TAB_ALL && counts[tab] == 0) { tab = TAB_ALL; tabViews.forEachIndexed { i, t -> t.isSelected = i == tab } }
+        if (tab != TAB_ALL && counts[tab] == 0 && !busy[tab]) { tab = TAB_ALL; tabViews.forEachIndexed { i, t -> t.isSelected = i == tab } }
         return when (tab) {
             TAB_MOVIES -> keepType(all, "movie")
             TAB_SHOWS -> keepType(all, "series")
             TAB_COLLECTIONS -> all.filter { it.kind == "collections" }
             else -> all
+        }
+    }
+
+    /**
+     * The tabs as the search stands: a tab whose sources are still out shows with a turning arc (and its count so
+     * far); once they are in it shows its count, or hides when it found nothing (All always shows)
+     */
+    private var lastCounts = IntArray(4)
+    private fun paintTabs(counts: IntArray = lastCounts) {
+        lastCounts = counts
+        tabViews.forEachIndexed { i, t ->
+            t.text = tabText(TAB_NAMES[i], counts[i])
+            t.visibility = if (i == TAB_ALL || counts[i] > 0 || busy[i]) View.VISIBLE else View.GONE
+            val arc = t.compoundDrawablesRelative[2] as? dev.icaruslab.marquee.marquee.skin.Spinner
+            if (busy[i] && arc == null) {
+                val a = dev.icaruslab.marquee.marquee.skin.Spinner(dp(11), Ui.MUTED)
+                t.compoundDrawablePadding = dp(7)
+                t.setCompoundDrawablesRelative(null, null, a, null)
+                a.start()
+            } else if (!busy[i] && arc != null) {
+                arc.stop()
+                t.setCompoundDrawablesRelative(null, null, null, null)
+            }
         }
     }
 
@@ -460,6 +482,7 @@ class SearchActivity : PageActivity() {
 
     private fun clearResults(status: String) {
         shownQuery = ""
+        busy.fill(false)
         if (matinee) shownRows(emptyList())
         forget(results)
         val before = rows.rows.toList()
@@ -563,8 +586,19 @@ class SearchActivity : PageActivity() {
         }
         shownQuery = q
         val gen = ++searches
-        if (q.length < 2) { count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
+        if (q.length < 2) { busy.fill(false); count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
+        // the tabs each source can add to: its kind, and people (their work is films and shows)
+        val left = intArrayOf(0, catalogs.count { it.type == "movie" }, catalogs.count { it.type == "series" }, 0)
+        fun paintBusy() {
+            if (gen != searches || !matinee) return
+            busy[TAB_MOVIES] = left[TAB_MOVIES] > 0 || peopleOut
+            busy[TAB_SHOWS] = left[TAB_SHOWS] > 0 || peopleOut
+            busy[TAB_COLLECTIONS] = collectionsOut
+            busy[TAB_ALL] = busy[TAB_MOVIES] || busy[TAB_SHOWS] || busy[TAB_COLLECTIONS] || !titlesIn
+            paintTabs()
+        }
+        paintBusy()
         val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
         val coroutineScope = lifecycleScope
         // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
@@ -608,6 +642,8 @@ class SearchActivity : PageActivity() {
         // the year and rating under each poster fill in on the card itself (Session.caption), never before the row shows
         repeat(catalogs.size) {
             val (c, answer) = arrived.receive()
+            when (c.type) { "movie" -> left[TAB_MOVIES]--; "series" -> left[TAB_SHOWS]-- }
+            paintBusy()
             val items = answer?.let { exactFirst(it, q) } ?: return@repeat
             if (items.isEmpty()) return@repeat
             // one row per kind: a second add-on's answers join the first one's row
@@ -625,11 +661,14 @@ class SearchActivity : PageActivity() {
         }
         titlesIn = true
         show(false)
+        paintBusy()
         val cs = collections.await()
         collectionsOut = false
+        paintBusy()
         if (cs.isEmpty()) show(false) else addCollections(cs)
         val who = people.await()
         peopleOut = false
+        paintBusy()
         val rows = who?.rows.orEmpty()
         // a person's name with no title of that exact name: their work comes first and the add-ons'
         // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before

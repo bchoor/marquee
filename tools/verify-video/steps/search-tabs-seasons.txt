@@ -1,0 +1,26 @@
+# Modern Search tabs while searching, then a show's season list with episode count chips
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+caption Search: Left opens the menu, OK on Search
+key left
+wait 1.5
+key ok
+wait 2
+caption Type "dune": Movies, Shows and Collections show at once, each turning while it searches
+text dune
+wait 1.5
+caption Each tab settles to its count when its sources answer
+wait 12
+caption Type "zzqx": tabs with nothing found disappear
+keys del del del del del
+text zzqx
+wait 20
+caption A show: Down opens the episodes drawer, with the season list on its left
+start dev.icaruslab.marquee/dev.icaruslab.marquee.marquee.TitleActivity --es id tt0903747 --es type series --es name Breaking_Bad
+wait 9
+key down
+wait 3
+caption Each season shows its episodes in a count chip, orange on the season you are in
+wait 5
+caption End
+wait 1
