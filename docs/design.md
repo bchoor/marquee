@@ -45,6 +45,7 @@ it looks and behaves the same wherever it appears.
 | Text | `label(...)`; `reserve = true` for text that changes as the remote moves | everywhere |
 | Button with words | `pillButton` | title pages, dialogs |
 | Round icon button | `IconPill`, `iconButton` | title page icon row |
+| A line of a left-hand list, with its count | `skin/ListLine` (name + right-aligned `countChip`) | season list, Sports leagues |
 | Play or resume a title | `ResumeRow` (button, progress, time left, source it plays) | Modern title hero, Modern film card |
 | Tag on a card | `badge(text, Badge.*)` | cards, sources, film cards |
 | Facts line (year, length, IMDb, language) | `MetaLine` | heroes, film cards |

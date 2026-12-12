@@ -160,11 +160,8 @@ class SportsActivity : PageActivity() {
         catBox.removeAllViews()
         val chosen = entries.firstOrNull { it.key == keep } ?: entries.firstOrNull()
         for (e in entries) {
-            catBox.addView(label("${e.name}  ·  ${e.count}", 17f, if (e == chosen) Ui.ACCENT else Ui.TEXT, bold = true).apply {
-                isFocusable = true
-                isSelected = e.key == chosen?.key
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                focusCard(8, android.graphics.Color.TRANSPARENT, Ui.SURFACE_2)
+            catBox.addView(dev.icaruslab.marquee.marquee.skin.ListLine(this, e.name, e.key == chosen?.key, count = e.count).apply {
+                tag = e.key
                 // the remote on a sport shows its games (a press is not needed)
                 setOnFocusChangeListener { v, has -> if (has && e.key != line?.key) v.post { if (v.hasFocus()) choose(e) } }
                 setOnClickListener { focus(cardsZone) }
@@ -176,9 +173,8 @@ class SportsActivity : PageActivity() {
 
     private fun choose(e: Sports.Entry?) {
         line = e
-        for (i in 0 until catBox.childCount) (catBox.getChildAt(i) as TextView).let { v ->
-            v.isSelected = e != null && v.text.toString().startsWith(e.name + "  ·")
-            v.setTextColor(if (v.isSelected) Ui.ACCENT else Ui.TEXT)
+        for (i in 0 until catBox.childCount) (catBox.getChildAt(i) as? dev.icaruslab.marquee.marquee.skin.ListLine)?.let { v ->
+            v.chosen(e != null && v.tag == e.key)
         }
         val list = e?.let { Sports.games(it) }.orEmpty()
         adapter.set(list)
