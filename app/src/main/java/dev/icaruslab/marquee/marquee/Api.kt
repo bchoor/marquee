@@ -2,6 +2,7 @@ package dev.icaruslab.marquee.marquee
 
 import android.content.Context
 import dev.icaruslab.marquee.BuildConfig
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -220,8 +221,22 @@ object Api {
     }
 
     private lateinit var prefs: android.content.SharedPreferences
+    /** Add-on manifests as last read, by address */
+    private lateinit var kept: android.content.SharedPreferences
+    private val keepScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * An add-on's manifest: the copy kept on the TV answers at once and is read again in the background for next
+     * time, so a profile's add-ons never wait on the slowest one; with no copy kept, read now (10 s cap). Null when it can't be read.
+     */
+    suspend fun manifest(url: String): JSONObject? {
+        val stored = kept.getString(url, null)?.let { try { JSONObject(it) } catch (_: Exception) { null } }
+        val fresh = keepScope.async { try { get(url, 10_000).also { kept.edit().putString(url, it.toString()).apply() } } catch (_: Exception) { null } }
+        return stored ?: fresh.await()
+    }
     fun init(context: Context) {
         prefs = context.getSharedPreferences("marquee", Context.MODE_PRIVATE)
+        kept = context.getSharedPreferences("manifests", Context.MODE_PRIVATE)
         assets = context.applicationContext.assets
         val named = try { android.provider.Settings.Global.getString(context.contentResolver, "device_name") } catch (_: Exception) { null }
         // headers carry printable ASCII only
