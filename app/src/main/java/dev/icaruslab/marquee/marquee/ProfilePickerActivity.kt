@@ -65,7 +65,7 @@ class ProfilePickerActivity : AppCompatActivity() {
         }
     }
 
-    /** Back on screen after a launch from the TV's home screen (clearTaskOnLaunch removed Home): the picker again */
+    /** Back on screen with nothing above it (Home closed without ending Marquee): the picker again */
     override fun onRestart() { super.onRestart(); intent = Intent(Intent.ACTION_MAIN); recreate() }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
