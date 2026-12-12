@@ -1079,6 +1079,20 @@ open class TitleActivity : PageActivity() {
             parent.scrollBy(0, dy)
             return true
         }
+
+        private var list: RecyclerView? = null
+        override fun onAttachedToWindow(view: RecyclerView) { super.onAttachedToWindow(view); list = view }
+        override fun onDetachedFromWindow(view: RecyclerView, recycler: RecyclerView.Recycler) { super.onDetachedFromWindow(view, recycler); list = null }
+
+        /** A focused card that grew (or sits last, under the keyline) is moved up until its bottom is in view, never past the top */
+        override fun onLayoutCompleted(state: RecyclerView.State?) {
+            super.onLayoutCompleted(state)
+            val rv = list ?: return
+            val f = focusedChild ?: return
+            val gap = (f.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+            val over = minOf(f.bottom + gap - (height - paddingBottom), f.top - paddingTop)
+            if (over > 0) rv.post { rv.scrollBy(0, over) }
+        }
     }
 
     /** A collection's films: the page centres the chosen card itself ([centre]), so the list never scrolls on its own to a focused button */
@@ -2147,8 +2161,6 @@ open class TitleActivity : PageActivity() {
             return
         }
         val gen = ++rowsGen
-        // another season's rows: the remote comes back in on its Up next (else its first), never the old row's number
-        if (matinee) listZone?.let { forget(it) }
         val next = upNextEpisode()?.optString("id")
         val eps = episodes.filter { it.optInt("season") == s }
         val had = rows.items.filter { !it.skeleton && !it.next }.associateBy { it.id }
@@ -2159,8 +2171,11 @@ open class TitleActivity : PageActivity() {
             if (i in near || id == next) episodeRow(ep, next) else had[id] ?: TitleRow(id, "", "", "", poster = false, skeleton = true)
         }
         rows.set(list)
-        val at = list.indexOfFirst { it.id == videoId }
-        if (at > 0) rowsList.scrollToPosition(at)
+        // another season's rows: the remote comes back in on the playing episode, else its Up next, else its first, never the old row's number
+        val at = list.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: list.indexOfFirst { it.id == next }.coerceAtLeast(0)
+        val lz = listZone
+        val playing = list.indexOfFirst { it.id == videoId }
+        if (matinee && lz != null) restart(lz, at) else if (playing > 0) rowsList.scrollToPosition(playing)
         if (!full && list.none { it.skeleton }) { seasonScores(s); return }
         // the rest, built off the main thread; a newer listing meanwhile wins
         lifecycleScope.launch {

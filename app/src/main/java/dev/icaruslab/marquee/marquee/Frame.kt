@@ -418,6 +418,12 @@ abstract class PageActivity : AppCompatActivity() {
         if (returnZone === z) returnTo = null
     }
 
+    /** The zone's list now holds another section (a season, a sport): the remote comes back in at item [pos] (its top by default), never the old row */
+    protected fun restart(z: Zone, pos: Int = 0) {
+        forget(z)
+        (z.root as? androidx.recyclerview.widget.RecyclerView)?.scrollToPosition(pos.coerceAtLeast(0))
+    }
+
     private fun back2page() { (lastZone ?: startZone)?.let { if (focus(it)) return }; firstFocus()?.requestFocus() }
 
     private fun refocusSheet(s: Sheet) { val l = sheetLast; if (l != null && l.isAttachedToWindow && l.isShown && s.contains(l) && l.requestFocus()) return; s.focusFirst() }
