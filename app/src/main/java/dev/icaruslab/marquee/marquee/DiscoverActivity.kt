@@ -50,8 +50,8 @@ class DiscoverActivity : PageActivity() {
     private var kinds: Set<String> = emptySet()
     private var genreTicks: Set<String> = emptySet()
     private var studioTicks: Set<String> = emptySet()
-    /** Modern's Industry: the group's TMDB original languages ("hi|ta|…", "" any); one group at a time */
-    private var industry = ""
+    /** Modern's Industry: the groups ticked, by name; none = any industry (no language asked), several = any of them */
+    private var industries: Set<String> = emptySet()
     private val tokens get() = skin.filterTokens
     /** Like these: the kinds ticked; none ticked is all */
     private var likeKinds: Set<String> = emptySet()
@@ -159,7 +159,8 @@ class DiscoverActivity : PageActivity() {
 
     // ---- The choices ----
 
-    private val years = listOf("Any year" to (0 to 0), "This year" to (thisYear() to 0), "Last 5 years" to (thisYear() - 4 to 0),
+    private val years = listOf("Any year" to (0 to 0), "This year" to (thisYear() to 0), "Last year" to (thisYear() - 1 to thisYear() - 1),
+        "Last 3 years" to (thisYear() - 2 to 0), "Last 5 years" to (thisYear() - 4 to 0), "Last 10 years" to (thisYear() - 9 to 0),
         "2020s" to (2020 to 2029), "2010s" to (2010 to 2019), "2000s" to (2000 to 2009), "1990s" to (1990 to 1999),
         "1980s" to (1980 to 1989), "Before 1980" to (0 to 1979))
     private val scores = listOf("Any score" to 0.0, "6+" to 6.0, "7+" to 7.0, "7.5+" to 7.5, "8+" to 8.0)
@@ -175,6 +176,9 @@ class DiscoverActivity : PageActivity() {
      * What Browse asks TMDB for, from the ticked kinds: films (any language) for Movies, Hindi films for
      * Bollywood alone (Movies already has them), shows for Shows; nothing ticked asks for films and shows.
      */
+    /** The ticked industries' TMDB original languages, joined for "any of them"; "" any language */
+    private val industry get() = ModernDiscover.INDUSTRIES.filter { it.first in industries }.joinToString("|") { it.second }
+
     private fun queries(): List<Pair<String, String>> = buildList {
         val all = kinds.isEmpty()
         if (all || MOVIES in kinds) add("movie" to industry) else if (BOLLYWOOD in kinds) add("movie" to "hi")
@@ -235,7 +239,7 @@ class DiscoverActivity : PageActivity() {
     private fun paintTokens() {
         val all = buildList<Pair<String, () -> Unit>> {
             kinds.forEach { k -> add(k to { kinds = kinds - k; changed(rebuild = true) }) }
-            if (industry.isNotEmpty()) add(ModernDiscover.industryName(industry) to { industry = ""; changed(rebuild = true) })
+            ModernDiscover.INDUSTRIES.map { it.first }.filter { it in industries }.forEach { n -> add(n to { industries = industries - n; changed(rebuild = true) }) }
             genreTicks.sorted().forEach { g -> add(g to { genreTicks = genreTicks - g; changed(rebuild = true) }) }
             studioTicks.sorted().forEach { st -> add(st to { studioTicks = studioTicks - st; changed(rebuild = true) }) }
             years.firstOrNull { it.second == (filter.from to filter.to) && (filter.from != 0 || filter.to != 0) }?.let { y -> add(y.first to { filter = filter.copy(from = 0, to = 0); changed(rebuild = true) }) }
@@ -325,9 +329,8 @@ class DiscoverActivity : PageActivity() {
             changed(rebuild = true)
         }
         val inds = ModernDiscover.INDUSTRIES
-        sheet.single("Industry", listOf("Any industry") + inds.map { it.first }, { inds.indexOfFirst { it.second == industry } + 1 }) { i ->
-            industry = if (i == 0) "" else inds[i - 1].second; changed(rebuild = true)
-        }
+        // none ticked is any industry; ticking several finds titles of any of them
+        sheet.multi("Industry", inds.map { it.first }, { industries }) { now -> industries = now; changed(rebuild = true) }
         if (!genresLoaded()) lifecycleScope.launch {
             val m = Tmdb.genres("movie")
             val t = Tmdb.genres("tv")
@@ -452,7 +455,7 @@ class DiscoverActivity : PageActivity() {
     private fun save() {
         // new keys for the ticks (2026-11-29), so every TV starts on All
         val j = JSONObject().put("like", like).put("from", filter.from).put("to", filter.to).put("score", filter.score)
-            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("studios", JSONArray(studioTicks.toList())).put("industry", industry).put("likeKinds2", JSONArray(likeKinds.toList()))
+            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("studios", JSONArray(studioTicks.toList())).put("industries", JSONArray(industries.toList())).put("likeKinds2", JSONArray(likeKinds.toList()))
             .put("seeds", JSONArray().apply { seeds.forEach { put(JSONObject().put("kind", it.kind).put("id", it.id).put("name", it.name).put("year", it.year).put("poster", it.poster)) } })
         prefs.edit().putString("discover", j.toString()).apply()
     }
@@ -465,7 +468,7 @@ class DiscoverActivity : PageActivity() {
         kinds = names("kinds2").intersect(KINDS.toSet())
         genreTicks = names("genres2")
         studioTicks = names("studios").intersect(STUDIOS.map { it.name }.toSet())
-        industry = j.optString("industry").takeIf { l -> ModernDiscover.INDUSTRIES.any { it.second == l } }.orEmpty()
+        industries = names("industries").intersect(ModernDiscover.INDUSTRIES.map { it.first }.toSet())
         likeKinds = names("likeKinds2").intersect(KINDS.toSet())
         j.optJSONArray("seeds").objects().forEach { seeds.add(Tmdb.Seed(it.optString("kind"), it.optInt("id"), it.optString("name"), it.optString("year"), it.optString("poster"))) }
     }
