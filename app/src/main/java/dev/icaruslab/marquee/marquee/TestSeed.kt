@@ -45,6 +45,8 @@ object TestSeed {
             for ((k, v) in listOf("emby_server" to base, "emby_token" to if (base.isEmpty()) "" else "tok", "emby_user_id" to if (base.isEmpty()) "" else "u1",
                 "emby_user_name" to "test", "emby_kind" to "jellyfin")) Prefs.setTextQuiet(k, v)
         }
+        // "testCatalogDisplay": "ranked=<catalog name>,tiles=<catalog name>"
+        i.getStringExtra("testCatalogDisplay")?.let { Prefs.setTextQuiet("test_catalog_display", it) }
         if (i.hasExtra("testSlowMs")) Prefs.setTextQuiet("test_slow", i.getIntExtra("testSlowMs", 0).toString())
         // "testPeopleMs": Search's people answer comes this much later (tools/screens/tests/search-cue.sh)
         if (i.hasExtra("testTmdbSample")) Prefs.setTextQuiet("test_tmdb_sample", if (i.getBooleanExtra("testTmdbSample", false)) "1" else "")

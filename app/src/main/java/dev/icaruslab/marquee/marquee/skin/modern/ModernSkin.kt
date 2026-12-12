@@ -30,8 +30,10 @@ object ModernSkin : Skin {
     override fun hero(act: AppCompatActivity, tmdbScore: Boolean): HeroPart = ModernHero(act, tmdbScore)
 
     override fun cards(items: List<Item>, wide: Boolean, onFocus: (Item) -> Unit, onOpen: (Item) -> Unit,
-                       compact: Boolean, below: Boolean, resume: Boolean): CardRow<*> =
-        Cards(items, wide, onFocus, onOpen, compact = compact, below = below, resume = resume, look = look)
+                       compact: Boolean, below: Boolean, resume: Boolean, display: String): CardRow<*> =
+        // the blocks the source can ask for: ranked (numbers beside posters) and tiles (wide name tiles)
+        Cards(items, wide || display == "tiles", onFocus, onOpen, compact = compact, below = below, resume = resume, look = look,
+            display = display.takeIf { !resume && !below }.orEmpty())
 
     override fun rowHeading(ctx: Context) = ctx.label("", 18f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(8)) }
 

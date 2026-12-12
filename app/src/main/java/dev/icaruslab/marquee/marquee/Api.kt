@@ -60,8 +60,18 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
         return list.objects().mapNotNull { c ->
             val extras = c.optJSONArray("extra").objects()
             val required = extras.any { it.optBoolean("isRequired") } || (c.optJSONArray("extraRequired")?.length() ?: 0) > 0
-            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c))
+            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c), displayOf(c))
         }
+    }
+
+    /**
+     * The row look a catalog asks for. Debug builds can ask it for any catalog by name ("testCatalogDisplay":
+     * "ranked=Popular,tiles=Featured"), so the looks can be checked on any account.
+     */
+    private fun displayOf(c: JSONObject): String {
+        if (dev.icaruslab.marquee.BuildConfig.DEBUG) Prefs.text("test_catalog_display").split(',').map { it.split('=', limit = 2) }
+            .firstOrNull { it.size == 2 && it[1] == catalogName(c) }?.let { return it[0] }
+        return c.optString("display").takeIf { it in DISPLAYS }.orEmpty()
     }
 
     /** A catalog's own name; an add-on that gives none (or a JSON null, read as "null") gets its own name instead */
@@ -79,7 +89,14 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
     }
 }
 
-class Catalog(val addon: Addon, val type: String, val id: String, val name: String)
+/**
+ * [display]: how the source asks its row to be drawn: "ranked" (numbered, in the order given) or "tiles" (name tiles);
+ * "" lets the cards' own shape decide (docs/design.md, server/docs/extensions.md)
+ */
+class Catalog(val addon: Addon, val type: String, val id: String, val name: String, val display: String = "")
+
+/** The row looks a catalog may ask for */
+val DISPLAYS = setOf("ranked", "tiles")
 
 /** A title in a row or a search: enough to show its poster and open it */
 data class Item(
@@ -119,7 +136,7 @@ data class Item(
  * [count], the rest have no heading ([heading] false) and a title of their own only as their key.
  */
 data class Row(val title: String, val items: List<Item>, val wide: Boolean = false, val kind: String = "",
-               val heading: Boolean = true, val count: Int = -1)
+               val heading: Boolean = true, val count: Int = -1, val display: String = "")
 
 /** Stremio's account services and the add-ons' own APIs, called directly: no web page in between */
 object Api {
