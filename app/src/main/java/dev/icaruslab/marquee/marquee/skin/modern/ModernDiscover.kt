@@ -25,8 +25,6 @@ object ModernDiscover {
         "Latin" to "es|pt",
     )
 
-    fun industryName(code: String) = INDUSTRIES.firstOrNull { it.second == code }?.first ?: code
-
     /** One filter set: its name and a ✕; OK removes it */
     fun token(ctx: Context, name: String, remove: () -> Unit): TextView = ctx.pill(listOf("$name  ✕"), on = true).apply {
         contentDescription = "Remove $name"
