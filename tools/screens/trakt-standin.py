@@ -19,6 +19,7 @@ codes = [0]
 next_account = [0]  # POST /test/next-account {"n": 1}: the next sign-in is that account again (another TV, same profile)
 playback = {}   # token -> {id: (progress, paused_at)}
 household = [None]
+prefs = {}
 dead = {}
 spots = {}
 
@@ -145,7 +146,13 @@ class H(BaseHTTPRequestHandler):
                     else: m[b["id"] + ("#" + b["cut"] if b.get("cut") else "")] = b
                 return self.send(204, b"")
             return self.send(200, {"spots": sorted(spots.get(prof, {}).values(), key=lambda s: -s["at"])})
-        if p == "/test/state": return self.send(200, {"household": household[0], "dead": dead, "spots": spots})
+        if p == "/prefs":  # PUT /prefs?profile=: one key's change, kept as sent
+            prof = (q.get("profile") or [""])[0]
+            if self.command == "PUT":
+                with lock: prefs.setdefault(prof, {})[b.get("key", "")] = b.get("value")
+                return self.send(204, b"")
+            return self.send(200, {"prefs": [{"profile": pr, "key": k, "value": v, "at": 0} for pr, kv in prefs.items() for k, v in kv.items()]})
+        if p == "/test/state": return self.send(200, {"household": household[0], "dead": dead, "spots": spots, "prefs": prefs})
         return self.send(404, {})
 
 

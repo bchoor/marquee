@@ -346,7 +346,10 @@ object Api {
         // a Nuvio profile has its own add-ons, in the account's order; the Stremio profile has the Stremio account's
         if (!Extensions.isStremio(Extensions.profile)) return Nuvio.addons(Extensions.profile) + Extensions.addons()
         val key = authKey ?: throw ApiError("signed out")
-        subProfile()?.let { return subAddons(it, key) + Extensions.addons() }
+        subProfile()?.let { sub ->
+            return (subAddons(sub, key) + Extensions.addons())
+                .also { if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons stremio: ${it.joinToString(",") { a -> a.name }}") }
+        }
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
             val url = a.optString("transportUrl")
