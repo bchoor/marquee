@@ -172,6 +172,7 @@ object Ui {
     const val NAVY_CLEAR = 0x000B1026
     const val GUIDE_EMPTY = 0x0AFFFFFF
     const val CLEAR = 0x00000000
+    const val CHIP_EDGE = 0x47FFFFFF // a count chip's thin outline at rest
     const val SPLASH_TOP = 0xFF3A4A8C.toInt()
     const val SPLASH_LEFT = 0xFF1F2A5C.toInt()
     const val SPLASH_EDGE = 0xFF6F7FC4.toInt()
