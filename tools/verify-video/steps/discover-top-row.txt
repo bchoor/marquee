@@ -1,0 +1,34 @@
+# Modern Discover: tokens on the top row, slim; Browse / Like these as a button group
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+caption Discover: Browse / Like these is one button group
+key left
+wait 1.5
+key down
+wait 1
+key ok
+wait 5
+caption + Add filter, then pick Movies and Korean
+key right right
+wait 1
+key ok
+wait 2
+key ok
+wait 1.5
+key down down
+wait 1
+key ok
+wait 1.5
+key back
+wait 3
+caption The tokens sit on the top row at the right, sized to their text
+wait 3
+key right
+wait 1.5
+key right
+wait 2
+caption OK on a token removes it
+key ok
+wait 3
+caption End
+wait 1

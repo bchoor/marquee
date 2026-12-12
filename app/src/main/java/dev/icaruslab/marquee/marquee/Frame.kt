@@ -972,31 +972,33 @@ class PageLine(private val ctx: android.content.Context) {
 fun android.content.Context.pageTitle(text: String) = label(text, 20f, bold = true)
 
 /**
- * Tabs: one rounded track, the chosen tab peach (Discover: Browse · Like these).
- * [pick] gets the tab's index on OK.
+ * Tabs as a button group (Discover: Browse · Like these): equal buttons side by side in one outlined track,
+ * the chosen one filled peach, the white ring on the one under the remote. [pick] gets the tab's index on OK.
  */
 class Tabs(ctx: android.content.Context, names: List<String>, chosen: Int, private val pick: (Int) -> Unit) {
     private val tabs = mutableListOf<TextView>()
     val view: LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = round(Ui.FILL, 19, ctx)
-        setPadding(ctx.dp(2), ctx.dp(2), ctx.dp(2), ctx.dp(2))
+        background = round(Ui.FILL, 10, ctx, 1, Ui.CHIP_EDGE)
+        setPadding(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
         clipChildren = false
         clipToPadding = false
     }
 
     init {
         names.forEachIndexed { i, n ->
-            val t = ctx.label(n, 12f, bold = true).apply {
-                setPadding(ctx.dp(10), ctx.dp(3), ctx.dp(10), ctx.dp(3))
-                background = ringed(Color.TRANSPARENT, Ui.PEACH, 19, ctx)
+            val t = ctx.label(n, 13f, bold = true).apply {
+                gravity = Gravity.CENTER
+                minWidth = ctx.dp(92)
+                setPadding(ctx.dp(14), ctx.dp(5), ctx.dp(14), ctx.dp(5))
+                background = ringed(Color.TRANSPARENT, Ui.PEACH, 7, ctx)
                 setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.MUTED)))
                 setOnClickListener { choose(i); pick(i) }
                 focusGrow(Ui.PILL_GROW)
             }
             tabs += t
-            view.addView(t)
+            view.addView(t, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = ctx.dp(3) })
         }
         choose(chosen)
     }
