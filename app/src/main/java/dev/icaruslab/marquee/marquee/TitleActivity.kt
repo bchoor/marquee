@@ -128,6 +128,7 @@ open class TitleActivity : PageActivity() {
     private var season = 1
     /** A skin with tabs (see TitleLook.tabs): the titles TMDB recommends, and the show's cast, each a tab in the season strip */
     private var likes: List<Item> = emptyList()
+    /** The cast, then the people behind the title (their part as the role: "Directed by" ...): the Cast tab, in that order */
     private var people: List<Tmdb.Person> = emptyList()
     /** Counts each listing of a season, so rows built off the main thread for an older one are dropped */
     private var rowsGen = 0
@@ -1398,6 +1399,8 @@ open class TitleActivity : PageActivity() {
         if (!::rowsList.isInitialized) rowsList = scrollList(this).apply { itemAnimator = null; layoutManager = KeylineLayout(context); adapter = rows }
         // a collection keeps its own film list (unused here); the drawer lists its films as rows, like episodes
         if (mode == Mode.COLLECTION) rows.big = true
+        // the remote's episode grows taller with more of its story (its width stays)
+        if (mode == Mode.SHOW) rows.grow = true
         mList = if (mode == Mode.COLLECTION) scrollList(this).apply { itemAnimator = null; layoutManager = KeylineLayout(context); adapter = rows } else rowsList
         // the hero: name, story, meta line, people, then the buttons and the big Resume
         val hero = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
@@ -1555,6 +1558,11 @@ open class TitleActivity : PageActivity() {
         tabNow = t
         for (strip in listOf(mTabs, mDrawerTabs)) for (i in 0 until strip.childCount) strip.getChildAt(i).let { it.isSelected = it.tag == t }
         mSeasonScroll.visibility = if (t == EPISODES && mode == Mode.SHOW) View.VISIBLE else View.GONE
+        // the other tabs' rows are as wide as a film's sources, never the whole screen
+        (mListBox.layoutParams as LinearLayout.LayoutParams).let { lp ->
+            val (w, weight) = if (t == EPISODES) 0 to 1f else dp(FILM_SOURCES_W) to 0f
+            if (lp.width != w || lp.weight != weight) { lp.width = w; lp.weight = weight; mListBox.layoutParams = lp }
+        }
         // a film's first tab is its sources; any other tab puts the rows back
         sourcesShown(mode == Mode.MOVIE && t == EPISODES)
         if (panelOut) return
@@ -1569,7 +1577,11 @@ open class TitleActivity : PageActivity() {
     /** The rows of a tab that isn't a season: TMDB's similar titles, the cast, the trailers */
     private fun tabRows(t: Int): List<TitleRow> = when (t) {
         LIKE -> likes.map { TitleRow("$LIKE_ID${it.id}", it.name, listOf(it.year, if (it.type == "movie") "Film" else "Show").filter { y -> y.isNotEmpty() }.joinToString("  ·  "), it.poster, poster = true) }
-        CAST -> people.mapIndexed { i, p -> TitleRow("$CAST_ID$i", p.name, p.role, p.photo, poster = true) }
+        // the cast under Starring, then each part of the people behind it under its own heading
+        CAST -> people.withIndex().groupBy { (_, p) -> if (p.role in CREW_PARTS) p.role else "Starring" }.flatMap { (part, list) ->
+            listOf(TitleRow("head:$part", part, "", "", poster = true, heading = true)) +
+                list.map { (i, p) -> TitleRow("$CAST_ID$i", p.name, if (part == "Starring") p.role else "", p.photo, poster = true) }
+        }
         TRAILERS -> if (mode == Mode.MOVIE) listOfNotNull(trailerYt?.let { TitleRow("trailer:0:$it", "Official trailer", item.name, "https://img.youtube.com/vi/$it/mqdefault.jpg", poster = false, trailer = it) })
             else trailers.flatMap { (n, ids) -> ids.mapIndexed { i, (yt, title) -> TitleRow("trailer:$n:$yt", title.ifEmpty { "Season $n · Trailer ${i + 1}" }, "Season $n", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) } }
         else -> emptyList()
@@ -1733,7 +1745,7 @@ open class TitleActivity : PageActivity() {
         tabsZone = tabs
         drawerTabsZone = tabs
         val list = zone("list", mList) {
-            entry = { rowView(rows.items.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) ?: mList.getChildAt(0) }
+            entry = { rowView(rows.items.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: rows.items.indexOfFirst { it.next }.coerceAtLeast(0))?.takeIf { it.isFocusable } ?: Zone.firstFocusable(mList) }
             back = drawerBack
         }
         listZone = list
@@ -1862,7 +1874,7 @@ open class TitleActivity : PageActivity() {
                     else factLines(listOf("Director" to directors,
                         if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)))
                     if (cast.isNotEmpty()) fillCast(a.cast)
-                    if (matinee && a.cast.isNotEmpty()) people = a.cast
+                    if (matinee && a.cast.isNotEmpty()) people = a.cast + a.crew
                 }
                 Mode.EPISODE -> {
                     if (a.overview.length > plot.text.length) plot.text = a.overview
@@ -1873,7 +1885,7 @@ open class TitleActivity : PageActivity() {
                         listOf("Directed by" to names(a.directors.ifEmpty { ep?.optJSONArray("director").strings() }, 2), "Written by" to names(a.writers.ifEmpty { ep?.optJSONArray("writer").strings() }, 2)))
                 }
                 Mode.SHOW -> {
-                    if (matinee && a.cast.isNotEmpty() && people.isEmpty()) people = a.cast
+                    if (matinee && a.cast.isNotEmpty() && people.isEmpty()) people = a.cast + a.crew
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
                     showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), listOf("Created by" to names(a.creators, 2)))
                     else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
@@ -3544,6 +3556,8 @@ open class TitleActivity : PageActivity() {
         private const val MUTED_LIST = 0.45f
         private const val DRAWER_ALPHA = 245
         private const val CAST_ID = "cast:"
+        /** The parts Tmdb.about gives the people behind a title, in the order the Cast tab lists them */
+        private val CREW_PARTS = listOf("Created by", "Directed by", "Written by", "Produced by", "Music by", "Cinematography by")
         /** Rows built at once on each side of the one you're on; a season up to 4x this is built whole */
         private const val NEAR = 10
         private val DAY = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
