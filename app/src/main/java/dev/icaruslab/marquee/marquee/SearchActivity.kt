@@ -168,6 +168,8 @@ class SearchActivity : PageActivity() {
     private lateinit var keys: dev.icaruslab.marquee.marquee.skin.LetterKeys
     private lateinit var keysPanel: android.widget.LinearLayout
     private lateinit var keysZone: Zone
+    /** The search bar on the page line (Modern) */
+    private lateinit var bar: View
     private lateinit var suggestHead: TextView
     private val suggestions = mutableListOf<TextView>()
     private val tabViews = mutableListOf<TextView>()
@@ -223,7 +225,17 @@ class SearchActivity : PageActivity() {
         // the tabs sit on a dark see-through track, so they read over a bright picture as well as a dark one
         tabRow.background = round(Ui.PANEL, Ui.PILL_R, this, 1, Ui.CHIP_EDGE)
         tabRow.setPadding(dp(3), dp(3), dp(3), dp(3))
-        line = PageLine(this).add(box, width = dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH)).add(tabRow).add(count, push = true)
+        // the search bar: the remote stops on it (◀ from the tabs), and OK on it brings the keyboard out
+        bar = android.widget.FrameLayout(this).apply {
+            isFocusable = true
+            foreground = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), round(Ui.CLEAR, 18, this@SearchActivity, 3, Ui.TEXT))
+                addState(intArrayOf(), round(Ui.CLEAR, 18, this@SearchActivity))
+            }
+            setOnClickListener { openKeys() }
+            addView(box, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        line = PageLine(this).add(bar, width = dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH)).add(tabRow).add(count, push = true)
         hero = skin.hero(this)
         list = rowsList(this, rows)
         val frame = skin.browse(this, line, hero, list)
@@ -264,17 +276,18 @@ class SearchActivity : PageActivity() {
         setFrame(page)
 
         // the zones: the keyboard (and suggestions) on the left, the tabs on the line, the rows
-        val lineZone = zone("line", line.view) { entry = { tabViews.getOrNull(tab)?.takeIf { it.isShown } ?: tabViews[TAB_TITLES] } }
+        val lineZone = zone("line", line.view) { entry = { bar } }
         keysZone = zone("keys", keysPanel) { entry = { keys.first } }
         results = rowsZone("results", list)
-        keysZone.up = Exit.To { lineZone }
+        // ▲ (from the keyboard, the tabs or the top row) and Back from the results always land on the search bar,
+        // never on a remembered tab; OK on the bar brings the keyboard out. ◀ past the first card opens the side menu
+        val toBar = Exit.Do { bar.requestFocus() }
+        keysZone.up = toBar
         keysZone.right = Exit.To { results }
+        lineZone.up = toBar
         lineZone.down = Exit.To { results }
-        lineZone.left = Exit.Do { openKeys() }
-        results.up = Exit.To { lineZone }
-        // ◀ past the first card and Back bring the keyboard out again
-        results.left = Exit.Do { openKeys() }
-        results.back = Exit.Do { openKeys() }
+        results.up = toBar
+        results.back = toBar
         zones(keysZone, keysZone, lineZone, results)
         // the keyboard steps aside once the remote is on the rows or the tabs, and comes back with it
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
