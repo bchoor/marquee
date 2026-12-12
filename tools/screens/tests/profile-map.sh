@@ -68,7 +68,7 @@ print(",".join("%s/%s" % (x["name"], x["account"]) for x in l))')
 res C $([ "$got" = "$want" ] && echo 1 || echo 0) "server setting/profiles: $got"
 
 # --- B: pick Teen (the sixth card), by its name on screen
-tap "Teen"
+tap "Teen"; $A shell input keyevent 23
 waitlog "addons stremio:" 14 && sB=$(log | grep "addons stremio:" | tail -1 | sed 's/.*addons stremio: //') || sB=none
 res B $([ "$sB" = "Teen add-on" ] && echo 1 || echo 0) "Teen picked, add-ons: $sB"
 
