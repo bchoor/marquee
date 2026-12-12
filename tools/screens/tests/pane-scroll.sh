@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scrolling panes (Bikram, 2026-12-03 1:56 PM PT) and the Info fade (2:00 PM PT). One run, under 2 minutes.
+# Scrolling panes and the Info fade (2:00 PM PT). One run, under 2 minutes.
 # Stand-in only: a local playlist taller than every pane (14 playlists, 12 groups of ours, 16 channels in US News,
 # 12 copies of Channel 1, 12 recent channels), a bright test picture, and a film with 15 subtitle tracks.
 # Every pane logs where the remote's row landed (tag MarqueePane: "pane <name> row X of N: top-bottom ..., whole B").

@@ -9,8 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * A source's own running time and audio languages, read from its file when its add-on gives none. Such links carry no
  * length, so a card showed the title's guess ("≈ 4h 0m" for a 4h 22m and a 2h 04m file alike).
- * Every such card on the page is read automatically, one at a time, in list order (Bikram, 2026-12-08: "just do one
- * at a time ... go in sequence one at a time. Aram se"): only its first bytes, where an MKV's Info holds the Duration
+ * Every such card on the page is read automatically, one at a time, in list order: only its first bytes, where an MKV's Info holds the Duration
  * and Tracks the languages (MkvIndex.front). Kept in memory for the app's life; nothing is guessed when the file says nothing.
  */
 object FileRuns {

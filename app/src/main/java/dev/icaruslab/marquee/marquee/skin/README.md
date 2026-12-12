@@ -9,7 +9,7 @@ the skin's place in `Skins.all`, so new skins only ever go at the end.
 | Classic | `classic/` | Marquee's first look: a hero over rows of posters, and the title page with its sources beside the episodes. |
 | Modern | `modern/` | The lean-back look (code name Matinee): large art across the right, bigger rounder cards, the name under every poster and its year and score on the focused one, the title's logo on a Continue watching picture, the language spelled out. Title pages: Classic's for now. |
 
-Search is always drawn in Classic for now (Bikram, 2026-12-12). The player and the profile picker are not part of
+Search is always drawn in Classic for now. The player and the profile picker are not part of
 any skin.
 
 ## The interface (`Skin.kt`)

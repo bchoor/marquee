@@ -20,13 +20,13 @@ import java.net.URLEncoder
 import timber.log.Timber
 
 /**
- * Search, as in the UI system (Bikram, 2026-11-27): the browse frame. The page line holds the search
+ * Search, as in the UI system: the browse frame. The page line holds the search
  * field (Android's SearchView; the keyboard has its own mic key), "6 results", and the recent searches; under it the hero and the result
  * rows with full-size posters. Every add-on that can search is asked as you type.
  * Opened with [PICK] (Discover's + Add a title), OK on a poster brings that title back instead.
  */
 class SearchActivity : PageActivity() {
-    /** Search keeps the Classic look in every skin (Bikram, 2026-12-12: search is not changed yet) */
+    /** Search keeps the Classic look in every skin */
     override val skin: dev.icaruslab.marquee.marquee.skin.Skin = dev.icaruslab.marquee.marquee.skin.Skins.classic
     override val area = "search"
     private val pick by lazy { intent.getBooleanExtra(PICK, false) }
@@ -70,7 +70,7 @@ class SearchActivity : PageActivity() {
             setOnQueryTextListener(object : android.widget.SearchView.OnQueryTextListener {
                 override fun onQueryTextChange(newText: String?) = false
                 // the keyboard's Search key: the keyboard closes and the remote stays on the box (▼ goes on to
-                // the results). The Fire TV keyboard sends this on Back too, so it never moves the remote.
+                // the results). A TV keyboard sends this on Back too, so it never moves the remote.
                 override fun onQueryTextSubmit(query: String?): Boolean {
                     job?.cancel()
                     remember(box.text.toString())
@@ -86,7 +86,7 @@ class SearchActivity : PageActivity() {
             @Suppress("DEPRECATION")
             setOnClickListener { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, InputMethodManager.SHOW_FORCED) }
         }
-        // stock look: no tint, no own box or ring around it (Bikram, 2026-11-28)
+        // stock look: no tint, no own box or ring around it
         count = label("", 11f, Ui.MUTED)
         recentWord = label("Recent", 11f, Ui.MUTED)
         line = PageLine(this).add(sv, width = dp(380)).add(count, push = true).add(recentWord)
@@ -102,7 +102,7 @@ class SearchActivity : PageActivity() {
         // forgets where the remote was in the old one (show, clearResults).
         zones(lineZone, lineZone, results)
 
-        // the last search is still there when you come back to Search (Bikram, 2026-11-28)
+        // the last search is still there when you come back to Search
         val kept = if (pick) null else last
         // after the app was closed, the last search is asked again at once
         // words spoken into the remote's mic (the searchable screen's ACTION_SEARCH) win over the last search
@@ -123,11 +123,11 @@ class SearchActivity : PageActivity() {
                 job?.cancel()
                 val q = s?.toString().orEmpty()
                 // a new query: the rows on screen are narrowed in place to the titles that still match, never blanked;
-                // OK fetches the fresh answer (Bikram, 2026-12-01). Under 2 letters there is no search: clear.
+                // OK fetches the fresh answer. Under 2 letters there is no search: clear.
                 if (q.trim() != shownQuery) {
                     if (q.trim().length >= 2) narrow(q) else clearResults("")
                 }
-                // the fetch runs only on OK / the keyboard's Search key (Bikram, 2026-12-01)
+                // the fetch runs only on OK / the keyboard's Search key
             }
         })
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
@@ -257,7 +257,7 @@ class SearchActivity : PageActivity() {
         // the old answer is gone already (afterTextChanged); the new one comes in row by row, best first
         val fresh = mutableListOf<Row>()
         // rows from the last query stay on screen until every add-on has answered; then one swap. People and
-        // collections come after, in rows of their own that say they are still searching (Bikram, 2026-12-06)
+        // collections come after, in rows of their own that say they are still searching
         val held = rows.rows.isNotEmpty() && q.length >= 2
         var titlesIn = false
         // the sources still out: a row each, of pulsing cards, until their answer takes its place
@@ -391,7 +391,7 @@ class SearchActivity : PageActivity() {
             }
         }
         // people (and the row saying they're still coming) second, under the first row: the screen shows two rows, and
-        // the cue must be on it (Bikram's mockup, 2026-12-06; emulator dump: Movies and Shows fill the screen)
+        // the cue must be on it
         val at = minOf(1, titles.size)
         return titles.take(at) + person + titles.drop(at)
     }

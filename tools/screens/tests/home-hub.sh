@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A cleaner Home with one My List; no Hub page (removed, Bikram 2026-12-03) (criteria: marquee/home-hub/criteria.md).
+# A cleaner Home with one My List; no Hub page (removed, the maintainer 2026-12-03) (criteria: marquee/home-hub/criteria.md).
 # Stand-ins only: tools/screens/nuvio-standin.py (two Nuvio profiles, the stand-in keys "ann" and "bea" (from main), a Stremio API, a Jellyfin under /jf,
 # a Marquee server with the "hulu" extension, the add-on "Stand-in Streaming" with Netflix, HBO Max and Popular catalogs)
 # and tools/screens/trakt-standin.py (a Trakt API). Never the live services.

@@ -1,8 +1,7 @@
 package dev.icaruslab.marquee.marquee
 
 /**
- * The streaming services whose catalogs Marquee leaves out (Bikram, 2026-12-03: one consolidated view, whichever
- * service a title is on). A catalog belongs to a service when its name starts with one of the service's names
+ * The streaming services whose catalogs Marquee leaves out. A catalog belongs to a service when its name starts with one of the service's names
  * ("Netflix", "HBO Max"…).
  */
 object Services {

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The add-on on each source (Bikram, 2026-12-09: the app sees only add-ons), five checks, under 2 minutes. Stand-ins
+# The add-on on each source, five checks, under 2 minutes. Stand-ins
 # (debug hook testProviders): one 4K release from add-on A (with a hash) and from add-on B, two 1080p files from add-on C
 # and, with "1", a Jellyfin copy. Cards are read from the screen (uiautomator), the From chips and Stats From from the log (MarqueeProvider).
-#  C1 one card per file (Bikram, 2026-12-09): the 4K file from A and B is one card, ADD-ON B (its copy is instant); C twice
+#  C1 one card per file: the 4K file from A and B is one card, ADD-ON B (its copy is instant); C twice
 #  C2 add-on B's copy marked DOWN: the 4K card falls back to add-on A's copy and does not show DOWN
 #  C3 three cards in all
 #  C4 From chips Jellyfin|Add-on B|Add-on C (from the cards listed); with Add-on B ticked, only its cards are listed

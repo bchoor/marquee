@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The quick fold check (Bikram, 2026-11-29): only the collection head folding and opening, on the emulator,
+# The quick fold check: only the collection head folding and opening, on the emulator,
 # in under 2 minutes. Opens a collection, then moves Down to the second film and Up to the first, 5 times.
 # Reports: Android frame stats over those moves (gfxinfo, compared with main by hand), how often the film list
 # was laid out mid-move (gate: 0, debug builds log it), and a screenshot open and folded. Timings go to $OUT/times.txt.

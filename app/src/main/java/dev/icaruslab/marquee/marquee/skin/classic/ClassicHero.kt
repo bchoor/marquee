@@ -32,7 +32,7 @@ class ClassicHero(private val act: AppCompatActivity, private val tmdbScore: Boo
     private val logo = ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
     private val meta = MetaLine(act)
     private val plot = act.label("", 14f, lines = 2, reserve = true).apply { setLineSpacing(0f, 1.15f) }
-    /** Who's in it, where the key hints were (Bikram, 2026-12-06: the keys are intuitive, the line is precious) */
+    /** Who's in it, where the key hints were */
     private val people = act.label("", 12f, Ui.MUTED, lines = 1, reserve = true)
 
     override val view: LinearLayout = LinearLayout(act).apply {

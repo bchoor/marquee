@@ -8,8 +8,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * First run, nobody signed in (Bikram, 2026-12-10: "Stremio on one side, Nuvio on one side ... two icons ... just let
- * the person use it"): the two tiles and nothing else, Stremio first. Each opens its own sign-in; Back there comes here.
+ * First run, nobody signed in: the two tiles and nothing else, Stremio first. Each opens its own sign-in; Back there comes here.
  */
 class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -13,7 +13,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * "Spider-Man is ready to watch", on whatever screen is open, when a download finishes (Bikram, 2026-11-27).
+ * "Spider-Man is ready to watch", on whatever screen is open, when a download finishes.
  * While Marquee is on screen, the Marquee server's download queue (GET /downloads) is read each time the server sends a
  * "download" event. A download that turns ready, or leaves the queue nearly done, is announced. Any download counts,
  * wherever it was started. Nothing runs while Marquee is in the background.
@@ -30,7 +30,7 @@ object DoneWatch : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityStarted(activity: Activity) {
         if (started++ == 0) job = scope.launch {
-            // the server says when the queue changes; a slow look covers a lost event (Bikram: events, not polling)
+            // the server says when the queue changes; a slow look covers a lost event
             val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
             var events: Job? = null
             try {

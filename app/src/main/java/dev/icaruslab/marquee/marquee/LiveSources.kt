@@ -13,7 +13,7 @@ import timber.log.Timber
 /**
  * The quiet checks of a live stream's other sources and the "Better source found" offer, for any live stream:
  * a Live TV channel's copies (LiveOverlay) or a live event's sources from its page (PlayerActivity, through Play)
- * (Bikram, 2026-12-06: "we are checking multiple sources for those as well"). Like tasting each pot one spoon at a
+ *. Like tasting each pot one spoon at a
  * time while the meal on the table goes fine: after 20 s without a stall, one source at a time (LiveProbe); a stall
  * stops a running check; once all are done, a clearly better one is offered once, for 10 s.
  */
@@ -21,7 +21,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
     interface Host {
         /** How long it has played without a stall, in ms */
         fun smoothMs(): Long
-        /** Smooth play before checks start: Live TV 20 s; a sports game checks the others as soon as one is tuned (Bikram, 2026-12-07) */
+        /** Smooth play before checks start: Live TV 20 s; a sports game checks the others as soon as one is tuned */
         fun waitMs(): Long = 20_000
         /** A panel is open: no "Better source found" until it closes (it couldn't take OK there) */
         fun quiet(): Boolean = false
@@ -135,7 +135,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             LiveProbe.start(urls[next], label) { r ->
                 if (my != gen) return@start
                 checks[next] = r
-                // a source that didn't answer is only skipped for now: checked again 5 min later (Bikram, 2026-12-07: no bans)
+                // a source that didn't answer is only skipped for now: checked again 5 min later
                 if (r.error != null) handler.postDelayed({ if (my == gen) { checks.remove(next); decided = false } }, LiveProbe.badMs())
                 host.changed()
             }
@@ -143,8 +143,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     /**
-     * Offers a source only when it is clearly better (Bikram, 2026-12-06: "better connection quality, better resolution,
-     * then we ask"; "there's also language"): a bigger picture delivered at 1.5× real time or more, or, at the same
+     * Offers a source only when it is clearly better: a bigger picture delivered at 1.5× real time or more, or, at the same
      * picture, the sound in the app's audio language when the playing one isn't.
      */
     private fun offer(urls: List<String>, cur: Int) {

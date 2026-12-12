@@ -1,4 +1,4 @@
-# Search, second query (Bikram, 2026-12-02): once the new results show, one Down from the box reaches them (C1). Search remembers the last query, so the box is emptied first.
+# Search, second query: once the new results show, one Down from the box reaches them (C1). Search remembers the last query, so the box is emptied first.
 s1: START WAIT20 LEFT UP UP OK WAIT6 DEL DEL DEL DEL DEL DEL DEL DEL DEL DEL TYPE:dune ENTER READY:Dune WAIT3
 s1-down: ESC WAIT1 DOWN WAIT1 FOCUS:poster
 s2: UP UP WAIT1 DEL DEL DEL DEL DEL TYPE:futurama ENTER READY:Futurama WAIT3

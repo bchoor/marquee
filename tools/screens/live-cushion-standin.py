@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand-in live HLS server for tools/screens/tests/live-cushion.sh (Bikram, 2026-12-06: smooth live TV on spiky lines).
+"""Stand-in live HLS server for tools/screens/tests/live-cushion.sh.
 A live channel made of the 2 s segments in MEDIA_DIR/h/s<N>.ts: the playlist slides with the clock (the newest segment
 is the one "airing" now), keeps the last 40 segments (80 s), and has no end tag.
 - /c1.m3u8: with EXT-X-PROGRAM-DATE-TIME (clock times: Media3's own live speed control works)

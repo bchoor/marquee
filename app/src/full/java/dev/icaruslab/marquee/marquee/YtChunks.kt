@@ -10,8 +10,7 @@ import androidx.media3.datasource.TransferListener
 import java.io.IOException
 
 /**
- * Reads a YouTube trailer's picture and sound in 2 MB pieces (Bikram, 2026-11-26: trailers played a
- * few seconds, then buffered for 20+). YouTube sends the start of an open-ended request fast and then
+ * Reads a YouTube trailer's picture and sound in 2 MB pieces. YouTube sends the start of an open-ended request fast and then
  * slows it to a trickle; a request with a `range` of its own is sent at full speed. Each piece is
  * asked for when the last one is read, so the player sees one file as before. Every other address
  * goes straight through.

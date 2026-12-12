@@ -39,7 +39,7 @@ private fun card(ctx: android.content.Context, rest: android.graphics.drawable.D
  * Your own copy is a green card with IN YOUR LIBRARY.
  */
 class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: () -> Unit = {}, private val onMore: () -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-    /** A download under way, as a card of its own in Sources (Bikram, 2026-12-06: no bar under the page) */
+    /** A download under way, as a card of its own in Sources */
     data class Fetch(val from: String, val note: String, val pct: Int)
     /** The download's card, or null; it sits at [fetchAt], right after the pinned cards (WILL PLAY, your library copies) */
     var fetch: Fetch? = null
@@ -95,7 +95,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
      */
     fun show() {
         // compared with what is on screen, never with a list rebuilt from the marks as they are now: a source marked
-        // DOWN meanwhile (the player's Sources panel) would look unchanged and keep its old card (Bikram, 2026-12-04)
+        // DOWN meanwhile (the player's Sources panel) would look unchanged and keep its old card
         val now = cards()
         val was = drawn
         drawn = now
@@ -195,7 +195,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
             marqueeRepeatLimit = -1
         }
         words.addView(name, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
-        // the foot: running time, bitrate, then the provider on the right (no release group: Bikram, 2026-11-28)
+        // the foot: running time, bitrate, then the provider on the right (no release group: the maintainer, 2026-11-28)
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val runsIcon = ImageView(ctx).apply { setImageResource(R.drawable.ic_mq_timer); setColorFilter(Ui.PEACH) }
         foot.addView(runsIcon, LinearLayout.LayoutParams(ctx.dp(11), ctx.dp(11)).apply { marginEnd = ctx.dp(3) })
@@ -279,7 +279,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         val gap = { LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(5) } }
         if (download) {
             if (position == 0 && !Downloads.disc(s)) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
-            // a ready release shows only the bolt, as on Sources (Bikram, 2026-11-28: it already says instant)
+            // a ready release shows only the bolt, as on Sources
             if (!s.instant) h.tags.addView(ctx.badge("DOWNLOAD", Badge.SOLID), gap())
             if (Downloads.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
@@ -333,11 +333,11 @@ data class TitleRow(
     /** A YouTube id: the row is a trailer */
     val trailer: String = "",
     val json: JSONObject? = null,
-    /** An episode's plot, two lines at most (Bikram, 2026-11-28) */
+    /** An episode's plot, two lines at most */
     val desc: String = "",
-    /** The episode's TMDB score ("8.4"), shown at the end of its date line (Bikram, 2026-11-29) */
+    /** The episode's TMDB score ("8.4"), shown at the end of its date line */
     val score: String = "",
-    /** A grey placeholder in the episode's place, filled in when its row is built (Bikram, 2026-12-11: skeletons) */
+    /** A grey placeholder in the episode's place, filled in when its row is built */
     val skeleton: Boolean = false,
 )
 
@@ -451,7 +451,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
         row.addView(tick)
-        // UP NEXT sits on the picture's top left corner, so the plot keeps the row's full width (Bikram, 2026-11-29)
+        // UP NEXT sits on the picture's top left corner, so the plot keeps the row's full width
         val next = ctx.label("UP NEXT", 8f, Ui.BG, bold = true).apply {
             letterSpacing = 0.06f
             background = round(Ui.ACCENT, 3, ctx)

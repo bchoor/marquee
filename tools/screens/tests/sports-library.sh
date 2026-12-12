@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A downloaded sports replay shows as a Jellyfin source on its page (PR 344; Bikram tapped "Add it", 2026-12-07),
+# A downloaded sports replay shows as a Jellyfin source on its page (PR 344; the maintainer tapped "Add it", 2026-12-07),
 # stand-ins only, each check under 2 minutes:
 #  - tools/screens/sports-live-standin.py, DETAIL=1: the Stremio API with SerioussportSync's Abu Dhabi Grand Prix replay
 #    (2025-12-07) and a Cinemeta-like film (tt0111161)

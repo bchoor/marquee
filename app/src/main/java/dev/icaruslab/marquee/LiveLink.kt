@@ -7,8 +7,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 
 /**
- * Live TV's connection as it feels on a spiky line (Bikram, 2026-12-06: "if I need 8 megabits ... it's coming at like
- * 15 megabits and then 2 megabits and then 0 megabits"). On live the buffer can't run past the live edge, so its size
+ * Live TV's connection as it feels on a spiky line. On live the buffer can't run past the live edge, so its size
  * says little; what matters is whether pieces come in faster than they play, and the longest wait with nothing coming.
  * - Delivery: for each piece of video (an HLS segment), seconds of video over seconds it took to come. 2.0x = twice
  *   real time. The middle (median) of the last 10, and the worst.

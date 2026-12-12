@@ -40,7 +40,7 @@ import kotlin.concurrent.thread
 import timber.log.Timber
 
 /**
- * Scrub pictures made on the TV itself, for a film played from a link (Bikram, 2026-12-01). It reads the film
+ * Scrub pictures made on the TV itself, for a film played from a link. It reads the film
  * through the player's one reader ([SourceReads]), so playback always goes first: only the film's index and
  * then one keyframe per picture are read, each read is cut the moment playback needs the line, and none starts
  * until the buffer is full again. The TV's own decoder turns each keyframe into a small JPEG, kept in memory.
@@ -412,7 +412,7 @@ class ScrubMaker(
             var order = emptyList<Int>()
             var at = 0
             var aimedAt = -1
-            // one read at a time, on one connection (Bikram, 2026-12-02: four at once got the home refused by a CDN)
+            // one read at a time, on one connection
             var reading = false
             while (true) {
                 if (stopped) throw Stop()

@@ -17,8 +17,7 @@ import coil3.load
 import kotlinx.coroutines.launch
 
 /**
- * A cast member's own page (Bikram, 2026-12-06: "a proper poster for the individual with a proper write-up of their
- * work … leading roles and supporting roles and appearances … directed by"). Opened from a face in a title's cast
+ * A cast member's own page. Opened from a face in a title's cast
  * row; Back goes back to that title. Mock-up: cast-profile/sketch.md.
  *
  * The top stays put: their portrait, name, one line of facts, their story (5 lines, height kept) and one line naming

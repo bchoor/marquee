@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Poster cards (Bikram, 2026-11-30): one rating, one baseline, IN THEATERS. Three agreed checks, under 2 minutes.
+# Poster cards: one rating, one baseline, IN THEATERS. Three agreed checks, under 2 minutes.
 # My List holds two films (debug hook testWatchlist). A stand-in on the runner answers as Cinemeta (year 2025,
 # IMDb 7.8), as the Marquee server (/omdb: IMDb, RT and MC) and as its TMDB pass-through: "Film In Cinemas" opened
 # in cinemas 10 days ago with no digital release; "Film Streaming" opened 60 days ago and went digital 20 days ago.

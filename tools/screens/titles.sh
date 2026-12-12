@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The title scroll check (Bikram, 2026-11-29), criteria T1-T4 only, under 2 minutes:
+# The title scroll check, criteria T1-T4 only, under 2 minutes:
 #   T1 the chosen film's long title (The Fellowship of the Ring) scrolls once
 #   T2 a title that fits (Breaking Bad's focused episode) never moves
 #   T3 the focused episode's title scrolls when it does not fit (the same call; shown by its log line)

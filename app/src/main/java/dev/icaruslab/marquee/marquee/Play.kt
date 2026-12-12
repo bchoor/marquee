@@ -40,7 +40,7 @@ class MarqueeApp : Application() {
         // posters: a quarter of memory (32 MB on Android 9 and older), 256 MB on disk, fetched
         // through the same client. On Android 10 and newer images are hardware bitmaps.
         // Android 9 and older get plain bitmaps, 16-bit where the picture has no transparency. Android 9 makes a
-        // hardware bitmap by uploading it through the render thread's OpenGL context. On the Fire TV Cube
+        // hardware bitmap by uploading it through the render thread's OpenGL context. On some devices
         // (Fire OS 7, Mali GPU) that upload failed with GL_OUT_OF_MEMORY on Search's first frame of results,
         // with 120 MB of CMA still free, and hwui ends the app on that error (glGenTextures
         // GL_OUT_OF_MEMORY, every search, 2026-11-28). Measured there with plain bitmaps: no crash, 95 to 198 MB PSS.
@@ -65,7 +65,7 @@ object Play : PlaybackBus.Listener {
 
     /**
      * What a closed player leaves to keep (the spot, Trakt, the Marquee server, the TV's Continue row) runs here,
-     * one job after another, so leaving the player never waits on it (Bikram, 2026-12-03: exiting was glitchy)
+     * one job after another, so leaving the player never waits on it
      */
     private val keeper = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "marquee-close").apply { isDaemon = true } }
     private fun keep(what: String, work: () -> Unit) = keeper.execute {
@@ -236,7 +236,7 @@ object Play : PlaybackBus.Listener {
         playingLabel = episodeLabel
         // Resume picks this source again next time (a newer pick replaces it)
         Prefs.setText("last_source:$videoId", source.key)
-        // no add-on subtitles up front (Bikram, 2026-11-27): the file's own tracks play, and the subtitle
+        // no add-on subtitles up front: the file's own tracks play, and the subtitle
         // menu's "Find subtitles…" asks the add-ons (OpenSubtitles) only when he wants one. A stream's own
         // subtitle files (an extension's, marquee-server docs/extensions.md) are its tracks, like a file's, so they come along
         val subtitles = JSONArray()
@@ -318,7 +318,7 @@ object Play : PlaybackBus.Listener {
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
         val json = stream.toString()
         // kept until the player closes or is left on purpose: if the app dies first (a crash, a kill, an
-        // install over it), the next launch reopens this video at its spot (Bikram, 2026-11-29)
+        // install over it), the next launch reopens this video at its spot
         armed = JSONObject().put("stream", json).put("item", itemJson(item)).put("videoId", videoId)
             .put("label", episodeLabel).put("cut", playingCut).put("profile", Extensions.profile).put("pid", android.os.Process.myPid()).toString()
         Prefs.setText(INTERRUPTED, armed)
@@ -450,7 +450,7 @@ object Play : PlaybackBus.Listener {
     }
 
     /**
-     * My List (Bikram, 2026-12-03): the profile's account list (a Nuvio profile's Nuvio list, else the Stremio
+     * My List: the profile's account list (a Nuvio profile's Nuvio list, else the Stremio
      * library's), combined with the Trakt watchlist when the profile is signed in to Trakt, each title once.
      * [nuvioList] and [traktList] are what those two last answered; null = not read (or not used).
      */
@@ -473,7 +473,7 @@ object Play : PlaybackBus.Listener {
     fun forgetLists() { nuvioList = null; traktList = null }
 
     /**
-     * The library Continue watching reads, from the profile's own account (Bikram, 2026-12-03): a Nuvio profile's
+     * The library Continue watching reads, from the profile's own account: a Nuvio profile's
      * progress from Nuvio, else the Stremio library. Empty while a read is already under way (title details asked for
      * during the read come back here through Session.ensureAddons).
      */
@@ -485,7 +485,7 @@ object Play : PlaybackBus.Listener {
     }
     @Volatile private var readingNuvio = false
 
-    /** A Nuvio profile's spot also goes to its Nuvio progress (Bikram, 2026-12-03: "it needs to be both") */
+    /** A Nuvio profile's spot also goes to its Nuvio progress */
     fun toNuvio(entry: JSONObject) {
         if (!Nuvio.signedIn || Extensions.isStremio(Extensions.profile)) return
         val key = Extensions.profile
@@ -500,7 +500,7 @@ object Play : PlaybackBus.Listener {
 
     fun inWatchlist(id: String): Boolean = list.any { it.id == id }
 
-    /** Adds to or takes off My List: in the profile's account list, and on Trakt when signed in (Bikram, 2026-12-03) */
+    /** Adds to or takes off My List: in the profile's account list, and on Trakt when signed in */
     fun setWatchlist(item: Item, on: Boolean, done: (Boolean) -> Unit) = scope.launch {
         fun edit(l: List<Item>?) = l?.let { if (on) listOf(item) + it.filter { x -> x.id != item.id } else it.filter { x -> x.id != item.id } }
         try {
@@ -575,7 +575,7 @@ object Play : PlaybackBus.Listener {
 
     // ---- What the player reports ----
     // Progress is kept while it plays, not only when the player closes: the TV turned off or the Home
-    // button left no close, so the spot was lost (Bikram, 2026-11-29: "episode progress isn't tracked")
+    // button left no close, so the spot was lost
     private var savedAt = 0L
     private var sentAt = 0L
     private var pausedAt = 0L

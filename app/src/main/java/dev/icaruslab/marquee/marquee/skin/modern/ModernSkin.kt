@@ -16,7 +16,7 @@ import dev.icaruslab.marquee.marquee.skin.Skin
 import dev.icaruslab.marquee.marquee.skin.TitleLook
 
 /**
- * The lean-back look (code name Matinee, Bikram 2026-12-12): a large hero with the art across the right of the
+ * The lean-back look (code name Matinee, the maintainer 2026-12-12): a large hero with the art across the right of the
  * screen, bigger cards with rounder corners, the name under every poster and its year and score on the focused
  * one only, and the title's logo on a Continue watching picture.
  */

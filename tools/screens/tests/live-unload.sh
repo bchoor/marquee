@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Live TV off the main thread and unloaded when left (Bikram, 2026-12-03: "when we move out of livetv, it should turn
-# off and unload livetv player"; card "Combine": it keeps playing behind Live TV's own guide and channel list only).
+# Live TV off the main thread and unloaded when left.
 # Stand-in only: a local server with a 4-channel playlist and a test film on 8096. Read from the debug log tag MarqueeLive.
 #  S8 first Live TV open with a saved playlist: it is read and parsed on a background thread (not main)
 #  L1 channel list and TV guide opened and closed: no tune, no release, no resume logged (the same player plays on)

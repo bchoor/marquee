@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sources focus and the per-title filter (Bikram, 2026-11-30), the agreed checks, under 1 minute (the Test workflow runs
+# Sources focus and the per-title filter, the agreed checks, under 1 minute (the Test workflow runs
 # it twice, after and before). Sources are stand-ins (debug hooks testSources/testOrder and testProviders); what is ticked
 # is read from the log (MarqueeFilter: key=<title> on=<ticked>), focus and chips from the screen (uiautomator).
 #  C1  show page, remote on "More": OK puts the remote on the first new source card, not the season strip

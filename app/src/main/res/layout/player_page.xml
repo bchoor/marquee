@@ -333,7 +333,7 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- stats · subtitles · settings (gear) · sources · another player (Bikram, 2026-12-08) -->
+                <!-- stats · subtitles · settings (gear) · sources · another player -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

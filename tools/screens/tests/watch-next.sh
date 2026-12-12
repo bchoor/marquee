@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The TV home screen's Continue watching row (Watch Next), five agreed checks (Bikram, 2026-11-29), under 2 minutes.
+# The TV home screen's Continue watching row (Watch Next), five agreed checks, under 2 minutes.
 # Each is read from the debug log line "rows:", which lists Marquee's own Watch Next rows as the provider holds them
 # after every change ("TYPE contentId positionMs | ...").
 #  C1 Breaking Bad S1E1 played from 2:00 -> one CONTINUE row for S1E1 at 120-140 s

@@ -197,7 +197,7 @@ object Updater {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName)
             setSize(apk.length())
-            // Marquee lives on the Sony's adopted USB drive: the update asks to stay there
+            // Marquee lives on a TV's adopted USB drive: the update asks to stay there
             setInstallLocation(PackageInfo.INSTALL_LOCATION_PREFER_EXTERNAL)
             // an update of our own app needs no extra tap beyond the TV's Install? screen where the OS allows that
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)

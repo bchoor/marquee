@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A show opened from Home's Continue watching opens on the show page, even when its library entry was not written as
-# "series" (Cube smoke of 0.2.23: South Park came up on the movie page). One agreed check, under 2 minutes:
+# "series" (release smoke check of 0.2.23: South Park came up on the movie page). One agreed check, under 2 minutes:
 #  C1 Continue watching holds Breaking Bad stored as type "movie" with spot tt0903747:1:2 (testShowType movie);
 #     OK on that card (the first, where Home lands) opens the show page: an "Episode page" button, no "Play from the start"
 # Read from a uiautomator dump. Prints PASS/FAIL.

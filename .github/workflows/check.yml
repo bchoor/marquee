@@ -1,10 +1,10 @@
 name: Check
 
-# The only check on a pull request: lint and build (Bikram, 2026-12-03: "CI is lint and build only").
-# No tests, screens or emulator runs here. Criteria tests run on the Mac mini emulators (REVIEW.md);
+# The only check on a pull request: lint and build.
+# No tests, screens or emulator runs here. Criteria tests run on emulators (REVIEW.md);
 # the emulator workflows (Screens, Test, Playback and the single checks) can only be started by hand.
 on:
-  # Draft PRs skip it: CI runs once a PR is marked ready, after the emulator checks (Bikram, 2026-12-03 build and test flow)
+  # Draft PRs skip it: CI runs once a PR is marked ready, after the emulator checks
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
@@ -50,7 +50,7 @@ jobs:
 
       - name: Add-ons only (no provider names)
         run: |
-          # The app sees only add-ons (Bikram, 2026-12-09): no provider is named anywhere in this repo, in code, tests, tools
+          # The app sees only add-ons: no provider is named anywhere in this repo, in code, tests, tools
           # or docs, the server included. Downloads go through the server's generic /downloads door. Left out: docs/releases/
           # (past release notes), README.md (the README thread), server/ui/bun.lock (hashes) and this file (it holds the list).
           # The service names need a non-letter before them, so a word such as JSONArray never matches.
@@ -60,6 +60,9 @@ jobs:
             echo "$hits"
             echo "::error::A provider is named. The app sees only add-ons: name the add-on, never the service behind it"; exit 1
           fi
+
+      - name: No person or household device named in the repository
+        run: tools/text-guard.sh --repo
 
       - name: Smooth lists (no full-list redraw, no add-on answer read on the main thread)
         run: |

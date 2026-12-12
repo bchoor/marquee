@@ -5,7 +5,7 @@ import org.json.JSONObject
 /**
  * A source, read from what its add-on says about it (name, title, file name).
  * Ranked to play (see playOrder): 4K > 1080p > 720p, then the add-on order of Settings → Add-ons
- * (Bikram, 2026-11-29; Settings → Stream list → Rank sources by can put the add-on order first), then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then the
+ *, then Dolby Vision > HDR10+ > HDR10 > HDR > SDR, then the
  * bitrate; sound (DTS last, still listed) and disc > web only break ties. Cached (instant) sources come first, since the others only start a download.
  */
 class Source(val addon: Addon, val json: JSONObject) {
@@ -55,7 +55,7 @@ class Source(val addon: Addon, val json: JSONObject) {
         else -> "${min / 60}h ${"%02d".format(min % 60)}m"
     }
 
-    /** A file on Bikram's own media server: always ready to play */
+    /** A file on the maintainer's own media server: always ready to play */
     val local: Boolean = addon.id == Emby.ADDON_ID
 
     /** A Marquee server extension's stream (a streaming service): always ready to play */
@@ -196,7 +196,7 @@ class Source(val addon: Addon, val json: JSONObject) {
                 st != null -> add(st.badge to Badge.WARN)
                 else -> add("DOWNLOAD FIRST" to Badge.WARN)
             }
-            // how many share it (the add-on's 👤 N): 0 never downloads, so it shows red (Bikram, 2026-12-05)
+            // how many share it (the add-on's 👤 N): 0 never downloads, so it shows red
             seeds?.let { add("👤 $it" to if (it == 0) Badge.DOWN else Badge.TAG) }
         }
         if (edition.isNotEmpty()) add(edition to when (edition) {
@@ -233,8 +233,7 @@ class Source(val addon: Addon, val json: JSONObject) {
     }
 
     /**
-     * True when the file name plainly names another episode (Bikram, 2026-12-04: Jeopardy listed "sources that are
-     * outside of the dates"): a date ("Jeopardy 2026.11.30") that isn't [airDay] ("2026-12-01"), or an SxxExx that isn't
+     * True when the file name plainly names another episode: a date ("Jeopardy 2026.11.30") that isn't [airDay] ("2026-12-01"), or an SxxExx that isn't
      * this one. A name with neither is kept (season packs, odd names); an empty [airDay] skips the date check.
      */
     fun otherEpisode(season: Int, episode: Int, airDay: String): Boolean {
@@ -252,7 +251,7 @@ class Source(val addon: Addon, val json: JSONObject) {
     }
 
     /**
-     * Who the card says it is from (Bikram, 2026-12-09: the app sees only add-ons): the add-on's own display name,
+     * Who the card says it is from: the add-on's own display name,
      * or your own server's name for a file in your library.
      */
     val provider: String = if (local) Emby.serverName else TitleActivity.short(addon.name)
@@ -265,7 +264,7 @@ class Source(val addon: Addon, val json: JSONObject) {
         ?: fileName.ifEmpty { url.substringBefore('?') }) + "@" + provider
 
     /**
-     * The same file, whichever add-on found it (Bikram, 2026-12-09: one card per file): read from the stream's own
+     * The same file, whichever add-on found it: read from the stream's own
      * fields only. Its file name and size when it has a name, else its info hash and file index (whole GB, since add-ons
      * round differently). A file in your library stays its own card. The list keeps the best-scored copy.
      */
@@ -307,10 +306,8 @@ class Source(val addon: Addon, val json: JSONObject) {
         }
 
         /**
-         * The order to play in (Bikram, 2026-11-28: the Sony's link holds about 100 Mbps, so 60-70 Mbps is the
-         * most to prefer): cached first, then resolution; within a resolution anything over 100 Mbps goes last;
-         * then the add-on order of Settings → Add-ons (Bikram, 2026-11-29; with "Add-on order, then resolution" the
-         * add-on order comes before the resolution), then DV/HDR, and the bitrate: up to 70 Mbps the higher the better, 70-100 the nearer 70
+         * The order to play in: cached first, then resolution; within a resolution anything over 100 Mbps goes last;
+         * then the add-on order of Settings → Add-ons, then DV/HDR, and the bitrate: up to 70 Mbps the higher the better, 70-100 the nearer 70
          * the better, unknown bitrate after those (bigger first).
          */
         private fun playOrder(runtimeMin: Int): Comparator<Source> {

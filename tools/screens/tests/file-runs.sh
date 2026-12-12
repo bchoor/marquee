@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Cards with no running time of their own: its own running time and languages, read from the file automatically, one at
-# a time, in list order (Bikram, 2026-12-08 16:20 UTC: "I want it to be automatically done ... just do one at a time ...
-# go in sequence one at a time"). Stand-ins (debug hook testNoRuntime): two cards with no running time, files of 6 min
+# a time, in list order. Stand-ins (debug hook testNoRuntime): two cards with no running time, files of 6 min
 # (audio tagged fre + eng) and 2 min (audio untagged, release name says FRENCH), served slowly (32 KB/s, so each 64 KB
 # read takes ~2 s) by scrub-maker.py; and a card whose title carries a running time and 🇬🇧 / 🇮🇹.
 # The remote is never moved. Read from tag MarqueeRuns and the screen (uiautomator, once the reads are done):

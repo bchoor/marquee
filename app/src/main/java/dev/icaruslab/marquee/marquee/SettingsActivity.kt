@@ -108,9 +108,9 @@ open class SettingsActivity : PageActivity() {
         Section("Audio & subtitles", R.drawable.ic_mq_tv, "Defaults for every title. The player's menu changes them for one film.") { listOf(
             Row.Head("Audio"),
             Row.Opt("Audio language", "", "a_lang", listOf("English", "Original", "Hindi", "Spanish"), 0),
-            Row.Sw("Convert TrueHD", "On: decoded and sent as Dolby Digital 5.1, for TVs that won't pass TrueHD to the soundbar (Sony). Off: sent as it is, for a Fire TV and a soundbar that plays TrueHD", "conv_truehd", true),
+            Row.Sw("Convert TrueHD", "On: decoded and sent as Dolby Digital 5.1, for TVs that won't pass TrueHD to the soundbar. Off: sent as it is, for a TV and a soundbar that plays TrueHD", "conv_truehd", true),
             Row.Sw("Convert DTS", "On: DTS and DTS-HD decoded and sent as Dolby Digital 5.1, for soundbars that can't play DTS (Bose). Off: sent as it is, for soundbars that play DTS", "conv_dts", true),
-            Row.Opt("Sound output", "Always: stereo becomes Dolby Digital too, so the TV never switches its HDMI sound (the switch can leave the Bravia silent)", "sound_out", listOf("Auto", "Always Dolby Digital"), 0),
+            Row.Opt("Sound output", "Always: stereo becomes Dolby Digital too, so the TV never switches its HDMI sound (the switch can leave some TVs silent)", "sound_out", listOf("Auto", "Always Dolby Digital"), 0),
             Row.Sw("Night mode", "Quieter explosions, louder voices (on sound the TV mixes, not on Dolby sent as is)", "night", false),
             Row.Head("Subtitles"),
             Row.Opt("Subtitles", "", "subs", listOf("Off", "Forced only", "Always"), 1),
@@ -187,7 +187,7 @@ open class SettingsActivity : PageActivity() {
             )),
             *extensionRows().toTypedArray(),
         ) },
-        // Live TV's own group (Bikram, 2026-12-07: "a live TV group in settings where we can configure different things, and sports would be one section in there")
+        // Live TV's own group
         Section("Live TV", R.drawable.ic_mq_tv, "Channels played full screen with the ◀ channel list.") { listOf(
             Row.Head("Channels"),
             Row.Action("Channel playlist", Prefs.text("live_playlist").ifEmpty { "None · paste an M3U address to fill Live TV" }, "Paste") {
@@ -545,7 +545,7 @@ open class SettingsActivity : PageActivity() {
 
     private fun capNote(): String {
         val mb = Prefs.memoryCapMb
-        return if (mb >= 256) "Risky on the Bravia: it may close other apps or Marquee itself" else "A 100 Mbps remux fills $mb MB in about ${(mb / 12.5).toInt()} s"
+        return if (mb >= 256) "Risky on this TV: it may close other apps or Marquee itself" else "A 100 Mbps remux fills $mb MB in about ${(mb / 12.5).toInt()} s"
     }
 
     private fun meterView(): View = LinearLayout(this).apply {
@@ -572,7 +572,7 @@ open class SettingsActivity : PageActivity() {
 
     private fun refreshMeter() { list.findViewWithTag<LinearLayout>("meter")?.let { fillMeter(it) } }
 
-    // ---- Changing values: OK opens a stock list (Bikram, 2026-12-03: Left and Right are for moving, not for values) ----
+    // ---- Changing values: OK opens a stock list ----
     /** One value of [r]: the stock single-choice list, the saved one ticked; Back changes nothing */
     private fun pick(r: Row.Opt) {
         val now = Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)

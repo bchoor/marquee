@@ -10,7 +10,7 @@ adb shell wm size; adb shell wm density
 t=$(now)
 adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
 installed=$(now)
-# the TVs keep window and transition animations off, animator on (see Bikram, 2026-11-26)
+# the TVs keep window and transition animations off, animator on (see the maintainer, 2026-11-26)
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 walk=0

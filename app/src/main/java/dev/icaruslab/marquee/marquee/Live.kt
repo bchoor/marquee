@@ -22,7 +22,7 @@ object Live {
     /** A channel shown as a card (Home's Live TV row): its id is the channel's, its poster the channel's logo */
     const val TYPE = "live"
 
-    /** The playlist our own groups (US News, World News…) belong to: Bikram's words, "our playlist" */
+    /** The playlist our own groups (US News, World News…) belong to: the maintainer's words, "our playlist" */
     const val OURS = "Our playlist"
 
     /** [key] names the source across fetches (a sports game's links change on every fetch; its provider doesn't) */
@@ -51,7 +51,7 @@ object Live {
 
     // Playlists on/off, favourites, recent channels and options are kept in the app's one SQLite database (Store)
 
-    // ---- playlists switched off (Bikram, 2026-12-03: "turn on and turn off the different playlists") ----
+    // ---- playlists switched off ----
     fun isOn(playlist: String) = playlist !in Store.liveOff()
     fun setOn(playlist: String, on: Boolean) {
         Store.setLiveOn(playlist, on)
@@ -107,7 +107,7 @@ object Live {
 
     /**
      * The playlists from the last run (if any; [cached] runs once they are read), then fresh copies from the servers.
-     * All are read and parsed off the main thread (Bikram, 2026-12-03: the main thread only draws).
+     * All are read and parsed off the main thread.
      */
     fun load(ctx: Context, cached: () -> Unit = {}, done: (fresh: Boolean) -> Unit) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())

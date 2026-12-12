@@ -76,7 +76,7 @@ object Prefs {
     val defaultRes get() = listOf("All", "4K", "1080p")[choice("src_res", 0).coerceIn(0, 2)]
     val defaultMust: Set<String> get() = if (ready && p.contains("src_must")) set("src_must") else setOf("Instant")
     val perRes get() = PER_RES[choice("src_per_res", 1).coerceIn(0, 3)]
-    /** a new key, so every TV starts on 200 GB (Bikram: 100 GB is too low for 4K) */
+    /** a new key, so every TV starts on 200 GB */
     val max4kGb get() = MAX_4K[choice("src_max4k_v2", 6).coerceIn(0, MAX_4K.size - 1)]
     val max1080Gb get() = MAX_1080[choice("src_max1080", 2).coerceIn(0, 3)]
     val hideCam get() = on("src_hide_cam", true)
@@ -94,7 +94,7 @@ object Prefs {
         (0 until arr.length()).any { val x = arr.opt(it); (x as? String ?: (x as? org.json.JSONObject)?.optString("name")) == "stream" } } == true
 
     /**
-     * Settings → Add-ons order (Bikram, 2026-11-29): sources rank by resolution, then this order, then picture and
+     * Settings → Add-ons order: sources rank by resolution, then this order, then picture and
      * sound. Kept as add-on ids, one per line. Before any move: the account's own order;
      * an add-on added later goes after the ones already placed.
      */
@@ -137,7 +137,7 @@ object Prefs {
     val subtitles get() = choice("subs", 1)
     val subtitleLanguage get() = listOf("en", "hi", "es")[choice("sub_lang", 0).coerceIn(0, 2)]
     /** The viewer's own language, for the meta line's language tag: the audio language picked in Settings, else the
-     *  subtitle language picked there, else the TV's system language (Bikram, 2026-12-06) */
+     *  subtitle language picked there, else the TV's system language */
     val homeLanguage: String get() = when {
         has("a_lang") && audioLanguage != null -> audioLanguage!!
         has("sub_lang") -> subtitleLanguage
@@ -151,7 +151,7 @@ object Prefs {
     val subtitleBox get() = choice("sub_bg", 0) == 1
     val matchFrameRate get() = on("match_fps", true)
     /**
-     * Fast start, per add-on (Bikram, 2026-12-10): its films start from the front at once, the end index read on the side.
+     * Fast start, per add-on: its films start from the front at once, the end index read on the side.
      * Off for every add-on until he turns it on (Settings > Add-ons > OK): it helps some sources and slows others.
      */
     fun fastFor(addonId: String): Boolean = addonId in set("fast_on")
@@ -173,7 +173,7 @@ object Prefs {
 }
 
 /**
- * The Sources / Download filter, per title (Bikram, 2026-11-30): a show (all its episodes share it) or a film. It is
+ * The Sources / Download filter, per title: a show (all its episodes share it) or a film. It is
  * kept in memory only, never saved, so a filter set on a title page carries into the player's Sources panel for that
  * title and never reaches another title. A title not seen yet starts where Settings > Sources says.
  */

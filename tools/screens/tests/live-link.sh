@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Live TV connection stats (Bikram, 2026-12-06: "the indicators for a slow connection is not based on buffer size";
-# /mnt/project-files/live-smooth/criteria.md C1-C3). Stand-in only: tools/screens/live-cushion-standin.py with a paced
+# Live TV connection stats. Stand-in only: tools/screens/live-cushion-standin.py with a paced
 # line, channel 1 (HLS with clock times, 2 s segments of about 8 Mbps video). Run one emulator at a time (load matters).
 #  C1 the line gives 15, 15, 15, 2, 0 Mbps a second in turn (9.4 on average): over 60 s of play, every Connection
 #     verdict is Smooth or Spiky, never Slow, and no stall
@@ -8,10 +7,9 @@
 #  C3 on the spiky line, Stats > Connection (its rows as logged when the panel draws them, plus a screenshot) shows Cushion, Longest gap and Delivery (the 30 s row became the L1-L4 chart); Delivery's median
 #     and worst match the stand-in's own send times (last 10 segments) within 0.1x, Longest gap the line's 1 s gaps
 #     within 1 s, and Cushion the player's cushion log within 1 s
-#  C12 (Bikram, 2026-12-06: "if I need 8 megabits, that I'm able to get uniformly 8 megabits") on the same panel, Stream needs shows the
+#  C12 on the same panel, Stream needs shows the
 #     stand-in's own rate (its segments' average size over 2 s) within 1 Mbps
-#  L1-L4 (Bikram's card, 2026-12-06: "a real 30-bar chart across the column, with a line marking what the stream needs and
-#     a caption explaining it"), same panel. L1 the chart has 30 bars, one a second. L2 its dashed line is at the stand-in's
+#  L1-L4, same panel. L1 the chart has 30 bars, one a second. L2 its dashed line is at the stand-in's
 #     rate within 1 Mbps. L3 its caption says "each bar = 1 s", "stream needs N Mbps" and the busiest second, each line
 #     whole on screen (not cut). L4 no
 #     "Last 30 s" text row is left, and no block characters are drawn (StatsPanel's debug log of every text it draws).
@@ -117,7 +115,7 @@ if [ -z "$DRAWN" ]; then res L4 0 "no drawn line"
 elif ! grep -q 'Last 30 s:' "$WORK/panel.txt" && [ "$ROW" = 0 ] && [ "$BLK" = 0 ] && echo "$DRAWN" | grep -q 'Last 30 s · each bar = 1 s'; then res L4 1 "no 'Last 30 s' row in the log or drawn; no block characters; drawn: ${DRAWN#*: }"
 else res L4 0 "row in log $(grep -c 'Last 30 s:' "$WORK/panel.txt"); row drawn $ROW; block lines $BLK; drawn '${DRAWN#*: }'"; fi
 
-# N1 (Bikram's card, 2026-12-06 "Add the note"): paused with Stats up, the buffer fills and loading stops; within 100 s
+# N1: paused with Stats up, the buffer fills and loading stops; within 100 s
 #    the chart's caption says "Nothing needed: buffer full", and has no "Busiest second" line. (L3 above is the playing
 #    case: there it says "Busiest second".)
 # (after the pause the player still loads until its buffer is full, about 30 s on this line; the note needs 30 s with

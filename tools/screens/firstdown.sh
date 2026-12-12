@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The first-Down check (Bikram, 2026-11-29): why the first Down on a freshly opened collection hesitates.
+# The first-Down check: why the first Down on a freshly opened collection hesitates.
 # Opens the Middle-earth collection, presses Down 0.5 s after its films show (cold), Up, then Down again (warm).
 # Debug builds log each key (its wait for the main thread, and when the next frame is drawn) and, for the page's
 # first 15 s, every main-thread message over 16 ms with what it was and the app work inside it. Under 2 minutes.

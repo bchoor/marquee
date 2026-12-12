@@ -69,5 +69,5 @@ No to each.
 
 - **Countries:** all.
 - **Devices:** Android TV only. The Play build marks leanback as required, so phones and tablets aren't offered it.
-- **App signing:** Play App Signing with Marquee's existing key, so sideloaded copies and Play updates install over each other. In Console choose "Use a different key / Export and upload a key from Java keystore". Google's PEPK tool then encrypts the existing key with Google's public key. A CI job can run PEPK from the repository secrets once Bikram pastes the encryption key that Console shows.
+- **App signing:** Play App Signing with Marquee's existing key, so sideloaded copies and Play updates install over each other. In Console choose "Use a different key / Export and upload a key from Java keystore". Google's PEPK tool then encrypts the existing key with Google's public key. A CI job can run PEPK from the repository secrets once the maintainer pastes the encryption key that Console shows.
 - **New personal developer account:** a closed test with at least 12 testers, opted in for 14 days in a row, is required before production access. Google reviews that application in "seven days or less".

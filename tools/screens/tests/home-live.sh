@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Home opens on Continue watching, and the Live TV row of recent channels (Bikram, 2026-11-30). Four agreed checks, under 2 minutes:
+# Home opens on Continue watching, and the Live TV row of recent channels. Four agreed checks, under 2 minutes:
 #  C1 Home cold-opened (with the splash, as on the TV): the remote is on the first Continue watching card, that row at the top
 #  C2 three channels watched (C3 newest, then C1, C2): a "Live TV" row right under Continue watching, cards Channel 3, 1, 2
 #  C3 Down, Right, OK (the second Live TV card): Live TV plays Channel 1 (the player in front, Channel 1 now the newest watched)

@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
  * - on this TV, written about every 90 s while it plays and at once on a pause or a stop (as Nuvio's app does);
  * - on Trakt, for the profile signed in on this TV (start, pause and stop only; Trakt keeps a percent, no cut).
  * Another TV resumes from the profile's account (Stremio library or Nuvio progress, sent on a pause and a stop;
- * Bikram, 2026-12-04: "let Nuvio track progress for us"). The newest wins. Watched marks come from Trakt plus this TV's.
+ * the maintainer, 2026-12-04: "let Nuvio track progress for us"). The newest wins. Watched marks come from Trakt plus this TV's.
  */
 object WatchState {
     /** [pct] 0..1; [ms] and [durationMs] are 0 when only Trakt knows it (Trakt keeps a percent) */
@@ -50,7 +50,7 @@ object WatchState {
     /** This TV's spots for the current profile, by "id" or "id#CUT" (memory: no disk read) */
     private fun local(): Map<String, Spot> = Store.spots(profile)
 
-    // One spot per cut (Bikram, 2026-11-29, as Plex and Emby do): Extended, Director's Cut and so on each keep
+    // One spot per cut: Extended, Director's Cut and so on each keep
     // their own spot under "id#CUT"; the plain or Theatrical cut keeps "id". Other files of the same cut share it.
     // Trakt keeps one percent per title with no cut, so its spot stands in only when this TV has none for any cut.
 

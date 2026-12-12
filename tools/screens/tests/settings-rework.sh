@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Settings rework (Bikram, 2026-12-03, mockup approved 10:11 PT), criteria C1-C10, under 2 minutes.
+# Settings rework, criteria C1-C10, under 2 minutes.
 # Read from the debug log tag MarqueeSettings ("section <name>: <row>=<value> | ..."), MarqueeOrder, and uiautomator dumps.
 #  C1 the list: Profiles, Player, Audio & subtitles, Stream list, Add-ons, Home, Ratings & tracking, Local library, Live TV, App
-#     (Live TV added 2026-12-07 at Bikram's ask: channel playlist and guide moved there from Local library)
+#     (Live TV added 2026-12-07 at the maintainer's ask: channel playlist and guide moved there from Local library)
 #  C2 Profiles rows; OK on Watching now opens Who's watching? with Manage profiles
 #  C4 OK on Load ahead opens the "Load ahead" list; Down to the last (60 s), OK saves it; Back on the list changes nothing
 #  C3 Left from Load ahead puts focus on "Player", Load ahead still 60 s

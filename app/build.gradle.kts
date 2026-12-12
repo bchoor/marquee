@@ -86,7 +86,7 @@ android {
             if (!releaseSplits) ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
         }
         // Marquee Dev: the debug build as its own app (dev.icaruslab.marquee.dev), so a test build installs beside
-        // Marquee on the Cube without replacing it. One fixed ID: every Dev build updates the same Dev app.
+        // Marquee on a test device without replacing it. One fixed ID: every Dev build updates the same Dev app.
         // Its label comes from src/dev/res. assembleFullDev builds it; debug (the emulator tests) is unchanged.
         create("dev") {
             initWith(getByName("debug"))
@@ -108,8 +108,7 @@ android {
         assets.srcDir("src/debug/assets")
     }
 
-    // Release builds come out as two APKs, one per processor: marquee-arm32 (armeabi-v7a, the Bravia and the
-    // Fire TV Cube) and marquee-arm64 (arm64-v8a). Each holds only its own native code, so each is smaller than
+    // Release builds come out as two APKs, one per processor: marquee-arm32 (armeabi-v7a, most TVs) and marquee-arm64 (arm64-v8a). Each holds only its own native code, so each is smaller than
     // one APK carrying both. Google Play gets an app bundle instead and sends each TV only its own code.
     // Splits can't sit beside the debug build's abiFilters, so they're on only when a release task runs.
     splits {

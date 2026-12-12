@@ -55,7 +55,7 @@ Marquee isn't made or endorsed by Emby, Trakt, TMDB, IMDb or Rotten Tomatoes. Th
 | App or game | App |
 | Category | Video Players & Editors |
 | Tags | Video player, Media player |
-| Email | (Bikram's developer contact email) |
+| Email | |
 | Website | https://marquee.icaruslab.dev |
 | Privacy policy | https://marquee.icaruslab.dev/privacy |
 
@@ -68,4 +68,4 @@ Marquee isn't made or endorsed by Emby, Trakt, TMDB, IMDb or Rotten Tomatoes. Th
 | TV banner | 1280 x 720 | [graphics/tv-banner-1280x720.png](graphics/tv-banner-1280x720.png) |
 | TV screenshots | 1920 x 1080 JPEG | [1 stream stats](screens/1-stream-stats.jpg), [2 surround sound](screens/2-surround-sound.jpg), [3 settings](screens/3-settings.jpg) |
 
-The two playback screenshots show Big Buck Bunny (Blender Foundation, CC BY 3.0) and were taken on a Sony Bravia. Fire TV's screen capture blanks video, so playback can't be captured there.
+The two playback screenshots show Big Buck Bunny (Blender Foundation, CC BY 3.0) and were taken on a TV. Some devices' screen capture blanks video, so playback can't be captured there.

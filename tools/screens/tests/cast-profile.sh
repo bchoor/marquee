@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cast member page (Bikram 2026-12-06), checks C1-C8 of /mnt/project-files/cast-profile/criteria.md. Under 2 minutes.
+# Cast member page, checks C1-C8 of /mnt/project-files/cast-profile/criteria.md. Under 2 minutes.
 # Stand-ins: the debug build's TMDB sample (testTmdbSample): a film whose cast is Zendaya (9001, actor),
 # Stand-in Director (9002, no photo, no story) and Stand-in Actor-Director (9003), with their details and credits.
 # The film's Cinemeta page itself comes from the preview add-ons / Cinemeta as on every title check.

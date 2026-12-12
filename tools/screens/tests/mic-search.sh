@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The remote mic opens Marquee Search while Marquee is in front (Bikram, 2026-12-03), the agreed checks, under 2 minutes.
+# The remote mic opens Marquee Search while Marquee is in front, the agreed checks, under 2 minutes.
 #  C1 the APK: SearchActivity takes android.intent.action.SEARCH and carries android.app.searchable (res/xml/searchable.xml)
 #  C2 on Home, an ACTION_SEARCH with query "batman" (what the system sends for spoken words) opens Search with batman in the box
 #  C3 on Home, the remote Search key opens Search

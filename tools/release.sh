@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Cuts a Marquee release from the build host or laptop with the gh CLI (Bikram, 2026-12-06: no bot PRs
-# from Actions). Usage: tools/release.sh 0.2.89 notes.md
+# Cuts a Marquee release from the build host or laptop with the gh CLI. Usage: tools/release.sh 0.2.89 notes.md
 # Opens the release PR (version.txt + docs/releases/vX.md), waits for Check, merges it, then runs the
 # Build workflow on main with release ticked, which tags the commit and publishes the GitHub release.
 # Needs gh signed in as a user who can merge to main. See RELEASING.md.

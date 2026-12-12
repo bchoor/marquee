@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arrow keys on the controls right after a video opens (Bikram, 0.2.2: arrows did nothing until Back then OK).
+# Arrow keys on the controls right after a video opens.
 #   1. Right (or Left) as the first key after opening: focus stays on the controls, never on the player view
 #   2. Down/Up move between the timeline and the buttons
 #   3. #83 guard: no seek while Right is being pressed, one seek once it settles

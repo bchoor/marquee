@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open-film demo add-ons for README clips (Bikram, 2026-12-09: "we should not use any copyrighted material when possible").
+"""Open-film demo add-ons for README clips.
 Everything shown comes from Blender's open movies (Creative Commons Attribution), fetched by tools/demo/prep.sh.
 One port answers as:
 - a stand-in account API (POST /api/addonCollectionGet): the app, launched with --es testStremio <base>/api, lists the three add-ons below

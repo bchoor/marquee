@@ -43,7 +43,7 @@ class ScrubThumbs private constructor(
 
     /**
      * The picture at or just before [ms] (null when there's none). Decoding (and finding the bars, once) runs on a
-     * background thread (Bikram, 2026-12-03: the main thread only draws): until it is in, the picture shown last
+     * background thread: until it is in, the picture shown last
      * stands, and [ready] runs on the main thread once the new one can be shown.
      */
     fun at(ms: Long, ready: () -> Unit = {}): Bitmap? {

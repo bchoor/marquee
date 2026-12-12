@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sports reruns stay fresh (Bikram's card 2026-12-06: "Reload on open (10 min cache)"), under 2 minutes, stand-ins only.
+# Sports reruns stay fresh (the maintainer's card 2026-12-06: "Reload on open (10 min cache)"), under 2 minutes, stand-ins only.
 # The 10 min is shortened to 5 s here (debug.marquee.sportsfresh); in release builds it is Sports.FRESH_MS and Api.keepFor.
 # The stand-in (sports-live-standin.py, PANELS=1) adds UFC 335 once the file ufc-new exists.
 #  F1 Opening Sports again within the freshness time reads nothing from SerioussportSync (no new catalog GET)

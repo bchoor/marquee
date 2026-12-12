@@ -25,8 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 /**
- * Home, Shows, Movies, Collections and My List: the browse frame (Bikram, 2026-11-27: as in the UI
- * system). The side menu, the hero (the focused title's logo, meta, plot and keys, its art top right)
+ * Home, Shows, Movies, Collections and My List: the browse frame. The side menu, the hero (the focused title's logo, meta, plot and keys, its art top right)
  * and rows of posters. The menu switches these pages in place.
  */
 open class HomeActivity : PageActivity(), QuickMenu.Listener {
@@ -42,7 +41,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
         Live.TYPE -> Live.play(this, it.id)
-        // a sports game on now plays full screen like a Live TV channel, the ◀ panel around it (Bikram, 2026-12-07)
+        // a sports game on now plays full screen like a Live TV channel, the ◀ panel around it
         else -> if (Sports.isLiveGame(it)) SportsLive.open(this, it.id) else { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Extensions.ownsId(it.videoId)) }
         // (an extension's Up next card plays its episode)
     } }, skinOf = { skin })
@@ -270,7 +269,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             in Extensions.on.map { Extensions.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
             "live" -> if (overLive) backToLive() else return false
-            // over Live TV, Settings is see-through too, so the channel keeps playing (Bikram, 2026-11-26)
+            // over Live TV, Settings is see-through too, so the channel keeps playing
             "settings" -> startActivity(Intent(this, if (overLive) LiveSettingsActivity::class.java else SettingsActivity::class.java))
             else -> return false
         }
@@ -289,7 +288,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The rows (nav-spec.md). ◀ at a row's start opens the menu (on Sports, panel 1 first); nothing else leaves them. */
     private val rowsZone: Zone by lazy { rowsZone("rows", rowsView) { left = Exit.To { panelZone } } }
 
-    // ---- Sports' two panels (Bikram, 2026-12-05: "the same 2 panels setup" as Live TV) ----
+    // ---- Sports' two panels ----
     private lateinit var sportsPanel: FrameLayout
     private val sportsPane by lazy { PaneList(this, "sports") }
     /** The section shown open (only one at a time), and whether the remote opened it (else the first with games is) */
@@ -481,7 +480,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** The rows a page shows, from what has loaded so far */
     private fun rowsFor(page: String): List<Row> = watchedHidden(when {
-            // Home: your own rows only, at most six, always in this order (Bikram, 2026-12-03: "too many carousels")
+            // Home: your own rows only, at most six, always in this order
             page == HOME -> allRows.filter { it.title in LIBRARY_ROWS } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t } }
             page == MY_LIST -> myListGrids() + pinnedRow()
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
@@ -517,7 +516,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
 
 
-    // ---- Rows in their final order from the first frame (Bikram, 2026-11-30: nothing pops in above, the remote never jumps) ----
+    // ---- Rows in their final order from the first frame ----
     /** False while Home's rows are still coming in: rows of the page's last layout that are not in yet show as placeholders */
     private var settled = false
 
@@ -616,7 +615,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     override fun listChanged() {
         placeLibraryRows(); if (page == SPORTS) refreshPanel(); render()
         // an unfollow can take away the card the remote was on: it goes to the grid's first card, or back to panel 1
-        // when the grid is gone, so the panel never goes dark (Bikram, 2026-12-06: it showed again only after OK or ◀ ▶)
+        // when the grid is gone, so the panel never goes dark
         if (page == SPORTS) rowsView.post {
             val f = currentFocus
             if (f == null || !f.isShown || f is androidx.recyclerview.widget.RecyclerView) {
@@ -708,7 +707,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // Settings → Extensions: each turned-on extension's rows, for its own page
         launch { loadExtensions(addons) }
         // up to 20 add-on catalogs for Movies and Shows; a streaming service's catalog (Netflix, HBO Max…) is never
-        // loaded (Bikram, 2026-12-03: one consolidated view, whichever service a title is on)
+        // loaded
         // Sports: SerioussportSync's events, for the Sports page only (never Home, Shows or Movies)
         launch { Sports.load(addons); if (page == SPORTS || page.startsWith(SPORTS + "/")) showPageAgain() }
         launch { Sports.loadLive(addons); if (page == SPORTS) showPageAgain() }
@@ -854,7 +853,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /**
      * Until the first key, the remote stays on the first card of the top row (Continue watching) with that
-     * row at the top, however the rows load in or move (Bikram, 2026-11-30: Home opened on a lower row)
+     * row at the top, however the rows load in or move
      */
     private fun landFirst() {
         if (userMoved || rows.rows.isEmpty()) return
@@ -875,7 +874,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun show(item: Item) = if (item.type == RowPlan.TYPE) hero.clear() else hero.show(item)
 
     /**
-     * The My List page (Bikram, 2026-12-04: "separate it by movies and TV shows ... have it in a grid form"):
+     * The My List page:
      * My List's films, then its shows, each a grid of poster lines as wide as the page fits, never scrolling
      * sideways. Only a grid's first line has its heading, with the grid's count. An empty grid is left out.
      */
@@ -916,7 +915,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val KEEP_GOING = "Keep going"
         /** Add-on catalogs (none of a streaming service's) loaded for Movies and Shows */
         private const val OTHER_CATALOGS = 20
-        /** Home's rows, in order (Bikram, 2026-12-03) */
+        /** Home's rows, in order */
         val HOME_ROWS = listOf(CONTINUE, LIVE_ROW, MY_LIST_ROW, Emby.RECENT, Trakt.RECOMMENDED, Trakt.TRENDING)
         /** Home's first rows, in the order Settings → Continue watching first puts them */
         private val LIBRARY_ROWS = setOf(CONTINUE, LIVE_ROW, MY_LIST_ROW)

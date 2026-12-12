@@ -118,7 +118,7 @@ waitpanel "v LIVE=149 | Basketball=60 | American Football=40 | Soccer=30 | Curli
 key 22
 on=""; n=0; while [ $n -lt 10 ]; do on=$(focused); [ "$on" = "Lakers @ Celtics" ] && break; sleep 0.3; n=$((n + 1)); done
 pf=$(panel)
-# OK on a live game plays it at once (Bikram's approved design, 2026-12-07; its sources are on Right in the player, see sports-playback.sh S4)
+# OK on a live game plays it at once
 played=0; top=""
 key 23
 n=0; while [ $n -lt 20 ]; do top=$(front); [ "$top" = PlayerActivity ] && grep -q 'GET /media/live[0-9]*.ts' "$WORK/standin.log" && { played=1; break; }; sleep 0.5; n=$((n + 1)); done
