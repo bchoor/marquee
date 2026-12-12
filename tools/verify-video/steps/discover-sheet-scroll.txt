@@ -1,0 +1,42 @@
+# Modern Discover: the Add filter sheet scrolls ahead of the remote
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+key left
+wait 1.5
+key down
+wait 1
+key ok
+wait 5
+caption + Add filter
+key right right
+wait 1
+key ok
+wait 2
+caption Down: the list moves ahead of the focus
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1.5
+caption Up: back to the top
+key up up up up up up up up up up up
+wait 3
+caption End
+wait 6
