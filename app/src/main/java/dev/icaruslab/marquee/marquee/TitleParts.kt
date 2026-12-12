@@ -352,6 +352,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
                 private val onHold: (TitleRow, View) -> Unit) : RecyclerView.Adapter<TitleRows.Holder>() {
     val items = mutableListOf<TitleRow>()
     private var chosen = ""
+    /** Bigger rows (a collection's films on the Modern page: a film has more to show). Set before the first row is made */
+    var big = false
 
     fun set(list: List<TitleRow>) {
         val before = items.toList()
@@ -421,7 +423,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             background = card(ctx, round(Ui.ROW, 8, ctx), Ui.SURFACE_2, 8, 2)
             layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = ctx.dp(6) }
         }
-        val w = if (poster) 36 else 96
+        val w = if (poster) 36 else if (big) 150 else 96
         val thumb = FrameLayout(ctx).apply {
             background = round(Ui.SURFACE_2, if (poster) 4 else 5, ctx)
             clipToOutline = true
@@ -440,13 +442,13 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             visibility = View.GONE
         }
         thumb.addView(spin, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.CENTER))
-        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(w), ctx.dp(54)).apply { marginEnd = ctx.dp(10) })
+        row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(w), ctx.dp(if (big && !poster) 84 else 54)).apply { marginEnd = ctx.dp(if (big) 14 else 10) })
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val title = ctx.label("", 13f, bold = true)
-        val sub = ctx.label("", 11f, Ui.MUTED)
+        val title = ctx.label("", if (big) 15f else 13f, bold = true)
+        val sub = ctx.label("", if (big) 12f else 11f, Ui.MUTED)
         words.addView(title)
         words.addView(sub, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
-        val desc = ctx.label("", 10.5f, Ui.MUTED, lines = 2)
+        val desc = ctx.label("", if (big) 11.5f else 10.5f, Ui.MUTED, lines = if (big) 3 else 2)
         words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val tick = ctx.label("✓", 12f, Ui.GO, bold = true).apply { setPadding(0, 0, ctx.dp(6), 0) }
@@ -491,7 +493,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.tick.visibility = if (r.done && !trailer) View.VISIBLE else View.GONE
         h.next.visibility = if (r.next && !trailer) View.VISIBLE else View.GONE
         h.row.alpha = if (r.done && !r.next) 0.55f else 1f
-        val w = ctx.dp(if (r.poster) 36 else 96) - ctx.dp(8)
+        val w = ctx.dp(if (r.poster) 36 else if (big) 150 else 96) - ctx.dp(8)
         val p = r.progress.coerceIn(0f, 1f)
         val shows = p > 0f && !r.done && !trailer
         h.track.visibility = if (shows) View.VISIBLE else View.GONE
