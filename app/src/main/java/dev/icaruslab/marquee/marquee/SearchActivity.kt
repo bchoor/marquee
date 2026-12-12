@@ -37,7 +37,7 @@ class SearchActivity : PageActivity() {
     private val pick by lazy { intent.getBooleanExtra(PICK, false) }
     override val topLevel get() = !pick
 
-    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) }, skinOf = { skin })
+    private val rows = RowsAdapter({ hero.show(it) }, { opened(it) }, skinOf = { skin }, spotlight = true)
     private lateinit var hero: dev.icaruslab.marquee.marquee.skin.HeroPart
     private lateinit var box: EditText
     private lateinit var count: TextView

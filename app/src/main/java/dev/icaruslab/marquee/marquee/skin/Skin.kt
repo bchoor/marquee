@@ -35,7 +35,9 @@ interface Skin {
      * the source asked for ("ranked", "tiles", or "" for the cards' own shape). A skin may draw it or ignore it.
      */
     fun cards(items: List<Item>, wide: Boolean, onFocus: (Item) -> Unit, onOpen: (Item) -> Unit,
-              compact: Boolean, below: Boolean, resume: Boolean, display: String = ""): CardRow<*>
+              compact: Boolean, below: Boolean, resume: Boolean, display: String = "",
+              /** The remote's poster opens into a Spotlight card (a skin without one ignores it) */
+              spotlight: Boolean = false): CardRow<*>
 
     /** A row's name over its cards ("Continue watching  20") */
     fun rowHeading(ctx: Context): android.widget.TextView
