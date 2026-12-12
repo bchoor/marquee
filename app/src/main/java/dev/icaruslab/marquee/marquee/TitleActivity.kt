@@ -1890,7 +1890,7 @@ open class TitleActivity : PageActivity() {
 
     private fun openPage(r: TitleRow) {
         if (mode == Mode.COLLECTION) { films.firstOrNull { it.id == r.id }?.let { Session.open(this, it.item()) }; return }
-        startActivity(android.content.Intent(this, TitleActivity::class.java)
+        startActivity(android.content.Intent(this, skin.titlePage)
             .putExtra("id", item.id).putExtra("type", item.type).putExtra("name", item.name)
             .putExtra("poster", item.poster).putExtra("background", item.background)
             .putExtra("description", item.description).putExtra("videoId", r.id).putExtra("episodePage", true).putExtra("area", area))

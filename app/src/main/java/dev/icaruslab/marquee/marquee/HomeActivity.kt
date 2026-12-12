@@ -36,7 +36,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** Shown over a playing Live TV channel (LiveHomeActivity): see-through, and Live TV or Back returns to the channel */
     protected open val overLive = false
     override val pageBackground get() = if (overLive) Ui.OVER_LIVE else Ui.BG
-    private lateinit var hero: Hero
+    private lateinit var hero: dev.icaruslab.marquee.marquee.skin.HeroPart
     private lateinit var rowsView: RecyclerView
     private lateinit var status: TextView
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
@@ -91,7 +91,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         super.onCreate(savedInstanceState)
         // debug builds: every main-thread message over 16 ms for the page's first 15 s (tools/screens/smooth.sh)
         if (dev.icaruslab.marquee.BuildConfig.DEBUG) MainWatch.watch(15_000)
-        hero = Hero(this)
+        hero = skin.hero(this)
         status = label("Loading your catalogs…", 14f, Ui.MUTED)
         // rows scrolled past the list's edges are cut off there (never drawn over the hero or the menu)
         rowsView = rowsList(this, rows)
@@ -115,7 +115,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             addView(sportsPanel, LinearLayout.LayoutParams(dp(SPORTS_PANEL_W), LinearLayout.LayoutParams.MATCH_PARENT))
             addView(main, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
-        setFrame(browseLayout(null, hero, body))
+        setFrame(skin.browse(this, null, hero, body))
         zones(rowsZone, panelZone)
         // a page the menu no longer has (an old link to the removed Hub) opens Home
         intent.getStringExtra("page")?.takeIf { it in listOf(HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST, SPORTS) || it in Extensions.on.map { p -> Extensions.PAGE + p.first } }?.let { page = it; menu.mark(it) }

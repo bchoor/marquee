@@ -55,7 +55,7 @@ class DiscoverActivity : PageActivity() {
 
     private val rows = RowsAdapter({ hero.show(it) }, { Session.open(this, it) })
     private lateinit var list: RecyclerView
-    private lateinit var hero: Hero
+    private lateinit var hero: dev.icaruslab.marquee.marquee.skin.HeroPart
     private lateinit var tabs: Tabs
     private lateinit var summary: TextView
     private lateinit var count: TextView
@@ -101,7 +101,7 @@ class DiscoverActivity : PageActivity() {
 
         seedLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
 
-        hero = Hero(this)  // IMDb, like every other screen (Bikram, 2026-12-07: IMDb everywhere)
+        hero = skin.hero(this)  // IMDb, like every other screen (Bikram, 2026-12-07: IMDb everywhere)
         // the same rows as Home: same posters, same docking, same room under the last row
         list = rowsList(this, rows)
         // what the page is doing ("Loading…", "Nothing matches") shows where the rows start
@@ -110,7 +110,7 @@ class DiscoverActivity : PageActivity() {
             addView(list, match())
             addView(status, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(Ui.EDGE - Ui.RAIL) })
         }
-        setFrame(browseLayout(line, hero, body, seedLine))
+        setFrame(skin.browse(this, line, hero, body, seedLine))
 
         sheet = Sheet(this, "Filter titles")
         addSheet(sheet)

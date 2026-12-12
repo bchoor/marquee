@@ -42,10 +42,10 @@ jobs:
       # Gradle's caches (dependencies, build cache, configuration cache), kept between runs; only main writes them
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Tokens only (no colour typed outside Ui.kt)
+      - name: Tokens only (no colour typed outside Ui.kt or a skin's Tokens.kt)
         run: |
-          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/dev/icaruslab/marquee/marquee --include=*.kt | grep -v "/Ui.kt:"; then
-            echo "::error::Colours belong in Ui.kt as named tokens"; exit 1
+          if grep -rnE "0x[0-9A-Fa-f]{8}" app/src/main/java/dev/icaruslab/marquee/marquee --include=*.kt | grep -vE "/Ui.kt:|/skin/[^/]+/Tokens.kt:"; then
+            echo "::error::Colours belong in Ui.kt (or a skin's own Tokens.kt) as named tokens"; exit 1
           fi
 
       - name: Add-ons only (no provider names)
