@@ -1,11 +1,13 @@
 # Skins
 
-A skin is how Marquee looks. Every skin shows the same data. The user picks one in Settings, and each page keeps
-the skin it opened with until it is closed.
+A skin is how Marquee looks. Every skin shows the same data. The user picks one in Settings → Home → Skin, and each
+page keeps the skin it opened with until it is closed (Home is drawn again on its return from Settings). Settings keeps
+the skin's place in `Skins.all`, so new skins only ever go at the end.
 
 | Skin | Folder | What it is |
 |---|---|---|
 | Classic | `classic/` | Marquee's first look: a hero over rows of posters, and the title page with its sources beside the episodes. |
+| Modern | `modern/` | The lean-back look (code name Matinee): large art across the right, bigger rounder cards, the name under every poster and its year and score on the focused one, the title's logo on a Continue watching picture, the language spelled out. Title pages: Classic's for now. |
 
 Search is always drawn in Classic for now (Bikram, 2026-12-12). The player and the profile picker are not part of
 any skin.
@@ -19,6 +21,13 @@ any skin.
 | `rowHeading(ctx)` | the text view for a row's name | `RowsAdapter` |
 | `browse(act, line, hero, body, second)` | the whole page: hero, page line, rows | Home, Discover, Search |
 | `titlePage` | the activity a title opens on | `Session.open`, a title's own links |
+
+What the skins share (in `skin/`, outside any skin's folder):
+
+- `HeroFacts`: what a hero shows for the focused title (name, logo, art, meta line, genres, language, plot, people),
+  read once and painted by each skin's hero.
+- `Cards`: a row's cards and everything they do (keys, placeholders, Live TV channels, Sports, thumbs), drawn in the
+  skin's `CardLook` (sizes, corner, name under posters, details on focus, logo on Continue watching).
 
 What stays in the app, shared by every skin:
 
@@ -44,5 +53,5 @@ What stays in the app, shared by every skin:
 ## Adding a skin
 
 1. Make `skin/<key>/` with an `object <Name>Skin : Skin`.
-2. Build its parts, starting from Classic's files as an example.
-3. Add it to `Skins.all`.
+2. Build its parts, starting from Classic's or Modern's files as an example; give `Cards` your `CardLook`.
+3. Add it to the end of `Skins.all`. Settings lists it.

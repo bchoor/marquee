@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.icaruslab.marquee.marquee.skin.classic
+package dev.icaruslab.marquee.marquee.skin
 
 import android.view.Gravity
 import android.view.View
@@ -10,14 +10,26 @@ import android.widget.LinearLayout
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import dev.icaruslab.marquee.marquee.*
-import dev.icaruslab.marquee.marquee.skin.CardRow
 import timber.log.Timber
 
 /** An episode label on a card ("S2 E7") */
 private val EPISODE = Regex("""S\d+ E\d+""")
 
-/** One row of posters (or wide pictures with progress, for Continue watching) */
-class ClassicCards(items: List<Item>, override val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
+/**
+ * How a skin's cards look: sizes in dp (posters and wide cards, Home's [compact] ones too), the corner, and three
+ * switches. [posterName]: a poster shows its name under the picture; [metaOnFocus]: the year and score under a
+ * poster show only on the focused card; [logoOnArt]: a Continue watching card shows the title's logo on its picture.
+ */
+data class CardLook(val poster: Pair<Int, Int> = 112 to 168, val posterCompact: Pair<Int, Int> = 100 to 150,
+                    val wide: Pair<Int, Int> = 200 to 112, val wideCompact: Pair<Int, Int> = 176 to 99,
+                    val radius: Int = 8, val gap: Int = 12, val posterName: Boolean = false, val metaOnFocus: Boolean = false,
+                    val logoOnArt: Boolean = false)
+
+/**
+ * One row of cards (posters, or wide pictures with progress for Continue watching): the behaviour every skin shares
+ * (keys, placeholders, Live TV channels, Sports, thumbs, IN THEATERS), drawn in the skin's [CardLook].
+ */
+class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
                    /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
                    private val compact: Boolean = false,
                    /** Sports: the name and date go under the picture, never over its art (Bikram, 2026-12-04) */
@@ -26,8 +38,9 @@ class ClassicCards(items: List<Item>, override val wide: Boolean, private val on
                     * Continue watching (Bikram, 2026-12-11, option B): the words under the picture, the bar inside the focus
                     * ring, the episode's name on the focused card, and no grow on focus (a grown card clips at the screen edge)
                     */
-                   override val resume: Boolean = false) :
-    CardRow<ClassicCards.Holder>() {
+                   override val resume: Boolean = false,
+                   private val look: CardLook = CardLook()) :
+    CardRow<Cards.Holder>() {
     private var items: List<Item> = items
     /** The name and its line go under the picture: Sports and Continue watching */
     private val under = below || resume
@@ -40,7 +53,9 @@ class ClassicCards(items: List<Item>, override val wide: Boolean, private val on
     }
 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
-                 val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null) : RecyclerView.ViewHolder(view) {
+                 val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null,
+                 /** [CardLook.posterName]: the name under a poster; [CardLook.logoOnArt]: the logo on a Continue watching picture */
+                 val name: android.widget.TextView? = null, val logo: ImageView? = null, val info: View? = null) : RecyclerView.ViewHolder(view) {
         /** A placeholder card's slow pulse, stopped when the holder shows a title again */
         var pulse: android.animation.ObjectAnimator? = null
     }
@@ -59,12 +74,13 @@ class ClassicCards(items: List<Item>, override val wide: Boolean, private val on
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
-        val w = ctx.dp(if (wide) (if (compact) 176 else 200) else (if (compact) 100 else 112))
-        val h = ctx.dp(if (wide) (if (compact) 99 else 112) else (if (compact) 150 else 168))
+        val size = if (wide) (if (compact) look.wideCompact else look.wide) else (if (compact) look.posterCompact else look.poster)
+        val w = ctx.dp(size.first)
+        val h = ctx.dp(size.second)
         val card = FrameLayout(ctx).apply {
-            layoutParams = if (wide && !under) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(12) } else LinearLayout.LayoutParams(w, h)
+            layoutParams = if (wide && !under) RecyclerView.LayoutParams(w, h).apply { marginEnd = ctx.dp(look.gap) } else LinearLayout.LayoutParams(w, h)
             // the one focus card: ring on the card's own 8 dp edge (the old ring was 10 dp on an 8 dp card)
-            focusCard(8, Ui.SURFACE_2)
+            focusCard(look.radius, Ui.SURFACE_2)
         }
         // the title shows while the picture loads (or when there is none)
         val title = ctx.label("", 13f, bold = true, lines = 3).apply { setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(14)) }
@@ -98,30 +114,41 @@ class ClassicCards(items: List<Item>, override val wide: Boolean, private val on
             val box = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 clipChildren = false
-                layoutParams = RecyclerView.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(12) }
+                layoutParams = RecyclerView.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(look.gap) }
             }
             box.addView(card)
             box.addView((card.tag as View).parent as View, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            return Holder(box, card, image, title, sub, bar, null, null)
+            var logo: ImageView? = null
+            if (resume && look.logoOnArt) {
+                logo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
+                card.addView(logo, FrameLayout.LayoutParams(w * 55 / 100, h * 38 / 100, Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(12), 0, 0, ctx.dp(18)) })
+            }
+            return Holder(box, card, image, title, sub, bar, null, null, logo = logo)
         }
         if (wide) return Holder(card, card, image, title, sub, bar, null, null)
         // posters: the year on the left under the picture, the IMDb rating on the right
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
-            layoutParams = RecyclerView.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(12) }
+            layoutParams = RecyclerView.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ctx.dp(look.gap) }
         }
         box.addView(card)
         // a film still in cinemas only: IN THEATERS on its poster
         val theaters = ctx.badge("IN THEATERS", Badge.WARN).apply { visibility = View.GONE }
         card.addView(theaters, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(6), ctx.dp(6), 0, 0) })
-        val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
+        var name: android.widget.TextView? = null
+        if (look.posterName) {
+            name = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
+            box.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(if (look.posterName) 2 else 7), ctx.dp(2), 0)
+            if (look.metaOnFocus) visibility = View.INVISIBLE }
         val year = ctx.label("", 11f, Ui.MUTED)
         info.addView(year, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val rating = ctx.label("", 11f, Ui.ACCENT, bold = true)
         info.addView(rating)
         box.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        return Holder(box, card, image, title, sub, bar, year, rating, theaters)
+        return Holder(box, card, image, title, sub, bar, year, rating, theaters, name = name, info = info)
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(items[position]) {
@@ -129,6 +156,14 @@ class ClassicCards(items: List<Item>, override val wide: Boolean, private val on
         holder.pulse?.cancel(); holder.pulse = null; holder.card.alpha = 1f
         holder.title.text = item.name
         holder.card.contentDescription = item.name
+        holder.name?.text = if (item.type == RowPlan.TYPE) "" else item.name
+        holder.logo?.let { lg ->
+            lg.visibility = View.INVISIBLE
+            val id = item.id.substringBefore(':')
+            if (id.startsWith("tt") && item.type != Collections.TYPE) lg.load("https://images.metahub.space/logo/medium/$id/img") {
+                listener(onSuccess = { _, _ -> if (holder.bindingAdapterPosition == position) lg.visibility = View.VISIBLE })
+            } else lg.setImageDrawable(null)
+        }
         // a placeholder: an empty card of the row's shape, pulsing until its title is in (RowPlan)
         if (item.type == RowPlan.TYPE) {
             holder.card.contentDescription = "Loading"
@@ -212,8 +247,13 @@ class ClassicCards(items: List<Item>, override val wide: Boolean, private val on
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             // Continue watching: the focused card names its episode (from memory only; the name was read at bind)
             if (resume && !channel && item.type != Collections.TYPE) paintResume(holder, item, has)
+            // a poster's name brightens and its year and score show on the focused card only
+            holder.name?.setTextColor(if (has) Ui.TEXT else Ui.MUTED)
+            if (look.metaOnFocus) holder.info?.visibility = if (has) View.VISIBLE else View.INVISIBLE
             if (has) onFocus(item)
         }
+        holder.name?.setTextColor(if (holder.card.hasFocus()) Ui.TEXT else Ui.MUTED)
+        if (look.metaOnFocus) holder.info?.visibility = if (holder.card.hasFocus()) View.VISIBLE else View.INVISIBLE
         // a card that keeps the focus while it is given another title (a new page's rows) shows the new one up top
         if (holder.card.hasFocus()) onFocus(item)
     }

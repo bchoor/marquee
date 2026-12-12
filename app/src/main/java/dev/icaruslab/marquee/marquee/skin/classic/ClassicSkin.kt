@@ -6,6 +6,7 @@ import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import dev.icaruslab.marquee.marquee.*
 import dev.icaruslab.marquee.marquee.skin.CardRow
+import dev.icaruslab.marquee.marquee.skin.Cards
 import dev.icaruslab.marquee.marquee.skin.HeroPart
 import dev.icaruslab.marquee.marquee.skin.Skin
 
@@ -18,7 +19,7 @@ object ClassicSkin : Skin {
 
     override fun cards(items: List<Item>, wide: Boolean, onFocus: (Item) -> Unit, onOpen: (Item) -> Unit,
                        compact: Boolean, below: Boolean, resume: Boolean): CardRow<*> =
-        ClassicCards(items, wide, onFocus, onOpen, compact = compact, below = below, resume = resume)
+        Cards(items, wide, onFocus, onOpen, compact = compact, below = below, resume = resume)
 
     // the row's name sits 12 dp above its cards (6 here and 6 of the list's room for the focus)
     override fun rowHeading(ctx: Context) = ctx.label("", 16f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(6)) }
