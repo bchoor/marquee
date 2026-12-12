@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
- * In the player's place while a download extension fetches a "download first" source (Bikram, 2026-12-04): its progress,
+ * In the player's place while a download extension fetches a "download first" source: its progress,
  * read every 5 s from the server's /downloads, and the film starts by itself when it is ready. Cancel (or Back) only
  * closes this screen: the download goes on, the Sources card says DOWNLOADING 42%, and picking it again comes back here.
  */
@@ -62,7 +62,7 @@ class DownloadActivity : AppCompatActivity() {
         col.addView(line, below(22))
         stats = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
         col.addView(stats, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
-        // the live count (Bikram, 2026-12-05: "show it on screen. Number of seeds and peers")
+        // the live count
         swarm = label("", 14f, Ui.MUTED, reserve = true).apply { gravity = Gravity.CENTER }
         col.addView(swarm, LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         col.addView(label("Plays by itself when ready", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER }, below(22))
@@ -77,7 +77,7 @@ class DownloadActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = askCancel() })
         paint(Downloads.status(source))
 
-        // not downloading yet: ask first (Bikram, 2026-12-05: "do you want to download this")
+        // not downloading yet: ask first
         if (Downloads.status(source) == null) {
             val seeds = source.seeds?.let { " · 👤 $it" }.orEmpty()
             android.app.AlertDialog.Builder(this).setTitle("Download this one?")
@@ -170,7 +170,7 @@ class DownloadActivity : AppCompatActivity() {
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    /** Cancel and Back ask first (Bikram, 2026-12-05): stop it, keep it going, or stay here */
+    /** Cancel and Back ask first: stop it, keep it going, or stay here */
     private fun askCancel() {
         if (done) return
         android.app.AlertDialog.Builder(this).setTitle("Cancel this download?")

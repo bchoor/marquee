@@ -56,12 +56,12 @@ open class TitleActivity : PageActivity() {
     private enum class Mode { MOVIE, SHOW, EPISODE, COLLECTION }
     private lateinit var mode: Mode
     /**
-     * A SerioussportSync replay (Bikram, 2026-12-07): the movie page without what only films have. Its picture shows whole
+     * A SerioussportSync replay: the movie page without what only films have. Its picture shows whole
      * in a 16:9 box with the name under it; its Download is for an event, thumbs,
      * trailer, More like this, cast or IMDb score.
      */
     private var sport = false
-    /** What the download extension calls this page's thing: a replay is an event (Bikram, 2026-12-07), an episode one (2026-12-08), else a film */
+    /** What the download extension calls this page's thing: a replay is an event, an episode one (2026-12-08), else a film */
     private val dlKind: String get() = when { sport -> "event"; mode == Mode.EPISODE -> "episode"; else -> "movie" }
     /** The extension's item for this page, once found */
     private var dlFound: Downloads.Found? = null
@@ -80,7 +80,7 @@ open class TitleActivity : PageActivity() {
     private val dlName: String get() = dlFound?.extension?.name ?: Downloads.extensions().firstOrNull { dlKind in it.kinds }?.name ?: "your server"
     /** What the thing is called in "<extension> has no releases for this ___ yet" */
     private val dlNoun: String get() = when (dlKind) { "event" -> "event"; "episode" -> "episode"; else -> "film" }
-    /** Where a download lands, for the Download panel (Bikram, 2026-12-07: "where is it getting downloaded to?") */
+    /** Where a download lands, for the Download panel */
     private val dlDestination: String get() = "${Emby.serverName} · " + when (dlKind) { "event" -> "Sports"; "episode" -> "TV"; else -> "Movies" }
     /** The page's title: the film, the show (also on an episode page), or the collection */
     private lateinit var item: Item
@@ -88,7 +88,7 @@ open class TitleActivity : PageActivity() {
     private lateinit var target: Item
     private var videoId = ""
     private var episodeLabel = ""
-    /** Play pressed while the sources are still coming: it starts once they're in. Until then the page says so at once (Bikram, 2026-11-29: every press shows feedback right away) */
+    /** Play pressed while the sources are still coming: it starts once they're in. Until then the page says so at once */
     private var autoplay = false
         set(v) { field = v; paintStarting() }
 
@@ -106,9 +106,9 @@ open class TitleActivity : PageActivity() {
     /** "More" pressed: every source, not only the best few of each resolution */
     private var showAll = false
     /**
-     * The filter (Bikram, 2026-11-29): every chip starts unticked and you tick what you want; several can be
+     * The filter: every chip starts unticked and you tick what you want; several can be
      * ticked in a group (OR), and a group with none ticked shows everything. What's ticked belongs to this title
-     * only ([TitleFilters], Bikram 2026-11-30: a show's episodes share it, nothing reaches another title); a title
+     * only ([TitleFilters], the maintainer 2026-11-30: a show's episodes share it, nothing reaches another title); a title
      * not filtered yet starts where Settings > Sources says.
      */
     private val picked = HashMap<String, MutableSet<String>>()
@@ -130,7 +130,7 @@ open class TitleActivity : PageActivity() {
     private var rowsGen = 0
     /**
      * A show from an extension: one source per episode, so no sources panel. OK on an episode plays it, ◀ ▶ change
-     * the season, Back steps out; hold OK > Sources slides the panel in from the right (Bikram, 2026-12-11)
+     * the season, Back steps out; hold OK > Sources slides the panel in from the right
      */
     private val single by lazy { mode == Mode.SHOW && !asOverlay && Extensions.ownsId(item.id) }
     /** The Modern skin's own page (TitleLook.matinee): a hero, a tab bar, and Down opens the episodes over it */
@@ -273,7 +273,7 @@ open class TitleActivity : PageActivity() {
 
     private val adapter: SourcesAdapter = SourcesAdapter({ if (downloading) send(it) else play(it) }, onFetch = { askCancel() }) {
         // "More": the other sources join the list below, and the remote moves onto the first of them
-        // (Bikram, 2026-11-30: More on a show page sent the remote to the season strip): the More line goes away, so the
+        //: the More line goes away, so the
         // remote first steps onto the card above it, never leaving the list, then onto the first new card once it is laid out
         val at = adapter.items.size + (if (adapter.fetch != null) 1 else 0)
         if (at > 0) sourcesList.findViewHolderForAdapterPosition(at - 1)?.itemView?.requestFocus()
@@ -323,7 +323,7 @@ open class TitleActivity : PageActivity() {
         }
         // only a fresh page plays by itself: one rebuilt behind the player (the TV switching to the film's
         // frame rate or HDR, or Android reclaiming memory) would start the film again over the one playing,
-        // so Back from the player looked like a restart (Bikram, 2026-11-28)
+        // so Back from the player looked like a restart
         autoplay = savedInstanceState == null && x.getBooleanExtra("autoplay", false)
         mode = when {
             item.type == Collections.TYPE -> Mode.COLLECTION
@@ -391,7 +391,7 @@ open class TitleActivity : PageActivity() {
         when (mode) {
             Mode.MOVIE -> {
                 // mock 2026-11-28: banner and meta line, then the story and the people, then the buttons, then the library line
-                // Bikram, 2026-12-06: the whole story (TMDB's overview), its tagline, and the cast as a row of faces
+                // the maintainer, 2026-12-06: the whole story (TMDB's overview), its tagline, and the cast as a row of faces
                 if (!sport) {
                     tagline = label("", 12f, Ui.MUTED, lines = 1, reserve = true).apply { setTypeface(typeface, android.graphics.Typeface.ITALIC) }
                     left.addView(tagline, column(top = 8))
@@ -405,7 +405,7 @@ open class TitleActivity : PageActivity() {
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
                 left.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-                // its space is kept from the start, as a skeleton row the cast fills in place, so nothing on the page moves (Bikram, 2026-12-06)
+                // its space is kept from the start, as a skeleton row the cast fills in place, so nothing on the page moves
                 // a little room on every side, so a focused card grows whole inside the row
                 if (!sport) {
                 castRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false; setPadding(dp(4), dp(3), dp(4), dp(3)) }
@@ -449,7 +449,7 @@ open class TitleActivity : PageActivity() {
                         setFadingEdgeLength(dp(56))
                         // room below the last film, so it can sit in the middle. The first film sits at the top, under
                         // the collection's head (mock A3). Item spacing, not padding: the fade is drawn at the padding
-                        // line, so padding would fade the chosen film itself (seen on the Sony, v0.1.97)
+                        // line, so padding would fade the chosen film itself (seen on a TV, v0.1.97)
                         addItemDecoration(object : RecyclerView.ItemDecoration() {
                             override fun getItemOffsets(out: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
                                 val p = parent.getChildAdapterPosition(view)
@@ -463,7 +463,7 @@ open class TitleActivity : PageActivity() {
                     } else {
                         layoutManager = KeylineLayout(context)
                         adapter = rows
-                        // a show's episodes as grey rows until its details come (Bikram, 2026-12-11: skeletons)
+                        // a show's episodes as grey rows until its details come
                         if (mode == Mode.SHOW) rows.skeletons(4)
                     }
                 }
@@ -891,7 +891,7 @@ open class TitleActivity : PageActivity() {
             list += icon(R.drawable.ic_mq_close, "Cancel download").apply { visibility = View.GONE; setOnClickListener { askCancel() }; cancelButton = this }
             if (mode == Mode.MOVIE && !sport) list += icon(Icons.REPLACE, "Replace your copy").apply { visibility = View.GONE; setOnClickListener { askRedownload() }; replaceButton = this }
         }
-        // an episode with no extension for it on the server: Download is there, dimmed, with SOON; OK does nothing (Bikram, 2026-11-27)
+        // an episode with no extension for it on the server: Download is there, dimmed, with SOON; OK does nothing
         if (mode == Mode.EPISODE && !Downloads.enabled("episode")) list += icon(R.drawable.ic_mq_download, "Download").apply { alpha = 0.45f; soon = true }
         list.forEachIndexed { i, b ->
             icons.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.TITLE_ICON)).apply { if (i > 0) marginStart = dp(8) })
@@ -997,7 +997,7 @@ open class TitleActivity : PageActivity() {
         words.addView(headNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         head.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         summary = pill(listOf("All", "Any quality"), arrow = false, sizeSp = 10f, quiet = true).apply { setOnClickListener { openSheet(sheet) } }
-        // Refresh asks every add-on again, past the 10-minute list, and lets this title's DOWN sources be tried again (Bikram, 2026-12-05)
+        // Refresh asks every add-on again, past the 10-minute list, and lets this title's DOWN sources be tried again
         val refresh = pill(listOf("Refresh"), arrow = false, sizeSp = 10f, quiet = true).apply { setOnClickListener { refreshSources() } }
         head.addView(refresh, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         head.addView(summary)
@@ -1025,8 +1025,7 @@ open class TitleActivity : PageActivity() {
             layoutManager = KeylineLayout(context)
             adapter = this@TitleActivity.adapter
             sourcesList = this
-            // Android's stock list animation, so a card that a late add-on moves slides to its place (Bikram,
-            // 2026-11-29); no change cross-fade, so a card whose text changes repaints in place
+            // Android's stock list animation, so a card that a late add-on moves slides to its place; no change cross-fade, so a card whose text changes repaints in place
             itemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
                 override fun onMoveFinished(item: RecyclerView.ViewHolder) {
                     if (LogFile.debugLogging) Timber.tag("MarqueeOrder").d("anim move ${this@TitleActivity.adapter.sourceAt(item.bindingAdapterPosition)?.key}")
@@ -1123,7 +1122,7 @@ open class TitleActivity : PageActivity() {
 
     /** One group of tick chips; OK ticks one or unticks it, any number per group */
     private fun chips(group: String, options: List<String>) =
-        // a ticked chip always shows, so it can be unticked, even when no source here has it (Bikram, 2026-11-30)
+        // a ticked chip always shows, so it can be unticked, even when no source here has it
         sheet.multi(group, options + (pickedIn(group) - options.toSet()), { pickedIn(group) }) { now ->
             // the filter had given way (nothing ticked): the other groups stay as shown here, for this page
             if (givenWay) { groups().forEach { picked[it] = mutableSetOf(); TitleFilters.set(filterKey(), it, emptySet()) }; givenWay = false }
@@ -1221,7 +1220,7 @@ open class TitleActivity : PageActivity() {
         }
         stack(filterZone, sourcesZone)
         val leftZones = mutableListOf(iconsZone)
-        // the strip lands on the season you're in (Bikram, 2026-11-30: ▲ went back to Season 1)
+        // the strip lands on the season you're in
         if (mode == Mode.SHOW) pillsZone = zone("pills", pills.view) { right = toRight; entry = { pills.chosenView() } }.also { leftZones += it }
         if (mode == Mode.SHOW) listZone = zone("list", rowsList) {
             right = toRight
@@ -1237,7 +1236,7 @@ open class TitleActivity : PageActivity() {
         }
         if (leftZones.size > 1 && mode != Mode.COLLECTION) stack(*leftZones.toTypedArray()) else if (mode != Mode.COLLECTION) iconsZone.down = toRight
         castZone?.let { cz -> iconsZone.down = Exit.To { if (castReady) cz else rightZone() } }
-        // ▲ from the buttons jumps to the sources (Bikram, 2026-12-07); ▼ stays on the cast, ◀ the menu, ▶ past the last button the sources
+        // ▲ from the buttons jumps to the sources; ▼ stays on the cast, ◀ the menu, ▶ past the last button the sources
         if (mode != Mode.COLLECTION) iconsZone.up = toRight
         // ▼ from the season chips is Android's own pick, the row nearest below the chip, not the list's remembered spot
         // (a held ▼ still stops at the chips, as at every zone's edge)
@@ -1359,7 +1358,7 @@ open class TitleActivity : PageActivity() {
     private lateinit var mProgressBar: View
     private lateinit var mProgressLeft: TextView
     private lateinit var mEmpty: TextView
-    /** The drawer's middle: the rows, or the sources in their place (Bikram, 2026-12-12: pick a source like a cast member) */
+    /** The drawer's middle: the rows, or the sources in their place */
     private lateinit var mListBox: FrameLayout
     private val mHeroParts = mutableListOf<View>()
     private var mYour: LinearLayout? = null
@@ -1373,7 +1372,7 @@ open class TitleActivity : PageActivity() {
     private var seasonsZone: Zone? = null
     private var drawerTabsZone: Zone? = null
 
-    // no Trailers tab: the trailer button sits in the icon row (Bikram, 2026-12-12)
+    // no Trailers tab: the trailer button sits in the icon row
     private fun matineeTabs() = listOf(EPISODES, LIKE, CAST)
     private fun matineeTabName(t: Int) = when (t) {
         EPISODES -> if (mode == Mode.MOVIE) "Sources" else "Episodes"
@@ -1409,7 +1408,7 @@ open class TitleActivity : PageActivity() {
         playButton.visibility = View.GONE
         mHeroButtons.addView(icons.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         // a small Resume (or Play) button; beside it, quietly, how far you are and the source it plays
-        // (Bikram, 2026-12-12: the button stays small, the bar short, nothing near the tabs)
+        //
         mResume = pillButton(Icons.PLAY, if (mode == Mode.MOVIE) "Play" else "Play from the start", primary = true).apply {
             isFocusable = true
             setOnClickListener { resumeNow() }
@@ -1486,7 +1485,7 @@ open class TitleActivity : PageActivity() {
             // (under the tabs) across the screen; the filter sidebar slides in from the right as ever
             listBox.visibility = View.GONE
             mSourcesBox.alpha = 1f
-            // not the whole width: cards that long read badly on a big screen (Bikram, 2026-12-12)
+            // not the whole width: cards that long read badly on a big screen
             mSourcesBox.layoutParams = LinearLayout.LayoutParams(dp(FILM_SOURCES_W), LinearLayout.LayoutParams.MATCH_PARENT)
         }
         mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(SLIDE), FrameLayout.LayoutParams.MATCH_PARENT).apply {
@@ -1611,7 +1610,7 @@ open class TitleActivity : PageActivity() {
         ep.optString("thumbnail").takeIf { it.startsWith("http") }?.let { mYourPic?.load(it) }
         mYourTitle?.text = "S${ep.optInt("season")} E${ep.optInt("episode")}  ·  ${ep.optString("name", ep.optString("title")).ifEmpty { "Episode ${ep.optInt("episode")}" }}"
         val story = listOf("overview", "description").map { ep.optString(it).trim() }.firstOrNull { it.isNotEmpty() && it != "null" }.orEmpty()
-        // progress lives beside Resume only (Bikram, 2026-12-12); the card is a plain frame with the story
+        // progress lives beside Resume only; the card is a plain frame with the story
         mYourDesc?.text = story
         if (!drawerOpen) your.visibility = View.VISIBLE
     }
@@ -1621,7 +1620,7 @@ open class TitleActivity : PageActivity() {
         if (!matinee || !::mResumeText.isInitialized) return
         val resume = resumeMs() > 30_000
         val words = if (resume) "Resume" else "Play"
-        // what it plays: the episode (a show), and the source it will use: quality and add-on (Bikram, 2026-12-12)
+        // what it plays: the episode (a show), and the source it will use: quality and add-on
         val ep = if (mode == Mode.SHOW && videoId.isNotEmpty()) seasonEpisode(videoId).let { (s, e) -> "S$s E$e" } else ""
         // "4K DV Atmos  ·  27.1 GB  ·  Add-on A"
         val best = pick()
@@ -1787,7 +1786,7 @@ open class TitleActivity : PageActivity() {
     }
 
     /**
-     * TMDB's whole story and fuller cast over Cinemeta's short ones (Bikram, 2026-12-06), when TMDB answers:
+     * TMDB's whole story and fuller cast over Cinemeta's short ones, when TMDB answers:
      * fetched off the main thread, painted when it lands, only if the page still shows the same title.
      */
     private fun loadAbout(m: JSONObject) {
@@ -1852,7 +1851,7 @@ open class TitleActivity : PageActivity() {
                 contentDescription = p.name
                 isFocusable = true
                 isClickable = true
-                // their own page (Bikram, 2026-12-06: "no need to go to search for that")
+                // their own page
                 setOnClickListener { PersonActivity.open(this@TitleActivity, p) }
             }
             val face = ImageView(this).apply {
@@ -1975,7 +1974,7 @@ open class TitleActivity : PageActivity() {
         if (at < 0) at = episodes.indexOfFirst { it.optInt("season") > 0 }
         if (at < 0) return null
         // watched and not part-way again: you're on the first one after it not marked watched too (it stopped one
-        // past, so marking that one watched left it up next and its tick never showed; Bikram, 2026-11-30)
+        // past, so marking that one watched left it up next and its tick never showed; the maintainer, 2026-11-30)
         while (episodes[at].optString("id").let { WatchState.watched(it) && progressMs(it) <= 0 } &&
             episodes.getOrNull(at + 1)?.optInt("season")?.let { it > 0 } == true) at++
         return episodes[at]
@@ -2037,16 +2036,16 @@ open class TitleActivity : PageActivity() {
     /**
      * Lists season [s]. Only the rows around the one you're on (or UP NEXT) are built at once; the others keep their
      * rows from before (coming back from the player), or show as grey skeletons until all are built off the main thread
-     * (Bikram, 2026-12-11: a 972-episode season blacked the screen on return). [full] rebuilds every row (marks changed)
+     *. [full] rebuilds every row (marks changed)
      */
     private fun showSeason(s: Int, full: Boolean = false) {
         season = s
         if (single) paintPills() else pills.choose(seasons.indexOf(s))
         if (s == TRAILERS) {
             rowsGen++
-            // every season's trailers in season order, the same rows as an episode's (Bikram, 2026-12-02)
+            // every season's trailers in season order, the same rows as an episode's
             rows.set(trailers.flatMap { (n, ids) ->
-                // TMDB's own name for each video, so what plays is clear (Bikram, 2026-12-04: trailers didn't match)
+                // TMDB's own name for each video, so what plays is clear
                 ids.mapIndexed { i, (yt, title) -> TitleRow("trailer:$n:$yt", title.ifEmpty { "Season $n · Trailer ${i + 1}" }, "Season $n", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) }
             })
             return
@@ -2078,12 +2077,12 @@ open class TitleActivity : PageActivity() {
     private fun episodeRow(ep: JSONObject, next: String?): TitleRow {
         val id = ep.optString("id")
         val n = ep.optInt("episode")
-        // watched: what Trakt or this TV marked, nothing guessed, so a mark can be undone (Bikram, 2026-11-30)
+        // watched: what Trakt or this TV marked, nothing guessed, so a mark can be undone
         val done = WatchState.watched(id)
         val mins = episodeMinutes(ep)
         val left = minutesLeft(id)
         val day = ep.optString("released").take(10)
-        // the air date, when the add-on has one (Bikram, 2026-11-28)
+        // the air date, when the add-on has one
         val aired = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null }
         val shown = aired?.format(DAY).orEmpty()
         val sub = when {
@@ -2173,7 +2172,7 @@ open class TitleActivity : PageActivity() {
     private val ahead = HashMap<String, Deferred<List<Source>?>>()
 
     /**
-     * The next two films' sources are asked for in the background (Bikram, 2026-11-29), so a Down finds them
+     * The next two films' sources are asked for in the background, so a Down finds them
      * waiting. Nothing is painted: the answers wait in [ahead] for the page to ask.
      */
     private fun prefetchAfter(f: Collections.Film) {
@@ -2208,7 +2207,7 @@ open class TitleActivity : PageActivity() {
         })
     }
 
-    /** TMDB's official trailer for the title (Bikram, 2026-12-04), else the add-on's ([fallback]) */
+    /** TMDB's official trailer for the title, else the add-on's ([fallback]) */
     private fun officialTrailer(title: Item, fallback: String?) = lifecycleScope.launch {
         val yt = Tmdb.trailer(title.id.substringBefore(':'), if (mode == Mode.SHOW) "series" else "movie").ifEmpty { fallback.orEmpty() }
         if (yt.isNotEmpty()) Play.trailer(this@TitleActivity, yt, title.name)
@@ -2333,7 +2332,7 @@ open class TitleActivity : PageActivity() {
     private fun episodeMenu(r: TitleRow, v: View) {        val started = progressMs(r.id)
         val entries = mutableListOf(
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
-        // no panel on the page: its sources slide in from the right (Bikram, 2026-12-11)
+        // no panel on the page: its sources slide in from the right
         if (noPanel) entries.add(0, QuickMenu.Entry(Icons.REPLACE, "Sources") { if (r.id != videoId) select(r.id); openPanel() })
         if (started > 30_000) entries += QuickMenu.Entry(Icons.RESUME, "Play from ${clock(started)}") { playRow(r, fromStart = false) }
         entries += QuickMenu.Entry(Icons.RESTART, "Play from the start") { playRow(r, fromStart = true) }
@@ -2393,7 +2392,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Hold OK on a season chip: the whole season watched or not, in one go (Bikram, 2026-12-11) */
+    /** Hold OK on a season chip: the whole season watched or not, in one go */
     private fun seasonHeld(i: Int, v: View) {
         val s = seasons.getOrNull(i)?.takeIf { it >= 0 } ?: return
         QuickMenu.menu(this, v, listOf(
@@ -2426,7 +2425,7 @@ open class TitleActivity : PageActivity() {
         paintPlay()
     }
 
-    /** Marked watched by mistake: no longer watched, here and on Trakt (Bikram, 2026-11-30: there was no undo) */
+    /** Marked watched by mistake: no longer watched, here and on Trakt */
     private fun markUnwatched(r: TitleRow) {
         WatchState.unmarkedWatched(r.id)
         Trakt.watched(item, r.id, on = false)
@@ -2476,7 +2475,7 @@ open class TitleActivity : PageActivity() {
     }
 
     /** Another film chosen: the last one's Download state goes. Listing a title's releases downloads nothing
-     *  (Bikram: never auto-remove; removing it raced a send in flight) */
+     * */
     private fun resetDownload() {
         followJob?.cancel(); embyJob?.cancel(); releaseJob?.cancel()
         downloading = false; searching = false; indexersDone = false
@@ -2616,7 +2615,7 @@ open class TitleActivity : PageActivity() {
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
         val emby = Emby.signedIn
-        // a replay also lists the streams its download extension offers, as an add-on's (Bikram, 2026-12-08)
+        // a replay also lists the streams its download extension offers, as an add-on's
         val replays = sport && Downloads.enabled("event")
         if (askers.isEmpty() && !emby && !replays) { autoplay = false; headNote.text = "None of your add-ons has sources for this"; return }
         asking = askers.size + (if (emby) 1 else 0) + (if (replays) 1 else 0)
@@ -2636,7 +2635,7 @@ open class TitleActivity : PageActivity() {
                 merge(got.orEmpty())
                 playFirstAnswer()
             }
-            // Bikram's own Emby copies, matched by IMDb id, listed with the add-ons' sources
+            // the maintainer's own Emby copies, matched by IMDb id, listed with the add-ons' sources
             val embyJob = if (!emby) null else launch {
                 val embyKey = "emby|${t.type}|$id"
                 val got = SourceCache.get(embyKey) ?: withTimeoutOrNull(15_000) {
@@ -2731,13 +2730,13 @@ open class TitleActivity : PageActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    /** Over the player: the key of the source playing now (Bikram, 2026-11-30: marked PLAYING, first, never filtered out) */
+    /** Over the player: the key of the source playing now */
     private fun playingKey(): String? =
         if (asOverlay && !downloading && dev.icaruslab.marquee.PlaybackBus.player != null) Play.playingKey?.takeIf { k -> sources.any { it.key == k } } else null
 
     private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).let { l ->
         if (!downloading) l
-        // Download (Bikram, 2026-11-27): the usual order, DTS last
+        // Download: the usual order, DTS last
         else l.sortedWith(compareByDescending<Source> { it.resTier }
             .thenBy { it.audio.startsWith("DTS") })
     }
@@ -2746,7 +2745,7 @@ open class TitleActivity : PageActivity() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
         if (LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
-        // pinned to the top, in this order, never hidden behind "More" (Bikram, 2026-12-06: easy to track with 15 sources):
+        // pinned to the top, in this order, never hidden behind "More":
         // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (a stream
         // being fetched; a title's own download is its own card right after the library ones); the rest keep their order
         val willKey = if (!downloading && playing == null) pick()?.key else null
@@ -2904,7 +2903,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Where Play starts [source]: its cut's own spot (each cut keeps its own, Bikram 2026-11-29), 0 when only
+    /** Where Play starts [source]: its cut's own spot (each cut keeps its own, the maintainer 2026-11-29), 0 when only
      *  another cut was watched; with no source yet, the spot of any cut */
     private fun resumeMs(source: Source? = pick()): Long {
         if (startOver) return 0
@@ -2921,7 +2920,7 @@ open class TitleActivity : PageActivity() {
     private fun watchedText(id: String): String {
         val (at, len) = progressOn(id)
         if (at <= 0 || len <= at) return ""
-        // the one time-left label, as on the Continue watching cards (Bikram, 2026-12-11)
+        // the one time-left label, as on the Continue watching cards
         return Session.leftText((len - at) / 60_000)
     }
 
@@ -2962,7 +2961,7 @@ open class TitleActivity : PageActivity() {
     }
 
     /**
-     * Autoplay starts as soon as one add-on answers with sources (Bikram, 2026-12-02): the best of what has come
+     * Autoplay starts as soon as one add-on answers with sources: the best of what has come
      * in, without waiting for slower add-ons. Their sources still fill the panel behind the player.
      */
     private fun playFirstAnswer() {
@@ -3095,7 +3094,7 @@ open class TitleActivity : PageActivity() {
     // ================================================================ Download
 
     /**
-     * After Emby answers (Bikram: a film 2026-11-27, a replay 2026-12-07, an episode 2026-12-08): the download extension's own item
+     * After Emby answers: the download extension's own item
      * for the page's thing says whether it is downloaded, on its way, or neither (⬇). One the extension has no item for still gets ⬇;
      * the panel then says why. A film your library has gets ↻ (replace your copy); an episode your library has gets no Download at all.
      */
@@ -3159,7 +3158,7 @@ open class TitleActivity : PageActivity() {
         val keys = dlKeys.takeIf { it.isNotEmpty() } ?: return
         val found = dlFound
         followJob = lifecycleScope.launch {
-            // the server says when the queue changes (Bikram: events, not polling); a look every 10 s keeps the percent moving
+            // the server says when the queue changes; a look every 10 s keeps the percent moving
             val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
             val events = MarqueeServer.events(this) { if (it == "download" || it == "connected") poke.trySend(Unit) }
             try {
@@ -3243,8 +3242,7 @@ open class TitleActivity : PageActivity() {
         fetchNote = text; paintFetch() }
 
     /**
-     * A download is a card in Sources, after WILL PLAY and your library copies (Bikram, 2026-12-06: no bar under
-     * the page). Once the library has the file its source takes the top, and this card goes: one card, never two.
+     * A download is a card in Sources, after WILL PLAY and your library copies. Once the library has the file its source takes the top, and this card goes: one card, never two.
      */
     private fun paintFetch() {
         val f = if (fetchNote.isEmpty() && fetchPct < 0) null else SourcesAdapter.Fetch(dlName, fetchNote, fetchPct)
@@ -3312,7 +3310,7 @@ open class TitleActivity : PageActivity() {
             else -> "$dlName has no releases for this $dlNoun yet"
         }
         if (!searching && releases.isNotEmpty()) parts += "best first"
-        // where it lands (Bikram, 2026-12-07: "where is it getting downloaded to?")
+        // where it lands
         parts += "Saves to $dlDestination"
         return parts.joinToString("  ·  ")
     }

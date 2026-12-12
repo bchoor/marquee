@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import timber.log.Timber
 
 /**
- * The TV home screen's Continue watching row (Android TV's Watch Next, which Google TV shows), Bikram 2026-11-29.
+ * The TV home screen's Continue watching row (Android TV's Watch Next, which Google TV shows), the maintainer 2026-11-29.
  * One card per title: a film, or the show for an episode. It follows the resume spot:
  * - a film or episode left part-way is a Continue card at its spot;
  * - an episode finished becomes a Next card for the episode after it;

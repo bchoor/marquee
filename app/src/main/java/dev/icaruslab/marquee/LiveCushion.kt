@@ -9,7 +9,7 @@ import dev.icaruslab.marquee.marquee.LogFile
 import timber.log.Timber
 
 /**
- * Live TV's cushion (Bikram, 2026-12-06): on live, what rides out a spiky line (15, then 2, then 0 Mbps) is how far
+ * Live TV's cushion: on live, what rides out a spiky line (15, then 2, then 0 Mbps) is how far
  * behind the live edge the channel plays, not how much the buffer holds: the buffer can never run past the edge.
  * Think of a tank fed by a hose that gushes and stops: the tank is sized by the longest dry spell.
  *
@@ -50,8 +50,7 @@ object LiveCushion {
     fun config(): MediaItem.LiveConfiguration = MediaItem.LiveConfiguration.Builder().setMaxOffsetMs(MAX_MS).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
 
     /**
-     * Whether the playing stream is live, from the stream itself (Bikram, 2026-12-06: "a generalized way ... for anything
-     * that's a live video stream"): a playlist with no end (HLS without ENDLIST, a dynamic DASH manifest), or a stream with
+     * Whether the playing stream is live, from the stream itself: a playlist with no end (HLS without ENDLIST, a dynamic DASH manifest), or a stream with
      * no length that can't be sought (a raw .ts feed). A rerun or a film has an end, so it stays a film.
      */
     fun isLive(exo: Player): Boolean = exo.isCurrentMediaItemLive || (exo.duration == C.TIME_UNSET && !exo.isCurrentMediaItemSeekable)

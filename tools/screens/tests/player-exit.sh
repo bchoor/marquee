@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Leaving the player (Bikram, 2026-12-03: "exiting out of the player is very glitchy"), the agreed checks, under 60 s.
+# Leaving the player, the agreed checks, under 60 s.
 # Stand-ins only: a Trakt API (18300) and a Marquee server (18200) from tools/screens/trakt-standin.py, and stand-in
 # add-ons with the test film on 8096 (debug hook testAddons). Read from the stand-ins' request logs and the debug log
 # tags MarqueeExit (exit start / player stopped / keep / home drawn), Marquee (MainWatch "main busy"), MarqueeFallback.

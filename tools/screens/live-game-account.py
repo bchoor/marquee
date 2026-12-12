@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in Stremio account for recording a real live game (README live-sources.gif; Bikram, 2026-12-09: "a very generic
+"""A stand-in Stremio account for recording a real live game (README live-sources.gif; the maintainer, 2026-12-09: "a very generic
 game that nobody's gonna really like worry too much about"). The account's only add-on is a live sports add-on running on
 the LAN, reached through this server, so the app lists and plays real games with no sign-in anywhere. Addresses are given
 on the command line and are never written to a file or a log here.

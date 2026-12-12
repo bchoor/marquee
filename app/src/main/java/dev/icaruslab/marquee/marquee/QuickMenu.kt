@@ -134,7 +134,7 @@ object QuickMenu {
     private fun trailer(activity: Activity, item: Item) {
         val owner = activity as? LifecycleOwner ?: return
         owner.lifecycleScope.launch {
-            // TMDB's official trailer first (Bikram, 2026-12-04), else the add-on's
+            // TMDB's official trailer first, else the add-on's
             val yt = Tmdb.trailer(item.id.substringBefore(':'), item.type).ifEmpty { null } ?: Session.trailerId(Session.meta(item.type, item.id))
             if (yt == null) Toast.makeText(activity, "No trailer for ${item.name}", Toast.LENGTH_SHORT).show()
             else Play.trailer(activity, yt, item.name)

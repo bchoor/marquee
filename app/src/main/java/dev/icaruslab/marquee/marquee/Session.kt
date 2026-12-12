@@ -87,12 +87,12 @@ object Session {
     /** The last 150 titles' details, kept while the app runs (the disk cache keeps them a day) */
     private val metas = android.util.LruCache<String, JSONObject>(150)
 
-    /** Under a poster: one score, the IMDb rating (Bikram, 2026-11-30: one, IMDb) */
+    /** Under a poster: one score, the IMDb rating */
     fun scoresLine(item: Item): String =
         ratingOf(item).takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "★ $it" }.orEmpty()
 
     /**
-     * [line] with your thumb after it, when you set one (Bikram, 2026-12-06): a small muted dark-green up
+     * [line] with your thumb after it, when you set one: a small muted dark-green up
      * or dark-red down, the height of the text. Nothing set, nothing drawn.
      */
     fun withThumb(ctx: android.content.Context, line: CharSequence, item: Item, sizeSp: Float = 11f): CharSequence {
@@ -138,7 +138,7 @@ object Session {
 
     /**
      * Continue watching: the account library's entries in progress (Stremio or Nuvio) together with Trakt's paused
-     * titles when the profile is signed in to Trakt (Bikram, 2026-12-10), each title once, the newest spot first.
+     * titles when the profile is signed in to Trakt, each title once, the newest spot first.
      */
     fun continueWatching(library: Collection<JSONObject>, trakt: List<Pair<Item, Long>> = emptyList()): List<Item> {
         fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (_: Exception) { 0L }
@@ -162,7 +162,7 @@ object Session {
     }
 
     /**
-     * The one time-left label (Bikram, 2026-12-11: "45% watched" here and "36 min left" there was inconsistent):
+     * The one time-left label:
      * "7 min left" under an hour, "1h 12m left" or "2h left" from an hour up
      */
     fun leftText(minutes: Long): String {
@@ -227,8 +227,7 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
 
     /**
      * Each row's own sideways place (its first card on screen and that card's offset), kept as the row scrolls, and put
-     * back whenever the row is bound or comes back on screen, so Up finds the card you left (Bikram, 2026-12-06; the
-     * emulator showed a row coming back at its start in 3 of 5 runs when this was left to RecyclerView)
+     * back whenever the row is bound or comes back on screen, so Up finds the card you left
      */
     private val places = HashMap<String, Pair<Int, Int>>()
 

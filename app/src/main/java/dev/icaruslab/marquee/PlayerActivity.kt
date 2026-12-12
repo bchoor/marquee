@@ -78,7 +78,7 @@ class PlayerActivity : AppCompatActivity() {
             .setLicenseUri(license)
             .setLicenseRequestHeaders(headers)
             // a DRM session (so a secure decoder) from the first frame: Hulu opens with a clear 5 s bumper period
-            // before the encrypted episode, and switching the decoder to secure at that boundary stalls on the Cube
+            // before the encrypted episode, and switching the decoder to secure at that boundary stalls on some devices
             .setForceSessionsForAudioAndVideoTracks(true)
             .build()
     }
@@ -401,7 +401,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * Live TV subtitles (Bikram, 2026-12-03): live captions often run late, so a channel starts without them unless they
+     * Live TV subtitles: live captions often run late, so a channel starts without them unless they
      * were turned on for it in the Subtitles menu; then its track in Settings' language, or one with no language tag
      * (many channels' copies carry none). Set before each tune, so a channel's own track is picked as it loads.
      */
@@ -453,7 +453,7 @@ class PlayerActivity : AppCompatActivity() {
             val spin = !peer && waiting && (waited >= 1 || !everReady)
             loading.visibility = if (spin) View.VISIBLE else View.GONE
             if (spin && waited >= 2) arrival(now) else { lastBytesAt = 0; rate = 0.0 }  // keeps the rate fresh for the stats
-            // just the spinner: no speed or amount downloaded under it (Bikram, 2026-11-28)
+            // just the spinner: no speed or amount downloaded under it
             loadingWords.text = ""
             loadingWords.visibility = if (loadingWords.text.isEmpty()) View.GONE else View.VISIBLE
             // never ready and nothing received in 90 s: it isn't coming, say so instead of spinning on
@@ -698,7 +698,7 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive || stream.optString("videoId").isEmpty()) findViewById<View>(R.id.ctl_sources)?.visibility = View.GONE
         if (isLive) {
             (controls as? PlayerControls)?.liveBehind = ::behindLive
-            // Live TV: the end button reads LIVE (Bikram, 2026-12-03)
+            // Live TV: the end button reads LIVE
             findViewById<View>(R.id.ctl_next)?.visibility = View.GONE
             findViewById<View>(R.id.ctl_live)?.visibility = View.VISIBLE
             findViewById<View>(R.id.ctl_restart)?.visibility = View.GONE
@@ -762,7 +762,7 @@ class PlayerActivity : AppCompatActivity() {
 
         // a DASH stream (an extension's) can have several periods (a clear bumper, then the show), and a side-loaded
         // subtitle file has one: joined, the player stops at once with IllegalMergeException, so every such episode
-        // "failed" and its source was marked down (Bikram, 2026-12-11: Hulu never played). Its captions are drawn
+        // "failed" and its source was marked down. Its captions are drawn
         // over the picture instead (overlaySubtitles)
         val dash = stream.optString("manifestType") == "dash"
         val subtitles = if (dash) emptyList() else startingSubtitles(stream)
@@ -800,7 +800,7 @@ class PlayerActivity : AppCompatActivity() {
                 factory.createMediaSource(item), *sounds.map { factory.createMediaSource(MediaItem.fromUri(Uri.parse(it))) }.toTypedArray()), startMs)
         } else if (!isLive && easy != null && startMs > 0) {
             // an early-start resume plays from the front at once; its first picture starts the jump (goTo), which plays on
-            // here while the spot loads (Bikram, 2026-12-06: no straight jump when the index wins the race, it spun)
+            // here while the spot loads
             resumeTo = startMs
             exo.setMediaItem(item, 0)
         } else if (!isLive) exo.setMediaItem(item, startMs)
@@ -898,7 +898,7 @@ class PlayerActivity : AppCompatActivity() {
                 live?.let { l ->
                     if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { exo.seekToDefaultPosition(); exo.prepare(); return }
                     Timber.tag("MarqueeLive").w("live player error ${error.errorCodeName}: ${error.cause?.javaClass?.simpleName}")
-                    // an HLS playlist whose link has no .m3u8 is read as one file and refused: it plays as HLS (Cube, 2026-12-07)
+                    // an HLS playlist whose link has no .m3u8 is read as one file and refused: it plays as HLS
                     val now = exo.currentMediaItem?.localConfiguration
                     if (error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException && now != null && now.mimeType == null) {
                         LiveCushion.hlsLinks += now.uri.toString().substringBefore('?'); l.retrying(); exo.setMediaItem(LiveCushion.item(now.uri.toString())); exo.prepare(); return
@@ -973,7 +973,7 @@ class PlayerActivity : AppCompatActivity() {
                         startActivity(android.content.Intent(this@PlayerActivity, dev.icaruslab.marquee.marquee.HomeActivity::class.java).putExtra("page", key).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         finishWith(); return
                     }
-                    // Home, Movies, Settings and the rest stop and unload Live TV (Bikram, 2026-12-03); only Live's own
+                    // Home, Movies, Settings and the rest stop and unload Live TV; only Live's own
                     // guide and channel list keep it playing. Back to Live rebuilds this page and tunes in at live.
                     unloadLive()
                     dev.icaruslab.marquee.marquee.Live.goTo = key
@@ -1007,7 +1007,7 @@ class PlayerActivity : AppCompatActivity() {
                 // a seek waiting for its spot, its banner the only thing left on screen: Back stays here (a second Back leaves as usual)
                 if (goingTo >= 0) { cancelWait("Back"); return }
                 // a Back meant for the controls that lands just after they hid on their own does nothing
-                // (Bikram, 2026-11-27: like a TOTP code's grace window); a second Back leaves as usual
+                //; a second Back leaves as usual
                 if (controls.hiddenAt != graceUsed && android.os.SystemClock.uptimeMillis() - controls.hiddenAt < BACK_GRACE_MS) { graceUsed = controls.hiddenAt; return }
                 if (live?.back() == true) return
                 if (liveSources?.offering == true) { liveSources?.stay(); return }
@@ -1056,7 +1056,7 @@ class PlayerActivity : AppCompatActivity() {
                     // Left/Right bring up the timeline and move along it (faster the longer they're held);
                     // the key goes on to the timeline, which takes it from here
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { controls.scrub(); return super.dispatchKeyEvent(event) }
-                    // OK shows the info card: the controls with Info open (Bikram, 2026-12-03 9:51 AM PT)
+                    // OK shows the info card: the controls with Info open
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { controls.showInfo(); return true }
                     // Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
@@ -1140,7 +1140,7 @@ class PlayerActivity : AppCompatActivity() {
 
     /**
      * A DASH stream's own caption files, drawn over the picture ([SubOverlay]) rather than joined to the video:
-     * listed under Subtitles, and the one in Settings' language (or marked to start) turned on (Bikram, 2026-12-11)
+     * listed under Subtitles, and the one in Settings' language (or marked to start) turned on
      */
     private fun overlaySubtitles(stream: JSONObject) {
         val exo = player ?: return
@@ -1201,7 +1201,7 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.scrub()
     }
 
-    // ---- Fast start: every seek waits for its spot (Bikram, 2026-12-04) ----
+    // ---- Fast start: every seek waits for its spot ----
 
     /**
      * Every seek goes here. Not Fast start: straight there. Fast start: the spot is read early while the film plays on;
@@ -1473,7 +1473,7 @@ class PlayerActivity : AppCompatActivity() {
         val known = exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         val duration = if (durationMs != null && durationMs > 0) durationMs else known
         val position = when { ended -> duration; positionMs != null -> positionMs; else -> exo?.currentPosition ?: 0L }
-        // Leaving: the picture and sound stop first, before anything is kept (Bikram, 2026-12-03: exiting was glitchy).
+        // Leaving: the picture and sound stop first, before anything is kept.
         // stop() lets the codecs go on the player's own thread, so release() in onDestroy no longer waits on them.
         // Another video follows (Next, a source picked in the panel, a dead source's next one): the player is
         // released outright, so the next one gets the TV's one 4K decoder (as yieldDecoder does for Live TV). The
@@ -1505,7 +1505,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun paused() {
         // Leaving the app (Home button) pauses;
         // the progress so far is kept
-        // Live TV too: anything opened over it stops it (Bikram, 2026-12-03); only Live's own panels, drawn in this page, keep it playing
+        // Live TV too: anything opened over it stops it; only Live's own panels, drawn in this page, keep it playing
         // (the Sources panel over the video is not leaving: the video plays on behind it)
         if (!overlayUp) player?.pause()
         // closed: the close already kept the spot; a second report here sent it all again (and a Trakt pause after the stop)
@@ -1514,9 +1514,9 @@ class PlayerActivity : AppCompatActivity() {
 
     /**
      * Live TV: covered completely (an opaque page, a film, the Home button) it pauses, and only then,
-     * coming back, does it start again at live (Bikram, 2026-11-26: not back to the paused spot).
+     * coming back, does it start again at live.
      * Behind a see-through page it keeps playing, and coming back touches nothing: no seek, no
-     * prepare, so the buffer it built stays (Bikram, 2026-11-27: never rebuffer a stream that works)
+     * prepare, so the buffer it built stays
      */
     private var liveLeft = false
     override fun onStop() {
@@ -1555,7 +1555,7 @@ class PlayerActivity : AppCompatActivity() {
     /**
      * Live TV behind a film that is starting: release the player outright. stop() let the codec go on the
      * player's own thread, after the film had already asked for the TV's one 4K decoder, so the film
-     * sometimes got a software decoder and closed (Bikram, 2026-11-27). release() returns only once the
+     * sometimes got a software decoder and closed. release() returns only once the
      * codecs are freed. Coming back, the page is rebuilt and tunes the channel again, at live.
      */
     private var liveReleased = false

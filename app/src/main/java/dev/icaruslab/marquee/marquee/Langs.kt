@@ -1,7 +1,7 @@
 package dev.icaruslab.marquee.marquee
 
 /**
- * A source's spoken languages as flags (Bikram, 2026-12-08: "we get the language as well when possible"). Only what
+ * A source's spoken languages as flags. Only what
  * the add-on's text or the file itself says: flags it already sends ("🇬🇧 / 🇮🇹"), "Multi Audio", a release
  * name's language word (".FRENCH."), and an MKV's audio-track languages (FileRuns). Nothing is guessed.
  */

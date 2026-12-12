@@ -22,8 +22,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
- * The start of the app, as Nuvio has it (Bikram, 2026-12-03: "the exact nuvio ui ux for start up and profile
- * selection"; layout from NuvioTV's ProfileSelectionScreen.kt and StartupSplashScreen.kt): "Who's watching?"
+ * The start of the app, as Nuvio has it: "Who's watching?"
  * with round avatars, a PIN screen for a locked profile, then MARQUEE and a spinner on the profile's colour
  * until Home's first row is in. Home loads hidden behind it the whole time.
  */

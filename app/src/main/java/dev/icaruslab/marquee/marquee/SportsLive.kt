@@ -14,15 +14,14 @@ import org.json.JSONObject
 import timber.log.Timber
 
 /**
- * Sports games played like Live TV channels (Bikram, 2026-12-07: "the following becomes a playlist ... live becomes a
- * playlist, and then the different types of sports becomes a group"). Live TV's ◀ panel shows two playlists:
+ * Sports games played like Live TV channels. Live TV's ◀ panel shows two playlists:
  * FOLLOWING (followed games on now) and SPORTS (every game on now, one group per sport). Upcoming games have no feed,
  * so they stay on the Sports page.
  *
  * A game's sources are fetched only when they are about to be needed ("you essentially boil the ocean when I only
  * want 1 or 2 games"): the game picked, the game the remote rests on, and followed games while the panel is in use.
  * The live add-on answers with what it has found by its own wait (STREAM_SOFT_DEADLINE_MS in its config on the
- * server; Bikram, 2026-12-07: no patching the add-on) and keeps looking, so a picked game plays its first source at once and is asked again to add the rest ("start streaming while
+ * server; the maintainer, 2026-12-07: no patching the add-on) and keeps looking, so a picked game plays its first source at once and is asked again to add the rest ("start streaming while
  * we wait for the other sources to come").
  *
  * A source that fails rests for 2, then 5, then 10 minutes and is tried again; one that plays clears its strikes
@@ -142,7 +141,7 @@ object SportsLive {
             .thenByDescending { copies[it].height })
     }
 
-    /** Bikram 2026-12-07: an English feed beats a bigger picture; a European game's home language comes next */
+    /** the maintainer 2026-12-07: an English feed beats a bigger picture; a European game's home language comes next */
     var homeLang: String? = null
     private val HOME = listOf("france|ligue 1" to "french|\\bfr\\b|🇫🇷", "spain|laliga|la liga" to "spanish|🇪🇸", "italy|serie a" to "italian|🇮🇹",
         "germany|bundesliga" to "german|deutsch|🇩🇪", "portugal" to "portuguese|\\bpt\\b|🇵🇹", "netherlands|eredivisie" to "dutch|\\bnl\\b|🇳🇱")

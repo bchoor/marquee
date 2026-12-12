@@ -100,7 +100,7 @@ object Trakt {
 
     /**
      * A person's films and shows on Trakt, by the person's IMDb id (nm…): each title's TMDB id ("movie/<id>", "tv/<id>")
-     * to its IMDb id. Trakt gives both ids with every credit, so a whole career is two calls (Bikram, 2026-12-06),
+     * to its IMDb id. Trakt gives both ids with every credit, so a whole career is two calls,
      * not one TMDB lookup per title. Empty when Trakt has no key or doesn't answer. No sign-in needed.
      */
     suspend fun personIds(person: String): Map<String, String> = withContext(Dispatchers.IO) {
@@ -219,7 +219,7 @@ object Trakt {
 
     // ---- Home rows ----
 
-    /** Home's Trakt rows (Bikram, 2026-12-03: one row each): Recommended (signed in) and Trending, movies and shows mixed */
+    /** Home's Trakt rows: Recommended (signed in) and Trending, movies and shows mixed */
     suspend fun rows(): List<Row> = if (!available || !rowsOn) emptyList() else withContext(Dispatchers.IO) {
         flush()
         val specs = buildList {

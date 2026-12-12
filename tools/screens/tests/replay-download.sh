@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sports replay Download through the server's download door (PR 339; Bikram, 2026-12-07), stand-ins only, each
+# Sports replay Download through the server's download door (PR 339; the maintainer, 2026-12-07), stand-ins only, each
 # check under 2 minutes:
 #  - tools/screens/sports-live-standin.py, DETAIL=1: the Stremio API with SerioussportSync (its Abu Dhabi Grand Prix
 #    replay, 2025-12-07, f1:AbuDhabiGrandPrix) and a Cinemeta-like film (tt0111161)

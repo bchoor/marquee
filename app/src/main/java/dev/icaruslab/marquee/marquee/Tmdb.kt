@@ -115,7 +115,7 @@ object Tmdb {
     private val titleTrailers = ConcurrentHashMap<String, String>()
 
     /**
-     * A film's or show's own official trailer on YouTube (Bikram, 2026-12-04: "TMDB as the official one"): in the
+     * A film's or show's own official trailer on YouTube: in the
      * title's own language first (a Hindi film's in Hindi), else English; official before fan uploads; the oldest
      * first, so a re-release or a later season's trailer never stands for the title. "" when TMDB has none.
      */
@@ -138,7 +138,7 @@ object Tmdb {
     /** One person in a title's credits: name, who they play (or their job), their photo, and how often (a show) */
     data class Person(val name: String, val role: String, val photo: String, val id: Int = 0)
 
-    /** A title's (or an episode's) story and people from TMDB, for its page (Bikram, 2026-12-06: the full story, more cast) */
+    /** A title's (or an episode's) story and people from TMDB, for its page */
     class About(val overview: String, val tagline: String, val cast: kotlin.collections.List<Person>,
                 val directors: kotlin.collections.List<String>, val writers: kotlin.collections.List<String>,
                 val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>, val language: String = "")
@@ -231,7 +231,7 @@ object Tmdb {
 
     /**
      * One season's episodes by number, in ONE call per season (the server caches it): the plots for shows whose
-     * add-on has none (Seinfeld on Cinemeta) and each episode's TMDB score (Bikram, 2026-11-29). Kept for the session.
+     * add-on has none (Seinfeld on Cinemeta) and each episode's TMDB score. Kept for the session.
      */
     suspend fun season(imdb: String, season: Int): Map<Int, Episode> = offMain {
         if (!enabled || !imdb.startsWith("tt")) return@offMain emptyMap()
@@ -271,7 +271,7 @@ object Tmdb {
         if (!enabled || text.trim().length < 3) return@offMain People(emptyList(), false)
         if (dev.icaruslab.marquee.BuildConfig.DEBUG) Prefs.text("test_people_ms").toLongOrNull()?.takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) }
         // worked out here, off the main thread: TMDB finds the person and their billing, Trakt gives every title's
-        // IMDb id in two calls (Bikram, 2026-12-06). marquee-server's /search/people is no longer asked.
+        // IMDb id in two calls. marquee-server's /search/people is no longer asked.
         suspend fun find(q: String) = call("/search/person?query=${java.net.URLEncoder.encode(q, "UTF-8")}&include_adult=false")
             ?.optJSONArray("results").objects()
             .filter { it.optString("known_for_department") in setOf("Acting", "Directing") && it.optDouble("popularity", 0.0) >= 0.3 }
@@ -355,7 +355,7 @@ object Tmdb {
         rows
     }
 
-    /** A person's own page (Bikram, 2026-12-06): who they are, their story, their work as rows, and each card's part */
+    /** A person's own page: who they are, their story, their work as rows, and each card's part */
     data class Profile(val name: String, val department: String, val born: String, val place: String, val died: String,
                        val bio: String, val photo: String, val rows: kotlin.collections.List<Row>, val roles: Map<String, String>)
 
@@ -535,7 +535,7 @@ object Tmdb {
                     description = r.optString("overview"),
                     year = date.take(4),
                     // no TMDB score: the star under a poster is IMDb's (Session.caption fills it from the title's details),
-                    // the same number as the banner (Bikram, 2026-12-07: ★7.1 under a poster whose banner said IMDb 5.9)
+                    // the same number as the banner
                     rating = "",
                 ).let { adjust(r, it) } }
             }
@@ -564,7 +564,7 @@ object Tmdb {
         return tt
     }
 
-    // ---- IN THEATERS on a film's poster (Bikram, 2026-11-30: in cinemas only, so good sources are unlikely) ----
+    // ---- IN THEATERS on a film's poster ----
     private const val DAY = 86_400_000L
     /** IMDb id to (in cinemas only, when checked); a film is checked again after a day */
     private val theaters = ConcurrentHashMap<String, Pair<Boolean, Long>>()

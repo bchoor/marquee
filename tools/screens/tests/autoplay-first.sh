@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Autoplay starts on the first add-on that answers with sources (Bikram, 2026-12-02), checks S1 to S4, under 2 minutes.
+# Autoplay starts on the first add-on that answers with sources, checks S1 to S4, under 2 minutes.
 # Stand-in add-ons (debug hook testAddons): Add-on A answers at once with a 4K DV and a 1080p source, Add-on B
 # 6 s later with a 4K SDR source; testAddonsEmpty makes Add-on A answer with none. Read from the debug log tag MarqueeOrder.
 #  S1 the player is started with Add-on A's source under 1 s after Add-on A answered, before Add-on B answers

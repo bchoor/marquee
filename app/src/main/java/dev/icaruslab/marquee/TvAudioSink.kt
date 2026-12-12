@@ -29,7 +29,7 @@ class TvAudioSink(private val sink: AudioSink, private val shiftUs: () -> Long =
 
     /**
      * Formats never sent out as they are. Settings → Audio can turn either off for a TV and soundbar
-     * that take it (a Fire TV with a TrueHD or DTS soundbar): then it passes straight through where the
+     * that take it (a TV with a TrueHD or DTS soundbar): then it passes straight through where the
      * output takes it, and is still decoded and converted where it doesn't.
      */
     private fun heavy(format: Format) = when (format.sampleMimeType) {
@@ -62,7 +62,7 @@ class TvAudioSink(private val sink: AudioSink, private val shiftUs: () -> Long =
 
     /**
      * Settings → Sound output → Always Dolby Digital: stereo and mono are encoded too, so the TV's
-     * HDMI output stays in Dolby Digital. The Bravia mutes ARC when a Dolby stream closes and
+     * HDMI output stays in Dolby Digital. Some TVs mute ARC when a Dolby stream closes and
      * doesn't un-mute it for plain sound that follows (its audio log, 2026-11-26).
      */
     private val alwaysDolby get() = dev.icaruslab.marquee.marquee.Prefs.soundOut == 1

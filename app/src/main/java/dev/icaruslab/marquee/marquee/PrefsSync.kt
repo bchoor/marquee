@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /**
  * Favourites, recents and settings kept on the Marquee server (GET/PUT /prefs), one key at a time, so
- * every TV shows the same ones for a profile (Bikram, 2026-12-04).
+ * every TV shows the same ones for a profile.
  *
  * - Per profile: Live TV favourite and recent channels (live_fav/<channel>, live_recent/<channel>),
  *   pinned collections and the add-on order (setting/pinned_collections, setting/addon_order).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Player Subtitles > Appearance > Enable dimming (Bikram, 2026-12-03 1:54 PM PT), criteria C1-C6, under 2 minutes.
+# Player Subtitles > Appearance > Enable dimming, criteria C1-C6, under 2 minutes.
 # Criteria: marquee/player-sub-dim/criteria.md in the project files.
 #  C1 HDR film, subtitle on: the panel reads Timing, its two rows, Appearance, Enable dimming, Track, ...
 #  C2 a title with no pick follows Settings: off -> no tick, factor 1.0; Settings on -> tick, factor 0.58

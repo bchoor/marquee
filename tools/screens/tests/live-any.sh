@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Live TV's cushion and live stats for any live stream, wherever it opens from (Bikram, 2026-12-06: "a generalized way
-# where this experience is made for anything that's a live video stream"; /mnt/project-files/live-smooth/general-plan.md
-# G1-G4). Stand-in only: tools/screens/live-cushion-standin.py, opened through Play as a film would be (testMovie), so
+# Live TV's cushion and live stats for any live stream, wherever it opens from. Stand-in only: tools/screens/live-cushion-standin.py, opened through Play as a film would be (testMovie), so
 # the stream carries no live flag. One emulator at a time.
 #  G1 /c1.m3u8 (live HLS, no end): "live stream found" logged, the cushion starts; a 10 s gap makes one stall and the aim grows
 #  G2 same stream: Stats > Connection is the live column (Cushion, Longest gap, Delivery rows)

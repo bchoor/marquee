@@ -44,7 +44,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     )
     /**
      * One bar a second, and a dashed line at what the stream needs (both bits a second), with a caption that says so
-     * (Bikram, 2026-12-06: the "Last 30 s" blocks wrapped to two lines and couldn't be read; he picked a real chart)
+     *
      */
     data class Chart(val values: List<Long>, val needs: Long?, val caption: List<String>)
     /** "── Thumbnail Scrubbing ──" and its rows */

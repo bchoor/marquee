@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 import timber.log.Timber
 
 /**
- * What playing leaves behind, in a SQLite database on the TV (Bikram, 2026-12-03: "SQLite for all of them"):
+ * What playing leaves behind, in a SQLite database on the TV:
  * watch spots, watched marks, the Trakt send queue, the TV's Continue watching cards and dead sources.
  *
  * Each change is one row written (insert, update or delete by its key, a film or episode's "tt…" id), never the whole
@@ -46,9 +46,9 @@ object Store {
     private val cards = ConcurrentHashMap<String, Pair<Long, String>>()
     /** Dead sources by source key: when marked */
     private val dead = ConcurrentHashMap<String, Long>()
-    /** Live TV subtitles by channel id: on or off as last picked (Bikram, 2026-12-03: off unless turned on for that channel) */
+    /** Live TV subtitles by channel id: on or off as last picked */
     private val liveSubs = ConcurrentHashMap<String, Boolean>()
-    /** Live TV playlists: switched off (by playlist name) and added ones (name to address), Bikram 2026-12-03 */
+    /** Live TV playlists: switched off (by playlist name) and added ones (name to address), the maintainer 2026-12-03 */
     private val liveOff: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val liveAdded = java.util.Collections.synchronizedMap(LinkedHashMap<String, String>())
     /** Live TV favourite and recent channels by channel id: when added or last watched */

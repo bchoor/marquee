@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Marquee's start page, Who's watching? (Bikram, 2026-12-04: "The profile checker should be for booting the app").
+ * Marquee's start page, Who's watching?.
  * The launcher's entry and the task's root: a pick opens Home; Back ends Marquee ([SWITCH], from the menu: keeps the
  * last profile). A Play Next card that names its profile plays on it without asking.
  */
@@ -21,7 +21,7 @@ class ProfilePickerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // nobody signed in (Bikram, 2026-12-04: "if there are nothing logged in ... It should just go to the sign in to Nuvio"; 2026-12-10: a Stremio or Nuvio chooser first):
+        // nobody signed in:
         // the chooser at once, no Who's watching?; debug builds show the preview unless "testSignedOut"
         if (!Api.signedIn && !BuildConfig.PLAY && (!Api.preview || intent.hasExtra("testSignedOut"))) {
             startActivity(Intent(this, SetupActivity::class.java))

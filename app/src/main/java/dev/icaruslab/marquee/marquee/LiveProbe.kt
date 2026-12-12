@@ -12,8 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Quiet checks of a live channel's other sources (Bikram, 2026-12-06: "do a quick ping of those sources to see if we can
- * grab the resolution and the quality of the connection ... lazily"; "there's also language").
+ * Quiet checks of a live channel's other sources.
  * Like tasting each pot on the stove one spoon at a time, only while the meal on the table is going fine.
  * One source at a time, off the main thread: its playlist (picture size, bitrate, sound language), then the newest
  * segment, timed (delivery = seconds of video per second of download; start = until its first byte).

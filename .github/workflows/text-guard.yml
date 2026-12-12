@@ -1,6 +1,6 @@
 name: Text guard
 
-# Public text stays generic (Bikram, 2026-12-10): PR and issue titles/bodies, release notes and release
+# Public text stays generic: PR and issue titles/bodies, release notes and release
 # files may not carry private addresses, host names, e-mails, keys, assistant or requester lines, or the
 # words in the TEXT_GUARD_WORDS repo secret. Rules live in tools/text-guard.sh.
 on:

@@ -2,7 +2,7 @@
 """The Live TV tour's guide (XMLTV, gzipped): every channel in the demo playlist, from an hour ago to 12 hours ahead,
 its programmes the open films, so each channel shows what's on now and next; on now is always the film the channel's
 picture comes from (the first in its list)
-(Bikram, 2026-12-09: "something that actually has a schedule as well, so we know like what's playing currently").
+.
 Usage: live-guide.py OUT.xml.gz"""
 import gzip, sys, time
 from xml.sax.saxutils import escape

@@ -229,7 +229,7 @@ object Emby {
 
     /**
      * The server's own item ids for a movie ("tt…") or an episode ("tt…:season:episode"); empty when it doesn't have it.
-     * Asked per title when it opens, never by reading the whole library (Bikram, 2026-12-04): Jellyfin 12 has no
+     * Asked per title when it opens, never by reading the whole library: Jellyfin 12 has no
      * IMDb filter (AnyProviderIdEquals is ignored, a "tt…" search finds nothing), so it searches the title's name
      * and keeps only the hits whose IMDb id matches.
      */
@@ -337,7 +337,7 @@ object Emby {
         )
     }
 
-    /** Home's "Recently added" (Bikram, 2026-12-03: one row): movies and shows newest first, in turn; only titles Marquee can open (with an IMDb id) */
+    /** Home's "Recently added": movies and shows newest first, in turn; only titles Marquee can open (with an IMDb id) */
     suspend fun rows(): List<Row> {
         if (!signedIn) return emptyList()
         val fields = "Fields=ProviderIds,Overview,ProductionYear&ImageTypeLimit=1&EnableUserData=false&Recursive=true&Limit=20"

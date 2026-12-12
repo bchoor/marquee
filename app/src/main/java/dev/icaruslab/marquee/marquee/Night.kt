@@ -10,7 +10,7 @@ import android.widget.FrameLayout
 import java.util.WeakHashMap
 
 /**
- * Night dimmer (Bikram, 2026-12-06): one black film over every screen of the app, the player included.
+ * Night dimmer: one black film over every screen of the app, the player included.
  * Settings → App has the switch ([ON]) and the strength ([STEP], 1 to 8 tenths of black; 5 = 50% on first use).
  * The film is a plain view on top of each activity's window: it never takes focus or clicks, and changing
  * the strength only changes its alpha, so no list or card redraws.

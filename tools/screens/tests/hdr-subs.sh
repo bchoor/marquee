@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Settings follow-up (Bikram, 2026-12-03 11:24 PT), criteria D1-D3, under 2 minutes.
+# Settings follow-up, criteria D1-D3, under 2 minutes.
 #  D1 Match frame rate is in Player (its first row), not in Audio & subtitles, and keeps its saved value (on)
 #  D2 Audio & subtitles shows "Dim on HDR and Dolby Vision", off on a new install; OK turns it on
 #  D3 an HDR10-tagged film: dim factor 1.0 (#FFFFFFFF) with the switch off, 0.58 (#FF939393) with it on;

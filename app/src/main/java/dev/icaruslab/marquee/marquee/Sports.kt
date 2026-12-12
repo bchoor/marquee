@@ -13,12 +13,12 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /**
- * The Sports page (Bikram, 2026-12-05: "the same 2 panels setup" as Live TV). Panel 1 has three sections, one open at
+ * The Sports page. Panel 1 has three sections, one open at
  * a time: LIVE and UPCOMING (today and tomorrow) list the sports found in the Nuvio Live Sports add-on's own events,
  * each with its count (a sport with no games is not listed); RERUNS lists the catalogs SerioussportSync serves, in its
  * order. Panel 2 shows the line under the remote: a sport's games, or a folder's events in headed grids (UFC by year,
  * F1 by season, Premier League and NFL by week, others by month). Which leagues show is managed in SerioussportSync
- * (Bikram, 2026-12-05: turn a league off there, never in the app). Neither add-on's catalogs show on Home, Shows or
+ *. Neither add-on's catalogs show on Home, Shows or
  * Movies. Everything here is fetched and grouped off the main thread.
  */
 object Sports {
@@ -54,7 +54,7 @@ object Sports {
     /** Each folder's events, newest first (empty until [load]) */
     @Volatile private var events: Map<String, List<Event>> = emptyMap()
     @Volatile private var loadedAt = 0L
-    /** Whether the past events are over 10 min old, so opening the page reads SerioussportSync again (Bikram, 2026-12-06) */
+    /** Whether the past events are over 10 min old, so opening the page reads SerioussportSync again */
     fun stale() = System.currentTimeMillis() - loadedAt > freshSecs() * 1000L
 
     /** 10 min; debug builds can shorten it (debug.marquee.sportsfresh, seconds) for tools/screens/tests/sports-fresh.sh */
@@ -69,7 +69,7 @@ object Sports {
     /** SerioussportSync's id prefixes ("f1", "ufc"), from its manifest, kept on this TV so a replay is known before the add-ons load */
     private const val PREFIXES_KEY = "sss_id_prefixes"
 
-    /** A SerioussportSync replay (Bikram, 2026-12-07): its page is the sports one, with its own Download (an extension that takes events) */
+    /** A SerioussportSync replay: its page is the sports one, with its own Download (an extension that takes events) */
     fun isReplay(item: Item): Boolean {
         if (item.id.startsWith("tt")) return false
         val p = item.id.substringBefore(':', "")
@@ -202,10 +202,10 @@ object Sports {
     private fun card(m: Item, type: String, day: LocalDate) =
         m.copy(type = m.type.ifEmpty { type }, year = day.format(SHORT), background = m.background.ifEmpty { m.poster })
 
-    /** Panel 1's sections (Bikram, 2026-12-05: "the same 2 panels setup [as] live" TV) */
+    /** Panel 1's sections */
     enum class Section(val title: String) { FOLLOWING("FOLLOWING"), LIVE("LIVE"), UPCOMING("UPCOMING"), RERUNS("RERUNS") }
 
-    // ---- Following (Bikram, 2026-12-06): games picked with long OK, kept on this TV only (never My List) ----
+    // ---- Following: games picked with long OK, kept on this TV only (never My List) ----
     private const val FOLLOWING_KEY = "sports_following"
     /** A game of the live add-on (live or upcoming): the ones that can be followed */
     fun isGame(item: Item) = item.id.startsWith("nuvio_sport_")
@@ -226,7 +226,7 @@ object Sports {
 
     /** A section's lines: the sports in the live add-on's own events (only those with games, most games first), or SerioussportSync's folders */
     fun entries(s: Section): List<Entry> = when (s) {
-        // two lines, like LIVE and UPCOMING: each opens a grid of just those followed games (Bikram, 2026-12-06)
+        // two lines, like LIVE and UPCOMING: each opens a grid of just those followed games
         Section.FOLLOWING -> listOfNotNull(
             followedLive().size.takeIf { it > 0 }?.let { Entry(s, FOLLOW_LIVE, "Live", it) },
             followedUpcoming().size.takeIf { it > 0 }?.let { Entry(s, FOLLOW_UPCOMING, "Upcoming", it) })

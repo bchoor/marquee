@@ -17,7 +17,7 @@ import dev.icaruslab.marquee.marquee.skin.HeroPart
 /**
  * Modern's hero: large art on the right that fades into the page, and on the left the logo (or the name, large),
  * the episode in the accent colour when the card is an episode, one meta line (score, the language spelled out,
- * genres) and a three-line plot. No add-on or source tag (Bikram, 2026-12-12). Every line keeps its height.
+ * genres) and a three-line plot. No add-on or source tag. Every line keeps its height.
  */
 class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false) : HeroPart {
     private val backdrop = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }

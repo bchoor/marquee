@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Settings > Add-ons order (Bikram, 2026-11-29), the six agreed checks (C3 is read from the diff), under 2 minutes.
+# Settings > Add-ons order, the six agreed checks (C3 is read from the diff), under 2 minutes.
 # Stand-in add-ons (debug hook testAddons): Add-on A answers at once with a 4K DV and a 1080p source; Add-on B
 # answers 6 s later with a 4K SDR source. Read from the focused node (uiautomator) and the debug log tag MarqueeOrder.
 #  C1 Settings > Add-ons numbers only the add-ons that give sources, Add-on B first: "1 Add-on B | 2 Add-on A | · Cinemeta"

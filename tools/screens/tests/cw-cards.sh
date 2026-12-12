@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Continue watching cards, option B (Bikram, 2026-12-11). Seed: testLibrary (Breaking Bad S1 E2 newest, then Shawshank;
+# Continue watching cards, option B. Seed: testLibrary (Breaking Bad S1 E2 newest, then Shawshank;
 # both 10 of 50 min in, so 40 min left). One check per agreed criterion, read from uiautomator dumps and a screenshot:
 #  C1 focused Breaking Bad card's first line is "S1 E2 · <episode name>"; at rest it is "Breaking Bad"
 #  C2 focused card: orange progress-bar pixels inside the white focus ring

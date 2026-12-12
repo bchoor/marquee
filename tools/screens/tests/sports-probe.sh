@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sports source checks and failover (Bikram, 2026-12-07 18:55 PT, his mechanism), stand-ins only (PLAYBACK=1 PROBE=1).
+# Sports source checks and failover, stand-ins only (PLAYBACK=1 PROBE=1).
 #  P1 a game with one source just plays it: no checks
 #  P2 several sources: the first one grabbed plays (English 720p before Russian 1080p) and checks of the rest start at once
 #  P3 the playing source fails: the next is tried, one whose check failed is skipped (X), so R plays

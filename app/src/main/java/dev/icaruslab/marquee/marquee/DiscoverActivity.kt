@@ -26,14 +26,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Discover, as in the UI system (Bikram, 2026-11-27): the browse frame with a page line ("Discover",
+ * Discover, as in the UI system: the browse frame with a page line ("Discover",
  * the Browse | Like these tabs, the filter summary, the count), the hero, and rows of posters, the
- * same rows as Home (Bikram, 2026-11-28: "same polish and similar rows").
+ * same rows as Home.
  * Browse filters TMDB's Discover by kind, genre, years and score, in three rows: Popular, Top rated
  * and Newest. Like these finds titles like all the ones picked (up to 5), then one row like each of
  * them; its only filter is the kind. The filters are a sheet from the
  * right (▶ at a row's end, or OK or ▶ on the summary). The choices are kept on this TV.
- * The filter framework (Bikram, 2026-11-29): Kind and Genre are multi-select (nothing ticked is all,
+ * The filter framework: Kind and Genre are multi-select (nothing ticked is all,
  * the ticked ones an include list), like the Sources filter; Years and Score are single options whose
  * first chip, "Any year" / "Any score", is the catch-all and the start.
  * Studio (2026-12-03) narrows Browse to a service's originals: its TMDB networks for shows, its
@@ -91,7 +91,7 @@ class DiscoverActivity : PageActivity() {
             if (like == (i == 1)) return@Tabs
             like = i == 1
             // the other tab's rows go at once: nothing from Like these stays under Browse (or back), so the
-            // remote can never land on rows that are about to be replaced (Bikram, 2026-11-28)
+            // remote can never land on rows that are about to be replaced
             replaceWith(emptyList()); hero.clear(); count.text = ""
             save(); paint(); reload()
         }
@@ -101,7 +101,7 @@ class DiscoverActivity : PageActivity() {
 
         seedLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
 
-        hero = skin.hero(this)  // IMDb, like every other screen (Bikram, 2026-12-07: IMDb everywhere)
+        hero = skin.hero(this)  // IMDb, like every other screen
         // the same rows as Home: same posters, same docking, same room under the last row
         list = rowsList(this, rows)
         // what the page is doing ("Loading…", "Nothing matches") shows where the rows start

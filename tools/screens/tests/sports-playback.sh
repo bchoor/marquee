@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sports games played like Live TV channels (Bikram, 2026-12-07; criteria /mnt/project-files/sports/playback-criteria.md),
+# Sports games played like Live TV channels,
 # stand-ins only (sports-live-standin.py, PLAYBACK=1: each game's sources behave as scripted). Prints PASS/FAIL per check.
 #  S1 ◀ ◀ during a game: FOLLOWING and SPORTS playlists, one group per sport (most games first)
 #  S2 no upcoming game in the panel
@@ -8,7 +8,7 @@
 #  S5 the add-on's answer at its own wait (6 s, its default) (1 source) plays at once; asked again, 6 sources join without restarting playback
 #  S6 a broken source moves to the next; a source with no picture in 8 s moves to the next
 #  S7 a failed source rests (20 s here, 2 min on a TV) and a re-pick skips it; strikes grow; one that plays is cleared;
-#     one stall is not a failure, 3 in 2 minutes are (was 1 minute; changed 2026-12-07 on Bikram's card)
+#     one stall is not a failure, 3 in 2 minutes are (was 1 minute; changed 2026-12-07 on the maintainer's card)
 #  S8 every source fails: one pass, said once, tried again by itself (10 s here, 1 min on a TV)
 #  S9 a game with no sources is dimmed "No sources yet"; OK asks the add-on again; the game playing isn't cut off
 set -u

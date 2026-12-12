@@ -36,7 +36,7 @@ interface Controls {
     val hiddenAt: Long get() = 0L
     fun show()
     fun hide()
-    /** What a single OK shows: the controls with Info open (Bikram, 2026-12-03 9:51 AM PT) */
+    /** What a single OK shows: the controls with Info open */
     fun showInfo() = show()
     /** The controls with the remote on the timeline, ready to move along it */
     fun scrub() = show()
@@ -84,7 +84,7 @@ class PlayerControls(
 
     init {
         // the dark fade reaches past the top of the controls, so the Info text sits on it, not on bright video;
-        // it stays a gradient with no edge (Bikram, 2026-12-03: "slightly darkened… a darkened gradient")
+        // it stays a gradient with no edge
         val scrim = activity.findViewById<View>(R.id.controls_scrim)
         val base = (240 * activity.resources.displayMetrics.density).toInt()
         val past = (120 * activity.resources.displayMetrics.density).toInt()
@@ -132,7 +132,7 @@ class PlayerControls(
         }
     }
 
-    /** The Info panel open or shut, and the Info button says which: filled while open, outline while shut (Bikram, 2026-12-03) */
+    /** The Info panel open or shut, and the Info button says which: filled while open, outline while shut */
     private var infoOn = false
     private fun infoShown(on: Boolean) {
         infoOn = on
@@ -251,7 +251,7 @@ class PlayerControls(
 
     override val visible get() = root.visibility == View.VISIBLE && !jumpOnly
 
-    // ---- a jump waiting for its spot (Bikram, 2026-12-06): on the timeline, not a banner ----
+    // ---- a jump waiting for its spot: on the timeline, not a banner ----
     private val jumpLabel: TextView = activity.findViewById(R.id.jump_label)
     private var jumpTo: Long? = null
     /** The controls are "hidden" but the timeline stays, same size and place, while a jump waits */
@@ -307,7 +307,7 @@ class PlayerControls(
             }
         })
         line.accent = accent
-        // scrub card: square corners (Bikram) with a 2 dp edge around the picture; the time on a surface chip
+        // scrub card: square corners with a 2 dp edge around the picture; the time on a surface chip
         scrubPic.background = android.graphics.drawable.GradientDrawable().apply {
             setColor(dev.icaruslab.marquee.marquee.Ui.BG); setStroke(dp(2), dev.icaruslab.marquee.marquee.Ui.TEXT)
         }
@@ -377,7 +377,7 @@ class PlayerControls(
         }
     }
 
-    /** The buttons' size: 40 dp on a TV (Bikram, 2026-12-03: smaller, they took too much space), less on a narrow screen */
+    /** The buttons' size: 40 dp on a TV, less on a narrow screen */
     override fun fit(widthDp: Int) {
         val count = buttons.count { it.visibility != View.GONE }.coerceAtLeast(1)
         val edge = dp(minOf(40, widthDp / count - 4))
@@ -455,7 +455,7 @@ class PlayerControls(
             chrome(true)
             // back to the button last used, while it's still there
             (lastFocus.takeIf { it.isShown } ?: play).requestFocus()
-            // Info comes back open when it was left open on this TV (Bikram, 2026-12-09)
+            // Info comes back open when it was left open on this TV
             if (Prefs.on(INFO_KEY, false) && infoBox.visibility != View.VISIBLE) toggleInfo()
         }
         poke()
@@ -555,7 +555,7 @@ class PlayerControls(
     }
 
     /**
-     * Stats > Connection > Thumbnail Scrubbing (Bikram, 2026-12-02). Status is what scrubbing can use now: "Not available"
+     * Stats > Connection > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available"
      * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 · 32%", with
      * "· waiting for buffer" while making waits for playback, or why none are made ("Not made: …", "Failed: …").
      */
@@ -574,7 +574,7 @@ class PlayerControls(
         val progress = when {
             complete -> "$shown/$shown · 100%"
             makerNote != null -> makerNote
-            // which pass runs (Bikram, 2026-12-09): "Every minute · 9/70" first, then "Every 10 s · 221/699 · 32%"
+            // which pass runs: "Every minute · 9/70" first, then "Every 10 s · 221/699 · 32%"
             p != null && total != null && p.minutes > 0 && !p.coarse -> "Every minute · ${p.minutesDone}/${p.minutes}" + if (p.waiting) " · waiting for buffer" else ""
             p != null && total != null -> (if (p.minutes > 0) "Every 10 s · " else "") + "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
             p != null && p.reading -> "Reading the film's index"
@@ -614,7 +614,7 @@ class PlayerControls(
         return side.back()
     }
 
-    // ---- the gear: one menu for sound, subtitle look, speed and picture (Bikram, 2026-12-08) ----
+    // ---- the gear: one menu for sound, subtitle look, speed and picture ----
 
     private fun speedName(speed: Float) = if (speed == 1f) "Normal" else "${speed}x"
     private fun audioNow(): String = exo.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.let { g ->
@@ -691,7 +691,7 @@ class PlayerControls(
         return number
     }
 
-    // ---- Subtitles: its own button (Bikram, 2026-12-08) ----
+    // ---- Subtitles: its own button ----
 
     private fun showSubtitles(from: View) = side.open(from, "Subtitles") {
         // a subtitle found later shows over the picture, not as one of the player's tracks
@@ -974,7 +974,7 @@ class PlayerControls(
     private fun linkStatus() = link.verdict(exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exo.playWhenReady)
 
     /**
-     * Live TV's Connection (Bikram, 2026-12-06): not judged by buffer size (live can't buffer past the live edge) but by
+     * Live TV's Connection: not judged by buffer size (live can't buffer past the live edge) but by
      * whether pieces come faster than they play, the longest gap with nothing coming, and the cushion behind live that
      * rides those gaps out (LiveLink, LiveCushion).
      */
@@ -998,15 +998,14 @@ class PlayerControls(
             )
         // debug builds: the rows as the panel shows them, for the emulator checks (no address)
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("stats connection $status | " + rows.joinToString(" | ") { "${it.first}: ${it.second}" })
-        // the last 30 s as bars, one a second, with a dashed line at what the stream needs (Bikram's card, 2026-12-06)
+        // the last 30 s as bars, one a second, with a dashed line at what the stream needs
         val seconds = link.lastSeconds()
         val needs = needsBits()
         val chart = seconds.takeIf { s -> s.any { it > 0 } }?.let { s ->
             StatsPanel.Chart(s, needs, listOfNotNull(
                 "Last 30 s · each bar = 1 s",
                 needs?.let { "- - -  stream needs %.0f Mbps".format(it / 1_000_000f) },
-                // nothing came because nothing was wanted: the buffer is full and the player isn't loading (Bikram's card,
-                // 2026-12-06: near-zero bars beside Smooth read like a dead link)
+                // nothing came because nothing was wanted: the buffer is full and the player isn't loading
                 if (needs != null && link.peakBits() < needs / 10 && !exo.isLoading && exo.playbackState == androidx.media3.common.Player.STATE_READY)
                     "Nothing needed: buffer full (%.0f s loaded)".format(ahead)
                 else "Busiest second: %.0f Mbps".format(link.peakBits() / 1_000_000f),
@@ -1079,8 +1078,7 @@ class PlayerControls(
     }
 
     // ---- What Marquee costs the TV: memory and CPU (the TV keeps the GPU's load private) ----
-    // Read on a background thread about once a second while the stats show (Bikram, 2026-12-03: the main thread only
-    // draws); the panel shows the last reading.
+    // Read on a background thread about once a second while the stats show; the panel shows the last reading.
     private var cpuTicks = -1L
     @Volatile private var cpuText: String? = null
     @Volatile private var pss = 0L

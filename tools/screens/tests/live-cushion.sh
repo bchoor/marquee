@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live TV cushion (Bikram, 2026-12-06: smooth live TV on spiky lines; /mnt/project-files/live-smooth/criteria.md).
+# Live TV cushion.
 # Stand-in only: tools/screens/live-cushion-standin.py, a live HLS channel of 2 s segments whose line can be made to
 # give nothing for a while (a gap). CH=1: the playlist gives clock times (Media3's own speed control); CH=2: it doesn't
 # (most IPTV playlists: Marquee's own control). Run both, on two emulators at once: CH=1 ... and CH=2 ADB_SERIAL=... PORT=8098

@@ -32,10 +32,10 @@ data class CardLook(val poster: Pair<Int, Int> = 112 to 168, val posterCompact: 
 class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: (Item) -> Unit, private val onOpen: (Item) -> Unit,
                    /** Home's rows use smaller cards, so the first two rows show whole, year and rating included */
                    private val compact: Boolean = false,
-                   /** Sports: the name and date go under the picture, never over its art (Bikram, 2026-12-04) */
+                   /** Sports: the name and date go under the picture, never over its art */
                    override val below: Boolean = false,
                    /**
-                    * Continue watching (Bikram, 2026-12-11, option B): the words under the picture, the bar inside the focus
+                    * Continue watching: the words under the picture, the bar inside the focus
                     * ring, the episode's name on the focused card, and no grow on focus (a grown card clips at the screen edge)
                     */
                    override val resume: Boolean = false,

@@ -149,7 +149,7 @@ object Api {
         return when {
             // the live sports add-on's catalogs change by the minute: never kept (Sports keeps them 2 min in memory)
             path.contains("/catalog/") && liveBases.any { url.toString().startsWith(it) } -> -1
-            // SerioussportSync's catalogs: new events show within 10 min (Bikram, 2026-12-06)
+            // SerioussportSync's catalogs: new events show within 10 min
             path.contains("/catalog/") && shortLived.any { url.toString().startsWith(it) } -> Sports.freshSecs()
             url.host == "api.themoviedb.org" -> 6 * 3600
             path.contains("/stream/") || path.contains("/subtitles/") -> -1

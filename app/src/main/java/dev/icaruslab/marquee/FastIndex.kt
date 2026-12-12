@@ -26,7 +26,7 @@ import dev.icaruslab.marquee.marquee.MkvIndex
 import dev.icaruslab.marquee.marquee.Ebml
 
 /**
- * Fast start (Bikram, 2026-12-04): a cold file answers its first bytes fast but can take 1 to 3 minutes to
+ * Fast start: a cold file answers its first bytes fast but can take 1 to 3 minutes to
  * answer a read far into it, the index at the end of a Matroska file (its Cues) included. So:
  * - the picture starts at once, without the index (R1): the file is read from the front, and a seek before the index
  *   lands by byte position, read on to the next cluster (R3);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live TV subtitles (Bikram, 2026-12-03): off by default (live captions often run late); turned on for a given channel
+# Live TV subtitles: off by default (live captions often run late); turned on for a given channel
 # from the player Subtitles menu, and the TV remembers that channel (SQLite).
 # Stand-in only: a local server with HLS channels, each with an English WebVTT subtitle track
 # (channel 1 tagged English and marked DEFAULT=YES; channel 2 with no language tag, like the Pluto copies).

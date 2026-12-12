@@ -341,7 +341,7 @@ object Nuvio {
     /**
      * The profile's progress as Nuvio keeps it (sync_pull_watch_progress: position and duration in ms, last_watched in
      * epoch ms), shaped as Stremio library entries so Continue watching reads it as it reads the Stremio library
-     * (Bikram, 2026-12-03: Continue watching from the profile's own account). One entry per title, its latest play;
+     *. One entry per title, its latest play;
      * a title past 90% is left out, as Nuvio does. Names and posters come from the add-ons' details.
      */
     suspend fun progress(key: String): List<JSONObject> = withContext(Dispatchers.IO) {
@@ -370,7 +370,7 @@ object Nuvio {
     }
 
     /**
-     * Keeps a spot in the profile's Nuvio progress too (Bikram, 2026-12-03: "it needs to be both"), from a Stremio
+     * Keeps a spot in the profile's Nuvio progress too, from a Stremio
      * library entry: a spot left part-way is pushed (sync_push_watch_progress), a finished or dropped one (spot 0)
      * is deleted (sync_delete_watch_progress). Keys as Nuvio writes them: the IMDb id for a film,
      * "<id>_s<season>e<episode>" for an episode.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sports FOLLOWING (Bikram's card 2026-12-06: "Build FOLLOWING + chevron fix"), under 2 minutes, stand-ins only
+# Sports FOLLOWING, under 2 minutes, stand-ins only
 # (sports-live-standin.py, PANELS=1; files gsw-live and lal-over move Warriors @ Suns to live and end Lakers @ Celtics).
 #  Q1 long OK on a live or upcoming game: "Follow game", no My List; picking it follows; on a followed game "Unfollow" removes it
 #  Q2 two followed games: Sports opens with FOLLOWING=2 on top, open, listing them; panel 2 shows only them

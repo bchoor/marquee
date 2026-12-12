@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The quick card check (Bikram, 2026-11-29): only criteria C1-C4 of "Polish the Collections and show cards", on the
+# The quick card check: only criteria C1-C4 of "Polish the Collections and show cards", on the
 # emulator, in under 2 minutes. Opens the Middle-earth collection and Breaking Bad straight from adb (debug builds
 # export the title page) and reads the view tree (uiautomator) for each criterion:
 #   C1  Down to the next film while its details are held back: skeleton bars on the new card, then the real words,

@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * The subtitle dimming picked in the player (Subtitles → Appearance) for one film or one episode
- * (Bikram, 2026-12-03); one with no pick follows Settings → Subtitles → Dim on HDR and Dolby Vision.
+ *; one with no pick follows Settings → Subtitles → Dim on HDR and Dolby Vision.
  */
 object SubDimMemory {
     private const val PREFS = "sub-dim-picks"

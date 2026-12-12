@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live TV redesign (Bikram, 2026-12-03; approved mockups marquee/live-tv-redesign/mockups.md v1.2). One run, under 2 minutes.
+# Live TV redesign. One run, under 2 minutes.
 # Stand-in only: a local server with a playlist of our own group (US News, 9 channels) plus "Pluto TV / Reality",
 # "Pluto TV / Movies" and "Roku / News", a test film and a small guide. Read from uiautomator dumps, the debug log
 # (tag MarqueeLive) and the app's SQLite store (databases/marquee.db via tools/screens/store.py). Criteria (criteria.md):
@@ -14,10 +14,10 @@
 #  C8  Down: buttons Recent, Favorites, TV guide, Clear; 8 cards; Right x7 moves the strip so the focused card is shown
 #  C9  Favorites button shows the favourites in the same row
 #  C10 Clear asks; Yes empties Recent
-#  C15 single OK while watching shows the info card: the controls with Info open (Bikram, 9:51 AM PT)
+#  C15 single OK while watching shows the info card: the controls with Info open
 #  C12 player menu in Live TV: a LIVE button, no -10 s / +10 s
 #  C14 Info in Live TV: the overlay shows the channel and its programme
-#  C18 player buttons are 40 dp (Bikram's card: smaller)
+#  C18 player buttons are 40 dp
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"

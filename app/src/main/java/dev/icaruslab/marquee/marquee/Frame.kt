@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /*
- * The frame every screen sits in, as approved in the UI system (Bikram, 2026-11-27):
+ * The frame every screen sits in, as approved in the UI system:
  *
  *   ┌──────┬────────────────────────────────────────────────┬─────────┐
  *   │ side │ page line (browse pages with controls)         │ filter  │
@@ -278,7 +278,7 @@ abstract class PageActivity : AppCompatActivity() {
         val count = list.adapter?.itemCount ?: 0
         return when (dir) {
             // Up/Down land on the card straight above/below on screen, never on the same number: each row keeps its
-            // own scroll, so poster 15 in a scrolled row sits over poster 5 in the next (Bikram, 2026-12-06)
+            // own scroll, so poster 15 in a scrolled row sits over poster 5 in the next
             View.FOCUS_UP -> (r > 0).also { if (it) focusNear(rows, r - 1, card) }
             View.FOCUS_DOWN -> (r < rowCount - 1).also { if (it) focusNear(rows, r + 1, card) }
             View.FOCUS_LEFT -> (c > 0).also { if (it) focusAt(list, c - 1) }
@@ -378,8 +378,7 @@ abstract class PageActivity : AppCompatActivity() {
     /**
      * Puts the remote in [z]: where it was, else the zone's entry. False when the zone has nothing to land on.
      * A list whose cards are changing (new rows given, not yet laid out) is landed on once its layout is done, by
-     * position in its data, never on whatever views the last frame left (Bikram, 2026-12-06: Search's Down pressed
-     * the frame its first row came in found no card and did nothing; emulator proof, 1 of 36 presses).
+     * position in its data, never on whatever views the last frame left.
      */
     fun focus(z: Zone, waited: Boolean = false): Boolean {
         if (!z.root.isShown) return false
@@ -562,7 +561,7 @@ abstract class PageActivity : AppCompatActivity() {
     private val hideExit = Runnable { exitNote.animate().alpha(0f).setDuration(200).withEndAction { exitNote.visibility = View.GONE }.start() }
 
     /**
-     * Back on the open menu (Bikram, 2026-12-04, "Three from rows"): from the rows Back opens the menu, the next Back
+     * Back on the open menu: from the rows Back opens the menu, the next Back
      * shows "Press Back again to exit", and a Back while it shows ends Marquee
      */
     private fun askExit() {
@@ -575,7 +574,7 @@ abstract class PageActivity : AppCompatActivity() {
     }
 
     /**
-     * Marquee closes for real (Bikram: "if I exit with back, then it should kill the app"): the task goes and the
+     * Marquee closes for real: the task goes and the
      * process ends, so the next start is a cold start on Who's watching?. The kill runs on the main looper, never on a
      * view of the closing window (#225 posted it on one and it never ran).
      */
@@ -592,7 +591,7 @@ abstract class PageActivity : AppCompatActivity() {
         android.os.Trace.beginSection("mq.key ${event.keyCode} wait=${wait}ms"); android.os.Trace.endSection()
         val root = window.decorView
         val cookie = (now % Int.MAX_VALUE).toInt()
-        // Async trace sections exist from API 29; the Cube runs 28 (NoSuchMethodError on every key)
+        // Async trace sections exist from API 29; older devices run 28 (NoSuchMethodError on every key)
         val async = android.os.Build.VERSION.SDK_INT >= 29
         if (async) android.os.Trace.beginAsyncSection("mq.keyToDraw", cookie)
         val l = object : android.view.ViewTreeObserver.OnDrawListener {
@@ -1097,7 +1096,7 @@ class Sheet(private val ctx: android.content.Context, title: String) {
     }
 
     /**
-     * A multi-select group (Bikram, 2026-11-29: the filter framework). Nothing ticked means all; OK
+     * A multi-select group. Nothing ticked means all; OK
      * ticks or unticks one chip, any number per group, and the ticked chips are an include list.
      * [ticked] reads what's ticked now; [changed] gets the new set. No "Any" chip: none ticked is all.
      */
@@ -1186,7 +1185,7 @@ class Sheet(private val ctx: android.content.Context, title: String) {
  * the rest muted; an IMDb or TMDB score has its number in white; Rotten Tomatoes is red.
  */
 class MetaLine(private val ctx: android.content.Context, private val sizeSp: Float = 13f,
-               /** The language tag spelled out in capitals ("HINDI"), not its code ("HI"): the Modern skin (Bikram, 2026-12-12) */
+               /** The language tag spelled out in capitals ("HINDI"), not its code ("HI"): the Modern skin */
                private val fullLanguage: Boolean = false) {
     /** One line that never wraps: genre chips that do not fit its width are not drawn (the rest of the line is as before) */
     private class Line(ctx: android.content.Context) : LinearLayout(ctx) {
@@ -1218,7 +1217,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         // its height is kept while empty, and is a genre chip's height from the start, so chips that arrive with the
-        // details never make it taller and nothing under it moves (Bikram, 2026-12-06: the rows jumped 7 px on every move)
+        // details never make it taller and nothing under it moves
         minimumHeight = maxOf((sizeSp * ctx.resources.displayMetrics.scaledDensity * 1.2f).toInt(),
             ((sizeSp - 1f) * ctx.resources.displayMetrics.scaledDensity * 1.3f).toInt() + ctx.dp(CHIP_PAD_TOP + CHIP_PAD_BOTTOM) + ctx.dp(1))
     }
@@ -1236,7 +1235,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             val t = when {
                 i == 0 && lead && p.first().isDigit() -> ctx.label(p, sizeSp, Ui.TEXT, bold = true)
                 p.startsWith("🍅") -> ctx.label(p, sizeSp, Ui.RT, bold = true)
-                // Metacritic as a small MC chip and its score, so it fits a long line (Bikram, 2026-11-29)
+                // Metacritic as a small MC chip and its score, so it fits a long line
                 p.startsWith("Metacritic ") -> LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1254,13 +1253,13 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
             view.addView(t, lp(i == 0))
             n++
         }
-        // the title's original language as an outlined tag before the genres (Bikram, 2026-12-06: Hindi, English)
+        // the title's original language as an outlined tag before the genres
         // the tag is hidden for the viewer's own language: Settings audio, else Settings subtitles, else the system's
-        // (Bikram, 2026-12-06: hide the default language so it scales; 2026-12-11: two-letter code, no globe)
+        //
         val home = Tmdb.languageName(Prefs.homeLanguage)
         if (language.isNotBlank() && !language.equals(home, true)) { view.addView(langTag(language), lp(view.childCount == 0).apply { if (view.childCount > 0) marginStart = ctx.dp(10) }); n++ }
         line.chipStart = if (genres.isEmpty()) Int.MAX_VALUE else n   // other code adds children to some lines: only our chips are ever dropped
-        // chips in the line's own size, like "IMDb", close together, a little after the rest (Bikram, 2026-12-06)
+        // chips in the line's own size, like "IMDb", close together, a little after the rest
         genres.take(3).forEachIndexed { i, g ->
             view.addView(chip(g), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 if (view.childCount > 0) marginStart = ctx.dp(if (i == 0) 10 else 5)

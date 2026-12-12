@@ -57,7 +57,7 @@ if [ ! -s h1080/s100.ts ]; then
   wait
 fi
 ffmpeg -loglevel error -y -i "$DIR/art/tos-backdrop.jpg" -frames:v 1 -vf "crop=720:720,scale=200:200" logo.png
-# the Live TV tour (Bikram, 2026-12-09: groups, playlists, favourites, recents, sources and a guide): 90 s of each film as
+# the Live TV tour: 90 s of each film as
 # its own channel's segments, 720p and 1080p (f/<film>/h720, f/<film>/h1080), and a logo from its own frames
 for film in bbb:bbb_sunflower_1080p_30fps_normal.mp4:60 sintel:Sintel.2010.1080p.mkv:120 ed:ed_hd.avi:200 tos:tears_of_steel_1080p.mov:300; do
   key=${film%%:*}; rest=${film#*:}; src=${rest%%:*}; at=${rest##*:}

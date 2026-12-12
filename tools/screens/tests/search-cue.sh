@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Search: focus, searching cue and Trakt person ids (marquee PR, Bikram 2026-12-06), checks C2, C3, C5-C9 of
+# Search: focus, searching cue and Trakt person ids (marquee PR, the maintainer 2026-12-06), checks C2, C3, C5-C9 of
 # /mnt/project-files/search-focus/criteria.md. C1 is tools/screens/search-down-proof.sh. Under 2 minutes.
 # Stand-ins: the debug build's preview add-ons and TMDB sample (people answer 6 s late: testPeopleMs), and
 # tools/screens/trakt-standin.py for Trakt's /people calls.

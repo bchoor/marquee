@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Smooth lists check (AGENTS.md, Bikram 2026-11-29): the main thread only draws.
+# The Smooth lists check (AGENTS.md, the maintainer 2026-11-29): the main thread only draws.
 # Opens Home, a show (Breaking Bad) and a collection (Middle-earth) with no key presses. Debug builds log, for each
 # page's first 15 s, every main-thread message over 16 ms with the app work inside it (MainWatch). It fails when one
 # of them holds a redraw of a card that changed nothing (mq.bind.same, C1) or an add-on, TMDB or collection answer

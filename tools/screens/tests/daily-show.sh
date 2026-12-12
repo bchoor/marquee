@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Daily-show source filter (Bikram, 2026-12-04: Jeopardy listed "sources that are outside of the dates").
+# Daily-show source filter.
 # Stand-in add-on (debug hook testDaily): "1" rows go through the episode filter, "raw" they do not (fail-first).
 # Opens each page as an episode page, counts the source cards on screen (uiautomator) and reads the kept file names (MarqueeDaily log).
 #  C1 Jeopardy tt0159881:2026:204 (Dec 1): exactly 3 cards, the two 2026.12.01 files and the undated Special

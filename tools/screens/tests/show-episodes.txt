@@ -1,4 +1,4 @@
-# Show page episode rows (Bikram, 2026-11-30: the old rows, three fixes), criteria R1-R4.
+# Show page episode rows, criteria R1-R4.
 # Breaking Bad, S3 E1 finished (debug testWatched), so S3 E2 is up next.
 # R1: the page opens with the remote on the S3 E2 row, marked up next
 open: OPENSHOW READY:Season_3 FOCUSHAS:E2__·

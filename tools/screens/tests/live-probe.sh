@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Live TV source checks (Bikram, 2026-12-06: "do a quick ping of those sources ... lazily", "then we ask the user if they
-# want to switch", "there's also language"; /mnt/project-files/live-smooth/criteria.md C6-C11). Stand-in only:
+# Live TV source checks. Stand-in only:
 # tools/screens/live-cushion-standin.py's /m/ and /one/ sources (HLS with clock times, 2 s segments of about 8 Mbps,
 # 720p and 1080p). Each source's line speed is in its address (/m/<height>-<lang>-<Mbps>/). One emulator at a time.
 #  Run A, channel 1 = 720p English at 10 Mbps | 1080p Spanish at 10 Mbps | 1080p English at 24 Mbps; source 1 gets a
@@ -15,9 +14,9 @@
 #  Run D, 1080p English | 720p English | 1080p Spanish, all 24 Mbps: C10 "none better", no offer
 #  Run E, on a host allowing one stream: 720p English 24 | 720p English 30 | 1080p English 30:
 #   C11 a 429 on source 2 skips only that source: source 3 is still checked (was: no request at all for it; changed 2026-12-07,
-#       Bikram: no bans), source 1's segments keep coming and no stall after the 429
+#       the maintainer: no bans), source 1's segments keep coming and no stall after the 429
 #  Run F, 720p Spanish | 720p English: C12 while "Better source found" shows, the arrows (Right, Up, Left) stay on it (no panel
-#     opens, the offer stays) and OK then switches (Bikram, 2026-12-07 on the Sony: "there was no way to get focus on it")
+#     opens, the offer stays) and OK then switches
 set -u
 OUT=${OUT:-screens}
 PORT=${PORT:-8098}

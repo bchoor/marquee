@@ -161,7 +161,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /**
      * A sports game: the first source plays as soon as one is in (the add-on answers with what it has by its wait), the
-     * game is asked again for the rest while it plays, and a source with no picture in 8 s moves on (Bikram, 2026-12-07)
+     * game is asked again for the rest while it plays, and a source with no picture in 8 s moves on
      */
     private fun tuneSports(c: Live.Channel, at: Int) {
         dead = false
@@ -233,7 +233,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /**
      * A source picked in the panel that isn't known to work: the game keeps playing while it is checked, and it plays only
-     * once the check answers (Bikram, 2026-12-07 card "Switch only when it works"); one checked lately plays at once
+     * once the check answers; one checked lately plays at once
      */
     private var pickKey: String? = null
     private fun pickSource(c: Live.Channel, i: Int) {
@@ -305,7 +305,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun failedSports(c: Live.Channel): Boolean {
         handler.removeCallbacks(noPicture)
         c.copies.getOrNull(copy)?.let { SportsLive.failed(it.key, "source ${copy + 1}"); tried += it.key }
-        // a source whose check answered goes before an unchecked one (Bikram's mechanism: known good, then try, known bad skipped)
+        // a source whose check answered goes before an unchecked one
         val back = c.copies.indexOfFirst { it.key == worked && it.key !in tried }.takeIf { it >= 0 }
         val next = back ?: SportsLive.order(c.copies).filter { c.copies[it].key !in tried && !sources.bad(it) }.sortedBy { if (LiveProbe.known(c.copies[it].url) != null) 0 else 1 }.firstOrNull()
         if (next == null) {
@@ -335,12 +335,12 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private class PaneRow(val kind: Int, val key: String, val text: String, val count: Int)
 
     /**
-     * The groups panel (Bikram, 2026-12-03): the TV guide button, Favorites, Recent, then each playlist switched on;
+     * The groups panel: the TV guide button, Favorites, Recent, then each playlist switched on;
      * only the open playlist shows its groups ("almost like an accordion").
      */
     private fun paneRows(): List<PaneRow> {
         if (sports) {
-            // Sports (Bikram, 2026-12-07): FOLLOWING and SPORTS as playlists, their groups under them, no guide, favourites or recent
+            // Sports: FOLLOWING and SPORTS as playlists, their groups under them, no guide, favourites or recent
             val gs = allGroups()
             val out = ArrayList<PaneRow>()
             for (pl in listOf(SportsLive.FOLLOWING, SportsLive.SPORTS)) {
@@ -391,10 +391,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /** Back: closes what's open (true), or nothing was open (false) */
     fun back(): Boolean = if (sources.offering && (s == S.NONE || s == S.BANNER)) { sources.stay(); true } else when (s) {
-        // Back while watching opens Marquee's side menu over the channel (Bikram, 2026-11-27); a page picked there leaves Live
+        // Back while watching opens Marquee's side menu over the channel; a page picked there leaves Live
         S.NONE, S.BANNER -> { openRail(fromPlayback = true); true }
         S.GROUPS -> { s = S.LIST; render(); true }
-        // Back on the menu that Back opened leaves the player (Bikram: a second Back exits); closing it only put the next Back on the menu again
+        // Back on the menu that Back opened leaves the player; closing it only put the next Back on the menu again
         S.RAIL -> { if (railFromPlayback) host.leave() else { s = S.GROUPS; render() }; true }
         S.SOURCES -> { if (srcFrom == S.LIST) { s = S.LIST; render() } else close(); true }
         else -> { close(); true }
@@ -423,7 +423,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private var okHeld = false
     fun key(e: KeyEvent): Boolean {
         val code = e.keyCode
-        // OK acts when let go; held, it turns the channel's favourite on or off instead (Bikram, 2026-12-03: "a long OK")
+        // OK acts when let go; held, it turns the channel's favourite on or off instead
         // (decided when OK goes down: an OK that opened a panel must not act again in it when let go)
         val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
         // the "Better source found" offer takes OK while nothing else is open
@@ -467,7 +467,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         else -> null
     }
 
-    /** Hold OK on a source: checked again now (Bikram, 2026-12-07: "hold-ok"); only the game playing has checks running */
+    /** Hold OK on a source: checked again now; only the game playing has checks running */
     private fun recheck() {
         val c = srcChannel ?: return
         if (c.id != playing?.id) { c.copies.getOrNull(srcIdx)?.let { LiveProbe.forget(it.url) }; host.flash("Checked when ${c.name} plays"); return }
@@ -498,7 +498,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         val chDown = code == KeyEvent.KEYCODE_CHANNEL_DOWN || code == KeyEvent.KEYCODE_PAGE_DOWN
         when (s) {
             S.NONE, S.BANNER -> when {
-                // Single OK shows the info card, as with films; long OK is the favourite (Bikram, 2026-12-03 9:51 AM PT)
+                // Single OK shows the info card, as with films; long OK is the favourite
                 // sports: OK after every source failed (or none came) asks again now
                 ok && sports && dead -> { if (repeat == 0) retryNow() }
                 ok -> { if (repeat == 0) { close(); host.showInfo() } }
@@ -610,7 +610,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_RIGHT -> downBtn = (downBtn + 1).coerceAtMost(btns.size - 1)
                     downRow == 0 && ok -> { if (repeat == 0) btns.getOrNull(downBtn)?.second?.invoke(); return true }
                     // Down from the buttons: to the cards, or straight to the player menu when there are none, as from the
-                    // cards (Bikram, 2026-12-03: "a consistent affordance")
+                    // cards
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (list.isNotEmpty()) downRow = 1 else { toMenu("button ${btns.getOrNull(downBtn)?.first}"); return true } }
                     downRow == 0 && code == KeyEvent.KEYCODE_DPAD_UP -> { close(); return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> recentIdx = (recentIdx - 1).coerceAtLeast(0)
@@ -678,7 +678,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private class Side(val name: String, val note: String, val state: String = "", val head: String? = null, val go: (() -> Unit)?)
 
     /**
-     * The right pane (Right while watching; Bikram, 2026-12-03: "manage our playlist and guides ... turn on and turn
+     * The right pane (Right while watching; the maintainer, 2026-12-03: "manage our playlist and guides ... turn on and turn
      * off the different playlists"): every playlist with its channels and on/off, adding one, the guide, and settings.
      */
     private fun sideItems(): List<Side> {
@@ -723,7 +723,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     /** The Down row's cards: recent channels (the playing one left out) or favourites */
     private fun downList() = if (downTab == 1) Live.favorites() else Live.recent().filter { it.id != playing?.id }
 
-    /** The Down row's buttons (Bikram, 2026-12-03: one row for the guide, favourites and recent; a way to clear them) */
+    /** The Down row's buttons */
     private fun downButtons(): List<Pair<String, () -> Unit>> = listOfNotNull(
         Live.RECENT to { downTab = 0; recentIdx = 0; downRow = 1; render() },
         "Favorites" to { downTab = 1; recentIdx = 0; downRow = 1; render() },
@@ -977,7 +977,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val f = i == srcIdx
             val on = c.id == playing?.id && i == copy
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
-            // chips: the number, then the language when the name or the check says it (Bikram, 2026-12-07 mock)
+            // chips: the number, then the language when the name or the check says it
             row.addView(act.badge("${i + 1}", Badge.STRONG), LinearLayout.LayoutParams(act.dp(28), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
             val lang = SportsLive.langOf(c.copies[i].key) ?: LiveProbe.known(c.copies[i].url)?.lang?.takeUnless { it.isEmpty() || it == "und" }?.take(2)?.uppercase()
             lang?.let { row.addView(act.badge(it, Badge.TAG), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) }) }
@@ -1067,7 +1067,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         recentBox.addView(top)
         downPane.clear()
         if (list.isEmpty()) recentBox.addView(act.label(if (downTab == 1) "Hold OK on a channel to add it to Favorites" else "Channels you watch show here", 15f, Ui.MUTED))
-        // narrower cards; the strip scrolls so the card the remote is on is always whole on screen (Bikram, 2026-12-03)
+        // narrower cards; the strip scrolls so the card the remote is on is always whole on screen
         val cardW = act.dp(140); val gap = act.dp(10)
         for (i in list.indices) {
             val c = list[i]
@@ -1080,7 +1080,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             downPane.add(tile, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap }, focus = f)
         }
         if (list.isNotEmpty()) { recentBox.addView(downPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)); downPane.show() }
-        // the row's own keys where the remote is (Bikram, 2026-12-03: the player's keys belong to OK, not this row)
+        // the row's own keys where the remote is
         val keys = if (downRow == 1 && list.isNotEmpty()) listOf("OK" to "Tune", "Hold OK" to "Favorite", "▲" to "Buttons", "▼" to "Player", "BACK" to "Close")
             else listOf("OK" to "Open", "▼" to if (list.isNotEmpty()) "Channels" else "Player", "▲" to "Close")
         recentBox.addView(act.keyHints(*keys.toTypedArray()).apply { setPadding(0, act.dp(12), 0, 0) })

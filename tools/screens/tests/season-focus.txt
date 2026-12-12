@@ -1,4 +1,4 @@
-# Season focus, Trailers chip, chip-end shading (Bikram, 2026-12-02), criteria C1-C5. Foundation (4 seasons) and The Simpsons (35).
+# Season focus, Trailers chip, chip-end shading, criteria C1-C5. Foundation (4 seasons) and The Simpsons (35).
 # Debug stand-in trailers (tmdb-videos.json): season 1 has one, season 2 a trailer and a teaser.
 # C2: the strip reads Season 1..4 then Trailers, left to right
 open: OPENSERIES:tt0804484 READY:Season_4 WAIT3 ORDER:Season_1,Season_2,Season_3,Season_4,Trailers

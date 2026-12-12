@@ -42,7 +42,7 @@ object Ui {
     const val SHEET = 0xCC0B1026.toInt()
     /** A panel beside an open sheet: almost solid, so the list under it never shows through */
     const val SHEET_PANEL = 0xF50B1026.toInt()
-    // the add-on a source came from, one colour each (Bikram, 2026-11-27): your own server keeps its green
+    // the add-on a source came from, one colour each: your own server keeps its green
     const val EMBY = 0xFF2E7D5B.toInt()
     const val DOWNLOADS = 0xFF9A5B12.toInt()
     const val ADDON_NEUTRAL = 0xFF4A5068.toInt()
@@ -112,15 +112,15 @@ object Ui {
     const val TITLE_LEFT_W_MOVIE = 456
     const val PANEL_W_MOVIE = 380
     // shorter than 16:9 (was 256) so the story, the people, the buttons and the whole cast row fit on screen
-    // above the TV's safe bottom edge (Bikram, 2026-12-06: the cast's parts were cut off at the bottom)
+    // above the TV's safe bottom edge
     const val MOVIE_BANNER_H = 128
     /** Thumbs up (green) and thumbs down (red), filled while set */
     const val THUMB_UP = GO
     const val THUMB_DOWN = 0xFFFF5A5A.toInt()
-    /** The same thumbs, muted, beside a poster's rating (Bikram, 2026-12-06: "not too prominent") */
+    /** The same thumbs, muted, beside a poster's rating */
     const val THUMB_UP_MUTED = 0xFF3E7A52.toInt()
     const val THUMB_DOWN_MUTED = 0xFF8A3A3A.toInt()
-    /** Genre chips on the meta line (Bikram, 2026-12-06: a little colour): text and a soft fill per genre family */
+    /** Genre chips on the meta line: text and a soft fill per genre family */
     val CHIP_WARM = 0xFFF0C49A.toInt() to 0x33D9894A
     val CHIP_PLUM = 0xFFE3B8D9.toInt() to 0x33B0609E
     val CHIP_TEAL = 0xFFA9E3D6.toInt() to 0x3349B39E
@@ -226,7 +226,7 @@ object Ui {
 }
 
 /**
- * One key hint, the app's only way to name a key (Bikram, 2026-11-27: like the Stats for nerds chips):
+ * One key hint, the app's only way to name a key:
  * the key as a small grey chip, then what it does. [key] "PLAY" draws the remote's ▶ key, "BACK" a chevron.
  */
 fun Context.keyHint(key: String, verb: String): LinearLayout = LinearLayout(this).apply {
@@ -289,7 +289,7 @@ fun round(color: Int, radiusDp: Int, ctx: Context, stroke: Int = 0, strokeColor:
 /**
  * A line or block of words. [reserve]: it always takes the height of all its [lines], even when the
  * words are shorter or empty, so text that changes with the remote (a poster's plot, a hero title)
- * never moves what sits under it up and down (Bikram, 2026-11-26: use it for every such text).
+ * never moves what sits under it up and down.
  */
 fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.TEXT, bold: Boolean = false, lines: Int = 1, reserve: Boolean = false) = TextView(this).apply {
     this.text = text
@@ -304,8 +304,7 @@ fun Context.label(text: CharSequence = "", sizeSp: Float = 14f, color: Int = Ui.
 }
 
 /**
- * Grey bars where words are still loading (Bikram, 2026-11-29: skeletons, so moving between cards never
- * waits on details and a card keeps its size when they arrive). One bar per line; the last is shorter.
+ * Grey bars where words are still loading. One bar per line; the last is shorter.
  */
 class Skeleton(private val lines: Int, private val lineH: Float, private val radius: Float) : android.graphics.drawable.Drawable() {
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SKELETON }
@@ -362,7 +361,7 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
 
 /** Grows a little and gets a white ring when the remote is on it (Netflix-style focus) */
 /**
- * The one focus card (Bikram, 2026-12-06): fill, ring and clip are one rounded shape of [radiusDp], so the ring sits on
+ * The one focus card: fill, ring and clip are one rounded shape of [radiusDp], so the ring sits on
  * the card's own edge; the ring is 3 dp white over everything (accent while OK is held), and the card grows by [Ui.GROW].
  * [fill] is the card at rest, [focusFill] under the remote (a cast card fills only when focused).
  */
@@ -394,8 +393,7 @@ fun View.focusGrow(scale: Float = 1.06f) {
 }
 
 /**
- * The card on the remote gets a touch brighter (Bikram, 2026-11-26: a white wash muted the
- * poster's colours instead). Drawn through a hardware layer only while focused.
+ * The card on the remote gets a touch brighter. Drawn through a hardware layer only while focused.
  */
 fun View.brighten(on: Boolean) {
     if (!on) { setLayerType(View.LAYER_TYPE_NONE, null); return }
@@ -424,7 +422,7 @@ fun View.unclipParents() {
 }
 
 /**
- * The one way to make a scroller (Bikram, 2026-11-26: "the affordance managed centrally").
+ * The one way to make a scroller.
  * Every scroller clips to its own edges, whatever its parents do, so what scrolls out of it is never
  * drawn behind another panel (a focused view unclips its parents, which used to let rows spill).
  * Rows fade out at both edges, and the fade is also the margin a focused item is scrolled to,
@@ -465,7 +463,7 @@ fun vScroll(ctx: Context, content: View) = android.widget.ScrollView(ctx).apply 
 /**
  * Rows the remote moves through by index, not by Android focus (Live TV's panes, guide and Down row): every row is
  * added, and the pane scrolls so the remote's row is always whole on screen, with one row's room past it, before
- * the frame is drawn. The one way such a pane scrolls (Bikram, 2026-12-03: "done the right way the first time").
+ * the frame is drawn. The one way such a pane scrolls.
  * Use: [clear], [add] each row (focus = true on the remote's), put [view] in the layout, then [show].
  */
 class PaneList(ctx: Context, private val name: String, private val horizontal: Boolean = false) {
@@ -528,7 +526,7 @@ class PaneList(ctx: Context, private val name: String, private val horizontal: B
 }
 
 /**
- * Debug builds: the fit check (Bikram, 2026-12-06: every page fits the screen). [delayMs] after it is laid out (data in),
+ * Debug builds: the fit check. [delayMs] after it is laid out (data in),
  * logs the lowest focusable view of [root] against the safe bottom (screen − 16 dp): tag MarqueeFit, "ok true|false".
  */
 fun fitCheck(name: String, root: View, delayMs: Long = 4000) {
@@ -563,7 +561,7 @@ fun paneSeen(name: String, v: View, index: Int, count: Int) {
 }
 
 /**
- * Every sideways row of cards scrolls one way (Bikram, 2026-12-06: "one scroll rule"): the row moves only when the
+ * Every sideways row of cards scrolls one way: the row moves only when the
  * focused card would leave it, and then just enough to show that card whole plus a third of the next one, so
  * Left/Right never makes the row jump and the card under the remote is always whole.
  */
@@ -586,14 +584,14 @@ class CardRowLayout(ctx: Context) : androidx.recyclerview.widget.LinearLayoutMan
 
 /** A list or row of cards */
 /**
- * Every list's scroller. A list never holds the remote itself, only its cards do (Bikram, 2026-12-06): RecyclerView is
+ * Every list's scroller. A list never holds the remote itself, only its cards do: RecyclerView is
  * focusable by default, and with no card laid out Android parked the remote on the bare list, where it shows nowhere.
  */
 fun scrollList(ctx: Context) = androidx.recyclerview.widget.RecyclerView(ctx).clipsOwnEdges().apply { isFocusable = false }
 
 /**
  * A round icon button that opens into a pill with its name while the remote is on it ("Trailer",
- * "Add to My List"), and closes back to a circle when the remote moves on (Bikram, 2026-11-26).
+ * "Add to My List"), and closes back to a circle when the remote moves on.
  * The name is its contentDescription, so a button that changes ("On My List") says so.
  */
 /** Debug builds (tools/screens/fold.sh): while [from] is set, views that ask for a layout say who asked, and why */
@@ -783,11 +781,10 @@ fun icon(ctx: Context, res: Int) = ContextCompat.getDrawable(ctx, res)
 @Suppress("unused") private val keep = R.drawable.ic_mq_play
 
 /**
- * The state icons, in one place (Bikram, 2026-11-30: My List and Watched both showed a check, Play and Resume
- * both a triangle). Every screen asks here, so each state has one picture app-wide. Stock Material shapes:
+ * The state icons, in one place. Every screen asks here, so each state has one picture app-wide. Stock Material shapes:
  * My List = bookmark_add / bookmark_added, Watched = visibility (an eye), Play = play_arrow, Resume = resume,
  * Play from the start = restart_alt, Replace your copy = swap_horiz.
- * The two toggles read from the icon alone (Bikram, 2026-11-30): off is the outline shape in grey, on is the
+ * The two toggles read from the icon alone: off is the outline shape in grey, on is the
  * filled shape in its colour (My List the accent, Watched green), and the name says the state.
  */
 object Icons {
@@ -908,13 +905,13 @@ object MainWatch {
 }
 
 /**
- * A title too long for its card scrolls once while [on] (Bikram, 2026-11-29), then rests at its start; off, it ends
+ * A title too long for its card scrolls once while [on], then rests at its start; off, it ends
  * in "…". Android's own TextView marquee: a title that fits never moves.
  */
 fun TextView.scrollOnce(on: Boolean) {
     // maxLines = 1 alone still wraps, so the marquee never starts and the second line is cut off.
     // setSingleLine(true) is API 1; it installs SingleLineTransformationMethod (API 1 getter), which tells
-    // us it was done without the API 29+ isSingleLine getter that crashed the Cube.
+    // us it was done without the API 29+ isSingleLine getter that crashed older devices.
     if (transformationMethod !is android.text.method.SingleLineTransformationMethod) setSingleLine(true)
     marqueeRepeatLimit = 1
     val e = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END

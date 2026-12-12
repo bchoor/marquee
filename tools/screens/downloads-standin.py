@@ -24,7 +24,7 @@ Every call is logged to LOGFILE as "METHOD path" (grabs as "GRAB item release ti
 links and bodies are never logged.
 KINDS=movie (or any comma list) limits the kinds the extension takes (sports-page.sh: no events).
 DEMO_FILM="tt2285752|Tears of Steel|Tears.of.Steel.2012" (README clip, tools/demo): that film's releases carry its name, a grab
-of it downloads at a home line's speed (25 to 60 MB/s, changing a little every second; Bikram, 2026-12-09: "675 megabytes per
+of it downloads at a home line's speed (25 to 60 MB/s, changing a little every second; the maintainer, 2026-12-09: "675 megabytes per
 second just doesn't make sense"), its percent and time left following from its size, and once at 100% it is "ready" with its
 file, and DEMO_DONE (a path) is written then, so the stand-in Jellyfin (its DEMO_DONE) lists the film in the library.
   GET  /test/jump?s=<seconds>                 (test only) moves every demo download that many seconds on, so a clip can cut the

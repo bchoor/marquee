@@ -1,7 +1,7 @@
 name: Build
 
 # Builds Marquee's signed APKs, one per processor, kept as the run's artifact "marquee":
-#   marquee-arm32.apk  32-bit ARM (armeabi-v7a): the Bravia, the Fire TV Cube and most TVs
+#   marquee-arm32.apk  32-bit ARM (armeabi-v7a): most TVs
 #   marquee-arm64.apk  64-bit ARM (arm64-v8a)
 # and, when the run is started by hand with "play" ticked, the Google Play build (the "play" flavour, see
 # app/build.gradle.kts) as the artifact "marquee-play":

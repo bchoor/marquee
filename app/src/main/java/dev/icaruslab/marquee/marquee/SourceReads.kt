@@ -14,7 +14,7 @@ import timber.log.Timber
 
 /**
  * The one place every read of a film goes through, so playback and scrub pictures never fight over the source
- * (Bikram, 2026-12-01: a server making pictures on its own connections clogged the link when the film was moved).
+ *.
  * - [playback] is the player's own way in: never held back.
  * - [scrub] is the picture maker's: one read at a time, and only while playback has what it needs ([clear]).
  *   At most one request starts every [GAP_MS] (3 a second), and a source that refuses the maker once ([Refused])

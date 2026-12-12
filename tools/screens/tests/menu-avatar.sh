@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Side-menu avatar (Bikram: "whatever avatar is available for a given profile, we should be rendering that").
+# Side-menu avatar.
 # Stand-in Nuvio only (tools/screens/nuvio-standin.py: Ann has a picture, Kids has none); never the live Nuvio.
 #  C1 Nuvio profile with a picture (Ann): the menu's top avatar is that picture, not the letter ring
 #  C2 profile with no picture anywhere (Kids): the menu's top avatar is still the letter ring
