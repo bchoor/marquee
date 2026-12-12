@@ -36,6 +36,7 @@ class ProfilePickerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
+            if (Api.authKey != null) withTimeoutOrNull(3_000) { try { Api.pullStremioProfiles() } catch (_: Exception) { } }
             DeadSources.pull()
             PrefsSync.profiles()
             if (!picked && !gate.pinShown) show()

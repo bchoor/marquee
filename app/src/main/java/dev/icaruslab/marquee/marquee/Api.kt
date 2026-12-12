@@ -280,12 +280,76 @@ object Api {
     /** Signed in to Stremio or to a Nuvio account: either gives the app its add-ons */
     val signedIn get() = authKey != null || Nuvio.signedIn
 
+    // ---- The Stremio account's own profiles (a paid Stremio feature: one account, several profiles) ----
+    /** One profile of the Stremio account: [key] is what this TV and the server call it ("stremio" or "" for the account's own). */
+    class StremioProfile(val id: String, val key: String, val name: String, val master: Boolean, val pin: Boolean)
+
+    /** The account's profiles as last read, its own first; empty for an account with one profile. */
+    val stremioProfiles: List<StremioProfile>
+        get() {
+            val a = try { JSONArray(Prefs.text("stremio_profiles").ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+                StremioProfile(it.optString("id"), it.optString("key"), it.optString("name"), it.optBoolean("master"), it.optBoolean("pin"))
+            }
+        }
+
+    /** The signed-in sub-profile this TV is on, if its current profile is one (never the account's own profile). */
+    private fun subProfile(): StremioProfile? = stremioProfiles.firstOrNull { !it.master && it.key == Extensions.profile }
+
+    /** Reads the account's profiles from Stremio (getUser) and keeps them; an answer with no profiles clears them. */
+    suspend fun pullStremioProfiles() {
+        val key = authKey ?: return
+        val user = try { post("getUser", JSONObject().put("authKey", key)) as? JSONObject } catch (_: Exception) { null } ?: return
+        val map = (user.optJSONObject("premiumPrefs") ?: user.optJSONObject("premium_prefs"))?.let { it.optJSONObject("userProfiles") ?: it.optJSONObject("user_profiles") }
+        val own = user.optString("_id")
+        val out = JSONArray()
+        if (map != null && map.length() > 1) {
+            val ids = map.keys().asSequence().toList().sortedBy { if (it == own) 0 else 1 }
+            val used = mutableSetOf<String>()
+            for (id in ids) {
+                val o = map.optJSONObject(id) ?: continue
+                val name = o.optString("name").ifEmpty { "Stremio" }
+                val master = id == own
+                var k = if (master) (if (Nuvio.signedIn) Extensions.STREMIO else "") else Extensions.profileName("stremio-$name").ifEmpty { "stremio-" + id.takeLast(6) }
+                while (!used.add(k)) k = (k + "-2").take(32)
+                out.put(JSONObject().put("id", id).put("key", k).put("name", name).put("master", master).put("pin", o.optBoolean("hasPin")))
+            }
+        }
+        Prefs.setTextQuiet("stremio_profiles", out.toString())
+    }
+
+    /** The key this profile's library is read with: the account's, or a sub-profile's own (null: not available). */
+    private suspend fun libraryKey(): String? {
+        val sub = subProfile() ?: return authKey
+        Prefs.text("stremio_sub_${sub.id}").ifEmpty { null }?.let { return it }
+        val master = authKey ?: return null
+        val r = try { post("premiumPrefs/authenticateProfile", JSONObject().put("authKey", master).put("profileId", sub.id).put("pin", "")) } catch (_: Exception) { return null }
+        val k = ((r as? JSONObject)?.optString("authKey") ?: (r as? String)).orEmpty().ifEmpty { null } ?: return null
+        Prefs.setTextQuiet("stremio_sub_${sub.id}", k)
+        return k
+    }
+
+    /** A sub-profile's own add-ons (the account's master key reads every sub-profile's) */
+    private suspend fun subAddons(sub: StremioProfile, master: String): List<Addon> {
+        val r = post("premiumPrefs/getProfilesAddons", JSONObject().put("authKey", master)) as? JSONObject ?: return emptyList()
+        val list = r.optJSONObject("profiles")?.optJSONObject(sub.id)?.optJSONArray("addons") ?: return emptyList()
+        return list.objects().mapNotNull { a ->
+            val url = a.optString("transportUrl")
+            val manifest = a.optJSONObject("manifest") ?: return@mapNotNull null
+            if (url.startsWith("http")) Addon(url, manifest) else null
+        }
+    }
+
     suspend fun addons(): List<Addon> {
         if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
             .also { if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Extensions.addons()
         // a Nuvio profile has its own add-ons, in the account's order; the Stremio profile has the Stremio account's
         if (!Extensions.isStremio(Extensions.profile)) return Nuvio.addons(Extensions.profile) + Extensions.addons()
         val key = authKey ?: throw ApiError("signed out")
+        subProfile()?.let { sub ->
+            return (subAddons(sub, key) + Extensions.addons())
+                .also { if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons stremio: ${it.joinToString(",") { a -> a.name }}") }
+        }
         val result = post("addonCollectionGet", JSONObject().put("type", "AddonCollectionGet").put("authKey", key).put("update", true)) as JSONObject
         return result.optJSONArray("addons").objects().mapNotNull { a ->
             val url = a.optString("transportUrl")
@@ -297,13 +361,13 @@ object Api {
     suspend fun library(): List<JSONObject> {
         if (preview) { TestSeed.slow(); return TestSeed.library() }
         if (authKey == null && Nuvio.signedIn) return emptyList()
-        val key = authKey ?: throw ApiError("signed out")
+        val key = libraryKey() ?: return emptyList()
         val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true))
         return (result as? JSONArray).objects()
     }
 
     suspend fun libraryPut(item: JSONObject) {
-        val key = authKey ?: return
+        val key = libraryKey() ?: return
         // a Marquee server extension's title never goes to the Stremio account
         if (Extensions.ownsId(item.optString("_id"))) return
         post("datastorePut", JSONObject().put("authKey", key).put("collection", "libraryItem").put("changes", JSONArray().put(item)))

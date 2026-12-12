@@ -25,6 +25,8 @@ BASE = "http://10.0.2.2:%d" % port
 lock = threading.Lock()
 polls = [0]
 approve = [False]  # POST /test/approve {"on": true}: the TV code is approved on its next poll (else it stays pending)
+stremio_profiles = [False]  # POST /test/stremio-profiles {"on": true}: the Stremio account has five profiles
+STREMIO_PROFILES = [("own1", "Dad"), ("p2", "Mom"), ("p3", "Teen"), ("p4", "Little"), ("p5", "Guest")]
 slow = [False]  # POST /test/slow {"on": true}: add-on manifests answer after 3 s (the loading screen holds for a screenshot)
 PROFILES = [
     {"profile_index": 1, "name": "Ann", "avatar_color_hex": "#1E88E5", "avatar_url": BASE + "/img/ann.png", "uses_primary_addons": False},
@@ -127,6 +129,19 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/addonCollectionGet":
             m = {"id": "standin.gamma", "name": "Gamma", "version": "1.0.0", "resources": ["stream"], "types": ["movie", "series"], "catalogs": []}
             return self.send(200, {"result": {"addons": [{"transportUrl": BASE + "/addon/gamma/manifest.json", "manifest": m}]}})
+        if u.path == "/api/getUser":  # a Stremio account with several profiles, once POST /test/stremio-profiles {"on": true}
+            if not stremio_profiles[0]: return self.send(200, {"result": {"_id": "own1"}})
+            return self.send(200, {"result": {"_id": "own1", "premiumPrefs": {"userProfiles": {i: {"name": n, "hasPin": False} for i, n in STREMIO_PROFILES}}}})
+        if u.path == "/api/premiumPrefs/getProfilesAddons":
+            def one(n):
+                m = {"id": "standin.gamma", "name": n + " add-on", "version": "1.0.0", "resources": ["stream"], "types": ["movie", "series"], "catalogs": []}
+                return {"addons": [{"transportUrl": BASE + "/addon/gamma/manifest.json", "manifest": m}]}
+            return self.send(200, {"result": {"profiles": {i: one(n) for i, n in STREMIO_PROFILES}}})
+        if u.path == "/api/premiumPrefs/authenticateProfile":
+            return self.send(200, {"result": {"authKey": "key-" + str(b.get("profileId"))}})
+        if u.path == "/test/stremio-profiles":
+            stremio_profiles[0] = bool(b.get("on"))
+            return self.send(200, {"on": stremio_profiles[0]})
         if u.path == "/api/datastoreGet":
             if not hub[0]: return self.send(200, {"result": []})
             st = {"timeOffset": 600000, "duration": 3000000, "lastWatched": "2026-12-01T10:00:00.000Z", "video_id": "tt0903747:1:2"}
