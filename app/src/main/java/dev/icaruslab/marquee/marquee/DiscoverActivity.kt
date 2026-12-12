@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import dev.icaruslab.marquee.R
+import dev.icaruslab.marquee.marquee.skin.modern.ModernDiscover
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -49,6 +50,9 @@ class DiscoverActivity : PageActivity() {
     private var kinds: Set<String> = emptySet()
     private var genreTicks: Set<String> = emptySet()
     private var studioTicks: Set<String> = emptySet()
+    /** Modern's Industry: the TMDB original language of the titles ("" any); one at a time */
+    private var industry = ""
+    private val tokens get() = skin.filterTokens
     /** Like these: the kinds ticked; none ticked is all */
     private var likeKinds: Set<String> = emptySet()
     private val seeds = mutableListOf<Tmdb.Seed>()
@@ -96,6 +100,7 @@ class DiscoverActivity : PageActivity() {
             save(); paint(); reload()
         }
         summary = pill(emptyList(), icon = R.drawable.ic_mq_filter).apply { setOnClickListener { openSheet(sheet) } }
+        if (tokens) summary.setPillText(listOf("+ Add filter"))
         count = label("", 11f, Ui.MUTED)
         val line = PageLine(this).add(pageTitle("Discover")).add(tabs.view).add(summary).add(count, push = true)
 
@@ -112,7 +117,7 @@ class DiscoverActivity : PageActivity() {
         }
         setFrame(skin.browse(this, line, hero, body, seedLine))
 
-        sheet = Sheet(this, "Filter titles")
+        sheet = Sheet(this, if (tokens) "Add filter" else "Filter titles")
         addSheet(sheet)
         // the zones (nav-spec.md): page line over the picked titles over the rows; ▶ at the line's end or a row's end opens the filters
         lineZone = zone("line", line.view) { right = Exit.ToSheet; sheet = { this@DiscoverActivity.sheet }; entry = { tabs.view.let { t -> (0 until t.childCount).map { t.getChildAt(it) }.firstOrNull { it.isSelected } ?: t } } }
@@ -167,8 +172,8 @@ class DiscoverActivity : PageActivity() {
      */
     private fun queries(): List<Pair<String, String>> = buildList {
         val all = kinds.isEmpty()
-        if (all || MOVIES in kinds) add("movie" to "") else if (BOLLYWOOD in kinds) add("movie" to "hi")
-        if (all || SHOWS in kinds) add("tv" to "")
+        if (all || MOVIES in kinds) add("movie" to industry) else if (BOLLYWOOD in kinds) add("movie" to "hi")
+        if (all || SHOWS in kinds) add("tv" to industry)
     }
 
     private fun genresOf(kind: String) = if (kind == "movie") movieGenres else tvGenres
@@ -206,8 +211,8 @@ class DiscoverActivity : PageActivity() {
     /** Like these: "Like", each picked title with its poster (OK removes it), then + Add a title */
     private fun paintSeeds() {
         seedLine.removeAllViews()
-        seedLine.visibility = if (like) View.VISIBLE else View.GONE
-        if (!like) return
+        seedLine.visibility = if (like || tokens) View.VISIBLE else View.GONE
+        if (!like) { if (tokens) paintTokens(); return }
         if (seeds.isNotEmpty()) seedLine.addView(label("Like", 11f, Ui.MUTED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
         for (s in seeds.toList()) seedLine.addView(seedChip(s) {
             seeds.remove(s); save(); paint(); reload()
@@ -217,6 +222,22 @@ class DiscoverActivity : PageActivity() {
         // nothing picked yet: what this is for, next to the chip that starts it
         if (seeds.isEmpty()) seedLine.addView(label("Add up to 5 titles you liked, and Marquee finds what's like all of them", 12f, Ui.MUTED),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
+    }
+
+    /** Modern Browse: one token per filter set; OK removes it and the rows reload */
+    private fun paintTokens() {
+        val all = buildList<Pair<String, () -> Unit>> {
+            kinds.forEach { k -> add(k to { kinds = kinds - k; changed(rebuild = true) }) }
+            if (industry.isNotEmpty()) add(ModernDiscover.industryName(industry) to { industry = ""; changed(rebuild = true) })
+            genreTicks.sorted().forEach { g -> add(g to { genreTicks = genreTicks - g; changed(rebuild = true) }) }
+            studioTicks.sorted().forEach { st -> add(st to { studioTicks = studioTicks - st; changed(rebuild = true) }) }
+            years.firstOrNull { it.second == (filter.from to filter.to) && (filter.from != 0 || filter.to != 0) }?.let { y -> add(y.first to { filter = filter.copy(from = 0, to = 0); changed(rebuild = true) }) }
+            scores.firstOrNull { it.second == filter.score && filter.score > 0 }?.let { r -> add("Rating ${r.first}" to { filter = filter.copy(score = 0.0); changed(rebuild = true) }) }
+        }
+        for ((name, remove) in all) seedLine.addView(ModernDiscover.token(this, name) {
+            remove(); (seedLine.getChildAt(0) ?: summary).requestFocus()
+        }, seedParams())
+        if (all.isEmpty()) seedLine.addView(label("No filters: everything. Add one to narrow it down", 12f, Ui.MUTED))
     }
 
     private fun seedParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.SECOND_H)).apply { marginStart = if (seedLine.childCount == 0) 0 else dp(8) }
@@ -264,6 +285,7 @@ class DiscoverActivity : PageActivity() {
             sheet.multi("Kind", KINDS, { likeKinds }) { now -> likeKinds = now; changed() }
             return
         }
+        if (tokens) { fillTokenSheet(); return }
         sheet.multi("Kind", KINDS, { kinds }) { now ->
             kinds = now
             // genres the new kinds don't have go: a tick you can't see never filters
@@ -287,6 +309,32 @@ class DiscoverActivity : PageActivity() {
         }
     }
 
+    /** Modern's Add filter panel: Type, Industry, Genre, Studio, Years, Rating; picking a chip adds its token */
+    private fun fillTokenSheet() {
+        val type = listOf(MOVIES, SHOWS)
+        sheet.multi("Type", type, { kinds }) { now ->
+            kinds = now
+            if (genresLoaded()) genreTicks = genreTicks.intersect(genreOptions().toSet())
+            changed(rebuild = true)
+        }
+        val inds = ModernDiscover.INDUSTRIES
+        sheet.single("Industry", listOf("Any industry") + inds.map { it.first }, { inds.indexOfFirst { it.second == industry } + 1 }) { i ->
+            industry = if (i == 0) "" else inds[i - 1].second; changed(rebuild = true)
+        }
+        if (!genresLoaded()) lifecycleScope.launch {
+            val m = Tmdb.genres("movie")
+            val t = Tmdb.genres("tv")
+            if (m.isNotEmpty() && t.isNotEmpty()) { movieGenres = m; tvGenres = t; if (!like) paint() }
+        } else sheet.multi("Genre", genreOptions(), { genreTicks }) { now -> genreTicks = now; changed(rebuild = true) }
+        sheet.multi("Studio", STUDIOS.map { it.name }, { studioTicks }) { now -> studioTicks = now; changed(rebuild = true) }
+        sheet.single("Years", years.map { it.first }, { years.indexOfFirst { it.second == (filter.from to filter.to) }.coerceAtLeast(0) }) { i ->
+            filter = filter.copy(from = years[i].second.first, to = years[i].second.second); changed(rebuild = true)
+        }
+        sheet.single("Rating", scores.map { it.first }, { scores.indexOfFirst { it.second == filter.score }.coerceAtLeast(0) }) { i ->
+            filter = filter.copy(score = scores[i].second); changed(rebuild = true)
+        }
+    }
+
     /** A chip was picked: the rows behind update at once; a new kind redraws the sheet (its genres differ) */
     private fun changed(rebuild: Boolean = false) {
         save()
@@ -296,6 +344,7 @@ class DiscoverActivity : PageActivity() {
 
     /** The summary pill: what's ticked or chosen in each group, "All" when nothing narrows the titles */
     private fun paintSummary() {
+        if (tokens && !like) return
         val parts = if (like) listOfNotNull(KINDS.filter { it in likeKinds }.joinToString("/").ifEmpty { null })
             else listOfNotNull(KINDS.filter { it in kinds }.joinToString("/").ifEmpty { null },
                 genreTicks.sorted().joinToString("/").ifEmpty { null },
@@ -396,7 +445,7 @@ class DiscoverActivity : PageActivity() {
     private fun save() {
         // new keys for the ticks (2026-11-29), so every TV starts on All
         val j = JSONObject().put("like", like).put("from", filter.from).put("to", filter.to).put("score", filter.score)
-            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("studios", JSONArray(studioTicks.toList())).put("likeKinds2", JSONArray(likeKinds.toList()))
+            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("studios", JSONArray(studioTicks.toList())).put("industry", industry).put("likeKinds2", JSONArray(likeKinds.toList()))
             .put("seeds", JSONArray().apply { seeds.forEach { put(JSONObject().put("kind", it.kind).put("id", it.id).put("name", it.name).put("year", it.year).put("poster", it.poster)) } })
         prefs.edit().putString("discover", j.toString()).apply()
     }
@@ -409,6 +458,7 @@ class DiscoverActivity : PageActivity() {
         kinds = names("kinds2").intersect(KINDS.toSet())
         genreTicks = names("genres2")
         studioTicks = names("studios").intersect(STUDIOS.map { it.name }.toSet())
+        industry = j.optString("industry").takeIf { l -> ModernDiscover.INDUSTRIES.any { it.second == l } }.orEmpty()
         likeKinds = names("likeKinds2").intersect(KINDS.toSet())
         j.optJSONArray("seeds").objects().forEach { seeds.add(Tmdb.Seed(it.optString("kind"), it.optInt("id"), it.optString("name"), it.optString("year"), it.optString("poster"))) }
     }
