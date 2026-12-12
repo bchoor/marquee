@@ -33,18 +33,20 @@ class ProfilePickerActivity : AppCompatActivity() {
         intent.takeIf { it.action == WatchNext.ACTION }?.getStringExtra(PROFILE)?.takeIf { it in names() }?.let { open(it); return }
         show()
         // the household's and the Nuvio account's profiles as they are now: Who's watching? shows them if they changed
+        val shown = names()
         lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
             if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
             if (Api.authKey != null) withTimeoutOrNull(3_000) { try { Api.pullStremioProfiles() } catch (_: Exception) { } }
             DeadSources.pull()
             PrefsSync.profiles()
-            if (!picked && !gate.pinShown) show()
+            // drawn again only when the list changed, with the remote kept on the profile it is on
+            if (!picked && !gate.pinShown && names() != shown) show(gate.focusedProfile()?.takeIf { it in names() } ?: Extensions.profile)
         }
     }
 
     private fun names() = listOf("") + Extensions.profiles
-    private fun show(): List<String> = gate.showPicker(names(), Extensions.profile, { open(it) }) { ProfileUi.manage(this) { show() } }
+    private fun show(current: String = Extensions.profile): List<String> = gate.showPicker(names(), current, { open(it) }) { ProfileUi.manage(this) { show() } }
 
     /** A profile picked: its own sign-ins from the Nuvio account, then Home, then a Play Next card's title or a video cut off by a crash */
     private fun open(name: String) {

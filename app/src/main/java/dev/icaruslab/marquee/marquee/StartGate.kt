@@ -87,6 +87,9 @@ class StartGate(private val activity: AppCompatActivity) {
     // ---- Who's watching? ----
     val pickerShown get() = picker != null && pin == null
     val pinShown get() = pin != null
+    /** The profile whose avatar has the remote on Who's watching?, if any */
+    fun focusedProfile(): String? = activity.currentFocus?.takeIf { f -> picker?.let { p -> generateSequence(f.parent) { it.parent }.any { it === p } } == true }?.tag as? String
+
     /** Still up (not yet leaving) */
     val open get() = !gone
 

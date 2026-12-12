@@ -189,7 +189,9 @@ abstract class PageActivity : AppCompatActivity() {
             movedAt = android.os.SystemClock.uptimeMillis()
             val inMenu = now != null && menu.contains(now)
             if (now != null && !inMenu) menuOpen = false
-            menu.open(inMenu)
+            // the menu shows open only when the remote was taken there (openMenu); focus Android drops on it while a page loads
+            // or rows swap leaves it shut, so it never flashes open over the page
+            menu.open(inMenu && menuOpen)
             val s = sheet
             when {
                 now == null -> {}
