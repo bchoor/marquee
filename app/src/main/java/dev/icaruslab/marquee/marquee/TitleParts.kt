@@ -596,6 +596,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         if (film) fold(h, open)
         // a card with nothing to play (a similar title: OK opens its page) has no Resume row; its poster keeps the bar
         if (film && r.action.isEmpty()) h.resume?.view?.visibility = View.GONE
+        // and its story takes the room the Resume row would have: as many lines as fit beside the open poster
+        if (film && open && r.action.isEmpty()) h.desc.maxLines = OPEN_LINES
         val w = ctx.dp(if (film) (if (open) OPEN_W else SHUT_W) else picW(h.itemViewType)) - ctx.dp(8)
         val p = r.progress.coerceIn(0f, 1f)
         // a film card shows its progress in the Resume row when open, on its poster when shut
@@ -631,6 +633,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         const val OPEN_H = 225
         const val SHUT_W = 64
         const val SHUT_H = 96
+        /** An open card with no Resume row: its story's lines (the open poster's height) */
+        const val OPEN_LINES = 8
         /** The story's lines on the episode the remote is on, when rows [grow] */
         const val GROW_LINES = 6
     }
