@@ -596,7 +596,7 @@ type SettingFieldDef = { id: string; label?: string; type: 'text' | 'secret' | '
 
 type TvProfile = { key: string; name: string; account: string };
 type ProfileMap = { options: { id: string; name: string; note?: string }[]; picked: string; in_use?: string; by?: string; error?: string };
-const AUTO = '__auto__';
+const AUTO = '__none__';
 
 /** Which of the extension account's own profiles each TV profile uses (docs/extensions.md, profile-map). */
 function ProfileMapping({ id }: { id: string }) {
@@ -642,13 +642,13 @@ function ProfileMapping({ id }: { id: string }) {
               const cur = m[r.key];
               const used = options.find((o) => o.id === cur?.in_use);
               return (
-                <SettingField key={r.key || 'first'} label={r.name || 'Profile'} info={used ? `In use: ${used.name}${cur?.by ? ` (${cur.by})` : ''}` : cur?.error}>
+                <SettingField key={r.key || 'first'} label={r.name || 'Profile'} info={used ? `In use: ${used.name}${cur?.by ? ` (${cur.by})` : ''}` : (cur?.error ?? cur?.by)}>
                   <Select value={cur?.picked ? cur.picked : AUTO} onValueChange={(v) => pick(r.key, v)}>
                     <SelectTrigger size="sm" className="min-w-40">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={AUTO}>Automatic</SelectItem>
+                      <SelectItem value={AUTO}>None</SelectItem>
                       {options.map((o) => (
                         <SelectItem key={o.id} value={o.id}>
                           {o.name}
@@ -662,7 +662,7 @@ function ProfileMapping({ id }: { id: string }) {
             })}
         </div>
       ))}
-      <p className="text-muted-foreground text-xs">Read live from the account, so a new profile appears by itself. Automatic: the profile with the same name, else the main one.</p>
+      <p className="text-muted-foreground text-xs">Read live from the account, so a new profile appears by itself. None: that profile has no Hulu.</p>
       {msg && <p className="text-destructive text-xs">{msg}</p>}
     </div>
   );
