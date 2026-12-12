@@ -178,6 +178,8 @@ class SportsActivity : PageActivity() {
         }
         val list = e?.let { Sports.games(it) }.orEmpty()
         adapter.set(list)
+        // another sport's games: the remote comes back in on the first game, not the old one's place
+        if (::cardsZone.isInitialized) restart(cardsZone)
         status.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         status.text = when {
             Sports.present == false -> "Add SerioussportSync or Nuvio Live Sports to your account to see sports"
