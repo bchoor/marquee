@@ -152,6 +152,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             "household_at", "household_server", "profile", "trakt_queue", "dead_sources", "interrupted_play") || k.startsWith("watch_spots") || k.startsWith("watched_eps") || k.startsWith("thumbs") || k.startsWith("trakt_token:") || k.startsWith("trakt_avatar:") || k.startsWith("profile_label:") || k.startsWith("trakt_watched") }
         // "testServer": the Marquee server address, to check the Trakt send queue against a stand-in server
         i.getStringExtra("testServer")?.let { Prefs.setText("server_url", it) }
+        // "testServerToken": the server's token, for a stand-in server that asks for one (tools/screens/tests/unmapped-menu.sh)
+        i.getStringExtra("testServerToken")?.let { Prefs.setText("server_token", it) }
         // "testTrakt": a stand-in Trakt API (tools/screens/tests/trakt-app.sh); "testTraktId"/"testTraktSecret": the Trakt app's keys,
         // which a debug build can take over adb (a release build takes them only in Settings)
         i.getStringExtra("testTrakt")?.let { Prefs.setText("test_trakt_api", it) }
