@@ -504,13 +504,13 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
             m.view.visibility = View.GONE
             words.addView(m.view, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(3) })
         } else null
-        // Starring on one line, Director on the next, each cut short with "…"
+        val desc = ctx.label("", if (film) 12.5f else if (big) 11.5f else 10.5f, if (film) Ui.DESC else Ui.MUTED, lines = if (big) 3 else 2)
+        words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
+        // Starring on one line, Director on the next, under the story, each cut short with "…"
         val people = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         words.addView(people, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
         val people2 = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         words.addView(people2, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(1) })
-        val desc = ctx.label("", if (film) 12.5f else if (big) 11.5f else 10.5f, if (film) Ui.DESC else Ui.MUTED, lines = if (big) 3 else 2)
-        words.addView(desc, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
         // a film card: the same Resume row as the title page's hero, lit with the card when the remote is on it
         val resume = if (film) ResumeRow(ctx, follow = true).also {
             words.isDuplicateParentStateEnabled = true
@@ -597,7 +597,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         // a card with nothing to play (a similar title: OK opens its page) has no Resume row; its poster keeps the bar
         if (film && r.action.isEmpty()) h.resume?.view?.visibility = View.GONE
         // and its story takes the room the Resume row would have: as many lines as fit beside the open poster
-        if (film && open && r.action.isEmpty()) h.desc.maxLines = OPEN_LINES
+        if (film && open && r.action.isEmpty()) h.desc.maxLines = if (r.people.isEmpty()) OPEN_LINES else OPEN_LINES - 2
         val w = ctx.dp(if (film) (if (open) OPEN_W else SHUT_W) else picW(h.itemViewType)) - ctx.dp(8)
         val p = r.progress.coerceIn(0f, 1f)
         // a film card shows its progress in the Resume row when open, on its poster when shut
