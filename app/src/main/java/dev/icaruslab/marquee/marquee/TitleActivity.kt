@@ -1463,10 +1463,8 @@ open class TitleActivity : PageActivity() {
         body.addView(mSourcesBox, LinearLayout.LayoutParams(dp(Ui.PANEL_W), LinearLayout.LayoutParams.MATCH_PARENT).apply { marginStart = dp(16) })
         mBody = body
         mDrawer.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(SLIDE), FrameLayout.LayoutParams.MATCH_PARENT).apply {
-            marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(52)
+            marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(16)
         })
-        mDrawer.addView(keyHints("OK" to "Play", "◀" to "Seasons", "▶" to "Sources", "Back" to "Back"),
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { marginStart = dp(Ui.EDGE + SEASONS_W + 16); bottomMargin = dp(14) })
         page.addView(mDrawer, match())
         paintSeasonList()
     }
@@ -1641,7 +1639,10 @@ open class TitleActivity : PageActivity() {
         val d = 220L
         mBody.animate().translationX(if (on) -dp(SLIDE).toFloat() else 0f).setDuration(d).start()
         mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).start()
-        mListBox.animate().alpha(if (on && !film) MUTED_LIST else 1f).setDuration(d).start()
+        // the episodes dim, all but the one whose sources these are
+        val mine = rows.items.indexOfFirst { it.id == videoId }.let { rowView(it) }
+        for (i in 0 until rowsList.childCount) rowsList.getChildAt(i).let { it.animate().alpha(if (on && !film && it != mine) MUTED_LIST else 1f).setDuration(d).start() }
+
         mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).start()
     }
 
