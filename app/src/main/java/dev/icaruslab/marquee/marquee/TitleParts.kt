@@ -348,6 +348,8 @@ data class TitleRow(
     val action: String = "",
     val left: String = "",
     val src: String = "",
+    /** A heading over the rows after it ("Starring", "Directed by"): words only, and the remote passes it by */
+    val heading: Boolean = false,
 )
 
 /**
@@ -363,6 +365,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     private var chosen = ""
     /** Bigger rows (a collection's films on the Modern page: a film has more to show). Set before the first row is made */
     var big = false
+    /** The row the remote is on grows taller with more of its story, never wider (the Modern page's episodes) */
+    var grow = false
 
     fun set(list: List<TitleRow>) {
         val before = items.toList()
@@ -419,7 +423,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
 
     override fun getItemCount() = items.size
     /** 0 an episode's still, 1 a small poster, 2 a film card: the big poster with its people and what OK does */
-    override fun getItemViewType(position: Int) = if (!items[position].poster) 0 else if (big) 2 else 1
+    override fun getItemViewType(position: Int) = if (items[position].heading) 3 else if (!items[position].poster) 0 else if (big) 2 else 1
 
     /** The film card the remote is on (or was, before it moved to the sources): the only one shown open */
     private var openId = ""
@@ -446,7 +450,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val ctx = parent.context
-        val poster = viewType == 1
+        val poster = viewType == 1 || viewType == 3
         val film = viewType == 2
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -517,13 +521,24 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
         // everything the row shows (Smooth lists check, debug builds)
         listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.skeleton,
-            r.people, r.tag, r.action, r.left, r.src, r.id == openId, r.id == chosen, r.id == startingId) }) {
+            r.people, r.tag, r.action, r.left, r.src, r.heading, r.id == openId, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()
         // a placeholder: bars where the words go, and the remote passes it by
         val skel = r.skeleton
-        h.row.isFocusable = !skel
+        h.row.isFocusable = !skel && !r.heading
+        // a heading: the words alone, small and gold, on no card
+        if (h.itemViewType == 3) {
+            h.title.text = r.title.uppercase()
+            h.title.setTextColor(Ui.ACCENT)
+            h.title.textSize = 12f
+            h.title.letterSpacing = 0.08f
+            for (v in listOf(h.thumb, h.sub, h.desc, h.tick, h.people, h.people2, h.tag)) v.visibility = View.GONE
+            h.row.background = null
+            h.row.setOnFocusChangeListener(null); h.row.setOnClickListener(null); h.row.setOnLongClickListener(null)
+            return@bound
+        }
         h.title.skeleton(skel, 1)
         h.sub.skeleton(skel, 1)
         h.desc.skeleton(skel, 2)
@@ -542,6 +557,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.sub.visibility = if (h.sub.text.isEmpty() && !skel) View.GONE else View.VISIBLE
         h.desc.text = if (skel) "\n" else r.desc
         h.desc.visibility = if (r.desc.isEmpty() && !skel) View.GONE else View.VISIBLE
+        val growing = grow && h.itemViewType == 0 && !skel && !trailer
+        if (growing) h.desc.maxLines = if (h.row.hasFocus()) GROW_LINES else 2
         h.tick.visibility = if (r.done && !trailer) View.VISIBLE else View.GONE
         h.next.visibility = if (r.next && !trailer) View.VISIBLE else View.GONE
         h.row.alpha = if (r.done && !r.next) 0.55f else 1f
@@ -574,6 +591,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.row.contentDescription = r.title + (if (r.next && !trailer) " · up next" else "") + (if (r.done && !trailer) " · watched" else "")
         h.row.setOnFocusChangeListener { _, has ->
             h.title.scrollOnce(has)
+            // the remote's episode shows more of its story: the row grows down, its width stays
+            if (growing) h.desc.maxLines = if (has) GROW_LINES else 2
             // a film card opens with the remote and stays open while the remote is on its sources
             if (has && film && openId != r.id) {
                 val was = items.indexOfFirst { it.id == openId }
@@ -593,6 +612,8 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         const val OPEN_H = 225
         const val SHUT_W = 64
         const val SHUT_H = 96
+        /** The story's lines on the episode the remote is on, when rows [grow] */
+        const val GROW_LINES = 6
     }
 }
 

@@ -141,7 +141,9 @@ object Tmdb {
     /** A title's (or an episode's) story and people from TMDB, for its page */
     class About(val overview: String, val tagline: String, val cast: kotlin.collections.List<Person>,
                 val directors: kotlin.collections.List<String>, val writers: kotlin.collections.List<String>,
-                val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>, val language: String = "")
+                val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>, val language: String = "",
+                /** The people behind it, each with their part as [Person.role] ("Directed by", "Written by", ...), in that order */
+                val crew: kotlin.collections.List<Person> = emptyList())
 
     private val abouts = ConcurrentHashMap<String, About>()
 
@@ -174,11 +176,19 @@ object Tmdb {
         val crew = (credits?.optJSONArray("crew").objects() + m.optJSONArray("crew").objects())
         fun job(vararg jobs: String) = crew.filter { c -> text(c, "job") in jobs || c.optJSONArray("jobs").objects().any { text(it, "job") in jobs } }
             .map { text(it, "name") }.filter { it.isNotEmpty() }.distinct()
+        // the people behind it, by part: who made it first, then who wrote, produced, scored and shot it (four each at most)
+        val parts = listOf("Directed by" to setOf("Director"), "Written by" to setOf("Screenplay", "Writer", "Teleplay", "Novel", "Story"),
+            "Produced by" to setOf("Producer"), "Music by" to setOf("Original Music Composer", "Music"), "Cinematography by" to setOf("Director of Photography"))
+        val made = m.optJSONArray("created_by").objects().map { Person(text(it, "name"), "Created by", photo(it), it.optInt("id")) }.filter { it.name.isNotEmpty() }
+        val crewPeople = made + parts.flatMap { (part, jobs) ->
+            crew.filter { c -> text(c, "job") in jobs || c.optJSONArray("jobs").objects().any { text(it, "job") in jobs } }
+                .distinctBy { it.optInt("id") }.take(4).map { Person(text(it, "name"), part, photo(it), it.optInt("id")) }.filter { it.name.isNotEmpty() }
+        }
         val about = About(text(m, "overview"), text(m, "tagline"), cast,
             job("Director"), job("Screenplay", "Writer", "Teleplay"),
             m.optJSONArray("created_by").objects().map { text(it, "name") }.filter { it.isNotEmpty() },
             m.optJSONArray("guest_stars").objects().sortedBy { it.optInt("order", 999) }.take(12).map { Person(text(it, "name"), text(it, "character"), photo(it)) },
-            languageName(text(m, "original_language")))
+            languageName(text(m, "original_language")), crewPeople)
         abouts[key] = about
         about
     }
