@@ -1,0 +1,27 @@
+# Modern Discover: the Industry groups (by original language) in the Add filter panel
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+key left
+wait 1.5
+key down
+wait 1
+key ok
+wait 5
+caption Industry: groups by the language a title was made in
+key right right
+wait 1
+key ok
+wait 2
+key down
+wait 1
+key right
+wait 1
+key right
+wait 2
+caption OK on Indian: its token joins the top row
+key ok
+wait 2
+key back
+wait 4
+caption End
+wait 1

@@ -11,9 +11,19 @@ import dev.icaruslab.marquee.marquee.pill
  * holds what only this look has: the Industry choices and the token.
  */
 object ModernDiscover {
-    /** Industry = the title's original language on TMDB (name to ISO 639-1 code) */
-    val INDUSTRIES = listOf("Hollywood" to "en", "Bollywood" to "hi", "Korean" to "ko", "Japanese" to "ja",
-        "French" to "fr", "Spanish" to "es", "German" to "de", "Italian" to "it", "Tamil" to "ta", "Telugu" to "te")
+    /**
+     * Industry = a group of original languages on TMDB (name to ISO 639-1 codes joined with "|", any of them):
+     * a film is of an industry by the language it was made in, wherever it was shot
+     */
+    val INDUSTRIES = listOf(
+        "Hollywood" to "en",
+        "Indian" to "hi|ta|te|ml|kn|bn|mr|pa",
+        "Korean" to "ko",
+        "Japanese" to "ja",
+        "Chinese" to "zh|cn",
+        "European" to "fr|de|it|nl|sv|da|no|fi|pl|ru",
+        "Latin" to "es|pt",
+    )
 
     fun industryName(code: String) = INDUSTRIES.firstOrNull { it.second == code }?.first ?: code
 

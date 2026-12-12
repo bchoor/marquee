@@ -474,7 +474,7 @@ object Tmdb {
             if (f.genre.isNotEmpty()) append("&with_genres=${f.genre}")
             // Studio: a network's original shows, a studio's films
             if (f.studio.isNotEmpty()) append(if (f.kind == "tv") "&with_networks=${f.studio}" else "&with_companies=${f.studio}")
-            // Bollywood: Hindi-language films
+            // an industry: its original languages, "|" = any of them (TMDB discover's OR)
             if (f.lang.isNotEmpty()) append("&with_original_language=${f.lang}")
             if (f.from > 0) append("&$date.gte=${f.from}-01-01")
             append("&$date.lte=${if (f.to > 0) "${f.to}-12-31" else today}")

@@ -1,0 +1,24 @@
+# Modern Search: delete letters and watch the suggestions and rows follow
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+key left
+wait 1.5
+key ok
+wait 2
+caption Type "spiderman"
+text spiderman
+wait 6
+caption Delete: "spiderma"
+key del
+wait 3
+caption Delete: "spider"
+key del del
+wait 3
+caption Delete: "spi"
+key del del del
+wait 4
+caption Type "ce": "spice"
+text ce
+wait 5
+caption End
+wait 1

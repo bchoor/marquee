@@ -50,7 +50,7 @@ class DiscoverActivity : PageActivity() {
     private var kinds: Set<String> = emptySet()
     private var genreTicks: Set<String> = emptySet()
     private var studioTicks: Set<String> = emptySet()
-    /** Modern's Industry: the TMDB original language of the titles ("" any); one at a time */
+    /** Modern's Industry: the group's TMDB original languages ("hi|ta|…", "" any); one group at a time */
     private var industry = ""
     private val tokens get() = skin.filterTokens
     /** Like these: the kinds ticked; none ticked is all */
