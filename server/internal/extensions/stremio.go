@@ -48,7 +48,9 @@ type item struct {
 type row struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Items []item `json:"items"`
+	// Display is optional: "ranked" or "tiles". The app ignores anything else.
+	Display string `json:"display,omitempty"`
+	Items   []item `json:"items"`
 }
 
 type season struct {
@@ -136,7 +138,11 @@ func (h *Host) stManifest(r *http.Request, p *extension, m *Manifest) (any, erro
 	catalogs := []map[string]any{}
 	if err := h.call(r.Context(), p, r, "/catalog/rows", &rows); err == nil {
 		for _, rw := range rows.Rows {
-			catalogs = append(catalogs, map[string]any{"type": "series", "id": rw.ID, "name": rw.Title})
+			c := map[string]any{"type": "series", "id": rw.ID, "name": rw.Title}
+			if rw.Display != "" {
+				c["display"] = rw.Display
+			}
+			catalogs = append(catalogs, c)
 		}
 	}
 	return map[string]any{
