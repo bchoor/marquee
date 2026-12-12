@@ -34,7 +34,8 @@ for n in ET.parse(sys.argv[1]).iter("node"):
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
 sys.exit(1)' "$WORK/u.xml" "$1" > "$WORK/xy" && $A shell input tap $(cat "$WORK/xy"); local r=$?; sleep 0.6; return $r; }
 go() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $HOME_ACT "$@" >/dev/null; }
-main() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $HOME_ACT --ez testSplash true "$@" >/dev/null; }
+# the start page is its own activity (Home only opens once a profile is picked)
+main() { $A shell am force-stop $PKG; $A logcat -c; $A shell am start -n $PKG/dev.icaruslab.marquee.marquee.ProfilePickerActivity "$@" >/dev/null; }
 cards() { log | grep "cards t=" | tail -1 | sed 's/.*names=//'; }
 
 
@@ -48,9 +49,9 @@ go --es testNuvio $DISC --ez testNuvioLogin true
 waitlog "signed in as test@example.com" 12 || true
 
 # --- A + C: Nuvio and Stremio together, reported to a stand-in server
-go --es testStremio $STREMIO --es testServer http://10.0.2.2:$SPORT --es testProfile "''"
+go --es testStremio $STREMIO --es testServer http://10.0.2.2:$SPORT --es testProfile "''" --ez testDebugLogging true
 sleep 2
-main --es testServer http://10.0.2.2:$SPORT
+main
 waitlog "cards t=" 14 || true
 sleep 3; dump pm-who
 cA=$(cards)
