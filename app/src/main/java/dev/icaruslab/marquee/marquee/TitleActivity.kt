@@ -743,6 +743,7 @@ open class TitleActivity : PageActivity() {
         poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         banner.addView(poster, match())
         if (sport) return sportTop(col, banner)
+        if (!skin.title.movieBanner) return movieHero(col)
         banner.addView(View(this).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.TITLE_FADE_BOTTOM, android.graphics.Color.TRANSPARENT), floatArrayOf(0f, 0.45f)) }, match())
         name = label("", 26f, bold = true, lines = 1).apply { setShadowLayer(dp(6).toFloat(), 0f, dp(2).toFloat(), Ui.BG) }
         banner.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
@@ -754,6 +755,25 @@ open class TitleActivity : PageActivity() {
         meta = MetaLine(this, 12f)
         col.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         // the other pages' parts, never shown here
+        kicker = label(""); epTitle = label(""); sdesc = label("")
+        progress = LinearLayout(this); progressText = label(""); progressBar = View(this)
+        return col
+    }
+
+    /**
+     * A film's top in a skin without the banner box: the logo (or the name) and the meta line straight on the page's
+     * own picture, as a show's header has them. [poster] is still loaded, never shown.
+     */
+    private fun movieHero(col: LinearLayout): View {
+        val look = skin.title
+        val slot = FrameLayout(this)
+        name = label("", look.nameSp, bold = true, lines = 1).apply { setShadowLayer(dp(6).toFloat(), 0f, dp(2).toFloat(), Ui.BG) }
+        slot.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
+        slot.addView(logo, FrameLayout.LayoutParams(dp(look.logoW), dp(look.logoH), Gravity.BOTTOM or Gravity.START))
+        col.addView(slot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(look.logoH)).apply { topMargin = dp(MOVIE_HERO_TOP) })
+        meta = MetaLine(this, look.metaSp, look.fullLanguage)
+        col.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         kicker = label(""); epTitle = label(""); sdesc = label("")
         progress = LinearLayout(this); progressText = label(""); progressBar = View(this)
         return col
@@ -787,23 +807,25 @@ open class TitleActivity : PageActivity() {
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             elevation = dp(8).toFloat()
         }
-        row.addView(poster, LinearLayout.LayoutParams(dp(Ui.TITLE_POSTER_W), dp(Ui.TITLE_POSTER_H)))
+        val look = skin.title
+        // a skin without the poster box keeps the view (the page still loads it) but never shows it
+        if (look.poster) row.addView(poster, LinearLayout.LayoutParams(dp(Ui.TITLE_POSTER_W), dp(Ui.TITLE_POSTER_H)))
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         // the logo art, or the name in its place at its size
         val slot = FrameLayout(this)
-        val slotH = if (mode == Mode.EPISODE) LOGO_H_SMALL else LOGO_H
-        name = label("", if (mode == Mode.EPISODE) 22f else 28f, bold = true, lines = 1).apply {
+        val slotH = if (mode == Mode.EPISODE) look.logoHSmall else look.logoH
+        name = label("", if (mode == Mode.EPISODE) look.episodeNameSp else look.nameSp, bold = true, lines = 1).apply {
             if (mode != Mode.EPISODE) { letterSpacing = 0.14f; isAllCaps = true }
         }
         slot.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
-        slot.addView(logo, FrameLayout.LayoutParams(dp(LOGO_W), dp(slotH), Gravity.BOTTOM or Gravity.START))
+        slot.addView(logo, FrameLayout.LayoutParams(dp(look.logoW), dp(slotH), Gravity.BOTTOM or Gravity.START))
         info.addView(slot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(slotH)))
         kicker = label("", 12f, Ui.PEACH, bold = true).apply { letterSpacing = 0.08f; visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
         info.addView(kicker, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         epTitle = label("", 20f, bold = true).apply { visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
         info.addView(epTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-        meta = MetaLine(this)
+        meta = MetaLine(this, look.metaSp, look.fullLanguage)
         info.addView(meta.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         // a collection: how far you are
         progress = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = if (mode == Mode.COLLECTION) View.VISIBLE else View.GONE }
@@ -815,16 +837,17 @@ open class TitleActivity : PageActivity() {
         progress.addView(track, LinearLayout.LayoutParams(dp(PROGRESS_W), dp(4)).apply { marginStart = dp(10) })
         info.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         // a show: its description (TMDB's whole overview when it has one), and who's in it
-        sdesc = label("", 11f, Ui.SDESC, lines = 3, reserve = mode == Mode.SHOW).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
-        info.addView(sdesc, LinearLayout.LayoutParams(dp(SDESC_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        val plotW = if (look.plotW > 0) dp(look.plotW) else LinearLayout.LayoutParams.MATCH_PARENT
+        sdesc = label("", look.plotSp, Ui.SDESC, lines = look.plotLines, reserve = mode == Mode.SHOW).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
+        info.addView(sdesc, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         if (mode == Mode.SHOW) {
-            showCast = label("", 11f, Ui.MUTED, lines = 1, reserve = true)
-            info.addView(showCast, LinearLayout.LayoutParams(dp(SDESC_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+            showCast = label("", look.plotSp, Ui.MUTED, lines = 1, reserve = true)
+            info.addView(showCast, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         fillIcons()
         info.addView(icons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
+        row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (look.poster) marginStart = dp(14) })
         return row
     }
 
@@ -2980,8 +3003,8 @@ open class TitleActivity : PageActivity() {
         private const val GAP = 10
         private const val LOGO_W = 300
         private const val LOGO_H = 52
-        private const val LOGO_H_SMALL = 34
-        private const val SDESC_W = 250
+        /** A film's logo in a skin without the banner box: room above it, where the banner was */
+        private const val MOVIE_HERO_TOP = 36
         /** The movie page's cast row: a face, and a cell wide enough for most names */
         private const val CAST_FACE = 48
         private const val CAST_W = 78
