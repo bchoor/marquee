@@ -140,6 +140,17 @@ object Extensions {
         return nuvio.drop(1).map { it.key } + if (Api.authKey != null) listOf(STREMIO) else emptyList()
     }
 
+    /** The profiles of every signed-in account as the server's dashboard lists them: [{"key","name","account"}], as JSON text */
+    fun profileList(): String {
+        val out = org.json.JSONArray()
+        fun add(key: String, name: String, account: String) = out.put(org.json.JSONObject().put("key", key).put("name", name).put("account", account))
+        if (Nuvio.signedIn) {
+            Nuvio.profiles.forEach { add(it.key, it.name, "Nuvio") }
+            if (Api.authKey != null) add(STREMIO, "Stremio", "Stremio")
+        } else if (Api.authKey != null) add("", "Stremio", "Stremio")
+        return out.toString()
+    }
+
     /** The account a profile's add-ons and library come from */
     fun isStremio(name: String) = !Nuvio.signedIn || name == STREMIO
 

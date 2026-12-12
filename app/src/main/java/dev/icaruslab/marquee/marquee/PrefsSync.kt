@@ -55,6 +55,17 @@ object PrefsSync {
     fun recent(channel: String, at: Long) = send(serverProfile(), RECENT + channel, true, at)
     fun recentGone(channels: Collection<String>) = channels.forEach { send(serverProfile(), RECENT + it, null) }
 
+    /**
+     * The profiles this TV shows on Who's watching? (every signed-in account's), for the server's dashboard:
+     * the household key setting/profiles, sent only when they changed since the last time it was sent.
+     */
+    fun profiles() {
+        val list = Extensions.profileList()
+        if (list == "[]" || list == Prefs.text("profiles_sent") || !MarqueeServer.connected) return
+        Prefs.setTextQuiet("profiles_sent", list)
+        send("", "setting/profiles", list)
+    }
+
     /** One key's change (a String or true; null: gone): kept as pending, then sent */
     private fun send(profile: String, key: String, value: Any?, at: Long = System.currentTimeMillis()) {
         if (!MarqueeServer.connected) return
