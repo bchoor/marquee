@@ -148,7 +148,7 @@ open class SettingsActivity : PageActivity() {
         Section("Home", R.drawable.ic_mq_home, "Home has your own rows; the add-ons' catalogs are on Movies and Shows. The side menu and how Home shows them.") { listOf(
             Row.Head("Look"),
             Row.Opt("Skin", "How Home and the other pages of rows look. Modern: large art and bigger cards. Search and the player stay the same", "skin",
-                dev.icaruslab.marquee.marquee.skin.Skins.all.map { it.name }, 0),
+                dev.icaruslab.marquee.marquee.skin.Skins.all.map { it.name }, dev.icaruslab.marquee.marquee.skin.Skins.DEFAULT),
             Row.Head("Side menu"),
             Row.Chips("Pages", "Shown in the side menu", listOf("Movies", "Shows", "Anime", "My List"),
                 { i -> Prefs.on(PAGE_KEYS[i], i != 2) }, { i, on -> Prefs.setOn(PAGE_KEYS[i], on); render() }),

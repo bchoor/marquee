@@ -90,8 +90,11 @@ object Skins {
     val modern: Skin = dev.icaruslab.marquee.marquee.skin.modern.ModernSkin
     val all: List<Skin> = listOf(classic, modern)
 
-    /** The skin picked in Settings (Classic until one is picked). Settings keeps its place in [all]: only ever add to the end. */
-    val current: Skin get() = all.getOrNull(Prefs.choice(KEY, 0)) ?: classic
+    /** Modern, until another is picked in Settings (Classic stays there as the fallback) */
+    val DEFAULT = all.indexOf(modern)
+
+    /** The skin picked in Settings, else [DEFAULT]. Settings keeps its place in [all]: only ever add to the end. */
+    val current: Skin get() = all.getOrNull(Prefs.choice(KEY, DEFAULT)) ?: modern
 
     /** Picks the skin with this [Skin.key] (the emulator checks' "testSkin") */
     fun pick(key: String) { all.indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { Prefs.setChoice(KEY, it) } }
