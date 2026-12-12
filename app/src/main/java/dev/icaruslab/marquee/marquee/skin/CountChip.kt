@@ -23,5 +23,5 @@ fun Context.countChip(n: Int, on: Boolean = false): TextView = label(n.toString(
 /** The chip as [on] or at rest */
 fun TextView.paintCount(on: Boolean) {
     setTextColor(if (on) Ui.BG else Ui.MUTED)
-    background = if (on) round(Ui.ACCENT, 12, context) else round(Ui.CLEAR, 12, context, 1, Ui.CHIP_EDGE)
+    background = if (on) round(Ui.ACCENT, Ui.PILL_R, context) else round(Ui.CLEAR, Ui.PILL_R, context, 1, Ui.CHIP_EDGE)
 }

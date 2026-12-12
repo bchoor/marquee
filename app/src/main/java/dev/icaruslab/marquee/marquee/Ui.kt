@@ -70,6 +70,9 @@ object Ui {
 
     // ---- Surfaces: nothing outside Ui.kt and Frame.kt picks a colour ----
     /** A pill or tab track at rest (Discover's summary, the tabs) */
+    /** The one corner for pills, chips, tabs, tokens and their button groups: a full capsule at any height, so a
+     *  pill inside a group's track (same padding all round) always sits concentric with it */
+    const val PILL_R = 99
     const val FILL = 0x12FFFFFF
     /** A chip at rest (sheets, season pills, recent searches) */
     const val CHIP = 0x14FFFFFF

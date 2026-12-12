@@ -147,6 +147,7 @@ class SearchActivity : PageActivity() {
                 // Classic: the fetch runs only on OK / the keyboard's Search key. Modern: once the typing pauses
                 if (matinee) {
                     suggest()
+                    askSuggestions(q.trim())
                     if (q.trim().length >= 2 && q.trim() != shownQuery) job = lifecycleScope.launch { kotlinx.coroutines.delay(TYPE_PAUSE_MS); search(q) }
                 }
             }
@@ -220,7 +221,7 @@ class SearchActivity : PageActivity() {
             tabRow.addView(t, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(4) })
         }
         // the tabs sit on a dark see-through track, so they read over a bright picture as well as a dark one
-        tabRow.background = round(Ui.PANEL, 10, this, 1, Ui.CHIP_EDGE)
+        tabRow.background = round(Ui.PANEL, Ui.PILL_R, this, 1, Ui.CHIP_EDGE)
         tabRow.setPadding(dp(3), dp(3), dp(3), dp(3))
         line = PageLine(this).add(box, width = dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH)).add(tabRow).add(count, push = true)
         hero = skin.hero(this)
@@ -354,15 +355,40 @@ class SearchActivity : PageActivity() {
         if (!matinee) return
         val q = box.text.toString().trim()
         val n = norm(q)
-        val words: List<String> = if (q.isEmpty()) history().take(SUGGESTIONS)
-            else full.filter { it.kind != "pending" }.flatMap { it.items }.map { it.name }.filter { it.isNotEmpty() && n in norm(it) }
-                .distinctBy { norm(it) }.take(SUGGESTIONS)
+        // TMDB's answer for these letters once it is in; until then the result titles holding them
+        val fromTmdb = tmdbSuggestions?.takeIf { it.first == q }?.second.orEmpty()
+        val words: List<Tmdb.Suggestion> = when {
+            q.isEmpty() -> history().take(SUGGESTIONS).map { Tmdb.Suggestion(it, "") }
+            fromTmdb.isNotEmpty() -> fromTmdb
+            else -> full.filter { it.kind != "pending" }.flatMap { it.items }.map { it.name }.filter { it.isNotEmpty() && n in norm(it) }
+                .distinctBy { norm(it) }.take(SUGGESTIONS).map { Tmdb.Suggestion(it, "") }
+        }
         suggestHead.text = when { words.isEmpty() -> ""; q.isEmpty() -> "RECENT"; else -> "SUGGESTIONS" }
         suggestions.forEachIndexed { i, v ->
             val w = words.getOrNull(i)
-            v.tag = w
+            v.tag = w?.text
             v.visibility = if (w == null) View.GONE else View.VISIBLE
-            if (w != null) v.text = boldMatch(w, q)
+            if (w != null) v.text = if (w.kind.isEmpty()) boldMatch(w.text, q) else android.text.SpannableStringBuilder(boldMatch(w.text, q)).apply {
+                val at = length
+                append("  ").append(w.kind)
+                setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.RelativeSizeSpan(0.8f), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+    }
+
+    /** TMDB's suggestions and the letters they are for */
+    private var tmdbSuggestions: Pair<String, List<Tmdb.Suggestion>>? = null
+    private var suggestJob: Job? = null
+
+    /** Asks TMDB for suggestions once the typing pauses (2 letters or more); they show when they come, if the letters still match */
+    private fun askSuggestions(q: String) {
+        suggestJob?.cancel()
+        if (q.length < 2 || tmdbSuggestions?.first == q) return
+        suggestJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(SUGGEST_PAUSE_MS)
+            val got = try { Tmdb.suggest(q, SUGGESTIONS) } catch (_: Exception) { emptyList() }
+            if (box.text.toString().trim() == q) { tmdbSuggestions = q to got; suggest() }
         }
     }
 
@@ -765,6 +791,8 @@ class SearchActivity : PageActivity() {
         private const val RECENT_SHOWN = 3
         /** Modern: the typing pause after which the words are searched, in ms */
         private const val TYPE_PAUSE_MS = 250L
+        /** Modern: the typing pause before TMDB is asked for suggestions, in ms */
+        private const val SUGGEST_PAUSE_MS = 200L
         /** Modern: the suggestions under the keyboard, and the room between the keyboard and the rows (dp) */
         private const val SUGGESTIONS = 5
         private const val KEYS_GAP = 24
