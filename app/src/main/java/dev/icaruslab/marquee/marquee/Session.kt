@@ -332,6 +332,14 @@ fun rowsList(ctx: android.content.Context, rows: RowsAdapter): RecyclerView = sc
 }
 
 private class DockedRows(ctx: android.content.Context) : LinearLayoutManager(ctx) {
+    /**
+     * Docked rows: scrolling to a row always puts it at the top. A plain scrollToPosition lets LinearLayoutManager
+     * pick the end as its anchor when the row it is asked for is not laid out yet and another row is (a Search tab
+     * that swaps every row out). The end is the list's height minus the room under the last row, and under a tall
+     * hero that room is taller than the list (Modern Search: 267 dp of list, 320 dp of room), so nothing was laid
+     * out and the rows stayed blank until the remote moved.
+     */
+    override fun scrollToPosition(position: Int) = scrollToPositionWithOffset(position, 0)
     override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
         val dy = child.top - parent.paddingTop
         if (dy == 0) return false
