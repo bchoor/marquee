@@ -350,6 +350,8 @@ data class TitleRow(
     val src: String = "",
     /** A heading over the rows after it ("Starring", "Directed by"): words only, and the remote passes it by */
     val heading: Boolean = false,
+    /** A film card (kind 2) in a list that is not all film cards: a similar title with its story and Resume row */
+    val card: Boolean = false,
 )
 
 /**
@@ -423,7 +425,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
 
     override fun getItemCount() = items.size
     /** 0 an episode's still, 1 a small poster, 2 a film card: the big poster with its people and what OK does */
-    override fun getItemViewType(position: Int) = if (items[position].heading) 3 else if (!items[position].poster) 0 else if (big) 2 else 1
+    override fun getItemViewType(position: Int) = items[position].let { if (it.heading) 3 else if (!it.poster) 0 else if (big || it.card) 2 else 1 }
 
     /** The film card the remote is on (or was, before it moved to the sources): the only one shown open */
     private var openId = ""
@@ -521,7 +523,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     override fun onBindViewHolder(h: Holder, position: Int): Unit = h.bound(items[position].let { r ->
         // everything the row shows (Smooth lists check, debug builds)
         listOf(r.id, r.title, r.sub, r.thumb, r.poster, r.progress, r.done, r.next, r.trailer, r.desc, r.score, r.skeleton,
-            r.people, r.tag, r.action, r.left, r.src, r.heading, r.id == openId, r.id == chosen, r.id == startingId) }) {
+            r.people, r.tag, r.action, r.left, r.src, r.heading, r.card, r.id == openId, r.id == chosen, r.id == startingId) }) {
         val r = items[position]
         val ctx = h.row.context
         val trailer = r.trailer.isNotEmpty()

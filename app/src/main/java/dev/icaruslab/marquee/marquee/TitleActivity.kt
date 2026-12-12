@@ -128,6 +128,10 @@ open class TitleActivity : PageActivity() {
     private var season = 1
     /** A skin with tabs (see TitleLook.tabs): the titles TMDB recommends, and the show's cast, each a tab in the season strip */
     private var likes: List<Item> = emptyList()
+    /** The similar title the remote rests on (Modern's Similar titles tab): its sources are in, the page's own wait */
+    private var like: Item? = null
+    /** The page's own title and video, put back when the remote leaves Similar titles */
+    private var home: Triple<Item, String, Int>? = null
     /** The cast, then the people behind the title (their part as the role: "Directed by" ...): the Cast tab, in that order */
     private var people: List<Tmdb.Person> = emptyList()
     /** Counts each listing of a season, so rows built off the main thread for an older one are dropped */
@@ -1147,7 +1151,7 @@ open class TitleActivity : PageActivity() {
     }
 
     /** Whose filter this is: the show (every episode shares it) or the film; in a collection, the chosen film */
-    private fun filterKey(): String = if (mode == Mode.COLLECTION) videoId else item.id
+    private fun filterKey(): String = if (mode == Mode.COLLECTION) videoId else like?.id ?: item.id
 
     /** A filter chip picked: the list starts again at its best (its top), not where the last list was scrolled */
     private fun refilter() {
@@ -1490,7 +1494,7 @@ open class TitleActivity : PageActivity() {
         }
         // the body slides left inside a frame that ends at the menu's edge, so what slides out never shows under the menu
         val clip = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
-        clip.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(slide()), FrameLayout.LayoutParams.MATCH_PARENT))
+        clip.addView(body, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(Ui.EDGE) + dp(maxOf(SLIDE, Ui.PANEL_W - COLL_PEEK)), FrameLayout.LayoutParams.MATCH_PARENT))
         mDrawer.addView(clip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(TAB_BAR_H + 16); bottomMargin = dp(16)
         })
@@ -1499,7 +1503,7 @@ open class TitleActivity : PageActivity() {
     }
 
     /** How far the drawer slides for the sources: past the seasons (a show), or (a collection) most of the sources' width, so the film cards get the room */
-    private fun slide() = if (mode == Mode.COLLECTION) Ui.PANEL_W - COLL_PEEK else SLIDE
+    private fun slide() = if (mode == Mode.COLLECTION || tabNow == LIKE) Ui.PANEL_W - COLL_PEEK else SLIDE
 
     private fun findTexts(v: View): List<TextView> = when (v) {
         is TextView -> listOf(v)
@@ -1546,6 +1550,7 @@ open class TitleActivity : PageActivity() {
     private fun closeDrawer() {
         if (!drawerOpen) return
         drawerOpen = false
+        likeOff()
         mDrawer.animate().alpha(0f).setDuration(140).withEndAction { if (!drawerOpen) mDrawer.visibility = View.GONE }.start()
         for (v in mHeroParts) v.visibility = View.VISIBLE
         if (mode == Mode.SHOW) mYour?.visibility = if (mYourTitle?.text.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
@@ -1560,8 +1565,15 @@ open class TitleActivity : PageActivity() {
         mSeasonScroll.visibility = if (t == EPISODES && mode == Mode.SHOW) View.VISIBLE else View.GONE
         // the other tabs' rows are as wide as a film's sources, never the whole screen
         (mListBox.layoutParams as LinearLayout.LayoutParams).let { lp ->
-            val (w, weight) = if (t == EPISODES) 0 to 1f else dp(FILM_SOURCES_W) to 0f
+            val (w, weight) = if (t == EPISODES || t == LIKE) 0 to 1f else dp(FILM_SOURCES_W) to 0f
             if (lp.width != w || lp.weight != weight) { lp.width = w; lp.weight = weight; mListBox.layoutParams = lp }
+        }
+        if (t != LIKE) likeOff()
+        // a film's own sources fill its first tab; Similar titles has them ghosted at the right, as a collection
+        if (mode == Mode.MOVIE) {
+            val own = t == EPISODES
+            mSourcesBox.alpha = if (own) 1f else GHOST
+            (mSourcesBox.layoutParams as LinearLayout.LayoutParams).let { lp -> lp.width = dp(if (own) FILM_SOURCES_W else Ui.PANEL_W); mSourcesBox.layoutParams = lp }
         }
         // a film's first tab is its sources; any other tab puts the rows back
         sourcesShown(mode == Mode.MOVIE && t == EPISODES)
@@ -1576,7 +1588,14 @@ open class TitleActivity : PageActivity() {
 
     /** The rows of a tab that isn't a season: TMDB's similar titles, the cast, the trailers */
     private fun tabRows(t: Int): List<TitleRow> = when (t) {
-        LIKE -> likes.map { TitleRow("$LIKE_ID${it.id}", it.name, listOf(it.year, if (it.type == "movie") "Film" else "Show").filter { y -> y.isNotEmpty() }.joinToString("  ·  "), it.poster, poster = true) }
+        // the Collections film card: poster, story, and the Resume row naming the source it plays (once its sources are in)
+        LIKE -> likes.map {
+            val left = watchedText(it.id)
+            TitleRow("$LIKE_ID${it.id}", it.name, listOf(it.year, if (it.type == "movie") "Film" else "Show").filter { y -> y.isNotEmpty() }.joinToString("  ·  "),
+                it.poster, poster = true, card = true, desc = it.description, progress = progressOf(it.id),
+                action = listOf(if (left.isNotEmpty()) "Resume" else "Play", if (like?.id == it.id && it.type != "movie") episodeLabel else "").filter { w -> w.isNotEmpty() }.joinToString("  ·  "),
+                left = left, src = if (like?.id == it.id) sourceWords() else "")
+        }
         // the cast under Starring, then each part of the people behind it under its own heading
         CAST -> people.withIndex().groupBy { (_, p) -> if (p.role in CREW_PARTS) p.role else "Starring" }.flatMap { (part, list) ->
             listOf(TitleRow("head:$part", part, "", "", poster = true, heading = true)) +
@@ -1645,7 +1664,9 @@ open class TitleActivity : PageActivity() {
     private fun paintResume() {
         if (!matinee || !::mResumeRow.isInitialized) return
         // the sources in are another episode's, one the remote only passed over: Resume stays as it was
-        if (mode == Mode.SHOW && resumeId.isNotEmpty() && videoId != resumeId) return
+        if (mode == Mode.SHOW && resumeId.isNotEmpty() && videoId != resumeId && like == null) return
+        // a similar title's sources: its card names the source, the page's Resume stays
+        if (like != null) { if (tabNow == LIKE) rows.set(tabRows(LIKE)); return }
         val resume = resumeMs() > 30_000
         val words = if (resume) "Resume" else "Play"
         // what it plays: the episode (a show), and the source it will use: quality and add-on
@@ -1689,7 +1710,7 @@ open class TitleActivity : PageActivity() {
     private fun matineeSources(on: Boolean) {
         if (on) {
             if (!drawerOpen) { openDrawer(EPISODES); if (mode == Mode.MOVIE) return }
-            if (mode != Mode.MOVIE) {
+            if (mode != Mode.MOVIE && tabNow != LIKE) {
                 val r = (currentFocus?.let { mList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
                 if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id, hover = true)
             }
@@ -1698,7 +1719,7 @@ open class TitleActivity : PageActivity() {
         } else {
             if (!panelOut) return
             sourcesShown(false)
-            if (mode == Mode.MOVIE) closeDrawer() else listZone?.let { focus(it) }
+            if (mode == Mode.MOVIE && tabNow == EPISODES) closeDrawer() else listZone?.let { focus(it) }
         }
     }
 
@@ -1706,17 +1727,18 @@ open class TitleActivity : PageActivity() {
         panelOut = on
         val film = mode == Mode.MOVIE
         // a show's other tabs hide the sources, a film's too. Each move and fade runs on a GPU layer (smooth)
-        mSourcesBox.visibility = if (tabNow == EPISODES) View.VISIBLE else View.GONE
+        mSourcesBox.visibility = if (tabNow == EPISODES || tabNow == LIKE) View.VISIBLE else View.GONE
         panel.visibility = View.VISIBLE
         panel.translationX = 0f
         if (on) mEmpty.visibility = View.GONE
         // a film's Sources tab is the panel alone; its other tabs are the rows alone
-        if (film) { mListBox.visibility = if (on) View.GONE else View.VISIBLE; return }
+        if (film) mListBox.visibility = if (on && tabNow == EPISODES) View.GONE else View.VISIBLE
+        if (film && tabNow == EPISODES) return
         val d = 220L
         mBody.animate().translationX(if (on) -dp(slide()).toFloat() else 0f).setDuration(d).withLayer().start()
         mSeasonScroll.animate().alpha(if (on) 0.3f else 1f).setDuration(d).withLayer().start()
         // the episodes dim, all but the one whose sources these are
-        val mine = rows.items.indexOfFirst { it.id == videoId }.let { rowView(it) }
+        val mine = rows.items.indexOfFirst { it.id == (like?.let { l -> "$LIKE_ID${l.id}" } ?: videoId) }.let { rowView(it) }
         for (i in 0 until mList.childCount) mList.getChildAt(i).let { it.animate().alpha(if (on && it != mine) MUTED_LIST else 1f).setDuration(d).withLayer().start() }
         mSourcesBox.animate().alpha(if (on) 1f else GHOST).setDuration(d).withLayer().start()
     }
@@ -1778,7 +1800,10 @@ open class TitleActivity : PageActivity() {
     /** The remote comes into the sources: a show's slide in, for the episode the remote was on (that only browses it) */
     private fun sourcesIn() {
         if (panelOut) return
-        if (mode != Mode.MOVIE) {
+        if (tabNow == LIKE) {
+            val r = (currentFocus?.let { mList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
+            likes.firstOrNull { "$LIKE_ID${it.id}" == r?.id }?.let { if (it.id != like?.id) likeOn(it) }
+        } else if (mode != Mode.MOVIE) {
             val r = (currentFocus?.let { mList.findContainingViewHolder(it) }?.bindingAdapterPosition ?: -1).let { rows.items.getOrNull(it) }
             if (r != null && !tabRow(r) && r.trailer.isEmpty() && r.id != videoId) select(r.id, hover = true)
         }
@@ -1786,7 +1811,7 @@ open class TitleActivity : PageActivity() {
     }
 
     /** The remote leaves the sources sideways: a show's slide back (a film's stay: they are its Sources tab) */
-    private fun sourcesOut() { if (panelOut && mode != Mode.MOVIE) sourcesShown(false) }
+    private fun sourcesOut() { if (panelOut && (mode != Mode.MOVIE || tabNow == LIKE)) sourcesShown(false) }
 
     // ================================================================ filling in
 
@@ -2399,6 +2424,11 @@ open class TitleActivity : PageActivity() {
     /** ▲ ▼ through the rows: the sources follow the one the remote rests on */
     private fun rowFocused(r: TitleRow) {
         rowFocus?.cancel()
+        if (r.id.startsWith(LIKE_ID)) {
+            val it = likes.firstOrNull { l -> l.id == r.id.removePrefix(LIKE_ID) } ?: return
+            if (it.id != like?.id) rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); likeOn(it) }
+            return
+        }
         if (r.trailer.isNotEmpty() || r.id == videoId || tabRow(r)) return
         rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); select(r.id, hover = true) }
     }
@@ -2406,7 +2436,15 @@ open class TitleActivity : PageActivity() {
     /** OK on a row plays it (resuming, on the source you used last); a trailer row plays the trailer */
     private fun rowPicked(r: TitleRow) {
         if (r.trailer.isNotEmpty()) { Play.trailer(this, r.trailer, "${item.name} · ${r.title}"); return }
-        if (r.id.startsWith(LIKE_ID)) { likes.firstOrNull { it.id == r.id.removePrefix(LIKE_ID) }?.let { Session.open(this, it) }; return }
+        // a similar title plays in place, on its best source (it waits for one when none is in yet)
+        if (r.id.startsWith(LIKE_ID)) {
+            val it = likes.firstOrNull { l -> l.id == r.id.removePrefix(LIKE_ID) } ?: return
+            rowFocus?.cancel()
+            if (it.id == like?.id && asking == 0 && sources.isNotEmpty()) { pick()?.let { b -> play(b) }; return }
+            autoplay = true
+            if (it.id != like?.id) likeOn(it)
+            return
+        }
         if (r.id.startsWith(CAST_ID)) { people.getOrNull(r.id.removePrefix(CAST_ID).toIntOrNull() ?: -1)?.let { PersonActivity.open(this, it) }; return }
         rowFocus?.cancel()
         if (r.id == videoId && asking == 0 && sources.isNotEmpty()) { pick()?.let { play(it) }; return }
@@ -2419,6 +2457,8 @@ open class TitleActivity : PageActivity() {
     private fun tabRow(r: TitleRow) = r.id.startsWith(LIKE_ID) || r.id.startsWith(CAST_ID)
 
     private fun rowHeld(r: TitleRow, v: View) {
+        // hold OK on a similar title: its own page
+        if (r.id.startsWith(LIKE_ID)) { likes.firstOrNull { it.id == r.id.removePrefix(LIKE_ID) }?.let { Session.open(this, it) }; return }
         if (r.trailer.isNotEmpty() || tabRow(r)) return
         episodeMenu(r, v)
     }
@@ -2536,6 +2576,35 @@ open class TitleActivity : PageActivity() {
         videoId = id; aboutIn = false
         episodeLabel = labelFor(id)
         rows.choose(id)
+        forgetSources()
+        loadSources()
+    }
+
+    /**
+     * The similar title [it] takes the sources (Modern's Similar titles, as a collection's film): a film plays itself,
+     * a show the episode its library says you're on, else its first. The page's own title waits in [home].
+     */
+    private fun likeOn(it: Item) {
+        if (home == null) home = Triple(target, videoId, adapter.runtimeMin)
+        like = it
+        // its length is not known here: no source is left out for being too short
+        adapter.runtimeMin = 0
+        target = it
+        videoId = if (it.type == "movie") it.id else Play.library[it.id]?.optJSONObject("state")?.optString("video_id")?.takeIf { v -> v.startsWith(it.id + ":") } ?: "${it.id}:1:1"
+        episodeLabel = if (it.type == "movie") it.name else seasonEpisode(videoId).let { (s, e) -> "S$s E$e" }
+        aboutIn = false
+        forgetSources()
+        loadSources()
+    }
+
+    /** The remote left Similar titles: the page's own title and its sources come back */
+    private fun likeOff() {
+        val (t, v, min) = home ?: return
+        home = null; like = null
+        autoplay = false
+        target = t; videoId = v; adapter.runtimeMin = min
+        episodeLabel = labelFor(v)
+        aboutIn = false
         forgetSources()
         loadSources()
     }
@@ -3105,7 +3174,7 @@ open class TitleActivity : PageActivity() {
 
     /** The episode after this one (the next season's first after a season's last), for autoplay */
     private fun nextEpisode(): Play.Next? {
-        if (item.type != "series" || episodes.isEmpty()) return null
+        if (item.type != "series" || episodes.isEmpty() || like != null) return null
         val sorted = episodes.filter { it.optInt("season") > 0 }
         val i = sorted.indexOfFirst { it.optString("id") == videoId }
         val n = sorted.getOrNull(i + 1)?.takeIf { i >= 0 } ?: return null

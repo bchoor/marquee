@@ -100,15 +100,39 @@ object Tmdb {
         }
     }
 
-    /** Titles TMDB recommends for one title, by its IMDb id */
+    /** Titles TMDB recommends for one title, by its IMDb id, films and shows mixed */
     suspend fun moreLikeThis(imdb: String, type: String): kotlin.collections.List<Item> = offMain {
         if (!enabled || !imdb.startsWith("tt")) return@offMain emptyList()
         val found = call("/find/$imdb?external_source=imdb_id") ?: return@offMain emptyList()
         val kind = if (type == "movie") "movie" else "tv"
         val id = found.optJSONArray(if (kind == "movie") "movie_results" else "tv_results").objects().firstOrNull()?.optInt("id") ?: return@offMain emptyList()
         imdbMemory["$kind/$id"] = imdb
-        return@offMain items("/$kind/$id/recommendations", type)
+        val same = async { items("/$kind/$id/recommendations", type) }
+        val other = async { otherKind(kind, id) }
+        // films and shows mixed: the other kind's closest titles woven in near the top, one after each of the first ones
+        val (a, b) = same.await() to other.await()
+        return@offMain (0 until maxOf(a.size, b.size)).flatMap { i -> listOfNotNull(a.getOrNull(i), b.getOrNull(i)) }
     }
+
+    /**
+     * The other kind's titles (a film's shows, a show's films) found under at least [SHARED] of this title's TMDB
+     * keywords, the most found first. TMDB's recommendations stay inside one kind; the keywords cross over. Each
+     * keyword is asked on its own, so a rare one (a place, a name) counts as much as a common one.
+     */
+    private suspend fun otherKind(kind: String, id: Int): kotlin.collections.List<Item> = coroutineScope {
+        val mine = call("/$kind/$id/keywords")?.optJSONArray(if (kind == "movie") "keywords" else "results").objects().map { it.optInt("id") }.take(KEYWORDS_MAX)
+        if (mine.size < SHARED) return@coroutineScope emptyList()
+        val other = if (kind == "movie") "tv" else "movie"
+        val found = mine.map { k -> async { call("/discover/$other?with_keywords=$k&sort_by=popularity.desc")?.optJSONArray("results").objects() } }.awaitAll().flatten()
+        val hits = found.groupingBy { it.optInt("id") }.eachCount()
+        toItems(found.distinctBy { it.optInt("id") }.filter { (hits[it.optInt("id")] ?: 0) >= SHARED }
+            .sortedByDescending { hits[it.optInt("id")] ?: 0 }.take(OTHER_MAX).map { other to it })
+    }
+
+    /** Keywords a title of the other kind must share to count as like this one, how many keywords are asked, how many such titles at most */
+    private const val SHARED = 4
+    private const val KEYWORDS_MAX = 30
+    private const val OTHER_MAX = 6
 
     private val tvIds = ConcurrentHashMap<String, Int>()
 
