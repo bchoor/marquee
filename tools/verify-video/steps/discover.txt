@@ -1,0 +1,34 @@
+# Modern Discover: add filter tokens, the rows reload, OK on a token removes it
+start dev.icaruslab.marquee/.marquee.HomeActivity --es testSkin modern
+wait 4
+caption Home: Left opens the menu, Discover, OK
+key left
+wait 1.5
+key down
+wait 1
+key ok
+wait 5
+caption Right to + Add filter, OK opens the filter panel
+key right right
+wait 1
+key ok
+wait 2
+caption OK on a chip adds its token
+key ok
+wait 2
+key down down
+wait 1
+key ok
+wait 2
+caption Back: the rows reload for the tokens
+key back
+wait 5
+caption Down to the tokens, OK on Korean removes it
+key down
+wait 1
+key right
+wait 1.5
+key ok
+wait 4
+caption End
+wait 1
