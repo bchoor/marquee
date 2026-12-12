@@ -20,6 +20,7 @@ import org.json.JSONObject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -673,7 +674,18 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         status.text = "Loading your catalogs…"
         // the page's rows as placeholders from the first frame, before anything has answered
         render()
-        val addons = if (BuildConfig.PLAY && !Api.signedIn) emptyList<Addon>() else try { Api.addons() } catch (e: Exception) {
+        val t0 = android.os.SystemClock.uptimeMillis()
+        fun note(what: String) { if (LogFile.debugLogging) Timber.tag("MarqueeHome").d("load +${android.os.SystemClock.uptimeMillis() - t0}ms $what") }
+        // the add-on list, the library and the recent channels are read at once: none needs another, and the
+        // top rows (Continue watching, Live TV, My List) are placed as soon as the library is in
+        // (a failure is kept as the answer, so it never cancels the reads beside it)
+        val asking = async { try { Result.success(if (BuildConfig.PLAY && !Api.signedIn) emptyList<Addon>() else Api.addons()) } catch (e: Exception) { Result.failure(e) } }
+        // this load's add-ons, not the last profile's, answer a lookup made meanwhile
+        Session.addons = emptyList()
+        Session.addonsComing = async { asking.await().getOrDefault(emptyList()) }
+        launch { refreshLibrary(); note("library placed") }
+        launch { refreshLive(); note("live placed") }
+        val addons = asking.await().getOrElse { e ->
             if (!Api.signedIn && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
             else {
                 if (!Api.signedIn) { signIn(); return@launch }
@@ -683,9 +695,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             }
         }
         Session.addons = addons
-        // the library first: the top rows are placed only from the whole library, never from what was in memory
-        refreshLibrary()
-        refreshLive()
+        note("add-ons ${addons.size}")
         loadedWith = catalogSettings()
         // Settings → Local library: Jellyfin's Recently added
         if (Prefs.embyRows && Emby.signedIn) launch {
@@ -716,32 +726,35 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val all = addons.filter { Prefs.catalogsOn(it.id) && !Extensions.owns(it) && !Sports.owns(it) && !Sports.live(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
         val catalogs = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
-        // every catalog is asked at once; rows still appear in the add-ons' order
-        val asked = catalogs.map { c ->
-            c to async {
-                withTimeoutOrNull(20_000) {
+        // every catalog is asked at once; each row shows as soon as its own answer is in, in its add-on's place
+        // (after the rows of the catalogs before it), never held by a slower one
+        fun kindOf(c: Catalog) = if (c.type == "anime" || c.addon.name.contains("anime", ignoreCase = true)) ANIME else c.type
+        fun baseTitle(c: Catalog) = "${c.name} ${if (kindOf(c) == ANIME && c.type != "anime") "Anime" else typeName(c.type)}"
+        // a name two catalogs share: the later one in the add-ons' order carries its add-on's name, whichever answers first
+        val titles = catalogs.mapIndexed { i, c -> baseTitle(c).let { t -> if (catalogs.take(i).any { baseTitle(it) == t }) "$t · ${c.addon.name}" else t } }
+        val landed = arrayOfNulls<Row>(catalogs.size)
+        catalogs.mapIndexed { i, c ->
+            launch {
+                val items = withTimeoutOrNull(20_000) {
                     try {
                         Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() && it.poster.isNotEmpty() }
                             .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
                     } catch (_: Exception) { null }
                 }
+                if (items.isNullOrEmpty()) { note("catalog ${titles[i]}: none"); return@launch }
+                val title = titles[i].let { t -> if (allRows.any { it.title == t }) "$t · ${c.addon.name}" else t }
+                val row = Row(title, items, kind = kindOf(c), display = c.display)
+                landed[i] = row
+                val before = (i - 1 downTo 0).firstNotNullOfOrNull { k -> landed[k]?.let { r -> allRows.indexOfFirst { it === r } }?.takeIf { it >= 0 } }
+                val after = (i + 1 until landed.size).firstNotNullOfOrNull { k -> landed[k]?.let { r -> allRows.indexOfFirst { it === r } }?.takeIf { it >= 0 } }
+                allRows.add(before?.plus(1) ?: after ?: allRows.size, row)
+                render()
+                landFirst()
+                note("row in: $title")
             }
-        }
-        for ((c, answer) in asked) {
-            val items = answer.await() ?: continue
-            if (items.isEmpty()) continue
-            val kind = when {
-                c.type == "anime" || c.addon.name.contains("anime", ignoreCase = true) -> ANIME
-                else -> c.type
-            }
-            var title = "${c.name} ${if (kind == ANIME && c.type != "anime") "Anime" else typeName(c.type)}"
-            if (allRows.any { it.title == title }) title = "$title · ${c.addon.name}"
-            val row = Row(title, items, kind = kind, display = c.display)
-            allRows.add(row)
-            render()
-            landFirst()
-        }
+        }.joinAll()
+        note("catalogs done")
         if (rowsFor(page).isEmpty() && page == HOME) status.text = if (!Api.signedIn) "Marquee comes empty. Add a channel playlist, your Jellyfin server, a Marquee server or a TMDB key in Settings, or sign in to Stremio there to use your add-ons."
             else "None of your add-ons had a catalog to show"
         // My List opened directly (or left empty once loading ended): its own empty text, never "Loading…" forever
