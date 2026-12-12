@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import timber.log.Timber
+import dev.icaruslab.marquee.marquee.skin.ResumeRow
 
 /**
  * Every title page, one frame (the mock-up's movie, show, episode and collection pages):
@@ -1349,7 +1350,7 @@ open class TitleActivity : PageActivity() {
     // ================================================================ Matinee: the Modern skin's own page
 
     private lateinit var mResume: LinearLayout
-    private lateinit var mResumeText: TextView
+    private lateinit var mResumeRow: ResumeRow
     private lateinit var mHeroButtons: LinearLayout
     private lateinit var mTabs: LinearLayout
     private lateinit var mDrawer: FrameLayout
@@ -1358,10 +1359,6 @@ open class TitleActivity : PageActivity() {
     private lateinit var mSeasonScroll: View
     private lateinit var mSourcesBox: FrameLayout
     private lateinit var mBody: LinearLayout
-    private lateinit var mProgress: LinearLayout
-    private lateinit var mSourceLine: TextView
-    private lateinit var mProgressBar: View
-    private lateinit var mProgressLeft: TextView
     private lateinit var mEmpty: TextView
     /** The drawer's middle: the rows, or the sources in their place */
     private lateinit var mListBox: FrameLayout
@@ -1419,26 +1416,13 @@ open class TitleActivity : PageActivity() {
         mHeroButtons.addView(icons.detach(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         // a small Resume (or Play) button; beside it, quietly, how far you are and the source it plays
         //
-        mResume = pillButton(Icons.PLAY, if (mode == Mode.MOVIE) "Play" else "Play from the start", primary = true).apply {
-            isFocusable = true
+        // the Resume row template (skin/ResumeRow.kt): the button, how far you are, the source it plays
+        mResumeRow = ResumeRow(this)
+        mResume = mResumeRow.button.apply {
             setOnClickListener { resumeNow() }
             setOnLongClickListener { openPanel(); true }
         }
-        mResumeText = findTexts(mResume).first()
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-        row.addView(mResume)
-        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        mProgress = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
-        val track = FrameLayout(this).apply { background = round(Ui.TRACK, 2, this@TitleActivity) }
-        mProgressBar = View(this).apply { background = round(Ui.ACCENT, 2, this@TitleActivity) }
-        track.addView(mProgressBar, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
-        mProgress.addView(track, LinearLayout.LayoutParams(dp(PROGRESS_W), dp(4)))
-        mProgressLeft = label("", 13f, Ui.TEXT, bold = true, lines = 1)
-        mProgress.addView(mProgressLeft, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
-        info.addView(mProgress)
-        mSourceLine = label("", 12f, Ui.MUTED, lines = 1)
-        info.addView(mSourceLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-        row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(18) })
+        val row = mResumeRow.view
         mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         hero.addView(mHeroButtons, column(top = 22))
         page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1639,7 +1623,7 @@ open class TitleActivity : PageActivity() {
 
     /** The big button: Resume or Play, with the episode it plays (a show) */
     private fun paintResume() {
-        if (!matinee || !::mResumeText.isInitialized) return
+        if (!matinee || !::mResumeRow.isInitialized) return
         val resume = resumeMs() > 30_000
         val words = if (resume) "Resume" else "Play"
         // what it plays: the episode (a show), and the source it will use: quality and add-on
@@ -1649,20 +1633,21 @@ open class TitleActivity : PageActivity() {
             mode == Mode.COLLECTION -> films.firstOrNull { it.id == videoId }?.title?.let { if (it.length > 22) it.take(21) + "…" else it }.orEmpty()
             else -> ""
         }
-        // "4K DV Atmos  ·  27.1 GB  ·  Add-on A"
-        val best = pick()
-        val q = best?.let { b -> listOf(b.resLabel.takeIf { it != "?" }.orEmpty(), when { b.dv && !b.dv7 -> "DV"; b.hdr -> "HDR"; else -> "" },
-            if (b.audio.contains("Atmos")) "Atmos" else "").filter { it.isNotEmpty() }.joinToString(" ") }.orEmpty()
-        val src = best?.let { b -> listOf(q, b.size, b.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ") }.orEmpty()
+        val src = sourceWords()
         val pct = if (videoId.isEmpty()) 0f else progressOf(videoId)
-        if (::mProgress.isInitialized) {
-            mProgress.visibility = if (resume && pct > 0f) View.VISIBLE else View.GONE
-            val left = minutesLeft(videoId)
-            mProgressLeft.text = if (left > 0) Session.leftText(left.toLong()) else "${(pct * 100).toInt()}% watched"
-            mProgressBar.post { mProgressBar.layoutParams = mProgressBar.layoutParams.apply { width = ((mProgressBar.parent as View).width * pct).toInt() }; mProgressBar.requestLayout() }
-        }
-        mResumeText.text = listOf(words, ep).filter { it.isNotEmpty() }.joinToString("  ·  ")
-        if (::mSourceLine.isInitialized) mSourceLine.text = src
+        val left = minutesLeft(videoId)
+        mResumeRow.set(listOf(words, ep).filter { it.isNotEmpty() }.joinToString("  ·  "), if (resume) pct else 0f,
+            if (left > 0) Session.leftText(left.toLong()) else "${(pct * 100).toInt()}% watched", src)
+        // a collection's focused film card names the same source
+        if (mode == Mode.COLLECTION) rows.set(matineeFilmRows())
+    }
+
+    /** The source Resume plays, in words: "4K DV Atmos  ·  27.1 GB  ·  Add-on A" */
+    private fun sourceWords(): String {
+        val b = pick() ?: return ""
+        val q = listOf(b.resLabel.takeIf { it != "?" }.orEmpty(), when { b.dv && !b.dv7 -> "DV"; b.hdr -> "HDR"; else -> "" },
+            if (b.audio.contains("Atmos")) "Atmos" else "").filter { it.isNotEmpty() }.joinToString(" ")
+        return listOf(q, b.size, b.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
@@ -2240,16 +2225,28 @@ open class TitleActivity : PageActivity() {
      * rating, its story, how far in. The film Resume plays is the one marked next.
      */
     private fun paintMatineeFilms() {
-        rows.set(films.map { f ->
-            val m = filmMeta[f.id]
-            fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
-            val imdb = text("imdbRating").ifEmpty { f.rating }.takeIf { it != "null" && Prefs.showImdb }.orEmpty()
-            val sub = listOf(f.year, runtimeText(filmMinutes[f.id] ?: 0), if (imdb.isNotEmpty()) "IMDb $imdb" else "", watchedText(f.id))
-                .filter { it.isNotEmpty() }.joinToString("  ·  ")
-            TitleRow(f.id, f.title, sub, "https://images.metahub.space/background/medium/${f.id}/img", poster = false,
-                progress = progressOf(f.id), done = Collections.watched(f.id), next = f.id == videoId, desc = text("description"))
-        })
+        rows.set(matineeFilmRows())
         paintYour()
+    }
+
+    /**
+     * The film cards (the Classic card's data: poster, year, rating, length, EXT, people, story, progress, library),
+     * each saying on focus what OK does. The film whose sources are in also names the source it plays.
+     */
+    private fun matineeFilmRows() = films.map { f ->
+        val m = filmMeta[f.id]
+        fun text(k: String) = m?.optString(k)?.trim()?.takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
+        val imdb = text("imdbRating").ifEmpty { f.rating }.takeIf { it != "null" && Prefs.showImdb }.orEmpty()
+        val ext = filmExt[f.id]?.let { if (it.isEmpty()) "EXT" else "EXT $it" }.orEmpty()
+        val sub = listOf(f.year, if (imdb.isNotEmpty()) "IMDb $imdb" else "", runtimeText(filmMinutes[f.id] ?: 0), ext)
+            .filter { it.isNotEmpty() }.joinToString("  ·  ")
+        val people = m?.let { listOf("Starring" to names(it, "cast", 3), "Director" to names(it, "director", 2)) }.orEmpty()
+            .filter { it.second.isNotEmpty() }.joinToString("\n") { "${it.first} ${it.second}" }
+        val left = watchedText(f.id)
+        val src = if (::target.isInitialized && target.id == f.id) sourceWords() else ""
+        TitleRow(f.id, f.title, sub, "https://images.metahub.space/poster/medium/${f.id}/img", poster = true,
+            progress = progressOf(f.id), done = Collections.watched(f.id), next = f.id == videoId, desc = text("description"),
+            people = people, tag = filmLib[f.id].orEmpty(), action = if (left.isNotEmpty()) "Resume" else "Play", left = left, src = src)
     }
 
     /** TMDB's official trailer for the title, else the add-on's ([fallback]) */

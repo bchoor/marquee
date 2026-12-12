@@ -1,5 +1,7 @@
 # Skins
 
+The model behind skins and templates is in `docs/design.md`.
+
 A skin is how Marquee looks. Every skin shows the same data. The user picks one in Settings → Home → Skin, and each
 page keeps the skin it opened with until it is closed (Home is drawn again on its return from Settings). Settings keeps
 the skin's place in `Skins.all`, so new skins only ever go at the end.
