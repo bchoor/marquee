@@ -25,4 +25,6 @@ data class TitleLook(
     val plotSp: Float = 11f,
     val plotLines: Int = 3,
     val plotW: Int = 250,
+    /** A show page: "More like this" (TMDB's recommendations) and "Cast" join the season strip as tabs */
+    val tabs: Boolean = false,
 )

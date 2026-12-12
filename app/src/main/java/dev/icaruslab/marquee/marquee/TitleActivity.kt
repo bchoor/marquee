@@ -123,6 +123,9 @@ open class TitleActivity : PageActivity() {
     /** Each season's trailers (YouTube ids), seasons without one left out; the "Trailers" chip lists them all */
     private var trailers: List<Pair<Int, List<Pair<String, String>>>> = emptyList()
     private var season = 1
+    /** A skin with tabs (see TitleLook.tabs): the titles TMDB recommends, and the show's cast, each a tab in the season strip */
+    private var likes: List<Item> = emptyList()
+    private var people: List<Tmdb.Person> = emptyList()
     /** Counts each listing of a season, so rows built off the main thread for an older one are dropped */
     private var rowsGen = 0
     /**
@@ -1290,7 +1293,7 @@ open class TitleActivity : PageActivity() {
 
     /** ◀ ▶ on a [single] show: the season before or after, the remote on its UP NEXT row (else its first) */
     private fun seasonStep(by: Int) {
-        val to = seasons.filter { it != TRAILERS }.let { it.getOrNull(it.indexOf(season) + by) } ?: return
+        val to = seasons.filter { it >= 0 }.let { it.getOrNull(it.indexOf(season) + by) } ?: return
         val inList = currentFocus?.let { inside(rowsList, it) } == true
         showSeason(to)
         if (inList) rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.next }.coerceAtLeast(0)) }
@@ -1422,6 +1425,7 @@ open class TitleActivity : PageActivity() {
                         listOf("Directed by" to names(a.directors.ifEmpty { ep?.optJSONArray("director").strings() }, 2), "Written by" to names(a.writers.ifEmpty { ep?.optJSONArray("writer").strings() }, 2)))
                 }
                 Mode.SHOW -> {
+                    if (skin.title.tabs && !single && a.cast.isNotEmpty() && people.isEmpty()) { people = a.cast; addTab(CAST) }
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
                     showCast?.text = factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
                 }
@@ -1542,7 +1546,8 @@ open class TitleActivity : PageActivity() {
         // Specials (season 0) go last
         episodes = all.sortedWith(compareBy<JSONObject>({ if (it.optInt("season") == 0) Int.MAX_VALUE else it.optInt("season") }, { it.optInt("episode") }))
         if (episodes.isEmpty()) { rows.set(emptyList()); return }
-        seasons = episodes.map { it.optInt("season") }.distinct()
+        // the tabs a skin adds (More like this, Cast) stay; Trailers comes back below once found again
+        seasons = episodes.map { it.optInt("season") }.distinct() + seasons.filter { it < 0 && it != TRAILERS }
         val current = upNextEpisode()
         val start = episodes.firstOrNull { it.optString("id") == videoId } ?: current ?: episodes.first()
         season = start.optInt("season")
@@ -1550,6 +1555,7 @@ open class TitleActivity : PageActivity() {
         paintPills()
         showSeason(season)
         loadSeasonTrailers()
+        loadLikes()
         if (videoId != start.optString("id")) select(start.optString("id"))
         // the remote starts on the episode you'd play next, unless it has already moved
         val untouched = { currentFocus == null || inside(icons, currentFocus!!) }
@@ -1578,15 +1584,14 @@ open class TitleActivity : PageActivity() {
     private fun paintPills() {
         if (single) {
             // one line for the season you're in, with arrows where ◀ ▶ lead (mock 2026-12-11)
-            val list = seasons.filter { it != TRAILERS }
+            val list = seasons.filter { it >= 0 }
             val i = list.indexOf(season)
             val n = episodes.count { it.optInt("season") == season }
             val words = "${if (i > 0) "‹   " else ""}${if (season == 0) "Specials" else "Season $season"}  ·  $n episodes${if (i in 0 until list.size - 1) "   ›" else ""}"
             pills.set(listOf(words), listOf(words), 0)
             return
         }
-        pills.set(seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "Season $it" },
-            seasons.map { if (it == 0) "Specials" else if (it == TRAILERS) "Trailers" else "S$it" }, seasons.indexOf(season))
+        pills.set(seasons.map { tabName(it, short = false) }, seasons.map { tabName(it, short = true) }, seasons.indexOf(season))
     }
 
     /** Every season's trailers, fetched off the main thread: the "Trailers" chip joins the strip once any season has one */
@@ -1596,13 +1601,35 @@ open class TitleActivity : PageActivity() {
         lifecycleScope.launch {
             val found = mine.filter { it > 0 }.map { n -> async { n to (try { Tmdb.seasonTrailers(imdb, n) } catch (_: Exception) { emptyList() }) } }
                 .awaitAll().filter { it.second.isNotEmpty() }
-            if (found.isEmpty() || seasons !== mine) return@launch
+            if (found.isEmpty() || seasons.filter { it >= 0 } != mine.filter { it >= 0 }) return@launch
             trailers = found
-            seasons = mine + TRAILERS
-            val had = pills.view.hasFocus()
-            paintPills()
-            if (had) pills.chosenView()?.requestFocus()
+            addTab(TRAILERS)
         }
+    }
+
+    /** A skin with tabs: TMDB's recommendations for this show, read off the main thread, as the "More like this" tab */
+    private fun loadLikes() {
+        if (!skin.title.tabs || single || mode != Mode.SHOW || likes.isNotEmpty()) return
+        lifecycleScope.launch {
+            val found = try { Tmdb.moreLikeThis(item.id.substringBefore(':'), item.type) } catch (_: Exception) { emptyList() }
+            if (found.isEmpty()) return@launch
+            likes = found
+            addTab(LIKE)
+        }
+    }
+
+    /** Adds a tab after the seasons, in the order Trailers, More like this, Cast; the chip under the remote keeps it */
+    private fun addTab(t: Int) {
+        if (t in seasons) return
+        seasons = seasons.filter { it >= 0 } + (seasons.filter { it < 0 } + t).sortedDescending()
+        val had = pills.view.hasFocus()
+        paintPills()
+        if (had) pills.chosenView()?.requestFocus()
+    }
+
+    private fun tabName(s: Int, short: Boolean) = when (s) {
+        0 -> "Specials"; TRAILERS -> "Trailers"; LIKE -> "More like this"; CAST -> "Cast"
+        else -> if (short) "S$s" else "Season $s"
     }
 
     /**
@@ -1620,6 +1647,13 @@ open class TitleActivity : PageActivity() {
                 // TMDB's own name for each video, so what plays is clear (Bikram, 2026-12-04: trailers didn't match)
                 ids.mapIndexed { i, (yt, title) -> TitleRow("trailer:$n:$yt", title.ifEmpty { "Season $n · Trailer ${i + 1}" }, "Season $n", "https://img.youtube.com/vi/$yt/mqdefault.jpg", poster = false, trailer = yt) }
             })
+            return
+        }
+        if (s == LIKE || s == CAST) {
+            rowsGen++
+            // the same rows as an episode's: OK opens the title's or the person's own page
+            rows.set(if (s == LIKE) likes.map { TitleRow("$LIKE_ID${it.id}", it.name, listOf(it.year, if (it.type == "movie") "Film" else "Show").filter { y -> y.isNotEmpty() }.joinToString("  ·  "), it.poster, poster = true) }
+                else people.mapIndexed { i, p -> TitleRow("$CAST_ID$i", p.name, p.role, p.photo, poster = true) })
             return
         }
         val gen = ++rowsGen
@@ -1876,13 +1910,15 @@ open class TitleActivity : PageActivity() {
     /** ▲ ▼ through the rows: the sources follow the one the remote rests on */
     private fun rowFocused(r: TitleRow) {
         rowFocus?.cancel()
-        if (r.trailer.isNotEmpty() || r.id == videoId) return
+        if (r.trailer.isNotEmpty() || r.id == videoId || tabRow(r)) return
         rowFocus = lifecycleScope.launch { kotlinx.coroutines.delay(350); select(r.id) }
     }
 
     /** OK on a row plays it (resuming, on the source you used last); a trailer row plays the trailer */
     private fun rowPicked(r: TitleRow) {
         if (r.trailer.isNotEmpty()) { Play.trailer(this, r.trailer, "${item.name} · ${r.title}"); return }
+        if (r.id.startsWith(LIKE_ID)) { likes.firstOrNull { it.id == r.id.removePrefix(LIKE_ID) }?.let { Session.open(this, it) }; return }
+        if (r.id.startsWith(CAST_ID)) { people.getOrNull(r.id.removePrefix(CAST_ID).toIntOrNull() ?: -1)?.let { PersonActivity.open(this, it) }; return }
         rowFocus?.cancel()
         if (r.id == videoId && asking == 0 && sources.isNotEmpty()) { pick()?.let { play(it) }; return }
         autoplay = true
@@ -1890,8 +1926,11 @@ open class TitleActivity : PageActivity() {
     }
 
     /** Hold OK on a row: its own page first, then the ways to play it */
+    /** A row in a skin's More like this or Cast tab: no episode, no sources */
+    private fun tabRow(r: TitleRow) = r.id.startsWith(LIKE_ID) || r.id.startsWith(CAST_ID)
+
     private fun rowHeld(r: TitleRow, v: View) {
-        if (r.trailer.isNotEmpty()) return
+        if (r.trailer.isNotEmpty() || tabRow(r)) return
         val started = progressMs(r.id)
         val entries = mutableListOf(
             QuickMenu.Entry(R.drawable.ic_mq_trailer, if (mode == Mode.COLLECTION) "Movie page" else "Episode page") { openPage(r) })
@@ -1957,7 +1996,7 @@ open class TitleActivity : PageActivity() {
 
     /** Hold OK on a season chip: the whole season watched or not, in one go (Bikram, 2026-12-11) */
     private fun seasonHeld(i: Int, v: View) {
-        val s = seasons.getOrNull(i)?.takeIf { it != TRAILERS } ?: return
+        val s = seasons.getOrNull(i)?.takeIf { it >= 0 } ?: return
         QuickMenu.menu(this, v, listOf(
             QuickMenu.Entry(Icons.watched(false), "Mark season watched") { markSeason(s, true) },
             QuickMenu.Entry(Icons.watched(true), "Mark season unwatched") { markSeason(s, false) }))
@@ -2997,6 +3036,11 @@ open class TitleActivity : PageActivity() {
     companion object {
         /** The "season" the Trailers chip stands for */
         private const val TRAILERS = -1
+        /** A skin's tabs after the seasons (TitleLook.tabs), and their rows' ids */
+        private const val LIKE = -2
+        private const val CAST = -3
+        private const val LIKE_ID = "like:"
+        private const val CAST_ID = "cast:"
         /** Rows built at once on each side of the one you're on; a season up to 4x this is built whole */
         private const val NEAR = 10
         private val DAY = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
