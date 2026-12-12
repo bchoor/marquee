@@ -210,7 +210,9 @@ class SearchActivity : PageActivity() {
                 setPadding(dp(12), dp(5), dp(12), dp(5))
                 isSelected = i == tab
                 // the remote on a tab shows it: the rows under it change at once
-                setOnFocusChangeListener { _, has -> if (has && tab != i) pickTab(i) }
+                // posted: focus can land here inside a layout pass (a focused card went away and Android hands focus to
+                // the first focusable), and changing the rows then crashes the list
+                setOnFocusChangeListener { v, has -> if (has) v.post { if (v.isFocused && tab != i) pickTab(i) } }
                 setOnClickListener { pickTab(i) }
                 visibility = if (i == TAB_TITLES) View.VISIBLE else View.GONE
             }
@@ -590,7 +592,8 @@ class SearchActivity : PageActivity() {
         shownQuery = q
         val gen = ++searches
         if (q.length < 2) { busy.fill(false); count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
-        val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }
+        // Modern: films and shows only (live TV channels are not searched here)
+        val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }.filter { !matinee || it.type == "movie" || it.type == "series" }
         // the add-ons still out (Movies & Shows); people and collections have a tab each
         var titlesLeft = catalogs.size
         fun paintBusy() {
