@@ -3499,7 +3499,7 @@ open class TitleActivity : PageActivity() {
         /** How far the drawer slides left to light the sources: the seasons keep a sliver */
         private const val SLIDE = SEASONS_W - 48
         /** How much of a collection's sources shows at the right edge before ▶ slides them in */
-        private const val COLL_PEEK = 120
+        private const val COLL_PEEK = 260
         private const val GHOST = 0.35f
         private const val MUTED_LIST = 0.45f
         private const val DRAWER_ALPHA = 245
