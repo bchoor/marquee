@@ -1,5 +1,7 @@
 package dev.icaruslab.marquee.marquee
 
+import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
@@ -41,6 +43,40 @@ object RowPlan {
         val live = Planned(HomeActivity.LIVE_ROW, true, Live.TYPE, 6).takeIf { page == HomeActivity.HOME && Store.liveRecent().isNotEmpty() }
         val mine = Planned(HomeActivity.MY_LIST_ROW, false, "", 8)
         return (if (Prefs.continueFirst) listOf(cw, live, mine) else listOf(mine, cw, live)).filterNotNull()
+    }
+
+    /** Each page's cards as they last showed, per profile, in their own file (they never go to the server) */
+    private lateinit var cards: SharedPreferences
+    fun init(ctx: Context) { cards = ctx.getSharedPreferences("row_cards", Context.MODE_PRIVATE) }
+    private fun cardsKey(page: String) = "${Extensions.profile}|$page"
+    /** The most cards kept per row: what a screen shows and a little more */
+    private const val KEPT_CARDS = 12
+
+    /** The rows this profile's page showed last time, with their cards, by title: drawn in place until each row's own answer is in */
+    fun keptCards(page: String): Map<String, Row> = read.getOrPut(cardsKey(page)) { readCards(page) }
+    /** Read once per page and profile: each render while loading asks again */
+    private val read = mutableMapOf<String, Map<String, Row>>()
+
+    private fun readCards(page: String): Map<String, Row> = if (!::cards.isInitialized) emptyMap() else try {
+        JSONArray(cards.getString(cardsKey(page), null) ?: "[]").objects().map { r ->
+            Row(r.optString("t"), r.optJSONArray("i").objects().map { o ->
+                fun t(k: String) = o.optString(k)
+                Item(t("id"), t("type"), t("name"), t("poster"), t("background"), t("description"), t("year"),
+                    o.optDouble("progress", 0.0).toFloat(), t("videoId"), t("subtitle"), t("rating"), t("left"), t("episode"))
+            }, r.optBoolean("w"), r.optString("k"), r.optBoolean("h", true), r.optInt("c", -1), r.optString("d"))
+        }.filter { it.title.isNotEmpty() && it.items.isNotEmpty() }.associateBy { it.title }
+    } catch (_: Exception) { emptyMap() }
+
+    fun keepCards(page: String, rows: List<Row>) {
+        if (!::cards.isInitialized) return
+        val a = JSONArray()
+        for (r in rows) a.put(JSONObject().put("t", r.title).put("w", r.wide).put("k", r.kind).put("h", r.heading).put("c", if (r.count >= 0) r.count else r.items.size).put("d", r.display)
+            .put("i", JSONArray().apply { for (it in r.items.take(KEPT_CARDS)) put(JSONObject().put("id", it.id).put("type", it.type).put("name", it.name)
+                .put("poster", it.poster).put("background", it.background).put("description", it.description).put("year", it.year)
+                .put("progress", it.progress.toDouble()).put("videoId", it.videoId).put("subtitle", it.subtitle).put("rating", it.rating)
+                .put("left", it.left).put("episode", it.episode)) }))
+        cards.edit().putString(cardsKey(page), a.toString()).apply()
+        read.remove(cardsKey(page))
     }
 
     /** A row of placeholder cards in the shape the row had last time */
