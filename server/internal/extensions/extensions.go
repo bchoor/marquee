@@ -40,15 +40,18 @@ var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // Manifest is what an extension says about itself at GET /manifest.
 type Manifest struct {
-	ID           string        `json:"id"`
-	Name         string        `json:"name"`
-	Version      string        `json:"version"`
-	API          int           `json:"api"`
-	Capabilities []string      `json:"capabilities"`
-	SignIn       []string      `json:"signin,omitempty"` // device_code, password
-	Live         bool          `json:"live,omitempty"`
-	SettingsPage bool          `json:"settings_page,omitempty"`
-	Download     *DownloadInfo `json:"download,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Version      string   `json:"version"`
+	API          int      `json:"api"`
+	Capabilities []string `json:"capabilities"`
+	SignIn       []string `json:"signin,omitempty"` // device_code, password
+	Live         bool     `json:"live,omitempty"`
+	SettingsPage bool     `json:"settings_page,omitempty"`
+	// ProfileMap: the extension answers GET/PUT /settings/profile-map?profile=<key> (docs/extensions.md),
+	// so the admin page can map each TV profile to one of the extension account's own profiles.
+	ProfileMap bool          `json:"profile_map,omitempty"`
+	Download   *DownloadInfo `json:"download,omitempty"`
 	// Views are what the admin page shows of the extension per profile (views.go).
 	Views []ViewDecl `json:"views,omitempty"`
 }

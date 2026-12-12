@@ -20,6 +20,7 @@ import {
 import { Button } from '@columenlabs/lumen-ui/ui/button';
 import { Badge } from '@columenlabs/lumen-ui/ui/badge';
 import { Input } from '@columenlabs/lumen-ui/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@columenlabs/lumen-ui/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@columenlabs/lumen-ui/ui/tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -430,7 +431,7 @@ type ExtensionStatus = {
   error?: string;
   origin?: 'env' | 'added';
   host?: string;
-  manifest?: { name: string; version: string; settings_page?: boolean; capabilities?: string[] };
+  manifest?: { name: string; version: string; settings_page?: boolean; profile_map?: boolean; capabilities?: string[] };
 };
 type ExtensionCheck = {
   staged: string;
@@ -592,6 +593,80 @@ function ExtensionSecrets({ id }: { id: string }) {
 
 /** The extension's own settings form (its GET /settings), as the extension declares it. Secrets are never shown back. */
 type SettingFieldDef = { id: string; label?: string; type: 'text' | 'secret' | 'bool' | 'list'; value?: unknown; set: boolean };
+
+type TvProfile = { key: string; name: string; account: string };
+type ProfileMap = { options: { id: string; name: string; note?: string }[]; picked: string; in_use?: string; by?: string; error?: string };
+const AUTO = '__auto__';
+
+/** Which of the extension account's own profiles each TV profile uses (docs/extensions.md, profile-map). */
+function ProfileMapping({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const tv = useQuery({ queryKey: ['profiles'], queryFn: () => api<{ profiles: TvProfile[] }>('/admin/profiles'), retry: false });
+  const profiles = tv.data?.profiles ?? [];
+  const maps = useQuery({
+    queryKey: ['extensions', id, 'profile-map', profiles.map((p) => p.key).join('|')],
+    enabled: tv.isSuccess,
+    retry: false,
+    queryFn: async () => {
+      const keys = profiles.length ? profiles.map((p) => p.key) : [''];
+      const out: Record<string, ProfileMap> = {};
+      await Promise.all(keys.map(async (k) => (out[k] = await api<ProfileMap>(`/extensions/${id}/settings/profile-map?profile=${encodeURIComponent(k)}`))));
+      return out;
+    },
+  });
+  const [msg, setMsg] = useState<string>();
+  if (tv.isError || maps.isError) return <p className="text-destructive text-xs">{((tv.error ?? maps.error) as Error).message}</p>;
+  const m = maps.data;
+  if (!m) return null;
+  const rows: TvProfile[] = profiles.length ? profiles : [{ key: '', name: 'This TV', account: '' }];
+  const options = (m[rows[0].key] ?? Object.values(m)[0])?.options ?? [];
+  const accounts = [...new Set(rows.map((r) => r.account))];
+  const pick = async (key: string, v: string) => {
+    setMsg(undefined);
+    try {
+      await api(`/extensions/${id}/settings/profile-map?profile=${encodeURIComponent(key)}`, json('PUT', { id: v === AUTO ? '' : v }));
+      await qc.invalidateQueries({ queryKey: ['extensions', id, 'profile-map'] });
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-medium">Profile mapping</p>
+      {accounts.map((acc) => (
+        <div key={acc} className="flex flex-col gap-1">
+          {acc && <p className="text-muted-foreground text-xs">{acc} account</p>}
+          {rows
+            .filter((r) => r.account === acc)
+            .map((r) => {
+              const cur = m[r.key];
+              const used = options.find((o) => o.id === cur?.in_use);
+              return (
+                <SettingField key={r.key || 'first'} label={r.name || 'Profile'} info={used ? `In use: ${used.name}${cur?.by ? ` (${cur.by})` : ''}` : cur?.error}>
+                  <Select value={cur?.picked ? cur.picked : AUTO} onValueChange={(v) => pick(r.key, v)}>
+                    <SelectTrigger size="sm" className="min-w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={AUTO}>Automatic</SelectItem>
+                      {options.map((o) => (
+                        <SelectItem key={o.id} value={o.id}>
+                          {o.name}
+                          {o.note ? ` (${o.note})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </SettingField>
+              );
+            })}
+        </div>
+      ))}
+      <p className="text-muted-foreground text-xs">Read live from the account, so a new profile appears by itself. Automatic: the profile with the same name, else the main one.</p>
+      {msg && <p className="text-destructive text-xs">{msg}</p>}
+    </div>
+  );
+}
 
 function ExtensionSettingsForm({ id }: { id: string }) {
   const qc = useQueryClient();
@@ -933,6 +1008,7 @@ function ExtensionRow({ e, st }: { e?: ExtensionEntry; st?: ExtensionStatus }) {
             Settings
           </a>
         )}
+        {st?.up && st.manifest?.profile_map && <ProfileMapping id={id} />}
         {e && <ExtensionSecrets id={id} />}
         {st?.up && st.manifest?.capabilities?.includes('settings') && <ExtensionSettingsForm id={id} />}
         {st?.kind === 'http' && st.up && !st.manifest?.capabilities?.includes('settings') && (
