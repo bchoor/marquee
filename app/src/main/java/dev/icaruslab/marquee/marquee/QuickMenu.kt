@@ -59,8 +59,9 @@ object QuickMenu {
             list += Entry(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down, if (t == "down") "Remove thumbs down" else "Thumbs down") { Trakt.setThumb(item, if (t == "down") "" else "down") }
         }
         if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_discover, "More like this") { moreLike(activity, item) }
-        if (!collection && Play.inProgress(item.id)) {
-            list += Entry(Icons.watched(false), "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
+        val kept = Play.inProgress(item.id)
+        if (!collection && (kept || WatchState.pausedOnTrakt(item.id))) {
+            if (kept) list += Entry(Icons.watched(false), "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
             list += Entry(R.drawable.ic_mq_close, "Remove from Continue") { Play.dropProgress(item) { ok -> progressChanged(activity, ok) } }
         }
         menu(activity, anchor, list)
