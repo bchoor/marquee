@@ -94,7 +94,7 @@ Marquee is free. If you like it, you can [buy the developer a coffee](https://bu
 
 GPL-3.0-or-later. See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) and [REUSE.toml](REUSE.toml).
 
-## Screenshots
+## Gallery
 
 ### Scrub pictures
 ![Scrub pictures: holding Right, a film from an add-on, and how the pictures are made](docs/screens/scrub.gif)
