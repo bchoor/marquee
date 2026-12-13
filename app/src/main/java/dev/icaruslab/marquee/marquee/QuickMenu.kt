@@ -54,14 +54,18 @@ object QuickMenu {
         val on = if (collection) Collections.isPinned(item.id) else Play.inWatchlist(item.id)
         list += Entry(Icons.myList(on), Icons.myList(on).name) { toggleList(activity, item, on) }
         if (!collection && item.id.startsWith("tt")) {
+            // one rating, two short rows: the lit one clears it, the other switches to it
             val t = Trakt.thumb(item.id)
-            list += Entry(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up, if (t == "up") "Remove thumbs up" else "Thumbs up") { Trakt.setThumb(item, if (t == "up") "" else "up") }
-            list += Entry(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down, if (t == "down") "Remove thumbs down" else "Thumbs down") { Trakt.setThumb(item, if (t == "down") "" else "down") }
+            list += Entry(if (t == "up") R.drawable.ic_mq_thumb_up_on else R.drawable.ic_mq_thumb_up, if (t == "up") "Liked" else "Like") { Trakt.setThumb(item, if (t == "up") "" else "up"); (activity as? Listener)?.listChanged() }
+            list += Entry(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down, if (t == "down") "Disliked" else "Dislike") { Trakt.setThumb(item, if (t == "down") "" else "down"); (activity as? Listener)?.listChanged() }
+        }
+        if (item.type == "movie" && item.id.startsWith("tt")) {
+            if (Collections.watched(item.id)) list += Entry(Icons.watched(true), "Mark unwatched") { Play.markUnwatched(item) { ok -> progressChanged(activity, ok); Trakt.thumbsChanged(setOf(item.id.substringBefore(':'))) } }
+            else list += Entry(Icons.watched(false), "Mark watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok); Trakt.thumbsChanged(setOf(item.id.substringBefore(':'))) } }
         }
         if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_discover, "More like this") { moreLike(activity, item) }
         val kept = Play.inProgress(item.id)
         if (!collection && (kept || WatchState.pausedOnTrakt(item.id))) {
-            if (kept) list += Entry(Icons.watched(false), "Mark as watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
             list += Entry(R.drawable.ic_mq_close, "Remove from Continue") { Play.dropProgress(item) { ok -> progressChanged(activity, ok) } }
         }
         menu(activity, anchor, list)
@@ -97,8 +101,8 @@ object QuickMenu {
         panel.getChildAt(0)?.requestFocus()
     }
 
-    /** The menu's width, in dp (mock: 190) */
-    const val WIDTH = 190
+    /** The menu's width, in dp (fits "Remove from Continue") */
+    const val WIDTH = 220
 
     private fun row(activity: Activity, icon: Int, name: String, tint: Int? = null) = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
