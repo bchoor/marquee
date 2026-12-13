@@ -31,8 +31,8 @@ import org.json.JSONObject
  * the Browse | Like these tabs, the filter summary, the count), the hero, and rows of posters, the
  * same rows as Home.
  * Browse filters TMDB's Discover by kind, genre, years and score, in three rows: Popular, Top rated
- * and Newest. Like these finds titles like all the ones picked (up to 5), then one row like each of
- * them; its only filter is the kind. The filters are a sheet from the
+ * and Newest. Like these finds titles like all the ones picked (up to 5) and shows them as one grid, best
+ * match first, with no filter. Browse's filters are a sheet from the
  * right (▶ at a row's end, or OK or ▶ on the summary). The choices are kept on this TV.
  * The filter framework: Kind and Genre are multi-select (nothing ticked is all,
  * the ticked ones an include list), like the Sources filter; Years and Score are single options whose
@@ -53,8 +53,6 @@ class DiscoverActivity : PageActivity() {
     /** Modern's Industry: the groups ticked, by name; none = any industry (no language asked), several = any of them */
     private var industries: Set<String> = emptySet()
     private val tokens get() = skin.filterTokens
-    /** Like these: the kinds ticked; none ticked is all */
-    private var likeKinds: Set<String> = emptySet()
     private val seeds = mutableListOf<Tmdb.Seed>()
 
     private val rows = RowsAdapter({ hero.show(it) }, { Session.open(this, it) }, skinOf = { skin })
@@ -125,11 +123,11 @@ class DiscoverActivity : PageActivity() {
         sheet = Sheet(this, if (tokens) "Add filter" else "Filter titles")
         addSheet(sheet)
         // the zones (nav-spec.md): page line over the picked titles over the rows; ▶ at the line's end or a row's end opens the filters
-        lineZone = zone("line", line.view) { right = Exit.ToSheet; sheet = { this@DiscoverActivity.sheet }; entry = { tabs.view.let { t -> (0 until t.childCount).map { t.getChildAt(it) }.firstOrNull { it.isSelected } ?: t } } }
+        lineZone = zone("line", line.view) { right = Exit.ToSheet; sheet = { if (like) null else this@DiscoverActivity.sheet }; entry = { tabs.view.let { t -> (0 until t.childCount).map { t.getChildAt(it) }.firstOrNull { it.isSelected } ?: t } } }
         val seedsZone = zone("seeds", seedLine)
         rowsArea = rowsZone("rows", list) {
             right = Exit.ToSheet
-            sheet = { this@DiscoverActivity.sheet }
+            sheet = { if (like) null else this@DiscoverActivity.sheet }
         }
         stack(lineZone, seedsZone, rowsArea)
         zones(lineZone, lineZone, seedsZone, rowsArea)
@@ -205,13 +203,10 @@ class DiscoverActivity : PageActivity() {
 
     private fun genresLoaded() = queries().all { genresOf(it.first).isNotEmpty() }
 
-    /** Like these: whether a found title passes the ticked kinds */
-    private fun likeKeeps(kind: String, r: JSONObject) = likeKinds.isEmpty() ||
-        (MOVIES in likeKinds && kind == "movie") || (SHOWS in likeKinds && kind == "tv") ||
-        (BOLLYWOOD in likeKinds && kind == "movie" && r.optString("original_language") == "hi")
-
     /** The summary, the picked titles and the sheet, from the choices */
     private fun paint() {
+        // Like these has nothing to filter: one grid of what is like the picks
+        summary.visibility = if (like) View.GONE else View.VISIBLE
         paintSummary()
         paintSeeds()
         fillSheet()
@@ -289,13 +284,10 @@ class DiscoverActivity : PageActivity() {
         focusGrow(Ui.PILL_GROW)
     }
 
-    /** The sheet's groups: Browse has kind, genre, years and score; Like these only the kind */
+    /** The sheet's groups: Browse has kind, genre, years and score; Like these has none */
     private fun fillSheet() {
         sheet.clear()
-        if (like) {
-            sheet.multi("Kind", KINDS, { likeKinds }) { now -> likeKinds = now; changed() }
-            return
-        }
+        if (like) return
         if (tokens) { fillTokenSheet(); return }
         sheet.multi("Kind", KINDS, { kinds }) { now ->
             kinds = now
@@ -354,9 +346,8 @@ class DiscoverActivity : PageActivity() {
 
     /** The summary pill: what's ticked or chosen in each group, "All" when nothing narrows the titles */
     private fun paintSummary() {
-        if (tokens && !like) return
-        val parts = if (like) listOfNotNull(KINDS.filter { it in likeKinds }.joinToString("/").ifEmpty { null })
-            else listOfNotNull(KINDS.filter { it in kinds }.joinToString("/").ifEmpty { null },
+        if (tokens || like) return
+        val parts = listOfNotNull(KINDS.filter { it in kinds }.joinToString("/").ifEmpty { null },
                 genreTicks.sorted().joinToString("/").ifEmpty { null },
                 STUDIOS.map { it.name }.filter { it in studioTicks }.joinToString("/").ifEmpty { null },
                 years.firstOrNull { it.second == (filter.from to filter.to) }?.first?.takeIf { filter.from != 0 || filter.to != 0 },
@@ -378,20 +369,16 @@ class DiscoverActivity : PageActivity() {
         job = lifecycleScope.launch { if (like) loadLike() else loadBrowse() }
     }
 
-    /** Like these: what's like all of them first, then a row like each one */
-    private suspend fun loadLike() = coroutineScope {
-        val asked = buildList {
-            if (seeds.size > 1) add("Like all of these" to seeds.toList())
-            seeds.forEach { add("Like ${it.name}" to listOf(it)) }
-        }.map { (title, s) -> title to async { Tmdb.likeThese(s, ::likeKeeps) } }
-        val fresh = mutableListOf<Row>()
-        for ((title, answer) in asked) {
-            val got = answer.await()
-            if (got.isNotEmpty()) { fresh.add(Row(title, got)); replaceWith(fresh.toList(), partial = true) }
-        }
-        replaceWith(fresh)
-        count.text = titles(fresh.flatMap { it.items }.distinctBy { it.id }.size)
-        status.text = if (fresh.isEmpty()) "Nothing like those: untick a kind" else ""
+    /** Like these: one grid of what is like the picks, best match first (a run of rows, like My List's grids) */
+    private suspend fun loadLike() {
+        val found = Tmdb.likeThese(seeds.toList())
+        val widthDp = (if (list.width > 0) list.width / resources.displayMetrics.density else resources.configuration.screenWidthDp - Ui.RAIL.toFloat()).toInt()
+        // the rows list starts at the rail, its cards 16 dp in, 48 dp kept at the end
+        val cols = ((widthDp - 16 - 48) / skin.posterStep(true)).coerceAtLeast(1)
+        val grid = found.chunked(cols).mapIndexed { i, line -> Row(if (i == 0) "Like these" else "Like these ${i + 1}", line, heading = i == 0, count = found.size) }
+        replaceWith(grid)
+        count.text = titles(found.size)
+        status.text = if (grid.isEmpty()) "Nothing like those" else ""
         if (focusRows) { focusRows = false; list.post { focus(rowsArea) } }
     }
 
@@ -455,7 +442,7 @@ class DiscoverActivity : PageActivity() {
     private fun save() {
         // new keys for the ticks (2026-11-29), so every TV starts on All
         val j = JSONObject().put("like", like).put("from", filter.from).put("to", filter.to).put("score", filter.score)
-            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("studios", JSONArray(studioTicks.toList())).put("industries", JSONArray(industries.toList())).put("likeKinds2", JSONArray(likeKinds.toList()))
+            .put("kinds2", JSONArray(kinds.toList())).put("genres2", JSONArray(genreTicks.toList())).put("studios", JSONArray(studioTicks.toList())).put("industries", JSONArray(industries.toList()))
             .put("seeds", JSONArray().apply { seeds.forEach { put(JSONObject().put("kind", it.kind).put("id", it.id).put("name", it.name).put("year", it.year).put("poster", it.poster)) } })
         prefs.edit().putString("discover", j.toString()).apply()
     }
@@ -469,7 +456,6 @@ class DiscoverActivity : PageActivity() {
         genreTicks = names("genres2")
         studioTicks = names("studios").intersect(STUDIOS.map { it.name }.toSet())
         industries = names("industries").intersect(ModernDiscover.INDUSTRIES.map { it.first }.toSet())
-        likeKinds = names("likeKinds2").intersect(KINDS.toSet())
         j.optJSONArray("seeds").objects().forEach { seeds.add(Tmdb.Seed(it.optString("kind"), it.optInt("id"), it.optString("name"), it.optString("year"), it.optString("poster"))) }
     }
 

@@ -557,7 +557,7 @@ object Tmdb {
      * Titles like all the seeds together: each seed's recommendations and similar titles (two pages),
      * ranked by how many seeds point at them, then by how high each seed ranks them. Seeds themselves are left out.
      */
-    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, keep: (kind: String, r: JSONObject) -> Boolean = { _, _ -> true }): kotlin.collections.List<Item> = offMain {
+    suspend fun likeThese(seeds: kotlin.collections.List<Seed>): kotlin.collections.List<Item> = offMain {
         if (!enabled || seeds.isEmpty()) return@offMain emptyList()
         val score = HashMap<String, Double>()
         val hits = HashMap<String, Int>()
@@ -578,8 +578,8 @@ object Tmdb {
                 if (mine.add(k)) hits[k] = (hits[k] ?: 0) + 1
             }
         }
-        // [keep]: the kinds ticked in Like these (Bollywood: Hindi-language films)
-        val ranked = found.keys.filter { found.getValue(it).let { (k, r) -> keep(k, r) } }
+        // the titles that match most picks first, then by how high each pick ranks them
+        val ranked = found.keys
             .sortedWith(compareByDescending<String> { hits[it] ?: 0 }.thenByDescending { score[it] ?: 0.0 })
             .take(60).map { found.getValue(it) }
         toItems(ranked)
