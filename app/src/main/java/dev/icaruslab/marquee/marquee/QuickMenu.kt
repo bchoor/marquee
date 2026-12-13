@@ -60,8 +60,8 @@ object QuickMenu {
             list += Entry(if (t == "down") R.drawable.ic_mq_thumb_down_on else R.drawable.ic_mq_thumb_down, if (t == "down") "Disliked" else "Dislike") { Trakt.setThumb(item, if (t == "down") "" else "down"); (activity as? Listener)?.listChanged() }
         }
         if (item.type == "movie" && item.id.startsWith("tt")) {
-            if (Collections.watched(item.id)) list += Entry(Icons.watched(true), "Mark unwatched") { Play.markUnwatched(item) { ok -> progressChanged(activity, ok) } }
-            else list += Entry(Icons.watched(false), "Mark watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok) } }
+            if (Collections.watched(item.id)) list += Entry(Icons.watched(true), "Mark unwatched") { Play.markUnwatched(item) { ok -> progressChanged(activity, ok); Trakt.thumbsChanged(setOf(item.id.substringBefore(':'))) } }
+            else list += Entry(Icons.watched(false), "Mark watched") { Play.markWatched(item) { ok -> progressChanged(activity, ok); Trakt.thumbsChanged(setOf(item.id.substringBefore(':'))) } }
         }
         if (Tmdb.enabled && (collection || item.id.startsWith("tt"))) list += Entry(R.drawable.ic_mq_discover, "More like this") { moreLike(activity, item) }
         val kept = Play.inProgress(item.id)

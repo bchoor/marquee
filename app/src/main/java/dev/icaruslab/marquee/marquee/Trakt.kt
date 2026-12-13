@@ -390,7 +390,8 @@ object Trakt {
 
     /** Poster rows that show thumbs: told (on the main thread) which IMDb ids changed, so only those cards redraw */
     val thumbWatchers = java.util.concurrent.CopyOnWriteArraySet<(Set<String>) -> Unit>()
-    private fun thumbsChanged(ids: Set<String>) {
+    /** Also told when a title's watched mark changes, since the same card line shows both */
+    fun thumbsChanged(ids: Set<String>) {
         if (ids.isEmpty()) return
         android.os.Handler(android.os.Looper.getMainLooper()).post { thumbWatchers.forEach { it(ids) } }
     }
