@@ -23,7 +23,10 @@ private val EPISODE = Regex("""S\d+ E\d+""")
 data class CardLook(val poster: Pair<Int, Int> = 112 to 168, val posterCompact: Pair<Int, Int> = 100 to 150,
                     val wide: Pair<Int, Int> = 200 to 112, val wideCompact: Pair<Int, Int> = 176 to 99,
                     val radius: Int = 8, val gap: Int = 12,
-                    val logoOnArt: Boolean = false)
+                    val logoOnArt: Boolean = false) {
+    /** How far one poster advances a row: its width and the gap */
+    fun step(compact: Boolean) = (if (compact) posterCompact else poster).first + gap
+}
 
 /**
  * One row of cards (posters, or wide pictures with progress for Continue watching): the behaviour every skin shares

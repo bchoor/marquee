@@ -39,6 +39,9 @@ interface Skin {
               /** The remote's poster opens into a Spotlight card (a skin without one ignores it) */
               spotlight: Boolean = false): CardRow<*>
 
+    /** How far one poster advances a row in dp (its width and the gap): how many fit across a grid */
+    fun posterStep(compact: Boolean): Int
+
     /** A row's name over its cards ("Continue watching  20") */
     fun rowHeading(ctx: Context): android.widget.TextView
 

@@ -36,6 +36,8 @@ object ModernSkin : Skin {
         Cards(items, wide || display == "tiles", onFocus, onOpen, compact = compact, below = below, resume = resume, look = look,
             display = display.takeIf { !resume && !below }.orEmpty(), spotlight = spotlight && !wide && !resume && !below && display.isEmpty())
 
+    override fun posterStep(compact: Boolean) = look.step(compact)
+
     override fun rowHeading(ctx: Context) = ctx.label("", 18f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(8)) }
 
     /** The art across the top right (ART_W x ART_H), the hero's words from the content edge, the rows under them */
