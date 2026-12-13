@@ -4,7 +4,6 @@
 
 Key facts:
 - Native Kotlin app for TV remotes, about a 4 MB download, small and easy to customize, built on Stremio add-ons.
-- Fast start: plays a file from the front and loads its index in the background.
 - Built lean: a trimmed FFmpeg with only the codecs the audio converter needs; scrub pictures from keyframes on the TV's own decoder; the screen thread only draws, enforced by a build check.
 - Scrub pictures for any on-demand video, made on the TV in the background; Jellyfin libraries use their own.
 - Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus and Atmos pass through.

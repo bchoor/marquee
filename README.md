@@ -33,7 +33,6 @@ Marquee plays your Stremio and Nuvio add-ons on Google TV, Android TV and Fire O
 
 - **A trimmed FFmpeg.** The audio converter is an FFmpeg build with everything turned off except the three codecs it needs: two decoders and one encoder. No formats, filters, network or programs.
 - **Scrub pictures from keyframes.** Marquee reads the file's index, then one keyframe per picture, and lets the TV's hardware decoder draw each one. Playback always comes first: a picture read stops the moment the player needs the connection.
-- **Start from the front.** For Matroska files, Marquee follows the file's own index pointers to the few pieces it needs, then starts playing. It never reads the whole file to find them.
 - **The screen thread only draws.** Fetching and parsing run in the background, and a build check blocks any change that breaks this rule.
 
 ## What it does
@@ -45,10 +44,6 @@ Rows move as fast as you press. Nothing slow runs on the screen thread.
 ![Moving across the rows of a catalog](docs/screens/home-rows.gif)
 
 *Demo add-on serving Blender open movies (CC BY), recorded on the emulator.*
-
-### Press play. It plays.
-
-Many video files keep their index at the end, and most players wait for it. Marquee starts from the front and loads the index in the background. You choose which add-ons use this in Settings > Player.
 
 ### Scrub pictures for any video
 
