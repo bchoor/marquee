@@ -1,9 +1,9 @@
 # Marquee
 
-> Marquee is a small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons. It is free and open source under the GPL-3.0. It hosts no content, ships with no add-ons and collects no data.
+> Marquee is a small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire OS), compatible with Stremio and Nuvio add-ons. It is free and open source under the GPL-3.0. It hosts no content, ships with no add-ons and collects no data.
 
 Key facts:
-- Native Kotlin app for TV remotes, about 21,000 lines of code and a 4.2 MB download.
+- Native Kotlin app for TV remotes, about 24,000 lines of code and a 4.3 MB download, against 42,000 for Jellyfin for Android TV, 237,000 for SmartTube, 285,000 for NuvioTV and 713,000 for Kodi (code lines only; those apps do far more).
 - Fast start: slow on-demand sources usually show a picture in under 10 seconds instead of waiting for the file's index.
 - Scrub pictures for any on-demand video, made on the TV in the background; Jellyfin libraries use their own.
 - Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus and Atmos pass through.

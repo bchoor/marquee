@@ -1,6 +1,6 @@
 # Marquee
 
-**A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons.**
+**A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire OS), compatible with Stremio and Nuvio add-ons.**
 
 <p align="center">
   <a href="https://github.com/bchoor/marquee/releases/latest"><b>⬇️ Download Marquee for your TV</b></a>
@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/bchoor/marquee/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/bchoor/marquee?label=release&color=d9381e"></a>
-  <img alt="Android TV · Google TV · Fire TV" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20TV-222">
+  <img alt="Android TV · Google TV · Fire OS" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20OS-222">
   <a href="LICENSE"><img alt="license GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-222"></a>
   <a href="https://buymeacoffee.com/bchoor"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00?logo=buymeacoffee&logoColor=white"></a>
 </p>
@@ -22,23 +22,37 @@
 
 <!-- DEMO VIDEO: the short demo goes here. -->
 
-Marquee is a foundation app. It gets the basics right (a picture the moment you press play, screens that never stutter, sound that works with your soundbar, sources that look after themselves) and stays small enough that you can shape it into your own media setup. It is not a replacement for Stremio or Nuvio. It is for people who want to customise how they watch.
+Marquee is a small, fast Android TV app that you can shape into your own media setup. It is native Kotlin, about 24,000 lines of code and a 4.3 MB download. It is built on Stremio add-ons, so what you already use keeps working.
 
 ## Why it exists
 
-It started with sound. DTS doesn't play on many soundbars, and TrueHD doesn't pass through properly from apps that run on the TV itself. That is a limit of apps on Android-based TVs, not of the TV or the soundbar. Stremio couldn't work around it, and Nuvio's settings didn't go far enough.
+I wanted an app that is small, efficient and easy to customise. It had to be fast, light on memory, and able to do things a TV app usually can't, such as converting DTS and TrueHD audio live so a soundbar never goes quiet. It had to be native Kotlin, not a web page in an app shell, so it stays quick with a remote.
 
-The few apps that did handle it ran a web browser inside an Android app shell: slow, and clunky with a remote. Marquee is a native app instead, with smooth animation and a clean look.
+So Marquee stays small on purpose:
 
-It is also meant to be easy to change. Mature apps in this space run from 285,000 to over 700,000 lines of code. Marquee is about 21,000, and the plan is to keep it that small while optimising. The whole app is a 4.2 MB download, and much of that is libraries, such as the video player and the FFmpeg audio converter. From day one it has used protocols people already know, Stremio and Nuvio add-ons and Trakt, rather than inventing its own.
+| App | Lines of code |
+|---|---|
+| **Marquee** | **about 24,000** |
+| Jellyfin for Android TV | 42,000 |
+| SmartTube | 237,000 |
+| NuvioTV | 285,000 |
+| Kodi (core only) | 713,000 |
+
+*Code lines only (no blanks or comments, no tests or build output). The other apps were counted on 2026-12-08 and Marquee on 2026-12-13, with the same method. The other apps do far more than Marquee does, and SmartTube includes vendored libraries, so this is a size comparison and not a quality one. The Marquee download is 4.3 MB (the v0.3.26 arm32 and arm64 APKs are 4.29 and 4.30 MB), and much of that is libraries, such as the video player and the FFmpeg audio converter.*
+
+Three ideas run through it:
+
+- **Small footprint.** Easy to read, easy to build, quick to run.
+- **Easy to make your own.** The code is small enough for you, or your coding agent, to follow and change.
+- **Built on primitives you know.** Stremio add-ons and Nuvio, plus Trakt, rather than a new protocol.
 
 ## Where it stands
 
 | Goal | Where it stands | Next |
 |---|---|---|
-| Small | 21,125 lines of app code, 4.2 MB to install | Modular builds: leave out what you don't need, such as Live TV or the sound converter, for an even smaller app |
+| Small | About 24,000 lines of app code, 4.3 MB to install | Modular builds: leave out what you don't need, such as Live TV or the sound converter, for an even smaller app |
 | Smooth | The screen thread only draws; everything slow runs on side threads | A published memory figure |
-| Fast to play | Slow on-demand sources usually start in under 10 seconds instead of minutes; a cold file can take longer | On by default for every video |
+| Fast to play | Slow on-demand sources usually start in under 10 seconds instead of minutes; a cold file can take longer | Pick the add-ons it helps in Settings > Player |
 | Sound that works | DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 | More TVs and soundbars tested |
 | Live that holds up | Background source checks and a cushion that adapts to spiky streams | More devices and networks tested |
 
@@ -60,11 +74,7 @@ Some sources are slow to start, because the file has to be fetched from a cold s
 
 Fast start plays from the front straight away, much like live TV. Meanwhile a separate background task loads the end index lazily, in parallel. As soon as it arrives, the full experience (seeking and scrub pictures) switches on, and nothing playing is interrupted. You start watching at once instead of waiting for the whole file.
 
-Fast start suits some sources and not others, so it is a setting for each add-on (Settings > Add-ons), off until you turn it on.
-
-![Side by side on the same slow file: with Fast start off the player waits for the index; with Marquee's fast start it plays at once and the index arrives later](docs/screens/fast-start.gif)
-
-*The same film (Sintel, © Blender Foundation, CC BY 3.0) from a stand-in source with a slow index, recorded on the emulator. Left, Fast start off: the picture waits for the index. Right, Fast start on: the picture starts at once and the index slips in while the film plays.*
+Fast start suits some sources and not others, so you choose the add-ons it applies to in Settings > Player. All are off until you turn them on.
 
 ### 3. Scrub pictures for any video
 
