@@ -33,12 +33,14 @@ Marquee plays your Stremio and Nuvio add-ons on Google TV, Android TV and Fire O
 <li>Search by title, person or cast</li>
 <li>Similar titles and a page for every cast member</li>
 <li>Profiles with QR sign-in, Trakt and Jellyfin</li>
+<li>My List and watch progress per profile</li>
 </ul>
 </td>
 <td width="50%" valign="top">
 <h3>▶️ Playback</h3>
 <ul>
 <li>Scrub pictures for any video, from any source</li>
+<li>Jellyfin files use the library's own scrub pictures</li>
 <li>4K, HDR10 and Dolby Vision on the TV's own decoder</li>
 <li>DTS and TrueHD converted live for soundbars</li>
 <li>Stats panel, trailers and a night dimmer</li>
