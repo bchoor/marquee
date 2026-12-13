@@ -89,45 +89,69 @@ class FastIndex(http: OkHttpClient, private val url: String, private val headers
         }
     }
 
+    /** How many bytes [seconds] of the film take, on average (its length over its duration); one buffer when not known */
+    fun bytesFor(seconds: Int): Long {
+        val s = start; val l = length; val d = durationUs
+        if (s < 0 || l <= 0 || d <= 0) return BUFFER
+        return maxOf(BUFFER, ((l - s).toDouble() * seconds * 1_000_000 / d).toLong())
+    }
+
     /**
-     * One read from [byte] on its own thread; [onFirstBytes] runs (on that thread) when its first bytes come.
-     * It reads on a little after them, so the spot the player asks for next is the one the server has ready.
+     * One read from [byte] on its own thread; [onReady] runs (on that thread) once [want] bytes of the spot have come,
+     * the spot ends, or the read fails: a server can answer a spot's first bytes at once and the rest only minutes later,
+     * so the film plays on where it is until the spot holds enough to play. The bytes read are dropped as they come.
      */
-    fun readAt(byte: Long, onFirstBytes: () -> Unit) {
+    fun readAt(byte: Long, want: Long, onReady: () -> Unit) {
         val call = patient.newCall(request(byte))
         calls += call
         early = call
+        firstWait = true
         val t = SystemClock.elapsedRealtime()
-        log("early read sent at byte $byte")
+        log("early read sent at byte $byte, ready at $want bytes")
         call.enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: Call, e: java.io.IOException) { calls -= call; done(call); if (!closed && !call.isCanceled()) log("early read failed: ${e.javaClass.simpleName}") }
+            override fun onFailure(call: Call, e: java.io.IOException) {
+                calls -= call; done(call)
+                if (!closed && !call.isCanceled()) { step("early read failed after ${SystemClock.elapsedRealtime() - t} ms: ${e.javaClass.simpleName}"); onReady() }
+            }
             override fun onResponse(call: Call, response: okhttp3.Response) {
-                response.use { r ->
-                    val src = r.body?.source() ?: return
-                    val buf = okio.Buffer()
-                    // its first bytes: the server has the spot ready; then one buffer more, so the spot stays warm
-                    if (src.read(buf, BUFFER) < 0) { calls -= call; done(call); return }
-                    log("early read: first bytes after ${SystemClock.elapsedRealtime() - t} ms (${r.request.url.host})")
-                    onFirstBytes()
-                    src.read(buf, BUFFER)
-                }
-                calls -= call
-                done(call)
+                var got = 0L
+                try {
+                    response.use { r ->
+                        val src = r.body?.source() ?: return
+                        val buf = okio.Buffer()
+                        var first = true
+                        while (got < want && !closed && !call.isCanceled()) {
+                            val n = src.read(buf, BUFFER)
+                            if (n < 0) break
+                            if (first) { first = false; firstWait = false; step("spot: first bytes after ${SystemClock.elapsedRealtime() - t} ms (${r.request.url.host})") }
+                            got += n
+                            buf.clear()
+                        }
+                    }
+                } catch (e: java.io.IOException) {
+                    if (closed || call.isCanceled()) return
+                    step("early read broke after $got bytes: ${e.javaClass.simpleName}")
+                } finally { calls -= call; done(call) }
+                if (closed || call.isCanceled()) return
+                step("spot: $got bytes in after ${SystemClock.elapsedRealtime() - t} ms")
+                onReady()
             }
         })
     }
 
     @Volatile private var early: Call? = null
-    private fun done(call: Call) { if (early === call) early = null }
+    private fun done(call: Call) { if (early === call) { early = null; firstWait = false } }
+    /** The early read waits for its spot's first bytes: the index read steps aside until then (it reads on beside the rest) */
+    @Volatile private var firstWait = false
 
     /** The player is waiting for data (after the first picture): the side reads step aside until it plays again */
     @Volatile var hold = false
 
-    /** One side read at a time, and none while the player waits: the index read pauses here */
-    private fun gate() { while (!closed && (hold || early != null)) Thread.sleep(100) }
+    /** The index read pauses here while the player waits for data, and while the early read waits for its first bytes */
+    private fun gate() { while (!closed && (hold || firstWait)) Thread.sleep(100) }
 
     /** The resume's jump is off: its early read stops (the index read goes on) */
-    fun cancelEarly() { early?.let { it.cancel(); calls -= it }; early = null }
+    fun cancelEarly() { early?.let { it.cancel(); calls -= it }; early = null; firstWait = false }
 
     fun close() { closed = true; waiting.clear(); calls.forEach { it.cancel() }; calls.clear() }
 
@@ -185,7 +209,7 @@ class FastIndex(http: OkHttpClient, private val url: String, private val headers
                     calls -= call
                     val map = found
                     if (map != null) {
-                        if (map.isSeekable) { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed() }
+                        if (map.isSeekable) { exact = map; step("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed() }
                         // no direct Cues pointer: the SeekHead may name a second one that names them (MkvIndex)
                         else if (!chained(t) && !closed) { missing = true; log("the file has no index: seeks stay by byte position") }
                         return@thread
@@ -213,7 +237,7 @@ class FastIndex(http: OkHttpClient, private val url: String, private val headers
             if (cuesAt == null) false else {
                 log("index: its Cues are at byte $cuesAt (named by the second SeekHead)")
                 val map = element(cuesAt, 256 shl 10, 32 shl 20)?.let { MkvIndex.seekMap(it, f, fileLength) }
-                if (map == null || closed) false else { exact = map; log("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed(); true }
+                if (map == null || closed) false else { exact = map; step("index in after ${SystemClock.elapsedRealtime() - t} ms"); indexed(); true }
             }
         }
     } catch (e: Exception) { if (!closed) log("second SeekHead read failed: ${e.javaClass.simpleName}"); false }
@@ -322,5 +346,7 @@ class FastIndex(http: OkHttpClient, private val url: String, private val headers
         private val CLUSTER = byteArrayOf(0x1F, 0x43, 0xB6.toByte(), 0x75)
         /** Debug builds: what happened, for the emulator checks (byte positions and hosts, never addresses) */
         fun log(s: String) { if (LogFile.debugLogging) Timber.tag(TAG).d(s) }
+        /** Every build: the resume's and the index's steps (byte positions, times and hosts, never addresses) */
+        fun step(s: String) = Timber.tag(TAG).i(s)
     }
 }

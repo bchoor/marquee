@@ -315,6 +315,8 @@ class PlayerActivity : AppCompatActivity() {
     private var goingSent = false
     /** The jump's early read stepped aside while the player waited for data; it goes again when the film plays */
     private var stepped = false
+    /** The player last landed by a byte guess (no index yet): once the index is in it goes again to where it is, exactly */
+    private var guessed = false
     /** The next seek is our own jump, not the viewer moving the timeline */
     private var jumping = false
     private var easyFirstPicture = false
@@ -802,6 +804,7 @@ class PlayerActivity : AppCompatActivity() {
             // an early-start resume plays from the front at once; its first picture starts the jump (goTo), which plays on
             // here while the spot loads
             resumeTo = startMs
+            FastIndex.step("resume to $startMs ms: plays from 0 until the spot is ready")
             exo.setMediaItem(item, 0)
         } else if (!isLive) exo.setMediaItem(item, startMs)
         exo.addListener(object : Player.Listener {
@@ -836,7 +839,7 @@ class PlayerActivity : AppCompatActivity() {
                         if (stepped) {
                             stepped = false
                             val to = goingTo
-                            if (to >= 0 && !goingSent) { FastIndex.log("the film plays again: the jump's read goes again"); e.readAt(e.byteAt(to)) { runOnUiThread { spotAnswered(to) } } }
+                            if (to >= 0 && !goingSent) { FastIndex.log("the film plays again: the jump's read goes again"); e.readAt(e.byteAt(to), spotBytes(e)) { runOnUiThread { spotAnswered(to) } } }
                         }
                     }
                 }
@@ -991,6 +994,7 @@ class PlayerActivity : AppCompatActivity() {
             exo.prepare()
             exo.playWhenReady = true
             easy?.start()
+            easy?.let { e -> e.whenIndexed { runOnUiThread { if (easy === e) resync() } } }
             if (BuildConfig.DEBUG && easy != null) exo.setVideoFrameMetadataListener { pts, _, _, _ -> if (easyLanding) { easyLanding = false; FastIndex.log("seek landed: first frame shown is ${pts / 1000} ms") } }
             armDeadWatch()
         }
@@ -1206,7 +1210,7 @@ class PlayerActivity : AppCompatActivity() {
     /**
      * Every seek goes here. Not Fast start: straight there. Fast start: the spot is read early while the film plays on;
      * a spot already in the player's buffer goes straight there. With the index in, the player goes at once too.
-     * If the spot's first bytes (or, with the index in, the player) are not there within one frame of the video,
+     * If the spot (a few seconds of it; with the index in, the player) is not there within one frame of the video,
      * the banner says where it's going (the player is brought back here to play on) and the jump comes when they are.
      */
     private fun goTo(to: Long) {
@@ -1218,14 +1222,17 @@ class PlayerActivity : AppCompatActivity() {
         // already in the player's buffer: ready
         if (to >= from && to <= exo.bufferedPosition) { FastIndex.log("seek to $to ms: in the buffer, straight there"); jumping = true; exo.seekTo(to); return }
         val byte = e.byteAt(to)
-        if (byte < 0) { FastIndex.log("seek to $to ms: no byte for it, straight there"); jumping = true; exo.seekTo(to); return }
+        if (byte < 0) { FastIndex.log("seek to $to ms: no byte for it, straight there"); jumping = true; guessed = !e.ready; exo.seekTo(to); return }
         goingTo = to; goingFrom = from; goingSince = android.os.SystemClock.elapsedRealtime()
         goingSent = e.ready
         FastIndex.log("seek to $to ms from $from ms: ${if (e.ready) "index in, the player goes now" else "final index not available yet, the spot is read first"}")
-        e.readAt(byte) { runOnUiThread { spotAnswered(to) } }
-        if (goingSent) { jumping = true; exo.seekTo(to) }
+        e.readAt(byte, spotBytes(e)) { runOnUiThread { spotAnswered(to) } }
+        if (goingSent) { jumping = true; guessed = false; exo.seekTo(to) }
         ticks.postDelayed(late, frameMs())
     }
+
+    /** How much of a jump's spot must be in before the film goes there */
+    private fun spotBytes(e: FastIndex) = e.bytesFor(maxOf(dev.icaruslab.marquee.marquee.Prefs.startAfterS, SPOT_MIN_S))
 
     /** One frame of the video (its own frame rate); 0 when the player does not know it yet */
     private fun frameMs(): Long = player?.videoFormat?.frameRate?.takeIf { it > 0f }?.let { (1000f / it).toLong() } ?: 0L
@@ -1242,11 +1249,11 @@ class PlayerActivity : AppCompatActivity() {
             jumping = true
             exo.seekTo(goingFrom)
         }
-        FastIndex.log("banner: getting you to $to ms")
+        FastIndex.step("banner: getting you to $to ms; the film plays on from ${exo.currentPosition} ms")
         showWait(to)
     }
 
-    /** The spot's first bytes came: jump there (quick now: the server has it) */
+    /** The spot holds a few seconds of the film: jump there (quick now: the server has it) */
     private fun spotAnswered(to: Long) {
         val exo = player ?: return
         if (closed || goingTo != to) return
@@ -1256,7 +1263,25 @@ class PlayerActivity : AppCompatActivity() {
         val sent = goingSent
         goingTo = -1; goingSent = false; stepped = false
         hideWait()
-        if (!sent) { jumping = true; exo.seekTo(to) }
+        if (!sent) {
+            val e = easy
+            FastIndex.step("jump to $to ms ${if (e?.ready == true) "by the index" else "by a byte guess"}")
+            jumping = true; guessed = e?.ready != true; exo.seekTo(to)
+        }
+    }
+
+    /**
+     * The index is in: a film that landed by a byte guess goes again to where it is, by the index. It is the seek a
+     * rewind makes, from the buffer, so the sound and the picture start again together (the guessed landing's
+     * sound can sit a little off the picture until a seek).
+     */
+    private fun resync() {
+        val exo = player ?: return
+        if (closed || !guessed || goingTo >= 0) return
+        guessed = false
+        FastIndex.step("index in: the film goes again to ${exo.currentPosition} ms by the index")
+        jumping = true
+        exo.seekTo(exo.currentPosition)
     }
 
     /** The player reached the spot itself, inside a frame */
@@ -1290,9 +1315,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun easyPicture() {
         val exo = player ?: return
         if (easy == null) return
-        if (easyFirstPicture) { FastIndex.log("picture at ${exo.currentPosition} ms"); return }
+        if (easyFirstPicture) { FastIndex.step("picture at ${exo.currentPosition} ms"); return }
         easyFirstPicture = true
-        FastIndex.log("first picture at ${exo.currentPosition} ms")
+        FastIndex.step("first picture at ${exo.currentPosition} ms")
         val to = resumeTo
         if (to < 0) return
         resumeTo = -1
@@ -1705,6 +1730,8 @@ class PlayerActivity : AppCompatActivity() {
         val liveOpen get() = liveOne?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
         private const val PROGRESS_INTERVAL_MS = 5000L
         private const val SEEK_STEP_MS = 10_000L
+        /** A Fast start jump waits until its spot holds this much of the film (or Settings' "Start playing after", if longer) */
+        private const val SPOT_MIN_S = 5
         /** The film's final index is not in yet: the seek bar and the stats say so, and no scrub pictures are made */
         private const val WAITING_INDEX = "waiting on end index"
         /** How long after the controls hide a Back still only counts as "hide the controls" */
