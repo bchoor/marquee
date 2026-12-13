@@ -108,7 +108,6 @@ object Ui {
     const val TITLE_LEFT_W = 408
     /** A collection (mock A2): the films' list, from the page line down, and the narrower sources panel */
     const val COLL_LIST_W = 510
-    const val COLL_LIST_TOP = 44
     /** A collection's banner (mock A3): its artwork, shown while the first film is chosen */
     const val COLL_BANNER_H = 124
     const val COLL_LIST_BOTTOM = 28
@@ -178,15 +177,6 @@ object Ui {
     const val GUIDE_EMPTY = 0x0AFFFFFF
     const val CLEAR = 0x00000000
     const val CHIP_EDGE = 0x47FFFFFF // a count chip's thin outline at rest
-    const val SPLASH_TOP = 0xFF3A4A8C.toInt()
-    const val SPLASH_LEFT = 0xFF1F2A5C.toInt()
-    const val SPLASH_EDGE = 0xFF6F7FC4.toInt()
-    const val SPLASH_GOLD = 0xFFFFB35C.toInt()
-    const val SPLASH_GLOW_CORE = 0xFFFFF7D6.toInt()
-    const val SPLASH_GLOW_MID = 0xE6FFD27A.toInt()
-    const val SPLASH_GLOW_EDGE = 0x00FF6A00
-    const val SPLASH_SPARK = 0xFFFFF3C4.toInt()
-    const val SPLASH_EMBER = 0xFFFF6A00.toInt()
     /** The quick menu's line */
     const val QUICK_LINE = 0x22FFFFFF
 

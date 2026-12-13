@@ -159,9 +159,6 @@ object Downloads {
         return Source(addon, json)
     }
 
-    /** Whether a source is an extension's release (not an add-on's stream) */
-    fun isRelease(s: Source) = s.json.has("release")
-
     /** Sends that exact release to the extension; the extension says it forgot an old search, so the same release is searched for again */
     suspend fun grab(f: Found, s: Source) {
         val r = s.json.optJSONObject("release") ?: throw ApiError("not a release")

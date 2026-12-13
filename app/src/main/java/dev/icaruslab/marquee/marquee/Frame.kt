@@ -1270,11 +1270,6 @@ class Sheet(private val ctx: android.content.Context, title: String) {
 
     companion object {
         private const val TAG = "marquee-sheet"
-        fun isSheet(v: View): Boolean {
-            var p: View? = v
-            while (p != null) { if (p.tag == TAG) return true; p = p.parent as? View }
-            return false
-        }
     }
 }
 

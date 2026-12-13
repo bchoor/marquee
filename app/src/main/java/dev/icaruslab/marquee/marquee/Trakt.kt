@@ -69,16 +69,12 @@ object Trakt {
     /** The current profile is signed in to Trakt on this TV */
     val signedIn get() = available && token(Extensions.profile) != null
     /** Debug logs only: whether [profile] has a sign-in on this TV */
-    /** [profile]'s Trakt name; "" when it isn't signed in here */
-    fun userOf(profile: String) = if (available) token(profile)?.user.orEmpty() else ""
     fun signedInAs(profile: String) = available && token(profile) != null
     /** The current profile's Trakt name; "" when it isn't signed in here */
     val userName get() = if (available) token(Extensions.profile)?.user.orEmpty() else ""
 
     /** A profile's Trakt picture ("" = the main profile); "" when none is known */
     fun avatar(profile: String) = Prefs.text("trakt_avatar:$profile")
-    /** A profile disconnected from Trakt loses its picture too (the household learns it) */
-    fun avatarGone(profile: String) { if (avatar(profile).isNotEmpty()) { Prefs.setText("trakt_avatar:$profile", ""); Household.changed() } }
 
     private fun fromOAuth(o: JSONObject, user: String = ""): Token? {
         val access = o.optString("access_token").takeIf { it.isNotEmpty() } ?: return null

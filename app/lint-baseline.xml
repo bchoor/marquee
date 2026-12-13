@@ -1399,63 +1399,11 @@
             column="1"/>
     </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.ic_mq_mic` appears to be unused"
-        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot; android:width=&quot;24dp&quot; android:height=&quot;24dp&quot; android:viewportWidth=&quot;24&quot; android:viewportHeight=&quot;24&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/ic_mq_mic.xml"
-            line="1"
-            column="1"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.ic_mq_vlc` appears to be unused"
-        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot; android:width=&quot;24dp&quot; android:height=&quot;24dp&quot; android:viewportWidth=&quot;24&quot; android:viewportHeight=&quot;24&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/ic_mq_vlc.xml"
-            line="1"
-            column="1"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.ic_mq_watched` appears to be unused"
-        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot; android:width=&quot;24dp&quot; android:height=&quot;24dp&quot; android:viewportWidth=&quot;24&quot; android:viewportHeight=&quot;24&quot;>"
-        errorLine2="^">
-        <location
-            file="src/main/res/drawable/ic_mq_watched.xml"
-            line="1"
-            column="1"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.raw.marquee_thump` appears to be unused">
-        <location
-            file="src/main/res/raw/marquee_thump.wav"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.drawable.marquee_wordmark` appears to be unused">
-        <location
-            file="src/main/res/drawable-xhdpi/marquee_wordmark.png"/>
-    </issue>
 
-    <issue
-        id="UnusedResources"
-        message="The resource `R.string.app_name` appears to be unused"
-        errorLine1="    &lt;string name=&quot;app_name&quot;>Marquee&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="2"
-            column="13"/>
-    </issue>
 
     <issue
         id="UselessParent"
@@ -1503,12 +1451,6 @@
             file="src/main/res/mipmap-xxxhdpi/marquee_launcher.png"/>
     </issue>
 
-    <issue
-        id="IconDensities"
-        message="Missing the following drawables in `drawable-mdpi`: marquee_wordmark.png (found in drawable-xhdpi)">
-        <location
-            file="src/main/res/drawable-mdpi"/>
-    </issue>
 
     <issue
         id="IconMissingDensityFolder"
