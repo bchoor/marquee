@@ -16,7 +16,7 @@ Key facts:
 
 - [Home](https://marquee.icaruslab.dev/): features, clips and install steps
 - [Privacy](https://marquee.icaruslab.dev/privacy): what stays on the TV and what goes to services the viewer connects
-- [Terms of use](https://marquee.icaruslab.dev/terms): licence, no content, responsibilities, no warranty
+- [Terms of use](https://marquee.icaruslab.dev/terms): license, no content, responsibilities, no warranty
 
 ## Source
 

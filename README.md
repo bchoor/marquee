@@ -22,13 +22,13 @@
 
 <!-- DEMO VIDEO: the short demo goes here. -->
 
-Marquee is a small, fast Android TV app that you can shape into your own media setup. It is native Kotlin, about 24,000 lines of code and a 4.3 MB download. It is built on Stremio add-ons, so what you already use keeps working.
+Marquee is an Android TV app for Stremio and Nuvio add-ons. It is small, fast and easy to customize. It is native Kotlin, about 24,000 lines of code, and a 4.3 MB download.
 
 ## Why it exists
 
-I wanted an app that is small, efficient and easy to customise. It had to be fast, light on memory, and able to do things a TV app usually can't, such as converting DTS and TrueHD audio live so a soundbar never goes quiet. It had to be native Kotlin, not a web page in an app shell, so it stays quick with a remote.
+I wanted a small, efficient app that is fast, has a small memory footprint, and handles specific cases like converting DTS and TrueHD audio to Dolby Digital live. I also wanted it easy to customize. A web page inside an app shell is slow with a remote, so it is native Kotlin.
 
-So Marquee stays small on purpose:
+It is small on purpose:
 
 | App | Lines of code |
 |---|---|
@@ -38,13 +38,11 @@ So Marquee stays small on purpose:
 | NuvioTV | 285,000 |
 | Kodi (core only) | 713,000 |
 
-*Code lines only (no blanks or comments, no tests or build output). The other apps were counted on 2026-12-08 and Marquee on 2026-12-13, with the same method. The other apps do far more than Marquee does, and SmartTube includes vendored libraries, so this is a size comparison and not a quality one. The Marquee download is 4.3 MB (the v0.3.26 arm32 and arm64 APKs are 4.29 and 4.30 MB), and much of that is libraries, such as the video player and the FFmpeg audio converter.*
+*Code lines only, no blanks, comments or tests. Same method for every app: the others counted on 2026-12-08, Marquee on 2026-12-13. The other apps do far more than Marquee. SmartTube includes vendored libraries, and Kodi is its C++ core only. The 4.3 MB is the v0.3.26 APK (4.29 MB arm32, 4.30 MB arm64), and much of it is libraries such as the video player and the FFmpeg audio converter. Memory use is not measured yet.*
 
-Three ideas run through it:
-
-- **Small footprint.** Easy to read, easy to build, quick to run.
-- **Easy to make your own.** The code is small enough for you, or your coding agent, to follow and change.
-- **Built on primitives you know.** Stremio add-ons and Nuvio, plus Trakt, rather than a new protocol.
+- **Small.** Easy to read, quick to build.
+- **Easy to customize.** Small enough that you, or a coding agent, can change it.
+- **Built on Stremio add-ons**, plus Nuvio and Trakt, instead of a new protocol.
 
 ## Where it stands
 
@@ -121,7 +119,7 @@ One app for everything, live TV included. Add M3U playlists with an XMLTV guide,
 ## Built to be yours
 
 - **Open protocols.** Stremio and Nuvio add-ons work everywhere in the app, and Trakt is built in. Want JustWatch or something else? Use an add-on, or add a direct integration.
-- **Point your coding agent at it.** The code is small enough for you, or your favourite coding agent, to follow. Ask for the change you want.
+- **Point your coding agent at it.** The code is small enough for you, or your favorite coding agent, to follow. Ask for the change you want.
 - **An optional sidecar.** [marquee-server](server/README.md) is a small Go service that runs as one Docker container next to the setup you may already have. The app on its own only plays; the sidecar does the jobs a TV app can't do well by itself:
   - **Downloads.** Press Download on a title and the sidecar hands it to your library manager, which sends it to your download client, and when the file lands in your library it shows up in Marquee as the Top pick for that title.
   - **Shared scrub pictures and settings**, so every TV in the house has them.
@@ -148,7 +146,7 @@ Profiles for everyone in the house with QR sign-in from your phone, My List and 
 | `server/` | The optional sidecar (marquee-server), in Go, shipped as a Docker container |
 | `tools/` | Scripts for building, releasing and checking screens on the emulator |
 
-The app leans on a few well-known libraries rather than writing its own: Media3 (ExoPlayer) to play video, OkHttp for the network, Coil for pictures, ZXing for sign-in QR codes, and Kotlin coroutines for the side threads. Every library and its licence is listed in [NOTICE.md](NOTICE.md).
+The app leans on a few well-known libraries rather than writing its own: Media3 (ExoPlayer) to play video, OkHttp for the network, Coil for pictures, ZXing for sign-in QR codes, and Kotlin coroutines for the side threads. Every library and its license is listed in [NOTICE.md](NOTICE.md).
 
 Today these all ship in one app. There is room to split parts into modules, so you can build only what you use: leave out Live TV or the sound converter, and your app gets even smaller.
 
@@ -178,6 +176,6 @@ Built with [Claude Code](https://claude.com/claude-code).
 
 Marquee is free. If it's useful to you, you can [buy the developer a coffee](https://buymeacoffee.com/bchoor).
 
-## Licence
+## License
 
 Marquee, the app and the server, is under the [GNU General Public License v3.0 or later](LICENSE). [NOTICE.md](NOTICE.md) says which part is which, and [REUSE.toml](REUSE.toml) lists every file.
