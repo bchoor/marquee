@@ -203,6 +203,24 @@ object Session {
     /** The card's episode name when known (memory only, for focus changes), else "" */
     fun episodeName(item: Item): String = item.episode.ifEmpty { episodeNames[item.videoId].orEmpty() }
 
+    /** Each episode's own TMDB score by episode id, read from the season once ("" when nobody voted) */
+    private val episodeScores = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val askingScore = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun episodeScore(item: Item): String = episodeScores[item.videoId].orEmpty()
+
+    /** Reads the episode's TMDB score off the main thread, then calls [done]; nothing when known or not an episode */
+    fun findEpisodeScore(item: Item, done: () -> Unit) {
+        if (episodeTag(item).isEmpty() || episodeScores.containsKey(item.videoId) || !askingScore.add(item.videoId)) return
+        val parts = item.videoId.split(':')
+        val season = parts[parts.size - 2].toIntOrNull() ?: return
+        val number = parts.last().toIntOrNull() ?: return
+        captionScope.launch {
+            val score = try { Tmdb.season(item.id.substringBefore(':'), season)[number]?.score.orEmpty() } catch (_: Exception) { null }
+            askingScore.remove(item.videoId)
+            if (score != null) { episodeScores[item.videoId] = score; withContext(Dispatchers.Main) { done() } }
+        }
+    }
+
     /** Reads the episode's name from the show's details off the main thread, then calls [done]; nothing when known or not an episode */
     fun findEpisode(item: Item, done: () -> Unit) {
         if (episodeTag(item).isEmpty() || episodeName(item).isNotEmpty() || !askingEpisode.add(item.videoId)) return
