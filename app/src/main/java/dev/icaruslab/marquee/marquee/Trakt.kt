@@ -342,10 +342,8 @@ object Trakt {
         if (on) WatchState.playbackId(if (item.type == "movie") item.id.substringBefore(':') else videoId)?.let { queue("DELETE", "/sync/playback/$it", JSONObject()) }
     }
 
-    /** Removed from Continue watching: its paused spot goes from Trakt too */
-    fun dropPaused(videoId: String) {
-        WatchState.playbackId(videoId)?.let { queue("DELETE", "/sync/playback/$it", JSONObject()) }
-    }
+    /** Removed from Continue watching: the title's paused spots (their Trakt ids) go from Trakt too */
+    fun dropPaused(playbackIds: Collection<Long>) { for (id in playbackIds) queue("DELETE", "/sync/playback/$id", JSONObject()) }
 
     /** The title Trakt was last told is playing (start), so the 5 s reports send it once */
     @Volatile private var started = ""

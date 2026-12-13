@@ -578,12 +578,14 @@ object Play : PlaybackBus.Listener {
 
     /** Hold OK → Remove from Continue: forgets where it stopped, nothing else (not marked as seen) */
     fun dropProgress(item: Item, done: (Boolean) -> Unit) {
-        val entry = library[item.id]?.let { Api.libraryItem(it, item) } ?: return done(false)
-        val state = entry.getJSONObject("state").put("timeOffset", 0)
-        val video = state.optString("video_id").takeIf { it.isNotEmpty() && it != "null" } ?: item.id
-        // Trakt's paused list and this TV's spot would put the card straight back
-        Trakt.dropPaused(video)
+        // Trakt's paused list and this TV's spots would put the card straight back
+        val known = library[item.id]
+        val video = known?.optJSONObject("state")?.optString("video_id")?.takeIf { it.isNotEmpty() && it != "null" } ?: item.videoId.ifEmpty { item.id }
         WatchState.droppedProgress(item, video)
+        // a title only Trakt knows has no library entry to change
+        if (known == null) return done(true)
+        val entry = Api.libraryItem(known, item)
+        entry.getJSONObject("state").put("timeOffset", 0)
         save(entry, done)
     }
 

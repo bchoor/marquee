@@ -385,7 +385,16 @@ object Nuvio {
         val progressKey = ep?.let { "${id}_s${it.first}e${it.second}" } ?: id
         val params = JSONObject().put("p_profile_id", profileId(key)).put("p_origin_client_id", clientId)
         val at = st.optLong("timeOffset")
-        if (at <= 0) { rpc("sync_delete_watch_progress", params.put("p_keys", JSONArray().put(progressKey))); return }
+        if (at <= 0) {
+            // every paused episode of the show goes, or the next older one takes the card's place
+            val keys = JSONArray().put(progressKey)
+            if (type == "series") try {
+                val rows = JSONArray(rpc("sync_pull_watch_progress", JSONObject().put("p_profile_id", profileId(key))))
+                for (i in 0 until rows.length()) rows.optJSONObject(i)?.takeIf { it.optString("content_id") == id }
+                    ?.optString("progress_key")?.takeIf { it.isNotEmpty() && it != "null" && it != progressKey }?.let { keys.put(it) }
+            } catch (_: Exception) { }
+            rpc("sync_delete_watch_progress", params.put("p_keys", keys)); return
+        }
         rpc("sync_push_watch_progress", params.put("p_entries", JSONArray().put(JSONObject()
             .put("content_id", id).put("content_type", type).put("video_id", video)
             .put("season", ep?.first ?: JSONObject.NULL).put("episode", ep?.second ?: JSONObject.NULL)
