@@ -126,6 +126,17 @@ object WatchState {
         WatchNext.remove(videoId)
     }
 
+    /** Removed from Continue watching: its spot goes from this TV, from Trakt's paused list and from the home screen row */
+    @Synchronized
+    fun droppedProgress(item: Item, videoId: String) {
+        Store.removeSpots(profile, localCuts(local(), videoId))
+        val held = seen
+        held.remote = held.remote - videoId
+        held.remoteIds = held.remoteIds - videoId
+        held.remoteCards = held.remoteCards.filter { it.first.id != item.id }
+        WatchNext.remove(videoId)
+    }
+
     /** Marked watched by mistake: no longer watched */
     fun unmarkedWatched(videoId: String) {
         remoteWatched = remoteWatched - videoId
