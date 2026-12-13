@@ -26,7 +26,7 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
         addView(View(act).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BG, Ui.ART_FADE, Color.TRANSPARENT), floatArrayOf(0f, 0.22f, 0.55f)) }, match())
     }
     // a long show name stops at 60% of the line, so the episode keeps room
-    private val name = act.label("", 36f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.01f; maxWidth = act.dp(WORDS_W * 6 / 10) }
+    private val name = act.label("", 36f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.01f }
     // an episode's line stands on the name's baseline, to its right, at its own size
     private val episode = act.label("", 13f, Ui.ACCENT, bold = true).apply { letterSpacing = 0.06f; isAllCaps = true; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; visibility = View.GONE }
     private val meta = MetaLine(act, 14f, fullLanguage = true)
@@ -51,6 +51,7 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
         name.text = hint
         episode.text = ""
         episode.visibility = View.GONE
+        name.maxWidth = act.dp(WORDS_W)
         meta.set(emptyList())
         plot.text = ""
         backdrop.setImageDrawable(null)
@@ -67,6 +68,7 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
         // the episode stands beside the name here, so it is not repeated at the head of the meta line
         episode.text = f.episode
         episode.visibility = if (f.episode.isEmpty()) View.GONE else View.VISIBLE
+        name.maxWidth = act.dp(if (f.episode.isEmpty()) WORDS_W else WORDS_W * 6 / 10)
         meta.set(if (f.episode.isNotEmpty()) f.parts.drop(1) else f.parts, lead = f.lead, genres = f.genres, language = f.language)
         plot.text = f.plot
     }
