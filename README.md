@@ -96,6 +96,31 @@ GPL-3.0-or-later. See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) and [REUSE.toml
 
 ## Gallery
 
+### Search
+Search movies, shows, people and collections, with suggestions as you type. Rest on a poster to see the full story.
+
+![Search for Foundation: suggestions, then shows, films, people and collections](docs/screens/tour-search.gif)
+
+### Discover
+Browse by genre, industry, years and rating, or start from a title you like and get more like it.
+
+![Discover: rows of popular and top-rated titles with filters](docs/screens/tour-discover.gif)
+
+### A TV show
+Every show gets one clean page. Seasons and episodes are one press down, then similar titles and the cast.
+
+![A show page: episodes by season, similar titles, then cast](docs/screens/tour-show.gif)
+
+### Collections
+Collections keep whole film series together. Open one and the next film you haven't watched is up first.
+
+![A film collection with its films in order](docs/screens/tour-collections.gif)
+
+### Sports
+Live games, what's coming up and replays, grouped by sport. Pick a league, then a game.
+
+![Sports: live, upcoming and previously aired games by sport](docs/screens/tour-sports.gif)
+
 ### Scrub pictures
 Hold left or right and a picture shows where you will land. Marquee makes these on the TV for any video, while you watch. Jellyfin files use the library's own pictures.
 
@@ -126,4 +151,4 @@ When your soundbar can't play DTS or TrueHD, Marquee converts it live to Dolby D
 
 ![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
 
-Clips use open films from the Blender Foundation (CC BY), recorded on the emulator. Posters and photos in search and cast come from TMDB. Built with [Claude Code](https://claude.com/claude-code).
+Clips use open films from the Blender Foundation (CC BY), recorded on the emulator. Posters and photos come from TMDB; sports listings come from the user's add-ons. Built with [Claude Code](https://claude.com/claude-code).
