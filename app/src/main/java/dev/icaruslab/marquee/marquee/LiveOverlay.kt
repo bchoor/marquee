@@ -517,8 +517,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 val list = groupChannels()
                 val n = list.size
                 when {
-                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> { listIdx = (listIdx - 1 + n) % n; dwell() }
-                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> { listIdx = (listIdx + 1) % n; dwell() }
+                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> { listIdx = listStep(listIdx, n, -1, repeat > 0); dwell() }
+                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> { listIdx = listStep(listIdx, n, 1, repeat > 0); dwell() }
                     chUp && n > 0 -> { listIdx = (listIdx - 8).coerceAtLeast(0); dwell() }
                     chDown && n > 0 -> { listIdx = (listIdx + 8).coerceAtMost(n - 1); dwell() }
                     ok && n > 0 -> { val c = list[listIdx]; if (c.id == playing?.id && !(sports && (dead || c.copies.isEmpty()))) { close(); return true } else if (c.id == playing?.id) retryNow() else { tune(c); s = S.LIST } }
@@ -534,8 +534,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 val c = srcChannel ?: run { close(); return true }
                 val n = c.copies.size
                 when {
-                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> srcIdx = (srcIdx - 1 + n) % n
-                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> srcIdx = (srcIdx + 1) % n
+                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> srcIdx = listStep(srcIdx, n, -1, repeat > 0)
+                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> srcIdx = listStep(srcIdx, n, 1, repeat > 0)
                     ok && n > 0 -> { if (repeat == 0) { val again = c.id == playing?.id && srcIdx == copy; if (!again) pickSource(c, srcIdx); close() }; return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT -> { back(); return true }
                     code == KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
@@ -547,8 +547,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 val list = groupChannels()
                 val n = list.size
                 when {
-                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> guideIdx = (guideIdx - 1 + n) % n
-                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> guideIdx = (guideIdx + 1) % n
+                    code == KeyEvent.KEYCODE_DPAD_UP && n > 0 -> guideIdx = listStep(guideIdx, n, -1, repeat > 0)
+                    code == KeyEvent.KEYCODE_DPAD_DOWN && n > 0 -> guideIdx = listStep(guideIdx, n, 1, repeat > 0)
                     chUp && n > 0 -> guideIdx = (guideIdx - 8).coerceAtLeast(0)
                     chDown && n > 0 -> guideIdx = (guideIdx + 8).coerceAtMost(n - 1)
                     ok && n > 0 -> { if (repeat == 0) { tune(list[guideIdx]); close() }; return true }
@@ -562,8 +562,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 val n = rows.size
                 fun moveTo(i: Int) { paneIdx = i; rows[i].takeIf { it.kind == KEY_ROW }?.let { group = it.key; listIdx = 0 } }
                 when {
-                    code == KeyEvent.KEYCODE_DPAD_UP -> moveTo((paneIdx - 1 + n) % n)
-                    code == KeyEvent.KEYCODE_DPAD_DOWN -> moveTo((paneIdx + 1) % n)
+                    code == KeyEvent.KEYCODE_DPAD_UP -> moveTo(listStep(paneIdx, n, -1, repeat > 0))
+                    code == KeyEvent.KEYCODE_DPAD_DOWN -> moveTo(listStep(paneIdx, n, 1, repeat > 0))
                     code == KeyEvent.KEYCODE_DPAD_RIGHT || ok -> {
                         val r = rows.getOrNull(paneIdx) ?: return true
                         when (r.kind) {
@@ -582,8 +582,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             S.SIDE -> {
                 val items = sideItems()
                 when {
-                    code == KeyEvent.KEYCODE_DPAD_UP -> sideIdx = (sideIdx - 1 + items.size) % items.size
-                    code == KeyEvent.KEYCODE_DPAD_DOWN -> sideIdx = (sideIdx + 1) % items.size
+                    code == KeyEvent.KEYCODE_DPAD_UP -> sideIdx = listStep(sideIdx, items.size, -1, repeat > 0)
+                    code == KeyEvent.KEYCODE_DPAD_DOWN -> sideIdx = listStep(sideIdx, items.size, 1, repeat > 0)
                     ok -> { if (repeat == 0) items.getOrNull(sideIdx)?.go?.invoke(); return true }
                     code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> { close(); return true }
                     chUp -> { close(); zap(+1); return true }

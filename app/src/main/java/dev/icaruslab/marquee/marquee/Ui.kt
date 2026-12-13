@@ -283,6 +283,20 @@ fun Context.addonChip(name: String) = label(name.uppercase(), 10f, Color.WHITE, 
     setPadding(dp(6), dp(2), dp(6), dp(2))
 }
 
+/**
+ * One step through a list of [n] rows from [i] ([by] -1 up, +1 down). Past an end, a fresh press goes round to the
+ * other end; a held key ([held]: a repeat) stops there, so holding ▼ runs to the bottom and waits for a new press.
+ */
+fun listStep(i: Int, n: Int, by: Int, held: Boolean): Int {
+    if (n <= 0) return i
+    val to = i + by
+    return when {
+        to in 0 until n -> to
+        held -> i.coerceIn(0, n - 1)
+        else -> (to + n) % n
+    }
+}
+
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 fun View.dp(v: Int): Int = context.dp(v)
 
