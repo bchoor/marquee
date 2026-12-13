@@ -385,12 +385,6 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
     /** Grey placeholder rows while a show's episodes load, the same size as real ones */
     fun skeletons(n: Int) = set((0 until n).map { TitleRow("skeleton:$it", "", "", "", poster = false, skeleton = true) })
 
-    /** Rows that go before the rest (a season's trailers) */
-    fun addTop(list: List<TitleRow>) {
-        items.addAll(0, list)
-        notifyItemRangeInserted(0, list.size)
-    }
-
     /** Plots that arrived later (from TMDB), by row id */
     fun describe(texts: Map<String, String>) {
         items.forEachIndexed { i, r ->

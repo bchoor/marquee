@@ -27,39 +27,6 @@ object ProfileUi {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 
-    /**
-     * A Nuvio profile locked with a PIN asks for it (a stock dialog, digits only) before [open] runs; Nuvio checks it.
-     * Any other profile opens at once.
-     */
-    fun unlock(act: AppCompatActivity, name: String, open: () -> Unit) {
-        if (!Nuvio.locked(name)) { open(); return }
-        val field = EditText(act).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            isSingleLine = true
-        }
-        val box = android.widget.FrameLayout(act).apply { val p = act.dp(24); setPadding(p, act.dp(8), p, 0); addView(field) }
-        val d = AlertDialog.Builder(act)
-            .setTitle("${Extensions.profileLabel(name)}: enter PIN")
-            .setView(box)
-            .setPositiveButton("Open", null)
-            .setNegativeButton("Cancel", null)
-            .create()
-        fun check() {
-            val pin = field.text.toString()
-            if (pin.isEmpty()) return
-            act.lifecycleScope.launch {
-                val wrong = try { Nuvio.checkPin(name, pin) } catch (e: Exception) { "Couldn't check the PIN (${e.message})" }
-                if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("pin ${Extensions.profileLabel(name)}: ${wrong ?: "ok"}")
-                if (wrong == null) { d.dismiss(); open() }
-                else { field.text.clear(); Toast.makeText(act, wrong, Toast.LENGTH_SHORT).show() }
-            }
-        }
-        d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { check() }; field.requestFocus() }
-        field.setOnEditorActionListener { _, _, _ -> check(); true }
-        d.show()
-    }
-
     /** A profile's picture: the letter in a ring at once, then its Trakt picture (round) when it has one and [still] holds */
     fun avatar(act: AppCompatActivity, name: String, size: Int, still: () -> Boolean, show: (android.graphics.drawable.Drawable) -> Unit) {
         val label = Extensions.profileLabel(name)

@@ -402,17 +402,6 @@ object Play : PlaybackBus.Listener {
         Locale.forLanguageTag(code).displayLanguage.ifEmpty { code }
     } catch (_: Exception) { code }
 
-    fun inVlc(activity: Activity, source: Source, title: String) {
-        if (source.url.isEmpty()) return
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(source.url), "video/*").putExtra("title", title)
-        try {
-            activity.startActivity(Intent(intent).setPackage("org.videolan.vlc"))
-        } catch (_: ActivityNotFoundException) {
-            try { activity.startActivity(Intent.createChooser(intent, "Play with")) }
-            catch (_: ActivityNotFoundException) { Toast.makeText(activity, "Install VLC to play sources there", Toast.LENGTH_LONG).show() }
-        }
-    }
-
     /** The trailer being looked up now: a second press while it loads joins it instead of opening a second player */
     private var trailerLoading: Job? = null
     /** The trailer in the player now, so a refusal before its first second is looked up again once */
@@ -462,14 +451,6 @@ object Play : PlaybackBus.Listener {
         activity.startActivity(Intent(activity, TrailerActivity::class.java).putExtra("yt", ytId))
     }
 
-    fun youtubeApp(activity: Activity, ytId: String) {
-        try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$ytId"))) }
-        catch (_: ActivityNotFoundException) {
-            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytId"))) }
-            catch (_: ActivityNotFoundException) { Toast.makeText(activity, "No app here plays YouTube trailers", Toast.LENGTH_LONG).show() }
-        }
-    }
-
     /**
      * My List: the profile's account list (a Nuvio profile's Nuvio list, else the Stremio
      * library's), combined with the Trakt watchlist when the profile is signed in to Trakt, each title once.
@@ -489,9 +470,6 @@ object Play : PlaybackBus.Listener {
 
     /** Where My List is read and saved for the current profile: "nuvio" or "stremio", plus "+trakt" */
     val listSource: String get() = (if (onNuvio) "nuvio" else "stremio") + if (Trakt.signedIn) "+trakt" else ""
-
-    /** Forgets the lists read for the last profile */
-    fun forgetLists() { nuvioList = null; traktList = null }
 
     /**
      * The library Continue watching reads, from the profile's own account: a Nuvio profile's

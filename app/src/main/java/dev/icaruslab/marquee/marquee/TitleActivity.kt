@@ -1778,8 +1778,6 @@ open class TitleActivity : PageActivity() {
     /** The episode Resume plays (a show): set by everything but the remote passing over a row */
     private var resumeId = ""
 
-    private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
-
     /** Resume's own row (the grid's PLAY), where the remote goes when the drawer closes */
     private var playZone: Zone? = null
 

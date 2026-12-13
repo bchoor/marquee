@@ -1324,8 +1324,6 @@ class PlayerActivity : AppCompatActivity() {
         goTo(to)
     }
 
-    private fun clockOf(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
-
     private fun toast(text: String) {
         notice.text = text
         notice.visibility = View.VISIBLE

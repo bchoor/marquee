@@ -538,21 +538,6 @@ object Tmdb {
             r.optString("poster_path").let { if (it.isEmpty() || it == "null") "" else IMG + "w185" + it })
     }
 
-    /** Movies and shows whose name matches, most popular first */
-    suspend fun findSeeds(text: String): kotlin.collections.List<Seed> = offMain {
-        if (!enabled || text.isBlank()) return@offMain emptyList()
-        val q = java.net.URLEncoder.encode(text.trim(), "UTF-8")
-        return@offMain call("/search/multi?query=$q&include_adult=false")?.optJSONArray("results").objects()
-            .filter { it.optString("media_type") in setOf("movie", "tv") }
-            .take(10)
-            .map { r ->
-                val kind = r.optString("media_type")
-                Seed(kind, r.optInt("id"), r.optString(if (kind == "movie") "title" else "name"),
-                    r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4),
-                    r.optString("poster_path").let { if (it.isEmpty() || it == "null") "" else IMG + "w185" + it })
-            }
-    }
-
     /**
      * Titles like all the seeds together: each seed's recommendations and similar titles (two pages),
      * ranked by how many seeds point at them, then by how high each seed ranks them. Seeds themselves are left out.

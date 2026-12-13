@@ -65,15 +65,6 @@ class StartGate(private val activity: AppCompatActivity) {
         if (!holding) leave()
     }
 
-    /** Home reloads for another profile: the gate waits for its rows again */
-    fun reloading() { ready = false }
-
-    /** Home is not drawn while the gate covers it (laid out and loading, never drawn) */
-    fun hideBehind() {
-        val parent = view.parent as? ViewGroup ?: return
-        for (i in 0 until parent.childCount) parent.getChildAt(i).takeIf { it !== view && it.visibility == View.VISIBLE }?.let { it.visibility = View.INVISIBLE; behind += it }
-    }
-
     private fun leave() {
         if (gone || view.parent == null) return
         gone = true
@@ -85,7 +76,6 @@ class StartGate(private val activity: AppCompatActivity) {
     }
 
     // ---- Who's watching? ----
-    val pickerShown get() = picker != null && pin == null
     val pinShown get() = pin != null
     /** The profile whose avatar has the remote on Who's watching?, if any */
     fun focusedProfile(): String? = activity.currentFocus?.takeIf { f -> picker?.let { p -> generateSequence(f.parent) { it.parent }.any { it === p } } == true }?.tag as? String

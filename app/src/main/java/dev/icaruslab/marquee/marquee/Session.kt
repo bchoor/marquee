@@ -406,17 +406,6 @@ fun android.content.Context.chip(text: String): android.widget.TextView = label(
     focusGrow(1.05f)
 }
 
-/** Changes a pill button's icon and word */
-fun setPill(button: LinearLayout, iconRes: Int?, text: String, sub: String? = null) {
-    if (iconRes != null) (button.getChildAt(0) as? ImageView)?.setImageResource(iconRes)
-    val words = button.getChildAt(button.childCount - 1) as LinearLayout
-    (words.getChildAt(0) as android.widget.TextView).text = text
-    if (sub != null) (words.findViewWithTag<android.widget.TextView>("sub"))?.text = sub
-    // a longer word ("Play" to "Play next") must widen the button, not be cut to "Pl…"
-    var v: android.view.View? = words
-    while (v != null) { v.requestLayout(); v = v.parent as? android.view.View }
-}
-
 /** The activity behind a view's context (a view's context can be a wrapper around it) */
 fun android.content.Context.activity(): Activity? {
     var c: android.content.Context? = this
