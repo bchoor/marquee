@@ -10,6 +10,7 @@ import dev.icaruslab.marquee.PlaybackBus
 import dev.icaruslab.marquee.PlayerActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -412,12 +413,29 @@ object Play : PlaybackBus.Listener {
         }
     }
 
+    /** The trailer being looked up now: a second press while it loads joins it instead of opening a second player */
+    private var trailerLoading: Job? = null
+    /** The trailer in the player now, so a refusal before its first second is looked up again once */
+    private class TrailerTry(val activity: Activity, val ytId: String, val title: String, val retried: Boolean)
+    private var trailerTry: TrailerTry? = null
+
     /** In Marquee's own player; in the YouTube app only when YouTube's addresses can't be read */
-    fun trailer(activity: Activity, ytId: String, title: String = "") = scope.launch {
+    fun trailer(activity: Activity, ytId: String, title: String = "") {
+        if (trailerLoading?.isActive == true) { Timber.tag("MarqueeTrailer").i("still loading, press joins it"); return }
+        trailerLoading = scope.launch { trailerNow(activity, ytId, title) }
+    }
+
+    private suspend fun trailerNow(activity: Activity, ytId: String, title: String, retried: Boolean = false) {
         Timber.tag("MarqueeTrailer").i("play $ytId") // which trailer a button chose, in our player or YouTube's
-        val note = Toast.makeText(activity, "Loading the trailer…", Toast.LENGTH_SHORT).apply { show() }
+        // the note stays up for the whole lookup (a slow first lookup outlasted one short toast and looked like nothing)
+        var note: Toast? = null
+        val noting = scope.launch {
+            while (true) { note?.cancel(); note = Toast.makeText(activity, "Loading the trailer…", Toast.LENGTH_SHORT).apply { show() }; delay(1800) }
+        }
+        val t0 = android.os.SystemClock.uptimeMillis()
         val s = Trailer.streams(ytId)
-        note.cancel()
+        noting.cancel(); note?.cancel()
+        Timber.tag("MarqueeTrailer").i("looked up in ${android.os.SystemClock.uptimeMillis() - t0} ms")
         if (s != null && !activity.isFinishing) {
             val stream = JSONObject()
                 .put("url", s.video)
@@ -434,9 +452,11 @@ object Play : PlaybackBus.Listener {
             if (s.subs.isNotEmpty()) stream.put("subtitles", org.json.JSONArray(s.subs.map {
                 JSONObject().put("url", it.url).put("lang", it.lang).put("label", it.label).put("mime", "application/ttml+xml") }))
             playing = null // a trailer's position isn't saved to the library
+            trailerTry = TrailerTry(activity, ytId, title, retried)
             activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_STREAM, stream.toString()))
-            return@launch
+            return
         }
+        if (activity.isFinishing) return
         // YouTube's own player, inside Marquee
         Timber.tag("MarqueeTrailer").w("falling back to the embedded player: ${Trailer.lastError}")
         activity.startActivity(Intent(activity, TrailerActivity::class.java).putExtra("yt", ytId))
@@ -681,10 +701,25 @@ object Play : PlaybackBus.Listener {
         return true
     }
 
+    /**
+     * A trailer the player closed with an error before its first second: YouTube now and then hands out addresses
+     * that refuse every request (HTTP 403), and the player closed at once, so the press looked like nothing.
+     * Its addresses are read again once; a second refusal opens YouTube's own player.
+     */
+    private fun trailerClosed(t: TrailerTry, close: JSONObject) {
+        val error = if (close.isNull("error")) "" else close.optString("error")
+        if (error.isEmpty() || close.optLong("timeMs") >= 1000 || t.activity.isFinishing) return
+        Timber.tag("MarqueeTrailer").w("player refused ${t.ytId} (${error.take(60)}), ${if (t.retried) "YouTube's player" else "reading again"}")
+        if (!t.retried) trailerLoading = scope.launch { trailerNow(t.activity, t.ytId, t.title, retried = true) }
+        else t.activity.startActivity(Intent(t.activity, TrailerActivity::class.java).putExtra("yt", t.ytId))
+    }
+
     override fun onClosed() {
         armed = ""; left = false
         keep("interrupted") { Prefs.setText(INTERRUPTED, "") }
         val close = PlaybackBus.takePendingClose()?.let { JSONObject(it) } ?: return
+        val t = trailerTry.also { trailerTry = null }
+        if (t != null && playing == null) { trailerClosed(t, close); return }
         val item = playing ?: return
         // what this play was, before a next one (Next, a switch) starts and changes it
         val video = playingVideo
