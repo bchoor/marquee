@@ -32,14 +32,19 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
     private val meta = MetaLine(act, 14f, fullLanguage = true)
     private val plot = act.label("", 15f, lines = 3, reserve = true).apply { setLineSpacing(0f, 1.15f) }
 
+    // the head is as tall as its lines; the room an episode line would take sits after the plot, so a film's title
+    // stands right under the page line and the rows below keep their place from card to card
+    private val head = FrameLayout(act)
+    private val spare = View(act)
+
     override val view: LinearLayout = LinearLayout(act).apply {
         orientation = LinearLayout.VERTICAL
-        val head = FrameLayout(act)
         head.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
         head.addView(episode, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
-        addView(head, LinearLayout.LayoutParams(act.dp(WORDS_W), act.dp(NAME_H + EP_H)))
+        addView(head, LinearLayout.LayoutParams(act.dp(WORDS_W), act.dp(NAME_H + EP_H)).apply { height = act.dp(NAME_H) })
         addView(meta.view, LinearLayout.LayoutParams(act.dp(WORDS_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(6) })
         addView(plot, LinearLayout.LayoutParams(act.dp(WORDS_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(8) })
+        addView(spare, LinearLayout.LayoutParams(act.dp(WORDS_W), act.dp(EP_H)))
     }
 
     private val facts = HeroFacts(act, tmdbScore, ::paint)
@@ -71,9 +76,11 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
         plot.text = f.plot
     }
 
-    /** The name stands on the episode line when there is one, else on the head's floor */
+    /** The name stands on the episode line when there is one, else on the head's floor; the head takes that room from [spare] */
     private fun lift(by: Int) {
         (name.layoutParams as FrameLayout.LayoutParams).let { if (it.bottomMargin != by) { it.bottomMargin = by; name.layoutParams = it } }
+        (head.layoutParams as LinearLayout.LayoutParams).let { if (it.height != act.dp(NAME_H) + by) { it.height = act.dp(NAME_H) + by; head.layoutParams = it } }
+        (spare.layoutParams as LinearLayout.LayoutParams).let { if (it.height != act.dp(EP_H) - by) { it.height = act.dp(EP_H) - by; spare.layoutParams = it } }
     }
 
     companion object {

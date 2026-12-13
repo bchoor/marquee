@@ -103,7 +103,7 @@ class DiscoverActivity : PageActivity() {
         }
         summary = pill(emptyList(), icon = R.drawable.ic_mq_filter).apply { setOnClickListener { openSheet(sheet) } }
         if (tokens) summary.setPillText(listOf("+ Add filter"))
-        count = label("", 11f, Ui.MUTED)
+        count = label("", 11f, Ui.MUTED).also { if (tokens) ModernDiscover.chipLook(it) }
         // Modern Browse: the filters set sit on the page line itself, at its right end, so the rows keep the room
         tokenLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
         val line = PageLine(this).add(pageTitle("Discover")).add(tabs.view).add(summary)
@@ -248,7 +248,7 @@ class DiscoverActivity : PageActivity() {
         for ((name, remove) in all) tokenLine.addView(ModernDiscover.token(this, name) {
             remove(); (tokenLine.getChildAt(0)?.takeIf { it.isFocusable } ?: summary).requestFocus()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (tokenLine.childCount > 0) marginStart = dp(6) })
-        if (all.isEmpty()) tokenLine.addView(label("No filters: everything", 12f, Ui.MUTED))
+        if (all.isEmpty()) tokenLine.addView(ModernDiscover.noFilters(this))
     }
 
     private fun seedParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(Ui.SECOND_H)).apply { marginStart = if (seedLine.childCount == 0) 0 else dp(8) }
