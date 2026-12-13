@@ -20,7 +20,7 @@
 
 Marquee plays your Stremio and Nuvio add-ons on Google TV, Android TV and Fire OS. It is written from scratch in Kotlin for the remote and small enough to customize yourself.
 
-![Moving across the rows of a catalog](docs/screens/home-rows.gif)
+![Highlights: scrub pictures, search, episodes, Discover and sports](docs/screens/highlights.gif)
 
 ## Features
 
