@@ -97,21 +97,33 @@ GPL-3.0-or-later. See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) and [REUSE.toml
 ## Gallery
 
 ### Scrub pictures
+Hold left or right and a picture shows where you will land. Marquee makes these on the TV for any video, while you watch. Jellyfin files use the library's own pictures.
+
 ![Scrub pictures: holding Right, a film from an add-on, and how the pictures are made](docs/screens/scrub.gif)
 
 ### Find a title
+Search by title, person or cast. Each title shows similar titles, each cast member has a page, and filter chips narrow the sources.
+
 ![Narrowing the sources, search, a title page, a cast member's page, Discover, then Like these](docs/screens/find.gif)
 
 ### Live sport source switch
+During a live game, Marquee checks your other sources in the background. When one is better, it offers it, and one press of OK switches.
+
 ![Sources checked in the background, the stats panel, then Better source found](docs/screens/live-sources.gif)
 
 ### Live TV
+Add an M3U playlist with an XMLTV guide. Browse by group, star favorites, jump back through recents, and pick a channel's source.
+
 ![Groups, the guide, playlists, favorites, recents, then picking a channel's source](docs/screens/live-tv.gif)
 
 ### Download with the optional server
+Press Download on a title. The server hands it to your library manager, and when the file lands it becomes the top source.
+
 ![The server finds a release through your library manager, and the finished file becomes the top source](docs/screens/download.gif)
 
 ### Sound conversion
+When your soundbar can't play DTS or TrueHD, Marquee converts it live to Dolby Digital 5.1. The stats panel shows it happening.
+
 ![DTS 5.1 converted live to Dolby Digital 5.1](docs/screens/sound-live.png)
 
 Clips use open films from the Blender Foundation (CC BY), recorded on the emulator. Posters and photos in search and cast come from TMDB. Built with [Claude Code](https://claude.com/claude-code).
