@@ -113,17 +113,22 @@ object Session {
     fun withThumb(ctx: android.content.Context, line: CharSequence, item: Item, sizeSp: Float = 11f): CharSequence {
         if (item.type == Live.TYPE || item.type == Collections.TYPE) return line
         val t = Trakt.thumb(item.id)
-        if (t.isEmpty()) return line
-        val d = icon(ctx, if (t == "up") dev.icaruslab.marquee.R.drawable.ic_mq_thumb_up_on else dev.icaruslab.marquee.R.drawable.ic_mq_thumb_down_on)?.mutate() ?: return line
+        val seen = Collections.watched(item.id)
+        if (t.isEmpty() && !seen) return line
         val px = (sizeSp * ctx.resources.displayMetrics.scaledDensity).toInt()
-        d.setBounds(0, 0, px, px)
-        d.setTint(if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
-        return android.text.SpannableStringBuilder(line).apply {
-            if (isNotEmpty()) append("  ")
-            val a = length
-            append("•")
-            setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val out = android.text.SpannableStringBuilder(line)
+        fun add(res: Int, tint: Int) {
+            val d = icon(ctx, res)?.mutate() ?: return
+            d.setBounds(0, 0, px, px); d.setTint(tint)
+            if (out.isNotEmpty()) out.append("  ")
+            val a = out.length
+            out.append("•")
+            out.setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), a, out.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        if (t.isNotEmpty()) add(if (t == "up") dev.icaruslab.marquee.R.drawable.ic_mq_thumb_up_on else dev.icaruslab.marquee.R.drawable.ic_mq_thumb_down_on, if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
+        // an eye once watched, so a poster says it without opening anything
+        if (seen) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.MUTED)
+        return out
     }
 
     fun trailerId(meta: JSONObject?): String? {
