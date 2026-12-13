@@ -78,14 +78,26 @@ object Session {
     suspend fun meta(type: String, id: String): JSONObject? {
         val key = "$type/$id"
         metas.get(key)?.let { return it }
+        // the first add-on's answer, with what it leaves out (a name, pictures, a rating) taken from the next ones that have it:
+        // an add-on can answer with only a plot and a cast, and the page would show no name and no picture
+        var got: JSONObject? = null
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
-            try { Api.read(a.url("meta", type, id), 10_000) { it.optJSONObject("meta") }?.let { metas.put(key, it); return it } } catch (_: Exception) { }
+            val m = try { Api.read(a.url("meta", type, id), 10_000) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: continue
+            val base = got ?: m.also { got = it }
+            if (base !== m) for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
+            // only a missing name or picture asks further: a title no add-on rates never waits on every add-on
+            if (has(base, "name") && has(base, "background")) break
         }
+        got?.let { metas.put(key, it); return it }
         // the emulator walk (debug build, signed out, or "testTmdbSample" on a signed-in emulator): a sample film's details
         // come from the debug assets when no add-on has them (cast-profile.sh)
         if (Api.preview || Tmdb.sampleOnly) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.previewAsset("meta.json")?.optJSONObject(id) }?.let { metas.put(key, it); return it }
         return null
     }
+
+    /** What a title's details need from some add-on before the page can show it whole */
+    private val META_KEYS = listOf("name", "background", "poster", "logo", "imdbRating", "releaseInfo")
+    private fun has(m: JSONObject, k: String) = m.opt(k).let { it != null && it != JSONObject.NULL && it.toString().isNotEmpty() && it.toString() != "null" }
 
     /** The last 150 titles' details, kept while the app runs (the disk cache keeps them a day) */
     private val metas = android.util.LruCache<String, JSONObject>(150)
