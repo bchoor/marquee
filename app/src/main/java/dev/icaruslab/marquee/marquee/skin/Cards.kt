@@ -17,12 +17,12 @@ private val EPISODE = Regex("""S\d+ E\d+""")
 
 /**
  * How a skin's cards look: sizes in dp (posters and wide cards, Home's [compact] ones too), the corner, and three
- * switches. [posterName]: a poster shows its name under the picture (the year and score always show under it);
- * [logoOnArt]: a Continue watching card shows the title's logo on its picture.
+ * switch. [logoOnArt]: a Continue watching card shows the title's logo on its picture. A poster shows the year and score under
+ * the picture; its name is on the page's hero when the card is under the remote.
  */
 data class CardLook(val poster: Pair<Int, Int> = 112 to 168, val posterCompact: Pair<Int, Int> = 100 to 150,
                     val wide: Pair<Int, Int> = 200 to 112, val wideCompact: Pair<Int, Int> = 176 to 99,
-                    val radius: Int = 8, val gap: Int = 12, val posterName: Boolean = false,
+                    val radius: Int = 8, val gap: Int = 12,
                     val logoOnArt: Boolean = false)
 
 /**
@@ -63,8 +63,8 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
                  val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null,
-                 /** [CardLook.posterName]: the name under a poster; [CardLook.logoOnArt]: the logo on a Continue watching picture */
-                 val name: android.widget.TextView? = null, val logo: ImageView? = null, val info: View? = null,
+                 /** [CardLook.logoOnArt]: the logo on a Continue watching picture */
+                 val logo: ImageView? = null, val info: View? = null,
                  /** Ranked rows: the card's place, beside it */
                  val rank: android.widget.TextView? = null,
                  /** [spotlight] rows: the words shown beside the picture while the card is open */
@@ -164,12 +164,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         // a film still in cinemas only: IN THEATERS on its poster
         val theaters = ctx.badge("IN THEATERS", Badge.WARN).apply { visibility = View.GONE }
         card.addView(theaters, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(6), ctx.dp(6), 0, 0) })
-        var name: android.widget.TextView? = null
-        if (look.posterName) {
-            name = ctx.label("", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
-            box.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(if (look.posterName) 2 else 7), ctx.dp(2), 0) }
+        val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
         val year = ctx.label("", 11f, Ui.MUTED)
         info.addView(year, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val rating = ctx.label("", 11f, Ui.ACCENT, bold = true)
@@ -187,7 +182,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             pair.addView(place, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = ctx.dp(6) })
             place.gravity = Gravity.BOTTOM or Gravity.END
             pair.addView(box)
-            return Holder(pair, card, image, title, sub, bar, year, rating, theaters, name = name, info = info, rank = place)
+            return Holder(pair, card, image, title, sub, bar, year, rating, theaters, info = info, rank = place)
         }
         var spot: Spotlight? = null
         if (spotlight) {
@@ -201,9 +196,8 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             card.addView(spot.view, FrameLayout.LayoutParams(openW(ctx) - w, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
             // the year and score stay under the picture, not across the open card
             info.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
-            name?.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        return Holder(box, card, image, title, sub, bar, year, rating, theaters, name = name, info = info, spot = spot)
+        return Holder(box, card, image, title, sub, bar, year, rating, theaters, info = info, spot = spot)
     }
 
     /** [spotlight]: the details read for the open card (the same reader as the hero's), and the card now open */
@@ -249,7 +243,6 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         holder.pulse?.cancel(); holder.pulse = null; holder.card.alpha = 1f
         holder.title.text = item.name
         holder.card.contentDescription = item.name
-        holder.name?.text = if (item.type == RowPlan.TYPE) "" else item.name
         holder.rank?.text = (position + 1).toString()
         holder.logo?.let { lg ->
             lg.visibility = View.INVISIBLE
@@ -346,14 +339,9 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             // Continue watching: the focused card names its episode (from memory only; the name was read at bind)
             if (resume && !channel && item.type != Collections.TYPE) paintResume(holder, item, has)
-            // a poster's name brightens, and a long one scrolls once instead of ending in "…"
-            holder.name?.setTextColor(if (has) Ui.TEXT else Ui.MUTED)
-            holder.name?.scrollOnce(has)
             (holder.card.tag as? android.widget.TextView)?.takeIf { under }?.scrollOnce(has)
             if (has) onFocus(item)
         }
-        holder.name?.setTextColor(if (holder.card.hasFocus()) Ui.TEXT else Ui.MUTED)
-        holder.name?.scrollOnce(holder.card.hasFocus())
         // a card that keeps the focus while it is given another title (a new page's rows) shows the new one up top
         if (holder.card.hasFocus()) onFocus(item)
     }

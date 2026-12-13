@@ -26,7 +26,7 @@ object ModernSkin : Skin {
     override val name = "Modern"
 
     private val look = CardLook(poster = 116 to 174, posterCompact = 110 to 165, wide = 240 to 135, wideCompact = 224 to 126,
-        radius = 12, gap = 16, posterName = true, logoOnArt = true)
+        radius = 12, gap = 16, logoOnArt = true)
 
     override fun hero(act: AppCompatActivity, tmdbScore: Boolean): HeroPart = ModernHero(act, tmdbScore)
 
