@@ -56,32 +56,17 @@ Marquee plays your Stremio and Nuvio add-ons on Google TV, Android TV and Fire O
 
 ## Roadmap
 
-🧩&nbsp; **Stremio and Nuvio add-ons** · ✅ Shipped  
-Basic setup works. Next: test across a wider set of add-ons and collect data on how each behaves.
-
-🎨&nbsp; **Skins** · ✅ Shipped  
-Classic and Modern. Next: open it up so new skins are easy to build.
-
-🖼️&nbsp; **Scrub pictures** · ✅ Shipped  
-Any video, any source. Next: test on more TVs and file types.
-
-📺&nbsp; **Live TV and live sport** · ✅ Shipped  
-M3U playlists, a guide and better-source switching. Next: more playlist formats and more networks tested.
-
-👤&nbsp; **Profiles, Trakt and Jellyfin** · ✅ Shipped  
-Next: more watch-history services besides Trakt.
-
-🗄️&nbsp; **Optional server** · 🧪 Proof of concept  
-Downloads, shared scrub pictures and extensions work. Next: a formal extension interface.
-
-🛒&nbsp; **Google Play** · 🧪 In testing  
-Closed test running. Next: public release.
-
-📦&nbsp; **Modular builds** · 🛠️ Planned  
-Leave out what you don't use, such as Live TV or the audio converter, for an even smaller app.
-
-📱&nbsp; **Device coverage** · 🛠️ Ongoing  
-Tested on a handful of TVs and streaming boxes. Next: more TVs and soundbars.
+| Area | Status | Today | Next |
+|---|---|---|---|
+| 🧩 Add-ons | ✅ Shipped | Stremio and Nuvio add-ons work | Test across a wider set of add-ons |
+| 🎨 Skins | ✅ Shipped | Classic and Modern | Make new skins easy to build |
+| 🖼️ Scrub pictures | ✅ Shipped | Any video, any source | Test on more TVs and file types |
+| 📺 Live TV and sport | ✅ Shipped | M3U playlists, guide, better-source switching | More playlist formats |
+| 👤 Profiles and sync | ✅ Shipped | QR sign-in, Trakt, Jellyfin | More watch-history services |
+| 🗄️ Optional server | 🧪 Proof of concept | Downloads, shared scrub pictures, extensions | A formal extension interface |
+| 🛒 Google Play | 🧪 In testing | Closed test running | Public release |
+| 📦 Modular builds | 🛠️ Planned | One app with everything | Leave out what you don't use |
+| 📱 Device coverage | 🛠️ Ongoing | A handful of TVs and boxes | More TVs and soundbars |
 
 ## Installation
 
