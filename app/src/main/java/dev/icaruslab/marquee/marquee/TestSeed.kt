@@ -89,6 +89,8 @@ object TestSeed {
             (i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2").split('\n', ',').filter { it.isNotEmpty() }
                 .forEachIndexed { n, id -> Store.putLiveRecent(id, now - n) }
             i.getStringExtra("testLiveLast")?.let { Live.lastId = it }
+            // "testLiveFav": channel ids to mark as favourites (kept on the TV only, never synced)
+            i.getStringExtra("testLiveFav")?.split(',')?.filter { it.isNotEmpty() }?.forEach { Store.setLiveFav(it, true) }
         }
     }
 
