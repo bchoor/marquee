@@ -3,7 +3,6 @@ package dev.icaruslab.marquee.marquee.skin.modern
 
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -15,9 +14,9 @@ import dev.icaruslab.marquee.marquee.skin.HeroFacts
 import dev.icaruslab.marquee.marquee.skin.HeroPart
 
 /**
- * Modern's hero: large art on the right that fades into the page, and on the left the title as large text,
- * the episode in the accent colour when the card is an episode, one meta line (score, the language spelled out,
- * genres) and a three-line plot. No add-on or source tag. Every line keeps its height.
+ * Modern's hero: large art on the right that fades into the page, and on the left the title as large text with
+ * the episode in the accent colour on the same line when the card is an episode, one meta line (score, the language
+ * spelled out, genres) and a three-line plot. No add-on or source tag. Every line keeps its height.
  */
 class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false) : HeroPart {
     private val backdrop = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -26,25 +25,21 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
         addView(View(act).apply { background = fade(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.BG, Ui.ART_FADE, Color.TRANSPARENT), floatArrayOf(0f, 0.30f, 0.62f)) }, match())
         addView(View(act).apply { background = fade(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Ui.BG, Ui.ART_FADE, Color.TRANSPARENT), floatArrayOf(0f, 0.22f, 0.55f)) }, match())
     }
-    private val name = act.label("", 36f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.01f }
-    // an episode's line sits on the head's floor, under the name, so the head keeps one height
-    private val episode = act.label("", 13f, Ui.ACCENT, bold = true).apply { letterSpacing = 0.06f; isAllCaps = true; maxLines = 1 }
+    // a long show name stops at 60% of the line, so the episode keeps room
+    private val name = act.label("", 36f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.01f; maxWidth = act.dp(WORDS_W * 6 / 10) }
+    // an episode's line stands on the name's baseline, to its right, at its own size
+    private val episode = act.label("", 13f, Ui.ACCENT, bold = true).apply { letterSpacing = 0.06f; isAllCaps = true; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; visibility = View.GONE }
     private val meta = MetaLine(act, 14f, fullLanguage = true)
     private val plot = act.label("", 15f, lines = 3, reserve = true).apply { setLineSpacing(0f, 1.15f) }
 
-    // the head is as tall as its lines; the room an episode line would take sits after the plot, so a film's title
-    // stands right under the page line and the rows below keep their place from card to card
-    private val head = FrameLayout(act)
-    private val spare = View(act)
-
     override val view: LinearLayout = LinearLayout(act).apply {
         orientation = LinearLayout.VERTICAL
-        head.addView(name, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
-        head.addView(episode, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
-        addView(head, LinearLayout.LayoutParams(act.dp(WORDS_W), act.dp(NAME_H + EP_H)).apply { height = act.dp(NAME_H) })
+        val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+        head.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        head.addView(episode, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = act.dp(14) })
+        addView(head, LinearLayout.LayoutParams(act.dp(WORDS_W), LinearLayout.LayoutParams.WRAP_CONTENT))
         addView(meta.view, LinearLayout.LayoutParams(act.dp(WORDS_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(6) })
         addView(plot, LinearLayout.LayoutParams(act.dp(WORDS_W), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(8) })
-        addView(spare, LinearLayout.LayoutParams(act.dp(WORDS_W), act.dp(EP_H)))
     }
 
     private val facts = HeroFacts(act, tmdbScore, ::paint)
@@ -55,7 +50,7 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
         painted = ""
         name.text = hint
         episode.text = ""
-        lift(0)
+        episode.visibility = View.GONE
         meta.set(emptyList())
         plot.text = ""
         backdrop.setImageDrawable(null)
@@ -69,25 +64,14 @@ class ModernHero(private val act: AppCompatActivity, tmdbScore: Boolean = false)
             name.text = f.name
             if (f.backdrop.isEmpty()) backdrop.setImageDrawable(null) else backdrop.load(f.backdrop)
         }
-        // the episode has its own line here, so it is not repeated at the head of the meta line
+        // the episode stands beside the name here, so it is not repeated at the head of the meta line
         episode.text = f.episode
-        lift(if (f.episode.isEmpty()) 0 else act.dp(EP_H))
+        episode.visibility = if (f.episode.isEmpty()) View.GONE else View.VISIBLE
         meta.set(if (f.episode.isNotEmpty()) f.parts.drop(1) else f.parts, lead = f.lead, genres = f.genres, language = f.language)
         plot.text = f.plot
     }
 
-    /** The name stands on the episode line when there is one, else on the head's floor; the head takes that room from [spare] */
-    private fun lift(by: Int) {
-        (name.layoutParams as FrameLayout.LayoutParams).let { if (it.bottomMargin != by) { it.bottomMargin = by; name.layoutParams = it } }
-        (head.layoutParams as LinearLayout.LayoutParams).let { if (it.height != act.dp(NAME_H) + by) { it.height = act.dp(NAME_H) + by; head.layoutParams = it } }
-        (spare.layoutParams as LinearLayout.LayoutParams).let { if (it.height != act.dp(EP_H) - by) { it.height = act.dp(EP_H) - by; spare.layoutParams = it } }
-    }
-
     companion object {
         const val WORDS_W = 520
-        /** The name's line: 36 sp on one line */
-        const val NAME_H = 44
-        /** The episode line's room under the name */
-        const val EP_H = 22
     }
 }
