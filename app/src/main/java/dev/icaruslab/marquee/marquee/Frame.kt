@@ -1227,7 +1227,7 @@ class Sheet(private val ctx: android.content.Context, title: String) {
 
     fun show(on: Boolean) {
         view.visibility = if (on) View.VISIBLE else View.GONE
-        if (on && !following) { following = true; view.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null && contains(now)) follow(now) } }
+        if (on && !following) { following = true; view.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null && Zone.isWithin(body, now)) follow(now) } }
     }
 
     /** Scrolls so the chip the remote is on keeps a line of room past it, so the lines ahead show before focus reaches them */
