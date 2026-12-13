@@ -24,61 +24,48 @@ Marquee plays your Stremio and Nuvio add-ons on Google TV, Android TV and Fire O
 
 ## Features
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<h3>🔎 Browse and find</h3>
-<ul>
-<li>Stremio and Nuvio add-ons</li>
-<li>Search by title, person or cast</li>
-<li>Similar titles and a page for every cast member</li>
-<li>Profiles with QR sign-in, Trakt and Jellyfin</li>
-<li>My List and watch progress per profile</li>
-</ul>
-</td>
-<td width="50%" valign="top">
-<h3>▶️ Playback</h3>
-<ul>
-<li>Scrub pictures for any video, from any source</li>
-<li>Jellyfin files use the library's own scrub pictures</li>
-<li>4K, HDR10 and Dolby Vision on the TV's own decoder</li>
-<li>DTS and TrueHD converted live for soundbars</li>
-<li>Stats panel, trailers and a night dimmer</li>
-</ul>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<h3>📡 Live</h3>
-<ul>
-<li>Live TV from M3U playlists with a guide</li>
-<li>Favorites, recents and groups</li>
-<li>Better-source switching during live sport</li>
-<li>The next source picks up if one drops</li>
-</ul>
-</td>
-<td width="50%" valign="top">
-<h3>⚙️ Under the hood</h3>
-<ul>
-<li>Native Kotlin, about a 4 MB download</li>
-<li>FFmpeg trimmed to the three codecs it needs</li>
-<li>Scrub pictures from keyframes, playback first</li>
-<li>The screen thread only draws, checked on every build</li>
-</ul>
-</td>
-</tr>
-</table>
+### Browse and find
+
+🧩&nbsp; Stremio and Nuvio add-ons  
+🔎&nbsp; Search by title, person or cast  
+🎭&nbsp; Similar titles and a page for every cast member  
+👤&nbsp; Profiles with QR sign-in, Trakt and Jellyfin  
+📌&nbsp; My List and watch progress per profile
+
+### Playback
+
+🖼️&nbsp; Scrub pictures for any video, from any source  
+📚&nbsp; Jellyfin files use the library's own scrub pictures  
+🌈&nbsp; 4K, HDR10 and Dolby Vision on the TV's own decoder  
+🔊&nbsp; DTS and TrueHD converted live for soundbars  
+📊&nbsp; Stats panel, trailers and a night dimmer
+
+### Live
+
+📺&nbsp; Live TV from M3U playlists with a guide  
+⭐&nbsp; Favorites, recents and groups  
+🏆&nbsp; Better-source switching during live sport  
+🔁&nbsp; The next source picks up if one drops
+
+### Under the hood
+
+⚡&nbsp; Native Kotlin, about a 4 MB download  
+✂️&nbsp; FFmpeg trimmed to the three codecs it needs  
+🎞️&nbsp; Scrub pictures from keyframes, playback first  
+🧵&nbsp; The screen thread only draws, checked on every build
 
 ## Roadmap
 
-| ✅ Shipped | 🛠️ Next |
-|---|---|
-| Stremio and Nuvio add-ons | Google Play release (in testing) |
-| Scrub pictures for any video | Modular builds: leave out what you don't use |
-| Live TV with a guide | More watch-history services besides Trakt |
-| Better-source switching for live sport | More TVs and soundbars tested |
-| Profiles, Trakt and Jellyfin | |
-| Optional server: downloads, shared scrub pictures, extensions | |
+✅&nbsp; Stremio and Nuvio add-ons  
+✅&nbsp; Scrub pictures for any video  
+✅&nbsp; Live TV with a guide  
+✅&nbsp; Better-source switching for live sport  
+✅&nbsp; Profiles, Trakt and Jellyfin  
+✅&nbsp; Optional server: downloads, shared scrub pictures, extensions  
+🛠️&nbsp; Google Play release (in testing)  
+🛠️&nbsp; Modular builds: leave out what you don't use  
+🛠️&nbsp; More watch-history services besides Trakt  
+🛠️&nbsp; More TVs and soundbars tested
 
 ## Installation
 
