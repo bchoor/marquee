@@ -24,17 +24,23 @@ Marquee plays your Stremio and Nuvio add-ons on Google TV, Android TV and Fire O
 
 ## Why Marquee
 
-- **Fast.** Native Kotlin, not a web page in a wrapper. The screen thread only draws, so the remote never lags.
+- **Fast.** Native Kotlin, not a web page in a wrapper. Made for the remote.
 - **Small.** A tiny download, built to run light on TV hardware.
 - **Easy to customize.** The code is small and plain. Change it yourself, or point a coding agent at it.
 - **Built on Stremio add-ons.** No new protocol. The add-ons you use today work as they are.
-- **Handles the hard cases.** DTS and TrueHD audio converted live for soundbars that can't play them.
+
+## How it's built
+
+- **A trimmed FFmpeg.** The audio converter is an FFmpeg build with everything turned off except the three codecs it needs: two decoders and one encoder. No formats, filters, network or programs.
+- **Scrub pictures from keyframes.** Marquee reads the file's index, then one keyframe per picture, and lets the TV's hardware decoder draw each one. Playback always comes first: a picture read stops the moment the player needs the connection.
+- **Start from the front.** For Matroska files, Marquee follows the file's own index pointers to the few pieces it needs, then starts playing. It never reads the whole file to find them.
+- **The screen thread only draws.** Fetching and parsing run in the background, and a build check blocks any change that breaks this rule.
 
 ## What it does
 
 ### Smooth on the remote
 
-Every screen follows one rule: the thread that draws only draws. Fetching and parsing run in the background. A build check blocks any change that breaks this.
+Rows move as fast as you press. Nothing slow runs on the screen thread.
 
 ![Moving across the rows of a catalog](docs/screens/home-rows.gif)
 
