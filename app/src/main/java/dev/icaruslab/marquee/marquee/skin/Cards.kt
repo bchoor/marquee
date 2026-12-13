@@ -302,6 +302,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             if (resume) {
                 paintResume(holder, item, holder.card.hasFocus())
                 Session.findEpisode(item) { if (holder.bindingAdapterPosition == position) paintResume(holder, item, holder.card.hasFocus()) }
+                Session.findEpisodeScore(item) { if (holder.bindingAdapterPosition == position) paintResume(holder, item, holder.card.hasFocus()) }
             } else {
                 fillWide()
                 if (item.type != Collections.TYPE) {
@@ -359,7 +360,10 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         val tag = Session.episodeTag(item)
         if (focused && tag.isNotEmpty()) {
             top.text = listOf(tag, Session.episodeName(item)).filter { it.isNotEmpty() }.joinToString(" · ")
-            holder.sub?.text = item.left
+            // the show's score and the episode's own, named, so neither is taken for the other
+            val shown = Session.ratingOf(item).takeIf { it.isNotEmpty() && Prefs.showImdb }?.let { "Show ★ $it" }
+            val ep = Session.episodeScore(item).takeIf { it.isNotEmpty() }?.let { "Ep ★ $it" }
+            holder.sub?.text = listOfNotNull(item.left, shown, ep).joinToString("  ·  ")
         } else {
             top.text = item.name
             holder.sub?.text = if (focused) item.left else listOf(tag, item.left).filter { it.isNotEmpty() }.joinToString(" · ")
