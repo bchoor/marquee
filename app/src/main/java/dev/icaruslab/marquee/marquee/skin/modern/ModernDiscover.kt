@@ -3,7 +3,15 @@ package dev.icaruslab.marquee.marquee.skin.modern
 
 import android.content.Context
 import android.widget.TextView
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import dev.icaruslab.marquee.marquee.Ui
+import dev.icaruslab.marquee.marquee.dp
+import dev.icaruslab.marquee.marquee.label
 import dev.icaruslab.marquee.marquee.pill
+import dev.icaruslab.marquee.marquee.round
 
 /**
  * Modern's Discover: the filters are removable tokens under the page line and "+ Add filter" opens the panel of
@@ -30,4 +38,21 @@ object ModernDiscover {
         contentDescription = "Remove $name"
         setOnClickListener { remove() }
     }
+
+    /** A line's text on a dark round chip, so it reads over the page's art; an empty text hides the chip */
+    fun chipLook(tv: TextView) = tv.apply {
+        gravity = Gravity.CENTER
+        setTextColor(Ui.TEXT)
+        setPadding(context.dp(10), context.dp(3), context.dp(10), context.dp(3))
+        background = round(Ui.PANEL, Ui.PILL_R, context)
+        visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE }
+        })
+    }
+
+    /** The line's text when no filter is set */
+    fun noFilters(ctx: Context): TextView = chipLook(ctx.label("No filters: everything", 12f))
 }
