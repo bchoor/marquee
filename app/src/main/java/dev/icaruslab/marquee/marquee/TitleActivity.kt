@@ -2164,6 +2164,8 @@ open class TitleActivity : PageActivity() {
     private fun showSeason(s: Int, full: Boolean = false) {
         season = s
         if (single) paintPills() else pills.choose(seasons.indexOf(s))
+        // another tab (Cast, More like this) owns the list: coming back to the page, or a watch-state refresh, never swaps in episodes
+        if (s != TRAILERS && tabNow != EPISODES && drawerOpen) return
         if (s == TRAILERS) {
             rowsGen++
             // every season's trailers in season order, the same rows as an episode's
