@@ -840,12 +840,13 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 if (none && !f) row.alpha = 0.6f
                 return row
             }
-            mid.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
+            mid.addView(act.label(c.name, 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
             // the programme on now, from the guide
             val (now, _) = Epg.nowNext(c.tvg)
             mid.addView(act.label(now?.title ?: if (Epg.ready) "No guide for this channel" else "", 13f, if (f) Ui.ON_WHITE_ACCENT else if (now != null) Ui.PEACH else Ui.MUTED).apply { setPadding(0, act.dp(3), 0, 0) })
             if (f && now != null) mid.addView(progress(now, true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
             row.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (Live.isFavorite(c)) row.addView(act.label("★", 16f, if (f) Ui.BG else Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
             if (c.id == playing?.id) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
             row.addView(count(c, f))
             focusBg(row, f)
@@ -1020,10 +1021,15 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val c = list[i]
             val f = i == guideIdx
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(act.label((if (c.id == playing?.id) "▶ " else "") + c.name, 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply {
+            // the channel's name, with a star at the right edge when it is a favourite (nothing otherwise)
+            val nameCell = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
                 background = round(if (f) Color.WHITE else Ui.CHIP, 6, act)
-            }, LinearLayout.LayoutParams(nameW - act.dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
+            }
+            nameCell.addView(act.label((if (c.id == playing?.id) "▶ " else "") + c.name, 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (Live.isFavorite(c)) nameCell.addView(act.label("★", 14f, if (f) Ui.BG else Ui.ACCENT, bold = true).apply { setPadding(act.dp(8), 0, 0, 0) })
+            row.addView(nameCell, LinearLayout.LayoutParams(nameW - act.dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
             val cells = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             val progs = Epg.around(c.tvg, t0, t0 + span)
             if (progs.isEmpty()) cells.addView(act.label("No guide for this channel", 13f, Ui.MUTED).apply { setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)); background = round(Ui.GUIDE_EMPTY, 6, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1075,7 +1081,10 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10)) }
             tile.addView(ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_CENTER; if (c.logo.isNotEmpty()) load(c.logo) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(44)))
             tile.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1; setPadding(0, act.dp(6), 0, 0) })
-            tile.addView(act.label(Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+            // what is on now (else the group) and how much of it has aired, as on Home's Live TV cards
+            val now = Epg.nowNext(c.tvg).first
+            tile.addView(act.label(now?.title ?: Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else if (now != null) Ui.PEACH else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+            if (now != null) tile.addView(progress(now, f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
             tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
             downPane.add(tile, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap }, focus = f)
         }
