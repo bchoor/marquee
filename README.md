@@ -1,6 +1,8 @@
 # Marquee
 
-**A small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons.**
+**Marquee TV: a small, fast, native app for Android TV, Google TV and Fire OS that plays your Stremio and Nuvio add-ons. DTS and TrueHD are converted live to Dolby Digital 5.1, so sound works on any soundbar, and preview thumbnails work on any video.**
+
+New here? [Install on Fire Stick and Google TV](https://marquee.icaruslab.dev/firestick) · [DTS with no sound on a soundbar](https://marquee.icaruslab.dev/dts-soundbar) · [Marquee, Stremio and Nuvio](https://marquee.icaruslab.dev/compare)
 
 <p align="center">
   <a href="https://github.com/bchoor/marquee/releases/latest"><b>⬇️ Download Marquee for your TV</b></a>
@@ -12,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/bchoor/marquee/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/bchoor/marquee?label=release&color=d9381e"></a>
-  <img alt="Android TV · Google TV · Fire TV" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20TV-222">
+  <img alt="Android TV · Google TV · Fire OS" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20TV-222">
   <a href="LICENSE"><img alt="license GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-222"></a>
   <a href="https://buymeacoffee.com/bchoor"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00?logo=buymeacoffee&logoColor=white"></a>
 </p>
@@ -66,7 +68,7 @@ Fast start suits some sources and not others, so it is a setting for each add-on
 
 *The same film (Sintel, © Blender Foundation, CC BY 3.0) from a stand-in source with a slow index, recorded on the emulator. Left, Fast start off: the picture waits for the index. Right, Fast start on: the picture starts at once and the index slips in while the film plays.*
 
-### 3. Scrub pictures for any video
+### 3. Preview thumbnails for any video
 
 Hold left or right and a small picture shows exactly where you will land. Most apps only have these pictures for a library that made them ahead of time. Marquee makes them itself, for any on-demand video from any source, in the background while you watch and without slowing playback. Within minutes the whole video is covered: a sitcom episode quickly, a four-hour event takes longer.
 
