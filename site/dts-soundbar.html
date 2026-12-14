@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DTS or TrueHD has no sound on my soundbar | Marquee TV</title>
+<meta name="description" content="Why DTS, DTS-HD and TrueHD play silent on many soundbars with Android TV and Fire TV apps, and how Marquee converts them live to Dolby Digital 5.1.">
+<link rel="canonical" href="https://marquee.icaruslab.dev/dts-soundbar">
+<meta property="og:title" content="DTS or TrueHD has no sound on my soundbar | Marquee TV">
+<meta property="og:description" content="Why DTS, DTS-HD and TrueHD play silent on many soundbars with Android TV and Fire TV apps, and how Marquee converts them live to Dolby Digital 5.1.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://marquee.icaruslab.dev/dts-soundbar">
+<meta property="og:image" content="https://marquee.icaruslab.dev/media/home-rows.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Why does DTS have no sound on my soundbar?", "acceptedAnswer": {"@type": "Answer", "text": "Many soundbars and TVs can't decode DTS, DTS-HD or TrueHD. When an Android TV app passes that track through unchanged, the soundbar gets audio it can't play, so the room stays quiet."}}, {"@type": "Question", "name": "How does Marquee fix DTS with no sound?", "acceptedAnswer": {"@type": "Answer", "text": "Marquee converts DTS, DTS-HD and TrueHD live to Dolby Digital 5.1 at 640 kb/s, which nearly every soundbar plays. Dolby Digital Plus and Atmos pass straight through."}}, {"@type": "Question", "name": "Does it work with Stremio and Nuvio add-ons?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Marquee is a native Android TV and Fire TV app that plays from the same Stremio and Nuvio add-ons, so the fix applies to anything you play in it."}}]}</script>
+</head>
+<body>
+<div class="wrap">
+  <nav><a class="brand" href="/"><img src="/icon.svg" alt=""><b>MARQUEE</b></a><div class="links"><a href="/">Home</a><a href="https://github.com/bchoor/marquee">Source</a></div></nav>
+  <article class="doc">
+    <h1>DTS or TrueHD has no sound on my soundbar</h1>
+    <p><b>Short answer:</b> many soundbars can't decode DTS, DTS-HD or TrueHD. Marquee converts those tracks live to Dolby Digital 5.1, which nearly every soundbar plays.</p>
+    <h2>Why the room goes quiet</h2>
+    <p>Movies often carry DTS or TrueHD sound. Apps on Android TV and Fire TV usually pass that track straight to the TV or soundbar. If the soundbar can't decode it, you get a picture and no sound, or the app falls back to stereo.</p>
+    <p>This is common with Stremio add-on apps on soundbars that only take Dolby Digital, and it is a limit of apps that run on the TV itself, not of the soundbar.</p>
+    <h2>What Marquee does</h2>
+    <ul>
+      <li>DTS, DTS-HD and TrueHD are converted live to Dolby Digital 5.1 at 640 kb/s, so you keep surround sound.</li>
+      <li>Dolby Digital Plus and Atmos pass straight through, untouched.</li>
+      <li>Video still goes to the TV's own decoder, so 4K, HDR10 and Dolby Vision look as they do in the TV's own apps.</li>
+      <li>The stats panel shows the source track and what it was converted to, so you can check it is working.</li>
+    </ul>
+    <h2>Questions</h2>
+    <h3>Does it work with Stremio and Nuvio add-ons?</h3>
+    <p>Yes. Marquee is a native app for Android TV, Google TV and Fire TV that plays from the same add-ons.</p>
+    <h3>Do I need to change a setting?</h3>
+    <p>No. Marquee converts only when the track needs it.</p>
+    <h3>Where do I get it?</h3>
+    <p>It's free and open source. See <a href="/fire-tv">install on Fire TV and Google TV</a>, or the <a href="https://github.com/bchoor/marquee/releases/latest">latest release</a>.</p>
+  </article>
+  <footer><div class="links"><a href="/">Home</a><a href="/fire-tv">Install on Fire TV</a><a href="/dts-soundbar">DTS on a soundbar</a><a href="/compare">Marquee, Stremio and Nuvio</a><a href="/privacy">Privacy</a><a href="/terms">Terms of use</a></div></footer>
+</div>
+</body>
+</html>
