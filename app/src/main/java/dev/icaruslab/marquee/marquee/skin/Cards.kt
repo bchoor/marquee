@@ -78,9 +78,12 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
 
     override fun getItemCount() = items.size
 
-    /** A thumb set or cleared anywhere (Hold OK menu, title page, Trakt) redraws only the cards of those titles */
+    /**
+     * A thumb set or cleared anywhere (Hold OK menu, title page, Trakt) redraws only the cards of those titles.
+     * `this.items`: a bare `items` here is the constructor's list (the row's first, placeholder cards), never the row's current one
+     */
     private val thumbWatch: (Set<String>) -> Unit = { ids ->
-        items.forEachIndexed { i, it -> if (it.id.substringBefore(':') in ids) notifyItemChanged(i) }
+        this.items.forEachIndexed { i, it -> if (it.id.substringBefore(':') in ids) notifyItemChanged(i) }
     }
     override fun onAttachedToRecyclerView(rv: RecyclerView) { Trakt.thumbWatchers.add(thumbWatch) }
     override fun onDetachedFromRecyclerView(rv: RecyclerView) { Trakt.thumbWatchers.remove(thumbWatch) }

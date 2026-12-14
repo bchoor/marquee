@@ -127,7 +127,7 @@ object Session {
         }
         if (t.isNotEmpty()) add(if (t == "up") dev.icaruslab.marquee.R.drawable.ic_mq_thumb_up_on else dev.icaruslab.marquee.R.drawable.ic_mq_thumb_down_on, if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
         // an eye once watched, so a poster says it without opening anything
-        if (seen) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.MUTED)
+        if (seen) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.WATCHED_MUTED)
         return out
     }
 

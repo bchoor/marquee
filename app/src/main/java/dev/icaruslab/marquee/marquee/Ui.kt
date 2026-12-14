@@ -124,6 +124,8 @@ object Ui {
     /** The same thumbs, muted, beside a poster's rating */
     const val THUMB_UP_MUTED = 0xFF3E7A52.toInt()
     const val THUMB_DOWN_MUTED = 0xFF8A3A3A.toInt()
+    /** The watched eye beside a poster's rating: blue, so a title you have seen reads as seen */
+    const val WATCHED_MUTED = 0xFF4C8DDB.toInt()
     /** Genre chips on the meta line: text and a soft fill per genre family */
     val CHIP_WARM = 0xFFF0C49A.toInt() to 0x33D9894A
     val CHIP_PLUM = 0xFFE3B8D9.toInt() to 0x33B0609E
