@@ -1,10 +1,10 @@
 # Marquee
 
-> Marquee is a small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire TV), compatible with Stremio and Nuvio add-ons. It is free and open source under the GPL-3.0. It hosts no content, ships with no add-ons and collects no data.
+> Marquee is a small, fast, native streaming app for Android-based TVs (Google TV, Android TV and Fire OS), compatible with Stremio and Nuvio add-ons. It is free and open source under the GPL-3.0. It hosts no content, ships with no add-ons and collects no data.
 
 Key facts:
-- Native Kotlin app for TV remotes, about 21,000 lines of code and a 4.2 MB download.
-- Fast start: slow on-demand sources usually show a picture in under 10 seconds instead of waiting for the file's index.
+- Native Kotlin app for TV remotes, about a 4 MB download, small and easy to customize, built on Stremio add-ons.
+- Built lean: a trimmed FFmpeg with only the codecs the audio converter needs; scrub pictures from keyframes on the TV's own decoder; the screen thread only draws, enforced by a build check.
 - Scrub pictures for any on-demand video, made on the TV in the background; Jellyfin libraries use their own.
 - Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus and Atmos pass through.
 - Live TV from M3U/M3U8 playlists with an XMLTV guide; during live games it tests other sources and offers a better one.
@@ -16,7 +16,7 @@ Key facts:
 
 - [Home](https://marquee.icaruslab.dev/): features, clips and install steps
 - [Privacy](https://marquee.icaruslab.dev/privacy): what stays on the TV and what goes to services the viewer connects
-- [Terms of use](https://marquee.icaruslab.dev/terms): licence, no content, responsibilities, no warranty
+- [Terms of use](https://marquee.icaruslab.dev/terms): license, no content, responsibilities, no warranty
 
 ## Source
 
