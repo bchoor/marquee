@@ -80,6 +80,9 @@ func (s *Service) reuse(m *Meta) bool {
 		s.log.Warn("scrub reuse failed", "key", m.Key, "from", sm.Key, "err", err)
 		return false
 	}
+	if exists(s.st.path(sm.Key, timesFile)) {
+		linkOrCopy(s.st.path(sm.Key, timesFile), s.st.path(m.Key, timesFile))
+	}
 	m.Count, m.ReusedFrom = sm.Count, sm.Key
 	m.Engine, m.Width, m.IntervalMs = sm.Engine, sm.Width, sm.IntervalMs
 	s.log.Info("scrub reused", "key", m.Key, "from", sm.Key, "title", m.Title)

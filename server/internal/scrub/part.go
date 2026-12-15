@@ -18,6 +18,9 @@ import (
 const (
 	partFile = "part.bif"
 	partMeta = "part.json"
+	// timesFile and partTimes hold the real time of each picture's keyframe (see times.go)
+	timesFile = "times.bin"
+	partTimes = "part.times"
 )
 
 // PartMeta is part.json: what the part set is of, for the title and length match.
@@ -46,6 +49,7 @@ func (s *Service) readPart(key string) *PartMeta {
 func (s *Service) dropPart(key string) {
 	os.Remove(s.st.path(key, partFile))
 	os.Remove(s.st.path(key, partMeta))
+	os.Remove(s.st.path(key, partTimes))
 }
 
 // ServePartPut answers PUT /scrub/{fileKey}.part.bif: the pictures a client has made so
@@ -99,6 +103,21 @@ func (s *Service) ServePartPut(w http.ResponseWriter, r *http.Request, key strin
 // another file of the same title and length (?title=, ?durationMs=), the one with the most
 // pictures; 404 when there is none. A file that has its full set has no part set.
 func (s *Service) ServePart(w http.ResponseWriter, r *http.Request, key string) {
+	best := s.bestPart(r, key)
+	if best == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no part set"}, 0)
+		return
+	}
+	pm := s.readPart(best)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Scrub-Pictures", strconv.Itoa(pm.Pictures))
+	http.ServeFile(w, r, s.st.path(best, partFile))
+}
+
+// bestPart is the key whose part set serves a request for key: its own, or another file of
+// the same title and length with more pictures; "" when there is none or the file is complete.
+func (s *Service) bestPart(r *http.Request, key string) string {
 	best := s.readPart(key)
 	q := r.URL.Query()
 	title := q.Get("title")
@@ -121,11 +140,7 @@ func (s *Service) ServePart(w http.ResponseWriter, r *http.Request, key string) 
 		}
 	}
 	if best == nil || s.has(best.Key) != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no part set"}, 0)
-		return
+		return ""
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("X-Scrub-Pictures", strconv.Itoa(best.Pictures))
-	http.ServeFile(w, r, s.st.path(best.Key, partFile))
+	return best.Key
 }
