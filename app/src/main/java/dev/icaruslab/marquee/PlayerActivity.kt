@@ -1516,7 +1516,9 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.release()
         if (live == null) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         val finishAt = android.os.SystemClock.uptimeMillis()
-        finish()
+        // a recreate() (Live TV coming back after its page was unloaded) destroys this instance on the same
+        // activity record, so finishing here would also close the new instance just built on it
+        if (!isChangingConfigurations) finish()
         if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit work ${finishAt - exitAt} ms, then finish() ${android.os.SystemClock.uptimeMillis() - finishAt} ms")
     }
 
