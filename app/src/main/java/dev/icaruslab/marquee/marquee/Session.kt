@@ -82,13 +82,23 @@ object Session {
         // an add-on can answer with only a plot and a cast, and the page would show no name and no picture
         var got: JSONObject? = null
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
-            val m = try { Api.read(a.url("meta", type, id), 10_000) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: continue
+            val url = a.url("meta", type, id)
+            var m = try { Api.read(url, 10_000) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: continue
+            // a show's answer with no episodes may be a partial one kept on the TV for a day: ask that add-on again, past the kept copy
+            if (type == "series" && !episodes(m)) m = try { Api.read(url, 10_000, fresh = true) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: m
             val base = got ?: m.also { got = it }
-            if (base !== m) for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
-            // only a missing name or picture asks further: a title no add-on rates never waits on every add-on
-            if (has(base, "name") && has(base, "background")) break
+            if (base !== m) {
+                for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
+                // a show needs its episodes from some add-on: the first answer without them takes them from the next that has them
+                if (type == "series" && !episodes(base) && episodes(m)) base.put("videos", m.opt("videos"))
+            }
+            // only a missing name, picture or (a show's) episodes asks further: a title no add-on rates never waits on every add-on
+            if (has(base, "name") && has(base, "background") && (type != "series" || episodes(base))) break
         }
-        got?.let { metas.put(key, it); return it }
+        got?.let {
+            Timber.tag("MarqueeMeta").i("$type $id: ${it.optJSONArray("videos")?.length() ?: 0} episodes")
+            metas.put(key, it); return it
+        }
         // the emulator walk (debug build, signed out, or "testTmdbSample" on a signed-in emulator): a sample film's details
         // come from the debug assets when no add-on has them (cast-profile.sh)
         if (Api.preview || Tmdb.sampleOnly) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.previewAsset("meta.json")?.optJSONObject(id) }?.let { metas.put(key, it); return it }
@@ -97,6 +107,8 @@ object Session {
 
     /** What a title's details need from some add-on before the page can show it whole */
     private val META_KEYS = listOf("name", "background", "poster", "logo", "imdbRating", "releaseInfo")
+    /** Whether a show's details list any episodes */
+    private fun episodes(m: JSONObject) = (m.optJSONArray("videos")?.length() ?: 0) > 0
     private fun has(m: JSONObject, k: String) = m.opt(k).let { it != null && it != JSONObject.NULL && it.toString().isNotEmpty() && it.toString() != "null" }
 
     /** The last 150 titles' details, kept while the app runs (the disk cache keeps them a day) */
