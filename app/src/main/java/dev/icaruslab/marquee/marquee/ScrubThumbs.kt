@@ -232,10 +232,13 @@ class ScrubThumbs private constructor(
             return out.array()
         }
 
+        /** A spot with no picture in a times file: all ones */
+        private const val UNSET = (1L shl 32) - 1
+
         /** The times of [spots] spots from [times]; null when the count does not fit */
         fun readTimes(b: ByteArray, spots: Int): LongArray? {
             if (b.size != 4 * spots) return null
-            return LongArray(spots) { u32(b, 4 * it).let { v -> if (v == 0xFFFFFFFFL) -1L else v } }
+            return LongArray(spots) { u32(b, 4 * it).let { v -> if (v >= UNSET) -1L else v } }
         }
 
         /**
