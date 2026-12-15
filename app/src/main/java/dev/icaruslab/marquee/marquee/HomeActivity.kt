@@ -128,6 +128,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** Loads every row; once all are in, each page's layout is kept (a load cut short by a profile change keeps nothing) */
     private fun startLoad() {
         loadedFor = Extensions.profile
+        startTopWait()
         if (LogFile.debugLogging) Timber.tag("MarqueeProfile").d("home rows for ${Extensions.profileLabel(loadedFor)}")
         val job = loadAll()
         loadJob = job
@@ -682,7 +683,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         Downloads.extensions()
         // back on Home: Trakt's rows and watch state again (another TV may have changed them); keys and profiles from the server
         if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull(); if (PrefsSync.pull()) render() } }
-        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { if (WatchState.refresh()) placeLibraryRows() }
+        if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { val changed = WatchState.refresh(); topIn("trakt"); if (changed) placeLibraryRows() }
         loadedOnce = true
         // a page picked from Live TV's side menu opens once Live has closed
         Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
@@ -739,7 +740,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // My List from Trakt's watchlist or the Nuvio profile's list (the Stremio library's is placed with the library)
         if (Play.listSource != "stremio") launch {
             withTimeoutOrNull(20_000) { Play.refreshList() }
-            placeLibraryRows()
+            topIn("list")
         }
         // Settings → Extensions: each turned-on extension's rows, for its own page
         launch { loadExtensions(addons) }
@@ -861,17 +862,17 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var libraryRead = false
 
     private suspend fun refreshLibrary() {
-        val lib = try { Play.readLibrary() } catch (_: Exception) { libraryRead = true; placeLibraryRows(); return }
+        val lib = try { Play.readLibrary() } catch (_: Exception) { libraryRead = true; topIn("library"); return }
         Play.library = lib.associateBy { it.optString("_id") }.toMutableMap()
         libraryRead = true
-        placeLibraryRows()
+        topIn("library")
     }
 
     /** The channels watched most recently, for the Live TV row (Home only, never over Live TV) */
     private suspend fun refreshLive() {
         if (overLive) return
-        liveCards = try { Live.recentCards(this) } catch (_: Exception) { return }
-        placeLibraryRows()
+        liveCards = try { Live.recentCards(this) } catch (_: Exception) { topIn("live"); return }
+        topIn("live")
         // the guide not read yet: read once (the copy kept on the TV), then the cards again with what's on now
         if (!Epg.ready && !guideAsked && liveCards.isNotEmpty() && Epg.URL.isNotEmpty()) {
             guideAsked = true
@@ -881,13 +882,31 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The guide was asked for once in this Home's life */
     private var guideAsked = false
 
+    /**
+     * The top rows are made from several answers (the library, Trakt's progress, its watchlist, the recent channels).
+     * Placing each as it came redrew the rows two or three times; they now wait for every answer this profile has
+     * coming (at most [TOP_WAIT_MS]) and are placed once.
+     */
+    private val topWaiting = mutableSetOf<String>()
+    private var topWait = 0
+    private fun startTopWait() {
+        topWaiting.clear()
+        topWaiting += "library"
+        if (Trakt.signedIn || MarqueeServer.connected) topWaiting += "trakt"
+        if (Play.listSource != "stremio") topWaiting += "list"
+        if (Store.liveRecent().isNotEmpty()) topWaiting += "live"
+        val load = ++topWait
+        lifecycleScope.launch { kotlinx.coroutines.delay(TOP_WAIT_MS); if (load == topWait && topWaiting.isNotEmpty()) { topWaiting.clear(); placeLibraryRows() } }
+    }
+    private fun topIn(source: String) { topWaiting.remove(source); if (topWaiting.isEmpty()) placeLibraryRows() }
+
     /** An extension's row belongs on its own page: a row of the same name as one of Home's is not Home's */
     private fun extensionRow(r: Row) = r.kind.startsWith(Extensions.PAGE)
     private fun libraryRow(r: Row) = (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW) && !extensionRow(r)
 
     /** Continue watching, the Live TV row right under it, and My List go first; they change only when what's in them changed */
     private fun placeLibraryRows() {
-        if (!libraryRead) return
+        if (!libraryRead || topWaiting.isNotEmpty()) return
         val cw = Session.continueWatching(Play.library.values, WatchState.traktCards()).takeIf { it.isNotEmpty() }?.let { Row(CONTINUE, it, wide = true) }
         val live = liveCards.takeIf { it.isNotEmpty() }?.let { Row(LIVE_ROW, it, wide = true, kind = Live.TYPE) }
         // My List: the profile's account list combined with its Trakt watchlist (Play.list)
@@ -975,7 +994,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         /** Add-on catalogs (none of a streaming service's) loaded for Movies and Shows */
         private const val OTHER_CATALOGS = 20
         /** The rows a screen shows at first: they wait as placeholders for fresh cards, never drawn from the kept ones */
-        private const val FIRST_SCREEN_ROWS = 2
+        private const val FIRST_SCREEN_ROWS = 3
+        private const val TOP_WAIT_MS = 2500L
         /** Home's rows, in order */
         val HOME_ROWS = listOf(CONTINUE, LIVE_ROW, MY_LIST_ROW, Emby.RECENT, Trakt.RECOMMENDED, Trakt.TRENDING)
         /** Home's first rows, in the order Settings → Continue watching first puts them */
