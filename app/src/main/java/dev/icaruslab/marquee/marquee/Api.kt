@@ -256,11 +256,15 @@ object Api {
     suspend fun <T> read(url: String, timeoutMs: Long = 0, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs)) }
 
     /** The raw answer; pages call [read], which also parses it off the main thread */
-    suspend fun get(url: String, timeoutMs: Long = 0): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, timeoutMs: Long = 0, fresh: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         if (preview && url.startsWith(PREVIEW_HOST)) return@withContext previewReply(url)
         val client = if (timeoutMs > 0) http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else http
-        client.newCall(Request.Builder().url(url).header("User-Agent", "Marquee").build()).execute().use { r ->
-            if (!r.isSuccessful) throw ApiError("${r.code} from ${Request.Builder().url(url).build().url.host}")
+        // fresh: skip the copy kept on the TV (a title's details are kept a day) and ask the add-on again
+        val req = Request.Builder().url(url).header("User-Agent", "Marquee").apply { if (fresh) cacheControl(okhttp3.CacheControl.FORCE_NETWORK) }.build()
+        client.newCall(req).execute().use { r ->
+            // a title's details: which add-on answered and whether the TV's copy did, so an empty page can be traced (host only, never the path)
+            if (url.contains("/meta/")) Timber.tag("MarqueeMeta").i("answer from ${req.url.host}: ${if (r.cacheResponse != null && r.networkResponse == null) "kept copy" else "network"}, ${r.code}")
+            if (!r.isSuccessful) throw ApiError("${r.code} from ${req.url.host}")
             JSONObject(r.body!!.string())
         }
     }
