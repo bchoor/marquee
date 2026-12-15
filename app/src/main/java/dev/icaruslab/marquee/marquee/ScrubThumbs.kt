@@ -31,6 +31,8 @@ class ScrubThumbs private constructor(
     private val live: Array<ByteArray?>? = null,
     /** Decodes picture [n] */
     private val picture: (Int) -> Bitmap?,
+    /** Each picture's real time in ms (the keyframe it is of, seldom on its slot; -1: not known), same length as [times] */
+    @Volatile var real: LongArray? = null,
 ) {
     private val decoded = LruCache<Int, Bitmap>(12)
 
@@ -55,7 +57,15 @@ class ScrubThumbs private constructor(
             if (times[mid] <= ms) lo = mid else hi = mid - 1
         }
         // a spot not made yet shows the nearest earlier one that is
-        if (live != null) { while (lo >= 0 && live[lo] == null) lo--; if (lo < 0) return null }
+        if (live != null) { while (lo >= 0 && live[lo] == null) lo-- ; if (lo < 0) return null }
+        // a picture is of a keyframe, whose real time is not its slot's: of this slot's and the next one's (the keyframe
+        // before the slot after, which may lie between the position and it), the one whose real time is nearer wins
+        real?.let { r ->
+            val next = lo + 1
+            if (r.size == times.size && lo < r.size && next < times.size && r[lo] >= 0 && r[next] >= 0 && (live == null || live[next] != null) &&
+                kotlin.math.abs(r[next] - ms) < kotlin.math.abs(r[lo] - ms)) lo = next
+            if (lo < r.size && dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeScrub").d("at $ms: slot $lo, keyframe ${r[lo]}")
+        }
         decoded.get(lo)?.let { shown = it; return it }
         ask(lo, ready)
         return shown
@@ -203,8 +213,29 @@ class ScrubThumbs private constructor(
             ScrubThumbs(times, from) { n -> BitmapFactory.decodeByteArray(jpegs[n], 0, jpegs[n].size) }
 
         /** The maker's pictures as it makes them: [spots]\[i] is the picture at i x [unitMs], read from memory as it fills */
-        fun live(spots: Array<ByteArray?>, unitMs: Long, from: String): ScrubThumbs =
-            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+        fun live(spots: Array<ByteArray?>, real: LongArray, unitMs: Long, from: String): ScrubThumbs =
+            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots, { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }, real)
+
+        /**
+         * The keyframe times kept beside a set, one little-endian uint32 ms per spot (all ones: no picture there). [filled]
+         * lays a spot without a picture onto the one before, as [bif] does with the pictures. The BIF itself stays standard.
+         */
+        fun times(pics: Array<ByteArray?>, real: LongArray, filled: Boolean): ByteArray {
+            val out = java.nio.ByteBuffer.allocate(4 * pics.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            var last = real.firstOrNull { it >= 0 } ?: 0L
+            for (i in pics.indices) {
+                val t = if (pics[i] != null && real[i] >= 0) real[i] else -1L
+                if (t >= 0) last = t
+                out.putInt(if (t >= 0) t.toInt() else if (filled) last.toInt() else -1)
+            }
+            return out.array()
+        }
+
+        /** The times of [spots] spots from [times]; null when the count does not fit */
+        fun readTimes(b: ByteArray, spots: Int): LongArray? {
+            if (b.size != 4 * spots) return null
+            return LongArray(spots) { u32(b, 4 * it).let { v -> if (v == 0xFFFFFFFFL) -1L else v } }
+        }
 
         /**
          * The BIF file for [pics] (picture i at i x [unitMs]), laid out as marquee-server writes it: a spot with no
