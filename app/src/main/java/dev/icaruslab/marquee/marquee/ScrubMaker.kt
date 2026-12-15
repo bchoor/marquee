@@ -90,6 +90,14 @@ class ScrubMaker(
     @Volatile private var stopped = false
     private var worker: Thread? = null
 
+    /** Settings > Player > Preview pictures: one picture per keyframe, not one per 10 s (read once per play) */
+    private val keyframeMode = Prefs.choice("scrub_pics", 0) == 1
+    /** Whether this play makes keyframe pictures: false once the film turns out not to list its keyframes */
+    @Volatile private var kf = keyframeMode
+    /** What the server calls this file and title for this kind of set: a keyframe set is kept apart from the 10 s one */
+    private val skey get() = if (kf) "$key-k" else key
+    private val stitle get() = if (kf && title.isNotEmpty()) "$title.k" else title
+
     private class Stop : RuntimeException()
     private class Cannot(why: String) : Exception(why)
 
@@ -106,6 +114,8 @@ class ScrubMaker(
         fun id(ms: Long): Long
         /** The keyframe at or before [ms]; null when the film has none there */
         fun read(ms: Long): Frame?
+        /** Every keyframe's time in ms, ascending; null when the film cannot list them without reading it all */
+        fun keyframes(): LongArray? = null
         /** The spots read after the next one, in order: their keyframes come in the same request as the next one's */
         fun plan(next: List<Long>) {}
         fun close() {}
@@ -309,9 +319,11 @@ class ScrubMaker(
         var startReal: LongArray? = null
         if (server && !fresh) {
             val had = try { askServer() } catch (_: Exception) { null }
-            val pictures = had?.bytes?.let { ScrubThumbs.parse(it) }
+            var pictures = had?.bytes?.let { ScrubThumbs.parse(it) }
             // the real times of the keyframes the pictures are of (a set made before they were kept has none: slot times)
             if (pictures != null) pictures.real = try { askTimes(false, pictures.count) } catch (_: Exception) { null }
+            // a keyframe set is only of use with its times: they are what its pictures are placed by
+            if (pictures != null && kf && !pictures.useReal()) pictures = null
             if (pictures != null) onPictures(pictures)
             if (pictures != null && had?.final == true) {
                 log("reuse: the server had ${pictures.count} pictures, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens")
@@ -322,8 +334,12 @@ class ScrubMaker(
             start = try { askPart() } catch (_: Exception) { null }
             if (start != null) {
                 startReal = try { askTimes(true, start.size) } catch (_: Exception) { null }
+                // (a keyframe set's pictures wait for the film's keyframe list: nothing to show before it)
+                if (kf && startReal == null) start = null
+            }
+            if (start != null && !kf) {
                 val n = start.count { it != null }
-                showSpots(start, startReal ?: LongArray(start.size) { -1L })
+                showSpots(start, startReal ?: LongArray(start.size) { -1L }, null)
                 progress = Progress(n, start.size, waiting = true)
                 log("resumed: $n of ${start.size} pictures from the server")
             }
@@ -341,6 +357,10 @@ class ScrubMaker(
         }
         val indexBytes = reads.scrubBytes.get()
         log("index: $indexBytes bytes in ${reads.scrubOpens.get()} opens")
+        if (kf && keys.keyframes().let { it == null || it.size < 2 }) {
+            kf = false; start = null; startReal = null
+            log("keyframes: this film's keyframes cannot be listed here, pictures every ${UNIT_MS / 1000} s")
+        }
         var gl: GlOut? = null
         var codec: MediaCodec? = null
         try {
@@ -364,26 +384,43 @@ class ScrubMaker(
     private var shownSpots: Array<ByteArray?>? = null
 
     /** Puts [pics] (one per 10 s spot, null where there is none) on the timeline, once: the timeline reads it from memory */
-    private fun showSpots(pics: Array<ByteArray?>, real: LongArray) {
+    private fun showSpots(pics: Array<ByteArray?>, real: LongArray, times: LongArray?) {
         if (pics === shownSpots || pics.none { it != null }) return
         shownSpots = pics
-        onPictures(ScrubThumbs.live(pics, real, UNIT_MS, "This TV"))
+        onPictures(ScrubThumbs.live(pics, real, UNIT_MS, "This TV", times))
     }
 
     private fun make(keys: Keys, codec: MediaCodec, gl: GlOut, length: Long, indexBytes: Long, start: Array<ByteArray?>?, startReal: LongArray?) {
-        val n = (length / UNIT_MS).toInt() + 1
+        // the spots: one every 10 s, or one per keyframe (the film's own list)
+        val kt: LongArray? = if (kf) keys.keyframes() else null
+        val n = kt?.size ?: ((length / UNIT_MS).toInt() + 1)
+        fun spotMs(i: Int) = kt?.get(i) ?: (i * UNIT_MS)
+        /** The spot at or before [ms] (0 before the first) */
+        fun spotAt(ms: Long): Int = if (kt == null) (ms / UNIT_MS).toInt().coerceIn(0, n - 1) else {
+            var lo = 0; var hi = n - 1
+            while (lo < hi) { val mid = (lo + hi + 1) / 2; if (kt[mid] <= ms) lo = mid else hi = mid - 1 }
+            lo
+        }
+        val unit = if (kt == null) UNIT_MS.toInt() else 1000
         val pics = arrayOfNulls<ByteArray>(n)
-        start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
+        // a resumed set only fits the same film (the same number of spots)
+        val fits = start != null && (kt == null || start.size == n)
+        if (fits) start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
         // each picture's real time: the keyframe it is of is seldom on its 10 s spot (-1: not known)
         val kfMs = LongArray(n) { -1L }
-        startReal?.let { for (i in 0 until minOf(n, it.size)) if (pics[i] != null) kfMs[i] = it[i] }
-        showSpots(pics, kfMs)
+        if (fits) startReal?.let { for (i in 0 until minOf(n, it.size)) if (pics[i] != null) kfMs[i] = it[i] }
+        showSpots(pics, kfMs, kt)
+        if (kf && fits && pics.any { it != null }) log("resumed: ${pics.count { it != null }} of $n pictures from the server")
         val made = HashMap<Long, ByteArray>()
         val madeMs = HashMap<Long, Long>()
-        val each = (COARSE_MS / UNIT_MS).toInt()
-        // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round.
-        // Aimed again each time making goes on after playback had the line (a pause, a seek, a stall)
-        fun aim(now: Int) = (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
+        // one a minute first (the spot nearest each minute), nearest the spot being watched; then the rest, onward from
+        // that spot and round. Aimed again each time making goes on after playback had the line (a pause, a seek, a stall)
+        val minuteSpots = (0..length / COARSE_MS).map { m ->
+            if (kt == null) (m * COARSE_MS / UNIT_MS).toInt().coerceIn(0, n - 1)
+            else spotAt(m * COARSE_MS).let { f -> if (f + 1 < n && kotlin.math.abs(kt[f + 1] - m * COARSE_MS) < kotlin.math.abs(kt[f] - m * COARSE_MS)) f + 1 else f }
+        }.distinct().sorted()
+        val isMinute = BooleanArray(n).also { f -> minuteSpots.forEach { f[it] = true } }
+        fun aim(now: Int) = minuteSpots.sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { !isMinute[it] }
         // a spot is tried once: made, or skipped when it cannot be; spots an earlier play made are not made again
         val tried = BooleanArray(n) { pics[it] != null }
         /** Spots whose read or decode failed once: each is read again after the rest, then given up */
@@ -397,7 +434,7 @@ class ScrubMaker(
         fun publish(final: Boolean) {
             val have = (0 until n).count { pics[it] != null }
             if (have == 0) return
-            showSpots(pics, kfMs)
+            showSpots(pics, kfMs, kt)
             // the count goes to the log at the first picture, every 10 after it, and at the end
             if (final || logged == 0 || have - logged >= 10) {
                 logged = have
@@ -410,7 +447,7 @@ class ScrubMaker(
         fun sendPart(why: String) {
             val have = pics.count { it != null }
             if (!server || have <= sent) return
-            val bif = ScrubThumbs.partBif(pics, UNIT_MS.toInt()) ?: return
+            val bif = ScrubThumbs.partBif(pics, unit) ?: return
             Thread.interrupted() // a close interrupts this thread; the send still goes
             try { log("part sent ($why): ${putPart(bif, length, ScrubThumbs.times(pics, kfMs, false))}, $have of $n pictures, ${bif.size} bytes"); sent = have } catch (e: Exception) { log("part send failed: ${e.javaClass.simpleName}") }
             sentAt = SystemClock.elapsedRealtime()
@@ -431,7 +468,7 @@ class ScrubMaker(
                 if (reads.holds.get() != aimedAt) {
                     aimedAt = reads.holds.get()
                     val pos = positionMs()
-                    order = aim((pos / UNIT_MS).toInt().coerceIn(0, n - 1)); at = 0
+                    order = aim(spotAt(pos)); at = 0
                     log("aim: ${pos / 1000} s")
                 }
                 while (at < order.size && tried[order[at]]) at++
@@ -443,7 +480,7 @@ class ScrubMaker(
                     continue
                 }
                 val i = order[at]
-                val ms = i * UNIT_MS
+                val ms = spotMs(i)
                 val known = keys.id(ms)
                 var picture = if (known >= 0) made[known] else null
                 var frameMs = if (known >= 0 && picture != null) madeMs[known] ?: -1L else -1L
@@ -455,9 +492,9 @@ class ScrubMaker(
                     while (next.size < BATCH - 1 && k < order.size) {
                         val spot = order[k++]
                         if (tried[spot]) continue
-                        val id = keys.id(spot * UNIT_MS)
+                        val id = keys.id(spotMs(spot))
                         if (id >= 0 && (made.containsKey(id) || !ids.add(id))) continue
-                        next += spot * UNIT_MS
+                        next += spotMs(spot)
                     }
                     keys.plan(next)
                     if (!reading) { reading = true; log("reads: 1 in flight") }
@@ -492,8 +529,8 @@ class ScrubMaker(
                 tried[i] = true
                 done++
                 if (picture != null && DEBUG_SPOTS) Timber.tag(SourceReads.TAG).d("made spot $i: asked ${ms}, keyframe ${kfMs[i]}")
-                val minutesDone = (0 until n step each).count { tried[it] }
-                val minutes = (n + each - 1) / each
+                val minutesDone = minuteSpots.count { tried[it] }
+                val minutes = minuteSpots.size
                 progress = Progress(done, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes)
                 // each picture shows on the timeline as soon as it is made
                 if (picture != null) publish(false)
@@ -510,7 +547,7 @@ class ScrubMaker(
         // a set with holes (reads or pictures that failed) stays on this TV: the server would hand it to every TV as the full set
         val real = pics.count { it != null }
         if (real * 100 < n * 95) { log("upload skipped: $real of $n pictures made"); sendPart("holes") }
-        else if (key.isNotEmpty() && MarqueeServer.connected && reads.await()) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
+        else if (key.isNotEmpty() && MarqueeServer.connected && reads.await()) ScrubThumbs.bif(pics, unit)?.let { bif ->
             try { log("upload: ${sendToServer(bif, length, ScrubThumbs.times(pics, kfMs, true))}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
         }
     }
@@ -518,8 +555,8 @@ class ScrubMaker(
     // ---- the server ----
 
     private fun serverUrl(length: Long, ext: String = ".bif"): okhttp3.HttpUrl? {
-        val u = (MarqueeServer.normal(MarqueeServer.address) + "/scrub/$key$ext").toHttpUrlOrNull()?.newBuilder() ?: return null
-        if (title.isNotEmpty()) u.addQueryParameter("title", title)
+        val u = (MarqueeServer.normal(MarqueeServer.address) + "/scrub/$skey$ext").toHttpUrlOrNull()?.newBuilder() ?: return null
+        if (stitle.isNotEmpty()) u.addQueryParameter("title", stitle)
         if (length > 0) u.addQueryParameter("durationMs", length.toString())
         return u.build()
     }
@@ -544,7 +581,7 @@ class ScrubMaker(
         MarqueeServer.http.newCall(Request.Builder().url(u).build()).execute().use { r ->
             if (r.code != 200) return null
             val b = r.body?.bytes() ?: return null
-            return ScrubThumbs.spots(b, (length / UNIT_MS).toInt() + 1, UNIT_MS)
+            return if (kf) ScrubThumbs.spots(b, -1, 1L) else ScrubThumbs.spots(b, (length / UNIT_MS).toInt() + 1, UNIT_MS)
         }
     }
 
@@ -779,6 +816,7 @@ class ScrubMaker(
         }
 
         override fun id(ms: Long) = at(ms).toLong()
+        override fun keyframes() = cues.map { it.ms }.distinct().toLongArray()
 
         override fun read(ms: Long): Frame? {
             val i = at(ms)

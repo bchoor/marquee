@@ -99,6 +99,7 @@ open class SettingsActivity : PageActivity() {
             Row.Action("Start before index", "Starts a film at once and reads its index on the side. Pick the add-ons it is for: it suits some sources and slows others",
                 Session.addons.filter { hasSources(it) && Prefs.fastFor(it.id) }.size.let { if (it == 0) "None" else "$it add-on${if (it > 1) "s" else ""}" }) { fastStartPicker() },
             Row.Head("Timeline"),
+            Row.Opt("Preview pictures", "Every keyframe shows the closest picture while scrubbing, but can take up to 1.7x longer to make and uses more storage. Applies from the next film", "scrub_pics", listOf("Every 10 s", "Every keyframe"), 0),
             Row.Chips("Scrub steps", "A press of Left or Right moves the smallest one on; holding the key moves up to the next every 1.5 s", listOf("5 s", "10 s", "30 s", "1 min", "2 min"),
                 { i -> Prefs.SCRUB_STEPS[i] in Prefs.scrubSteps },
                 { i, on -> Prefs.setScrubStep(Prefs.SCRUB_STEPS[i], on) }),
