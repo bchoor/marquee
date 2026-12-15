@@ -493,7 +493,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The rows a page shows, from what has loaded so far */
     private fun rowsFor(page: String): List<Row> = watchedHidden(when {
             // Home: your own rows only, at most six, always in this order
-            page == HOME -> allRows.filter { it.title in LIBRARY_ROWS } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t } }
+            page == HOME -> allRows.filter { it.title in LIBRARY_ROWS && !extensionRow(it) } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t && !extensionRow(it) } }
             page == MY_LIST -> myListGrids()
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
@@ -543,7 +543,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun withPlaceholders(page: String, real: List<Row>): List<Row> {
         if (settled || page !in planned) return real
         // (a layout kept by an older version may name rows that no longer go on this page)
-        val plan = RowPlan.read(page).filter { page != HOME || it.title in HOME_ROWS }
+        // (a row is kept once by its name: a layout kept with a name twice draws that row twice)
+        val plan = RowPlan.read(page).filter { page != HOME || it.title in HOME_ROWS }.distinctBy { it.title }
         if (plan.isEmpty()) return real
         val byTitle = real.associateBy { it.title }
         // a row not in yet shows the cards it showed last time for this profile, else placeholder cards; the rows on the
@@ -880,6 +881,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** The guide was asked for once in this Home's life */
     private var guideAsked = false
 
+    /** An extension's row belongs on its own page: a row of the same name as one of Home's is not Home's */
+    private fun extensionRow(r: Row) = r.kind.startsWith(Extensions.PAGE)
+    private fun libraryRow(r: Row) = (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW) && !extensionRow(r)
+
     /** Continue watching, the Live TV row right under it, and My List go first; they change only when what's in them changed */
     private fun placeLibraryRows() {
         if (!libraryRead) return
@@ -888,10 +893,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // My List: the profile's account list combined with its Trakt watchlist (Play.list)
         val mine = Play.list.takeIf { it.isNotEmpty() }?.let { Row(MY_LIST_ROW, it) }
         val wanted = (if (Prefs.continueFirst) listOf(cw, live, mine) else listOf(mine, cw, live)).filterNotNull()
-        val current = allRows.filter { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title == LIVE_ROW }
+        val current = allRows.filter { libraryRow(it) }
         fun sig(list: List<Row>) = list.joinToString("|") { r -> r.title + ":" + r.items.joinToString(",") { "${it.id}/${it.videoId}/${(it.progress * 100).toInt()}" } }
         if (sig(wanted) == sig(current)) return
-        allRows.removeAll { it.title == CONTINUE || it.title == MY_LIST_ROW || it.title == LIVE_ROW }
+        allRows.removeAll { libraryRow(it) }
         allRows.addAll(0, wanted)
         render()
         landFirst()
