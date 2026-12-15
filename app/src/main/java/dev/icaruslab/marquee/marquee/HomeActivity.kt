@@ -546,9 +546,10 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val plan = RowPlan.read(page).filter { page != HOME || it.title in HOME_ROWS }
         if (plan.isEmpty()) return real
         val byTitle = real.associateBy { it.title }
-        // a row not in yet shows the cards it showed last time for this profile, else placeholder cards
+        // a row not in yet shows the cards it showed last time for this profile, else placeholder cards; the rows on the
+        // first screen wait as placeholders instead, so nothing visible is redrawn when their own answer lands
         val kept = RowPlan.keptCards(page)
-        val out = plan.map { p -> byTitle[p.title] ?: kept[p.title] ?: RowPlan.placeholder(p) }.toMutableList()
+        val out = plan.mapIndexed { i, p -> byTitle[p.title] ?: kept[p.title]?.takeIf { i >= FIRST_SCREEN_ROWS } ?: RowPlan.placeholder(p) }.toMutableList()
         real.forEachIndexed { i, r ->
             if (out.any { it.title == r.title }) return@forEachIndexed
             val after = real.subList(0, i).lastOrNull { prev -> out.any { it.title == prev.title } }
@@ -968,6 +969,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         const val KEEP_GOING = "Keep going"
         /** Add-on catalogs (none of a streaming service's) loaded for Movies and Shows */
         private const val OTHER_CATALOGS = 20
+        /** The rows a screen shows at first: they wait as placeholders for fresh cards, never drawn from the kept ones */
+        private const val FIRST_SCREEN_ROWS = 2
         /** Home's rows, in order */
         val HOME_ROWS = listOf(CONTINUE, LIVE_ROW, MY_LIST_ROW, Emby.RECENT, Trakt.RECOMMENDED, Trakt.TRENDING)
         /** Home's first rows, in the order Settings → Continue watching first puts them */
