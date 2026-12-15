@@ -253,7 +253,7 @@ object Api {
      * One add-on answer, fetched and turned into what the page shows off the main thread, so the main thread only
      * draws (AGENTS.md, "Smooth lists"). Every add-on call goes through here; [parse] never touches a view.
      */
-    suspend fun <T> read(url: String, timeoutMs: Long = 0, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs)) }
+    suspend fun <T> read(url: String, timeoutMs: Long = 0, fresh: Boolean = false, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs, fresh)) }
 
     /** The raw answer; pages call [read], which also parses it off the main thread */
     suspend fun get(url: String, timeoutMs: Long = 0, fresh: Boolean = false): JSONObject = withContext(Dispatchers.IO) {

@@ -85,7 +85,7 @@ object Session {
             val url = a.url("meta", type, id)
             var m = try { Api.read(url, 10_000) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: continue
             // a show's answer with no episodes may be a partial one kept on the TV for a day: ask that add-on again, past the kept copy
-            if (type == "series" && !episodes(m)) m = try { Api.get(url, 10_000, fresh = true).optJSONObject("meta") } catch (_: Exception) { null } ?: m
+            if (type == "series" && !episodes(m)) m = try { Api.read(url, 10_000, fresh = true) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: m
             val base = got ?: m.also { got = it }
             if (base !== m) {
                 for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
