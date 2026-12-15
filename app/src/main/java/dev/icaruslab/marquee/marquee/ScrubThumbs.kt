@@ -31,9 +31,10 @@ class ScrubThumbs private constructor(
     private val live: Array<ByteArray?>? = null,
     /** Decodes picture [n] */
     private val picture: (Int) -> Bitmap?,
-    /** Each picture's real time in ms (the keyframe it is of, seldom on its slot; -1: not known), same length as [times] */
-    @Volatile var real: LongArray? = null,
 ) {
+    /** Each picture's real time in ms (the keyframe it is of, seldom on its slot; -1: not known), same length as [times] */
+    @Volatile var real: LongArray? = null
+
     private val decoded = LruCache<Int, Bitmap>(12)
 
     val count get() = live?.count { it != null } ?: times.size
@@ -214,7 +215,7 @@ class ScrubThumbs private constructor(
 
         /** The maker's pictures as it makes them: [spots]\[i] is the picture at i x [unitMs], read from memory as it fills */
         fun live(spots: Array<ByteArray?>, real: LongArray, unitMs: Long, from: String): ScrubThumbs =
-            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots, { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }, real)
+            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.also { it.real = real }
 
         /**
          * The keyframe times kept beside a set, one little-endian uint32 ms per spot (all ones: no picture there). [filled]

@@ -375,9 +375,9 @@ class ScrubMaker(
         val pics = arrayOfNulls<ByteArray>(n)
         start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
         // each picture's real time: the keyframe it is of is seldom on its 10 s spot (-1: not known)
-        val real = LongArray(n) { -1L }
-        startReal?.let { for (i in 0 until minOf(n, it.size)) if (pics[i] != null) real[i] = it[i] }
-        showSpots(pics, real)
+        val kfMs = LongArray(n) { -1L }
+        startReal?.let { for (i in 0 until minOf(n, it.size)) if (pics[i] != null) kfMs[i] = it[i] }
+        showSpots(pics, kfMs)
         val made = HashMap<Long, ByteArray>()
         val madeMs = HashMap<Long, Long>()
         val each = (COARSE_MS / UNIT_MS).toInt()
@@ -397,7 +397,7 @@ class ScrubMaker(
         fun publish(final: Boolean) {
             val have = (0 until n).count { pics[it] != null }
             if (have == 0) return
-            showSpots(pics, real)
+            showSpots(pics, kfMs)
             // the count goes to the log at the first picture, every 10 after it, and at the end
             if (final || logged == 0 || have - logged >= 10) {
                 logged = have
@@ -412,7 +412,7 @@ class ScrubMaker(
             if (!server || have <= sent) return
             val bif = ScrubThumbs.partBif(pics, UNIT_MS.toInt()) ?: return
             Thread.interrupted() // a close interrupts this thread; the send still goes
-            try { log("part sent ($why): ${putPart(bif, length, ScrubThumbs.times(pics, real, false))}, $have of $n pictures, ${bif.size} bytes"); sent = have } catch (e: Exception) { log("part send failed: ${e.javaClass.simpleName}") }
+            try { log("part sent ($why): ${putPart(bif, length, ScrubThumbs.times(pics, kfMs, false))}, $have of $n pictures, ${bif.size} bytes"); sent = have } catch (e: Exception) { log("part send failed: ${e.javaClass.simpleName}") }
             sentAt = SystemClock.elapsedRealtime()
         }
         progress = Progress(done, n)
@@ -446,7 +446,7 @@ class ScrubMaker(
                 val ms = i * UNIT_MS
                 val known = keys.id(ms)
                 var picture = if (known >= 0) made[known] else null
-                var kfMs = if (known >= 0 && picture != null) madeMs[known] ?: -1L else -1L
+                var frameMs = if (known >= 0 && picture != null) madeMs[known] ?: -1L else -1L
                 if (picture == null) {
                     // the next spots in the order that still need a keyframe: their keyframes come in the same request
                     val next = ArrayList<Long>()
@@ -468,7 +468,7 @@ class ScrubMaker(
                     if (frame == null && !readFailed) log("picture $i skipped: no keyframe found where the index points")
                     if (frame != null) {
                         picture = made[frame.id]
-                        kfMs = frame.ptsUs / 1000
+                        frameMs = frame.ptsUs / 1000
                         if (picture == null) {
                             keyBytes += frame.size
                             frame.bytes.position(0).limit(frame.size)
@@ -481,17 +481,17 @@ class ScrubMaker(
                                 bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg)
                                 picture = jpeg.toByteArray()
                                 made[frame.id] = picture
-                                madeMs[frame.id] = kfMs
+                                madeMs[frame.id] = frameMs
                             }
                         }
                     }
                 }
                 if (picture == null && !failed[i]) { failed[i] = true; at++; continue }
                 pics[i] = picture
-                if (picture != null) real[i] = kfMs
+                if (picture != null) kfMs[i] = frameMs
                 tried[i] = true
                 done++
-                if (picture != null && DEBUG_SPOTS) Timber.tag(SourceReads.TAG).d("made spot $i: asked ${ms}, keyframe ${real[i]}")
+                if (picture != null && DEBUG_SPOTS) Timber.tag(SourceReads.TAG).d("made spot $i: asked ${ms}, keyframe ${kfMs[i]}")
                 val minutesDone = (0 until n step each).count { tried[it] }
                 val minutes = (n + each - 1) / each
                 progress = Progress(done, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes)
@@ -511,7 +511,7 @@ class ScrubMaker(
         val real = pics.count { it != null }
         if (real * 100 < n * 95) { log("upload skipped: $real of $n pictures made"); sendPart("holes") }
         else if (key.isNotEmpty() && MarqueeServer.connected && reads.await()) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
-            try { log("upload: ${sendToServer(bif, length, ScrubThumbs.times(pics, real, true))}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
+            try { log("upload: ${sendToServer(bif, length, ScrubThumbs.times(pics, kfMs, true))}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
         }
     }
 
