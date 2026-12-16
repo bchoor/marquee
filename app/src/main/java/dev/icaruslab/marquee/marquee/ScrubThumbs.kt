@@ -24,7 +24,7 @@ import timber.log.Timber
  */
 class ScrubThumbs private constructor(
     /** Each picture's time in the film, in ms, ascending */
-    private var times: LongArray,
+    private val times: LongArray,
     /** Where the pictures come from, for the stats line ("Jellyfin", "Marquee server") */
     val from: String,
     /** Pictures made on this TV: the maker's own array, one slot per spot, read as it fills (null: not made yet) */
@@ -34,17 +34,6 @@ class ScrubThumbs private constructor(
 ) {
     /** Each picture's real time in ms (the keyframe it is of, seldom on its slot; -1: not known), same length as [times] */
     @Volatile var real: LongArray? = null
-
-    /**
-     * A keyframe set: its pictures are one per keyframe, so their times are the real ones ([real], all known). False
-     * when the set has no real times, which it is of no use without.
-     */
-    fun useReal(): Boolean {
-        val r = real ?: return false
-        if (r.size != times.size || r.any { it < 0 }) return false
-        times = r
-        return true
-    }
 
     private val decoded = LruCache<Int, Bitmap>(12)
 
@@ -69,16 +58,13 @@ class ScrubThumbs private constructor(
             if (times[mid] <= ms) lo = mid else hi = mid - 1
         }
         // a spot not made yet shows the nearest earlier one that is
-        val floor = lo
-        if (live != null) { while (lo >= 0 && live[lo] == null) lo--; if (lo < 0) return null }
-        // a picture is of a keyframe, whose real time is not its spot's: the made picture before and the made one after
-        // the position compete, and the one whose real time is nearer wins
+        if (live != null) { while (lo >= 0 && live[lo] == null) lo-- ; if (lo < 0) return null }
+        // a picture is of a keyframe, whose real time is not its slot's: of this slot's and the next one's (the keyframe
+        // before the slot after, which may lie between the position and it), the one whose real time is nearer wins
         real?.let { r ->
-            if (r.size == times.size && lo < r.size && r[lo] >= 0) {
-                var next = floor + 1
-                while (live != null && next < times.size && live[next] == null) next++
-                if (next < times.size && next < r.size && r[next] >= 0 && kotlin.math.abs(r[next] - ms) < kotlin.math.abs(r[lo] - ms)) lo = next
-            }
+            val next = lo + 1
+            if (r.size == times.size && lo < r.size && next < times.size && r[lo] >= 0 && r[next] >= 0 && (live == null || live[next] != null) &&
+                kotlin.math.abs(r[next] - ms) < kotlin.math.abs(r[lo] - ms)) lo = next
             if (lo < r.size && dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeScrub").d("at $ms: slot $lo, keyframe ${r[lo]}")
         }
         decoded.get(lo)?.let { shown = it; return it }
@@ -228,8 +214,8 @@ class ScrubThumbs private constructor(
             ScrubThumbs(times, from) { n -> BitmapFactory.decodeByteArray(jpegs[n], 0, jpegs[n].size) }
 
         /** The maker's pictures as it makes them: [spots]\[i] is the picture at i x [unitMs], read from memory as it fills */
-        fun live(spots: Array<ByteArray?>, real: LongArray, unitMs: Long, from: String, times: LongArray? = null): ScrubThumbs =
-            ScrubThumbs(times ?: LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.also { it.real = real }
+        fun live(spots: Array<ByteArray?>, real: LongArray, unitMs: Long, from: String): ScrubThumbs =
+            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.also { it.real = real }
 
         /**
          * The keyframe times kept beside a set, one little-endian uint32 ms per spot (all ones: no picture there). [filled]
@@ -292,19 +278,18 @@ class ScrubThumbs private constructor(
 
         /** Each spot's JPEG of a part set ([partBif]) laid onto [n] spots of [unitMs]; null when it is not one */
         fun spots(b: ByteArray, n: Int, unitMs: Long): Array<ByteArray?>? {
-            // n < 0: the spots are the file's own entries, one each (a keyframe set)
             val magic = byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A)
             if (b.size < 72 || !b.copyOfRange(0, 8).contentEquals(magic)) return null
             val count = u32(b, 12).toInt()
             val unit = u32(b, 16).takeIf { it > 0 } ?: 1000L
             if (count <= 0 || 64 + (count + 1) * 8 > b.size) return null
-            val out = arrayOfNulls<ByteArray>(if (n < 0) count else n)
+            val out = arrayOfNulls<ByteArray>(n)
             for (e in 0 until count) {
                 val start = u32(b, 64 + e * 8 + 4).toInt()
                 val end = u32(b, 64 + (e + 1) * 8 + 4).toInt()
                 if (end <= start || start < 0 || end > b.size) continue
-                val i = if (n < 0) e else (u32(b, 64 + e * 8) * unit / unitMs).toInt()
-                if (i in out.indices) out[i] = b.copyOfRange(start, end)
+                val i = (u32(b, 64 + e * 8) * unit / unitMs).toInt()
+                if (i in 0 until n) out[i] = b.copyOfRange(start, end)
             }
             return out
         }
