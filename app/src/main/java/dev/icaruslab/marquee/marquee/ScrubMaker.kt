@@ -44,7 +44,7 @@ import timber.log.Timber
  * through the player's one reader ([SourceReads]), so playback always goes first: only the film's index and
  * then one keyframe per picture are read, each read is cut the moment playback needs the line, and none starts
  * until the buffer is full again. The TV's own decoder turns each keyframe into a small JPEG, kept in memory.
- * One picture a minute comes first (nearest the spot being watched), then one every 10 s.
+ * One picture a minute comes first (nearest the spot being watched), then one every 10, 15 or 30 s as set.
  *
  * With a Marquee server: it is asked first, and a set it already has for this title and length is used as it
  * is (nothing is read or made); a set made here is sent to it when complete, so the next TV gets it at once.
@@ -73,7 +73,7 @@ class ScrubMaker(
     /** Settings > Rebuild thumbnails: ignore what the server holds, make the set again here, and let it replace the server's */
     private val fresh: Boolean = false,
 ) {
-    /** How far the set is; [final] once the every-10-seconds set is in */
+    /** How far the set is; [final] once the set is in */
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false,
                         /** The one-a-minute pass: spots tried of [minutes] (the stats panel shows which pass runs) */
                         val minutesDone: Int = 0, val minutes: Int = 0,
@@ -89,6 +89,12 @@ class ScrubMaker(
     val shown: Progress get() = progress.let { if (!it.final && !it.waiting && it.total > 0 && !reads.clear) it.copy(waiting = true, reading = false) else it }
     @Volatile private var stopped = false
     private var worker: Thread? = null
+
+    /** Settings > Player > Preview pictures: one picture every this many ms (read once per play) */
+    private val unitMs = SPACINGS[Prefs.choice("scrub_pics", 0).coerceIn(0, SPACINGS.size - 1)]
+    /** What the server calls this file and title for this spacing: a set of another spacing is a set of its own */
+    private val skey get() = if (unitMs == SPACINGS[0]) key else "$key-s${unitMs / 1000}"
+    private val stitle get() = if (unitMs == SPACINGS[0] || title.isEmpty()) title else "$title.s${unitMs / 1000}"
 
     private class Stop : RuntimeException()
     private class Cannot(why: String) : Exception(why)
@@ -301,7 +307,7 @@ class ScrubMaker(
     private fun run() {
         while (lengthMs() <= 0) { Thread.sleep(500); if (stopped) return }
         // how many spots the film has is known from its length: the stats show "0/<spots> frames" while waiting
-        val spots = (lengthMs() / UNIT_MS).toInt() + 1
+        val spots = (lengthMs() / unitMs).toInt() + 1
         progress = Progress(total = spots, waiting = true)
         // the server may have them already: this title at this length, sent in by any TV. It is our own server on
         // the home network, not the film's source, so this is asked while playback fills its buffer
@@ -367,11 +373,11 @@ class ScrubMaker(
     private fun showSpots(pics: Array<ByteArray?>, real: LongArray) {
         if (pics === shownSpots || pics.none { it != null }) return
         shownSpots = pics
-        onPictures(ScrubThumbs.live(pics, real, UNIT_MS, "This TV"))
+        onPictures(ScrubThumbs.live(pics, real, unitMs, "This TV"))
     }
 
     private fun make(keys: Keys, codec: MediaCodec, gl: GlOut, length: Long, indexBytes: Long, start: Array<ByteArray?>?, startReal: LongArray?) {
-        val n = (length / UNIT_MS).toInt() + 1
+        val n = (length / unitMs).toInt() + 1
         val pics = arrayOfNulls<ByteArray>(n)
         start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
         // each picture's real time: the keyframe it is of is seldom on its 10 s spot (-1: not known)
@@ -380,7 +386,7 @@ class ScrubMaker(
         showSpots(pics, kfMs)
         val made = HashMap<Long, ByteArray>()
         val madeMs = HashMap<Long, Long>()
-        val each = (COARSE_MS / UNIT_MS).toInt()
+        val each = (COARSE_MS / unitMs).toInt()
         // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round.
         // Aimed again each time making goes on after playback had the line (a pause, a seek, a stall)
         fun aim(now: Int) = (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
@@ -410,7 +416,7 @@ class ScrubMaker(
         fun sendPart(why: String) {
             val have = pics.count { it != null }
             if (!server || have <= sent) return
-            val bif = ScrubThumbs.partBif(pics, UNIT_MS.toInt()) ?: return
+            val bif = ScrubThumbs.partBif(pics, unitMs.toInt()) ?: return
             Thread.interrupted() // a close interrupts this thread; the send still goes
             try { log("part sent ($why): ${putPart(bif, length, ScrubThumbs.times(pics, kfMs, false))}, $have of $n pictures, ${bif.size} bytes"); sent = have } catch (e: Exception) { log("part send failed: ${e.javaClass.simpleName}") }
             sentAt = SystemClock.elapsedRealtime()
@@ -431,7 +437,7 @@ class ScrubMaker(
                 if (reads.holds.get() != aimedAt) {
                     aimedAt = reads.holds.get()
                     val pos = positionMs()
-                    order = aim((pos / UNIT_MS).toInt().coerceIn(0, n - 1)); at = 0
+                    order = aim((pos / unitMs).toInt().coerceIn(0, n - 1)); at = 0
                     log("aim: ${pos / 1000} s")
                 }
                 while (at < order.size && tried[order[at]]) at++
@@ -443,7 +449,7 @@ class ScrubMaker(
                     continue
                 }
                 val i = order[at]
-                val ms = i * UNIT_MS
+                val ms = i * unitMs
                 val known = keys.id(ms)
                 var picture = if (known >= 0) made[known] else null
                 var frameMs = if (known >= 0 && picture != null) madeMs[known] ?: -1L else -1L
@@ -455,9 +461,9 @@ class ScrubMaker(
                     while (next.size < BATCH - 1 && k < order.size) {
                         val spot = order[k++]
                         if (tried[spot]) continue
-                        val id = keys.id(spot * UNIT_MS)
+                        val id = keys.id(spot * unitMs)
                         if (id >= 0 && (made.containsKey(id) || !ids.add(id))) continue
-                        next += spot * UNIT_MS
+                        next += spot * unitMs
                     }
                     keys.plan(next)
                     if (!reading) { reading = true; log("reads: 1 in flight") }
@@ -510,7 +516,7 @@ class ScrubMaker(
         // a set with holes (reads or pictures that failed) stays on this TV: the server would hand it to every TV as the full set
         val real = pics.count { it != null }
         if (real * 100 < n * 95) { log("upload skipped: $real of $n pictures made"); sendPart("holes") }
-        else if (key.isNotEmpty() && MarqueeServer.connected && reads.await()) ScrubThumbs.bif(pics, UNIT_MS.toInt())?.let { bif ->
+        else if (key.isNotEmpty() && MarqueeServer.connected && reads.await()) ScrubThumbs.bif(pics, unitMs.toInt())?.let { bif ->
             try { log("upload: ${sendToServer(bif, length, ScrubThumbs.times(pics, kfMs, true))}, ${pics.size} pictures, ${bif.size} bytes") } catch (e: Exception) { log("upload failed: ${e.javaClass.simpleName}") }
         }
     }
@@ -518,8 +524,8 @@ class ScrubMaker(
     // ---- the server ----
 
     private fun serverUrl(length: Long, ext: String = ".bif"): okhttp3.HttpUrl? {
-        val u = (MarqueeServer.normal(MarqueeServer.address) + "/scrub/$key$ext").toHttpUrlOrNull()?.newBuilder() ?: return null
-        if (title.isNotEmpty()) u.addQueryParameter("title", title)
+        val u = (MarqueeServer.normal(MarqueeServer.address) + "/scrub/$skey$ext").toHttpUrlOrNull()?.newBuilder() ?: return null
+        if (stitle.isNotEmpty()) u.addQueryParameter("title", stitle)
         if (length > 0) u.addQueryParameter("durationMs", length.toString())
         return u.build()
     }
@@ -544,7 +550,7 @@ class ScrubMaker(
         MarqueeServer.http.newCall(Request.Builder().url(u).build()).execute().use { r ->
             if (r.code != 200) return null
             val b = r.body?.bytes() ?: return null
-            return ScrubThumbs.spots(b, (length / UNIT_MS).toInt() + 1, UNIT_MS)
+            return ScrubThumbs.spots(b, (length / unitMs).toInt() + 1, unitMs)
         }
     }
 
@@ -1359,7 +1365,8 @@ class ScrubMaker(
         private const val FIRST_BLOCK = 32 shl 10
         private const val MAX_BLOCK = 8 shl 20
         private const val WIDTH = 320
-        private const val UNIT_MS = 10_000L
+        /** The spacings the Preview pictures setting offers (ms); the first is the default */
+        val SPACINGS = longArrayOf(10_000L, 15_000L, 30_000L)
         private const val COARSE_MS = 60_000L
         private const val DV = "video/dolby-vision"
         /** Keyframes read at once while the maker has the line (paused, or playback's buffer full); one decoder takes them */
