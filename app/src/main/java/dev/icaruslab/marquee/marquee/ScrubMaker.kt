@@ -77,6 +77,8 @@ class ScrubMaker(
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false,
                         /** The one-a-minute pass: spots tried of [minutes] (the stats panel shows which pass runs) */
                         val minutesDone: Int = 0, val minutes: Int = 0,
+                        /** The fine pass's spacing in seconds (10, 15 or 30), for its stats row; 0 before the passes are known */
+                        val stepS: Int = 0,
                         /** Making waits for playback's buffer to fill (pictures from the server may already be shown) */
                         val waiting: Boolean = false) {
         val percent get() = if (total > 0) (done * 100 / total).coerceIn(0, 99) else 0
@@ -421,7 +423,13 @@ class ScrubMaker(
             try { log("part sent ($why): ${putPart(bif, length, ScrubThumbs.times(pics, kfMs, false))}, $have of $n pictures, ${bif.size} bytes"); sent = have } catch (e: Exception) { log("part send failed: ${e.javaClass.simpleName}") }
             sentAt = SystemClock.elapsedRealtime()
         }
-        progress = Progress(done, n)
+        // the minute pass is counted from the spots tried; the fine pass runs after it, so the fine row waits for it
+        fun passes(): Progress {
+            val minutesDone = (0 until n step each).count { tried[it] }
+            val minutes = (n + each - 1) / each
+            return Progress(done, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes, stepS = (unitMs / 1000).toInt())
+        }
+        progress = passes()
         var finished = false
         try {
             var order = emptyList<Int>()
@@ -498,9 +506,7 @@ class ScrubMaker(
                 tried[i] = true
                 done++
                 if (picture != null && DEBUG_SPOTS) Timber.tag(SourceReads.TAG).d("made spot $i: asked ${ms}, keyframe ${kfMs[i]}")
-                val minutesDone = (0 until n step each).count { tried[it] }
-                val minutes = (n + each - 1) / each
-                progress = Progress(done, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes)
+                progress = passes()
                 // each picture shows on the timeline as soon as it is made
                 if (picture != null) publish(false)
                 if (SystemClock.elapsedRealtime() - sentAt >= partEveryMs) sendPart("minute")
