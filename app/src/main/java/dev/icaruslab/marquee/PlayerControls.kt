@@ -556,10 +556,11 @@ class PlayerControls(
 
     /**
      * Stats > Connection > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available"
-     * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 · 32%", with
-     * "· waiting for buffer" while making waits for playback, or why none are made ("Not made: …", "Failed: …").
+     * (no frame yet), "Partial" (some), "Active" (every frame ready). Then one row per pass, each on one line:
+     * "1 min pass | 31/47" first, then "10 s pass | 48/278 · 17%"; "· wait" while making waits for playback.
+     * A set with no passes (from the server or the library) has one "Progress" row.
      */
-    fun scrubbingRows(): Pair<String, String?> {
+    fun scrubbingRows(): Pair<String, List<Pair<String, String>>> {
         val p = makerProgress?.invoke()
         val shown = thumbs?.count ?: 0
         val total = p?.total?.takeIf { it > 0 }
@@ -571,19 +572,26 @@ class PlayerControls(
             complete -> "Active"
             else -> "Partial"
         }
-        val progress = when {
-            complete -> "$shown/$shown · 100%"
-            makerNote != null -> makerNote
-            // which pass runs: "Every minute · 9/70" first, then "Every 10 s · 221/699 · 32%"
-            p != null && total != null && p.minutes > 0 && !p.coarse -> "Every minute · ${p.minutesDone}/${p.minutes}" + if (p.waiting) " · waiting for buffer" else ""
-            p != null && total != null -> (if (p.minutes > 0) "Every 10 s · " else "") + "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
-            p != null && p.reading -> "Reading the film's index"
+        val wait = if (p?.waiting == true) " · wait" else ""
+        val rows: List<Pair<String, String>> = when {
+            complete -> listOf("Progress" to "$shown/$shown · 100%")
+            makerNote != null -> listOf("Progress" to makerNote!!)
+            p != null && total != null && p.minutes > 0 -> {
+                val fine = "${p.stepS} s pass"
+                if (!p.coarse) listOf("1 min pass" to "${p.minutesDone}/${p.minutes}$wait", fine to "queued")
+                else listOf("1 min pass" to "done ${p.minutes}/${p.minutes}", fine to "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%$wait")
+            }
+            p != null && total != null -> listOf("Progress" to "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%$wait")
+            p != null && p.reading -> listOf("Progress" to "Reading the film's index")
             // before the film's length is known: the same shape, with no total yet
-            p != null && !p.final -> "0 · 0% · waiting for buffer"
-            else -> null
+            p != null && !p.final -> listOf("Progress" to "0 · 0%$wait")
+            else -> emptyList()
         }
-        return status to progress
+        return status to rows
     }
+
+    /** The rows on one log line */
+    fun scrubbingLine() = scrubbingRows().let { (status, rows) -> status + rows.joinToString("") { " | ${it.first}: ${it.second}" } }
 
     /** 1:05 or 1:02:05 */
     private fun time(ms: Long): String {
@@ -835,7 +843,7 @@ class PlayerControls(
     private fun mbps(bits: Int) = "%.1f Mbps".format(bits / 1_000_000f)
     private fun trim(v: Float, unit: String) = "%.3f".format(v).trimEnd('0').trimEnd('.') + " $unit"
 
-    private fun scrubbingSection() = scrubbingRows().let { (status, progress) -> StatsPanel.Section("Thumbnail Scrubbing", listOf("Status" to status, "Progress" to progress)) }
+    private fun scrubbingSection() = scrubbingRows().let { (status, rows) -> StatsPanel.Section("Thumbnail Scrubbing", listOf<Pair<String, String?>>("Status" to status) + rows) }
 
     private fun pictureColumn(): StatsPanel.Column {
         val video = exo.videoFormat

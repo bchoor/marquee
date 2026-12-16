@@ -745,7 +745,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (m == null) {
                     Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("skipped: $why")
                     c.makerNote = "Not made: $why"
-                    Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}")
+                    Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}")
                 } else {
                     images = m
                     c.makerProgress = { m.progress }
@@ -753,7 +753,7 @@ class PlayerActivity : AppCompatActivity() {
                     gateImages(exo, c)
                 }
             } else {
-                noMaker?.let { c.makerNote = "Not made: $it"; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}") }
+                noMaker?.let { c.makerNote = "Not made: $it"; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}") }
                 lifecycleScope.launch { dev.icaruslab.marquee.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
             }
         }
@@ -1430,7 +1430,7 @@ class PlayerActivity : AppCompatActivity() {
                 val toEnd = length > 0 && exo.bufferedPosition >= length - 1000
                 roomNow = exo.playbackState == Player.STATE_READY && !c.scrubbing && (toEnd || exo.totalBufferedDuration >= StreamBuffer.maxMs / 2)
                 // what the stats line says about the pictures, in the log each time its wording changes (as for ScrubMaker)
-                val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
+                val row = c.scrubbingLine()
                 val kind = row.replace(digits, "#")
                 if (kind != rowKind) { rowKind = kind; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: $row") }
                 ticks.postDelayed(this, 500)
@@ -1463,7 +1463,7 @@ class PlayerActivity : AppCompatActivity() {
                     else -> null
                 }
                 // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
-                val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
+                val row = c.scrubbingLine()
                 // while making waits, a changed count is logged too (none should be made then)
                 val kind = if (row.endsWith("waiting for buffer")) row else row.replace(digits, "#")
                 if (kind != rowKind) { rowKind = kind; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: $row") }
