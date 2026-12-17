@@ -22,7 +22,7 @@ Two update channels, set per TV in Settings > App > Update channel:
 - **Stable** (default) follows public releases only. These are what people download from GitHub.
 - **Beta** also follows pre-releases, so a maintainer's own TVs get every build without adding to the public download counts.
 
-Cut a build for the beta channel with `BETA=1 tools/release.sh 0.2.88 notes.md` (or tick **beta** with **release** in the Build workflow). When a beta has proved itself, make it public with the same signed files, no rebuild:
+Every release is a beta by default: `tools/release.sh 0.2.88 notes.md` (or **release** in the Build workflow). Add `PUBLIC=1` (or tick **public**) to publish for everyone straight away. When a beta has proved itself, make it public with the same signed files, no rebuild:
 
 ```
 gh release edit v0.2.88 --prerelease=false --latest

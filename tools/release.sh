@@ -2,8 +2,8 @@
 # Cuts a Marquee release from the build host or laptop with the gh CLI. Usage: tools/release.sh 0.2.89 notes.md
 # Opens the release PR (version.txt + docs/releases/vX.md), waits for Check, merges it, then runs the
 # Build workflow on main with release ticked, which tags the commit and publishes the GitHub release.
-# Default is a public release. With BETA=1 it is published as a pre-release that only TVs on the Beta update
-# channel follow; promote it later with: gh release edit vX.Y.Z --prerelease=false --latest
+# Default is a pre-release that only TVs on the Beta update channel follow. With PUBLIC=1 it is published for
+# everyone; or promote a beta later with: gh release edit vX.Y.Z --prerelease=false --latest
 # Needs gh signed in as a user who can merge to main. See RELEASING.md.
 set -euo pipefail
 v="${1:?usage: tools/release.sh VERSION NOTES.md}"; notes="${2:?usage: tools/release.sh VERSION NOTES.md}"
@@ -26,7 +26,7 @@ echo "PR: $pr"
 sleep 20
 gh pr checks "$pr" --watch --fail-fast
 gh pr merge "$pr" --squash --delete-branch
-gh workflow run build.yml --ref main -f release=true -f beta="$([ "${BETA:-}" = 1 ] && echo true || echo false)"
+gh workflow run build.yml --ref main -f release=true -f public="$([ "${PUBLIC:-}" = 1 ] && echo true || echo false)"
 sleep 10
 gh run watch "$(gh run list --workflow build.yml --branch main --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 echo "v$v released: $(gh release view "v$v" --json url --jq .url)"
