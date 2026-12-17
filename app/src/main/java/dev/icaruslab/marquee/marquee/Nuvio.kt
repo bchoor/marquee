@@ -100,9 +100,13 @@ object Nuvio {
         o.optJSONObject("user")?.optString("email")?.takeIf { it.isNotEmpty() }?.let { Prefs.setText("nuvio_email", it) }
     }
 
-    /** A token good for a while yet: refreshed first when it runs out within a minute */
-    private suspend fun token(force: Boolean = false): String = refreshing.withLock {
-        if (!force && access.isNotEmpty() && System.currentTimeMillis() < expires - 60_000) return@withLock access
+    /**
+     * A token good for a while yet: refreshed first when it runs out within a minute, or when Nuvio refused it
+     * ([stale]: the token that was refused). One refresh at a time; a call that waited for one takes the token it got.
+     */
+    private suspend fun token(stale: String? = null): String = refreshing.withLock {
+        if (stale != null && access.isNotEmpty() && access != stale) return@withLock access
+        if (stale == null && access.isNotEmpty() && System.currentTimeMillis() < expires - 60_000) return@withLock access
         val (code, text) = withContext(Dispatchers.IO) { call("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refresh), null) }
         if (code in 400..499) { forget(); throw ApiError("Nuvio session ended: sign in again") }
         if (code !in 200..299) throw ApiError("Nuvio answered $code")
@@ -112,8 +116,9 @@ object Nuvio {
 
     /** A signed-in call; a refused token is refreshed and the call made once more */
     private suspend fun authed(path: String, body: JSONObject?, method: String = "POST"): String = withContext(Dispatchers.IO) {
-        var (code, text) = call(path, body, token(), method)
-        if (code == 401) { val r = call(path, body, token(force = true), method); code = r.first; text = r.second }
+        val used = token()
+        var (code, text) = call(path, body, used, method)
+        if (code == 401) { val r = call(path, body, token(stale = used), method); code = r.first; text = r.second }
         if (code !in 200..299) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
         text
     }
