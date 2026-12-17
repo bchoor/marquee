@@ -359,7 +359,8 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         }
         // the same row with new cards: only the changed cards are drawn again, and the row keeps its place
         val cards = holder.list.adapter as? CardRow<*>
-        val below = row.kind == Sports.KIND
+        // Sports and Live TV: the name and its line under the picture, as Continue watching (never on the watch bar)
+        val below = row.kind == Sports.KIND || row.kind == Live.TYPE
         val resume = row.title == HomeActivity.CONTINUE
         if (cards != null && holder.shows == row.title && cards.display == row.display && (cards.wide == row.wide || row.display == "tiles") && cards.below == below && cards.resume == resume) cards.set(row.items)
         else {

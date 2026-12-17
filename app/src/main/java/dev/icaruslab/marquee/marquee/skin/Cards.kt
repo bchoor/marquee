@@ -119,7 +119,8 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         var bar: View? = null
         if (wide) {
             val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL
-                if (under) setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) else setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(10)) }
+                // words on the picture sit above the watch bar, never on it
+                if (under) setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) else setPadding(ctx.dp(10), 0, ctx.dp(10), ctx.dp(ABOVE_BAR)) }
             val t2 = ctx.label("", 13f, bold = true).apply { if (under) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
             sub = ctx.label("", 11f, Ui.MUTED).apply { if (under) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
             words.addView(t2); words.addView(sub)
@@ -135,7 +136,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             // ring never covers it (it did, on the card's bottom edge)
             val track = View(ctx).apply { background = round(Ui.HERO_TRACK, 2, ctx) }
             card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(4), Gravity.BOTTOM).apply { setMargins(ctx.dp(BAR_INSET), 0, ctx.dp(BAR_INSET), ctx.dp(BAR_INSET)) })
-            bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
+            bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx); tag = track }
             card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(4), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(BAR_INSET), 0, 0, ctx.dp(BAR_INSET)) })
         }
         if (wide && under) {
@@ -269,7 +270,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             holder.image.setImageDrawable(null)
             (holder.card.tag as? android.widget.TextView)?.text = ""
             holder.sub?.text = ""; holder.year?.text = ""; holder.rating?.text = ""
-            holder.bar?.layoutParams = (holder.bar?.layoutParams as? FrameLayout.LayoutParams)?.apply { width = 0 }
+            showBar(holder, item)
             holder.pulse = android.animation.ObjectAnimator.ofFloat(holder.card, View.ALPHA, 1f, 0.55f).apply {
                 duration = 800; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
             }
@@ -305,14 +306,14 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         // a Live TV channel: its logo whole on the card (or what's on now), the programme or its group under its name; OK plays it
         val channel = item.type == Live.TYPE
         holder.image.scaleType = if (channel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-        holder.image.setPadding(if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(12) else 0, if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(30) else 0)
+        holder.image.setPadding(if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(12) else 0, if (channel) holder.card.dp(20) else 0, if (channel) holder.card.dp(if (under) 12 else 30) else 0)
         if (wide && channel) {
             // the name shows once, in the card's bottom line (never also behind a see-through logo)
             holder.title.text = ""
             (holder.card.tag as android.widget.TextView).text = item.name
             // under it the programme on now (else its group), with a bar of how much of it has aired
             holder.sub?.text = item.subtitle
-            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * item.progress).toInt() }
+            showBar(holder, item)
             // the programme's own picture fills the card when the guide has one, else the channel's logo whole
             if (item.background.isNotEmpty()) { holder.image.scaleType = ImageView.ScaleType.CENTER_CROP; holder.image.setPadding(0, 0, 0, 0) }
             holder.image.load(item.background.ifEmpty { item.poster }.ifEmpty { null })
@@ -336,7 +337,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                     Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
                 }
             }
-            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * item.progress).toInt() }
+            showBar(holder, item)
             holder.image.load(backdropFor(item))
         } else {
             holder.image.load(item.poster.ifEmpty { null })
@@ -399,12 +400,23 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         if (LogFile.debugLogging) Timber.tag("MarqueeCw").d("card ${item.id} focused=$focused: ${top.text} / ${holder.sub?.text}")
     }
 
+    /** The watch bar, only on a card with something under way (a card with none shows no empty track) */
+    private fun showBar(holder: Holder, item: Item) {
+        val bar = holder.bar ?: return
+        val on = item.progress > 0f
+        bar.visibility = if (on) View.VISIBLE else View.GONE
+        (bar.tag as? View)?.visibility = bar.visibility
+        bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * item.progress).toInt() }
+    }
+
     /** The watch bar's full width: the card less its inset on both sides */
     private fun barTrack(holder: Holder) = holder.card.layoutParams.width - holder.card.dp(2 * BAR_INSET)
 
     private companion object {
         /** The watch bar's inset from the card's edges (inside the focus ring) */
         const val BAR_INSET = 8
+        /** Words on a card's picture end this far from its bottom: the bar's inset, its 4 dp, and a 6 dp gap */
+        const val ABOVE_BAR = BAR_INSET + 4 + 6
         /** A ranked row's place, beside its poster */
         const val RANK_SP = 64f
     }
