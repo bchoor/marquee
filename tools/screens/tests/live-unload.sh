@@ -3,8 +3,7 @@
 # Stand-in only: a local server with a 4-channel playlist and a test film on 8096. Read from the debug log tag MarqueeLive.
 #  S8 first Live TV open with a saved playlist: it is read and parsed on a background thread (not main)
 #  L1 channel list and TV guide opened and closed: no tune, no release, no resume logged (the same player plays on)
-#  L2 Home picked from the side menu: the live player is released within 1 s of leaving
-#  L3 Back to Live TV: the channel is tuned again and draws its first frame
+#  L2 Home picked from the side menu: Live TV closes and the one Home under it is in front (no second Home)
 set -u
 OUT=${OUT:-screens}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
@@ -44,24 +43,14 @@ key 22; sleep 0.6; key 20 20 20; sleep 0.4; key 23; sleep 1; key 4; sleep 1
 L=$(elog); n=$(echo "$L" | grep -cE 'live tune|released|unload|resumed')
 [ "$n" = 0 ] && res L1 1 "list and guide opened and closed: no tune, release or resume" || res L1 0 "$(echo "$L" | tr '\n' ';')"
 
-# L2: Back opens the side menu on Home, OK picks it
+# L2: Back opens the side menu on Home, OK picks it: Live TV closes and the one Home under it is in front (never a second Home)
 $A logcat -c
-key 4; sleep 0.6; key 23
-waitlog "released" 3 >/dev/null; sleep 0.5
-L=$(elog); u=$(echo "$L" | grep -o 'live unload at [0-9]*' | awk '{print $4}'); r=$(echo "$L" | grep -o 'released at [0-9]*' | awk '{print $3}')
+key 4; sleep 0.6; key 23; sleep 2
 top=$($A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[A-Za-z]*Activity' | tail -1)
-[ -n "$u" ] && [ -n "$r" ] && [ $(( r - u )) -le 1000 ] && [ "$top" = LiveHomeActivity ] && res L2 1 "Home opened ($top); player released $(( r - u )) ms after leaving" \
-  || res L2 0 "front '$top', unload '${u:-none}', released '${r:-none}'"
-
-# L3: Back to Live TV: tuned again, first frame
-$A logcat -c
-front() { $A shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[A-Za-z]*Activity' | tail -1; }
-# Back until Live TV is in front again (Home may first close its menu), then up to 10 s for the tune and its first frame
-for k in 1 2 3; do key 4; sleep 1; [ "$(front)" = PlayerActivity ] && break; done
-echo "Live TV in front after $k Back"
-waitlog "live tune" 4 >/dev/null; waitlog "live first frame" 10 >/dev/null
-L=$(elog); t=$(echo "$L" | grep -c 'live tune'); f=$(echo "$L" | grep -c 'live first frame')
-[ "$t" -ge 1 ] && [ "$f" -ge 1 ] && res L3 1 "back on Live TV: tuned again ($t), first frame drawn" || res L3 0 "tunes $t, first frames $f: $(echo "$L" | tr '\n' ';')"
+homes=$($A shell dumpsys activity activities | grep -cE '\* ActivityRecord.*HomeActivity')
+player=$($A shell dumpsys activity activities | grep -cE '\* ActivityRecord.*PlayerActivity')
+[ "$top" = HomeActivity ] && [ "$homes" = 1 ] && [ "$player" = 0 ] && res L2 1 "Home in front, $homes Home, Live TV closed" \
+  || res L2 0 "front $top, Homes $homes, players $player"
 
 echo "total $(( $(date +%s) - T0 )) s" | tee -a "$OUT/result.txt"
 exit $fail

@@ -31,8 +31,8 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         /** The player controls with Info open */
         fun showInfo()
         fun leave()
-        /** A Marquee page picked from the side menu, opened over the playing channel */
-        fun browse(key: String) { Live.goTo = key; leave() }
+        /** A Marquee page picked from the side menu: Live TV closes and Home shows that page */
+        fun browse(key: String)
         fun flash(text: String)
         /** How long it has played without a stall, in ms (the source checks wait for 20 s of it) */
         fun smoothMs(): Long = 0L

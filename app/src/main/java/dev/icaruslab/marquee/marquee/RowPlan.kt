@@ -17,8 +17,19 @@ object RowPlan {
 
     class Planned(val title: String, val wide: Boolean, val kind: String, val cards: Int)
 
-    /** The page's kept layout, or its fixed top rows when none was kept yet */
-    fun read(page: String): List<Planned> = kept(page).ifEmpty { fixed(page) }
+    /**
+     * The page's layout: its fixed top rows always in one order (Continue watching, Live TV, My List, as Settings
+     * puts them), then the rest as kept last time. A kept layout never decides the top rows' order or drops one:
+     * Live TV stands whenever a channel was watched; Continue watching and My List when they showed last time.
+     */
+    fun read(page: String): List<Planned> {
+        val kept = kept(page)
+        if (kept.isEmpty()) return fixed(page)
+        val top = fixed(page).filter { f -> f.title == HomeActivity.LIVE_ROW || kept.any { it.title == f.title } }
+            .map { f -> kept.firstOrNull { it.title == f.title } ?: f }
+        return top + kept.filter { k -> k.title !in TOP_ROWS }
+    }
+    private val TOP_ROWS = setOf(HomeActivity.CONTINUE, HomeActivity.LIVE_ROW, HomeActivity.MY_LIST_ROW)
 
     private fun kept(page: String): List<Planned> = try {
         JSONArray(Prefs.text("row_plan_$page").ifEmpty { "[]" }).objects().map {

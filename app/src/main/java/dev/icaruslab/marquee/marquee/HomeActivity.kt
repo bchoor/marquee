@@ -34,9 +34,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     /** Home's area is fixed, but a title opened here lights the page showing now (Sports, Movies…), as its own menu does */
     override val areaKey get() = menuKey(page)
     override val atHome get() = page == HOME
-    /** Shown over a playing Live TV channel (LiveHomeActivity): see-through, and Live TV or Back returns to the channel */
-    protected open val overLive = false
-    override val pageBackground get() = if (overLive) Ui.OVER_LIVE else Ui.BG
     private lateinit var hero: dev.icaruslab.marquee.marquee.skin.HeroPart
     private lateinit var rowsView: RecyclerView
     private lateinit var status: TextView
@@ -80,7 +77,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private var loaded = false
     /** Set by the first key pressed on Home: until then the remote stays on the first row's first card as rows load in */
     private var userMoved = false
-    /** Home's Live TV row: the channels watched most recently (none over Live TV, whose own Down strip has them) */
+    /** Home's Live TV row: the channels watched most recently */
     private var liveCards: List<Item> = emptyList()
     /** The profile Home's rows were loaded for */
     private var loadedFor = ""
@@ -266,26 +263,20 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         intent.getStringExtra("page")?.let { k -> rowsView.post { showArea(k) } }
     }
 
-    /** The menu's pages switch in place here; Search keeps the page it came from; over Live TV, Live TV returns to the channel */
+    /** The menu's pages switch in place here; Search keeps the page it came from */
     override fun showArea(key: String): Boolean {
         when (key) {
             SPORTS -> if (skin.sportsDrawer) startActivity(Intent(this, SportsActivity::class.java)) else showPage(key)
             HOME, SHOWS, MOVIES, COLLECTIONS, ANIME, MY_LIST -> showPage(key)
             in Extensions.on.map { Extensions.PAGE + it.first } -> showPage(key)
             "search" -> startActivity(Intent(this, SearchActivity::class.java).putExtra("collections", page == COLLECTIONS))
-            "live" -> if (overLive) backToLive() else return false
-            // over Live TV, Settings is see-through too, so the channel keeps playing
-            "settings" -> startActivity(Intent(this, if (overLive) LiveSettingsActivity::class.java else SettingsActivity::class.java))
+            "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
             else -> return false
         }
         return true
     }
 
-    /**
-     * Over Live TV, Back from the open menu returns to the channel (instead of asking to exit).
-     */
     override fun back() {
-        if (overLive && menu.isOpen) { backToLive(); return }
         super.back()
         if (LogFile.debugLogging) Timber.tag("MarqueeHome").d("back: page=$page menu open=${menu.isOpen}")
     }
@@ -407,11 +398,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     }
     private var lastPanel = ""
     private var drawnLines: List<PaneLine> = emptyList()
-
-    private fun backToLive() {
-        finish()
-        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
-    }
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
@@ -687,8 +673,6 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (loadedOnce) { refreshTrakt(); lifecycleScope.launch { Household.pull(); DeadSources.pull(); if (PrefsSync.pull()) render() } }
         if (Trakt.signedIn || MarqueeServer.connected) lifecycleScope.launch { val changed = WatchState.refresh(); topIn("trakt"); if (changed) placeLibraryRows() }
         loadedOnce = true
-        // a page picked from Live TV's side menu opens once Live has closed
-        Live.goTo?.let { k -> Live.goTo = null; rowsView.post { go(k) } }
     }
 
     /** Signed out: the Stremio or Nuvio chooser */
@@ -865,9 +849,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         topIn("library")
     }
 
-    /** The channels watched most recently, for the Live TV row (Home only, never over Live TV) */
+    /** The channels watched most recently, for the Live TV row */
     private suspend fun refreshLive() {
-        if (overLive) return
         liveCards = try { Live.recentCards(this) } catch (_: Exception) { topIn("live"); return }
         topIn("live")
         // the guide not read yet: read once (the copy kept on the TV), then the cards again with what's on now

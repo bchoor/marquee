@@ -974,17 +974,10 @@ class PlayerActivity : AppCompatActivity() {
                 override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
-                    // a sports game: a page picked from the side menu opens over Home, the game stops
-                    if (sportsGame != null) {
-                        startActivity(android.content.Intent(this@PlayerActivity, dev.icaruslab.marquee.marquee.HomeActivity::class.java).putExtra("page", key).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                        finishWith(); return
-                    }
-                    // Home, Movies, Settings and the rest stop and unload Live TV; only Live's own
-                    // guide and channel list keep it playing. Back to Live rebuilds this page and tunes in at live.
-                    unloadLive()
-                    dev.icaruslab.marquee.marquee.Live.goTo = key
-                    startActivity(android.content.Intent(this@PlayerActivity, dev.icaruslab.marquee.marquee.LiveHomeActivity::class.java))
-                    @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+                    // a page picked from the side menu: the channel stops and the one Home under it shows that page,
+                    // with the rows it already has (never a second Home loaded from scratch)
+                    startActivity(android.content.Intent(this@PlayerActivity, dev.icaruslab.marquee.marquee.HomeActivity::class.java).putExtra("page", key).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    finishWith()
                 }
                 override fun flash(text: String) {
                     notice.text = text
@@ -1600,30 +1593,6 @@ class PlayerActivity : AppCompatActivity() {
         player?.release()
         player = null
     }
-
-    /**
-     * Leaving Live TV for another page: picture and sound stop at once (stop() lets the codecs go on the player's own
-     * thread), and the player is released after the page has drawn, so the main thread is never held up.
-     */
-    private fun unloadLive() {
-        if (live == null || liveReleased) return
-        liveReleased = true
-        live?.release()
-        liveSources?.release()
-        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live unload at ${android.os.SystemClock.uptimeMillis()}")
-        val exo = player ?: return
-        player = null
-        exo.stop()
-        playerView.visibility = View.INVISIBLE
-        ticks.removeCallbacksAndMessages(null)
-        if (::cards.isInitialized) cards.stop()
-        if (::controls.isInitialized) controls.release()
-        android.os.Handler(mainLooper).post {
-            exo.release()
-            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live player released at ${android.os.SystemClock.uptimeMillis()}")
-        }
-    }
-
 
     /** Settings → Match frame rate: the TV's mode with the film's rate (24p for films), same resolution, where it has one */
     private var frameRateMatched = false
