@@ -15,6 +15,8 @@ import dev.icaruslab.marquee.marquee.skin.skinTab
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
@@ -77,7 +79,7 @@ class SearchActivity : PageActivity() {
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             maxWidth = Int.MAX_VALUE
             // the caret sits at the end whenever the box gets the remote, so ▶ goes on to the clear (X)
-            setOnQueryTextFocusChangeListener { _, has -> if (has) post { box.setSelection(box.length()) } }
+            setOnQueryTextFocusChangeListener { _, has -> if (has) post { if (selected) box.selectAll() else box.setSelection(box.length()) } }
             setOnQueryTextListener(object : android.widget.SearchView.OnQueryTextListener {
                 override fun onQueryTextChange(newText: String?) = false
                 // the keyboard's Search key: the keyboard closes and the remote stays on the box (▼ goes on to
@@ -135,6 +137,8 @@ class SearchActivity : PageActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
+                // the TV's keyboard (Classic) typed over the selected words
+                if (selected) selectAll(false)
                 job?.cancel()
                 // a letter typed by hand: the remote stays on the keyboard
                 goWhenIn = false
@@ -153,14 +157,23 @@ class SearchActivity : PageActivity() {
             }
         })
         kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
+        // the genres the add-ons can list ("game show" and the like), and the library's titles for the suggestions
+        if (!pick) lifecycleScope.launch {
+            val addons = Session.ensureAddons()
+            genreCatalogs = offMain { addons.flatMap { it.genreCatalogs() }.filter { !matinee || it.first.type == "movie" || it.first.type == "series" } }
+            val entries = Play.library.values.toList()
+            library = offMain { readLibrary(entries) }
+        }
         showRecent()
-        focusBox()
         if (again != null) {
             box.setText(again)
             box.setSelection(again.length)
             job?.cancel()
             job = lifecycleScope.launch { search(again) }
         }
+        // the last search, back on a fresh visit: shown selected, so the first key starts a new one (an address bar's way)
+        if (kept != null || again != null) selectAll(true)
+        focusBox()
         spoken?.let { box.post { ask(it) } }
     }
 
@@ -326,18 +339,36 @@ class SearchActivity : PageActivity() {
 
     /** A key of the app's keyboard (or a hardware key): the words change and are searched once the typing pauses */
     private fun type(k: String) {
-        val now = box.text.toString()
+        val replace = selected
+        selectAll(false)
+        val now = if (replace) "" else box.text.toString()
         val next = when (k) {
             dev.icaruslab.marquee.marquee.skin.LetterKeys.DELETE -> now.dropLast(1)
             dev.icaruslab.marquee.marquee.skin.LetterKeys.CLEAR -> ""
             " " -> if (now.isEmpty() || now.endsWith(" ")) now else "$now "
             else -> now + k
         }
-        if (next != now) { box.setText(next); box.setSelection(next.length) }
+        if (next != box.text.toString()) { box.setText(next); box.setSelection(next.length) }
+    }
+
+    /** The words in the box are selected: the next key replaces them */
+    private var selected = false
+
+    /**
+     * Selects the words in the box (or lets them go). Modern draws the selection itself (its box never takes the
+     * remote); Classic's box selects them when it gets the remote, and the TV's keyboard replaces them.
+     */
+    private fun selectAll(on: Boolean) {
+        if (on == selected || (on && box.text.isEmpty())) return
+        selected = on
+        val t = box.text
+        t.getSpans(0, t.length, android.text.style.BackgroundColorSpan::class.java).forEach { t.removeSpan(it) }
+        if (on && matinee) t.setSpan(android.text.style.BackgroundColorSpan(Ui.TEXT_SELECTED), 0, t.length, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
     }
 
     /** A suggestion or a recent search: those words, searched now, the remote on the results */
     private fun searchNow(q: String) {
+        selectAll(false)
         box.setText(q); box.setSelection(q.length)
         remember(q)
         job?.cancel()
@@ -361,21 +392,31 @@ class SearchActivity : PageActivity() {
     }
 
     /**
-     * The suggestions under the keyboard: the result titles holding the words typed (the matching part in bold),
-     * or, with nothing typed, the recent searches. OK searches it.
+     * The suggestions under the keyboard, with nothing typed the recent searches. One list that only grows: a
+     * suggestion on screen keeps its place while the letters still fit it, and new ones join below, best first: your
+     * own searches, titles from your library (watched, in progress, on your list; the latest first), the add-ons'
+     * answers, and last TMDB, once the add-ons have answered, for the places still empty. A genre the add-ons list
+     * whose name the letters start ("game sh": Game-Show) goes on top. OK searches it.
      */
     private fun suggest() {
         if (!matinee) return
         val q = box.text.toString().trim()
-        val n = norm(q)
-        // TMDB's answer for these letters once it is in; until then the result titles holding them
-        val fromTmdb = tmdbSuggestions?.takeIf { it.first == q }?.second.orEmpty()
-        val words: List<Tmdb.Suggestion> = when {
-            q.isEmpty() -> history().take(SUGGESTIONS).map { Tmdb.Suggestion(it, "") }
-            fromTmdb.isNotEmpty() -> fromTmdb
-            else -> full.filter { it.kind != "pending" }.flatMap { it.items }.map { it.name }.filter { it.isNotEmpty() && n in norm(it) }
-                .distinctBy { norm(it) }.take(SUGGESTIONS).map { Tmdb.Suggestion(it, "") }
+        val words: List<Tmdb.Suggestion> = if (q.isEmpty()) history().take(SUGGESTIONS).map { Tmdb.Suggestion(it, "") } else {
+            // a genre the letters start leads: it is what "game show" asks for, more than a title holding those words
+            val genres = genreNames().filter { q.length >= 3 && genreKey(it).startsWith(genreKey(q)) }.map { Tmdb.Suggestion(it, "Genre") }
+            val kept = shownSuggestions.filter { fits(it.text, q) }
+            val mine = history().filter { fits(it, q) }.map { Tmdb.Suggestion(it, "") } +
+                library.filter { fits(it.text, q) }
+            val found = full.filter { it.kind != "pending" && it.kind != GENRE }.flatMap { it.items }.filter { fits(it.name, q) }
+                .map { Tmdb.Suggestion(it.name, kindName(it.type)) }
+            // TMDB fills in only once the add-ons' answer for these letters is in, so it never pushes theirs out
+            val titlesIn = shownQuery == q && !busy[TAB_TITLES]
+            val fromTmdb = if (titlesIn) tmdbSuggestions?.takeIf { it.first == q }?.second.orEmpty().filter { fits(it.text, q) } else emptyList()
+            (genres + kept + mine + found + fromTmdb).filter { it.text.isNotBlank() }.distinctBy { norm(it.text) }.take(SUGGESTIONS)
         }
+        shownSuggestions = if (q.isEmpty()) emptyList() else words
+        // suggestion checks (debug builds): every list as it is drawn
+        if (dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeSuggest").i("\"$q\": ${words.joinToString(" | ") { "${it.text}/${it.kind}" }}")
         suggestHead.text = when { words.isEmpty() -> ""; q.isEmpty() -> "RECENT"; else -> "SUGGESTIONS" }
         suggestions.forEachIndexed { i, v ->
             val w = words.getOrNull(i)
@@ -388,6 +429,57 @@ class SearchActivity : PageActivity() {
                 setSpan(android.text.style.RelativeSizeSpan(0.8f), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
+    }
+
+    /** The suggestions on screen (for the letters typed now) */
+    private var shownSuggestions: List<Tmdb.Suggestion> = emptyList()
+
+    /** A name fits the letters typed when they start one of its words: "super t" fits "Super Troopers", "su" not "Pursuit" */
+    private fun fits(name: String, q: String): Boolean = norm(q).let { n -> n.isNotEmpty() && " ${norm(name)}".contains(" $n") }
+
+    /** Your account's library, the latest first: what you watched, are watching and put on your list (read once, off the main thread) */
+    private var library: List<Tmdb.Suggestion> = emptyList()
+
+    private fun readLibrary(entries: List<org.json.JSONObject>): List<Tmdb.Suggestion> = entries
+        .sortedByDescending { e -> e.optJSONObject("state")?.optString("lastWatched").orEmpty().ifEmpty { e.optString("_mtime") } }
+        .map { Tmdb.Suggestion(it.optString("name"), kindName(Session.typeOf(it))) }
+
+    private fun kindName(type: String) = when (type) { "movie" -> "Film"; "series" -> "Show"; else -> "" }
+
+    // ---- Genres: words that name a genre an add-on lists ("game show" is the add-on's "Game-Show") ----
+
+    /** The add-ons' catalogs that list one genre, and their genre names */
+    private var genreCatalogs: List<Pair<Catalog, List<String>>> = emptyList()
+
+    private fun genreNames(): List<String> = genreCatalogs.flatMap { it.second }.distinctBy { genreKey(it) }
+
+    /** A genre's name as words, each one singular: "Game-Show", "game shows" and "Game show" are all "game show" */
+    private fun genreKey(s: String) = norm(s).split(' ').filter { it.isNotEmpty() }.joinToString(" ") { w ->
+        when {
+            w.length > 4 && w.endsWith("ies") -> w.dropLast(3) + "y"
+            w.length > 3 && w.endsWith("s") && !w.endsWith("ss") -> w.dropLast(1)
+            else -> w
+        }
+    }
+
+    /** The genre the words name, as the add-ons spell it, or null */
+    private fun genreOf(q: String): String? = genreKey(q).takeIf { it.isNotEmpty() }?.let { k -> genreNames().firstOrNull { genreKey(it) == k } }
+
+    /** The titles the add-ons list under [genre], each once, in the add-ons' order */
+    private suspend fun genreTitles(genre: String): List<Item> = coroutineScope {
+        genreCatalogs.filter { (_, names) -> names.any { genreKey(it) == genreKey(genre) } }.map { (c, names) ->
+            async {
+                val name = names.first { genreKey(it) == genreKey(genre) }
+                val extra = "genre=" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+                withTimeoutOrNull(15_000) {
+                    try {
+                        Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
+                            .map(Item::from).filter { it.id.isNotEmpty() }
+                            .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
+                    } catch (_: Exception) { null }
+                }.orEmpty()
+            }
+        }.awaitAll().flatten().distinctBy { it.id }
     }
 
     /** TMDB's suggestions and the letters they are for */
@@ -492,6 +584,7 @@ class SearchActivity : PageActivity() {
     /** Words from the mic: into the box, searched at once, keyboard closed, the remote on the box */
     private fun ask(q: String) {
         Timber.tag("MarqueeVoice").i("search intent (${q.length} chars)")
+        selectAll(false)
         box.setText(q)
         box.setSelection(q.length)
         focusBox()
@@ -554,6 +647,8 @@ class SearchActivity : PageActivity() {
 
     /** OK on a result: open it, or (picking for Discover) bring it back */
     private fun opened(item: Item) {
+        // back from the title, keys add on to the search that found it
+        selectAll(false)
         remember(box.text.toString())
         if (!pick) { Session.open(this, item); return }
         setResult(RESULT_OK, Intent().putExtra(PICKED_ID, item.id).putExtra(PICKED_TYPE, item.type).putExtra(PICKED_NAME, item.name))
@@ -679,6 +774,17 @@ class SearchActivity : PageActivity() {
                 arrived.send(c to got)
             }
         }
+        // words that name a genre ("game show"): what the add-ons list under it, in a row of its own that leads
+        val genre = if (pick) null else genreOf(q)
+        val genreJob = genre?.let { g ->
+            coroutineScope.launch {
+                val items = genreTitles(g)
+                if (gen != searches || items.isEmpty()) return@launch
+                fresh.add(Row(g, items, kind = GENRE))
+                found += items.size
+                show(false)
+            }
+        }
         if (!pick) {
             collections.invokeOnCompletion { list.post { answered++; paintCount() } }
             people.invokeOnCompletion { list.post { answered++; paintCount() } }
@@ -716,13 +822,14 @@ class SearchActivity : PageActivity() {
         val rows = who?.rows.orEmpty()
         // a person's name with no title of that exact name: their work comes first and the add-ons'
         // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
-        val titled = fresh.filter { it.kind != "collections" }
+        genreJob?.join()
+        val titled = fresh.filter { it.kind != "collections" && it.kind != GENRE }
         val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
         Timber.tag("Marquee").i("search \"$q\": rows=${fresh.map { "${it.title}:${it.items.size}" }} people=${who?.rows?.size} strong=${who?.strong} exact=$exact held=${held.isNotEmpty()}")
         if (who != null && who.strong && !exact && rows.isNotEmpty()) {
             val matches = titled.flatMap { it.items }.distinctBy { it.id }
             // the person's rows, then the word matches, then any collections
-            val others = fresh.filter { it.kind == "collections" }
+            val others = fresh.filter { it.kind == "collections" || it.kind == GENRE }
             fresh.clear()
             fresh.addAll(rows)
             if (matches.isNotEmpty()) fresh.add(Row("Titles matching “$q”", matches))
@@ -739,14 +846,17 @@ class SearchActivity : PageActivity() {
         count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
         // Modern: the tabs carry the counts; the line only speaks when nothing was found
         if (matinee && found > 0) count.text = ""
-        if (!pick) { last = Kept(q, fresh.toList(), count.text.toString()); prefs.edit().putString("last_search", q).apply() }
+        if (!pick) { last = Kept(q, offMain { ranked(fresh.toList(), q) }, count.text.toString()); prefs.edit().putString("last_search", q).apply() }
     }
 
     /**
-     * Row order: the row holding the title you typed exactly first (the film "300"), else Movies; then a person's
-     * rows; then Shows and other titles, then Collections. Collections never lead.
+     * Row order: a genre the words name; then the row holding the title you typed exactly (the film "300"), else
+     * Movies; then a person's rows; then Shows and other titles, then Collections. Collections never lead.
      */
     private fun ranked(rows: List<Row>, q: String): List<Row> {
+        // the genre the words name leads: that is what was asked for
+        val genre = rows.filter { it.kind == GENRE }
+        if (genre.isNotEmpty()) return genre + ranked(rows - genre.toSet(), q)
         val n = norm(q)
         // each row asked once: a sort asks for its key on every comparison, and a big row is thousands of names
         val exactRows = rows.filter { r -> r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n } }.toSet()
@@ -809,6 +919,8 @@ class SearchActivity : PageActivity() {
         /** Modern: the suggestions under the keyboard, and the room between the keyboard and the rows (dp) */
         private const val SUGGESTIONS = 5
         private const val KEYS_GAP = 24
+        /** A row of the genre the words name */
+        private const val GENRE = "genre"
         private const val TAB_TITLES = 0
         private const val TAB_PEOPLE = 1
         private const val TAB_COLLECTIONS = 2
