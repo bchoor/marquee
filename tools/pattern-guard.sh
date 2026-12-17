@@ -14,6 +14,7 @@
 #  10  a skin decided inside a screen: if (matinee|modern|classic)
 #  13  a view group emptied and rebuilt: removeAllViews()
 #  14  a test hook in the shipped app: "test..." intent extras, "test_..." settings, TestSeed
+#      (a line that checks BuildConfig.DEBUG itself passes: release builds drop it)
 #  15  a log line carrying a URL, URI, link or token
 # Not checked here (no line shows them; review catches them): 1 auth renew, 2 one load path per screen,
 # 3 cache first, 12 sync writes merge. Pattern 11 (no provider names) has its own step in the Check workflow.
@@ -60,6 +61,8 @@ while IFS=$'\t' read -r file line text; do
     [ -n "$only" ] && ! [[ "$file" =~ $only ]] && continue
     [ -n "$skip" ] && [[ "$file" =~ $skip ]] && continue
     printf '%s\n' "$text" | grep -qE -- "$ere" || continue
+    # a test aid behind BuildConfig.DEBUG on the same line is dropped from release builds by R8
+    [ "$num" = 14 ] && printf '%s\n' "$text" | grep -q 'BuildConfig.DEBUG' && continue
     # the reason: "why:" on the line itself, or in the comment lines right above it
     printf '%s\n' "$text" | grep -q 'why:' && continue
     above=$(awk -v n="$line" 'NR < n { buf[NR] = $0 } END {
