@@ -44,6 +44,8 @@ interface Controls {
     fun jump(to: Long?) {}
     /** Any key: stay up a while longer */
     fun poke()
+    /** Back while the timeline is being moved: the spot is dropped and the video stays where it is; true if there was one */
+    fun cancelScrub(): Boolean = false
     /** Back: steps out of an open menu; true if there was one */
     fun closePanel(): Boolean
     fun panelKey(code: Int): Boolean // a key while a menu is open; true if the menu used it
@@ -230,7 +232,8 @@ class PlayerControls(
 
     /** Going away by themselves after HIDE_AFTER_MS without a key, unless a menu is open */
     private val hide = Runnable {
-        if (panelOpen) return@Runnable
+        // (a spot chosen but not yet jumped to stays on screen until OK or Back)
+        if (panelOpen || scrubTo != null) return@Runnable
         hiddenAt = android.os.SystemClock.uptimeMillis()
         hide()
     }
@@ -338,37 +341,31 @@ class PlayerControls(
         click(R.id.ctl_sources) { hide(); activity.openSources() }
         click(R.id.ctl_external) { showPlayers(it) }
         // Left/Right on the timeline: a press moves the smallest step chosen in Settings > Playback > Scrub steps
-        // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s. Only the head and its picture move while
-        // the remote is moving: the video jumps there once no Left/Right came for SCRUB_SETTLE_MS, or at once on OK
+        // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s. Only the head and its picture move, and
+        // the video plays on where it was: OK jumps there (and hides the controls), Back drops the spot (cancelScrub)
         line.setOnKeyListener { _, code, event ->
             val direction = when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
                 KeyEvent.KEYCODE_DPAD_RIGHT -> +1
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     if (scrubTo == null) return@setOnKeyListener false
-                    // OK commits the seek and plays on, even when the scrub started from pause
-                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); exo.play(); paint(); poke() }
+                    // OK commits the seek and plays on, even when the scrub started from pause; the controls go away
+                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); exo.play(); hide() }
                     return@setOnKeyListener true
                 }
                 else -> return@setOnKeyListener false
             }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
-                    ticker.removeCallbacks(settle)
                     val held = event.eventTime - event.downTime
                     val steps = Prefs.scrubSteps
                     val step = steps[(held / 1_500).toInt().coerceAtMost(steps.size - 1)] * 1_000L
                     val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                     var target = ((scrubTo ?: exo.currentPosition) + direction * step).coerceAtLeast(0L)
                     if (duration != null) target = target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
-                    if (scrubTo == null) onScrub?.invoke()
+                    if (scrubTo == null) { onScrub?.invoke(); scrubView(true) }
                     scrubTo = target
                     Timber.tag("MarqueeScrub").d("head $target")
-                }
-                KeyEvent.ACTION_UP -> {
-                    ticker.removeCallbacks(settle)
-                    ticker.postDelayed(settle, SCRUB_SETTLE_MS)
-                    cardUntil = android.os.SystemClock.uptimeMillis() + SCRUB_SETTLE_MS + CARD_LINGER_MS
                 }
             }
             paint()
@@ -404,14 +401,14 @@ class PlayerControls(
         }
     }
 
-    /** Where the timeline is being moved to (the video jumps there once the remote settles, see [settle]) */
+    /** Where the timeline is being moved to (the video jumps there on OK, see [commitScrub]) */
     private var scrubTo: Long? = null
 
     /** The one seek of a scrub: the video goes to the head's spot and buffers only now, not on every press */
     private fun commitScrub() {
-        ticker.removeCallbacks(settle)
         val to = scrubTo ?: return
         scrubTo = null
+        scrubView(false)
         Timber.tag("MarqueeScrub").i("seek $to")
         // debug builds: where the scrub aimed and where the player is 3 s later (tools/screens/tests/live-any.sh G3)
         if (LogFile.debugLogging) {
@@ -421,7 +418,23 @@ class PlayerControls(
         seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
     }
-    private val settle = Runnable { commitScrub(); exo.play(); paint() }
+
+    override fun cancelScrub(): Boolean {
+        val was = scrubTo ?: return false
+        scrubTo = null
+        cardUntil = 0L
+        scrubView(false)
+        Timber.tag("MarqueeScrub").i("cancel, stays at ${exo.currentPosition} (head was $was)")
+        paint()
+        poke()
+        return true
+    }
+
+    /** While the timeline is being moved only the timeline and its picture stay; the rest fades out and comes back after */
+    private fun scrubView(on: Boolean) {
+        if (jumpOnly) return
+        (chrome + listOfNotNull(clock)).forEach { it.animate().alpha(if (on) 0f else 1f).setDuration(150).start() }
+    }
 
     private var lastPicture: android.graphics.Bitmap? = null
 
@@ -468,8 +481,8 @@ class PlayerControls(
 
     override fun hide() {
         if (LogFile.debugLogging && visible) Timber.tag("MarqueeLive").d("controls hidden by " + Throwable().stackTrace.drop(1).take(3).joinToString(" < ") { it.methodName + ":" + it.lineNumber })
-        // (a spot chosen but not yet settled is not lost)
-        commitScrub()
+        // a spot chosen but not jumped to (no OK) is dropped: the video stays where it is
+        if (scrubTo != null) { scrubTo = null; cardUntil = 0L; (chrome + listOfNotNull(clock)).forEach { it.animate().cancel(); it.alpha = 1f } }
         closePanel()
         infoShown(false)
         // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
@@ -492,6 +505,7 @@ class PlayerControls(
         timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) "-" + time(duration - at) else "--:--"
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
+        line.playing = if (scrubTo != null && duration > 0) exo.currentPosition.toFloat() / duration else -1f
         paintScrubCard(at, duration)
         paintJump(duration)
         statsPanel?.show(statsColumns())
@@ -1154,7 +1168,6 @@ class PlayerControls(
         /** How long the scrub card stays after the last Left or Right is let go */
         const val CARD_LINGER_MS = 1500L
         /** How long after the last Left/Right the video seeks (Android TV and YouTube use about a second) */
-        const val SCRUB_SETTLE_MS = 1000L
         const val FIND = "Find subtitles"
         val ARROWS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
         val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
