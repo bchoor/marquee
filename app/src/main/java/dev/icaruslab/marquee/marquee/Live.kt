@@ -214,8 +214,10 @@ object Live {
             .map { c ->
                 // the picture: the playlist's logo, else the guide's for the channel; the programme on now and how far in it is, from the guide
                 val now = Epg.nowNext(c.tvg).first
+                // "Squawk Box · 32 min left", as Continue watching says what is left
+                val left = now?.let { Session.leftText(((it.stop - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)) }.orEmpty()
                 Item(c.id, TYPE, c.name, c.logo.ifEmpty { Epg.icon(c.tvg) }, now?.icon.orEmpty(), "", "",
-                    progress = now?.elapsed() ?: 0f, subtitle = now?.title ?: c.group)
+                    progress = now?.elapsed() ?: 0f, subtitle = listOf(now?.title ?: c.group, left).filter { it.isNotEmpty() }.joinToString(" · "), left = left)
             }
     }
 

@@ -131,18 +131,12 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                 card.addView(words, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             }
             card.tag = t2
-            if (resume) {
-                // inside the 3 dp focus ring, so the ring never covers it (it did, on the card's bottom edge)
-                val track = View(ctx).apply { background = round(Ui.HERO_TRACK, 2, ctx) }
-                card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(4), Gravity.BOTTOM).apply { setMargins(ctx.dp(8), 0, ctx.dp(8), ctx.dp(8)) })
-                bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
-                card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(4), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(8), 0, 0, ctx.dp(8)) })
-            } else {
-                val track = View(ctx).apply { setBackgroundColor(Ui.HERO_TRACK) }
-                card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(3), Gravity.BOTTOM))
-                bar = View(ctx).apply { setBackgroundColor(Ui.ACCENT) }
-                card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM))
-            }
+            // the one watch bar (Continue watching, Live TV, every wide card): inside the 3 dp focus ring, so the
+            // ring never covers it (it did, on the card's bottom edge)
+            val track = View(ctx).apply { background = round(Ui.HERO_TRACK, 2, ctx) }
+            card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(4), Gravity.BOTTOM).apply { setMargins(ctx.dp(BAR_INSET), 0, ctx.dp(BAR_INSET), ctx.dp(BAR_INSET)) })
+            bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx) }
+            card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(4), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(BAR_INSET), 0, 0, ctx.dp(BAR_INSET)) })
         }
         if (wide && under) {
             val box = LinearLayout(ctx).apply {
@@ -318,7 +312,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             (holder.card.tag as android.widget.TextView).text = item.name
             // under it the programme on now (else its group), with a bar of how much of it has aired
             holder.sub?.text = item.subtitle
-            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (holder.card.layoutParams.width * item.progress).toInt() }
+            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * item.progress).toInt() }
             // the programme's own picture fills the card when the guide has one, else the channel's logo whole
             if (item.background.isNotEmpty()) { holder.image.scaleType = ImageView.ScaleType.CENTER_CROP; holder.image.setPadding(0, 0, 0, 0) }
             holder.image.load(item.background.ifEmpty { item.poster }.ifEmpty { null })
@@ -342,8 +336,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                     Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
                 }
             }
-            val track = if (resume) holder.card.layoutParams.width - holder.card.dp(16) else holder.card.layoutParams.width
-            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (track * item.progress).toInt() }
+            holder.bar?.layoutParams = (holder.bar?.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * item.progress).toInt() }
             holder.image.load(backdropFor(item))
         } else {
             holder.image.load(item.poster.ifEmpty { null })
@@ -406,7 +399,12 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         if (LogFile.debugLogging) Timber.tag("MarqueeCw").d("card ${item.id} focused=$focused: ${top.text} / ${holder.sub?.text}")
     }
 
+    /** The watch bar's full width: the card less its inset on both sides */
+    private fun barTrack(holder: Holder) = holder.card.layoutParams.width - holder.card.dp(2 * BAR_INSET)
+
     private companion object {
+        /** The watch bar's inset from the card's edges (inside the focus ring) */
+        const val BAR_INSET = 8
         /** A ranked row's place, beside its poster */
         const val RANK_SP = 64f
     }
