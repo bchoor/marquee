@@ -1066,8 +1066,9 @@ class PlayerActivity : AppCompatActivity() {
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { controls.scrub(); return super.dispatchKeyEvent(event) }
                     // OK shows the info card: the controls with Info open
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { controls.showInfo(); return true }
-                    // Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
+                    // Up brings the controls up on the timeline; Down on the buttons (pause from play, or the remote's play/pause key)
+                    KeyEvent.KEYCODE_DPAD_UP -> { controls.scrub(); return true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
                 }
             }
         }
