@@ -784,7 +784,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     private fun focusBg(v: View, focused: Boolean) { v.background = if (focused) round(Color.WHITE, 8, act) else null }
 
     private fun drawGroups() {
-        groupsBox.removeAllViews()
+        groupsBox.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         groupsPane.clear()
         val rows = paneRows()
         fun row(i: Int): View {
@@ -803,7 +803,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             focusBg(v, f)
             return v
         }
-        for (i in rows.indices) groupsPane.add(row(i), focus = i == paneIdx)
+        for (i in rows.indices) rows[i].let { r -> groupsPane.add("${r.kind}/${r.key}", listOf(r.kind, r.key, r.text, r.count, i == paneIdx, r.key == openPl), focus = i == paneIdx) { row(i) } }
         groupsBox.addView(groupsPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         groupsPane.show()
         // debug: the groups panel, for tools/screens/tests/sports-playback.sh
@@ -812,7 +812,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun drawList() {
-        listBox.removeAllViews()
+        listBox.removeAllViews() // why: a header and the pane; the pane keeps its rows and redraws only the ones that changed
         val list = groupChannels()
         val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(act.dp(10), 0, act.dp(10), act.dp(12)) }
         head.addView(act.label(groupName(group), 17f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -854,13 +854,19 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         }
         val gap = act.dp(2)
         for (i in list.indices)
-            listPane.add(row(i), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap }, focus = s == S.LIST && i == listIdx)
+            listPane.add(list[i].id, listShows(list[i], i, s == S.LIST && i == listIdx), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap }, focus = s == S.LIST && i == listIdx) { row(i) }
         listBox.addView(listPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         listPane.show()
         // debug: the list, each game's sources so far, for tools/screens/tests/sports-playback.sh
         if (sports) SportsLive.log("list ${groupName(group)}: " + list.joinToString(",") { c -> c.name + "=" + when { SportsLive.busy(c) -> "…"; SportsLive.fetched(c) -> c.copies.size.toString(); else -> "-" } } +
             " @ " + (list.getOrNull(listIdx)?.name ?: ""))
     }
+
+    /** Everything a channel's row in the list draws, so the pane redraws a row only when one of these changed */
+    private fun listShows(c: Live.Channel, i: Int, f: Boolean): Any =
+        if (sports) listOf(i, c.name, f, Sports.following(c.id), SportsLive.fetched(c), SportsLive.busy(c), c.copies.size, c.group, c.id == playing?.id)
+        else Epg.nowNext(c.tvg).first.let { now -> listOf(i, c.name, f, now?.title, now?.start, Epg.ready, Live.isFavorite(c), c.id == playing?.id, c.copies.size,
+            if (f && now != null) ((System.currentTimeMillis() - now.start) * 100 / (now.stop - now.start).coerceAtLeast(1)) else 0L) }
 
     /** The round badge with how many sources a channel has (red when none works) */
     private fun count(c: Live.Channel, focused: Boolean): TextView = act.label(c.copies.size.toString(), 12f, Color.WHITE, bold = true).apply {
@@ -891,7 +897,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun drawBanner() {
-        banner.removeAllViews()
+        banner.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         val c = playing ?: return
         val num = (allGroups().firstOrNull { it.name == c.group }?.channels?.indexOfFirst { it.id == c.id } ?: -1) + 1
         banner.addView(act.label(if (num > 0) num.toString() else "", 34f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(act.dp(80), LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -913,19 +919,21 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun drawSide() {
-        sideBox.removeAllViews()
+        sideBox.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         sidePane.clear()
         sideItems().forEachIndexed { i, it ->
-            it.head?.let { h -> sidePane.add(act.label(h, 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), act.dp(if (i == 0) 0 else 14), 0, act.dp(8)) }) }
+            it.head?.let { h -> sidePane.add("head/$h", listOf(h, i == 0)) { act.label(h, 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), act.dp(if (i == 0) 0 else 14), 0, act.dp(8)) } } }
             val f = i == sideIdx
-            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(8), act.dp(12), act.dp(8)) }
-            val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-            words.addView(act.label(it.name, 16f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
-            words.addView(act.label(it.note, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
-            row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (it.state.isNotEmpty()) row.addView(act.label(it.state, 12f, if (f) Ui.BG else if (it.state == "ON") Ui.ACCENT else Ui.MUTED, bold = true))
-            focusBg(row, f)
-            sidePane.add(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(2) }, focus = f)
+            sidePane.add("item/$i/${it.name}", listOf(it.name, it.note, it.state, f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(2) }, focus = f) {
+                val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(8), act.dp(12), act.dp(8)) }
+                val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+                words.addView(act.label(it.name, 16f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+                words.addView(act.label(it.note, 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
+                row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (it.state.isNotEmpty()) row.addView(act.label(it.state, 12f, if (f) Ui.BG else if (it.state == "ON") Ui.ACCENT else Ui.MUTED, bold = true))
+                focusBg(row, f)
+                row
+            }
         }
         sideBox.addView(sidePane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         sidePane.show()
@@ -967,7 +975,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun drawSources() {
-        sideBox.removeAllViews()
+        sideBox.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         val c = srcChannel ?: return
         sideBox.addView(act.label("SOURCES · ${c.name.uppercase()}", 12f, Ui.MUTED, bold = true).apply { setPadding(act.dp(12), 0, 0, act.dp(12)) })
         srcPane.clear()
@@ -977,21 +985,23 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         for (i in c.copies.indices) {
             val f = i == srcIdx
             val on = c.id == playing?.id && i == copy
-            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
-            // chips: the number, then the language when the name or the check says it
-            row.addView(act.badge("${i + 1}", Badge.STRONG), LinearLayout.LayoutParams(act.dp(28), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
             val lang = SportsLive.langOf(c.copies[i].key) ?: LiveProbe.known(c.copies[i].url)?.lang?.takeUnless { it.isEmpty() || it == "und" }?.take(2)?.uppercase()
-            lang?.let { row.addView(act.badge(it, Badge.TAG), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) }) }
             // the line without "Source N" (the chip says it) and without the language word (a one-word part of letters only)
             val text = lines[i].split(" · ").drop(1).filterNot { p -> lang != null && p.all { it.isLetter() } }.joinToString(" · ").ifEmpty { "not checked" }
             chips += "(${i + 1}) ${lang?.let { "[$it] " } ?: ""}$text"
-            val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-            words.addView(act.label(text, 17f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
-            words.addView(act.label(if (on) "Playing now" else if (i == 0) "Best picture" else "Backup", 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
-            row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (on) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true))
-            focusBg(row, f)
-            srcPane.add(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) }, focus = f)
+            srcPane.add("${i}/${c.copies[i].url}", listOf(text, lang, on, f, i == 0), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) }, focus = f) {
+                val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10)) }
+                // chips: the number, then the language when the name or the check says it
+                row.addView(act.badge("${i + 1}", Badge.STRONG), LinearLayout.LayoutParams(act.dp(28), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
+                lang?.let { row.addView(act.badge(it, Badge.TAG), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) }) }
+                val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+                words.addView(act.label(text, 17f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+                words.addView(act.label(if (on) "Playing now" else if (i == 0) "Best picture" else "Backup", 12f, if (f) Ui.NOTE_ON_WHITE else Ui.MUTED))
+                row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (on) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true))
+                focusBg(row, f)
+                row
+            }
         }
         sideBox.addView(srcPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         srcPane.show()
@@ -1002,7 +1012,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
 
     /** The TV guide: the group's channels and the next 2 hours, see-through over the channel */
     private fun drawGuide() {
-        guideBox.removeAllViews()
+        guideBox.removeAllViews() // why: a header, the times and the pane; the pane keeps its rows and redraws only the ones that changed
         val list = groupChannels()
         val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, act.dp(12)) }
         head.addView(act.label("TV guide · ${groupName(group)}", 20f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1020,33 +1030,36 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         for (i in list.indices) {
             val c = list[i]
             val f = i == guideIdx
-            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-            // the channel's name, with a star at the right edge when it is a favourite (nothing otherwise)
-            val nameCell = LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
-                background = round(if (f) Color.WHITE else Ui.CHIP, 6, act)
-            }
-            nameCell.addView(act.label((if (c.id == playing?.id) "▶ " else "") + c.name, 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (Live.isFavorite(c)) nameCell.addView(act.label("★", 14f, if (f) Ui.BG else Ui.ACCENT, bold = true).apply { setPadding(act.dp(8), 0, 0, 0) })
-            row.addView(nameCell, LinearLayout.LayoutParams(nameW - act.dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
-            val cells = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             val progs = Epg.around(c.tvg, t0, t0 + span)
-            if (progs.isEmpty()) cells.addView(act.label("No guide for this channel", 13f, Ui.MUTED).apply { setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)); background = round(Ui.GUIDE_EMPTY, 6, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            var at = t0
-            for (p in progs) {
-                val a = maxOf(p.start, t0); val b = minOf(p.stop, t0 + span)
-                if (a > at) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (a - at).toFloat()))
-                val on = p.start <= nowT && nowT < p.stop
-                cells.addView(act.label(p.title, 13f, if (f && on) Ui.BG else if (on) Ui.PEACH else Ui.TEXT, bold = on).apply {
+            val shows = listOf(c.name, f, Live.isFavorite(c), c.id == playing?.id, t0, progs.map { p -> listOf(p.title, p.start, p.stop, p.start <= nowT && nowT < p.stop) })
+            guidePane.add(c.id, shows, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) }, focus = f) {
+                val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                // the channel's name, with a star at the right edge when it is a favourite (nothing otherwise)
+                val nameCell = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
-                    background = round(if (f && on) Color.WHITE else if (on) Ui.BUTTON_MAIN else Ui.TAG, 6, act)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, (b - a).toFloat()).apply { marginEnd = act.dp(3) })
-                at = b
+                    background = round(if (f) Color.WHITE else Ui.CHIP, 6, act)
+                }
+                nameCell.addView(act.label((if (c.id == playing?.id) "▶ " else "") + c.name, 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (Live.isFavorite(c)) nameCell.addView(act.label("★", 14f, if (f) Ui.BG else Ui.ACCENT, bold = true).apply { setPadding(act.dp(8), 0, 0, 0) })
+                row.addView(nameCell, LinearLayout.LayoutParams(nameW - act.dp(6), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(6) })
+                val cells = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                if (progs.isEmpty()) cells.addView(act.label("No guide for this channel", 13f, Ui.MUTED).apply { setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9)); background = round(Ui.GUIDE_EMPTY, 6, act) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                var at = t0
+                for (p in progs) {
+                    val a = maxOf(p.start, t0); val b = minOf(p.stop, t0 + span)
+                    if (a > at) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (a - at).toFloat()))
+                    val on = p.start <= nowT && nowT < p.stop
+                    cells.addView(act.label(p.title, 13f, if (f && on) Ui.BG else if (on) Ui.PEACH else Ui.TEXT, bold = on).apply {
+                        setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
+                        background = round(if (f && on) Color.WHITE else if (on) Ui.BUTTON_MAIN else Ui.TAG, 6, act)
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, (b - a).toFloat()).apply { marginEnd = act.dp(3) })
+                    at = b
+                }
+                if (progs.isNotEmpty() && at < t0 + span) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (t0 + span - at).toFloat()))
+                row.addView(cells, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row
             }
-            if (progs.isNotEmpty() && at < t0 + span) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (t0 + span - at).toFloat()))
-            row.addView(cells, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            guidePane.add(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = act.dp(4) }, focus = f)
         }
         guideBox.addView(guidePane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         guidePane.show()
@@ -1054,7 +1067,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
     }
 
     private fun drawRecent() {
-        recentBox.removeAllViews()
+        recentBox.removeAllViews() // why: the buttons, the pane and the hints; the pane keeps its cards and redraws only the ones that changed
         val list = downList()
         recentIdx = recentIdx.coerceIn(0, (list.size - 1).coerceAtLeast(0))
         val btns = downButtons()
@@ -1078,15 +1091,20 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         for (i in list.indices) {
             val c = list[i]
             val f = downRow == 1 && i == recentIdx
-            val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10)) }
-            tile.addView(ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_CENTER; if (c.logo.isNotEmpty()) load(c.logo) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(44)))
-            tile.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1; setPadding(0, act.dp(6), 0, 0) })
-            // what is on now (else the group) and how much of it has aired, as on Home's Live TV cards
-            val now = Epg.nowNext(c.tvg).first
-            tile.addView(act.label(now?.title ?: Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else if (now != null) Ui.PEACH else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
-            if (now != null) tile.addView(progress(now, f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
-            tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
-            downPane.add(tile, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap }, focus = f)
+            val nowP = Epg.nowNext(c.tvg).first
+            val shows = listOf(c.name, c.logo, f, Live.isFavorite(c), nowP?.title, nowP?.start, c.group,
+                if (nowP != null) (System.currentTimeMillis() - nowP.start) * 100 / (nowP.stop - nowP.start).coerceAtLeast(1) else 0L)
+            downPane.add(c.id, shows, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = gap }, focus = f) {
+                val tile = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10)) }
+                tile.addView(ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_CENTER; if (c.logo.isNotEmpty()) load(c.logo) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(44)))
+                tile.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1; setPadding(0, act.dp(6), 0, 0) })
+                // what is on now (else the group) and how much of it has aired, as on Home's Live TV cards
+                val now = Epg.nowNext(c.tvg).first
+                tile.addView(act.label(now?.title ?: Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else if (now != null) Ui.PEACH else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+                if (now != null) tile.addView(progress(now, f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
+                tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
+                tile
+            }
         }
         if (list.isNotEmpty()) { recentBox.addView(downPane.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)); downPane.show() }
         // the row's own keys where the remote is

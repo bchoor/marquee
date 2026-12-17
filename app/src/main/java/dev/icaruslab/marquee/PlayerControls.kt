@@ -527,7 +527,7 @@ class PlayerControls(
     private fun chaptersIn() {
         markedFor = -1L
         chapterButton.visibility = if (chapters.isNotEmpty()) View.VISIBLE else View.GONE
-        chapterCards.removeAllViews()
+        chapterCards.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         for ((i, c) in chapters.withIndex()) {
             val card = android.widget.LinearLayout(activity).apply { orientation = android.widget.LinearLayout.VERTICAL }
             val pic = android.widget.ImageView(activity).apply {

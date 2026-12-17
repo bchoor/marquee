@@ -1,5 +1,6 @@
 package dev.icaruslab.marquee.marquee
 
+import kotlinx.coroutines.launch
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -20,6 +21,9 @@ import java.util.concurrent.TimeUnit
  * Results are kept 6 h per source address. Logs hosts only, never addresses.
  */
 object LiveProbe {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     class Result(val height: Int, val bits: Long?, val delivery: Float?, val startMs: Long?, val lang: String?, val error: String? = null) {
         val res get() = if (height > 0) "${height}p" else ""
     }
@@ -61,7 +65,7 @@ object LiveProbe {
         if (busy) return
         busy = true
         val my = ++gen
-        Thread {
+        work.launch {
             val r = try { probe(url, my) } catch (e: Exception) { Result(0, null, null, null, null, e.javaClass.simpleName) }
             main.post {
                 if (my != gen) return@post
@@ -75,7 +79,7 @@ object LiveProbe {
                         (r.error?.let { ", failed $it" } ?: "") + ", host ${host(url)}")
                 done(r)
             }
-        }.apply { name = "marquee-live-probe"; isDaemon = true }.start()
+        }
     }
 
     private class Got(val code: Int, val text: String?, val bytes: Long, val firstMs: Long, val ms: Long, val finalUrl: String)

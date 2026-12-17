@@ -19,6 +19,9 @@ import java.util.concurrent.TimeUnit
  * Without it Marquee works as before; with it, streams get scrub pictures.
  */
 object MarqueeServer {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     val address: String get() = Prefs.text("server_url")
     val connected get() = address.isNotEmpty()
 
@@ -54,7 +57,7 @@ object MarqueeServer {
         // a feature it lacked is asked again after 30 s, so one added by a deploy shows at once
         val keep = if (features?.optBoolean(name) == true) 5 * 60_000L else 30_000L
         val stale = featuresFor != address || System.currentTimeMillis() - featuresAt > keep
-        if (stale) Thread { refreshFeatures() }.start()
+        if (stale) work.launch { refreshFeatures() }
         return featuresFor == address && features?.optBoolean(name) == true
     }
 

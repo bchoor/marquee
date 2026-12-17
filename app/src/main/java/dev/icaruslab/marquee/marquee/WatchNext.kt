@@ -89,7 +89,7 @@ object WatchNext {
         val updated = known > 0 && ctx.contentResolver.update(TvContractCompat.buildWatchNextProgramUri(known), values, null, null) > 0
         val id = if (updated) known else ctx.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values)?.let { ContentUris.parseId(it) } ?: return
         Store.putCard(item.id, id, videoId)
-        if (LogFile.debugLogging) Timber.tag(TAG).d("intent ${intent.toUri(Intent.URI_INTENT_SCHEME)}")
+        if (LogFile.debugLogging) Timber.tag(TAG).d("card for ${item.id} points at its title page")
     }
 
     /** Debug builds: Marquee's own rows, as the provider holds them (tools/screens/tests/watch-next.sh reads this) */

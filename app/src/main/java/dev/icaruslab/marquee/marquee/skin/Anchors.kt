@@ -18,7 +18,7 @@ class Anchors(private val column: LinearLayout) {
     /** The anchors, with [chosen] lit; the remote stays on the chosen one if it was in the column */
     fun set(list: List<Anchor>, chosen: Int) {
         val had = column.hasFocus()
-        column.removeAllViews()
+        column.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         lines.clear()
         this.chosen = chosen
         list.forEachIndexed { i, a ->

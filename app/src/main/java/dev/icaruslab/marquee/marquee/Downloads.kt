@@ -26,6 +26,9 @@ import java.util.concurrent.TimeUnit
  * DOWNLOAD badge and one DOWNLOADING n% card.
  */
 object Downloads {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     private val JSON = "application/json".toMediaType()
     private val http by lazy { MarqueeServer.http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build() }
     /** A release search can take a minute or more */
@@ -51,7 +54,7 @@ object Downloads {
         if (!MarqueeServer.connected) return emptyList()
         val keep = if (known.isNotEmpty()) 5 * 60_000L else 30_000L
         val stale = knownFor != MarqueeServer.address || System.currentTimeMillis() - knownAt > keep
-        if (stale && !asking) { asking = true; Thread { try { refreshExtensions() } finally { asking = false } }.start() }
+        if (stale && !asking) { asking = true; work.launch { try { refreshExtensions() } finally { asking = false } } }
         return if (knownFor == MarqueeServer.address) known else emptyList()
     }
 

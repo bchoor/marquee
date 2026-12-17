@@ -21,7 +21,8 @@ class PhoneEntry(private val title: String, private val hint: String, private va
     val url: String? = lanAddress()?.let { "http://$it:${socket.localPort}/" }
 
     init {
-        if (LogFile.debugLogging) Timber.tag("MarqueeQr").d("phone page port ${socket.localPort} url $url")
+        if (LogFile.debugLogging) Timber.tag("MarqueeQr").d("phone page port ${socket.localPort}, address ${if (url == null) "none" else "found"}")
+        // why: a blocking socket server needs its own thread; close() ends the loop
         Thread {
             while (open) {
                 val c = try { socket.accept() } catch (_: Exception) { break } // why: the socket closed: the phone page stops

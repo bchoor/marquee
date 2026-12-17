@@ -1166,7 +1166,7 @@ class Sheet(private val ctx: android.content.Context, title: String) {
         keep = f?.let { v -> groupsBuilt.firstNotNullOfOrNull { (g, chips) -> chips.indexOf(v).takeIf { it >= 0 }?.let { g to it } } }
         if (f != null) { holder.isFocusable = true; holder.requestFocus() }
         groupsBuilt.clear()
-        body.removeAllViews()
+        body.removeAllViews() // why: a few chip groups, rebuilt only when the filters change; the chip the remote was on gets it back
         if (f != null) view.post {
             if (holder.isFocused) focusFirst()
             holder.isFocusable = false
@@ -1337,7 +1337,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
      * [genres]: up to 3 chips after the parts; a chip that does not fit the line is dropped.
      */
     fun set(parts: List<String>, lead: Boolean = true, genres: List<String> = emptyList(), language: String = "") {
-        view.removeAllViews()
+        view.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         fun lp(first: Boolean) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (!first) marginStart = ctx.dp(9) }
         var n = 0
         parts.filter { it.isNotBlank() }.forEachIndexed { i, p ->
@@ -1468,7 +1468,7 @@ class PillRow(private val ctx: android.content.Context, private val pick: (Int) 
     /** [names] spelled out ("Season 16", "Specials"), [short] the same in brief ("S16", "Specials") */
     fun set(names: List<String>, short: List<String>, chosen: Int) {
         this.names = names; this.short = short; this.chosen = chosen
-        row.removeAllViews()
+        row.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         names.forEachIndexed { i, n ->
             row.addView(ctx.chipOf(if (shortened) short[i] else n, 12f).apply {
                 setPadding(ctx.dp(11), ctx.dp(4), ctx.dp(11), ctx.dp(4))
