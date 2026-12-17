@@ -163,7 +163,6 @@ object Ui {
     const val EMBY_CARD_END = 0xFF14302A.toInt()
     const val EMBY_CARD_LINE = 0x556FE3BC
     // ---- Live TV, Settings and the splash (moved here from their screens) ----
-    const val OVER_LIVE = 0xD90B1026.toInt()
     const val LIVE_SEE_2 = 0x990B1026.toInt()
     const val ON_WHITE_ACCENT = 0xFF7A3D12.toInt()
     const val LIVE_RED = 0xFFE5484D.toInt()
@@ -172,7 +171,6 @@ object Ui {
     const val LIVE_BAR = 0x2EFFFFFF
     const val NOTE_ON_WHITE = 0xFF41475E.toInt()
     const val HERO_TRACK = 0x40FFFFFF
-    const val SETTINGS_RAIL_LIVE = 0xE60E1430.toInt()
     const val SETTINGS_RAIL = 0xFF0E1430.toInt()
     const val SWITCH_OFF = 0xFF3A4166.toInt()
     const val KNOB_OFF = 0xFFCFD3DE.toInt()

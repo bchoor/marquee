@@ -80,8 +80,6 @@ object Live {
     @Volatile var groups: List<Group> = emptyList(); private set
     /** Every group, on or off */
     @Volatile var allGroups: List<Group> = emptyList(); private set
-    /** A side-menu page picked while watching: Home opens it once Live has closed */
-    @Volatile var goTo: String? = null
 
     private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 
@@ -105,21 +103,34 @@ object Live {
         else l.replaceFirst("#EXTINF:-1", "#EXTINF:-1 group-title=\"$name / Other\"")
     }
 
+    /** Each playlist's address and the copy of it kept on the TV: ours, then the added ones */
+    private fun kept(ctx: Context) = listOf(playlist to cache(ctx)) + extras().map { it to cacheExtra(ctx, it) }
+
+    /**
+     * The playlists kept on the TV, read and parsed when nothing is loaded yet; true when they were. The one way
+     * in for Home's Live TV row and Live TV itself, so both see the same channels (every playlist, same ids).
+     */
+    @Synchronized private fun readKept(ctx: Context): Boolean {
+        val all = kept(ctx)
+        if (channels.isNotEmpty() || all.none { it.second.exists() }) return false
+        texts.clear()
+        for ((url, file) in all) if (file.exists()) try { texts[url] = (if (url == playlist) OURS else extraName(url)) to file.readText() } catch (_: Exception) {}
+        try { reparse() } catch (_: Exception) {}
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
+        return true
+    }
+
     /**
      * The playlists from the last run (if any; [cached] runs once they are read), then fresh copies from the servers.
      * All are read and parsed off the main thread.
      */
     fun load(ctx: Context, cached: () -> Unit = {}, done: (fresh: Boolean) -> Unit) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        val all = listOf(playlist to cache(ctx)) + extras().map { it to cacheExtra(ctx, it) }
+        val all = kept(ctx)
         Thread {
-            if (channels.isEmpty() && all.any { it.second.exists() }) {
-                texts.clear()
-                for ((url, file) in all) if (file.exists()) try { texts[url] = (if (url == playlist) OURS else extraName(url)) to file.readText() } catch (_: Exception) {}
-                try { reparse() } catch (_: Exception) {}
-                if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
-                main.post { cached() }
-            }
+            // read now, or already in (Home's Live TV row read them): Live TV can start on them before the fresh copies land
+            readKept(ctx)
+            if (channels.isNotEmpty()) main.post { cached() }
             var ok = false
             for ((url, file) in all) {
                 val got = try {
@@ -198,7 +209,7 @@ object Live {
      * Reads the playlist kept on the TV when Live TV has not loaded it yet; runs off the main thread.
      */
     suspend fun recentCards(ctx: Context): List<Item> = offMain {
-        if (channels.isEmpty()) cache(ctx).takeIf { it.exists() }?.let { parse(it.readText()) }
+        readKept(ctx)
         recent().filter { it.copies.isNotEmpty() }.take(10)
             .map { c ->
                 // the picture: the playlist's logo, else the guide's for the channel; the programme on now and how far in it is, from the guide

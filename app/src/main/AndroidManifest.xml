@@ -40,14 +40,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Marquee">
 
-        <activity
-            android:name="dev.icaruslab.marquee.marquee.LiveHomeActivity"
-            android:colorMode="wideColorGamut"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
-            android:exported="false"
-            android:screenOrientation="sensorLandscape"
-            android:theme="@style/Theme.Marquee.OverLive" />
-
         <!-- The start page, Who's watching?: the launcher's entry and the task's root. Shown on a cold start only:
              opened again from the TV's home screen while Marquee still runs, it returns to the screen and profile left. -->
         <activity
@@ -125,14 +117,7 @@
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
-        <activity
-            android:name="dev.icaruslab.marquee.marquee.LiveSettingsActivity"
-            android:colorMode="wideColorGamut"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
-            android:exported="false"
-            android:screenOrientation="sensorLandscape"
-            android:theme="@style/Theme.Marquee.OverLive"
-            android:windowSoftInputMode="stateHidden|adjustPan" />
+        
 
         <activity
             android:name="dev.icaruslab.marquee.marquee.SearchActivity"

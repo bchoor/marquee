@@ -36,13 +36,7 @@ import timber.log.Timber
  */
 open class SettingsActivity : PageActivity() {
     override val area = "settings"
-    override val pageBackground: Int get() = if (overLive) Ui.OVER_LIVE else Ui.BG
-
-    /** Opened from Live TV's side menu (LiveSettingsActivity): see-through, the channel keeps playing behind */
-    protected open val overLive = false
-
-    /** Over Live TV, Home is the channel's own Home page underneath: Back from the menu returns to it */
-    override fun back() { if (overLive && menu.isOpen) finish() else super.back() }
+    override val pageBackground: Int get() = Ui.BG
 
     /** One row of a section */
     private sealed class Row(val title: String, val desc: String = "") {
@@ -241,7 +235,7 @@ open class SettingsActivity : PageActivity() {
         rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(Ui.EDGE - Ui.RAIL - 12), dp(28), dp(14), dp(20))
-            setBackgroundColor(if (overLive) Ui.SETTINGS_RAIL_LIVE else Ui.SETTINGS_RAIL)
+            setBackgroundColor(Ui.SETTINGS_RAIL)
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), 0, 0, dp(18)) }
         brand.addView(label("Settings", 22f, bold = true))

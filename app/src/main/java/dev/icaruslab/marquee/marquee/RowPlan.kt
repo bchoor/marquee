@@ -17,8 +17,10 @@ object RowPlan {
 
     class Planned(val title: String, val wide: Boolean, val kind: String, val cards: Int)
 
-    /** The page's kept layout, or its fixed top rows when none was kept yet */
-    fun read(page: String): List<Planned> = kept(page).ifEmpty { fixed(page) }
+    /** The page's kept layout (its fixed top rows when none was kept yet); Live TV is in it whenever a channel was watched */
+    fun read(page: String): List<Planned> = kept(page).ifEmpty { fixed(page) }.let { plan ->
+        plan + fixed(page).filter { f -> f.title == HomeActivity.LIVE_ROW && plan.none { it.title == f.title } }
+    }
 
     private fun kept(page: String): List<Planned> = try {
         JSONArray(Prefs.text("row_plan_$page").ifEmpty { "[]" }).objects().map {
