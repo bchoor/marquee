@@ -400,6 +400,13 @@ private class DockedRows(ctx: android.content.Context) : LinearLayoutManager(ctx
     }
 }
 
+/** One title's kind, as the hero's meta line and a mixed row's cards say it: "Movie" or "Show", null for anything else */
+fun kindWord(type: String): String? = when (type) {
+    "movie" -> "Movie"
+    "series" -> "Show"
+    else -> null
+}
+
 fun typeName(type: String): String = when (type) {
     "movie" -> "Movies"
     "series" -> "Shows"

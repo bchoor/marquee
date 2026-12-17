@@ -52,7 +52,7 @@ class HeroFacts(private val act: AppCompatActivity, private val tmdbScore: Boole
         var epName = if (tag.isEmpty()) "" else Session.episodeName(item)
         var epScore = ""
         fun episode() = if (tag.isEmpty()) "" else listOf(tag, epName).filter { it.isNotEmpty() }.joinToString(" · ")
-        fun lead() = episode().let { if (it.isEmpty()) emptyList() else listOf(it) }
+        fun lead() = episode().let { if (it.isEmpty()) listOfNotNull(kindWord(item.type)) else listOf(it) }
         paint(base.copy(parts = lead() + MetaLine.of(Session.yearOf(item), "", "", if (tag.isEmpty()) item.rating else epScore,
             if (tag.isEmpty()) item else null, if (tag.isEmpty()) scoreName else "TMDB") + (if (tag.isEmpty()) item.subtitle else ""), episode = episode()))
         job = act.lifecycleScope.launch {

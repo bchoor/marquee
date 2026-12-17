@@ -493,8 +493,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** The rows a page shows, from what has loaded so far */
     private fun rowsFor(page: String): List<Row> = watchedHidden(when {
-            // Home: your own rows only, at most six, always in this order
-            page == HOME -> allRows.filter { it.title in LIBRARY_ROWS && !extensionRow(it) } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t && !extensionRow(it) } }
+            // Home: your own rows, always in this order, then every add-on catalog in the add-ons' order (Stremio's Board, Nuvio's Home)
+            page == HOME -> allRows.filter { it.title in LIBRARY_ROWS && !extensionRow(it) } + HOME_ROWS.filter { it !in LIBRARY_ROWS }.mapNotNull { t -> allRows.firstOrNull { it.title == t && !extensionRow(it) } } +
+                allRows.filter { catalogRow(it) }
             page == MY_LIST -> myListGrids()
             page == COLLECTIONS -> collectionRows.map { r -> if (r.title == KEEP_GOING) r else Row(r.title, r.items.map(Collections::marked), r.wide, r.kind) }
                 .let { rs -> val at = if (rs.firstOrNull()?.title == KEEP_GOING) 1 else 0; rs.take(at) + pinnedRow() + rs.drop(at) }
@@ -545,7 +546,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (settled || page !in planned) return real
         // (a layout kept by an older version may name rows that no longer go on this page)
         // (a row is kept once by its name: a layout kept with a name twice draws that row twice)
-        val plan = RowPlan.read(page).filter { page != HOME || it.title in HOME_ROWS }.distinctBy { it.title }
+        val plan = RowPlan.read(page).filter { page != HOME || it.title in HOME_ROWS || it.kind in CATALOG_KINDS }.distinctBy { it.title }
         if (plan.isEmpty()) return real
         val byTitle = real.associateBy { it.title }
         // a row not in yet shows the cards it showed last time for this profile, else placeholder cards; the rows on the
@@ -744,18 +745,21 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         }
         // Settings → Extensions: each turned-on extension's rows, for its own page
         launch { loadExtensions(addons) }
-        // up to 20 add-on catalogs for Movies and Shows; a streaming service's catalog (Netflix, HBO Max…) is never
-        // loaded
         // Sports: SerioussportSync's events, for the Sports page only (never Home, Shows or Movies)
         launch { Sports.load(addons); if (page == SPORTS || page.startsWith(SPORTS + "/")) showPageAgain() }
         launch { Sports.loadLive(addons); if (page == SPORTS) showPageAgain() }
         val all = addons.filter { Prefs.catalogsOn(it.id) && !Extensions.owns(it) && !Sports.owns(it) && !Sports.live(it) }.flatMap { it.homeCatalogs() }
             .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
-        val catalogs = all.filter { Services.of(it.name) == null }.take(OTHER_CATALOGS)
+        // every catalog an add-on offers for its feed (none that needs a search or other required extra), in the
+        // add-ons' order, for Home, Movies and Shows; each genre row (Top game shows) right after the first catalog
+        // whose genres offer it
+        val genreFrom = GENRE_ROWS.mapNotNull { (genre, title) -> all.firstOrNull { it.type == "series" && genre in it.genres }?.let { it to it.genre(genre, title) } }
+        val catalogs = all.take(MAX_CATALOGS).flatMap { c -> listOf(c) + genreFrom.filter { it.first === c }.map { it.second } }
         // every catalog is asked at once; each row shows as soon as its own answer is in, in its add-on's place
         // (after the rows of the catalogs before it), never held by a slower one
         fun kindOf(c: Catalog) = if (c.type == "anime" || c.addon.name.contains("anime", ignoreCase = true)) ANIME else c.type
-        fun baseTitle(c: Catalog) = "${c.name} ${if (kindOf(c) == ANIME && c.type != "anime") "Anime" else typeName(c.type)}"
+        // "Popular · Movies", "Top · Shows": a row says whether it holds films or shows (a genre row names itself)
+        fun baseTitle(c: Catalog) = if (c.extra.isNotEmpty()) c.name else "${c.name} · ${if (kindOf(c) == ANIME && c.type != "anime") "Anime" else typeName(c.type)}"
         // a name two catalogs share: the later one in the add-ons' order carries its add-on's name, whichever answers first
         val titles = catalogs.mapIndexed { i, c -> baseTitle(c).let { t -> if (catalogs.take(i).any { baseTitle(it) == t }) "$t · ${c.addon.name}" else t } }
         val landed = arrayOfNulls<Row>(catalogs.size)
@@ -763,7 +767,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             launch {
                 val items = withTimeoutOrNull(20_000) {
                     try {
-                        Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects()
+                        Api.read(c.addon.url("catalog", c.type, c.id, c.extra)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() && it.poster.isNotEmpty() }
                             .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
                     } catch (_: Exception) { null }
@@ -902,6 +906,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** An extension's row belongs on its own page: a row of the same name as one of Home's is not Home's */
     private fun extensionRow(r: Row) = r.kind.startsWith(Extensions.PAGE)
+    /** An add-on catalog's row (not Trakt's, Jellyfin's, the library's or an extension's) */
+    private fun catalogRow(r: Row) = r.kind in CATALOG_KINDS && r.title !in HOME_ROWS
     private fun libraryRow(r: Row) = (r.title == CONTINUE || r.title == MY_LIST_ROW || r.title == LIVE_ROW) && !extensionRow(r)
 
     /** Continue watching, the Live TV row right under it, and My List go first; they change only when what's in them changed */
@@ -991,8 +997,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         /** Sports' panel 1, in dp */
         private const val SPORTS_PANEL_W = 240
         const val KEEP_GOING = "Keep going"
-        /** Add-on catalogs (none of a streaming service's) loaded for Movies and Shows */
-        private const val OTHER_CATALOGS = 20
+        /** The most add-on catalogs loaded (Home, Movies and Shows): far more rows than anyone scrolls */
+        private const val MAX_CATALOGS = 40
+        /** The kinds of an add-on catalog's row (its type, or anime) */
+        private val CATALOG_KINDS = setOf("movie", "series", ANIME)
+        /** Rows of one genre, asked from the first show catalog that offers it, by the genre's name in the add-on's list */
+        private val GENRE_ROWS = listOf("Game-Show" to "Top game shows")
         /** The rows a screen shows at first: they wait as placeholders for fresh cards, never drawn from the kept ones */
         private const val FIRST_SCREEN_ROWS = 3
         private const val TOP_WAIT_MS = 2500L

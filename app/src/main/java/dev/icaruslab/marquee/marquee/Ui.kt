@@ -353,6 +353,7 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
     val (fg, bg) = when (kind) {
         Badge.TAG -> Ui.TEXT to Ui.TAG
         Badge.STRONG -> Ui.TEXT to Ui.TAG_STRONG
+        Badge.ON_ART -> Ui.TEXT to Ui.CARD_SCRIM
         Badge.LIB -> Ui.BG to Ui.GO
         Badge.IMAX -> Color.WHITE to Ui.IMAX
         Badge.SOLID -> Ui.BG to Ui.PEACH
