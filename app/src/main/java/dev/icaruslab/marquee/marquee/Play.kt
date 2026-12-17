@@ -485,10 +485,10 @@ object Play : PlaybackBus.Listener {
     @Volatile private var readingNuvio = false
 
     /** A Nuvio profile's spot also goes to its Nuvio progress */
-    fun toNuvio(entry: JSONObject) {
+    fun toNuvio(entry: JSONObject, finished: Boolean = false) {
         if (!Nuvio.signedIn || Extensions.isStremio(Extensions.profile)) return
         val key = Extensions.profile
-        scope.launch { try { Nuvio.saveProgress(key, entry); note("nuvio progress ${entry.optString("_id")} at ${entry.optJSONObject("state")?.optLong("timeOffset")}") } catch (_: Exception) { } }
+        scope.launch { try { Nuvio.saveProgress(key, entry, finished); note("nuvio progress ${entry.optString("_id")} at ${entry.optJSONObject("state")?.optLong("timeOffset")}") } catch (_: Exception) { } }
     }
 
     /** Reads My List's Nuvio and Trakt parts again (the Stremio library's is read with the library itself) */
@@ -743,7 +743,7 @@ object Play : PlaybackBus.Listener {
         library[item.id] = entry
         note("library put (close)")
         scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
-        toNuvio(entry)
+        toNuvio(entry, finished = done && item.type == "series")
         keep("progress") {
             if (done && item.type == "movie") offList(item)
             if (done) Trakt.watched(item, video)

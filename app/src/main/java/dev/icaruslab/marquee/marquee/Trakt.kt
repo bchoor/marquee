@@ -123,21 +123,40 @@ object Trakt {
 
     private val refreshing = Mutex()
 
-    /** [profile]'s access token, refreshed first when it runs out within a day (or when [force]) */
-    private suspend fun bearer(profile: String, force: Boolean = false): String? = refreshing.withLock {
+    /**
+     * [profile]'s access token; renewed only when Trakt refused it ([stale]: the token that was refused, 401).
+     * Each renewal retires the refresh token, so there is one renewal at a time, and a call that waited for one
+     * takes the token it got. A network error or a busy Trakt keeps the sign-in; only Trakt refusing the refresh
+     * token itself ends it, and the TV then says so ([lost]).
+     */
+    private suspend fun bearer(profile: String, stale: String? = null): String? = refreshing.withLock {
         val t = token(profile) ?: return null
-        if (!force && t.expires - System.currentTimeMillis() > 86_400_000L) return t.access
+        // a renewal that finished while this call waited already gave a fresh token
+        if (stale == null || t.access != stale) return t.access
         if (t.refresh.isEmpty()) return t.access
         val a = try {
             send("POST", "/oauth/token", JSONObject().put("refresh_token", t.refresh).app()
                 .put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob").put("grant_type", "refresh_token"))
-        } catch (_: Exception) { return t.access }
+        } catch (_: Exception) { Timber.tag("MarqueeTrakt").i("renew: no answer, kept"); return t.access }
         when {
             a.code == 200 -> fromOAuth(JSONObject(a.body), t.user)?.also { keep(profile, it) }?.access ?: t.access
-            a.code == 400 || a.code == 401 -> { keep(profile, null); null } // refused for good: sign in again
-            else -> t.access
+            a.code == 400 || a.code == 401 -> {
+                Timber.tag("MarqueeTrakt").i("renew refused (${a.code}): ${Extensions.profileLabel(profile)} signed out")
+                keep(profile, null)
+                Prefs.setText(LOST + profile, System.currentTimeMillis().toString())
+                null
+            }
+            else -> { Timber.tag("MarqueeTrakt").i("renew: Trakt answered ${a.code}, kept"); t.access }
         }
     }
+
+    /** When Trakt ended [profile]'s sign-in on this TV (millis), until it signs in again or signs out; 0 when it didn't */
+    fun lost(profile: String = Extensions.profile): Long = if (available) Prefs.text(LOST + profile).toLongOrNull() ?: 0L else 0L
+    private const val LOST = "trakt_lost:"
+    /** The sign-out has not been told yet on this profile; telling it once marks it told */
+    fun lostUntold(profile: String = Extensions.profile) = lost(profile).let { it > 0 && Prefs.text(TOLD + profile) != it.toString() }
+    fun toldLost(profile: String = Extensions.profile) = Prefs.setText(TOLD + profile, lost(profile).toString())
+    private const val TOLD = "trakt_lost_told:"
 
     /** A call as [profile]; null when it isn't signed in. A 401 refreshes the token and tries once more */
     private suspend fun user(method: String, path: String, body: JSONObject? = null, profile: String = Extensions.profile): Answer? {
@@ -145,7 +164,7 @@ object Trakt {
         val b = bearer(profile) ?: return null
         val a = send(method, path, body, b)
         if (a.code != 401) return a
-        val again = bearer(profile, force = true) ?: return a
+        val again = bearer(profile, stale = b) ?: return a
         return send(method, path, body, again)
     }
 
@@ -171,6 +190,7 @@ object Trakt {
                 200 -> {
                     val t = fromOAuth(JSONObject(a.body)) ?: return@withContext "stop"
                     keep(profile, t)
+                    Prefs.setText(LOST + profile, "")
                     loadAccount(profile)
                     "done"
                 }
@@ -182,6 +202,7 @@ object Trakt {
 
     /** Forgets the current profile's sign-in on this TV */
     fun signOut(p: String = Extensions.profile) {
+        Prefs.setText(LOST + p, "")
         val t = token(p) ?: return
         keep(p, null)
         scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).app()) } catch (_: Exception) {} }
