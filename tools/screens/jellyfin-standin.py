@@ -6,6 +6,7 @@ sign-in call. It answers what app/src/main/java/dev/icaruslab/marquee/marquee/Em
                                        "Abu Dhabi Grand Prix - Race", an Episode whose Path is the download extension's file
                                        "/data/sports/Formula 1/Season 2026/Abu.mkv", with its MediaSources (1080p, mp4);
                                        "The Shawshank Redemption", a Movie with IMDb id tt0111161 (no Path field asked)
+                                       SortBy=DateCreated (no SearchTerm): the Movies, newest first, for Home's Recently added row
                                        Any other query (no SearchTerm): no items
   GET /Users/u1/Items/{id}             that item with its MediaSources and Path
   GET /Videos/{id}/stream.mp4          the test mp4 (MP4 argument), with Range support
@@ -95,7 +96,9 @@ class H(BaseHTTPRequestHandler):
             term = q.get("SearchTerm", [""])[0].strip().lower()
             kinds = q.get("IncludeItemTypes", [""])[0].split(",")
             fields = q.get("Fields", [""])[0].split(",")
-            hits = [listed(it, fields) for it in items().values() if term and term in it["Name"].lower() and it["Type"] in kinds]
+            newest = not term and q.get("SortBy", [""])[0] == "DateCreated"
+            hits = [dict(listed(it, fields), ImageTags={"Primary": "p"}) if newest else listed(it, fields) for it in items().values()
+                    if it["Type"] in kinds and (term in it["Name"].lower() if term else newest)]
             return self.send(200, {"Items": hits, "TotalRecordCount": len(hits)})
         m = re.match(r"^/Users/u1/Items/([^/]+)$", p)
         if m:

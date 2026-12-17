@@ -419,12 +419,31 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         render()
     }
 
-    /** Home's rows: an answered row as it came; one not answered yet shows its last cards (grey cards the first time) */
+    /**
+     * Home's rows: an answered row as it came; one not answered yet shows its last cards, else grey cards when it was
+     * there last time or its source is on (a catalog, Jellyfin, Trakt)
+     */
     private fun homeRows(): List<Row> {
         val kept = RowPlan.keptCards(HOME)
         val plan = RowPlan.read(HOME).associateBy { it.title }
-        return order().distinct().mapNotNull { t -> got[t] ?: if (settled || t in answered) null else kept[t] ?: plan[t]?.let(RowPlan::placeholder) }
+        val coming = catalogTitles.orEmpty() + listOfNotNull(Emby.RECENT.takeIf { Prefs.embyRows && Emby.signedIn }) +
+            (if (Trakt.available && Trakt.rowsOn) listOfNotNull(Trakt.RECOMMENDED.takeIf { Trakt.signedIn }, Trakt.TRENDING) else emptyList())
+        return order().distinct().mapNotNull { t ->
+            got[t] ?: if (settled || t in answered) null
+            else kept[t] ?: (plan[t] ?: RowPlan.Planned(t, false, "", 6).takeIf { t in coming })?.let(RowPlan::placeholder)
+        }
     }
+
+    /** The profile's add-on list as last read, kept on the TV */
+    private fun addonsFile() = java.io.File(filesDir, "addons-" + Integer.toHexString(Extensions.profile.hashCode()) + ".json")
+    private fun keepAddons(addons: List<Addon>) = try {
+        addonsFile().writeText(org.json.JSONArray(addons.map { JSONObject().put("url", it.transportUrl).put("manifest", it.manifest) }).toString())
+    } catch (_: Exception) {}
+    /** The catalog row titles from the kept add-on list (null when none is kept) */
+    private fun keptAddons(): List<String>? = try {
+        val f = addonsFile()
+        if (!f.exists()) null else HomeCatalogs.titles(HomeCatalogs.shown(org.json.JSONArray(f.readText()).objects().map { Addon(it.optString("url"), it.optJSONObject("manifest") ?: JSONObject()) }))
+    } catch (_: Exception) { null }
 
     /** Every source has answered: Home's rows and cards are kept as the next opening's layout */
     private fun settle() {
@@ -612,6 +631,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         Session.addonsComing = async { asking.await().getOrDefault(emptyList()) }
         launch { fillOwn(); note("own rows in") }
         launch { fillLive(); note("live in") }
+        // the catalog rows' order from the add-on list kept last time, worked out by this version's own rules
+        launch { val kept = offMain { keptAddons() }; if (catalogTitles == null && kept != null) { catalogTitles = kept; render() } }
         val addons = asking.await().getOrElse { e ->
             if (!Api.signedIn && BuildConfig.PLAY) emptyList<Addon>() // the session ended: carry on signed out
             else {
@@ -622,6 +643,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             }
         }
         Session.addons = addons
+        offMain { keepAddons(addons) }
         note("add-ons ${addons.size}")
         loadedWith = catalogSettings()
         launch { fillLocal() }
