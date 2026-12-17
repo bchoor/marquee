@@ -42,6 +42,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private lateinit var status: TextView
     private val rows = RowsAdapter({ show(it) }, { when (it.type) {
         RowPlan.TYPE -> {} // a placeholder: its title is not in yet
+        CatalogActivity.TYPE -> CatalogActivity.open(this, it)
         Live.TYPE -> Live.play(this, it.id)
         // a sports game on now plays full screen like a Live TV channel, the ◀ panel around it
         else -> if (Sports.isLiveGame(it)) SportsLive.open(this, it.id) else { remember(it); Session.open(this, it, autoplay = it.videoId.isNotEmpty() && Extensions.ownsId(it.videoId)) }
@@ -414,7 +415,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** What the rows were loaded with: a change in Settings loads them again */
     private var loadedWith = ""
-    private fun catalogSettings() = "${Extensions.on}|${Extensions.profile}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.embyRows && Emby.signedIn}|${Trakt.available && Trakt.rowsOn}|${Trakt.signedIn}"
+    private fun catalogSettings() = "${Extensions.on}|${Extensions.profile}|${Prefs.set("addon_no_catalogs").sorted()}|${Prefs.text(HomeCatalogs.PREF)}|${Prefs.embyRows && Emby.signedIn}|${Trakt.available && Trakt.rowsOn}|${Trakt.signedIn}"
 
     private fun showPage(p: String) {
         page = p
@@ -507,7 +508,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             else -> {
                 val type = if (page == MOVIES) "movie" else "series"
                 allRows.filter { it.kind != ANIME && !it.kind.startsWith(Extensions.PAGE) }.mapNotNull { r ->
-                    r.items.filter { it.type == type }.takeIf { it.isNotEmpty() }?.let { r.copy(items = it) }
+                    r.items.filter { it.type == type || it.type == CatalogActivity.TYPE }.takeIf { l -> l.any { it.type == type } }?.let { r.copy(items = it) }
                 }
             }
         })
@@ -748,20 +749,11 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // Sports: SerioussportSync's events, for the Sports page only (never Home, Shows or Movies)
         launch { Sports.load(addons); if (page == SPORTS || page.startsWith(SPORTS + "/")) showPageAgain() }
         launch { Sports.loadLive(addons); if (page == SPORTS) showPageAgain() }
-        val all = addons.filter { Prefs.catalogsOn(it.id) && !Extensions.owns(it) && !Sports.owns(it) && !Sports.live(it) }.flatMap { it.homeCatalogs() }
-            .filter { it.type == "movie" || it.type == "series" || it.type == "anime" }
-        // every catalog an add-on offers for its feed (none that needs a search or other required extra), in the
-        // add-ons' order, for Home, Movies and Shows; each genre row (Top game shows) right after the first catalog
-        // whose genres offer it
-        val genreFrom = GENRE_ROWS.mapNotNull { (genre, title) -> all.firstOrNull { it.type == "series" && genre in it.genres }?.let { it to it.genre(genre, title) } }
-        val catalogs = all.take(MAX_CATALOGS).flatMap { c -> listOf(c) + genreFrom.filter { it.first === c }.map { it.second } }
-        // every catalog is asked at once; each row shows as soon as its own answer is in, in its add-on's place
-        // (after the rows of the catalogs before it), never held by a slower one
-        fun kindOf(c: Catalog) = if (c.type == "anime" || c.addon.name.contains("anime", ignoreCase = true)) ANIME else c.type
-        // "Popular · Movies", "Top · Shows": a row says whether it holds films or shows (a genre row names itself)
-        fun baseTitle(c: Catalog) = if (c.extra.isNotEmpty()) c.name else "${c.name} · ${if (kindOf(c) == ANIME && c.type != "anime") "Anime" else typeName(c.type)}"
-        // a name two catalogs share: the later one in the add-ons' order carries its add-on's name, whichever answers first
-        val titles = catalogs.mapIndexed { i, c -> baseTitle(c).let { t -> if (catalogs.take(i).any { baseTitle(it) == t }) "$t · ${c.addon.name}" else t } }
+        // every catalog an add-on offers for its feed, in the profile's order (HomeCatalogs); every catalog is asked at
+        // once, and each row shows as soon as its own answer is in, in its place (after the rows of the catalogs before
+        // it), never held by a slower one
+        val catalogs = HomeCatalogs.shown(addons)
+        val titles = HomeCatalogs.titles(catalogs)
         val landed = arrayOfNulls<Row>(catalogs.size)
         catalogs.mapIndexed { i, c ->
             launch {
@@ -774,7 +766,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                 }
                 if (items.isNullOrEmpty()) { note("catalog ${titles[i]}: none"); return@launch }
                 val title = titles[i].let { t -> if (allRows.any { it.title == t }) "$t · ${c.addon.name}" else t }
-                val row = Row(title, items, kind = kindOf(c), display = c.display)
+                // "See all" closes the row: the whole catalog on its own page
+                val row = Row(title, items + CatalogActivity.seeAll(c, title), kind = HomeCatalogs.kindOf(c), count = items.size, display = c.display)
                 landed[i] = row
                 val before = (i - 1 downTo 0).firstNotNullOfOrNull { k -> landed[k]?.let { r -> allRows.indexOfFirst { it === r } }?.takeIf { it >= 0 } }
                 val after = (i + 1 until landed.size).firstNotNullOfOrNull { k -> landed[k]?.let { r -> allRows.indexOfFirst { it === r } }?.takeIf { it >= 0 } }
@@ -947,7 +940,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun focusCard(row: Int, col: Int) = focusCard(rowsView, row, col)
 
     /** The hero follows the remote: the focused title's logo, meta, plot and art */
-    private fun show(item: Item) = if (item.type == RowPlan.TYPE) hero.clear() else hero.show(item)
+    private fun show(item: Item) = if (item.type == RowPlan.TYPE) hero.clear() else if (item.type != CatalogActivity.TYPE) hero.show(item) else Unit
 
     /**
      * The My List page:
@@ -997,12 +990,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         /** Sports' panel 1, in dp */
         private const val SPORTS_PANEL_W = 240
         const val KEEP_GOING = "Keep going"
-        /** The most add-on catalogs loaded (Home, Movies and Shows): far more rows than anyone scrolls */
-        private const val MAX_CATALOGS = 40
         /** The kinds of an add-on catalog's row (its type, or anime) */
         private val CATALOG_KINDS = setOf("movie", "series", ANIME)
-        /** Rows of one genre, asked from the first show catalog that offers it, by the genre's name in the add-on's list */
-        private val GENRE_ROWS = listOf("Game-Show" to "Top game shows")
+
         /** The rows a screen shows at first: they wait as placeholders for fresh cards, never drawn from the kept ones */
         private const val FIRST_SCREEN_ROWS = 3
         private const val TOP_WAIT_MS = 2500L

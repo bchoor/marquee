@@ -162,6 +162,14 @@
             android:windowSoftInputMode="stateHidden|adjustPan" />
 
         <activity
+            android:name="dev.icaruslab.marquee.marquee.CatalogActivity"
+            android:colorMode="wideColorGamut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="stateHidden|adjustPan" />
+
+        <activity
             android:name="dev.icaruslab.marquee.marquee.PersonActivity"
             android:colorMode="wideColorGamut"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"

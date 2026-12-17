@@ -63,9 +63,8 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         val wasMixed = mixed
         items = list
         mixed = mixedOf(list)
-        swapIn(before, list, Item::id)
-        // the row became mixed (or single-kind): every card's MOVIE / SHOW tag shows or goes
-        if (mixed != wasMixed) notifyItemRangeChanged(0, list.size)
+        // the row became mixed (or single-kind): every card is drawn again, its MOVIE / SHOW tag showing or gone
+        swapIn(before, list, Item::id) { a, b -> mixed == wasMixed && a == b }
     }
 
     /** Movies and shows side by side in this row: each poster says which it is (a single-kind row says it in its title) */
@@ -289,6 +288,24 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                 if (has) onFocus(item)
             }
             if (holder.card.hasFocus()) onFocus(item)
+            return@bound
+        }
+        // "See all" at a catalog's end: the words on an empty card; OK opens the whole catalog
+        if (item.type == CatalogActivity.TYPE) {
+            // (load(null) also stops a picture still coming for the card this holder showed before)
+            holder.image.load(null)
+            holder.title.text = "See all ›"
+            (holder.card.tag as? android.widget.TextView)?.text = "See all ›"
+            holder.sub?.text = ""; holder.year?.text = ""; holder.rating?.text = ""
+            holder.theaters?.visibility = View.GONE; holder.kind?.visibility = View.GONE
+            holder.card.setOnClickListener { onOpen(item) }
+            holder.card.setOnLongClickListener { true }
+            holder.card.setOnKeyListener(null)
+            holder.card.setOnFocusChangeListener { v, has ->
+                v.brighten(has)
+                v.animate().scaleX(if (has) Ui.GROW else 1f).scaleY(if (has) Ui.GROW else 1f).setDuration(120).start()
+                if (has) onFocus(item)
+            }
             return@bound
         }
         // a Live TV channel: its logo whole on the card (or what's on now), the programme or its group under its name; OK plays it
