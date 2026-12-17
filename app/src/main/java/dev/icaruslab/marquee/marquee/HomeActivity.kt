@@ -445,6 +445,16 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!f.exists()) null else HomeCatalogs.titles(HomeCatalogs.shown(org.json.JSONArray(f.readText()).objects().map { Addon(it.optString("url"), it.optJSONObject("manifest") ?: JSONObject()) }))
     } catch (_: Exception) { null }
 
+    /** Trakt ended this profile's sign-in: told once here; Settings keeps a dot in the side menu until it signs in again */
+    private fun tellTraktLost() {
+        Trakt.toldLost()
+        android.app.AlertDialog.Builder(this).setTitle("Trakt disconnected")
+            .setMessage("Trakt signed ${Extensions.profileLabel(Extensions.profile)} out on this TV. Progress and My List from Trakt are paused until you sign in again.")
+            .setPositiveButton("Reconnect") { _, _ -> startActivity(Intent(this, SettingsActivity::class.java)
+                .putExtra("section", SettingsActivity.TRACKING).putExtra(SettingsActivity.TRAKT_SIGN_IN, true)) }
+            .setNegativeButton("Later", null).show()
+    }
+
     /** Every source has answered: Home's rows and cards are kept as the next opening's layout */
     private fun settle() {
         settled = true
@@ -587,6 +597,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         // the Play build opens signed out: Stremio add-ons are optional there
         if (!Api.signedIn && !BuildConfig.PLAY && !Api.preview) { signIn(); return }
         if (loaded && loadedWith.isNotEmpty() && loadedWith != catalogSettings()) { recreate(); return }
+        if (Trakt.lostUntold()) tellTraktLost()
         // a skin picked in Settings: Home is drawn again in it (the page keeps the place it was opened on)
         if (skin !== dev.icaruslab.marquee.marquee.skin.Skins.current) { recreate(); return }
         if (!loaded) { loaded = true; startLoad() } else {

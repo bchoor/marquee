@@ -2,7 +2,7 @@
 """Stand-ins for tools/screens/tests/trakt-app.sh and trakt-sync.sh (debug builds only reach them).
 
   trakt-standin.py trakt PORT LOG [MP4]   a Trakt API: device-code sign-in (account n for the n-th code, taken at
-                                          once), /users/settings with a picture, the five rows, playback and history
+                                          once), token renewal (POST /test/token sets lifetime and answer), /users/settings with a picture, the five rows, playback and history
                                           per account, scrobbles; every request is logged as "METHOD PATH TOKEN"
   trakt-standin.py server PORT LOG        a Marquee server's /household, /dead-sources and /spots, as marquee-server keeps them
                                           (kept in LOG.state, so a restart keeps them; /test/state shows them, /test/dead plants marks)
@@ -16,6 +16,9 @@ mp4 = sys.argv[4] if len(sys.argv) > 4 else ""
 pending = len(sys.argv) > 5 and sys.argv[5] == "pending"  # the device code is never approved (a sign-in dialog that stays open)
 lock = threading.Lock()
 codes = [0]
+life = [7776000]   # seconds a new token lasts (POST /test/token)
+renew = ["ok"]     # how /oauth/token answers (POST /test/token)
+ends = {}          # access token -> when it runs out (a call with it after that gets 401, as Trakt answers)
 next_account = [0]  # POST /test/next-account {"n": 1}: the next sign-in is that account again (another TV, same profile)
 playback = {}   # token -> {id: (progress, paused_at)}
 household = [None]
@@ -72,6 +75,16 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/avatar-"): return self.send(200, png(), "image/png")
         if p == "/test/next-account":
             next_account[0] = int(b.get("n", 0)); return self.send(204, b"")
+        if p == "/test/token":
+            # {"life": seconds a new token lasts, "renew": "ok" | "refuse" (400, as Trakt for a spent refresh token) | "drop" (no answer)}
+            life[0] = int(b.get("life", life[0])); renew[0] = b.get("renew", renew[0]); return self.send(204, b"")
+        if p == "/oauth/token":
+            if renew[0] == "drop": self.connection.close(); return
+            if renew[0] == "refuse": return self.send(400, {"error": "invalid_grant"})
+            with lock: codes[0] += 1; c = codes[0]
+            ends[f"tok-{c}"] = time.time() + life[0]
+            return self.send(200, {"access_token": f"tok-{c}", "refresh_token": f"ref-{c}", "expires_in": life[0], "created_at": int(time.time())})
+        if tok in ends and time.time() > ends[tok]: return self.send(401, {"error": "invalid_token"})
         if p == "/oauth/device/code":
             with lock:
                 if next_account[0]: c = next_account[0]; next_account[0] = 0
@@ -80,7 +93,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/oauth/device/token":
             if pending: return self.send(400, {"error": "authorization_pending"})
             c = str(b.get("code", "")).replace("dev-", "")
-            return self.send(200, {"access_token": f"tok-{c}", "refresh_token": f"ref-{c}", "expires_in": 7776000, "created_at": int(time.time())})
+            ends[f"tok-{c}"] = time.time() + life[0]
+            return self.send(200, {"access_token": f"tok-{c}", "refresh_token": f"ref-{c}", "expires_in": life[0], "created_at": int(time.time())})
         # a person's credits with every title's ids (Search's person rows, C8): the debug TMDB sample's three films
         if p.startswith("/people/") and p.endswith("/movies"):
             films = [(693134, "tt15239678", "Dune: Part Two"), (438631, "tt1160419", "Dune"), (872585, "tt15398776", "Oppenheimer")]

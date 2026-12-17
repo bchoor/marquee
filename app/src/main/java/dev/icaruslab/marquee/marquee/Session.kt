@@ -172,16 +172,18 @@ object Session {
      * Continue watching: the account library's entries in progress (Stremio or Nuvio) together with Trakt's paused
      * titles when the profile is signed in to Trakt, each title once, the newest spot first.
      */
+    const val UP_NEXT = "Up next"
     fun continueWatching(library: Collection<JSONObject>, trakt: List<Pair<Item, Long>> = emptyList()): List<Item> {
         fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (_: Exception) { 0L }
         val mine = library
-            .filter { !it.optBoolean("removed") && (it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 }
+            .filter { !it.optBoolean("removed") && ((it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 || it.optBoolean("upNext")) }
             .map { e ->
                 val s = e.optJSONObject("state")!!
                 val video = s.optString("video_id").takeIf { it != "null" }.orEmpty()
                 val parts = video.split(':')
                 val ep = if (typeOf(e) == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
-                val left = leftText((s.optLong("duration") - s.optLong("timeOffset")) / 60_000)
+                // a show whose last episode was finished: its next one, not started
+                val left = if (e.optBoolean("upNext")) UP_NEXT else leftText((s.optLong("duration") - s.optLong("timeOffset")) / 60_000)
                 Item(e.optString("_id"), typeOf(e), e.optString("name"), e.optString("poster"), "", "", "",
                     progress = (s.optLong("timeOffset").toFloat() / s.optLong("duration").coerceAtLeast(1)).coerceIn(0f, 1f),
                     videoId = video, subtitle = listOf(ep, left).filter { it.isNotEmpty() }.joinToString(" · "), left = left) to ms(s.optString("lastWatched"))

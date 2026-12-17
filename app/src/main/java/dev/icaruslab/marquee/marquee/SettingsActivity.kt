@@ -162,7 +162,7 @@ open class SettingsActivity : PageActivity() {
             Row.Head("Trakt"),
             // each profile signs in to its own Trakt account, once on each TV
             if (Trakt.available) Row.Action("Trakt account", "${Extensions.profileLabel(Extensions.profile)}'s account on this TV · " +
-                Trakt.userName.ifEmpty { "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign out") { if (Trakt.userName.isEmpty()) traktSignIn() else { Trakt.signOut(); render() } } else null,
+                Trakt.userName.ifEmpty { Trakt.lost().takeIf { it > 0 }?.let { "signed out by Trakt on ${lostDay(it)} · sign in again" } ?: "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign out") { if (Trakt.userName.isEmpty()) traktSignIn() else { Trakt.signOut(); render() } } else null,
             if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Recommended and Trending from Trakt", "trakt_rows", true) else null,
             Row.Head("TMDB"),
             Row.Info("Built in, no key needed", "Gives cast rows, More like this, season trailers and Discover") { "" },
@@ -278,10 +278,12 @@ open class SettingsActivity : PageActivity() {
             back = Exit.Do { if (!drop()) toRail() }
         }
         zones(sections, sections, options)
-        // debug: "testSection" opens that section (tools/screens/tests/qr-signin.sh)
-        val first = if (BuildConfig.DEBUG) this.sections.indexOfFirst { it.name == intent.getStringExtra("testSection") }.coerceAtLeast(0) else 0
+        // "section" opens that section (a notice's Reconnect; debug tests: "testSection", tools/screens/tests/qr-signin.sh)
+        val asked = intent.getStringExtra("section") ?: if (BuildConfig.DEBUG) intent.getStringExtra("testSection") else null
+        val first = this.sections.indexOfFirst { it.name == asked }.coerceAtLeast(0)
         show(first)
         railItems[first].requestFocus()
+        if (intent.getBooleanExtra(TRAKT_SIGN_IN, false) && Trakt.available) traktSignIn()
         // the add-ons are read again when Settings opened before Home loaded them
         if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name in listOf("Add-ons", "Home")) render() }
     }
@@ -792,6 +794,9 @@ open class SettingsActivity : PageActivity() {
         return out
     }
 
+    /** "Dec 15" */
+    private fun lostDay(ms: Long) = java.text.SimpleDateFormat("MMM d", java.util.Locale.US).format(java.util.Date(ms))
+
     private fun traktSignIn() = lifecycleScope.launch {
         val c = Trakt.startSignIn() ?: run {
             Toast.makeText(this@SettingsActivity, "Trakt didn't give a sign-in code. Check the Trakt app's Client ID.", Toast.LENGTH_LONG).show(); return@launch
@@ -1009,6 +1014,9 @@ open class SettingsActivity : PageActivity() {
     }
 
     companion object {
+        /** Opens Trakt's sign-in code at once (a notice's Reconnect) */
+        const val TRAKT_SIGN_IN = "traktSignIn"
+        const val TRACKING = "Ratings & tracking"
         private const val COL = 120
         /** An add-on line's number column */
         private const val NUM = 36

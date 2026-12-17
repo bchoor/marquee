@@ -555,6 +555,12 @@ abstract class PageActivity : AppCompatActivity() {
     /** The menu's entries again (the profile entry appears or changes with the household) */
     fun refreshMenu() { if (::menu.isInitialized) menu.shown() }
 
+    /** Back on this page: the menu's dots catch up with what changed on another page (a sign-in) */
+    override fun onResume() {
+        super.onResume()
+        if (::menu.isInitialized) menu.repaint()
+    }
+
     fun openMenu() {
         capture()
         menuOpen = true
@@ -879,6 +885,8 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
     }
 
     fun mark(key: String) { here = key; paint() }
+    /** Paints again: the dots may have changed while another page was open */
+    fun repaint() = paint()
 
     /** Whether a page is in the menu (Settings can hide Shows, Movies, My List…) */
     fun visible(key: String) = items[key]?.visibility == View.VISIBLE
@@ -890,8 +898,16 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
             if (!(key == "profile" && pic().isNotEmpty())) (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.WARN else Color.WHITE)
             (item.getChildAt(1) as TextView).setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                 intArrayOf(Color.WHITE, if (gold) Ui.WARN else Ui.MUTED)))
+            // a dot on the icon while that page needs the viewer (Settings: a sign-in a service ended)
+            (item.getChildAt(0) as ImageView).foreground = if (needs(key)) dot() else null
         }
     }
+
+    /** Whether [key]'s page has something waiting for the viewer */
+    private fun needs(key: String) = key == "settings" && Trakt.lost() > 0
+    /** A small dot at the icon's top right */
+    private fun dot() = android.graphics.drawable.InsetDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Ui.ACCENT) },
+        act.dp(16), 0, 0, act.dp(16))
 
     fun contains(v: View): Boolean {
         var p: View? = v

@@ -353,20 +353,38 @@ object Nuvio {
             if (o.optLong("last_watched") > (latest[id]?.optLong("last_watched") ?: -1)) latest[id] = o
         }
         val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-        val open = latest.values.filter { o -> val d = o.optLong("duration"); o.optLong("position") > 0 && d > 0 && o.optLong("position") < d * 0.9 }
+        fun finished(o: JSONObject) = o.optLong("duration").let { d -> d > 0 && o.optLong("position") >= d * 0.9 }
+        // left part-way, or a show whose last episode was finished (its next episode is Up next)
+        val open = latest.values.filter { o -> o.optLong("duration") > 0 && o.optLong("position") > 0 &&
+                (!finished(o) || o.optString("content_type") != "movie") }
             .sortedByDescending { it.optLong("last_watched") }.take(20)
         coroutineScope {
             open.map { o -> async {
                 val type = if (o.optString("content_type") == "movie") "movie" else "series"
                 val m = Session.meta(type, o.optString("content_id"))
+                val video = o.optString("video_id").takeIf { it != "null" }.orEmpty()
+                val next = if (finished(o)) nextEpisode(m, video) ?: return@async null else null
                 JSONObject().put("_id", o.optString("content_id")).put("type", type)
                     .put("name", m?.optString("name").orEmpty()).put("poster", m?.optString("poster").orEmpty())
                     .put("removed", false).put("temp", true).put("_mtime", iso.format(java.util.Date(o.optLong("last_watched"))))
-                    .put("state", JSONObject().put("timeOffset", o.optLong("position")).put("duration", o.optLong("duration"))
+                    .put("upNext", next != null)
+                    .put("state", JSONObject().put("timeOffset", if (next != null) 0 else o.optLong("position"))
+                        .put("duration", if (next != null) 0 else o.optLong("duration"))
                         .put("lastWatched", iso.format(java.util.Date(o.optLong("last_watched"))))
-                        .put("video_id", o.optString("video_id").takeIf { it != "null" }.orEmpty()))
-            } }.awaitAll()
+                        .put("video_id", next ?: video))
+            } }.awaitAll().filterNotNull()
         }
+    }
+
+    /** The episode after [video] in the show's details, already out; null after the last one (specials, season 0, left out) */
+    private fun nextEpisode(meta: JSONObject?, video: String): String? {
+        val eps = meta?.optJSONArray("videos")?.objects().orEmpty()
+            .filter { it.optInt("season") > 0 && it.optString("id").isNotEmpty() }
+            .sortedWith(compareBy({ it.optInt("season") }, { it.optInt("episode") }))
+        val at = eps.indexOfFirst { it.optString("id") == video }.takeIf { it >= 0 } ?: return null
+        val n = eps.getOrNull(at + 1) ?: return null
+        val out = n.optString("released").takeIf { it.isNotEmpty() && it != "null" }?.let { parseTime(it) <= System.currentTimeMillis() } ?: true
+        return n.optString("id").takeIf { out }
     }
 
     /**
@@ -375,7 +393,7 @@ object Nuvio {
      * is deleted (sync_delete_watch_progress). Keys as Nuvio writes them: the IMDb id for a film,
      * "<id>_s<season>e<episode>" for an episode.
      */
-    suspend fun saveProgress(key: String, entry: JSONObject) {
+    suspend fun saveProgress(key: String, entry: JSONObject, finished: Boolean = false) {
         val st = entry.optJSONObject("state") ?: return
         val id = entry.optString("_id").takeIf { it.startsWith("tt") } ?: return
         val type = if (entry.optString("type") == "movie") "movie" else "series"
@@ -384,7 +402,8 @@ object Nuvio {
         val ep = if (type == "series" && parts.size >= 3) parts[parts.size - 2].toIntOrNull()?.let { s -> parts.last().toIntOrNull()?.let { e -> s to e } } else null
         val progressKey = ep?.let { "${id}_s${it.first}e${it.second}" } ?: id
         val params = JSONObject().put("p_profile_id", profileId(key)).put("p_origin_client_id", clientId)
-        val at = st.optLong("timeOffset")
+        // a finished episode is kept at its end, as Nuvio keeps it: the show's next episode is Up next
+        val at = if (finished && ep != null) st.optLong("duration") else st.optLong("timeOffset")
         if (at <= 0) {
             // every paused episode of the show goes, or the next older one takes the card's place
             val keys = JSONArray().put(progressKey)
