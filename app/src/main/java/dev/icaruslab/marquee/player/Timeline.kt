@@ -33,7 +33,7 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
     /** Where each chapter starts, 0..1 (the first at 0 is not drawn): a small gap cuts the bars there */
     var marks: FloatArray = FloatArray(0)
         set(value) { field = value; invalidate() }
-    /** The chapter picked in the chapter strip, [start, end) as 0..1: its block lit, with the dot on its start; null: none */
+    /** The chapter picked in the chapter strip, [start, end) as 0..1: its block taller and lit; null: none */
     var picked: Pair<Float, Float>? = null
         set(value) { if (value != field) { field = value; invalidate() } }
     /** While the head is moved: where the video plays now, 0..1, a short upright mark; below 0: none */
@@ -61,10 +61,15 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
             fill.color = colour
             canvas.drawRoundRect(0f, cy - thick, w * upTo, cy + thick, thick, thick, fill)
         }
-        // the picked chapter: its own block of the bar lit white, inside the same gaps
+        // the picked chapter: its own block of the bar, taller and lit white, its watched part orange, inside the same gaps
         picked?.let { (from, to) ->
+            val tall = 5.5f * dp
             fill.color = Color.WHITE
-            canvas.drawRect(w * from, cy - thick, w * to, cy + thick, fill)
+            canvas.drawRoundRect(w * from, cy - tall, w * to, cy + tall, 2f * dp, 2f * dp, fill)
+            if (played > from) {
+                fill.color = accent
+                canvas.drawRoundRect(w * from, cy - tall, w * minOf(played, to), cy + tall, 2f * dp, 2f * dp, fill)
+            }
         }
         canvas.restore()
         val head = w * played
@@ -85,9 +90,10 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
             val x = w * playing
             canvas.drawRoundRect(x - 1.5f * dp, cy - knob, x + 1.5f * dp, cy + knob, 1.5f * dp, 1.5f * dp, fill)
         }
-        if (isFocused) {
+        // the round knob marks an exact spot; a picked chapter shows as its lit block instead
+        if (isFocused && pick == null) {
             fill.color = Color.WHITE
-            canvas.drawCircle((if (pick != null) w * pick.first else head).coerceAtLeast(knob), cy, knob, fill)
+            canvas.drawCircle(head.coerceAtLeast(knob), cy, knob, fill)
         }
     }
 
