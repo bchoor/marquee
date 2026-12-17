@@ -29,6 +29,7 @@ import java.util.Locale
 /**
  * Settings > App > Updates (full build only): checks the newest GitHub release when the user presses, downloads the
  * APK that matches this install's processor, checks its sha256 and hands it to Android's installer.
+ * Two channels: Stable follows public releases only; Beta also follows pre-releases (builds not yet promoted).
  * No background polling (the feed allows 60 calls an hour per address).
  */
 object Updater {
@@ -72,6 +73,9 @@ object Updater {
         }
     }
 
+    /** The channel changed: forget the last answer so the next press checks the new channel */
+    fun reset() { if (phase == Phase.CURRENT || phase == Phase.FOUND || phase == Phase.ERROR) { found = null; set(Phase.IDLE) } }
+
     private fun set(p: Phase, msg: String = "") { phase = p; error = msg; onChange?.invoke() }
 
     // ---- Check ----
@@ -82,7 +86,7 @@ object Updater {
                 val abi = abi(ctx)
                 val installed = BuildConfigVersion.name(ctx)
                 // one fetch; the asset is picked while parsing, off the main thread
-                val (tag, f) = Api.read(BuildConfig.UPDATE_FEED) { j ->
+                val (tag, f) = fetch(Prefs.choice("update_channel", 0) == 1) { j ->
                     val t = j.optString("tag_name").removePrefix("v")
                     val want = "marquee-$abi-v$t.apk"
                     val assets = j.optJSONArray("assets")
@@ -105,6 +109,23 @@ object Updater {
                 Timber.tag(TAG).w("check failed: ${e.javaClass.simpleName} ${e.message}")
                 set(Phase.ERROR, "Couldn't check: ${e.message ?: e.javaClass.simpleName}")
             }
+        }
+    }
+
+    /**
+     * The newest release object, parsed off the main thread. Stable: the feed as is (GitHub's "latest" skips pre-releases).
+     * Beta: the release list's first entry, which includes pre-releases.
+     */
+    private suspend fun <T> fetch(beta: Boolean, parse: (org.json.JSONObject) -> T): T {
+        val feed = BuildConfig.UPDATE_FEED
+        if (!beta || !feed.endsWith("/latest")) return Api.read(feed, parse = parse)
+        return withContext(Dispatchers.IO) {
+            val req = Request.Builder().url(feed.removeSuffix("/latest") + "?per_page=1").header("User-Agent", "Marquee").build()
+            val body = Api.http.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) throw IllegalStateException("${r.code} from ${hostOf(feed)}")
+                r.body!!.string()
+            }
+            parse(org.json.JSONArray(body).optJSONObject(0) ?: throw IllegalStateException("No release found"))
         }
     }
 
