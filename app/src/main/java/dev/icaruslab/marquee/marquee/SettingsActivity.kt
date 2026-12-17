@@ -146,7 +146,7 @@ open class SettingsActivity : PageActivity() {
             listOf<Row>(Row.Head("Add-on")) + (ordered + (Session.addons - ordered.toSet())).map { Row.AddonLine(it) }
                 .ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
         },
-        Section("Home", R.drawable.ic_mq_home, "Home has your own rows; the add-ons' catalogs are on Movies and Shows. The side menu and how Home shows them.") { listOf(
+        Section("Home", R.drawable.ic_mq_home, "Home has your own rows, then every add-on catalog in the add-ons' order; Movies and Shows list the same catalogs by type. The side menu and how Home shows them.") { listOf(
             Row.Head("Look"),
             Row.Opt("Skin", "How Home and the other pages of rows look. Modern: large art and bigger cards. Search and the player stay the same", "skin",
                 dev.icaruslab.marquee.marquee.skin.Skins.all.map { it.name }, dev.icaruslab.marquee.marquee.skin.Skins.DEFAULT),
