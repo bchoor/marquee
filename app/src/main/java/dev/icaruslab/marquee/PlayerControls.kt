@@ -138,7 +138,8 @@ class PlayerControls(
     private var infoOn = false
     private fun infoShown(on: Boolean) {
         infoOn = on
-        infoBox.visibility = if (on) View.VISIBLE else View.GONE
+        if (on && chapterAt != null) infoAside = true // waits for the chapter strip to close
+        infoBox.visibility = if (on && chapterAt == null) View.VISIBLE else View.GONE
         activity.findViewById<android.widget.ImageView>(R.id.ctl_info).setImageResource(if (on) R.drawable.ic_info_on else R.drawable.ic_info)
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("info button " + if (on) "on" else "off")
     }
@@ -550,7 +551,9 @@ class PlayerControls(
     private fun chapterKey(code: Int, event: KeyEvent): Boolean {
         val at = chapterAt
         if (at == null) {
-            if (code != KeyEvent.KEYCODE_DPAD_UP || chapters.isEmpty() || scrubTo != null) return false
+            // while a spot is chosen the buttons are faded out: Up and Down stay on the timeline (OK jumps, Back cancels)
+            if (scrubTo != null && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) return true
+            if (code != KeyEvent.KEYCODE_DPAD_UP || chapters.isEmpty()) return false
             if (event.action == KeyEvent.ACTION_DOWN) openChapters()
             return true
         }
@@ -575,11 +578,17 @@ class PlayerControls(
         return true
     }
 
+    /** The Info box was open when the chapter strip opened */
+    private var infoAside = false
+
     private fun openChapters() {
         if (chapters.isEmpty()) return
         chapterAt = chapterOf(exo.currentPosition)
         Timber.tag("MarqueeChapters").i("strip open on chapter ${chapterAt!! + 1}, playing at ${exo.currentPosition}")
         chapterStrip.visibility = View.VISIBLE
+        // the Info box steps aside while choosing a chapter, and comes back after
+        infoAside = infoBox.visibility == View.VISIBLE
+        if (infoAside) infoBox.visibility = View.GONE
         controlsRow.animate().alpha(0.55f).setDuration(150).start()
         paint(); poke()
     }
@@ -588,6 +597,8 @@ class PlayerControls(
         if (chapterAt == null) return
         chapterAt = null
         chapterStrip.visibility = View.GONE
+        if (infoAside && infoOn) infoBox.visibility = View.VISIBLE
+        infoAside = false
         line.picked = null
         controlsRow.animate().cancel(); controlsRow.alpha = 1f
         paint()

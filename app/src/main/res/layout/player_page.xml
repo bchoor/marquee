@@ -42,6 +42,7 @@
         <ImageButton
             android:id="@+id/ctl_back"
             style="@style/Player.Icon"
+            android:focusable="false"
             android:layout_gravity="top|start"
             android:layout_marginStart="44dp"
             android:layout_marginTop="28dp"

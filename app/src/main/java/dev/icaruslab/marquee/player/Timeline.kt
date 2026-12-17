@@ -33,7 +33,7 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
     /** Where each chapter starts, 0..1 (the first at 0 is not drawn): a small gap cuts the bars there */
     var marks: FloatArray = FloatArray(0)
         set(value) { field = value; invalidate() }
-    /** The chapter picked in the chapter strip, [start, end) as 0..1: outlined, with the dot on its start; null: none */
+    /** The chapter picked in the chapter strip, [start, end) as 0..1: its block lit, with the dot on its start; null: none */
     var picked: Pair<Float, Float>? = null
         set(value) { if (value != field) { field = value; invalidate() } }
     /** While the head is moved: where the video plays now, 0..1, a short upright mark; below 0: none */
@@ -61,14 +61,14 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
             fill.color = colour
             canvas.drawRoundRect(0f, cy - thick, w * upTo, cy + thick, thick, thick, fill)
         }
+        // the picked chapter: its own block of the bar lit white, inside the same gaps
+        picked?.let { (from, to) ->
+            fill.color = Color.WHITE
+            canvas.drawRect(w * from, cy - thick, w * to, cy + thick, fill)
+        }
         canvas.restore()
         val head = w * played
         val pick = picked
-        if (pick != null) {
-            outline.color = Color.WHITE
-            val r = knob * 0.9f
-            canvas.drawRoundRect(w * pick.first - 4 * dp, cy - r, w * pick.second + 4 * dp, cy + r, r, r, outline)
-        }
         if (target >= 0f) {
             val at = (w * target).coerceIn(knob, w - knob)
             trail.color = WAIT
