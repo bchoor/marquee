@@ -30,6 +30,9 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
         set(value) { val v = value.coerceIn(0f, 1f); if (v != field) { field = v; invalidate() } }
     var loaded = 0f
         set(value) { val v = value.coerceIn(0f, 1f); if (v != field) { field = v; invalidate() } }
+    /** While the head is moved: where the video plays now, 0..1, a short upright mark; below 0: none */
+    var playing = -1f
+        set(value) { if (value != field) { field = value; invalidate() } }
     /** A jump waiting for its spot, 0..1; below 0: none */
     var target = -1f
         set(value) { if (value != field) { field = value; invalidate() } }
@@ -60,6 +63,11 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
             canvas.drawPath(marker, fill)
             outline.color = WAIT
             canvas.drawPath(marker, outline)
+        }
+        if (playing >= 0f) {
+            fill.color = WAIT
+            val x = w * playing
+            canvas.drawRoundRect(x - 1.5f * dp, cy - knob, x + 1.5f * dp, cy + knob, 1.5f * dp, 1.5f * dp, fill)
         }
         if (isFocused) {
             fill.color = Color.WHITE

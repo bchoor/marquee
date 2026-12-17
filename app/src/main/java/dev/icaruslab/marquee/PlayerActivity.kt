@@ -1004,8 +1004,9 @@ class PlayerActivity : AppCompatActivity() {
         ticks.post(peerStatus)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            // Back closes an open panel, then hides the controls, then leaves the player (the position is kept)
+            // Back drops a spot being scrubbed to, closes an open panel, then hides the controls, then leaves the player (the position is kept)
             override fun handleOnBackPressed() {
+                if (controls.cancelScrub()) return
                 if (controls.closePanel()) return
                 if (controls.visible) { controls.hide(); return }
                 // a seek waiting for its spot, its banner the only thing left on screen: Back stays here (a second Back leaves as usual)
