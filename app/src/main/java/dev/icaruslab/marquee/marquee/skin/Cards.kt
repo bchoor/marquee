@@ -60,12 +60,21 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
     /** The row's cards changed: only the cards whose content changed are drawn again ([swapIn]) */
     override fun set(list: List<Item>) {
         val before = items
+        val wasMixed = mixed
         items = list
-        swapIn(before, list, Item::id)
+        mixed = mixedOf(list)
+        // the row became mixed (or single-kind): every card is drawn again, its MOVIE / SHOW tag showing or gone
+        swapIn(before, list, Item::id) { a, b -> mixed == wasMixed && a == b }
     }
+
+    /** Movies and shows side by side in this row: each poster says which it is (a single-kind row says it in its title) */
+    private var mixed = mixedOf(items)
+    private fun mixedOf(list: List<Item>) = list.mapNotNull { kindWord(it.type) }.distinct().size > 1
 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
                  val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null,
+                 /** Mixed rows: the poster's MOVIE or SHOW tag */
+                 val kind: android.widget.TextView? = null,
                  /** [CardLook.logoOnArt]: the logo on a Continue watching picture */
                  val logo: ImageView? = null, val info: View? = null,
                  /** Ranked rows: the card's place, beside it */
@@ -170,6 +179,9 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         // a film still in cinemas only: IN THEATERS on its poster
         val theaters = ctx.badge("IN THEATERS", Badge.WARN).apply { visibility = View.GONE }
         card.addView(theaters, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(6), ctx.dp(6), 0, 0) })
+        // a row of movies and shows together: MOVIE or SHOW on each poster's top right
+        val kind = ctx.badge("", Badge.ON_ART).apply { visibility = View.GONE }
+        card.addView(kind, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.dp(6), ctx.dp(6), 0) })
         val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
         val year = ctx.label("", 11f, Ui.MUTED)
         info.addView(year, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -188,7 +200,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             pair.addView(place, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = ctx.dp(6) })
             place.gravity = Gravity.BOTTOM or Gravity.END
             pair.addView(box)
-            return Holder(pair, card, image, title, sub, bar, year, rating, theaters, info = info, rank = place)
+            return Holder(pair, card, image, title, sub, bar, year, rating, theaters, kind, info = info, rank = place)
         }
         var spot: Spotlight? = null
         if (spotlight) {
@@ -203,7 +215,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             // the year and score stay under the picture, not across the open card
             info.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        return Holder(box, card, image, title, sub, bar, year, rating, theaters, info = info, spot = spot)
+        return Holder(box, card, image, title, sub, bar, year, rating, theaters, kind, info = info, spot = spot)
     }
 
     /** [spotlight]: the details read for the open card (the same reader as the hero's), and the card now open */
@@ -278,6 +290,24 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             if (holder.card.hasFocus()) onFocus(item)
             return@bound
         }
+        // "See all" at a catalog's end: the words on an empty card; OK opens the whole catalog
+        if (item.type == CatalogActivity.TYPE) {
+            // (load(null) also stops a picture still coming for the card this holder showed before)
+            holder.image.load(null)
+            holder.title.text = "See all ›"
+            (holder.card.tag as? android.widget.TextView)?.text = "See all ›"
+            holder.sub?.text = ""; holder.year?.text = ""; holder.rating?.text = ""
+            holder.theaters?.visibility = View.GONE; holder.kind?.visibility = View.GONE
+            holder.card.setOnClickListener { onOpen(item) }
+            holder.card.setOnLongClickListener { true }
+            holder.card.setOnKeyListener(null)
+            holder.card.setOnFocusChangeListener { v, has ->
+                v.brighten(has)
+                v.animate().scaleX(if (has) Ui.GROW else 1f).scaleY(if (has) Ui.GROW else 1f).setDuration(120).start()
+                if (has) onFocus(item)
+            }
+            return@bound
+        }
         // a Live TV channel: its logo whole on the card (or what's on now), the programme or its group under its name; OK plays it
         val channel = item.type == Live.TYPE
         holder.image.scaleType = if (channel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
@@ -323,6 +353,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                 holder.year?.text = episode ?: Session.yearOf(item)
                 holder.rating?.text = Session.withThumb(holder.card.context, Session.scoresLine(item), item)
                 holder.theaters?.visibility = if (Tmdb.inTheaters(item)) View.VISIBLE else View.GONE
+                holder.kind?.let { k -> val w = kindWord(item.type)?.takeIf { mixed }; k.text = w?.uppercase().orEmpty(); k.visibility = if (w != null) View.VISIBLE else View.GONE }
                 Tmdb.checkTheaters(item) { if (holder.bindingAdapterPosition == position) fill() }
             }
             fill()

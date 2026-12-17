@@ -35,7 +35,7 @@ object PrefsSync {
     /** Household-wide settings: Prefs key to server key */
     private val HOUSEHOLD = mapOf("live_playlist" to "setting/live_playlist", "live_epg" to "setting/live_epg")
     /** Per-profile settings: Prefs key to server key */
-    private val PROFILE = mapOf("pinned_collections" to "setting/pinned_collections", "addon_order" to "setting/addon_order")
+    private val PROFILE = mapOf("pinned_collections" to "setting/pinned_collections", "addon_order" to "setting/addon_order", HomeCatalogs.PREF to "setting/home_rows")
     private const val FAV = "live_fav/"
     private const val RECENT = "live_recent/"
 

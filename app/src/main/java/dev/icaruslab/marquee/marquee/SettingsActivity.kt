@@ -55,6 +55,8 @@ open class SettingsActivity : PageActivity() {
         /** Shown so the page matches the plan, but not working yet */
         class Soon(t: String, d: String) : Row(t, d)
         class AddonLine(val addon: Addon) : Row(addon.name)
+        /** Settings → Home: one add-on catalog's row, its place on Home and whether it shows */
+        class CatalogLine(val catalog: Catalog, t: String, val place: Int) : Row(t)
         class Meter : Row("")
         /** A strength bar: 1 to [steps] tenths, greyed and skipped by the remote while [gate] is off; OK grabs it, Left and Right change it, OK or Back lets go */
         class Slider(t: String, d: String, val key: String, val gate: String, val default: Int, val steps: Int, val after: () -> Unit = {}) : Row(t, d)
@@ -75,6 +77,8 @@ open class SettingsActivity : PageActivity() {
     private var inRows = false
     /** Settings → Add-ons: the add-on picked up with OK on its number, moved with Up and Down until OK or Back drops it */
     private var moving: String? = null
+    /** Settings → Home: the catalog row picked up (its key), moved with Up and Down until OK or Back drops it */
+    private var movingRow: String? = null
     /** While a section's rows are rebuilt, focus passes through the rail for a moment: ignore that */
     private var rebuilding = false
     /** Settings → App → Dimmer strength while picked up: Left and Right change it */
@@ -146,7 +150,7 @@ open class SettingsActivity : PageActivity() {
             listOf<Row>(Row.Head("Add-on")) + (ordered + (Session.addons - ordered.toSet())).map { Row.AddonLine(it) }
                 .ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
         },
-        Section("Home", R.drawable.ic_mq_home, "Home has your own rows; the add-ons' catalogs are on Movies and Shows. The side menu and how Home shows them.") { listOf(
+        Section("Home", R.drawable.ic_mq_home, "Home has your own rows, then every add-on catalog in the add-ons' order; Movies and Shows list the same catalogs by type. The side menu and how Home shows them.") { listOf(
             Row.Head("Look"),
             Row.Opt("Skin", "How Home and the other pages of rows look. Modern: large art and bigger cards. Search and the player stay the same", "skin",
                 dev.icaruslab.marquee.marquee.skin.Skins.all.map { it.name }, dev.icaruslab.marquee.marquee.skin.Skins.DEFAULT),
@@ -157,7 +161,7 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Continue watching first", "", "cw_first", true),
             Row.Sw("Hide what I've watched", "In catalog rows (not in My List)", "hide_watched", false),
             Row.Soon("Play the trailer in the banner", "Coming in a later release"),
-        ) },
+        ) + catalogRows() },
         Section("Ratings & tracking", R.drawable.ic_mq_bookmark, "Scores on posters and title pages, your Trakt account, and what TMDB adds.") { listOfNotNull(
             Row.Head("Ratings"),
             Row.Sw("IMDb score", "From Cinemeta, no key needed", "r_imdb", true),
@@ -285,7 +289,7 @@ open class SettingsActivity : PageActivity() {
         show(first)
         railItems[first].requestFocus()
         // the add-ons are read again when Settings opened before Home loaded them
-        if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name == "Add-ons") render() }
+        if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name in listOf("Add-ons", "Home")) render() }
     }
 
     /** Back: from a section's rows to its name; from the names, the side menu (then Back exits Marquee) */
@@ -461,6 +465,18 @@ open class SettingsActivity : PageActivity() {
             addView(cells)
             setOnClickListener { if (!drop()) addonMenu(a, rank >= 0) }
         }
+        is Row.CatalogLine -> rowBox().apply {
+            val lifted = movingRow == HomeCatalogs.key(r.catalog)
+            val on = HomeCatalogs.on(r.catalog)
+            addView(label("${r.place + 1}", 12f, if (lifted) Ui.BG else Ui.PEACH, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = round(if (lifted) Ui.ACCENT else Ui.BG, 12, this@SettingsActivity)
+            }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(NUM - 24) })
+            words(this, r.title, if (lifted) "▲ ▼ to move · OK to drop" else r.catalog.addon.name, dim = !on)
+            if (lifted) background = round(Ui.SURFACE_2, 8, this@SettingsActivity, 2, Ui.ACCENT)
+            addView(switchView(on))
+            setOnClickListener { if (!drop()) catalogMenu(r) }
+        }
         is Row.Meter -> meterView()
         is Row.Slider -> sliderView(r)
     }
@@ -521,6 +537,7 @@ open class SettingsActivity : PageActivity() {
     /** Drops the add-on being moved where it is (its order was saved at each step); false when none was */
     private fun drop(): Boolean {
         if (grabbed != null) { grabbed = null; render(); return true }
+        if (movingRow != null) { movingRow = null; render(); return true }
         if (moving == null) return false
         moving = null
         render()
@@ -619,6 +636,44 @@ open class SettingsActivity : PageActivity() {
             .show()
     }
 
+    /**
+     * The add-ons' catalogs as Home lists them, after Home's own rows: OK turns one off or picks it up to move it.
+     * The same rows (by type) fill Movies and Shows.
+     */
+    private fun catalogRows(): List<Row> {
+        val all = HomeCatalogs.all(Session.addons)
+        if (all.isEmpty()) return emptyList()
+        val titles = HomeCatalogs.titles(all)
+        return listOf<Row>(Row.Head("Catalog rows")) +
+            all.mapIndexed { i, c -> Row.CatalogLine(c, titles[i], i) } +
+            (if (HomeCatalogs.changed()) listOf<Row>(Row.Action("Reset catalog rows", "Every row on, in the add-ons' order", "Reset") { HomeCatalogs.reset(); movingRow = null; render() }) else emptyList())
+    }
+
+    /** OK on a catalog row: turn it off or on, or pick it up to move it */
+    private fun catalogMenu(r: Row.CatalogLine) {
+        val on = HomeCatalogs.on(r.catalog)
+        val items = listOf("Move", if (on) "Hide this row" else "Show this row")
+        AlertDialog.Builder(this)
+            .setTitle(r.title)
+            .setItems(items.toTypedArray()) { _, i ->
+                if (i == 0) movingRow = HomeCatalogs.key(r.catalog) else HomeCatalogs.setOn(r.catalog, !on)
+                render()
+            }
+            .show()
+    }
+
+    /** Moves the picked-up catalog row one place up ([by] -1) or down (+1), and keeps the order */
+    private fun moveRow(by: Int) {
+        val key = movingRow ?: return
+        val all = HomeCatalogs.all(Session.addons)
+        val c = all.firstOrNull { HomeCatalogs.key(it) == key } ?: return
+        HomeCatalogs.move(all, c, by)
+        render()
+        // the remote stays on the moved row
+        val at = rows.indexOfFirst { it is Row.CatalogLine && HomeCatalogs.key(it.catalog) == key }
+        rowViews.getOrNull(at)?.let { v -> v.requestFocus(); scroll.post { scroll.smoothScrollTo(0, (v.top - scroll.height / 3).coerceAtLeast(0)) } }
+    }
+
     /** OK on an add-on: move it in the order, or turn its catalogs or its sources and subtitles on or off */
     private fun addonMenu(a: Addon, ranked: Boolean) {
         val items = listOfNotNull(
@@ -676,6 +731,14 @@ open class SettingsActivity : PageActivity() {
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> nudge(r, -1)
                 KeyEvent.KEYCODE_DPAD_RIGHT -> nudge(r, +1)
+            }
+            return true
+        }
+        // a catalog row picked up: Up and Down move it, Left and Right do nothing
+        if (movingRow != null && r is Row.CatalogLine) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> moveRow(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> moveRow(+1)
             }
             return true
         }

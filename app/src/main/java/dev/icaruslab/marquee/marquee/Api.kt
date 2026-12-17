@@ -61,7 +61,8 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
         return list.objects().mapNotNull { c ->
             val extras = c.optJSONArray("extra").objects()
             val required = extras.any { it.optBoolean("isRequired") } || (c.optJSONArray("extraRequired")?.length() ?: 0) > 0
-            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c), displayOf(c))
+            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c), displayOf(c),
+                genres = extras.firstOrNull { it.optString("name") == "genre" }?.optJSONArray("options")?.let { o -> (0 until o.length()).map { o.optString(it) } }.orEmpty())
         }
     }
 
@@ -94,7 +95,14 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
  * [display]: how the source asks its row to be drawn: "ranked" (numbered, in the order given) or "tiles" (name tiles);
  * "" lets the cards' own shape decide (docs/design.md, server/docs/extensions.md)
  */
-class Catalog(val addon: Addon, val type: String, val id: String, val name: String, val display: String = "")
+class Catalog(val addon: Addon, val type: String, val id: String, val name: String, val display: String = "",
+              /** The genres the catalog can be asked for (its "genre" extra's options), as the add-on names them */
+              val genres: List<String> = emptyList(),
+              /** Asked with this extra ("genre=Game-Show"), "" for the catalog's own feed; such a row is titled [name] as is */
+              val extra: String = "") {
+    /** This catalog asked for one of its genres, as a row of its own titled [title] */
+    fun genre(genre: String, title: String) = Catalog(addon, type, id, title, display, extra = "genre=$genre")
+}
 
 /** The row looks a catalog may ask for */
 val DISPLAYS = setOf("ranked", "tiles")
