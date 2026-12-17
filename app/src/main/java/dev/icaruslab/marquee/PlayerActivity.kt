@@ -528,19 +528,11 @@ class PlayerActivity : AppCompatActivity() {
         deadAfterMs = stream.optLong("deadAfterMs", DEAD_AFTER_MS).takeIf { it > 0 } ?: DEAD_AFTER_MS
         // "plain": no words over the picture (title, details, button names): Marquee's player
         val plain = stream.optBoolean("plain", false)
-        findViewById<TextView>(R.id.title).apply {
-            text = stream.optString("title")
-            if (plain) visibility = View.GONE
-        }
-        findViewById<TextView>(R.id.subtitle).apply {
-            text = stream.optString("subtitle")
-            visibility = if (plain || text.isNullOrEmpty()) View.GONE else View.VISIBLE
-        }
-        if (plain) findViewById<View>(R.id.ctl_hint)?.tag = "plain"
-        // the name at the top, between Back and the clock (and the episode under it)
+        if (plain) findViewById<View>(R.id.ctl_hint)?.apply { tag = "plain"; visibility = View.GONE }
+        // the name at the top, between Back and the clock, and under it the episode and the source's quality
         findViewById<TextView>(R.id.top_title_name)?.text = stream.optString("title")
         findViewById<TextView>(R.id.top_title_episode)?.apply {
-            text = stream.optString("episode")
+            text = stream.optString("subtitle").ifEmpty { stream.optString("episode") }
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
 
@@ -1723,7 +1715,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showRuntime(duration: Long) {
         if (duration == C.TIME_UNSET || duration <= 0) return
         val line = findViewById<TextView>(R.id.top_title_episode) ?: return
-        val episode = currentStream?.optString("episode").orEmpty()
+        val episode = currentStream?.let { it.optString("subtitle").ifEmpty { it.optString("episode") } }.orEmpty()
         val min = ((duration + 30_000L) / 60_000L).coerceAtLeast(1L)
         val runtime = if (min >= 60) (if (min % 60 == 0L) "${min / 60}h" else "${min / 60}h ${min % 60}m") else "${min}m"
         line.text = if (episode.isEmpty()) runtime else "$episode · $runtime"

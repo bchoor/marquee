@@ -55,7 +55,7 @@ interface Controls {
 
 /**
  * Marquee's player controls, worked by remote: back and the title at the top; at the bottom the timeline, playback
- * buttons on the left, the title in the middle, and stats, subtitles, the gear, sources and another player on the right.
+ * info and chapters on the left, restart, play and next in the middle, and stats, subtitles, the gear, sources and another player on the right.
  */
 @OptIn(UnstableApi::class)
 class PlayerControls(
@@ -408,11 +408,11 @@ class PlayerControls(
         val hint = activity.findViewById<TextView>(R.id.ctl_hint)
         button.setOnClickListener(action)
         button.setOnFocusChangeListener { v, focused ->
-            if (!focused) { if (hint?.tag != "plain") hint?.visibility = View.GONE; return@setOnFocusChangeListener }
+            if (!focused) { if (hint?.tag != "plain") hint?.visibility = View.INVISIBLE; return@setOnFocusChangeListener }
             lastFocus = v
             if (LogFile.debugLogging) Timber.tag("MarqueePane").d("button ${v.contentDescription}")
             val name = v.contentDescription?.toString().orEmpty()
-            if (hint != null && hint.tag != "plain") { hint.text = name; hint.visibility = if (name.isEmpty()) View.GONE else View.VISIBLE }
+            if (hint != null && hint.tag != "plain") { hint.text = name; hint.visibility = if (name.isEmpty()) View.INVISIBLE else View.VISIBLE }
         }
     }
 
@@ -629,7 +629,7 @@ class PlayerControls(
         if (duration > 0 && chapters.isNotEmpty() && markedFor != duration) { markedFor = duration; line.marks = FloatArray(chapters.size) { chapters[it].startMs.toFloat() / duration } }
         line.picked = if (pick != null && duration > 0) chapters[pick].startMs.toFloat() / duration to ((chapters.getOrNull(pick + 1)?.startMs ?: duration).toFloat() / duration) else null
         val behind = liveBehind?.invoke()
-        timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) "-" + time(duration - at) else "--:--"
+        timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) time(duration) else "--:--"
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
         line.playing = if (scrubTo != null && duration > 0) exo.currentPosition.toFloat() / duration else -1f
