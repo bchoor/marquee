@@ -110,6 +110,17 @@ object Tmdb {
         }
     }
 
+    /** A film or show by its IMDb id, as a card to open (Search's character suggestions), or null when TMDB has neither */
+    suspend fun title(imdb: String): Item? = offMain {
+        if (!enabled || !imdb.startsWith("tt")) return@offMain null
+        val found = call("/find/$imdb?external_source=imdb_id") ?: return@offMain null
+        val (kind, r) = listOf("tv", "movie").firstNotNullOfOrNull { k -> found.optJSONArray("${k}_results").objects().firstOrNull()?.let { k to it } } ?: return@offMain null
+        val poster = r.optString("poster_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w342" + it }.orEmpty()
+        Item(id = imdb, type = if (kind == "movie") "movie" else "series", name = r.optString(if (kind == "movie") "title" else "name"),
+            poster = poster, background = r.optString("backdrop_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w1280" + it }.orEmpty(),
+            description = r.optString("overview"), year = r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4))
+    }
+
     /** Titles TMDB recommends for one title, by its IMDb id, films and shows mixed */
     suspend fun moreLikeThis(imdb: String, type: String): kotlin.collections.List<Item> = offMain {
         if (!enabled || !imdb.startsWith("tt")) return@offMain emptyList()
@@ -310,8 +321,12 @@ object Tmdb {
     private val TALK = setOf(10767, 10763, 10764) // TMDB genres: talk, news, reality
     private const val DOCUMENTARY = 99
 
-    /** One suggestion under the Search keyboard: the words to search, and what it is ("Film", "Show", "Person") */
-    data class Suggestion(val text: String, val kind: String)
+    /**
+     * One suggestion under the Search keyboard: the words to search, and what it is ("Film", "Show", "Person",
+     * "Character"). A person carries their TMDB [id] and [photo] (OK opens their page); a character carries the
+     * [imdb] id of the film or show they are in (OK opens it).
+     */
+    data class Suggestion(val text: String, val kind: String, val id: Int = 0, val photo: String = "", val imdb: String = "")
 
     /** What TMDB finds for the letters typed so far, best first: films, shows and people together (search/multi) */
     suspend fun suggest(text: String, max: Int): List<Suggestion> = offMain {
@@ -322,7 +337,8 @@ object Tmdb {
                 when (r.optString("media_type")) {
                     "movie" -> Suggestion(r.optString("title"), "Film")
                     "tv" -> Suggestion(r.optString("name"), "Show")
-                    "person" -> Suggestion(r.optString("name"), "Person")
+                    "person" -> Suggestion(r.optString("name"), "Person", id = r.optInt("id"),
+                        photo = r.optString("profile_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w185" + it }.orEmpty())
                     else -> null
                 }?.takeIf { it.text.isNotBlank() }
             }

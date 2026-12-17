@@ -274,7 +274,7 @@ class SearchActivity : PageActivity() {
                         addState(intArrayOf(android.R.attr.state_focused), round(Ui.FILL_FOCUSED, 6, this@SearchActivity))
                         addState(intArrayOf(), round(android.graphics.Color.TRANSPARENT, 6, this@SearchActivity))
                     }
-                    setOnClickListener { v -> (v.tag as? String)?.let { q -> searchNow(q) } }
+                    setOnClickListener { v -> (v.tag as? Tmdb.Suggestion)?.let { picked(it) } }
                     visibility = View.GONE
                 }
                 suggestions += sv
@@ -396,7 +396,9 @@ class SearchActivity : PageActivity() {
      * suggestion on screen keeps its place while the letters still fit it, and new ones join below, best first: your
      * own searches, titles from your library (watched, in progress, on your list; the latest first), the add-ons'
      * answers, and last TMDB, once the add-ons have answered, for the places still empty. A genre the add-ons list
-     * whose name the letters start ("game sh": Game-Show) goes on top. OK searches it.
+     * whose name the letters start ("game sh": Game-Show) goes on top, then a character or person whose name they fit
+     * ("cartman": Eric Cartman, "rob lowe": Rob Lowe) as soon as they are found. OK searches a word, opens a person's
+     * page, or opens the show or film a character is in.
      */
     private fun suggest() {
         if (!matinee) return
@@ -405,14 +407,16 @@ class SearchActivity : PageActivity() {
             // a genre the letters start leads: it is what "game show" asks for, more than a title holding those words
             val genres = genreNames().filter { q.length >= 3 && genreKey(it).startsWith(genreKey(q)) }.map { Tmdb.Suggestion(it, "Genre") }
             val kept = shownSuggestions.filter { fits(it.text, q) }
+            // characters and people lead once found: those already shown keep their place, new ones follow them
+            val named = (kept.filter { it.kind in NAMED } + whoFor(q)).distinctBy { norm(it.text) }.take(NAMED_MAX)
             val mine = history().filter { fits(it, q) }.map { Tmdb.Suggestion(it, "") } +
                 library.filter { fits(it.text, q) }
             val found = full.filter { it.kind != "pending" && it.kind != GENRE }.flatMap { it.items }.filter { fits(it.name, q) }
                 .map { Tmdb.Suggestion(it.name, kindName(it.type)) }
             // TMDB fills in only once the add-ons' answer for these letters is in, so it never pushes theirs out
             val titlesIn = shownQuery == q && !busy[TAB_TITLES]
-            val fromTmdb = if (titlesIn) tmdbSuggestions?.takeIf { it.first == q }?.second.orEmpty().filter { fits(it.text, q) } else emptyList()
-            (genres + kept + mine + found + fromTmdb).filter { it.text.isNotBlank() }.distinctBy { norm(it.text) }.take(SUGGESTIONS)
+            val fromTmdb = if (titlesIn) tmdbSuggestions?.takeIf { it.first == q }?.second.orEmpty().filter { fits(it.text, q) && it.kind !in NAMED } else emptyList()
+            (genres + named + kept.filter { it.kind !in NAMED } + mine + found + fromTmdb).filter { it.text.isNotBlank() }.distinctBy { norm(it.text) }.take(SUGGESTIONS)
         }
         shownSuggestions = if (q.isEmpty()) emptyList() else words
         // suggestion checks (debug builds): every list as it is drawn
@@ -420,7 +424,7 @@ class SearchActivity : PageActivity() {
         suggestHead.text = when { words.isEmpty() -> ""; q.isEmpty() -> "RECENT"; else -> "SUGGESTIONS" }
         suggestions.forEachIndexed { i, v ->
             val w = words.getOrNull(i)
-            v.tag = w?.text
+            v.tag = w
             v.visibility = if (w == null) View.GONE else View.VISIBLE
             if (w != null) v.text = if (w.kind.isEmpty()) boldMatch(w.text, q) else android.text.SpannableStringBuilder(boldMatch(w.text, q)).apply {
                 val at = length
@@ -428,6 +432,25 @@ class SearchActivity : PageActivity() {
                 setSpan(android.text.style.ForegroundColorSpan(Ui.MUTED), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(android.text.style.RelativeSizeSpan(0.8f), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+        }
+    }
+
+    /** The characters (first) and people found for these letters whose names they fit, once their answers are in */
+    private fun whoFor(q: String): List<Tmdb.Suggestion> =
+        (characters?.takeIf { it.first == q }?.second.orEmpty() + tmdbSuggestions?.takeIf { it.first == q }?.second.orEmpty().filter { it.kind == "Person" })
+            .filter { fits(it.text, q) }
+
+    /** OK on a suggestion: a person's page, the show or film a character is in, or else those words searched */
+    private fun picked(s: Tmdb.Suggestion) {
+        // suggestion checks (debug builds): what OK on a suggestion opens
+        if (dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeSuggest").i("picked ${s.text}/${s.kind} id=${s.id} imdb=${s.imdb}")
+        when {
+            s.kind == "Person" && s.id > 0 -> { remember(s.text); PersonActivity.open(this, Tmdb.Person(s.text, "", s.photo, s.id)) }
+            s.kind == "Character" && s.imdb.isNotEmpty() -> lifecycleScope.launch {
+                val title = Tmdb.title(s.imdb)
+                if (title == null) searchNow(s.text) else { remember(s.text); Session.open(this@SearchActivity, title) }
+            }
+            else -> searchNow(s.text)
         }
     }
 
@@ -484,16 +507,27 @@ class SearchActivity : PageActivity() {
 
     /** TMDB's suggestions and the letters they are for */
     private var tmdbSuggestions: Pair<String, List<Tmdb.Suggestion>>? = null
+    /** The characters found and the letters they are for */
+    private var characters: Pair<String, List<Tmdb.Suggestion>>? = null
     private var suggestJob: Job? = null
 
-    /** Asks TMDB for suggestions once the typing pauses (2 letters or more); they show when they come, if the letters still match */
+    /**
+     * Asks TMDB (titles and people, 2 letters or more) and the character list (3 or more) once the typing pauses;
+     * each shows when it comes, if the letters still match
+     */
     private fun askSuggestions(q: String) {
         suggestJob?.cancel()
-        if (q.length < 2 || tmdbSuggestions?.first == q) return
+        if (q.length < 2 || (tmdbSuggestions?.first == q && (q.length < CHARACTER_MIN || characters?.first == q))) return
         suggestJob = lifecycleScope.launch {
             kotlinx.coroutines.delay(SUGGEST_PAUSE_MS)
-            val got = try { Tmdb.suggest(q, SUGGESTIONS) } catch (_: Exception) { emptyList() }
-            if (box.text.toString().trim() == q) { tmdbSuggestions = q to got; suggest() }
+            if (tmdbSuggestions?.first != q) launch {
+                val got = try { Tmdb.suggest(q, SUGGESTIONS) } catch (_: Exception) { emptyList() }
+                if (box.text.toString().trim() == q) { tmdbSuggestions = q to got; suggest() }
+            }
+            if (q.length >= CHARACTER_MIN && Tmdb.enabled && characters?.first != q) launch {
+                val got = Characters.suggest(q, NAMED_MAX)
+                if (box.text.toString().trim() == q) { characters = q to got; suggest() }
+            }
         }
     }
 
@@ -918,6 +952,11 @@ class SearchActivity : PageActivity() {
         private const val SUGGEST_PAUSE_MS = 200L
         /** Modern: the suggestions under the keyboard, and the room between the keyboard and the rows (dp) */
         private const val SUGGESTIONS = 5
+        /** Modern: the suggestions that name someone (a character or a person), at most [NAMED_MAX] of them on top */
+        private val NAMED = setOf("Character", "Person")
+        private const val NAMED_MAX = 2
+        /** Modern: the letters typed before characters are looked for (two letters name too many) */
+        private const val CHARACTER_MIN = 3
         private const val KEYS_GAP = 24
         /** A row of the genre the words name */
         private const val GENRE = "genre"
