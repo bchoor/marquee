@@ -1,5 +1,7 @@
 package dev.icaruslab.marquee
 
+import dev.icaruslab.marquee.marquee.LogFile
+
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -97,6 +99,6 @@ class SubOverlay(private val player: Player, private val view: SubtitleView, pri
                 lines.sortBy { it.startTimeUs }
                 Parsed(lines).takeIf { lines.isNotEmpty() }
             }
-        } catch (_: Exception) { null }
+        } catch (err: Exception) { LogFile.failed("SubOverlay.release", err); null } // why: an unreadable value reads as the default
     }
 }

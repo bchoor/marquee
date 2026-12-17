@@ -57,7 +57,7 @@ object Collections {
         Api.read("$BASE/catalog/$TYPE/ctmdb.$id.json", 20_000) { j -> j.optJSONArray("metas").objects()
             .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") } }
             .onEach { items.putIfAbsent(it.id, it) }
-    } catch (_: Exception) { emptyList() }
+    } catch (err: Exception) { LogFile.failed("Collections", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
 
     fun known(id: String): Item? = items[id]
 
@@ -67,7 +67,7 @@ object Collections {
         Api.read("$BASE/catalog/$TYPE/ctmdb.search/$extra.json", 15_000) { j -> j.optJSONArray("metas").objects()
             .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") } }
             .onEach { items.putIfAbsent(it.id, it) }
-    } catch (_: Exception) { emptyList() }
+    } catch (err: Exception) { LogFile.failed("Collections", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
 
     /** A featured franchise as a tile: the picture is its first part's (or first film's) */
     suspend fun featuredItems(): List<Item> = offMain {
@@ -101,7 +101,7 @@ object Collections {
     }
 
     private suspend fun part(id: String): JSONObject? = limit.withPermit {
-        try { Api.read("$BASE/meta/movie/$id.json", 20_000) { it.optJSONObject("meta") } } catch (_: Exception) { null }
+        try { Api.read("$BASE/meta/movie/$id.json", 20_000) { it.optJSONObject("meta") } } catch (err: Exception) { LogFile.failed("Collections.part", err); null } // why: an unreadable value reads as the default
     }
 
     private val ratingIn = Regex("""IMDB:\s*([\d.]+)""")
@@ -120,7 +120,7 @@ object Collections {
             Api.read("$CINEMETA/meta/movie/$tt.json", 20_000) { j ->
                 j.optJSONObject("meta")?.let { m -> Film(tt, m.optString("name"), m.optString("released"), m.optString("background"), m.optString("imdbRating")) }
             }
-        } catch (_: Exception) { null }
+        } catch (err: Exception) { LogFile.failed("Collections.cinemeta", err); null } // why: no answer leaves this part out; the screen shows what it has
     }
 
     // ---- What you've watched, from the Stremio library ----
@@ -159,7 +159,7 @@ object Collections {
         JSONArray(Prefs.text("pinned_collections").ifEmpty { "[]" }).objects().map { o ->
             Item(o.optString("id"), TYPE, o.optString("name"), o.optString("poster"), o.optString("background"), o.optString("description"), "")
         }.onEach { items.putIfAbsent(it.id, it) }
-    } catch (_: Exception) { emptyList() }
+    } catch (err: Exception) { LogFile.failed("Collections", err); emptyList() } // why: an unreadable value reads as the default
 
     fun isPinned(id: String) = pinned().any { it.id == id }
 

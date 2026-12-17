@@ -114,7 +114,7 @@ class PlayerActivity : AppCompatActivity() {
                         val byName = "filename=" in q.optString("url")
                         try { dev.icaruslab.marquee.marquee.Api.read(q.optString("url"), 20_000) { j -> j.optJSONArray("subtitles")
                             ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Triple(q.optString("name"), byName, it) } } ?: emptyList() } }
-                        catch (_: Exception) { emptyList() }
+                        catch (err: Exception) { LogFile.failed("PlayerActivity.searchSubtitles", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
                     }
                 }.awaitAll().flatten()
             }
@@ -211,7 +211,7 @@ class PlayerActivity : AppCompatActivity() {
         val fileFirst = currentStream?.optBoolean("subsFileFirst", true) ?: true
         val sdhFirst = currentStream?.optBoolean("subsSdhFirst", true) ?: true
         val added = subIds.values.toSet()
-        fun lang3(l: String?) = try { java.util.Locale.forLanguageTag(l ?: "").isO3Language } catch (_: Exception) { l.orEmpty() }
+        fun lang3(l: String?) = try { java.util.Locale.forLanguageTag(l ?: "").isO3Language } catch (err: Exception) { LogFile.failed("PlayerActivity.lang3", err); l.orEmpty() } // why: an unreadable value reads as the default
         data class T(val g: Tracks.Group, val i: Int, val score: Int)
         val all = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { i ->
             val f = g.getTrackFormat(i)
@@ -677,7 +677,7 @@ class PlayerActivity : AppCompatActivity() {
         subSource = dataSource
         overlay?.release()
         overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs + mainStartMs } }
-        val accent = try { Color.parseColor(stream.optString("accent")) } catch (_: Exception) { Color.parseColor("#E50914") }
+        val accent = try { Color.parseColor(stream.optString("accent")) } catch (err: Exception) { LogFile.failed("PlayerActivity.onCreate", err); Color.parseColor("#E50914") } // why: an unreadable value reads as the default
         zoom = dev.icaruslab.marquee.player.Framing(playerView)
         subtitlesOnScreen()
         val next = stream.optJSONObject("next")
@@ -1082,7 +1082,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun focusName(v: View?): String =
-        if (v == null) "none" else if (v.id != View.NO_ID) try { resources.getResourceEntryName(v.id) } catch (_: Exception) { v.javaClass.simpleName } else v.javaClass.simpleName
+        if (v == null) "none" else if (v.id != View.NO_ID) try { resources.getResourceEntryName(v.id) } catch (err: Exception) { LogFile.failed("PlayerActivity", err); v.javaClass.simpleName } else v.javaClass.simpleName // why: an unreadable value reads as the default
 
     /**
      * The tracks a video starts with. Audio: the page's audio language (Stremio's Settings → Player), for files with
@@ -1153,7 +1153,7 @@ class PlayerActivity : AppCompatActivity() {
         val subs = files.map { FoundSub(it.optString("url"), it.optString("lang"), name, matched = true, loaded = true) }
         addedSubs += subs
         val want = stream.optString("subtitleLanguage")
-        fun lang3(l: String) = try { java.util.Locale.forLanguageTag(l).isO3Language } catch (_: Exception) { l }
+        fun lang3(l: String) = try { java.util.Locale.forLanguageTag(l).isO3Language } catch (err: Exception) { LogFile.failed("PlayerActivity.lang3", err); l } // why: an unreadable value reads as the default
         val first = files.indexOfFirst { (want.isNotEmpty() && lang3(it.optString("lang")) == lang3(want)) || it.optBoolean("start") }
         if (first < 0) return
         val sub = subs[first]
@@ -1392,7 +1392,7 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun sourceDead(why: String) {
         if (closed || deadHeld) return
-        val host = try { Uri.parse(playUrl).host } catch (_: Exception) { null }
+        val host = try { Uri.parse(playUrl).host } catch (err: Exception) { LogFile.failed("PlayerActivity.sourceDead", err); null } // why: an unreadable value reads as the default
         note("dead: $why (${host ?: "?"})")
         when {
             overlayUp -> { deadHeld = true; deadFinal = false }

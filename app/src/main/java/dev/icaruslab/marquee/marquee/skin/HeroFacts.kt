@@ -68,7 +68,7 @@ class HeroFacts(private val act: AppCompatActivity, private val tmdbScore: Boole
                     if (epName.isEmpty()) epName = v.optString("name").ifEmpty { v.optString("title") }.takeIf { it != "null" }.orEmpty()
                     epPlot = v.optString("overview").ifEmpty { v.optString("description") }.takeIf { it != "null" }.orEmpty()
                 }
-                val t = try { Tmdb.season(id, season)[number] } catch (_: Exception) { null }
+                val t = try { Tmdb.season(id, season)[number] } catch (err: Exception) { LogFile.failed("HeroFacts.lead", err); null } // why: no answer leaves this part out; the screen shows what it has
                 if (t != null) { epScore = t.score; if (epPlot.isEmpty()) epPlot = t.overview }
                 if (shown != key) return@launch
                 if (epPlot.isNotEmpty()) plot = epPlot

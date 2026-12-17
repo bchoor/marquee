@@ -253,15 +253,15 @@ object Api {
      * time, so a profile's add-ons never wait on the slowest one; with no copy kept, read now (10 s cap). Null when it can't be read.
      */
     suspend fun manifest(url: String): JSONObject? {
-        val stored = kept.getString(url, null)?.let { try { JSONObject(it) } catch (_: Exception) { null } }
-        val fresh = keepScope.async { try { get(url, 10_000).also { kept.edit().putString(url, it.toString()).apply() } } catch (_: Exception) { null } }
+        val stored = kept.getString(url, null)?.let { try { JSONObject(it) } catch (err: Exception) { LogFile.failed("Api.manifest", err); null } } // why: an unreadable value reads as the default
+        val fresh = keepScope.async { try { get(url, 10_000).also { kept.edit().putString(url, it.toString()).apply() } } catch (err: Exception) { LogFile.failed("Api.manifest", err); null } } // why: offline: the kept copy is used
         return stored ?: fresh.await()
     }
     fun init(context: Context) {
         prefs = context.getSharedPreferences("marquee", Context.MODE_PRIVATE)
         kept = context.getSharedPreferences("manifests", Context.MODE_PRIVATE)
         assets = context.applicationContext.assets
-        val named = try { android.provider.Settings.Global.getString(context.contentResolver, "device_name") } catch (_: Exception) { null }
+        val named = try { android.provider.Settings.Global.getString(context.contentResolver, "device_name") } catch (err: Exception) { LogFile.failed("Api.init", err); null } // why: an unreadable value reads as the default
         // headers carry printable ASCII only
         tvName = (named ?: tvName).filter { it in ' '..'~' }.trim().take(40).ifEmpty { "Marquee TV" }
         http = base().cache(okhttp3.Cache(java.io.File(context.cacheDir, "http"), 64L * 1024 * 1024))
@@ -315,7 +315,7 @@ object Api {
     /** The account's key once the code is approved, else null */
     suspend fun linkRead(code: String): String? = try {
         get("$LINK/read?type=Read&code=${URLEncoder.encode(code, "UTF-8")}").optJSONObject("result")?.optString("authKey")?.ifEmpty { null }
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("Api", err); null } // why: no answer leaves this part out; the screen shows what it has
 
     // ---- The account ----
     /** The emulator screen test (debug builds only) runs signed out on Stremio's public add-ons */
@@ -333,7 +333,7 @@ object Api {
         return JSONObject(assets.open("preview/$addon-$file.json").bufferedReader().use { it.readText() })
     }
     /** A sample file from the debug build's assets (TMDB answers for Discover in the emulator) */
-    fun previewAsset(name: String): JSONObject? = try { JSONObject(assets.open("preview/$name").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
+    fun previewAsset(name: String): JSONObject? = try { JSONObject(assets.open("preview/$name").bufferedReader().use { it.readText() }) } catch (err: Exception) { LogFile.failed("Api.previewAsset", err); null } // why: an unreadable value reads as the default
     val preview get() = dev.icaruslab.marquee.BuildConfig.DEBUG && authKey == null && !Nuvio.signedIn
 
     /** Signed in to Stremio or to a Nuvio account: either gives the app its add-ons */
@@ -346,7 +346,7 @@ object Api {
     /** The account's profiles as last read, its own first; empty for an account with one profile. */
     val stremioProfiles: List<StremioProfile>
         get() {
-            val a = try { JSONArray(Prefs.text("stremio_profiles").ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+            val a = try { JSONArray(Prefs.text("stremio_profiles").ifEmpty { "[]" }) } catch (err: Exception) { LogFile.failed("Api.previewAsset", err); JSONArray() } // why: an unreadable value reads as the default
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                 StremioProfile(it.optString("id"), it.optString("key"), it.optString("name"), it.optBoolean("master"), it.optBoolean("pin"))
             }
@@ -358,7 +358,7 @@ object Api {
     /** Reads the account's profiles from Stremio (getUser) and keeps them; an answer with no profiles clears them. */
     suspend fun pullStremioProfiles() {
         val key = authKey ?: return
-        val user = try { post("getUser", JSONObject().put("authKey", key)) as? JSONObject } catch (_: Exception) { null } ?: return
+        val user = try { post("getUser", JSONObject().put("authKey", key)) as? JSONObject } catch (err: Exception) { LogFile.failed("Api.pullStremioProfiles", err); null } ?: return // why: an unreadable value reads as the default
         val map = (user.optJSONObject("premiumPrefs") ?: user.optJSONObject("premium_prefs"))?.let { it.optJSONObject("userProfiles") ?: it.optJSONObject("user_profiles") }
         val own = user.optString("_id")
         val out = JSONArray()
@@ -382,7 +382,7 @@ object Api {
         val sub = subProfile() ?: return authKey
         Prefs.text("stremio_sub_${sub.id}").ifEmpty { null }?.let { return it }
         val master = authKey ?: return null
-        val r = try { post("premiumPrefs/authenticateProfile", JSONObject().put("authKey", master).put("profileId", sub.id).put("pin", "")) } catch (_: Exception) { return null }
+        val r = try { post("premiumPrefs/authenticateProfile", JSONObject().put("authKey", master).put("profileId", sub.id).put("pin", "")) } catch (err: Exception) { LogFile.failed("Api.libraryKey", err); return null } // why: an unreadable value reads as the default
         val k = ((r as? JSONObject)?.optString("authKey") ?: (r as? String)).orEmpty().ifEmpty { null } ?: return null
         Prefs.setTextQuiet("stremio_sub_${sub.id}", k)
         return k
@@ -400,7 +400,7 @@ object Api {
     }
 
     suspend fun addons(): List<Addon> {
-        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
+        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (err: Exception) { LogFile.failed("Api.addons", err); null } } // why: no answer leaves this part out; the screen shows what it has
             .also { if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Extensions.addons()
         // a Nuvio profile has its own add-ons, in the account's order; the Stremio profile has the Stremio account's
         if (!Extensions.isStremio(Extensions.profile)) return Nuvio.addons(Extensions.profile) + Extensions.addons()

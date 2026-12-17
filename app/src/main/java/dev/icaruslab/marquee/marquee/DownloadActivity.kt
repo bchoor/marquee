@@ -106,7 +106,7 @@ class DownloadActivity : AppCompatActivity() {
             }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (!done) {
-                    val read = try { withContext(Dispatchers.IO) { Downloads.fetch(listOf(hash)) }; true } catch (_: Exception) { false }
+                    val read = try { withContext(Dispatchers.IO) { Downloads.fetch(listOf(hash)) }; true } catch (err: Exception) { LogFile.failed("DownloadActivity.follow", err); false } // why: the caller shows that it could not read
                     // the server's word, else this TV's own note that it was sent (an extension can take a while to list it)
                     val st = Downloads.status(source)
                     if (st != null && !st.sent) listed = true

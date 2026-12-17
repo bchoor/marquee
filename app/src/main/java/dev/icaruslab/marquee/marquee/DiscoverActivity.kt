@@ -448,7 +448,7 @@ class DiscoverActivity : PageActivity() {
     }
 
     private fun restore() {
-        val j = try { JSONObject(prefs.getString("discover", null) ?: return) } catch (_: Exception) { return }
+        val j = try { JSONObject(prefs.getString("discover", null) ?: return) } catch (err: Exception) { LogFile.failed("DiscoverActivity.restore", err); return } // why: an unreadable value reads as the default
         like = j.optBoolean("like")
         filter = Tmdb.Filter(from = j.optInt("from"), to = j.optInt("to"), score = j.optDouble("score", 0.0))
         fun names(key: String) = j.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()

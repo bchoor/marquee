@@ -209,7 +209,7 @@ class ScrubMaker(
                 n += r
             }
             return if (n == length) out else out.copyOf(n)
-        } finally { try { d.close() } catch (_: Exception) {} }
+        } finally { try { d.close() } catch (_: Exception) {} } // why: cleanup: a failure to close changes nothing
     }
 
     /** What the last request for several pictures brought: (where in the film, the bytes) */
@@ -260,7 +260,7 @@ class ScrubMaker(
                     emptyList()
                 }
             }
-        } finally { try { d.close() } catch (_: Exception) {} }
+        } finally { try { d.close() } catch (_: Exception) {} } // why: cleanup: a failure to close changes nothing
     }
 
     /** Reads the answer to its end, at most [max] bytes (more is not what was asked for: none of it is kept) */
@@ -321,10 +321,10 @@ class ScrubMaker(
         var start: Array<ByteArray?>? = null
         var startReal: LongArray? = null
         if (server && !fresh) {
-            val had = try { askServer() } catch (_: Exception) { null }
+            val had = try { askServer() } catch (err: Exception) { LogFile.failed("ScrubMaker.run", err); null } // why: no server copy: the pictures are made on the TV
             val pictures = had?.bytes?.let { ScrubThumbs.parse(it) }
             // the real times of the keyframes the pictures are of (a set made before they were kept has none: slot times)
-            if (pictures != null) pictures.real = try { askTimes(false, pictures.count) } catch (_: Exception) { null }
+            if (pictures != null) pictures.real = try { askTimes(false, pictures.count) } catch (err: Exception) { LogFile.failed("ScrubMaker.run", err); null } // why: no answer leaves this part out; the screen shows what it has
             if (pictures != null) onPictures(pictures)
             if (pictures != null && had?.final == true) {
                 log("reuse: the server had ${pictures.count} pictures, scrub read ${reads.scrubBytes.get()} bytes in ${reads.scrubOpens.get()} opens")
@@ -332,9 +332,9 @@ class ScrubMaker(
                 return
             }
             // the pictures an earlier play made before it was closed
-            start = try { askPart() } catch (_: Exception) { null }
+            start = try { askPart() } catch (err: Exception) { LogFile.failed("ScrubMaker.run", err); null } // why: no answer leaves this part out; the screen shows what it has
             if (start != null) {
-                startReal = try { askTimes(true, start.size) } catch (_: Exception) { null }
+                startReal = try { askTimes(true, start.size) } catch (err: Exception) { LogFile.failed("ScrubMaker.run", err); null } // why: no answer leaves this part out; the screen shows what it has
                 val n = start.count { it != null }
                 showSpots(start, startReal ?: LongArray(start.size) { -1L })
                 progress = Progress(n, start.size, waiting = true)
@@ -366,8 +366,8 @@ class ScrubMaker(
                 else "no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
             make(keys, codec, gl, length, indexBytes, start, startReal)
         } finally {
-            try { codec?.stop() } catch (_: Throwable) {}
-            try { codec?.release() } catch (_: Throwable) {}
+            try { codec?.stop() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
+            try { codec?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
             gl?.release()
             keys.close()
         }
@@ -581,14 +581,14 @@ class ScrubMaker(
 
     private fun putPart(bif: ByteArray, length: Long, times: ByteArray): Int {
         val code = put(serverUrl(length, ".part.bif") ?: return -1, bif)
-        if (code == 200) try { put(serverUrl(length, ".part.times") ?: return code, times) } catch (_: Exception) {}
+        if (code == 200) try { put(serverUrl(length, ".part.times") ?: return code, times) } catch (err: Exception) { LogFile.failed("scrub times save", err) }
         return code
     }
 
     private fun sendToServer(bif: ByteArray, length: Long, times: ByteArray): Int {
         val u = serverUrl(length)?.let { if (fresh) it.newBuilder().addQueryParameter("replace", "1").build() else it } ?: return -1
         val code = put(u, bif)
-        if (code == 200) try { put(serverUrl(length, ".times") ?: return code, times) } catch (_: Exception) {}
+        if (code == 200) try { put(serverUrl(length, ".times") ?: return code, times) } catch (err: Exception) { LogFile.failed("scrub times save", err) }
         return code
     }
 
@@ -1104,7 +1104,7 @@ class ScrubMaker(
     /** The TV's Dolby Vision decoders that read profile 5 (none on most TVs and on the emulator) */
     private fun dvDecoders() = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
         !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(DV, ignoreCase = true) } &&
-            try { info.getCapabilitiesForType(DV).profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn } } catch (_: Exception) { false }
+            try { info.getCapabilitiesForType(DV).profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn } } catch (err: Exception) { LogFile.failed("ScrubMaker.dvDecoders", err); false } // why: an unreadable value reads as the default
     }
 
     /** A profile 5 HEVC track as the Dolby Vision decoder takes it; no Dolby Vision decoder at all: no pictures */
@@ -1142,7 +1142,7 @@ class ScrubMaker(
             } catch (e: Throwable) {
                 log(if (mime == DV) "dv decoder: refused ${info.name} ${e.javaClass.simpleName}${(e as? MediaCodec.CodecException)?.let { " ${it.errorCode}" } ?: ""}"
                     else "decoder ${info.name} refused: ${e.javaClass.simpleName}")
-                try { c?.release() } catch (_: Throwable) {}
+                try { c?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
             }
         }
         return null
@@ -1290,7 +1290,7 @@ class ScrubMaker(
         fun expect() { synchronized(lock) { ready = false } }
 
         /** A frame that came too late: latched and thrown away, so the next spot never shows it */
-        fun drop() { try { st.updateTexImage() } catch (_: Throwable) {} }
+        fun drop() { try { st.updateTexImage() } catch (_: Throwable) {} } // why: cleanup: a failure to close changes nothing
 
         fun await(ms: Long): Boolean {
             val until = SystemClock.elapsedRealtime() + ms
@@ -1330,7 +1330,7 @@ class ScrubMaker(
         }
 
         fun release() {
-            try { surface.release(); st.release() } catch (_: Throwable) {}
+            try { surface.release(); st.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             EGL14.eglDestroySurface(display, pbuffer)
             EGL14.eglDestroyContext(display, context)

@@ -70,7 +70,7 @@ object Downloads {
                 knownAt = System.currentTimeMillis()
                 knownFor = a
             }
-        } catch (_: Exception) {}
+        } catch (err: Exception) { LogFile.failed("extensions read", err) }
     }
 
     /** Whether this build and server can download a [kind] ("movie", "episode", "event") */
@@ -94,7 +94,7 @@ object Downloads {
             }
             (if (long) slow else http).newCall(b.build()).execute().use { r ->
                 val text = r.body?.string().orEmpty().trim()
-                val why = try { JSONObject(text).optString("error") } catch (_: Exception) { "" }.trim()
+                val why = try { JSONObject(text).optString("error") } catch (err: Exception) { LogFile.failed("Downloads.call", err); "" }.trim() // why: an unreadable value reads as the default
                 if (r.code == 404 && soft) return@use null
                 // a route this server doesn't have answers a bare 404 (no error text)
                 if ((r.code == 404 || r.code == 405) && why.isEmpty()) throw Unsupported()
@@ -217,7 +217,7 @@ object Downloads {
     suspend fun progress(keys: List<String>, f: Found?): Progress {
         val queued = queue(keys).firstOrNull { it.item in keys || it.key in keys }
         if (queued == null) {
-            val has = try { f != null && fresh(f)?.hasFile == true } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (_: Exception) { false }
+            val has = try { f != null && fresh(f)?.hasFile == true } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (err: Exception) { LogFile.failed("Downloads.progress", err); false } // why: no answer leaves this part out; the screen shows what it has
             return Progress(if (has) "✓ Downloaded · ${Emby.serverName} adds it shortly" else null, has)
         }
         return progressOf(queued)
@@ -404,7 +404,7 @@ object Downloads {
                     if (extensions().none { it.send }) refreshExtensions()
                     if (extensions().any { it.send }) fetch(keys)
                 }
-            } catch (_: Exception) { return@launch }
+            } catch (err: Exception) { LogFile.failed("Downloads.refresh", err); return@launch } // why: no answer: the card keeps its last state
             keys.forEach { sentStatus(it) } // drops the notes that ran out
             if (keys.any { (seen[it] to sent.containsKey(it)) != before[it] }) changed()
         }

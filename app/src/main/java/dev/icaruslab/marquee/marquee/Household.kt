@@ -45,7 +45,7 @@ object Household {
         scope.launch {
             try {
                 MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/household").put(body.toRequestBody(JSON)).build()).execute().close()
-            } catch (_: Exception) {}
+            } catch (err: Exception) { LogFile.failed("household save", err) }
         }
     }
 
@@ -61,7 +61,7 @@ object Household {
                     else -> null
                 }
             }
-        } catch (_: Exception) { null } ?: return@withContext false
+        } catch (err: Exception) { LogFile.failed("Household.pull", err); null } ?: return@withContext false // why: an unreadable value reads as the default
         // the server is the source of truth: this TV takes its copy on every pull, and writes only after a user edit
         val cur = MarqueeServer.normal(MarqueeServer.address)
         Prefs.setText("household_server", cur)

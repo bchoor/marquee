@@ -41,8 +41,8 @@ object Session {
 
     /** The account's add-ons, fetched again when the app was restarted on a later screen */
     suspend fun ensureAddons(): List<Addon> {
-        if (addons.isEmpty()) addons = try { addonsComing?.takeIf { !it.isCancelled }?.await() ?: Api.addons() } catch (_: Exception) { emptyList() }
-        if (Play.library.isEmpty()) try { Play.library = Play.readLibrary().associateBy { it.optString("_id") }.toMutableMap() } catch (_: Exception) { }
+        if (addons.isEmpty()) addons = try { addonsComing?.takeIf { !it.isCancelled }?.await() ?: Api.addons() } catch (err: Exception) { LogFile.failed("Session.ensureAddons", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
+        if (Play.library.isEmpty()) try { Play.library = Play.readLibrary().associateBy { it.optString("_id") }.toMutableMap() } catch (err: Exception) { LogFile.failed("Session.ensureAddons", err) } // why: no library yet: rows draw without progress; Home reads it again
         return addons
     }
 
@@ -83,9 +83,9 @@ object Session {
         var got: JSONObject? = null
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
             val url = a.url("meta", type, id)
-            var m = try { Api.read(url, 10_000) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: continue
+            var m = try { Api.read(url, 10_000) { it.optJSONObject("meta") } } catch (err: Exception) { LogFile.failed("Session.meta", err); null } ?: continue // why: an unreadable value reads as the default
             // a show's answer with no episodes may be a partial one kept on the TV for a day: ask that add-on again, past the kept copy
-            if (type == "series" && !episodes(m)) m = try { Api.read(url, 10_000, fresh = true) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: m
+            if (type == "series" && !episodes(m)) m = try { Api.read(url, 10_000, fresh = true) { it.optJSONObject("meta") } } catch (err: Exception) { LogFile.failed("Session.meta", err); null } ?: m // why: an unreadable value reads as the default
             val base = got ?: m.also { got = it }
             if (base !== m) {
                 for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
@@ -174,7 +174,7 @@ object Session {
      */
     const val UP_NEXT = "Up next"
     fun continueWatching(library: Collection<JSONObject>, trakt: List<Pair<Item, Long>> = emptyList()): List<Item> {
-        fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (_: Exception) { 0L }
+        fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (err: Exception) { LogFile.failed("Session.ms", err); 0L } // why: an unreadable value reads as the default
         val mine = library
             .filter { !it.optBoolean("removed") && ((it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 || it.optBoolean("upNext")) }
             .map { e ->
@@ -229,7 +229,7 @@ object Session {
         val season = parts[parts.size - 2].toIntOrNull() ?: return
         val number = parts.last().toIntOrNull() ?: return
         captionScope.launch {
-            val score = try { Tmdb.season(item.id.substringBefore(':'), season)[number]?.score.orEmpty() } catch (_: Exception) { null }
+            val score = try { Tmdb.season(item.id.substringBefore(':'), season)[number]?.score.orEmpty() } catch (err: Exception) { LogFile.failed("Session.findEpisodeScore", err); null } // why: no answer leaves this part out; the screen shows what it has
             askingScore.remove(item.videoId)
             if (score != null) { episodeScores[item.videoId] = score; withContext(Dispatchers.Main) { done() } }
         }

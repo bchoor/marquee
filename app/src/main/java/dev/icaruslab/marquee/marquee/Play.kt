@@ -120,7 +120,7 @@ object Play : PlaybackBus.Listener {
     suspend fun info(type: String, id: String, videoId: String, poster: String, name: String): dev.icaruslab.marquee.PlayerControls.Info? = offMain {
         val m = Session.meta(type, id) ?: return@offMain null
         val ep = if (type == "series") m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId } else null
-        fun day(v: String) = try { java.time.LocalDate.parse(v.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) } catch (_: Exception) { "" }
+        fun day(v: String) = try { java.time.LocalDate.parse(v.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) } catch (err: Exception) { LogFile.failed("Play.day", err); "" } // why: an unreadable value reads as the default
         fun cast(o: JSONObject?) = o?.optJSONArray("cast").strings().take(3).joinToString(", ")
         fun rating(v: String) = v.takeIf { it.isNotEmpty() && it != "null" && it != "0" }?.let { "★ $it" }.orEmpty()
         val show = m.optString("name").ifEmpty { name }
@@ -334,7 +334,7 @@ object Play : PlaybackBus.Listener {
     fun sameLanguage(code: String, want: String): Boolean {
         val c = code.lowercase()
         if (c == want) return true
-        return try { Locale.forLanguageTag(c).isO3Language == Locale.forLanguageTag(want).isO3Language } catch (_: Exception) { false }
+        return try { Locale.forLanguageTag(c).isO3Language == Locale.forLanguageTag(want).isO3Language } catch (err: Exception) { LogFile.failed("Play.sameLanguage", err); false } // why: an unreadable value reads as the default
     }
 
     /** What this episode is playing from, so the next one keeps the same add-on and resolution */
@@ -348,10 +348,10 @@ object Play : PlaybackBus.Listener {
         val addons = Session.ensureAddons().filter { it.supports("stream", item.type, videoId) && Prefs.streamsOn(it.id) }
         return addons.map { a ->
             scope.async(Dispatchers.IO) {
-                withTimeoutOrNull(20_000) { try { Api.read(a.streamUrl(item.type, videoId)) { j -> j.optJSONArray("streams").objects().map { Source(a, it) } } } catch (_: Exception) { null } }.orEmpty()
+                withTimeoutOrNull(20_000) { try { Api.read(a.streamUrl(item.type, videoId)) { j -> j.optJSONArray("streams").objects().map { Source(a, it) } } } catch (err: Exception) { LogFile.failed("Play.sourcesFor", err); null } }.orEmpty() // why: an unreadable value reads as the default
             }
         }.awaitAll().flatten().filter { it.url.isNotEmpty() } +
-            withTimeoutOrNull(15_000) { try { Emby.sources(item, videoId) } catch (_: Exception) { null } }.orEmpty()
+            withTimeoutOrNull(15_000) { try { Emby.sources(item, videoId) } catch (err: Exception) { LogFile.failed("Play.sourcesFor", err); null } }.orEmpty() // why: no answer leaves this part out; the screen shows what it has
     }
 
     /**
@@ -363,7 +363,7 @@ object Play : PlaybackBus.Listener {
         Toast.makeText(app, "Loading ${n.label}…", Toast.LENGTH_SHORT).show()
         val ready = prefetch?.takeIf { it.first == n.videoId }?.second
         prefetch = null
-        val found = (if (ready != null && ready.isCompleted) try { ready.await() } catch (_: Exception) { null } else null)
+        val found = (if (ready != null && ready.isCompleted) try { ready.await() } catch (err: Exception) { LogFile.failed("Play.playNext", err); null } else null) // why: a failed early ask is asked again below
             ?.takeIf { it.isNotEmpty() } ?: run { ready?.cancel(); sourcesFor(item, n.videoId) }
         val ranked = Source.limited(found)
         candidates = ranked
@@ -400,7 +400,7 @@ object Play : PlaybackBus.Listener {
 
     fun language(code: String): String = try {
         Locale.forLanguageTag(code).displayLanguage.ifEmpty { code }
-    } catch (_: Exception) { code }
+    } catch (err: Exception) { LogFile.failed("Play", err); code } // why: an unreadable value reads as the default
 
     /** The trailer being looked up now: a second press while it loads joins it instead of opening a second player */
     private var trailerLoading: Job? = null
@@ -488,12 +488,12 @@ object Play : PlaybackBus.Listener {
     fun toNuvio(entry: JSONObject, finished: Boolean = false) {
         if (!Nuvio.signedIn || Extensions.isStremio(Extensions.profile)) return
         val key = Extensions.profile
-        scope.launch { try { Nuvio.saveProgress(key, entry, finished); note("nuvio progress ${entry.optString("_id")} at ${entry.optJSONObject("state")?.optLong("timeOffset")}") } catch (_: Exception) { } }
+        scope.launch { try { Nuvio.saveProgress(key, entry, finished); note("nuvio progress ${entry.optString("_id")} at ${entry.optJSONObject("state")?.optLong("timeOffset")}") } catch (err: Exception) { LogFile.failed("Play.toNuvio", err) } }
     }
 
     /** Reads My List's Nuvio and Trakt parts again (the Stremio library's is read with the library itself) */
     suspend fun refreshList() {
-        if (onNuvio) nuvioList = try { Nuvio.library(Extensions.profile) } catch (_: Exception) { nuvioList }
+        if (onNuvio) nuvioList = try { Nuvio.library(Extensions.profile) } catch (err: Exception) { LogFile.failed("Play.refreshList", err); nuvioList } // why: no answer leaves this part out; the screen shows what it has
         if (Trakt.signedIn) traktList = Trakt.watchlist() ?: traktList
     }
 
@@ -512,7 +512,7 @@ object Play : PlaybackBus.Listener {
                 library[item.id] = entry
             }
             done(true)
-        } catch (_: Exception) { done(false) }
+        } catch (err: Exception) { LogFile.failed("Play.setWatchlist", err); done(false) } // why: the caller is told it failed (done false)
     }
 
     /** A watched film leaves My List everywhere it is: Trakt and the Nuvio profile's list (the Stremio entry is put removed by the caller) */
@@ -520,7 +520,7 @@ object Play : PlaybackBus.Listener {
         Trakt.setWatchlist(item, false)
         traktList = traktList?.filter { it.id != item.id }
         if (onNuvio && nuvioList?.any { it.id == item.id } == true) scope.launch {
-            try { Nuvio.setInLibrary(Extensions.profile, item, false) } catch (_: Exception) { }
+            try { Nuvio.setInLibrary(Extensions.profile, item, false) } catch (err: Exception) { LogFile.failed("account list remove", err) }
         }
         nuvioList = nuvioList?.filter { it.id != item.id }
     }
@@ -574,7 +574,7 @@ object Play : PlaybackBus.Listener {
         toNuvio(entry)
         scope.launch {
             try { Api.libraryPut(entry); done(true) }
-            catch (_: Exception) { before?.let { library[id] = it }; done(false) }
+            catch (err: Exception) { LogFile.failed("Play.save", err); before?.let { library[id] = it }; done(false) } // why: the change is rolled back and the caller told (done false)
         }
     }
 
@@ -610,7 +610,7 @@ object Play : PlaybackBus.Listener {
         entry.getJSONObject("state").put("lastWatched", Api.now()).put("timeOffset", positionMs)
             .put("duration", durationMs).put("video_id", playingVideo)
         library[item.id] = entry
-        if (pauseSent) { note("library put (pause)"); scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }; toNuvio(entry) }
+        if (pauseSent) { note("library put (pause)"); scope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }; toNuvio(entry) }
     }
 
     /** What the next launch reopens if the app dies while this video plays; set again when it plays on after Home */
@@ -632,7 +632,7 @@ object Play : PlaybackBus.Listener {
      * for the profile that was watching, from the spot this TV last kept. Once per interruption.
      */
     fun catchUp() {
-        val j = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() }?.let { try { JSONObject(it) } catch (_: Exception) { null } }
+        val j = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() }?.let { try { JSONObject(it) } catch (err: Exception) { LogFile.failed("Play.catchUp", err); null } } // why: an unreadable value reads as the default
         // only a play from an earlier run of the app: Home opening again while this run plays is no crash
         val skip = when {
             j == null -> "nothing kept"
@@ -657,8 +657,8 @@ object Play : PlaybackBus.Listener {
     fun resumeInterrupted(context: android.content.Context): Boolean {
         val saved = Prefs.text(INTERRUPTED).takeIf { it.isNotEmpty() } ?: return false
         Prefs.setText(INTERRUPTED, "")
-        val j = try { JSONObject(saved) } catch (_: Exception) { return false }
-        val stream = try { JSONObject(j.optString("stream")) } catch (_: Exception) { return false }
+        val j = try { JSONObject(saved) } catch (err: Exception) { LogFile.failed("Play.resumeInterrupted", err); return false } // why: an unreadable value reads as the default
+        val stream = try { JSONObject(j.optString("stream")) } catch (err: Exception) { LogFile.failed("Play.resumeInterrupted", err); return false } // why: an unreadable value reads as the default
         val o = j.optJSONObject("item") ?: return false
         val item = Item(o.optString("id"), o.optString("type"), o.optString("name"), o.optString("poster"),
             o.optString("background"), o.optString("description"), o.optString("year"))
@@ -742,7 +742,7 @@ object Play : PlaybackBus.Listener {
         if (done && item.type == "movie") entry.put("removed", true)
         library[item.id] = entry
         note("library put (close)")
-        scope.launch { try { Api.libraryPut(entry) } catch (_: Exception) { } }
+        scope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("Play.onClosed", err) } }
         toNuvio(entry, finished = done && item.type == "series")
         keep("progress") {
             if (done && item.type == "movie") offList(item)

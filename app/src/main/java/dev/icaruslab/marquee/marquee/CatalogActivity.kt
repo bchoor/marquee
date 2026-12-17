@@ -52,7 +52,7 @@ class CatalogActivity : PageActivity() {
                         Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() && it.poster.isNotEmpty() }
                             .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
-                    } catch (_: Exception) { null }
+                    } catch (err: Exception) { LogFile.failed("CatalogActivity.onCreate", err); null } // why: no answer leaves this part out; the screen shows what it has
                 }.orEmpty()
                 val seen = items.map { it.id }.toSet()
                 val fresh = page.filter { it.id !in seen }

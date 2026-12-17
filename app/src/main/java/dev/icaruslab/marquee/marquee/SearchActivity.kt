@@ -499,7 +499,7 @@ class SearchActivity : PageActivity() {
                         Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() }
                             .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
-                    } catch (_: Exception) { null }
+                    } catch (err: Exception) { LogFile.failed("SearchActivity.genreTitles", err); null } // why: no answer leaves this part out; the screen shows what it has
                 }.orEmpty()
             }
         }.awaitAll().flatten().distinctBy { it.id }
@@ -521,7 +521,7 @@ class SearchActivity : PageActivity() {
         suggestJob = lifecycleScope.launch {
             kotlinx.coroutines.delay(SUGGEST_PAUSE_MS)
             if (tmdbSuggestions?.first != q) launch {
-                val got = try { Tmdb.suggest(q, SUGGESTIONS) } catch (_: Exception) { emptyList() }
+                val got = try { Tmdb.suggest(q, SUGGESTIONS) } catch (err: Exception) { LogFile.failed("SearchActivity.askSuggestions", err); emptyList() }
                 if (box.text.toString().trim() == q) { tmdbSuggestions = q to got; suggest() }
             }
             if (q.length >= CHARACTER_MIN && Tmdb.enabled && characters?.first != q) launch {
@@ -802,7 +802,7 @@ class SearchActivity : PageActivity() {
                             Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
                                 .map(Item::from).filter { it.id.isNotEmpty() }
                                 .map { if (it.type.isEmpty()) it.copy(type = c.type) else it }.let { exactFirst(it, q) } }
-                        } catch (_: Exception) { null }
+                        } catch (err: Exception) { LogFile.failed("SearchActivity.addCollections", err); null } // why: no answer leaves this part out; the screen shows what it has
                     }
                 } finally { answered++; paintCount() }
                 arrived.send(c to got)

@@ -69,13 +69,13 @@ object Extensions {
                         m?.optJSONArray("capabilities").strings().contains("signin"))
                 }.filter { it.id.isNotEmpty() }
             }
-        } catch (_: Exception) { emptyList() }
+        } catch (err: Exception) { LogFile.failed("Extensions.list", err); emptyList() } // why: an unreadable value reads as the default
     }
 
     /** The turned-on extensions as add-ons, after the account's own; an extension that is down is left out */
     suspend fun addons(): List<Addon> = on.mapNotNull { (id, _) ->
         val url = "$base/extensions/$id/stremio/manifest.json"
-        try { Api.read(url, 10_000) { Addon(url, it) } } catch (_: Exception) { null }
+        try { Api.read(url, 10_000) { Addon(url, it) } } catch (err: Exception) { LogFile.failed("Extensions.addons", err); null } // why: no answer leaves this part out; the screen shows what it has
     }
 
     // ---- Sign-in (device code) ----
@@ -88,17 +88,17 @@ object Extensions {
                 if (!r.isSuccessful) return@use false to ""
                 JSONObject(r.body?.string().orEmpty()).let { it.optBoolean("signed_in") to it.optString("account") }
             }
-        } catch (_: Exception) { false to "" }
+        } catch (err: Exception) { LogFile.failed("Extensions.signedIn", err); false to "" } // why: not reachable: shown as signed out
     }
 
     suspend fun signInStart(id: String): Code? = withContext(Dispatchers.IO) {
         try { post("$base/extensions/$id/signin/start", JSONObject())?.let { Code(it.optString("code"), it.optString("url"), it.optInt("interval_s", 5).coerceIn(2, 30)) } }
-        catch (_: Exception) { null }
+        catch (err: Exception) { LogFile.failed("Extensions.signInStart", err); null } // why: no answer leaves this part out; the screen shows what it has
     }
 
     /** "pending", "done", "expired" or "error" */
     suspend fun signInPoll(id: String): String = withContext(Dispatchers.IO) {
-        try { post("$base/extensions/$id/signin/poll", JSONObject())?.optString("state")?.ifEmpty { null } ?: "error" } catch (_: Exception) { "error" }
+        try { post("$base/extensions/$id/signin/poll", JSONObject())?.optString("state")?.ifEmpty { null } ?: "error" } catch (err: Exception) { LogFile.failed("Extensions.signInPoll", err); "error" } // why: an unreadable value reads as the default
     }
 
     // ---- Progress ----
@@ -114,7 +114,7 @@ object Extensions {
         val episode = f[f.size - 1].toIntOrNull() ?: return
         val body = JSONObject().put("series", f.dropLast(2).joinToString(":")).put("season", season).put("episode", episode)
             .put("ms", ms).put("duration_ms", durationMs)
-        scope.launch { try { post("$base/extensions/$id/stream/progress", body) } catch (_: Exception) { } }
+        scope.launch { try { post("$base/extensions/$id/stream/progress", body) } catch (err: Exception) { LogFile.failed("extension progress report", err) } }
     }
 
     private fun post(url: String, body: JSONObject): JSONObject? =

@@ -82,7 +82,7 @@ object Emby {
         userId = ""
         kind = ""
         // answered without a sign-in; only Jellyfin names itself in ProductName (Emby is retired)
-        val info = try { obj("/System/Info/Public") } catch (_: Exception) { JSONObject() }
+        val info = try { obj("/System/Info/Public") } catch (err: Exception) { LogFile.failed("Emby.signIn", err); JSONObject() } // why: an unreadable value reads as the default
         if (info.length() > 0 && !info.optString("ProductName").contains("jellyfin", true)) throw ApiError("that isn't a Jellyfin server")
         val r = call("/Users/AuthenticateByName", JSONObject().put("Username", user).put("Pw", password)) as JSONObject
         keepSession(r, user)
@@ -108,7 +108,7 @@ object Emby {
     /** Asks [serverUrl] for a Quick Connect code (the server must have Quick Connect on) */
     suspend fun quickConnectStart(serverUrl: String): QuickCode {
         val base = serverUrl.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
-        val info = try { call("/System/Info/Public", base = base, tok = "") as? JSONObject ?: JSONObject() } catch (_: Exception) { JSONObject() }
+        val info = try { call("/System/Info/Public", base = base, tok = "") as? JSONObject ?: JSONObject() } catch (err: Exception) { LogFile.failed("Emby.quickConnectStart", err); JSONObject() } // why: an unreadable value reads as the default
         if (info.length() > 0 && !info.optString("ProductName").contains("jellyfin", true)) throw ApiError("that isn't a Jellyfin server")
         // a server with Quick Connect off refuses the code
         val r = try { call("/QuickConnect/Initiate", JSONObject(), base, "") as JSONObject } catch (e: ApiError) {
@@ -139,8 +139,8 @@ object Emby {
     /** This TV's sign-in as Nuvio keeps a media server (its "jellyfin" entry), or null when signed out */
     suspend fun synced(): JSONObject? {
         if (!signedIn) return null
-        val info = try { obj("/System/Info/Public") } catch (_: Exception) { JSONObject() }
-        val views = try { obj("/Users/$userId/Views").optJSONArray("Items") } catch (_: Exception) { null } ?: org.json.JSONArray()
+        val info = try { obj("/System/Info/Public") } catch (err: Exception) { LogFile.failed("Emby.synced", err); JSONObject() } // why: an unreadable value reads as the default
+        val views = try { obj("/Users/$userId/Views").optJSONArray("Items") } catch (err: Exception) { LogFile.failed("Emby.synced", err); null } ?: org.json.JSONArray() // why: an unreadable value reads as the default
         val libs = org.json.JSONArray()
         for (i in 0 until views.length()) {
             val v = views.optJSONObject(i) ?: continue
@@ -195,7 +195,7 @@ object Emby {
             if (closed) return
             current = socketClient.newWebSocket(Request.Builder().url(base + path + query).build(), object : okhttp3.WebSocketListener() {
                 override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
-                    val type = try { JSONObject(text).optString("MessageType") } catch (_: Exception) { "" }
+                    val type = try { JSONObject(text).optString("MessageType") } catch (err: Exception) { LogFile.failed("Emby.onMessage", err); "" } // why: an unreadable value reads as the default
                     when (type) {
                         "LibraryChanged" -> changed()
                         // Jellyfin closes a socket that never says it's alive
@@ -278,7 +278,7 @@ object Emby {
 
     /** Marks a movie or an episode played on the server, so its own Continue watching drops it too. Quiet when it isn't there */
     suspend fun markPlayed(item: Item, videoId: String) {
-        try { for (id in itemIds(item, videoId)) call("/Users/$userId/PlayedItems/$id", JSONObject()) } catch (_: Exception) { }
+        try { for (id in itemIds(item, videoId)) call("/Users/$userId/PlayedItems/$id", JSONObject()) } catch (err: Exception) { LogFile.failed("media server watched mark", err) }
     }
 
     /** One Emby file as a source: its streams written out the way add-ons describe theirs, so the same ranking reads it */
