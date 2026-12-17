@@ -157,6 +157,17 @@ class PlayerControls(
     var barNote: String? = null
     /** Fast start: whether the film's end index is in ("Waiting", "Ready", "None in file"), for the Connection column; null: no row */
     var endIndex: (() -> String?)? = null
+    /** The film's chapters as its file names them (FileChapters); empty: none, and no Chapters button or strip */
+    var chapters: List<dev.icaruslab.marquee.marquee.Chapter> = emptyList()
+        set(value) { field = value; chaptersIn() }
+    /** The chapter strip is open with this chapter picked; null: closed */
+    private var chapterAt: Int? = null
+    private val chapterButton: View = activity.findViewById(R.id.ctl_chapters)
+    private val chapterStrip: View = activity.findViewById(R.id.chapter_strip)
+    private val chapterCards: android.widget.LinearLayout = activity.findViewById(R.id.chapter_cards)
+    private val chapterCount: TextView = activity.findViewById(R.id.chapter_count)
+    private val scrubChapter: TextView = activity.findViewById(R.id.scrub_chapter)
+    private val controlsRow: View = activity.findViewById(R.id.controls_row)
     /** True while the timeline is being moved (a spot chosen, not yet played) */
     val scrubbing get() = scrubTo != null
     /** Called when the timeline starts being moved */
@@ -233,7 +244,7 @@ class PlayerControls(
     /** Going away by themselves after HIDE_AFTER_MS without a key, unless a menu is open */
     private val hide = Runnable {
         // (a spot chosen but not yet jumped to stays on screen until OK or Back)
-        if (panelOpen || scrubTo != null) return@Runnable
+        if (panelOpen || scrubTo != null || chapterAt != null) return@Runnable
         hiddenAt = android.os.SystemClock.uptimeMillis()
         hide()
     }
@@ -249,7 +260,7 @@ class PlayerControls(
         if (up) ticker.post(tick)
     }
 
-    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_subtitles, R.id.ctl_settings, R.id.ctl_sources, R.id.ctl_external)
+    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_chapters, R.id.ctl_stats, R.id.ctl_subtitles, R.id.ctl_settings, R.id.ctl_sources, R.id.ctl_external)
         .map { activity.findViewById<View>(it) }
 
     override val visible get() = root.visibility == View.VISIBLE && !jumpOnly
@@ -333,6 +344,9 @@ class PlayerControls(
         click(R.id.ctl_next) { leave(true) }
         click(R.id.ctl_live) { leave(true) }
         click(R.id.ctl_info) { toggleInfo() }
+        click(R.id.ctl_chapters) { line.isFocusable = true; line.requestFocus(); openChapters() }
+        scrubChapter.setTextColor(dev.icaruslab.marquee.marquee.Ui.TEXT)
+        chapterCount.setTextColor(dev.icaruslab.marquee.marquee.Ui.MUTED)
         activity.findViewById<View>(R.id.ctl_next).visibility = if (hasNext) View.VISIBLE else View.GONE
         click(R.id.ctl_stats) { showStats(it) }
         click(R.id.ctl_subtitles) { showSubtitles(it) }
@@ -344,6 +358,7 @@ class PlayerControls(
         // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s. Only the head and its picture move, and
         // the video plays on where it was: OK jumps there (and hides the controls), Back drops the spot (cancelScrub)
         line.setOnKeyListener { _, code, event ->
+            if (chapterKey(code, event)) return@setOnKeyListener true
             val direction = when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
                 KeyEvent.KEYCODE_DPAD_RIGHT -> +1
@@ -420,6 +435,7 @@ class PlayerControls(
     }
 
     override fun cancelScrub(): Boolean {
+        if (chapterAt != null) { closeChapters(); Timber.tag("MarqueeChapters").i("strip closed by Back, stays at ${exo.currentPosition}"); poke(); return true }
         val was = scrubTo ?: return false
         scrubTo = null
         cardUntil = 0L
@@ -482,6 +498,7 @@ class PlayerControls(
     override fun hide() {
         if (LogFile.debugLogging && visible) Timber.tag("MarqueeLive").d("controls hidden by " + Throwable().stackTrace.drop(1).take(3).joinToString(" < ") { it.methodName + ":" + it.lineNumber })
         // a spot chosen but not jumped to (no OK) is dropped: the video stays where it is
+        if (chapterAt != null) closeChapters()
         if (scrubTo != null) { scrubTo = null; cardUntil = 0L; (chrome + listOfNotNull(clock)).forEach { it.animate().cancel(); it.alpha = 1f } }
         closePanel()
         infoShown(false)
@@ -496,17 +513,128 @@ class PlayerControls(
 
     override fun release() = ticker.removeCallbacksAndMessages(null)
 
+    // ---- chapters: a strip of every chapter over the timeline; the rest of the controls stay where they are ----
+    /** The length the chapter gaps were drawn for (they are drawn again once the length is known or changes) */
+    private var markedFor = -1L
+
+    /** The chapter playing at [ms]; -1 when the film has none */
+    private fun chapterOf(ms: Long): Int = chapters.indexOfLast { it.startMs <= ms }.let { if (it < 0 && chapters.isNotEmpty()) 0 else it }
+
+    private fun chapterLabel(i: Int) = chapters[i].name.ifEmpty { "Chapter ${i + 1}" }.let { "${i + 1} · $it" }
+
+    /** The chapters came in: the button shows, the timeline gets its gaps and the strip its cards */
+    private fun chaptersIn() {
+        markedFor = -1L
+        chapterButton.visibility = if (chapters.isNotEmpty()) View.VISIBLE else View.GONE
+        chapterCards.removeAllViews()
+        for ((i, c) in chapters.withIndex()) {
+            val card = android.widget.LinearLayout(activity).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            val pic = android.widget.ImageView(activity).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(dev.icaruslab.marquee.marquee.Ui.SURFACE_2) }
+                clipToOutline = true
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            card.addView(pic, android.widget.LinearLayout.LayoutParams(dp(CARD_W), dp(CARD_W * 9 / 16)))
+            card.addView(TextView(activity).apply { text = chapterLabel(i); textSize = 15f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(dev.icaruslab.marquee.marquee.Ui.TEXT); setPadding(0, dp(6), 0, 0) },
+                android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            card.addView(TextView(activity).apply { text = time(c.startMs); textSize = 13f; setTextColor(dev.icaruslab.marquee.marquee.Ui.MUTED); fontFeatureSettings = "tnum" })
+            chapterCards.addView(card, android.widget.LinearLayout.LayoutParams(dp(CARD_W), android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(CARD_GAP) })
+        }
+        Timber.tag("MarqueeChapters").i("${chapters.size} chapters on the timeline")
+        paint()
+    }
+
+    /** Keys while the remote is on the timeline: Up opens the strip; with it open, Left/Right pick, OK jumps, Down closes it */
+    private fun chapterKey(code: Int, event: KeyEvent): Boolean {
+        val at = chapterAt
+        if (at == null) {
+            if (code != KeyEvent.KEYCODE_DPAD_UP || chapters.isEmpty() || scrubTo != null) return false
+            if (event.action == KeyEvent.ACTION_DOWN) openChapters()
+            return true
+        }
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.action == KeyEvent.ACTION_DOWN) {
+                chapterAt = (at + if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1).coerceIn(0, chapters.size - 1)
+                Timber.tag("MarqueeChapters").d("picked ${chapterAt!! + 1} at ${chapters[chapterAt!!].startMs}")
+                paint(); poke()
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (event.action == KeyEvent.ACTION_UP) {
+                val c = chapters[at]
+                Timber.tag("MarqueeChapters").i("jump to chapter ${at + 1} at ${c.startMs}")
+                closeChapters()
+                seekTo(c.startMs)
+                exo.play()
+                hide()
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (event.action == KeyEvent.ACTION_DOWN) { closeChapters(); poke() }; return false }
+            KeyEvent.KEYCODE_DPAD_UP -> {}
+            else -> return false
+        }
+        return true
+    }
+
+    private fun openChapters() {
+        if (chapters.isEmpty()) return
+        chapterAt = chapterOf(exo.currentPosition)
+        Timber.tag("MarqueeChapters").i("strip open on chapter ${chapterAt!! + 1}, playing at ${exo.currentPosition}")
+        chapterStrip.visibility = View.VISIBLE
+        controlsRow.animate().alpha(0.55f).setDuration(150).start()
+        paint(); poke()
+    }
+
+    private fun closeChapters() {
+        if (chapterAt == null) return
+        chapterAt = null
+        chapterStrip.visibility = View.GONE
+        line.picked = null
+        controlsRow.animate().cancel(); controlsRow.alpha = 1f
+        paint()
+    }
+
+    /** The strip: the picked card bigger and framed, held third from the left while the others slide past */
+    private fun paintChapters() {
+        val pick = chapterAt ?: return
+        val playing = chapterOf(exo.currentPosition)
+        chapterCount.text = "Chapter ${pick + 1} of ${chapters.size}"
+        for (i in 0 until chapterCards.childCount) {
+            val card = chapterCards.getChildAt(i) as android.widget.LinearLayout
+            val pic = card.getChildAt(0) as android.widget.ImageView
+            val big = i == pick
+            val w = dp(if (big) CARD_BIG else CARD_W)
+            (card.layoutParams as android.widget.LinearLayout.LayoutParams).let { if (it.width != w) { it.width = w; card.layoutParams = it } }
+            (pic.layoutParams).let { if (it.width != w) { it.width = w; it.height = w * 9 / 16; pic.layoutParams = it } }
+            pic.foreground = if (big) android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setStroke(dp(3), dev.icaruslab.marquee.marquee.Ui.TEXT) } else null
+            card.alpha = if (big) 1f else 0.7f
+            (card.getChildAt(2) as TextView).let { t ->
+                t.setTextColor(if (i == playing) dev.icaruslab.marquee.marquee.Ui.ACCENT else dev.icaruslab.marquee.marquee.Ui.MUTED)
+                t.text = time(chapters[i].startMs) + if (i == playing) " · PLAYING" else ""
+            }
+            if (pic.drawable == null) thumbs?.exact(chapters[i].startMs) { paint() }?.let { pic.setImageBitmap(it) }
+        }
+        val step = dp(CARD_W + CARD_GAP)
+        val most = (chapters.size * step + dp(CARD_BIG - CARD_W) - chapterStrip.width).coerceAtLeast(0)
+        val x = -(maxOf(0, pick - 2) * step).coerceAtMost(most).toFloat()
+        if (chapterCards.translationX != x) chapterCards.animate().translationX(x).setDuration(180).start()
+    }
+
     fun paint() {
         play.setImageResource(if (exo.playWhenReady) R.drawable.ic_player_pause else R.drawable.ic_player_play)
         val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val at = scrubTo ?: exo.currentPosition
         timeNow.text = time(at)
+        val pick = chapterAt
+        if (pick != null) timeNow.text = "${time(exo.currentPosition)} → ${time(chapters[pick].startMs)}"
+        if (duration > 0 && chapters.isNotEmpty() && markedFor != duration) { markedFor = duration; line.marks = FloatArray(chapters.size) { chapters[it].startMs.toFloat() / duration } }
+        line.picked = if (pick != null && duration > 0) chapters[pick].startMs.toFloat() / duration to ((chapters.getOrNull(pick + 1)?.startMs ?: duration).toFloat() / duration) else null
         val behind = liveBehind?.invoke()
         timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) "-" + time(duration - at) else "--:--"
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
         line.playing = if (scrubTo != null && duration > 0) exo.currentPosition.toFloat() / duration else -1f
         paintScrubCard(at, duration)
+        if (pick != null) paintChapters()
         paintJump(duration)
         statsPanel?.show(statsColumns())
     }
@@ -546,6 +674,9 @@ class PlayerControls(
         // the picture says where you are (the clock sits under the timeline); the time only stands in for a missing picture
         scrubTime.visibility = if (picture != null) View.GONE else View.VISIBLE
         scrubTime.text = barNote?.let { "${time(at)}\n$it" } ?: time(at)
+        val ci = chapterOf(at)
+        scrubChapter.visibility = if (ci >= 0) View.VISIBLE else View.GONE
+        if (ci >= 0) scrubChapter.text = chapterLabel(ci)
         scrubLane.visibility = View.VISIBLE
         // (the timeline's row is laid out even before the lane, so its sizes are always there)
         val row = line.parent as View
@@ -1163,6 +1294,10 @@ class PlayerControls(
         /** Stats for nerds reads memory and CPU here, off the main thread */
         val statsReader: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "marquee-stats") }
         const val HIDE_AFTER_MS = 6000L
+        /** A chapter card's width (dp), and the picked one's */
+        const val CARD_W = 176
+        const val CARD_BIG = 224
+        const val CARD_GAP = 14
         /** Info open or shut, as left on this TV */
         const val INFO_KEY = "player_info"
         /** How long the scrub card stays after the last Left or Right is let go */

@@ -50,7 +50,25 @@ class ScrubThumbs private constructor(
      * stands, and [ready] runs on the main thread once the new one can be shown.
      */
     fun at(ms: Long, ready: () -> Unit = {}): Bitmap? {
-        if (times.isEmpty()) return null
+        val lo = slot(ms)
+        if (lo < 0) return null
+        decoded.get(lo)?.let { shown = it; return it }
+        ask(lo, ready)
+        return shown
+    }
+
+    /** Like [at], but only the picture of [ms]'s own spot once it is decoded: null until then (a chapter card shows no other spot's picture) */
+    fun exact(ms: Long, ready: () -> Unit = {}): Bitmap? {
+        val lo = slot(ms)
+        if (lo < 0) return null
+        decoded.get(lo)?.let { return it }
+        ask(lo, ready)
+        return null
+    }
+
+    /** The spot whose picture stands for [ms]; -1 when there is none yet */
+    private fun slot(ms: Long): Int {
+        if (times.isEmpty()) return -1
         var lo = 0
         var hi = times.size - 1
         while (lo < hi) {
@@ -58,7 +76,7 @@ class ScrubThumbs private constructor(
             if (times[mid] <= ms) lo = mid else hi = mid - 1
         }
         // a spot not made yet shows the nearest earlier one that is
-        if (live != null) { while (lo >= 0 && live[lo] == null) lo-- ; if (lo < 0) return null }
+        if (live != null) { while (lo >= 0 && live[lo] == null) lo-- ; if (lo < 0) return -1 }
         // a picture is of a keyframe, whose real time is not its slot's: of this slot's and the next one's (the keyframe
         // before the slot after, which may lie between the position and it), the one whose real time is nearer wins
         real?.let { r ->
@@ -67,9 +85,7 @@ class ScrubThumbs private constructor(
                 kotlin.math.abs(r[next] - ms) < kotlin.math.abs(r[lo] - ms)) lo = next
             if (lo < r.size && dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeScrub").d("at $ms: slot $lo, keyframe ${r[lo]}")
         }
-        decoded.get(lo)?.let { shown = it; return it }
-        ask(lo, ready)
-        return shown
+        return lo
     }
 
     private fun ask(n: Int, ready: () -> Unit) {
