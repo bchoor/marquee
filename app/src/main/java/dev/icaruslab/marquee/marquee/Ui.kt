@@ -78,6 +78,8 @@ object Ui {
     const val CHIP = 0x14FFFFFF
     /** A pill or chip with the remote on it (under the white ring) */
     const val FILL_FOCUSED = 0x22FFFFFF
+    /** Words that the next key replaces (a search box's last search, selected) */
+    const val TEXT_SELECTED = 0x66FF8A3D
     /** The page behind an open menu */
     const val SCRIM = 0x99000000.toInt()
     /** The deep end of the shade behind words on a card's picture */

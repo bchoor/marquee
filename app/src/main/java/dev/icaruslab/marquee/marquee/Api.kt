@@ -55,6 +55,21 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
         return false
     }
 
+    /**
+     * Catalogs that can list one genre, with that catalog's genre names as the add-on sends them ("Game-Show"),
+     * nothing else required; one per type
+     */
+    fun genreCatalogs(): List<Pair<Catalog, List<String>>> {
+        val list = manifest.optJSONArray("catalogs") ?: return emptyList()
+        return list.objects().mapNotNull { c ->
+            val extras = c.optJSONArray("extra").objects()
+            val genre = extras.firstOrNull { it.optString("name") == "genre" } ?: return@mapNotNull null
+            val names = genre.optJSONArray("options").strings().filter { it.isNotBlank() }
+            val otherRequired = extras.any { it.optBoolean("isRequired") && it.optString("name") != "genre" }
+            if (names.isEmpty() || otherRequired) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c)) to names
+        }.distinctBy { it.first.type }
+    }
+
     /** Catalogs that can be listed with nothing asked (no required genre, search or ids) */
     fun homeCatalogs(): List<Catalog> {
         val list = manifest.optJSONArray("catalogs") ?: return emptyList()
