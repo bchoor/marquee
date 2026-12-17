@@ -121,6 +121,11 @@ class ScrubMaker(
 
     private fun log(s: String) { Timber.tag(SourceReads.TAG).i(s) }
 
+    /** Spots (ms) made before all others, such as each chapter's start; set once they are known, the order is aimed again */
+    @Volatile var firstMs: List<Long> = emptyList()
+        set(value) { field = value; aimAgain = true }
+    @Volatile private var aimAgain = false
+
     fun start() {
         worker = thread(name = "ScrubMaker") {
             // below playback's threads: on a slow TV the maker only gets CPU that playback leaves
@@ -391,7 +396,9 @@ class ScrubMaker(
         val each = (COARSE_MS / unitMs).toInt()
         // one a minute first, nearest the spot being watched; then the rest, onward from that spot and round.
         // Aimed again each time making goes on after playback had the line (a pause, a seek, a stall)
-        fun aim(now: Int) = (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
+        // the spots asked for first (each chapter's start) come before both
+        fun aim(now: Int) = firstMs.map { (it / unitMs).toInt().coerceIn(0, n - 1) }.distinct() +
+            (0 until n step each).sortedBy { kotlin.math.abs(it - now) } + (0 until n).map { (now + it) % n }.filter { it % each != 0 }
         // a spot is tried once: made, or skipped when it cannot be; spots an earlier play made are not made again
         val tried = BooleanArray(n) { pics[it] != null }
         /** Spots whose read or decode failed once: each is read again after the rest, then given up */
@@ -442,11 +449,11 @@ class ScrubMaker(
                 // playback has the line: nothing more is read until it gives it back
                 if (!reads.clear) { reading = false; log("reads: 0 in flight"); if (!reads.await()) throw Stop() }
                 // aimed once the maker may read again, from where the film is then
-                if (reads.holds.get() != aimedAt) {
-                    aimedAt = reads.holds.get()
+                if (reads.holds.get() != aimedAt || aimAgain) {
+                    aimedAt = reads.holds.get(); aimAgain = false
                     val pos = positionMs()
                     order = aim((pos / unitMs).toInt().coerceIn(0, n - 1)); at = 0
-                    log("aim: ${pos / 1000} s")
+                    log("aim: ${pos / 1000} s" + if (firstMs.isNotEmpty()) ", ${firstMs.size} chapter starts first" else "")
                 }
                 while (at < order.size && tried[order[at]]) at++
                 if (at >= order.size) {

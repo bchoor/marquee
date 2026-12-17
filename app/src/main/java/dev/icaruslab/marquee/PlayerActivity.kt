@@ -724,7 +724,7 @@ class PlayerActivity : AppCompatActivity() {
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: dev.icaruslab.marquee.marquee.ScrubMaker.PART_EVERY_MS, fresh)
-                    .also { m -> c.makerProgress = { m.shown }; m.start() } }
+                    .also { m -> c.makerProgress = { m.shown }; m.firstMs = c.chapters.map { it.startMs }; m.start() } }
                 // Settings > Rebuild thumbnails: this film's pictures are dropped and made again
                 c.rebuildThumbs = { maker?.stop(); c.thumbs = null; c.makerNote = null; make(true) }
                 // Fast start: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
@@ -755,6 +755,17 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 noMaker?.let { c.makerNote = "Not made: $it"; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}") }
                 lifecycleScope.launch { dev.icaruslab.marquee.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            }
+        }
+        // the film's own chapters (any source that hands over a file): the timeline gets its gaps and the strip its cards,
+        // and their pictures are made before all others
+        if (!isLive && url.startsWith("http")) (controls as? PlayerControls)?.let { c ->
+            lifecycleScope.launch {
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.icaruslab.marquee.marquee.FileChapters.read(url) }
+                if (closed || found.isEmpty()) return@launch
+                c.chapters = found
+                maker?.firstMs = found.map { it.startMs }
+                fitControls()
             }
         }
         fitControls()
