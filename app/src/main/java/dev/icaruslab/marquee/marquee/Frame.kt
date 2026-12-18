@@ -343,30 +343,35 @@ abstract class PageActivity : AppCompatActivity() {
             // own scroll, so poster 15 in a scrolled row sits over poster 5 in the next
             View.FOCUS_UP -> (r > 0).also { if (it) focusNear(rows, r - 1, card) }
             View.FOCUS_DOWN -> (r < rowCount - 1).also { if (it) focusNear(rows, r + 1, card) }
-            View.FOCUS_LEFT -> (c > 0).also { if (it) focusAt(list, c - 1) }
-            else -> (c < count - 1).also { if (it) focusAt(list, c + 1) }
+            View.FOCUS_LEFT -> (c > 0).also { if (it) { column = null; focusAt(list, c - 1) } }
+            else -> (c < count - 1).also { if (it) { column = null; focusAt(list, c + 1) } }
         }
     }
 
-    /** Puts the remote on the card of row [row] whose centre is nearest [from]'s on screen; the row is not scrolled */
+    /**
+     * Puts the remote on the card of row [row] whose left edge is nearest [from]'s on screen (the same column: a focused
+     * card opens wider to the right, so its centre sits over the next card); the row is not scrolled sideways
+     */
     private fun focusNear(rows: RecyclerView, row: Int, from: View) {
-        val at = IntArray(2).also { from.getLocationOnScreen(it) }
-        val x = at[0] + from.width / 2
+        val at = IntArray(2)
+        // the column: where Up/Down started, kept over Up/Down after Up/Down; any other move starts a new one
+        val x = column?.takeIf { from === landed } ?: leftOnScreen(from, at).also { column = it }
         fun land(list: RecyclerView): Boolean {
             var best: View? = null
             var gap = Int.MAX_VALUE
             for (i in 0 until list.childCount) {
                 val v = list.getChildAt(i)
                 if (!v.isFocusable && !v.hasFocusable()) continue
-                v.getLocationOnScreen(at)
-                val d = kotlin.math.abs(at[0] + v.width / 2 - x)
+                val d = kotlin.math.abs(leftOnScreen(v, at) - x)
                 if (d < gap) { gap = d; best = v }
             }
+            landed = best
             return best?.requestFocus() == true
         }
-        // the row goes to the top as before (scrolling the page up or down moves no row sideways)
+        // a row already whole on screen: the page stays still. Otherwise the row goes to the top (scrolling the page up
+        // or down moves no row sideways)
         val box = rows.layoutManager?.findViewByPosition(row)
-        if (box != null && box.top == rows.paddingTop) innerList(box)?.let { if (land(it)) return }
+        if (box != null && box.top >= rows.paddingTop && box.bottom <= rows.height) innerList(box)?.let { if (land(it)) return }
         (rows.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
         // land once the frame's layout is finished: a row coming back on screen is laid out more than once in that frame,
         // and between passes reads as scrolled to its start (emulator trace, 2026-12-06: offset 0 -> 1762 -> 0 -> 1762)
@@ -377,6 +382,17 @@ abstract class PageActivity : AppCompatActivity() {
                 return true
             }
         })
+    }
+
+    /** The column Up/Down keeps (a card's left edge on screen), null until an Up/Down starts one */
+    private var column: Int? = null
+    /** The card the last Up/Down landed on: the column holds only while the remote is still there */
+    private var landed: View? = null
+
+    /** [v]'s left edge on screen where it rests: its row's place plus its own, unmoved by a card growing as it is focused */
+    private fun leftOnScreen(v: View, at: IntArray): Int {
+        (v.parent as View).getLocationOnScreen(at)
+        return at[0] + v.left
     }
 
     /** Puts the remote on item [pos] of [list], scrolling to it first when it isn't laid out */
