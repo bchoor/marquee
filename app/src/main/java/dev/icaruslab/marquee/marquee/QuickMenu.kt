@@ -133,7 +133,7 @@ object QuickMenu {
         if (item.type != Collections.TYPE) { open(item.id, item.type); return }
         val owner = activity as? LifecycleOwner ?: return
         owner.lifecycleScope.launch {
-            val first = try { Collections.films(item.id).firstOrNull() } catch (_: Exception) { null }
+            val first = try { Collections.films(item.id).firstOrNull() } catch (err: Exception) { LogFile.failed("QuickMenu.open", err); null } // why: no answer leaves this part out; the screen shows what it has
             if (first == null) Toast.makeText(activity, "Couldn't load ${item.name}", Toast.LENGTH_SHORT).show() else open(first.id, "movie")
         }
     }

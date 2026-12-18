@@ -36,7 +36,7 @@ object LiveProbe {
     /** A check is running */
     @Volatile var busy = false; private set
 
-    fun host(url: String) = try { java.net.URI(url).let { u -> u.host.orEmpty() + if (u.port > 0) ":${u.port}" else "" } } catch (_: Exception) { "" }
+    fun host(url: String) = try { java.net.URI(url).let { u -> u.host.orEmpty() + if (u.port > 0) ":${u.port}" else "" } } catch (err: Exception) { LogFile.failed("LiveProbe.host", err); "" } // why: an unreadable value reads as the default
     fun known(url: String): Result? = kept[url]?.takeIf { SystemClock.elapsedRealtime() - it.at < KEEP_MS }?.r
     fun refuses(url: String) = host(url) in refused
     /** A source whose check failed in the last 5 min (kept across source switches; then it is checked again) */
@@ -159,7 +159,7 @@ object LiveProbe {
     /** Two language codes name the same language ("en", "eng", "en-US") */
     fun sameLang(a: String?, b: String?): Boolean {
         if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
-        fun three(l: String) = try { Locale.forLanguageTag(l.replace('_', '-')).isO3Language } catch (_: Exception) { l.lowercase() }
+        fun three(l: String) = try { Locale.forLanguageTag(l.replace('_', '-')).isO3Language } catch (err: Exception) { LogFile.failed("LiveProbe.three", err); l.lowercase() } // why: an unreadable value reads as the default
         return three(a).equals(three(b), ignoreCase = true)
     }
 

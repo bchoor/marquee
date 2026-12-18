@@ -902,7 +902,7 @@ open class SettingsActivity : PageActivity() {
     /** The Marquee server's address: typed here or on a phone (the QR); a Nuvio account keeps it for its other TVs */
     private fun serverDialog() =
         pasteKey("Marquee server", "server_url", "Your Marquee server's address, such as https://my-server.local:8098. Marquee checks that it answers before saving it.",
-            phone = "https://my-server.local:8098", saved = { u -> try { NuvioSync.pushServer(u) } catch (_: Exception) {} }) { u ->
+            phone = "https://my-server.local:8098", saved = { u -> try { NuvioSync.pushServer(u) } catch (err: Exception) { LogFile.failed("account server address save", err) } }) { u ->
             MarqueeServer.test(u, pairing = true)
         }
 

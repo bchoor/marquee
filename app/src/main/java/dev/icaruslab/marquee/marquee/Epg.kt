@@ -76,10 +76,10 @@ object Epg {
                         }
                     }
                 }
-            } catch (_: Exception) { }
+            } catch (err: Exception) { LogFile.failed("Epg.load", err) } // why: the guide download failed; the copy kept on the TV stays
             if (LogFile.debugLogging && force) Timber.tag("MarqueeLive").d("guide refreshed: ${file.lastModified() != before}")
             if (file.exists() && (byChannel.isEmpty() || System.currentTimeMillis() > keptUntil || (force && file.lastModified() != before))) {
-                try { parse(file) } catch (_: Exception) { }
+                try { parse(file) } catch (err: Exception) { LogFile.failed("Epg.load", err) } // why: an unreadable guide leaves the last good one
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post { done() }
         }.start()
@@ -87,7 +87,7 @@ object Epg {
 
     private val fmt = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
 
-    private fun time(s: String?): Long = if (s == null) 0 else try { fmt.parse(s.trim())?.time ?: 0 } catch (_: Exception) { 0 }
+    private fun time(s: String?): Long = if (s == null) 0 else try { fmt.parse(s.trim())?.time ?: 0 } catch (err: Exception) { LogFile.failed("Epg.time", err); 0 } // why: an unreadable value reads as the default
 
     /** Streams the file and keeps only programmes from 1 h ago to 12 h ahead */
     private fun parse(file: File) {

@@ -105,7 +105,7 @@ object LogFile {
                 }
             } catch (_: InterruptedException) {
                 return
-            } catch (_: Throwable) {
+            } catch (_: Throwable) { // why: a failed write loses this batch only; the next one tries again
                 // a failed write (disk full, folder gone) loses this batch; the next one tries again
                 synchronized(lock) { closeOut() }
             }
@@ -138,7 +138,7 @@ object LogFile {
     }
 
     private fun closeOut() {
-        try { out?.close() } catch (_: Throwable) {}
+        try { out?.close() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
         out = null
     }
 
@@ -166,7 +166,7 @@ object LogFile {
                     out?.flush()
                     syncFile()
                 }
-            } catch (_: Throwable) {}
+            } catch (_: Throwable) {} // why: the crash is reported to Android anyway; the log copy is best effort
             previous?.uncaughtException(t, e)
         }
     }
@@ -178,5 +178,8 @@ object LogFile {
     }
 
     /** "host" of a stream address, for the log: never the path or query (they can carry keys) */
-    fun host(url: String): String = try { java.net.URI(url).host ?: "?" } catch (_: Exception) { "?" }
+    /** A failure nobody sees on screen, logged with what failed and the error's kind (never its message, which can hold an address) */
+    fun failed(what: String, e: Throwable) { Timber.tag("MarqueeFail").w("$what failed: ${e.javaClass.simpleName}") }
+
+    fun host(url: String): String = try { java.net.URI(url).host ?: "?" } catch (err: Exception) { LogFile.failed("LogFile.host", err); "?" } // why: an unreadable value reads as the default
 }

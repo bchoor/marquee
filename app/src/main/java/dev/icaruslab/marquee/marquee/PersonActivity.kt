@@ -159,13 +159,13 @@ class PersonActivity : PageActivity() {
 
     private fun date(iso: String): String? = try {
         java.time.LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.US))
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("PersonActivity.date", err); null } // why: an unreadable value reads as the default
 
     private fun age(born: String, died: String): Int? = try {
         val b = java.time.LocalDate.parse(born)
         val end = if (died.isNotEmpty()) java.time.LocalDate.parse(died) else java.time.LocalDate.now()
         java.time.Period.between(b, end).years
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("PersonActivity.age", err); null } // why: an unreadable value reads as the default
 
     /** The card under the remote, from memory only: its name, year, score and their part in it */
     private fun focused(item: Item) {

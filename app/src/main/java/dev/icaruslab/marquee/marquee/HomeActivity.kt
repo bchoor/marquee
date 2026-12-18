@@ -438,12 +438,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun addonsFile() = java.io.File(filesDir, "addons-" + Integer.toHexString(Extensions.profile.hashCode()) + ".json")
     private fun keepAddons(addons: List<Addon>) = try {
         addonsFile().writeText(org.json.JSONArray(addons.map { JSONObject().put("url", it.transportUrl).put("manifest", it.manifest) }).toString())
-    } catch (_: Exception) {}
+    } catch (err: Exception) { LogFile.failed("HomeActivity.keepAddons", err) }
     /** The catalog row titles from the kept add-on list (null when none is kept) */
     private fun keptAddons(): List<String>? = try {
         val f = addonsFile()
         if (!f.exists()) null else HomeCatalogs.titles(HomeCatalogs.shown(org.json.JSONArray(f.readText()).objects().map { Addon(it.optString("url"), it.optJSONObject("manifest") ?: JSONObject()) }))
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("HomeActivity.keptAddons", err); null }
 
     /** Trakt ended this profile's sign-in: told once here; Settings keeps a dot in the side menu until it signs in again */
     private fun tellTraktLost() {
@@ -464,7 +464,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Continue watching and My List: the library, Trakt's progress and the profile's list, read at once and placed together */
     private suspend fun fillOwn() = kotlinx.coroutines.coroutineScope {
-        val library = async { try { Play.readLibrary() } catch (_: Exception) { null } }
+        val library = async { try { Play.readLibrary() } catch (err: Exception) { LogFile.failed("HomeActivity.fillOwn", err); null } }
         val progress = async { if (Trakt.signedIn || MarqueeServer.connected) WatchState.refresh() }
         val list = async { if (Play.listSource != "stremio") withTimeoutOrNull(20_000) { Play.refreshList() } }
         library.await()?.let { lib -> Play.library = lib.associateBy { it.optString("_id") }.toMutableMap() }
@@ -479,7 +479,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** The channels watched most recently; the guide read once, then the cards again with what's on now */
     private suspend fun fillLive() {
-        val cards = try { Live.recentCards(this) } catch (_: Exception) { return fill(LIVE_ROW, got[LIVE_ROW]) }
+        val cards = try { Live.recentCards(this) } catch (err: Exception) { LogFile.failed("HomeActivity.fillLive", err); return fill(LIVE_ROW, got[LIVE_ROW]) }
         fill(LIVE_ROW, Row(LIVE_ROW, cards, wide = true, kind = Live.TYPE))
         if (!Epg.ready && !guideAsked && cards.isNotEmpty() && Epg.URL.isNotEmpty()) {
             guideAsked = true
@@ -491,13 +491,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Settings → Local library: Jellyfin's Recently added */
     private suspend fun fillLocal() {
-        val rows = if (Prefs.embyRows && Emby.signedIn) withTimeoutOrNull(15_000) { try { Emby.rows() } catch (_: Exception) { null } } else emptyList()
+        val rows = if (Prefs.embyRows && Emby.signedIn) withTimeoutOrNull(15_000) { try { Emby.rows() } catch (err: Exception) { LogFile.failed("HomeActivity.fillLocal", err); null } } else emptyList()
         fill(Emby.RECENT, rows?.firstOrNull() ?: got[Emby.RECENT].takeIf { rows == null })
     }
 
     /** Trakt's Recommended and Trending */
     private suspend fun fillTrakt() {
-        val rows = if (Trakt.available && Trakt.rowsOn) withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (_: Exception) { null } } else emptyList()
+        val rows = if (Trakt.available && Trakt.rowsOn) withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (err: Exception) { LogFile.failed("HomeActivity.fillTrakt", err); null } } else emptyList()
         for (t in listOf(Trakt.RECOMMENDED, Trakt.TRENDING)) fill(t, if (rows == null) got[t] else rows.firstOrNull { it.title == t })
     }
 
@@ -677,7 +677,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
                         Api.read(c.addon.url("catalog", c.type, c.id, c.extra)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() && it.poster.isNotEmpty() }
                             .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
-                    } catch (_: Exception) { null }
+                    } catch (err: Exception) { LogFile.failed("HomeActivity.note", err); null }
                 }.orEmpty()
                 // "See all" closes the row: the whole catalog on its own page
                 fill(titles[i], items.takeIf { it.isNotEmpty() }?.let {
@@ -705,7 +705,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             val kind = Extensions.PAGE + Extensions.extensionOf(a)
             val found = a.homeCatalogs().mapNotNull { c ->
                 val items = withTimeoutOrNull(20_000) {
-                    try { Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects().map(::extensionCard) } } catch (_: Exception) { null }
+                    try { Api.read(c.addon.url("catalog", c.type, c.id)) { j -> j.optJSONArray("metas").objects().map(::extensionCard) } } catch (err: Exception) { LogFile.failed("HomeActivity.loadExtensions", err); null } // why: an unreadable value reads as the default
                 } ?: return@mapNotNull null
                 // an episode row (Up next) is wide, with the episode's picture
                 Row(c.name, items.map { it.first }, wide = items.isNotEmpty() && items.all { it.second }, kind = kind, display = c.display)
@@ -724,7 +724,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val label = Regex("""^S\d+ E\d+""").find(item.description)?.value.orEmpty()
         val day = try {
             java.time.LocalDate.parse(item.year.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
-        } catch (_: Exception) { "" }
+        } catch (err: Exception) { LogFile.failed("HomeActivity.extensionCard", err); "" } // why: an unreadable value reads as the default
         return item.copy(videoId = video, subtitle = label, year = day) to true
     }
 

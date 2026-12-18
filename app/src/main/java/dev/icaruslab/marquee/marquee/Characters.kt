@@ -32,7 +32,7 @@ object Characters {
             }.toMap()
             found.mapNotNull { (id, label) -> workOf[id]?.let { imdbOf[it] }?.let { Tmdb.Suggestion(label, "Character", imdb = it) } }
                 .distinctBy { it.text.lowercase() }.take(max)
-        } catch (_: Exception) { emptyList() }
+        } catch (err: Exception) { LogFile.failed("Characters.suggest", err); emptyList() }
     }
 
     /** Wikidata's items by id, their claims only */

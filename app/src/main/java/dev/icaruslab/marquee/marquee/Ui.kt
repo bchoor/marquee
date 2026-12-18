@@ -344,7 +344,7 @@ fun debugProp(name: String): String {
     if (!dev.icaruslab.marquee.BuildConfig.DEBUG) return ""
     return try {
         Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.marquee.$name") as String
-    } catch (_: Exception) { "" }
+    } catch (err: Exception) { LogFile.failed("Ui.debugProp", err); "" } // why: debug knob unreadable: treated as unset
 }
 
 /** A tag: on a source card (WEB, REMUX, IN YOUR LIBRARY), and the SOON chip. One shape, the colour says what it is */

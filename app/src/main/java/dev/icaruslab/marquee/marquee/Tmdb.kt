@@ -71,7 +71,7 @@ object Tmdb {
         limit.withPermit {
             http.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
         }
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("Tmdb.get", err); null } // why: no answer leaves this part out; the screen shows what it has
 
     private fun previewCall(path: String): JSONObject? {
         val sample = Api.previewAsset("tmdb-discover.json") ?: return null
@@ -674,5 +674,5 @@ object Tmdb {
 
     private fun dayOf(date: String): Long? = try {
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(date.take(10))?.time
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("Tmdb.dayOf", err); null } // why: an unreadable value reads as the default
 }

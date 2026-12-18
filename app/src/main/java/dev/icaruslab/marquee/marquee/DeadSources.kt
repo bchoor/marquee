@@ -57,7 +57,7 @@ object DeadSources {
         if (!MarqueeServer.connected || marks.length() == 0) return
         val body = JSONObject().put("marks", marks).toString()
         scope.launch {
-            try { MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/dead-sources").post(body.toRequestBody(JSON)).build()).execute().close() } catch (_: Exception) {}
+            try { MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/dead-sources").post(body.toRequestBody(JSON)).build()).execute().close() } catch (err: Exception) { LogFile.failed("dead sources save", err) }
         }
     }
 
@@ -73,7 +73,7 @@ object DeadSources {
                 .cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
                 if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optJSONObject("marks")
             }
-        } catch (_: Exception) { null } ?: return@withContext false
+        } catch (err: Exception) { LogFile.failed("DeadSources.pull", err); null } ?: return@withContext false // why: not reachable: the kept copy stays
         val now = System.currentTimeMillis()
         val missing = JSONObject()
         val changed = synchronized(this@DeadSources) {

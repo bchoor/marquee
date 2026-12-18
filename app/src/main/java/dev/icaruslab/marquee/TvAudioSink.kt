@@ -1,5 +1,7 @@
 package dev.icaruslab.marquee
 
+import dev.icaruslab.marquee.marquee.LogFile
+
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -83,7 +85,7 @@ class TvAudioSink(private val sink: AudioSink, private val shiftUs: () -> Long =
             Ac3Native.loaded &&
             super.getFormatSupport(ac3) == AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
         if (wanted) {
-            val h = try { Ac3Native.open(inputFormat.sampleRate, 6, BITRATE) } catch (_: Throwable) { 0L }
+            val h = try { Ac3Native.open(inputFormat.sampleRate, 6, BITRATE) } catch (err: Throwable) { LogFile.failed("TvAudioSink.configure", err); 0L } // why: no native decoder here: the platform one plays
             if (h != 0L) {
                 handle = h
                 inChannels = inputFormat.channelCount

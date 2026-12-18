@@ -52,7 +52,7 @@ object Nuvio {
     val profiles: List<Profile>
         get() {
             if (!signedIn) return emptyList()
-            val a = try { JSONArray(Prefs.text("nuvio_profiles").ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+            val a = try { JSONArray(Prefs.text("nuvio_profiles").ifEmpty { "[]" }) } catch (err: Exception) { LogFile.failed("Nuvio", err); JSONArray() } // why: an unreadable value reads as the default
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                 Profile(it.optInt("index"), it.optString("key"), it.optString("name"), it.optString("avatar"),
                     it.optString("color"), it.optBoolean("pin"), it.optBoolean("primaryAddons"))
@@ -88,7 +88,7 @@ object Nuvio {
     private fun message(text: String): String = try {
         val o = JSONObject(text)
         o.optString("msg").ifEmpty { o.optString("message") }.ifEmpty { o.optString("error_description") }.ifEmpty { o.optString("error") }
-    } catch (_: Exception) { "" }
+    } catch (err: Exception) { LogFile.failed("Nuvio.message", err); "" } // why: an unreadable value reads as the default
 
     private fun keep(o: JSONObject) {
         val a = o.optString("access_token")
@@ -196,7 +196,7 @@ object Nuvio {
     suspend fun pullProfiles(): Boolean = withContext(Dispatchers.IO) {
         if (!signedIn) return@withContext false
         val rows = JSONArray(rpc("sync_pull_profiles"))
-        val locks = try { JSONArray(rpc("sync_pull_profile_locks")) } catch (_: Exception) { JSONArray() }
+        val locks = try { JSONArray(rpc("sync_pull_profile_locks")) } catch (err: Exception) { LogFile.failed("Nuvio.pullProfiles", err); JSONArray() } // why: an unreadable value reads as the default
         val pins = (0 until locks.length()).mapNotNull { locks.optJSONObject(it) }.associate { it.optInt("profile_index") to it.optBoolean("pin_enabled") }
         val list = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.sortedBy { it.optInt("profile_index") }
         val ids = list.mapNotNull { p -> p.optString("avatar_id").takeIf { it.isNotEmpty() && it != "null" && p.optString("avatar_url").let { u -> u.isEmpty() || u == "null" } } }
@@ -271,7 +271,7 @@ object Nuvio {
             val path = o.optString("storage_path").trimStart('/')
             o.optString("id") to (if (path.startsWith("http")) path else "$backend/storage/v1/object/public/avatars/$path")
         }
-    } catch (_: Exception) { emptyMap() }
+    } catch (err: Exception) { LogFile.failed("Nuvio.avatarCatalog", err); emptyMap() } // why: an unreadable value reads as the default
 
     /** Checks a profile's PIN with Nuvio: null when right, else what to tell the user */
     suspend fun checkPin(key: String, pin: String): String? {
@@ -416,7 +416,7 @@ object Nuvio {
                 val rows = JSONArray(rpc("sync_pull_watch_progress", JSONObject().put("p_profile_id", profileId(key))))
                 for (i in 0 until rows.length()) rows.optJSONObject(i)?.takeIf { it.optString("content_id") == id }
                     ?.optString("progress_key")?.takeIf { it.isNotEmpty() && it != "null" && it != progressKey }?.let { keys.put(it) }
-            } catch (_: Exception) { }
+            } catch (err: Exception) { LogFile.failed("older progress read", err) }
             rpc("sync_delete_watch_progress", params.put("p_keys", keys)); return
         }
         rpc("sync_push_watch_progress", params.put("p_entries", JSONArray().put(JSONObject()
@@ -430,5 +430,5 @@ object Nuvio {
     private fun parseTime(s: String): Long = try {
         val t = s.replace(Regex("""\.\d+"""), "").replace(Regex("""Z$"""), "+00:00").replace(Regex("""([+-]\d\d):(\d\d)$"""), "$1$2")
         java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US).parse(t)!!.time
-    } catch (_: Exception) { System.currentTimeMillis() + 10 * 60_000 }
+    } catch (err: Exception) { LogFile.failed("Nuvio.parseTime", err); System.currentTimeMillis() + 10 * 60_000 } // why: an unreadable expiry is treated as soon, so the token is refreshed early
 }

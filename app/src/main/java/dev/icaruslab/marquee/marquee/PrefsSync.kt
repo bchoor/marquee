@@ -78,20 +78,20 @@ object PrefsSync {
 
     private fun same(entry: String, profile: String, key: String) = try {
         JSONObject(entry).let { it.optString("p") == profile && it.optString("k") == key }
-    } catch (_: Exception) { true }
+    } catch (err: Exception) { LogFile.failed("PrefsSync.same", err); true } // why: an unreadable entry counts as the same one, so it is replaced
 
     /** Sends every pending change; a change the server took (or refused as older or bad) leaves the list */
     private fun flush() {
         val b = base() ?: return
         for (entry in Prefs.set("prefs_pending")) {
-            val e = try { JSONObject(entry) } catch (_: Exception) { drop(entry); continue }
+            val e = try { JSONObject(entry) } catch (err: Exception) { LogFile.failed("PrefsSync.flush", err); drop(entry); continue } // why: an unreadable value reads as the default
             val v = e.opt("v")
             val body = JSONObject().put("key", e.optString("k")).put("at", e.optLong("at"))
                 .apply { if (v == null || v == JSONObject.NULL) put("deleted", true) else put("value", v) }
             val url = (b + "/prefs").toHttpUrlOrNull()?.newBuilder()?.addQueryParameter("profile", e.optString("p"))?.build() ?: return
             val code = try {
                 MarqueeServer.http.newCall(Request.Builder().url(url).put(body.toString().toRequestBody(JSON)).build()).execute().use { it.code }
-            } catch (_: Exception) { return } // server down: try again on the next change or pull
+            } catch (err: Exception) { LogFile.failed("PrefsSync.flush", err); return } // why: server down: try again on the next change or pull
             if (code in 200..299 || code == 409 || code == 400) drop(entry) else return
         }
     }
@@ -99,7 +99,7 @@ object PrefsSync {
     private fun drop(entry: String) = synchronized(this) { Prefs.setSetQuiet("prefs_pending", Prefs.set("prefs_pending") - entry) }
 
     private fun pending(profile: String): Map<String, JSONObject> = Prefs.set("prefs_pending").mapNotNull {
-        try { JSONObject(it) } catch (_: Exception) { null }
+        try { JSONObject(it) } catch (err: Exception) { LogFile.failed("PrefsSync.pending", err); null } // why: an unreadable value reads as the default
     }.filter { it.optString("p") == profile }.associateBy { it.optString("k") }
 
     // ---- the server's copy ----
@@ -118,7 +118,7 @@ object PrefsSync {
                 MarqueeServer.http.newCall(Request.Builder().url(url).cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
                     if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optJSONArray("prefs")
                 }
-            } catch (_: Exception) { null } ?: return@withLock false
+            } catch (err: Exception) { LogFile.failed("PrefsSync.pull", err); null } ?: return@withLock false // why: not reachable: the kept copy stays
             val household = HashMap<String, Any>(); val mine = HashMap<String, JSONObject>()
             for (i in 0 until rows.length()) {
                 val o = rows.optJSONObject(i) ?: continue

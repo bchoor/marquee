@@ -30,7 +30,7 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
         if (step == Step.PEEK) {
-            plan = try { if (input.position == 0L) MkvIndex.plan(peek(input, 65_536)) else null } catch (_: Exception) { input.resetPeekPosition(); null }
+            plan = try { if (input.position == 0L) MkvIndex.plan(peek(input, 65_536)) else null } catch (err: Exception) { LogFile.failed("MkvFrontFirst.read", err); input.resetPeekPosition(); null } // why: not a readable Matroska front: the file plays through untouched
             todo += plan?.fetch.orEmpty()
             android.util.Log.i("MarqueeMkv", if (plan == null) "plan: none" else "plan: cluster at ${plan!!.clusterPos}, fetch ${todo.map { "${Integer.toHexString(it.first)}@${it.second}" }}, chain ${plan!!.chain}")
             step = if (plan == null) Step.PASS else Step.FRONT

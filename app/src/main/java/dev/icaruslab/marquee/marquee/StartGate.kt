@@ -334,7 +334,7 @@ class StartGate(private val activity: AppCompatActivity) {
 
         /** A profile's colour: its Nuvio colour, else one of Nuvio's by its place */
         fun colorOf(name: String): Int {
-            Nuvio.profile(name)?.color?.takeIf { it.startsWith("#") }?.let { c -> try { return Color.parseColor(c) } catch (_: Exception) { } }
+            Nuvio.profile(name)?.color?.takeIf { it.startsWith("#") }?.let { c -> try { return Color.parseColor(c) } catch (err: Exception) { LogFile.failed("StartGate.colorOf", err) } } // why: an unreadable colour falls back to the default avatar colour
             val i = (listOf("") + Extensions.profiles).indexOf(name).coerceAtLeast(0)
             return PALETTE[i % PALETTE.size]
         }

@@ -65,7 +65,7 @@ object HomeCatalogs {
     /** Whether the profile changed the rows at all (Settings offers the reset only then) */
     fun changed() = saved().let { it.optJSONArray("order").strings().isNotEmpty() || it.optJSONArray("off").strings().isNotEmpty() }
 
-    private fun saved(): JSONObject = try { JSONObject(Prefs.text(PREF).ifEmpty { "{}" }) } catch (_: Exception) { JSONObject() }
+    private fun saved(): JSONObject = try { JSONObject(Prefs.text(PREF).ifEmpty { "{}" }) } catch (err: Exception) { LogFile.failed("HomeCatalogs.saved", err); JSONObject() } // why: an unreadable value reads as the default
     private fun save(o: JSONObject) = Prefs.setText(PREF, o.toString())
 
     private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }.filter { it.isNotEmpty() }

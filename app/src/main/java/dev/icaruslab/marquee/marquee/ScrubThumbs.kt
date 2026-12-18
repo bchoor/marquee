@@ -106,7 +106,7 @@ class ScrubThumbs private constructor(
     }
 
     private fun decode(n: Int) {
-        val raw = try { picture(n) } catch (_: Exception) { null } ?: return
+        val raw = try { picture(n) } catch (err: Exception) { LogFile.failed("ScrubThumbs.decode", err); null } ?: return // why: a picture that cannot be read is skipped
         val cut = bars
         val pic = if (cut > 0 && raw.height > 2 * cut) Bitmap.createBitmap(raw, 0, cut, raw.width, raw.height - 2 * cut) else raw
         decoded.put(n, pic)
@@ -135,7 +135,7 @@ class ScrubThumbs private constructor(
         var best = Int.MAX_VALUE
         var height = 0
         for (i in (1..9).map { have[(n * it / 10).coerceIn(0, n - 1)] }.distinct()) {
-            val b = try { picture(i) } catch (_: Exception) { null } ?: continue
+            val b = try { picture(i) } catch (err: Exception) { LogFile.failed("ScrubThumbs.findBars", err); null } ?: continue // why: a picture that cannot be read is skipped
             height = b.height
             val top = darkRows(b, top = true)
             // an all-dark picture (a fade) says nothing about the bars
@@ -178,7 +178,7 @@ class ScrubThumbs private constructor(
                     // Jellyfin takes its token as ApiKey (see Emby.kt)
                     val jfKey = m.groupValues[3].split('&').firstOrNull { it.startsWith("ApiKey=") }?.substringAfter('=')
                     jfKey?.let { jellyfin(m.groupValues[1], m.groupValues[2], params["mediasourceid"], it) }
-                } catch (_: Exception) { null }
+                } catch (err: Exception) { LogFile.failed("ScrubThumbs.load", err); null } // why: no answer leaves this part out; the screen shows what it has
             }
         }
 

@@ -69,7 +69,7 @@ object MarqueeServer {
                 featuresAt = System.currentTimeMillis()
                 featuresFor = a
             }
-        } catch (_: Exception) {}
+        } catch (err: Exception) { LogFile.failed("server features read", err) }
     }
 
     /**
@@ -90,7 +90,7 @@ object MarqueeServer {
                     else -> null
                 }
             }
-        } catch (_: Exception) { "Marquee couldn't reach that address." }
+        } catch (err: Exception) { LogFile.failed("MarqueeServer.test", err); "Marquee couldn't reach that address." } // why: an unreadable value reads as the default
     }
 
     /** Asks the server for a pairing code: (id, code), or null when it can't be reached or is out of codes */
@@ -102,7 +102,7 @@ object MarqueeServer {
                 val j = JSONObject(r.body?.string().orEmpty())
                 j.optString("id") to j.optString("code")
             }
-        } catch (_: Exception) { null }
+        } catch (err: Exception) { LogFile.failed("MarqueeServer.pairStart", err); null } // why: an unreadable value reads as the default
     }
 
     /** One look at a pairing: "approved" (the token is saved), "denied", "gone", "pending", or "error" */
@@ -116,12 +116,12 @@ object MarqueeServer {
                 if (st == "approved" && j.optString("token").isNotEmpty()) Prefs.setText("server_token", j.getString("token"))
                 st
             }
-        } catch (_: Exception) { "error" }
+        } catch (err: Exception) { LogFile.failed("MarqueeServer.pairPoll", err); "error" } // why: not reachable: the pairing screen keeps polling
     }
 
     /** Whether the server wants a token this TV doesn't have (so it should pair) */
     suspend fun needsPairing(): Boolean = connected && token.isEmpty() && withContext(Dispatchers.IO) {
-        try { http.newCall(Request.Builder().url(normal(address) + "/server.json").build()).execute().use { it.code == 401 } } catch (_: Exception) { false }
+        try { http.newCall(Request.Builder().url(normal(address) + "/server.json").build()).execute().use { it.code == 401 } } catch (err: Exception) { LogFile.failed("MarqueeServer.needsPairing", err); false } // why: not reachable: no pairing is asked for
     }
 
     /**
@@ -151,7 +151,7 @@ object MarqueeServer {
                         }
                     }
                 } } finally { stop?.dispose() }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (err: Exception) { LogFile.failed("MarqueeServer.events", err) } // why: the event stream dropped: it reconnects after a growing wait
             delay(wait)
             wait = (wait * 2).coerceAtMost(60_000L)
         }

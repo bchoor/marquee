@@ -89,7 +89,7 @@ object Live {
     /** Playlists added in Live TV's right pane (one M3U address a line); each is its own playlist, named by its host */
     fun extras(): List<String> = Store.liveAdded().values.toList()
     fun addExtra(url: String) = Store.addLivePlaylist(extraName(url), url)
-    private fun extraName(url: String) = try { java.net.URI(url).host.orEmpty() } catch (_: Exception) { "" }.ifEmpty { url }
+    private fun extraName(url: String) = try { java.net.URI(url).host.orEmpty() } catch (err: Exception) { LogFile.failed("Live.extraName", err); "" }.ifEmpty { url } // why: an unreadable value reads as the default
 
     /** The text kept for each playlist: ours, then the added ones */
     private val texts = LinkedHashMap<String, Pair<String, String>>()
@@ -114,8 +114,8 @@ object Live {
         val all = kept(ctx)
         if (channels.isNotEmpty() || all.none { it.second.exists() }) return false
         texts.clear()
-        for ((url, file) in all) if (file.exists()) try { texts[url] = (if (url == playlist) OURS else extraName(url)) to file.readText() } catch (_: Exception) {}
-        try { reparse() } catch (_: Exception) {}
+        for ((url, file) in all) if (file.exists()) try { texts[url] = (if (url == playlist) OURS else extraName(url)) to file.readText() } catch (err: Exception) { LogFile.failed("Live.readKept", err) }
+        try { reparse() } catch (err: Exception) { LogFile.failed("Live.readKept", err) }
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
         return true
     }
@@ -138,10 +138,10 @@ object Live {
                         val body = r.body?.string()
                         if (r.isSuccessful && body != null && body.contains("#EXTINF")) { file.writeText(body); texts[url] = (if (url == playlist) OURS else extraName(url)) to body; true } else false
                     }
-                } catch (_: Exception) { false }
+                } catch (err: Exception) { LogFile.failed("Live.load", err); false } // why: not reachable: the kept copy stays
                 if (url == playlist) ok = got
             }
-            try { reparse() } catch (_: Exception) {}
+            try { reparse() } catch (err: Exception) { LogFile.failed("Live.load", err) } // why: a bad copy leaves the last good channel list
             main.post { done(ok) }
         }.apply { name = "marquee-live-load" }.start()
     }

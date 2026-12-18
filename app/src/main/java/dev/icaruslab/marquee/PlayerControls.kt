@@ -117,7 +117,7 @@ class PlayerControls(
         val get = info ?: return
         infoJob?.cancel()
         infoJob = activity.lifecycleScope.launch {
-            val i = try { get() } catch (_: Exception) { null } ?: return@launch
+            val i = try { get() } catch (err: Exception) { LogFile.failed("PlayerControls.toggleInfo", err); null } ?: return@launch // why: no answer leaves this part out; the screen shows what it has
             lastInfo = i
             val poster = activity.findViewById<android.widget.ImageView>(R.id.info_poster)
             poster.visibility = if (i.poster.isNotEmpty()) View.VISIBLE else View.GONE
@@ -957,7 +957,7 @@ class PlayerControls(
                 paint()
                 val go = elsewhereIntent()?.setClassName(app.activityInfo.packageName, app.activityInfo.name) ?: return@row
                 try { activity.startActivity(go) }
-                catch (_: Exception) { android.widget.Toast.makeText(activity, "That player couldn't open it", android.widget.Toast.LENGTH_LONG).show() }
+                catch (err: Exception) { LogFile.failed("PlayerControls.showPlayers", err); android.widget.Toast.makeText(activity, "That player couldn't open it", android.widget.Toast.LENGTH_LONG).show() } // why: shown to the viewer as a message
             }
         }
     }
@@ -1270,7 +1270,7 @@ class PlayerControls(
                 cpuText = "%.0f%% of %d cores".format(pct, cores)
             }
             if (cpuTicks < 0 || t - cpuAt >= 1000) { cpuTicks = ticks; cpuAt = t }
-        } catch (_: Exception) { cpuText = null }
+        } catch (err: Exception) { LogFile.failed("PlayerControls.sampleTv", err); cpuText = null } // why: no CPU reading on this device: the line is left out
         if (LogFile.debugLogging) Timber.tag("MarqueeStats").d("memory and CPU read on ${Thread.currentThread().name}")
     }
 
@@ -1278,7 +1278,7 @@ class PlayerControls(
         val t = android.os.SystemClock.elapsedRealtime()
         if (t - sampledAt >= 1000 && sampling.compareAndSet(false, true)) {
             sampledAt = t
-            statsReader.execute { try { sampleTv() } catch (_: Exception) {} finally { sampling.set(false) } }
+            statsReader.execute { try { sampleTv() } catch (err: Exception) { LogFile.failed("PlayerControls.tvColumn", err) } finally { sampling.set(false) } } // why: one stats sample lost; the next tick reads again
         }
         val mine = pss // this app's own share (PSS)
         val total = memTotal

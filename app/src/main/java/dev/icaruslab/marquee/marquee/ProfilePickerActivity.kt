@@ -36,8 +36,8 @@ class ProfilePickerActivity : AppCompatActivity() {
         val shown = names()
         lifecycleScope.launch {
             withTimeoutOrNull(3_000) { Household.pull() }
-            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (_: Exception) { } }
-            if (Api.authKey != null) withTimeoutOrNull(3_000) { try { Api.pullStremioProfiles() } catch (_: Exception) { } }
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { Nuvio.pullProfiles() } catch (err: Exception) { LogFile.failed("ProfilePickerActivity.onCreate", err) } } // why: profiles not reachable: the kept list is shown
+            if (Api.authKey != null) withTimeoutOrNull(3_000) { try { Api.pullStremioProfiles() } catch (err: Exception) { LogFile.failed("ProfilePickerActivity.onCreate", err) } } // why: profiles not reachable: the kept list is shown
             DeadSources.pull()
             PrefsSync.profiles()
             // drawn again only when the list changed, with the remote kept on the profile it is on
@@ -55,7 +55,7 @@ class ProfilePickerActivity : AppCompatActivity() {
         Extensions.useProfile(name)
         gate.release(name)
         lifecycleScope.launch {
-            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (_: Exception) { false } }
+            if (Nuvio.signedIn) withTimeoutOrNull(3_000) { try { NuvioSync.pull() } catch (err: Exception) { LogFile.failed("ProfilePickerActivity.open", err); false } } // why: not reachable: the profile opens with its kept settings
             // this profile's favourites, recents and settings from the server (none, or down: this TV's own)
             withTimeoutOrNull(3_000) { PrefsSync.pull() }
             startActivity(Intent(this@ProfilePickerActivity, HomeActivity::class.java))
