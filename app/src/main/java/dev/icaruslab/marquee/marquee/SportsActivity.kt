@@ -317,7 +317,7 @@ class SportsActivity : PageActivity() {
     /** The game's sources, best first as the player would try them; a line plays that source */
     private fun paintSources(c: Live.Channel, g: Sports.Game) {
         val had = panel.hasFocus()
-        srcBox.removeAllViews()
+        srcBox.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         val order = SportsLive.order(c.copies)
         if (order.isEmpty()) srcBox.addView(sourceLine(if (SportsLive.busy(c)) "Finding sources…" else "No sources yet") { })
         for (i in order) {

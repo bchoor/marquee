@@ -39,29 +39,33 @@ object Household {
     /** The server this TV's copy was last matched with: a different server is read first and never written over */
     private fun matched() = Prefs.text("household_server") == MarqueeServer.normal(MarqueeServer.address)
 
+    /** Sends this TV's copy, unless the server's is newer: then that one is taken (another TV's later edit wins) */
     private fun push() {
         if (!MarqueeServer.connected || !matched()) return
-        val body = doc().toString()
         scope.launch {
             try {
+                val remote = read()
+                if (remote != null && remote.optLong("updatedAt") > at) { apply(remote); return@launch }
+                val body = doc().toString()
                 MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/household").put(body.toRequestBody(JSON)).build()).execute().close()
             } catch (err: Exception) { LogFile.failed("household save", err) }
+        }
+    }
+
+    /** The server's copy: empty when it has none yet, null when it can't be read */
+    private fun read(): JSONObject? = MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/household")
+        .cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
+        when {
+            r.code == 404 -> JSONObject()
+            r.isSuccessful -> JSONObject(r.body?.string().orEmpty())
+            else -> null
         }
     }
 
     /** Reads the server's copy and takes it; true when that changed this TV's own */
     suspend fun pull(): Boolean = withContext(Dispatchers.IO) {
         if (!MarqueeServer.connected) return@withContext false
-        val remote = try {
-            MarqueeServer.http.newCall(Request.Builder().url(MarqueeServer.normal(MarqueeServer.address) + "/household")
-                .cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { r ->
-                when {
-                    r.code == 404 -> JSONObject()
-                    r.isSuccessful -> JSONObject(r.body?.string().orEmpty())
-                    else -> null
-                }
-            }
-        } catch (err: Exception) { LogFile.failed("Household.pull", err); null } ?: return@withContext false // why: an unreadable value reads as the default
+        val remote = try { read() } catch (err: Exception) { LogFile.failed("Household.pull", err); null } ?: return@withContext false // why: not reachable: this TV keeps its own copy
         // the server is the source of truth: this TV takes its copy on every pull, and writes only after a user edit
         val cur = MarqueeServer.normal(MarqueeServer.address)
         Prefs.setText("household_server", cur)

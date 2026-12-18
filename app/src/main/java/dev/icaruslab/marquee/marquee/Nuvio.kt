@@ -245,7 +245,8 @@ object Nuvio {
     /** Sends the account's profiles back to Nuvio with [edit] made, then reads them again */
     private suspend fun saveProfiles(edit: (MutableList<JSONObject>) -> Unit) {
         if (!signedIn) return
-        if (Prefs.text("nuvio_rows").isEmpty()) pullProfiles()
+        // the account's current list first, so a change made on another device is kept, not written over
+        pullProfiles()
         val a = JSONArray(Prefs.text("nuvio_rows").ifEmpty { "[]" })
         val rows = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.toMutableList()
         edit(rows)

@@ -276,7 +276,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         h.snd.visibility = if (h.snd.text.isEmpty()) View.GONE else View.VISIBLE
 
         h.bolt.visibility = if (s.instant && !s.local) View.VISIBLE else View.GONE
-        h.tags.removeAllViews()
+        h.tags.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         val gap = { LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(5) } }
         if (download) {
             if (position == 0 && !Downloads.disc(s)) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
@@ -598,7 +598,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.people.visibility = if (r.people.isEmpty()) View.GONE else View.VISIBLE
         h.people2.text = lines.getOrNull(1).orEmpty()
         h.people2.visibility = if (lines.size > 1) View.VISIBLE else View.GONE
-        h.tag.removeAllViews()
+        h.tag.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         when (r.tag) {
             "lib" -> h.tag.addView(ctx.badge("IN LIBRARY", Badge.LIB))
             "dl" -> h.tag.addView(ctx.badge("DOWNLOADING", Badge.GOLD))
@@ -838,7 +838,7 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             LinearLayout.LayoutParams(ctx.dp(120), ctx.dp(14)).apply { if (h.meta.view.childCount > 0) marginStart = ctx.dp(9) })
         r.ext?.let { h.meta.view.addView(ctx.badge(if (it.isEmpty()) "EXT" else "EXT $it", Badge.EXTENDED), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(9) }) }
         // the other films carry a small library tag by the title; the chosen one has its own library line
-        h.tag.removeAllViews()
+        h.tag.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         if (!big) when (r.lib) {
             "lib" -> h.tag.addView(ctx.badge("IN LIBRARY", Badge.LIB))
             "dl" -> h.tag.addView(ctx.badge("DOWNLOADING", Badge.GOLD))

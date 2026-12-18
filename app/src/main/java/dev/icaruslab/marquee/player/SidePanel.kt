@@ -80,7 +80,7 @@ class SidePanel(private val activity: Activity, host: FrameLayout, private val t
 
     private fun draw(keep: Int = -1) {
         val page = pages.lastOrNull() ?: return
-        list.removeAllViews()
+        list.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         marks.clear()
         heading.text = page.title
         view.visibility = View.VISIBLE
@@ -99,7 +99,7 @@ class SidePanel(private val activity: Activity, host: FrameLayout, private val t
     fun close(): Boolean {
         if (!isOpen) return false
         view.visibility = View.GONE
-        list.removeAllViews()
+        list.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         pages.clear()
         marks.clear()
         opener?.requestFocus()

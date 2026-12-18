@@ -171,7 +171,7 @@ class LiveSources(private val act: Activity, parent: FrameLayout, private val ho
             else "${LiveProbe.langName(r.lang)} sound, ${x(r.delivery ?: 0f)} real time"
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("probe offer source ${i + 1}: $title · ${x(r.delivery ?: 0f)} (now source ${cur + 1}: $nowText)")
         offerIdx = i
-        offerBox.removeAllViews()
+        offerBox.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         offerBox.addView(act.label("Better source found", 18f, Ui.TEXT, bold = true))
         offerBox.addView(act.label(title, 16f, Ui.PEACH, bold = true).apply { setPadding(0, act.dp(8), 0, 0) })
         offerBox.addView(act.label(why, 13f, Ui.MUTED, lines = 2).apply { setPadding(0, act.dp(4), 0, 0) })

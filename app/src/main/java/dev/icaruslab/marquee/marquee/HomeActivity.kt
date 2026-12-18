@@ -253,14 +253,17 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             val here = on && i == paneIdx
             val shown = !on && l.entry != null && l.entry.key == picked?.key && l.section == picked?.section
             val head = l.entry == null
-            val fg = if (here) Ui.BG else if (head && l.section != openSection) Ui.MUTED else Ui.TEXT
-            val v = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (head) 10 else 22), dp(8), dp(10), dp(8)) }
-            val text = if (head) (if (l.section == openSection) "▼  " else "▶  ") + l.section.title else l.entry!!.name
-            v.addView(label(text, if (head) 13f else 15f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            v.addView(label((l.entry?.count ?: Sports.total(l.section)).toString(), 13f, if (here) Ui.BG else Ui.MUTED))
-            v.background = when { here -> round(android.graphics.Color.WHITE, 8, this); shown -> round(Ui.SURFACE_2, 8, this); else -> null }
-            sportsPane.add(v, focus = i == paneIdx)
+            val shows = listOf(l.section.title, l.entry?.name, l.entry?.count ?: Sports.total(l.section), here, shown, l.section == openSection)
+            sportsPane.add("${l.section.title}/${l.entry?.key}", shows, focus = i == paneIdx) {
+                val fg = if (here) Ui.BG else if (head && l.section != openSection) Ui.MUTED else Ui.TEXT
+                val v = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (head) 10 else 22), dp(8), dp(10), dp(8)) }
+                val text = if (head) (if (l.section == openSection) "▼  " else "▶  ") + l.section.title else l.entry!!.name
+                v.addView(label(text, if (head) 13f else 15f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                v.addView(label((l.entry?.count ?: Sports.total(l.section)).toString(), 13f, if (here) Ui.BG else Ui.MUTED))
+                v.background = when { here -> round(android.graphics.Color.WHITE, 8, this); shown -> round(Ui.SURFACE_2, 8, this); else -> null }
+                v
+            }
         }
         sportsPane.show()
         // debug: panel 1's lines and where the remote is, for tools/screens/tests/sports-panels.sh

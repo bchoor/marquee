@@ -214,9 +214,9 @@ class DiscoverActivity : PageActivity() {
 
     /** Like these: "Like", each picked title with its poster (OK removes it), then + Add a title */
     private fun paintSeeds() {
-        seedLine.removeAllViews()
+        seedLine.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         seedLine.visibility = if (like) View.VISIBLE else View.GONE
-        tokenLine.removeAllViews()
+        tokenLine.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         tokenLine.visibility = if (tokens && !like) View.VISIBLE else View.GONE
         if (!like) { if (tokens) paintTokens(); return }
         if (seeds.isNotEmpty()) seedLine.addView(label("Like", 11f, Ui.MUTED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })

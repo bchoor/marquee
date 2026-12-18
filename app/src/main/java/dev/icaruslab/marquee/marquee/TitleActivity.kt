@@ -1954,7 +1954,7 @@ open class TitleActivity : PageActivity() {
         if (cast == castShown) return
         castShown = cast
         castReady = true
-        row.removeAllViews()
+        row.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         cast.forEachIndexed { i, p ->
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

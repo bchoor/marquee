@@ -1,5 +1,6 @@
 package dev.icaruslab.marquee.marquee
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
 import dev.icaruslab.marquee.PlayerActivity
@@ -16,6 +17,9 @@ import timber.log.Timber
  * copy takes over when one fails. Copies the playlist marks [DOWN] are hidden.
  */
 object Live {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     /** The channel playlist: one pasted in Settings, else the build's own (none in the Play build) */
     val playlist: String get() = Prefs.text("live_playlist")
     const val RECENT = "Recent"
@@ -127,7 +131,7 @@ object Live {
     fun load(ctx: Context, cached: () -> Unit = {}, done: (fresh: Boolean) -> Unit) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         val all = kept(ctx)
-        Thread {
+        work.launch {
             // read now, or already in (Home's Live TV row read them): Live TV can start on them before the fresh copies land
             readKept(ctx)
             if (channels.isNotEmpty()) main.post { cached() }
@@ -143,7 +147,7 @@ object Live {
             }
             try { reparse() } catch (err: Exception) { LogFile.failed("Live.load", err) } // why: a bad copy leaves the last good channel list
             main.post { done(ok) }
-        }.apply { name = "marquee-live-load" }.start()
+        }
     }
 
     private val resRx = Regex("""\[(\d{3,4})p]""")

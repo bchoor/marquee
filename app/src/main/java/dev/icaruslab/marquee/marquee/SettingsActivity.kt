@@ -356,7 +356,7 @@ open class SettingsActivity : PageActivity() {
         // debug: the shown section and its rows, for tools/screens/tests/settings-rework.sh
         if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("section ${sections[current].name}: " + rows.filter { it !is Row.Head && it !is Row.Meter }.joinToString(" | ") { r ->
             r.title + when (r) { is Row.Opt -> "=" + r.options[Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)]; is Row.Sw -> "=" + (if (Prefs.on(r.key, r.default)) "on" else "off"); is Row.Slider -> "=" + Prefs.choice(r.key, r.default) * 10 + "%" + (if (Prefs.on(r.gate, false)) "" else " (greyed)"); else -> "" } })
-        list.removeAllViews()
+        list.removeAllViews() // why: one section of a few dozen rows at most, rebuilt only after a setting changes (never on a remote move), keeping the remote on its row
         rowViews.clear()
         if (rows.any { it is Row.AddonLine }) list.addView(addonHeader())
         for (r in rows) {
@@ -573,7 +573,7 @@ open class SettingsActivity : PageActivity() {
     }
 
     private fun fillMeter(box: LinearLayout) {
-        box.removeAllViews()
+        box.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         val free = freeMb().coerceAtLeast(1)
         val cap = Prefs.memoryCapMb
         val risky = cap >= 256
