@@ -2030,7 +2030,7 @@ open class TitleActivity : PageActivity() {
     /** "2025-12-07" as "Sun, Dec 7, 2025"; "" when it isn't a date */
     private fun sportDay(s: String): String = try {
         java.time.LocalDate.parse(s.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", java.util.Locale.US))
-    } catch (err: Exception) { LogFile.failed("TitleActivity", err); "" } // why: an unreadable value reads as the default
+    } catch (err: Exception) { LogFile.failed("TitleActivity.sportDay", err); "" } // why: an unreadable value reads as the default
 
     /** "Starring Timothée Chalamet, Zendaya" / "Director Denis Villeneuve · Awards Won 2 Oscars": names bold, the rest muted */
     private fun factLines(vararg lines: List<Pair<String, String>>): CharSequence = SpannableStringBuilder().apply {

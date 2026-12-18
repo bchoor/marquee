@@ -400,7 +400,7 @@ object Play : PlaybackBus.Listener {
 
     fun language(code: String): String = try {
         Locale.forLanguageTag(code).displayLanguage.ifEmpty { code }
-    } catch (err: Exception) { LogFile.failed("Play", err); code } // why: an unreadable value reads as the default
+    } catch (err: Exception) { LogFile.failed("Play.language", err); code } // why: an unreadable value reads as the default
 
     /** The trailer being looked up now: a second press while it loads joins it instead of opening a second player */
     private var trailerLoading: Job? = null

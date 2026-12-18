@@ -438,12 +438,12 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     private fun addonsFile() = java.io.File(filesDir, "addons-" + Integer.toHexString(Extensions.profile.hashCode()) + ".json")
     private fun keepAddons(addons: List<Addon>) = try {
         addonsFile().writeText(org.json.JSONArray(addons.map { JSONObject().put("url", it.transportUrl).put("manifest", it.manifest) }).toString())
-    } catch (err: Exception) { LogFile.failed("HomeActivity", err) }
+    } catch (err: Exception) { LogFile.failed("HomeActivity.keepAddons", err) }
     /** The catalog row titles from the kept add-on list (null when none is kept) */
     private fun keptAddons(): List<String>? = try {
         val f = addonsFile()
         if (!f.exists()) null else HomeCatalogs.titles(HomeCatalogs.shown(org.json.JSONArray(f.readText()).objects().map { Addon(it.optString("url"), it.optJSONObject("manifest") ?: JSONObject()) }))
-    } catch (err: Exception) { LogFile.failed("HomeActivity", err); null }
+    } catch (err: Exception) { LogFile.failed("HomeActivity.keptAddons", err); null }
 
     /** Trakt ended this profile's sign-in: told once here; Settings keeps a dot in the side menu until it signs in again */
     private fun tellTraktLost() {

@@ -57,7 +57,7 @@ object Collections {
         Api.read("$BASE/catalog/$TYPE/ctmdb.$id.json", 20_000) { j -> j.optJSONArray("metas").objects()
             .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") } }
             .onEach { items.putIfAbsent(it.id, it) }
-    } catch (err: Exception) { LogFile.failed("Collections", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
+    } catch (err: Exception) { LogFile.failed("Collections.catalog", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
 
     fun known(id: String): Item? = items[id]
 
@@ -67,7 +67,7 @@ object Collections {
         Api.read("$BASE/catalog/$TYPE/ctmdb.search/$extra.json", 15_000) { j -> j.optJSONArray("metas").objects()
             .map { Item.from(it).copy(type = TYPE) }.filter { it.id.startsWith("ctmdb.") } }
             .onEach { items.putIfAbsent(it.id, it) }
-    } catch (err: Exception) { LogFile.failed("Collections", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
+    } catch (err: Exception) { LogFile.failed("Collections.search", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
 
     /** A featured franchise as a tile: the picture is its first part's (or first film's) */
     suspend fun featuredItems(): List<Item> = offMain {
@@ -159,7 +159,7 @@ object Collections {
         JSONArray(Prefs.text("pinned_collections").ifEmpty { "[]" }).objects().map { o ->
             Item(o.optString("id"), TYPE, o.optString("name"), o.optString("poster"), o.optString("background"), o.optString("description"), "")
         }.onEach { items.putIfAbsent(it.id, it) }
-    } catch (err: Exception) { LogFile.failed("Collections", err); emptyList() } // why: an unreadable value reads as the default
+    } catch (err: Exception) { LogFile.failed("Collections.pinned", err); emptyList() } // why: an unreadable value reads as the default
 
     fun isPinned(id: String) = pinned().any { it.id == id }
 

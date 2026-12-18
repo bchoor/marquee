@@ -315,7 +315,7 @@ object Api {
     /** The account's key once the code is approved, else null */
     suspend fun linkRead(code: String): String? = try {
         get("$LINK/read?type=Read&code=${URLEncoder.encode(code, "UTF-8")}").optJSONObject("result")?.optString("authKey")?.ifEmpty { null }
-    } catch (err: Exception) { LogFile.failed("Api", err); null } // why: no answer leaves this part out; the screen shows what it has
+    } catch (err: Exception) { LogFile.failed("Api.linkRead", err); null } // why: no answer leaves this part out; the screen shows what it has
 
     // ---- The account ----
     /** The emulator screen test (debug builds only) runs signed out on Stremio's public add-ons */

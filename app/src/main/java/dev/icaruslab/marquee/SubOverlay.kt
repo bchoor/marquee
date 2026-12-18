@@ -99,6 +99,6 @@ class SubOverlay(private val player: Player, private val view: SubtitleView, pri
                 lines.sortBy { it.startTimeUs }
                 Parsed(lines).takeIf { lines.isNotEmpty() }
             }
-        } catch (err: Exception) { LogFile.failed("SubOverlay.release", err); null } // why: an unreadable value reads as the default
+        } catch (err: Exception) { LogFile.failed("SubOverlay.load", err); null } // why: an unreadable value reads as the default
     }
 }

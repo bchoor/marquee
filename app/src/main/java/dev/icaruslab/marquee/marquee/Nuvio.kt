@@ -88,7 +88,7 @@ object Nuvio {
     private fun message(text: String): String = try {
         val o = JSONObject(text)
         o.optString("msg").ifEmpty { o.optString("message") }.ifEmpty { o.optString("error_description") }.ifEmpty { o.optString("error") }
-    } catch (err: Exception) { LogFile.failed("Nuvio", err); "" } // why: an unreadable value reads as the default
+    } catch (err: Exception) { LogFile.failed("Nuvio.message", err); "" } // why: an unreadable value reads as the default
 
     private fun keep(o: JSONObject) {
         val a = o.optString("access_token")
@@ -271,7 +271,7 @@ object Nuvio {
             val path = o.optString("storage_path").trimStart('/')
             o.optString("id") to (if (path.startsWith("http")) path else "$backend/storage/v1/object/public/avatars/$path")
         }
-    } catch (err: Exception) { LogFile.failed("Nuvio", err); emptyMap() } // why: an unreadable value reads as the default
+    } catch (err: Exception) { LogFile.failed("Nuvio.avatarCatalog", err); emptyMap() } // why: an unreadable value reads as the default
 
     /** Checks a profile's PIN with Nuvio: null when right, else what to tell the user */
     suspend fun checkPin(key: String, pin: String): String? {
@@ -430,5 +430,5 @@ object Nuvio {
     private fun parseTime(s: String): Long = try {
         val t = s.replace(Regex("""\.\d+"""), "").replace(Regex("""Z$"""), "+00:00").replace(Regex("""([+-]\d\d):(\d\d)$"""), "$1$2")
         java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US).parse(t)!!.time
-    } catch (err: Exception) { LogFile.failed("Nuvio", err); System.currentTimeMillis() + 10 * 60_000 } // why: an unreadable expiry is treated as soon, so the token is refreshed early
+    } catch (err: Exception) { LogFile.failed("Nuvio.parseTime", err); System.currentTimeMillis() + 10 * 60_000 } // why: an unreadable expiry is treated as soon, so the token is refreshed early
 }

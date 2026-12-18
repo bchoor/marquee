@@ -64,5 +64,5 @@ class PhoneEntry(private val title: String, private val hint: String, private va
         NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>()
             .firstOrNull { it.isSiteLocalAddress }?.hostAddress
-    } catch (err: Exception) { LogFile.failed("PhoneEntry", err); null } // why: no network address: the phone option is hidden
+    } catch (err: Exception) { LogFile.failed("PhoneEntry.lanAddress", err); null } // why: no network address: the phone option is hidden
 }

@@ -78,7 +78,7 @@ object PrefsSync {
 
     private fun same(entry: String, profile: String, key: String) = try {
         JSONObject(entry).let { it.optString("p") == profile && it.optString("k") == key }
-    } catch (err: Exception) { LogFile.failed("PrefsSync", err); true } // why: an unreadable entry counts as the same one, so it is replaced
+    } catch (err: Exception) { LogFile.failed("PrefsSync.same", err); true } // why: an unreadable entry counts as the same one, so it is replaced
 
     /** Sends every pending change; a change the server took (or refused as older or bad) leaves the list */
     private fun flush() {
