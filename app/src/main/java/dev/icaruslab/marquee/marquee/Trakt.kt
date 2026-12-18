@@ -268,6 +268,17 @@ object Trakt {
         }.sortedByDescending { it.second }.map { it.first }
     }
 
+    /**
+     * Titles Trakt lists as related to one film or show, by its IMDb id, best first (Trakt's own order). Empty when
+     * Trakt has no key, doesn't answer or knows no related titles. No sign-in needed.
+     */
+    suspend fun related(imdb: String, type: String): List<Item> = if (!available || !imdb.startsWith("tt")) emptyList() else withContext(Dispatchers.IO) {
+        list("/${if (type == "series") "shows" else "movies"}/$imdb/related?limit=$RELATED_MAX", type, public = true)
+    }
+
+    /** How many related titles are asked for */
+    private const val RELATED_MAX = 30
+
     /** Movies and shows taken in turn, so one row shows both */
     private fun mix(lists: List<List<Item>>): List<Item> {
         val out = mutableListOf<Item>()

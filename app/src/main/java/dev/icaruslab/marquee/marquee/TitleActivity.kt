@@ -2123,11 +2123,11 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** A skin with tabs: TMDB's recommendations for this show, read off the main thread, as the "More like this" tab */
+    /** A skin with tabs: Trakt's related titles (TMDB's when Trakt has none), read off the main thread, as the "More like this" tab */
     private fun loadLikes() {
         if (!matinee || likes.isNotEmpty()) return
         lifecycleScope.launch {
-            val found = try { Tmdb.moreLikeThis(item.id.substringBefore(':'), item.type) } catch (err: Exception) { LogFile.failed("TitleActivity.loadLikes", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
+            val found = try { val imdb = item.id.substringBefore(':'); Trakt.related(imdb, item.type).ifEmpty { Tmdb.moreLikeThis(imdb, item.type) } } catch (err: Exception) { LogFile.failed("TitleActivity.loadLikes", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
             if (found.isEmpty()) return@launch
             likes = found
             if (drawerOpen && tabNow == LIKE) openTab(LIKE)
