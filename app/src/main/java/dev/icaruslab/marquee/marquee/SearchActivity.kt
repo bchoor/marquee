@@ -748,7 +748,12 @@ class SearchActivity : PageActivity() {
         // movie collections ("thor" finds the Thor Collection), and people ("vidya balan" finds her work)
         val collections = async { if (pick) emptyList() else withTimeoutOrNull(DEADLINE_MS) { Collections.search(q) }.orEmpty() }
         val people = async { if (pick || q.length < PEOPLE_MIN) emptyList() else withTimeoutOrNull(DEADLINE_MS) { Tmdb.people(q) }?.rows.orEmpty() }
-        val got = answers.awaitAll()
+        // the titles' languages from TMDB, for taste ranking only (add-ons send none); asked alongside the add-ons
+        val langs = if (Taste.now == null) null else async { withTimeoutOrNull(DEADLINE_MS) { Tmdb.languagesFor(q) }.orEmpty() }
+        val answered = answers.awaitAll()
+        // waited on only briefly past the add-ons, so the page never waits long for it
+        val lang = langs?.let { withTimeoutOrNull(LANG_WAIT_MS) { it.await() } }.orEmpty()
+        val got = if (lang.isEmpty()) answered else answered.map { l -> l.map { if (it.lang.isNotEmpty()) it else it.copy(lang = lang[Tmdb.langKey(it.name, it.year)].orEmpty()) } }
         val titled = buildList {
             if (genre != null) genreItems.await().takeIf { it.isNotEmpty() }?.let { add(Row(genre, it, kind = GENRE)) }
             // one row per kind of title, in one fixed order; each row's add-ons in their installed order, each title once
@@ -808,20 +813,22 @@ class SearchActivity : PageActivity() {
 
     /**
      * A row's cards by how well the name matches the words: the exact title, then names starting with the words, then
-     * names with a word starting with them, then the rest; each group keeps the add-ons' order. The same words always
-     * give the same order.
+     * names with a word starting with them, then the rest. Inside a group the titles that fit the profile's taste
+     * (Trakt: its languages and genres) come first; with no taste each group keeps the add-ons' order. The same words
+     * always give the same order.
      */
     private fun byMatch(items: List<Item>, q: String): List<Item> {
         val n = norm(q)
-        // each title's key worked out once (a sort asks for it on every comparison)
-        return items.map { it to norm(it.name) }.sortedBy { (it, name) ->
+        val taste = Taste.now
+        // each title's key and score worked out once (a sort asks for them on every comparison)
+        return items.map { Triple(it, norm(it.name), Taste.score(it, taste)) }.sortedWith(compareBy<Triple<Item, String, Double>> { (it, name) ->
             when {
                 name == n || norm("${it.name} ${it.year}") == n -> 0
                 name.startsWith(n) -> 1
                 " $name".contains(" $n") -> 2
                 else -> 3
             }
-        }.map { it.first }
+        }.thenByDescending { it.third }).map { it.first }
     }
 
     /**
@@ -841,6 +848,8 @@ class SearchActivity : PageActivity() {
     companion object {
         /** Every source of a search answers within this, or is left out of the page (ms) */
         private const val DEADLINE_MS = 12_000L
+        /** How long past the add-ons' answer the page waits for the titles' languages (taste ranking), at most */
+        private const val LANG_WAIT_MS = 400L
         /** The letters typed before people are looked for */
         private const val PEOPLE_MIN = 3
         /** The kinds of title in their row order; any other kind follows, in the add-ons' order */
