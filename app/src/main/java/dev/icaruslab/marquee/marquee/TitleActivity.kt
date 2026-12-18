@@ -1923,6 +1923,7 @@ open class TitleActivity : PageActivity() {
                     val cast = a.cast.map { it.name }
                     val directors = names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2)
                     val studio = listOf("Studio" to names(a.studios, 2))
+                    // why: Modern puts Starring and Directed by on their own lines, Classic pairs Directed by with Writer; the Title rewrite merges the skins' people lines
                     facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Directed by" to directors), studio)
                     else factLines(listOf("Directed by" to directors,
                         if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)), studio)
@@ -1942,6 +1943,7 @@ open class TitleActivity : PageActivity() {
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
                     val madeBy = listOf("Created by" to names(a.creators, 2), "Directed by" to names(a.directors, 2))
                     val studio = listOf("Studio" to names(a.studios, 2))
+                    // why: Modern puts Starring on its own line, Classic's hero is narrower; the Title rewrite merges the skins' people lines
                     showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), madeBy, studio)
                     else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6)), madeBy, studio)
                 }
