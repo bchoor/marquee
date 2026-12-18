@@ -407,8 +407,8 @@ open class TitleActivity : PageActivity() {
                 // every line keeps its height from the start: the story, its people and the cast fill in, nothing moves
                 plot = label("", 13f, Ui.DESC, lines = if (sport) 3 else 5, reserve = !sport).apply { setLineSpacing(0f, 1.35f) }
                 left.addView(plot, column(top = if (sport) 8 else 6))
-                // one line: Director · Writer (the cast row below carries the cast); a sports replay has none
-                facts = label("", 12f, Ui.MUTED, lines = 1, reserve = true)
+                // two lines: Directed by · Writer, then the Studio (the cast row below carries the cast); a sports replay has none
+                facts = label("", 12f, Ui.MUTED, lines = 2, reserve = true)
                 if (!sport) left.addView(facts, column(top = 8))
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
@@ -858,7 +858,7 @@ open class TitleActivity : PageActivity() {
         sdesc = label("", look.plotSp, Ui.SDESC, lines = look.plotLines, reserve = mode == Mode.SHOW).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
         info.addView(sdesc, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         if (mode == Mode.SHOW) {
-            showCast = label("", look.plotSp, Ui.MUTED, lines = 1, reserve = true)
+            showCast = label("", look.plotSp, Ui.MUTED, lines = 3, reserve = true)
             info.addView(showCast, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
@@ -1434,7 +1434,7 @@ open class TitleActivity : PageActivity() {
         val people = (when (mode) { Mode.SHOW -> showCast; Mode.COLLECTION -> null; else -> facts })?.detach()
         if (people != null) {
             // the hero's people line: Starring and Director (a film) or Created by (a show); Cast has the rest
-            (people as? TextView)?.let { it.maxLines = 2; it.minLines = 2; it.textSize = look.plotSp }
+            (people as? TextView)?.let { it.maxLines = 3; it.minLines = 3; it.textSize = look.plotSp }
             hero.addView(people, column(top = 8))
         }
         mHeroButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
