@@ -734,8 +734,9 @@ class PlayerControls(
             makerNote != null -> listOf("Progress" to makerNote!!)
             p != null && total != null && p.minutes > 0 -> {
                 val fine = "${p.stepS} s pass"
-                if (!p.coarse) listOf("1 min pass" to "${p.minutesDone}/${p.minutes}$wait", fine to "queued")
-                else listOf("1 min pass" to "done ${p.minutes}/${p.minutes}", fine to "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%$wait")
+                val fineRow = "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%$wait"
+                if (!p.coarse) listOf("1 min pass" to "${p.minutesDone}/${p.minutes}$wait", fine to fineRow)
+                else listOf("1 min pass" to "done ${p.minutes}/${p.minutes}", fine to fineRow)
             }
             p != null && total != null -> listOf("Progress" to "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%$wait")
             p != null && p.reading -> listOf("Progress" to "Reading the film's index")
