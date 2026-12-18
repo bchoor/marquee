@@ -195,7 +195,9 @@ object Tmdb {
                 val directors: kotlin.collections.List<String>, val writers: kotlin.collections.List<String>,
                 val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>, val language: String = "",
                 /** The people behind it, each with their part as [Person.role] ("Directed by", "Written by", ...), in that order */
-                val crew: kotlin.collections.List<Person> = emptyList())
+                val crew: kotlin.collections.List<Person> = emptyList(),
+                /** The studios or networks behind it, the one it aired on first, then who produced it */
+                val studios: kotlin.collections.List<String> = emptyList())
 
     private val abouts = ConcurrentHashMap<String, About>()
 
@@ -240,7 +242,8 @@ object Tmdb {
             job("Director"), job("Screenplay", "Writer", "Teleplay"),
             m.optJSONArray("created_by").objects().map { text(it, "name") }.filter { it.isNotEmpty() },
             m.optJSONArray("guest_stars").objects().sortedBy { it.optInt("order", 999) }.take(12).map { Person(text(it, "name"), text(it, "character"), photo(it)) },
-            languageName(text(m, "original_language")), crewPeople)
+            languageName(text(m, "original_language")), crewPeople,
+            (m.optJSONArray("networks").objects() + m.optJSONArray("production_companies").objects()).map { text(it, "name") }.filter { it.isNotEmpty() }.distinct())
         abouts[key] = about
         about
     }

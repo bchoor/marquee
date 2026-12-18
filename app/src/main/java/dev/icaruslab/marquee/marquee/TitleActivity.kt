@@ -1922,9 +1922,10 @@ open class TitleActivity : PageActivity() {
                     tagline?.text = a.tagline
                     val cast = a.cast.map { it.name }
                     val directors = names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2)
-                    facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Director" to directors))
-                    else factLines(listOf("Director" to directors,
-                        if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)))
+                    val studio = listOf("Studio" to names(a.studios, 2))
+                    facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Directed by" to directors), studio)
+                    else factLines(listOf("Directed by" to directors,
+                        if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)), studio)
                     if (cast.isNotEmpty()) fillCast(a.cast)
                     if (matinee && a.cast.isNotEmpty()) people = a.cast + a.crew
                 }
@@ -1939,8 +1940,10 @@ open class TitleActivity : PageActivity() {
                 Mode.SHOW -> {
                     if (matinee && a.cast.isNotEmpty() && people.isEmpty()) people = a.cast + a.crew
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
-                    showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), listOf("Created by" to names(a.creators, 2)))
-                    else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
+                    val madeBy = listOf("Created by" to names(a.creators, 2), "Directed by" to names(a.directors, 2))
+                    val studio = listOf("Studio" to names(a.studios, 2))
+                    showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), madeBy, studio)
+                    else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6)), madeBy, studio)
                 }
                 Mode.COLLECTION -> {}
             }
