@@ -40,6 +40,7 @@ How any coding agent (or person) works in this repository. For the server, also 
 | App: lint and debug APK (what CI runs) | `./gradlew lintFullDebug assembleFullDebug` |
 | Server: build and vet | `cd server && go build ./... && go vet ./...` |
 | Public-text check | `tools/text-guard.sh FILE...` |
+| Pattern check (new exceptions need a `why:`) | `tools/pattern-guard.sh` (rules: `docs/patterns.md`) |
 | Smoothness on Home, a show and a collection | `tools/screens/smooth.sh` (emulator) |
 | Criteria tests on an emulator | `tools/screens/capture.sh tools/screens/tests/<test>.txt` |
 
