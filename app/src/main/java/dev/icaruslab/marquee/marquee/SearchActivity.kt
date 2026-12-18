@@ -669,7 +669,7 @@ class SearchActivity : PageActivity() {
         val before = rows.rows.toList()
         if (before.isEmpty() || words.isEmpty()) return
         val next = before.mapNotNull { r ->
-            val keep = r.items.filter { i -> norm(i.name).let { n -> words.all { it in n } } }
+            val keep = r.items.filter { holds(it.name, words) }
             if (keep.isEmpty()) null else if (keep.size == r.items.size) r else r.copy(items = keep)
         }
         if (next.isEmpty() || next == before) return
@@ -677,6 +677,28 @@ class SearchActivity : PageActivity() {
         rows.rows.addAll(next)
         rows.swapIn(before, next, Row::title)
         if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
+    }
+
+    /** A title's name holds every word typed (narrowing, and the cards that stay as an answer comes in) */
+    private fun holds(name: String, words: List<String>) = norm(name).let { n -> words.all { it in n } }
+
+    /**
+     * The rows as they come in, made steady against [before], the rows on screen: what is shown never moves or goes
+     * while the letters still fit it. A row already on screen keeps its place, and its cards whose names still hold
+     * every word keep theirs, first; the answer's other cards join after them. New rows go after the rows shown.
+     */
+    private fun steady(before: List<Row>, next: List<Row>, q: String): List<Row> {
+        val words = norm(q).split(' ').filter { it.isNotEmpty() }
+        val shown = before.filter { it.kind != "pending" }
+        if (shown.isEmpty() || words.isEmpty()) return next
+        val merged = next.map { r ->
+            val was = shown.firstOrNull { it.title == r.title && it.kind == r.kind } ?: return@map r
+            val stay = was.items.filter { holds(it.name, words) }
+            if (stay.isEmpty()) r else r.copy(items = stay + r.items.filter { n -> stay.none { it.id == n.id } })
+        }
+        val order = shown.map { it.title }
+        val (kept, added) = merged.partition { it.title in order }
+        return kept.sortedBy { order.indexOf(it.title) } + added
     }
 
     /** OK on a result: open it, or (picking for Discover) bring it back */
@@ -743,8 +765,9 @@ class SearchActivity : PageActivity() {
             val kept = if (titlesIn) emptyList() else held.filter { h -> fresh.none { it.title == h.title } }
             val all = fresh + kept + (if (done) emptyList() else pending())
             // ranking reads every title's name: off the main thread, so typing never waits on it
-            val next = shownRows(offMain { ranked(all, q) })
             val before = rows.rows.toList()
+            // what is on screen stays put; the answer's new cards and rows join after it
+            val next = steady(before, shownRows(offMain { ranked(all, q) }), q)
             rows.rows.clear()
             rows.rows.addAll(next)
             rows.swapIn(before, next, Row::title)
