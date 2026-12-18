@@ -710,7 +710,7 @@ class SearchActivity : PageActivity() {
         val key = pageKey(q)
         val page = pages[key] ?: run {
             count.text = "Searching…"
-            val got = gather(q)
+            val got = gather(q) { titles -> if (gen == searches) commit(titles) }
             if (gen != searches) return
             pages[key] = got
             while (pages.size > PAGES_KEPT) pages.remove(pages.keys.first())
@@ -721,8 +721,12 @@ class SearchActivity : PageActivity() {
         if (!pick) { last = page; prefs.edit().putString("last_search", q).apply() }
     }
 
-    /** The page of these words: its rows in slot order (the genre named, each kind of title, people, collections) */
-    private suspend fun gather(q: String): Page = coroutineScope {
+    /**
+     * The page of these words: its rows in slot order (the genre named, each kind of title, people, collections).
+     * [titles] gets the page as far as the titles, once the add-ons have answered: people and collections only add
+     * rows after them (and in tabs of their own), so nothing drawn moves when they come.
+     */
+    private suspend fun gather(q: String, titles: (Page) -> Unit): Page = coroutineScope {
         genresReady.await()
         // Modern: films and shows only (live TV channels are not searched here)
         val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }.filter { !matinee || it.type == "movie" || it.type == "series" }
@@ -745,7 +749,7 @@ class SearchActivity : PageActivity() {
         val collections = async { if (pick) emptyList() else withTimeoutOrNull(DEADLINE_MS) { Collections.search(q) }.orEmpty() }
         val people = async { if (pick || q.length < PEOPLE_MIN) emptyList() else withTimeoutOrNull(DEADLINE_MS) { Tmdb.people(q) }?.rows.orEmpty() }
         val got = answers.awaitAll()
-        val rows = buildList {
+        val titled = buildList {
             if (genre != null) genreItems.await().takeIf { it.isNotEmpty() }?.let { add(Row(genre, it, kind = GENRE)) }
             // one row per kind of title, in one fixed order; each row's add-ons in their installed order, each title once
             val types = catalogs.map { it.type }.distinct().sortedBy { TYPE_ORDER.indexOf(it).takeIf { i -> i >= 0 } ?: TYPE_ORDER.size }
@@ -753,6 +757,10 @@ class SearchActivity : PageActivity() {
                 val items = catalogs.indices.filter { catalogs[it].type == type }.flatMap { got[it] }.distinctBy { it.id }
                 if (items.isNotEmpty()) add(Row(typeName(type), byMatch(items, q)))
             }
+        }
+        if (titled.isNotEmpty()) titles(Page(q, titled, titled.flatMap { it.items }.distinctBy { it.id }.size))
+        val rows = buildList {
+            addAll(titled)
             addAll(people.await().filter { it.items.isNotEmpty() })
             collections.await().takeIf { it.isNotEmpty() }?.let { add(Row("Collections", it, wide = true, kind = COLLECTIONS)) }
         }
@@ -770,15 +778,17 @@ class SearchActivity : PageActivity() {
     private fun commit(p: Page) {
         if (list.hasFocus()) { waiting = p; return }
         waiting = null
+        // new words: every row starts at its first card. The same words (their people and collections come in) only
+        // add rows after the ones drawn, which stay as they are
+        val fresh = p.query != shownQuery
         shownQuery = p.query
         val next = shownRows(p.rows)
         val before = rows.rows.toList()
-        rows.startOver()
+        if (fresh) rows.startOver()
         rows.rows.clear()
         rows.rows.addAll(next)
         rows.swapIn(before, next, Row::title)
-        forget(results)
-        list.scrollToPosition(0)
+        if (fresh) { forget(results); list.scrollToPosition(0) }
         next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
         count.text = when {
             p.query.length < 2 -> ""
@@ -789,7 +799,7 @@ class SearchActivity : PageActivity() {
         }
         // row checks (debug builds): the rows as they stand, below the fold too
         if (dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeRows").i("search \"${p.query}\" rows: ${next.joinToString(" | ") { it.title }}")
-        if (matinee) suggest()
+        suggest()
         if (goWhenIn && next.isNotEmpty()) { goWhenIn = false; goToResults() }
     }
 
