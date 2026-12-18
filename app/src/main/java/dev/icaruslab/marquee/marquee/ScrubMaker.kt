@@ -404,7 +404,6 @@ class ScrubMaker(
         /** Spots whose read or decode failed once: each is read again after the rest, then given up */
         val failed = BooleanArray(n)
         val loaded = tried.count { it }
-        var done = loaded
         var decodes = 0
         var keyBytes = 0L
         val jpeg = ByteArrayOutputStream(32 shl 10)
@@ -430,11 +429,13 @@ class ScrubMaker(
             try { log("part sent ($why): ${putPart(bif, length, ScrubThumbs.times(pics, kfMs, false))}, $have of $n pictures, ${bif.size} bytes"); sent = have } catch (e: Exception) { log("part send failed: ${e.javaClass.simpleName}") }
             sentAt = SystemClock.elapsedRealtime()
         }
-        // the minute pass is counted from the spots tried; the fine pass runs after it, so the fine row waits for it
+        // a spot is settled when it has a picture (made here or resumed) or failed once (it is only read again at the end),
+        // so neither the minute row nor the total stands still on spots that cannot be made
         fun passes(): Progress {
-            val minutesDone = (0 until n step each).count { tried[it] }
+            val minutesDone = (0 until n step each).count { tried[it] || failed[it] }
             val minutes = (n + each - 1) / each
-            return Progress(done, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes, stepS = (unitMs / 1000).toInt())
+            val settled = (0 until n).count { tried[it] || failed[it] }
+            return Progress(settled, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes, stepS = (unitMs / 1000).toInt())
         }
         progress = passes()
         var finished = false
@@ -507,11 +508,10 @@ class ScrubMaker(
                         }
                     }
                 }
-                if (picture == null && !failed[i]) { failed[i] = true; at++; continue }
+                if (picture == null && !failed[i]) { failed[i] = true; at++; progress = passes(); continue }
                 pics[i] = picture
                 if (picture != null) kfMs[i] = frameMs
                 tried[i] = true
-                done++
                 if (picture != null && DEBUG_SPOTS) Timber.tag(SourceReads.TAG).d("made spot $i: asked ${ms}, keyframe ${kfMs[i]}")
                 progress = passes()
                 // each picture shows on the timeline as soon as it is made
