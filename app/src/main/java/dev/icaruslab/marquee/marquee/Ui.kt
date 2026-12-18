@@ -635,6 +635,11 @@ class CardRowLayout(ctx: Context) : androidx.recyclerview.widget.LinearLayoutMan
         val waiting = target != null
         target = child
         if (waiting) return true
+        // the next layout keeps the row where it is: left alone, LinearLayoutManager lays the row out from the focused
+        // card's spot before the layout, and when the card on its left was open (the remote moving right) that spot is
+        // an open card's width too far right, so every card before it slid right (back to the row's start)
+        val first = findFirstVisibleItemPosition()
+        findViewByPosition(first)?.let { scrollToPositionWithOffset(first, getDecoratedLeft(it) - parent.paddingLeft) }
         parent.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (parent.viewTreeObserver.isAlive) parent.viewTreeObserver.removeOnPreDrawListener(this)
