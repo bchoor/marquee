@@ -127,10 +127,6 @@ class SearchActivity : PageActivity() {
         if (kept != null) {
             box.setText(kept.query)
             box.setSelection(kept.query.length)
-            val shown = shownRows(kept.rows)
-            rows.rows.addAll(shown)
-            rows.swapIn(emptyList(), shown, Row::title)
-            count.text = kept.count
         }
 
         box.addTextChangedListener(object : TextWatcher {
@@ -143,11 +139,9 @@ class SearchActivity : PageActivity() {
                 // a letter typed by hand: the remote stays on the keyboard
                 goWhenIn = false
                 val q = s?.toString().orEmpty()
-                // a new query: the rows on screen are narrowed in place to the titles that still match, never blanked;
-                // OK fetches the fresh answer. Under 2 letters there is no search: clear.
-                if (q.trim() != shownQuery) {
-                    if (q.trim().length >= 2) narrow(q) else clearResults("")
-                }
+                // a new query: the rows on screen stay exactly as they are until the new answer replaces them whole
+                // (never narrowed or reordered in between). Under 2 letters there is no search: clear.
+                if (q.trim() != shownQuery && q.trim().length < 2) { searches++; commit(Page("", emptyList(), 0)) }
                 // Classic: the fetch runs only on OK / the keyboard's Search key. Modern: once the typing pauses
                 if (matinee) {
                     suggest()
@@ -156,11 +150,19 @@ class SearchActivity : PageActivity() {
                 }
             }
         })
-        kept?.rows?.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
+        // the last search's page, exactly as it was
+        if (kept != null) { searches++; commit(kept) } else hero.clear()
+        // a page that came in while the remote was on the results is drawn as the remote leaves them
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            val p = waiting
+            if (p != null && now != null && !results.contains(now)) list.post { if (waiting === p) commit(p) }
+        }
         // the genres the add-ons can list ("game show" and the like), and the library's titles for the suggestions
-        if (!pick) lifecycleScope.launch {
-            val addons = Session.ensureAddons()
-            genreCatalogs = offMain { addons.flatMap { it.genreCatalogs() }.filter { !matinee || it.first.type == "movie" || it.first.type == "series" } }
+        if (pick) genresReady.complete(Unit) else lifecycleScope.launch {
+            try {
+                val addons = Session.ensureAddons()
+                genreCatalogs = offMain { addons.flatMap { it.genreCatalogs() }.filter { !matinee || it.first.type == "movie" || it.first.type == "series" } }
+            } finally { genresReady.complete(Unit) }
             val entries = Play.library.values.toList()
             library = offMain { readLibrary(entries) }
         }
@@ -186,8 +188,6 @@ class SearchActivity : PageActivity() {
     private lateinit var suggestHead: TextView
     private val suggestions = mutableListOf<TextView>()
     private val tabViews = mutableListOf<TextView>()
-    /** Per tab: a source that can still add to it is out (its tab shows a turning arc) */
-    private val busy = BooleanArray(TAB_NAMES.size)
     /** The tab picked: [TAB_TITLES], [TAB_PEOPLE] or [TAB_COLLECTIONS] */
     private var tab = TAB_TITLES
     /** A suggestion was picked: the remote goes to the first card as soon as one is in */
@@ -245,7 +245,7 @@ class SearchActivity : PageActivity() {
                 addState(intArrayOf(android.R.attr.state_focused), round(Ui.CLEAR, 18, this@SearchActivity, 3, Ui.TEXT))
                 addState(intArrayOf(), round(Ui.CLEAR, 18, this@SearchActivity))
             }
-            setOnClickListener { openKeys() }
+            setOnClickListener { selectAll(false); openKeys() }
             addView(box, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         line = PageLine(this).add(bar, width = dp(dev.icaruslab.marquee.marquee.skin.LetterKeys.WIDTH)).add(tabRow).add(count, push = true)
@@ -296,7 +296,8 @@ class SearchActivity : PageActivity() {
         // never on a remembered tab; OK on the bar brings the keyboard out. ◀ past the first card opens the side menu
         val toBar = Exit.Do { bar.requestFocus() }
         keysZone.up = toBar
-        keysZone.right = Exit.To { results }
+        // ▶ from the keyboard: the first card of the first row, always
+        keysZone.right = Exit.Do { focusCard(list, 0, 0) }
         lineZone.up = toBar
         lineZone.down = Exit.To { results }
         results.up = toBar
@@ -411,10 +412,10 @@ class SearchActivity : PageActivity() {
             val named = (kept.filter { it.kind in NAMED } + whoFor(q)).distinctBy { norm(it.text) }.take(NAMED_MAX)
             val mine = history().filter { fits(it, q) }.map { Tmdb.Suggestion(it, "") } +
                 library.filter { fits(it.text, q) }
-            val found = full.filter { it.kind != "pending" && it.kind != GENRE }.flatMap { it.items }.filter { fits(it.name, q) }
+            val found = full.filter { it.kind != GENRE }.flatMap { it.items }.filter { fits(it.name, q) }
                 .map { Tmdb.Suggestion(it.name, kindName(it.type)) }
             // TMDB fills in only once the add-ons' answer for these letters is in, so it never pushes theirs out
-            val titlesIn = shownQuery == q && !busy[TAB_TITLES]
+            val titlesIn = shownQuery == q
             val fromTmdb = if (titlesIn) tmdbSuggestions?.takeIf { it.first == q }?.second.orEmpty().filter { fits(it.text, q) && it.kind !in NAMED } else emptyList()
             (genres + named + kept.filter { it.kind !in NAMED } + mine + found + fromTmdb).filter { it.text.isNotBlank() }.distinctBy { norm(it.text) }.take(SUGGESTIONS)
         }
@@ -548,14 +549,12 @@ class SearchActivity : PageActivity() {
     private fun shownRows(all: List<Row>): List<Row> {
         if (!matinee) return all
         full = all
-        // a person's rows ("Zendaya · Starring", and the row saying people are still coming); collections; the rest are titles
-        fun person(r: Row) = r.title.contains(" · ")
-        fun collection(r: Row) = r.kind == "collections" || r.title == COLLECTIONS_PENDING
-        val byTab = listOf(all.filter { !person(it) && !collection(it) }, all.filter(::person), all.filter(::collection))
-        val counts = IntArray(byTab.size) { t -> byTab[t].filter { it.kind != "pending" }.flatMap { it.items }.distinctBy { it.id }.size }
+        // each row's tab is its kind: a person's rows, collections, and the rest are titles
+        val byTab = List(TAB_NAMES.size) { t -> all.filter { tabOf(it) == t } }
+        val counts = IntArray(byTab.size) { t -> byTab[t].flatMap { it.items }.distinctBy { it.id }.size }
         paintTabs(counts)
-        // a tab that emptied: back to Movies & Shows
-        if (tab != TAB_TITLES && counts[tab] == 0 && !busy[tab]) { tab = TAB_TITLES; tabViews.forEachIndexed { i, t -> t.isSelected = i == tab } }
+        // a tab this answer left empty: back to Movies & Shows
+        if (tab != TAB_TITLES && counts[tab] == 0) { tab = TAB_TITLES; tabViews.forEachIndexed { i, t -> t.isSelected = i == tab } }
         return byTab[tab]
     }
 
@@ -563,24 +562,15 @@ class SearchActivity : PageActivity() {
      * The tabs as the search stands: a tab whose sources are still out shows with a turning arc (and its count so
      * far); once they are in it shows its count, or hides when it found nothing (All always shows)
      */
-    private var lastCounts = IntArray(TAB_NAMES.size)
-    private fun paintTabs(counts: IntArray = lastCounts) {
-        lastCounts = counts
+    private fun paintTabs(counts: IntArray) {
         tabViews.forEachIndexed { i, t ->
             t.text = tabText(TAB_NAMES[i], counts[i])
-            t.visibility = if (i == TAB_TITLES || counts[i] > 0 || busy[i]) View.VISIBLE else View.GONE
-            val arc = t.compoundDrawablesRelative[2] as? dev.icaruslab.marquee.marquee.skin.Spinner
-            if (busy[i] && arc == null) {
-                val a = dev.icaruslab.marquee.marquee.skin.Spinner(dp(11), Ui.MUTED)
-                t.compoundDrawablePadding = dp(7)
-                t.setCompoundDrawablesRelative(null, null, a, null)
-                a.start()
-            } else if (!busy[i] && arc != null) {
-                arc.stop()
-                t.setCompoundDrawablesRelative(null, null, null, null)
-            }
+            t.visibility = if (i == TAB_TITLES || counts[i] > 0) View.VISIBLE else View.GONE
         }
     }
+
+    /** The tab a row belongs to, by its kind */
+    private fun tabOf(r: Row) = when (r.kind) { PERSON -> TAB_PEOPLE; COLLECTIONS -> TAB_COLLECTIONS; else -> TAB_TITLES }
 
     private fun tabText(name: String, n: Int): CharSequence {
         if (n <= 0) return name
@@ -597,12 +587,13 @@ class SearchActivity : PageActivity() {
         tabViews.forEachIndexed { j, t -> t.isSelected = j == i }
         val next = shownRows(full)
         val before = rows.rows.toList()
+        rows.startOver()
         rows.rows.clear()
         rows.rows.addAll(next)
         rows.swapIn(before, next, Row::title)
         forget(results)
         list.scrollToPosition(0)
-        next.firstOrNull { it.kind != "pending" }?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
+        next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
     }
 
     /** The query of an ACTION_SEARCH intent (the remote's mic), or null */
@@ -641,65 +632,6 @@ class SearchActivity : PageActivity() {
     override fun downState(): String =
         "rows=${rows.rows.size} children=${list.childCount} layoutReq=${list.isLayoutRequested} pending=${list.hasPendingAdapterUpdates()} " +
             "firstVis=${(list.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)?.findFirstVisibleItemPosition()} count='${count.text}'"
-
-    /** Each search's number: the newest one owns the count line */
-    private var searches = 0
-
-    /** The query whose results are on screen */
-    private var shownQuery = ""
-
-    private fun clearResults(status: String) {
-        shownQuery = ""
-        busy.fill(false)
-        if (matinee) shownRows(emptyList())
-        forget(results)
-        val before = rows.rows.toList()
-        rows.rows.clear()
-        rows.swapIn(before, emptyList(), Row::title)
-        hero.clear()
-        count.text = status
-    }
-
-    /**
-     * Keeps the rows on screen whose titles hold every word typed (Backspace widens the query, so all stay).
-     * If nothing would be left, the rows stay as they are until the fetch lands: the screen never goes empty.
-     */
-    private fun narrow(q: String) {
-        val words = norm(q).split(' ').filter { it.isNotEmpty() }
-        val before = rows.rows.toList()
-        if (before.isEmpty() || words.isEmpty()) return
-        val next = before.mapNotNull { r ->
-            val keep = r.items.filter { holds(it.name, words) }
-            if (keep.isEmpty()) null else if (keep.size == r.items.size) r else r.copy(items = keep)
-        }
-        if (next.isEmpty() || next == before) return
-        rows.rows.clear()
-        rows.rows.addAll(next)
-        rows.swapIn(before, next, Row::title)
-        if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
-    }
-
-    /** A title's name holds every word typed (narrowing, and the cards that stay as an answer comes in) */
-    private fun holds(name: String, words: List<String>) = norm(name).let { n -> words.all { it in n } }
-
-    /**
-     * The rows as they come in, made steady against [before], the rows on screen: what is shown never moves or goes
-     * while the letters still fit it. A row already on screen keeps its place, and its cards whose names still hold
-     * every word keep theirs, first; the answer's other cards join after them. New rows go after the rows shown.
-     */
-    private fun steady(before: List<Row>, next: List<Row>, q: String): List<Row> {
-        val words = norm(q).split(' ').filter { it.isNotEmpty() }
-        val shown = before.filter { it.kind != "pending" }
-        if (shown.isEmpty() || words.isEmpty()) return next
-        val merged = next.map { r ->
-            val was = shown.firstOrNull { it.title == r.title && it.kind == r.kind } ?: return@map r
-            val stay = was.items.filter { holds(it.name, words) }
-            if (stay.isEmpty()) r else r.copy(items = stay + r.items.filter { n -> stay.none { it.id == n.id } })
-        }
-        val order = shown.map { it.title }
-        val (kept, added) = merged.partition { it.title in order }
-        return kept.sortedBy { order.indexOf(it.title) } + added
-    }
 
     /** OK on a result: open it, or (picking for Discover) bring it back */
     private fun opened(item: Item) {
@@ -744,203 +676,152 @@ class SearchActivity : PageActivity() {
         }
     }
 
+    /** Each search's number: an older search never draws over a newer one */
+    private var searches = 0
+
+    /** The words whose page is on screen */
+    private var shownQuery = ""
+
+    /**
+     * One search's whole answer, every row in its slot and ranked: what the page shows, all at once. [found] counts
+     * each title once.
+     */
+    private class Page(val query: String, val rows: List<Row>, val found: Int)
+
+    /** A page that came in while the remote was on the results: drawn once the remote leaves them */
+    private var waiting: Page? = null
+
+    /** The genres are known (the add-ons' genre lists read): a search reads them, so it waits for them */
+    private val genresReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /**
+     * Searches the words: every source is asked at once, against one deadline, and the page changes once, when all have
+     * answered (or the deadline passed). Until then the page on screen stays exactly as it is. The same words ask
+     * nothing again while the app runs: their page comes back as it was.
+     */
     private suspend fun search(text: String) {
         val q = text.trim()
-        // the old answer is gone already (afterTextChanged); the new one comes in row by row, best first
-        val fresh = mutableListOf<Row>()
-        // the last query's rows (already narrowed to the letters typed) stay until a row of the same kind arrives:
-        // each add-on's answer shows the moment it is in, never waiting for the others. People and collections
-        // come after, in rows of their own that say they are still searching
-        val held = if (q.length >= 2) rows.rows.filter { it.kind != "pending" } else emptyList()
-        var titlesIn = false
-        // the sources still out: a row each, of pulsing cards, until their answer takes its place
-        var peopleOut = !pick && q.length >= 3
-        var collectionsOut = !pick && q.length >= 2
-        // shown once a title row is in: until then there is nothing to wait beside, and Down stays on the box
-        fun pending(): List<Row> = if (fresh.isEmpty()) emptyList() else buildList {
-            if (collectionsOut) add(Row(COLLECTIONS_PENDING, waiting(4), wide = true, kind = "pending"))
-            if (peopleOut) add(Row(PEOPLE_PENDING, waiting(6), kind = "pending"))
-        }
-        suspend fun show(done: Boolean) {
-            val kept = if (titlesIn) emptyList() else held.filter { h -> fresh.none { it.title == h.title } }
-            val all = fresh + kept + (if (done) emptyList() else pending())
-            // ranking reads every title's name: off the main thread, so typing never waits on it
-            val before = rows.rows.toList()
-            // what is on screen stays put; the answer's new cards and rows join after it
-            val next = steady(before, shownRows(offMain { ranked(all, q) }), q)
-            rows.rows.clear()
-            rows.rows.addAll(next)
-            rows.swapIn(before, next, Row::title)
-            // C5 check (debug builds): the rows as they stand, below the fold too
-            if (dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeRows").i("search \"$q\" rows: ${next.joinToString(" | ") { it.title }}")
-            // a new answer starts at its first row, and the remote's spot in the old one is forgotten
-            if (list.focusedChild == null) { list.scrollToPosition(0); forget(results) }
-            // until the remote reaches a result, the hero shows the first one
-            if (list.focusedChild == null) next.firstOrNull { it.kind != "pending" }?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
-            if (matinee) suggest()
-            if (goWhenIn && next.any { it.kind != "pending" }) { goWhenIn = false; goToResults() }
-        }
-        shownQuery = q
         val gen = ++searches
-        if (q.length < 2) { busy.fill(false); count.text = ""; show(true); if (!pick) { last = null; prefs.edit().remove("last_search").apply() }; return }
-        // Modern: films and shows only (live TV channels are not searched here)
-        val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }.filter { !matinee || it.type == "movie" || it.type == "series" }
-        // the add-ons still out (Movies & Shows); people and collections have a tab each
-        var titlesLeft = catalogs.size
-        fun paintBusy() {
-            if (gen != searches || !matinee) return
-            busy[TAB_TITLES] = titlesLeft > 0
-            busy[TAB_PEOPLE] = peopleOut
-            busy[TAB_COLLECTIONS] = collectionsOut
-            paintTabs()
+        if (q.length < 2) {
+            commit(Page(q, emptyList(), 0))
+            if (!pick) { last = null; prefs.edit().remove("last_search").apply() }
+            return
         }
-        paintBusy()
-        val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
-        val coroutineScope = lifecycleScope
-        // movie collections too ("thor" finds the Thor Collection); first when you came from Collections
-        val collections = coroutineScope.async { if (pick) emptyList() else withTimeoutOrNull(15_000) { Collections.search(q) }.orEmpty() }
-        // people too ("vidya balan" finds her work): Starring, Supporting, Directed by, Appearances
-        val people = coroutineScope.async { if (pick) null else withTimeoutOrNull(20_000) { Tmdb.people(q) } }
-        // "Searching 3 of 5": each source counts once its answer is in, in whatever order they come
-        var answered = 0
-        val sources = catalogs.size + (if (pick) 0 else 2)
-        // a search replaced by a newer one never writes over the newer one's count
-        var finished = false
-        fun paintCount() { if (gen == searches && !finished) count.text = "Searching $answered of $sources" }
-        paintCount()
-        var found = 0
-        suspend fun addCollections(items: List<Item>) {
-            if (items.isEmpty()) return
-            fresh.add(Row("Collections", items, wide = true, kind = "collections"))
-            show(false)
-            found += items.size
+        val key = pageKey(q)
+        val page = pages[key] ?: run {
+            count.text = "Searching…"
+            val got = gather(q) { titles -> if (gen == searches) commit(titles) }
+            if (gen != searches) return
+            pages[key] = got
+            while (pages.size > PAGES_KEPT) pages.remove(pages.keys.first())
+            got
         }
-        // answers are drawn in the order they arrive, so a slow add-on never holds back a fast one
-        val arrived = kotlinx.coroutines.channels.Channel<Pair<Catalog, List<Item>?>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-        catalogs.forEach { c ->
-            coroutineScope.launch {
-                val got = try {
-                    withTimeoutOrNull(15_000) {
-                        try {
-                            Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
-                                .map(Item::from).filter { it.id.isNotEmpty() }
-                                .map { if (it.type.isEmpty()) it.copy(type = c.type) else it }.let { exactFirst(it, q) } }
-                        } catch (err: Exception) { LogFile.failed("SearchActivity.addCollections", err); null } // why: no answer leaves this part out; the screen shows what it has
-                    }
-                } finally { answered++; paintCount() }
-                arrived.send(c to got)
-            }
-        }
-        // words that name a genre ("game show"): what the add-ons list under it, in a row of its own that leads
-        val genre = if (pick) null else genreOf(q)
-        val genreJob = genre?.let { g ->
-            coroutineScope.launch {
-                val items = genreTitles(g)
-                if (gen != searches || items.isEmpty()) return@launch
-                fresh.add(Row(g, items, kind = GENRE))
-                found += items.size
-                show(false)
-            }
-        }
-        if (!pick) {
-            collections.invokeOnCompletion { list.post { answered++; paintCount() } }
-            people.invokeOnCompletion { list.post { answered++; paintCount() } }
-        }
-        // the year and rating under each poster fill in on the card itself (Session.caption), never before the row shows
-        repeat(catalogs.size) {
-            val (c, answer) = arrived.receive()
-            titlesLeft--
-            paintBusy()
-            val items = answer ?: return@repeat
-            if (items.isEmpty()) return@repeat
-            // one row per kind: a second add-on's answers join the first one's row
-            val title = typeName(c.type)
-            val at = fresh.indexOfFirst { it.title == title }
-            if (at >= 0) {
-                val merged = (fresh[at].items + items).distinctBy { it.id }
-                found += merged.size - fresh[at].items.size
-                fresh[at] = Row(title, merged)
-            } else {
-                fresh.add(Row(title, items))
-                found += items.size
-            }
-            show(false)
-        }
-        titlesIn = true
-        show(false)
-        paintBusy()
-        val cs = collections.await()
-        collectionsOut = false
-        paintBusy()
-        if (cs.isEmpty()) show(false) else addCollections(cs)
-        val who = people.await()
-        peopleOut = false
-        paintBusy()
-        val rows = who?.rows.orEmpty()
-        // a person's name with no title of that exact name: their work comes first and the add-ons'
-        // word matches ("Where Is Vidya Balan?") go in one row under it; else people rows follow as before
-        genreJob?.join()
-        val titled = fresh.filter { it.kind != "collections" && it.kind != GENRE }
-        val exact = titled.any { r -> r.items.any { norm(it.name) == norm(q) } }
-        Timber.tag("Marquee").i("search \"$q\": rows=${fresh.map { "${it.title}:${it.items.size}" }} people=${who?.rows?.size} strong=${who?.strong} exact=$exact held=${held.isNotEmpty()}")
-        if (who != null && who.strong && !exact && rows.isNotEmpty()) {
-            val matches = titled.flatMap { it.items }.distinctBy { it.id }
-            // the person's rows, then the word matches, then any collections
-            val others = fresh.filter { it.kind == "collections" || it.kind == GENRE }
-            fresh.clear()
-            fresh.addAll(rows)
-            if (matches.isNotEmpty()) fresh.add(Row("Titles matching “$q”", matches))
-            fresh.addAll(others)
-            found = fresh.sumOf { it.items.size }
-        } else if (!exact || who?.strong == true) {
-            // a loose name match ("300" finds André 3000) only when no title is called what you typed; a strong match
-            // (the typed words are nearly the person's whole name) always shows, a same-named title only leads it
-            for (r in rows) { fresh.add(r); found += r.items.size }
-        }
-        finished = true
-        show(true)
-        Timber.tag("Marquee").i("search \"$q\": shown=${this.rows.rows.map { "${it.title}:${it.items.size}" }} found=$found")
-        count.text = if (found == 0) "Nothing found for “$q”" else "$found ${if (found == 1) "result" else "results"}"
-        // Modern: the tabs carry the counts; the line only speaks when nothing was found
-        if (matinee && found > 0) count.text = ""
-        if (!pick) { last = Kept(q, offMain { ranked(fresh.toList(), q) }, count.text.toString()); prefs.edit().putString("last_search", q).apply() }
+        if (gen != searches) return
+        commit(page)
+        if (!pick) { last = page; prefs.edit().putString("last_search", q).apply() }
     }
 
     /**
-     * Row order: a genre the words name; then the row holding the title you typed exactly (the film "300"), else
-     * Movies; then a person's rows; then Shows and other titles, then Collections. Collections never lead.
+     * The page of these words: its rows in slot order (the genre named, each kind of title, people, collections).
+     * [titles] gets the page as far as the titles, once the add-ons have answered: people and collections only add
+     * rows after them (and in tabs of their own), so nothing drawn moves when they come.
      */
-    private fun ranked(rows: List<Row>, q: String): List<Row> {
-        // the genre the words name leads: that is what was asked for
-        val genre = rows.filter { it.kind == GENRE }
-        if (genre.isNotEmpty()) return genre + ranked(rows - genre.toSet(), q)
-        val n = norm(q)
-        // each row asked once: a sort asks for its key on every comparison, and a big row is thousands of names
-        val exactRows = rows.filter { r -> r.kind != "collections" && r.items.any { norm(it.name) == n || norm("${it.name} ${it.year}") == n } }.toSet()
-        val person = rows.filter { it.title.contains(" · ") }
-        if (person.isNotEmpty() && rows.indexOf(person.first()) == 0) return rows // strong person search: their work leads, as built
-        val titles = (rows - person.toSet()).sortedBy { r ->
-            when {
-                r in exactRows -> 0
-                r.kind == "collections" || r.title == COLLECTIONS_PENDING -> 3
-                r.title == "Movies" -> 1
-                else -> 2
+    private suspend fun gather(q: String, titles: (Page) -> Unit): Page = coroutineScope {
+        genresReady.await()
+        // Modern: films and shows only (live TV channels are not searched here)
+        val catalogs = Session.ensureAddons().flatMap { it.searchCatalogs() }.filter { !matinee || it.type == "movie" || it.type == "series" }
+        val extra = "search=" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
+        val answers = catalogs.map { c ->
+            async {
+                withTimeoutOrNull(DEADLINE_MS) {
+                    try {
+                        Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
+                            .map(Item::from).filter { it.id.isNotEmpty() }
+                            .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
+                    } catch (err: Exception) { LogFile.failed("SearchActivity.gather", err); null } // why: no answer leaves this add-on out; the page shows what the others found
+                }.orEmpty()
             }
         }
-        // people (and the row saying they're still coming) second, under the first row: the screen shows two rows, and
-        // the cue must be on it
-        val at = minOf(1, titles.size)
-        return titles.take(at) + person + titles.drop(at)
+        // words that name a genre ("game show"): what the add-ons list under it
+        val genre = if (pick) null else genreOf(q)
+        val genreItems = async { genre?.let { withTimeoutOrNull(DEADLINE_MS) { genreTitles(it) } }.orEmpty() }
+        // movie collections ("thor" finds the Thor Collection), and people ("vidya balan" finds her work)
+        val collections = async { if (pick) emptyList() else withTimeoutOrNull(DEADLINE_MS) { Collections.search(q) }.orEmpty() }
+        val people = async { if (pick || q.length < PEOPLE_MIN) emptyList() else withTimeoutOrNull(DEADLINE_MS) { Tmdb.people(q) }?.rows.orEmpty() }
+        val got = answers.awaitAll()
+        val titled = buildList {
+            if (genre != null) genreItems.await().takeIf { it.isNotEmpty() }?.let { add(Row(genre, it, kind = GENRE)) }
+            // one row per kind of title, in one fixed order; each row's add-ons in their installed order, each title once
+            val types = catalogs.map { it.type }.distinct().sortedBy { TYPE_ORDER.indexOf(it).takeIf { i -> i >= 0 } ?: TYPE_ORDER.size }
+            for (type in types) {
+                val items = catalogs.indices.filter { catalogs[it].type == type }.flatMap { got[it] }.distinctBy { it.id }
+                if (items.isNotEmpty()) add(Row(typeName(type), byMatch(items, q)))
+            }
+        }
+        if (titled.isNotEmpty()) titles(Page(q, titled, titled.flatMap { it.items }.distinctBy { it.id }.size))
+        val rows = buildList {
+            addAll(titled)
+            addAll(people.await().filter { it.items.isNotEmpty() })
+            collections.await().takeIf { it.isNotEmpty() }?.let { add(Row("Collections", it, wide = true, kind = COLLECTIONS)) }
+        }
+        Timber.tag("Marquee").i("search \"$q\": ${rows.joinToString { "${it.title}:${it.items.size}" }}")
+        Page(q, rows, rows.flatMap { it.items }.distinctBy { it.id }.size)
+    }
+
+    /** The page's words as the cache knows them: the same words, however typed, are one page */
+    private fun pageKey(q: String) = "$pick $matinee ${norm(q)}"
+
+    /**
+     * The page on screen becomes [p], every row at once, each row at its first card. While the remote is on the
+     * results nothing is swapped under it: the page waits until the remote leaves them.
+     */
+    private fun commit(p: Page) {
+        if (list.hasFocus()) { waiting = p; return }
+        waiting = null
+        // new words: every row starts at its first card. The same words (their people and collections come in) only
+        // add rows after the ones drawn, which stay as they are
+        val fresh = p.query != shownQuery
+        shownQuery = p.query
+        val next = shownRows(p.rows)
+        val before = rows.rows.toList()
+        if (fresh) rows.startOver()
+        rows.rows.clear()
+        rows.rows.addAll(next)
+        rows.swapIn(before, next, Row::title)
+        if (fresh) { forget(results); list.scrollToPosition(0) }
+        next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
+        count.text = when {
+            p.query.length < 2 -> ""
+            p.found == 0 -> "Nothing found for “${p.query}”"
+            // Modern: the tabs carry the counts
+            matinee -> ""
+            else -> "${p.found} ${if (p.found == 1) "result" else "results"}"
+        }
+        // row checks (debug builds): the rows as they stand, below the fold too
+        if (dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeRows").i("search \"${p.query}\" rows: ${next.joinToString(" | ") { it.title }}")
+        suggest()
+        if (goWhenIn && next.isNotEmpty()) { goWhenIn = false; goToResults() }
     }
 
     /** The title you typed exactly ("venom the last dance" = "Venom: The Last Dance") comes first; the rest keep the add-on's order */
     private fun norm(s: String) = s.lowercase().replace(NON_WORD, " ").trim()
 
-    private fun exactFirst(items: List<Item>, q: String): List<Item> {
+    /**
+     * A row's cards by how well the name matches the words: the exact title, then names starting with the words, then
+     * names with a word starting with them, then the rest; each group keeps the add-ons' order. The same words always
+     * give the same order.
+     */
+    private fun byMatch(items: List<Item>, q: String): List<Item> {
         val n = norm(q)
         // each title's key worked out once (a sort asks for it on every comparison)
-        val (hit, rest) = items.partition { norm(it.name) == n || norm("${it.name} ${it.year}") == n }
-        return hit + rest
+        return items.map { it to norm(it.name) }.sortedBy { (it, name) ->
+            when {
+                name == n || norm("${it.name} ${it.year}") == n -> 0
+                name.startsWith(n) -> 1
+                " $name".contains(" $n") -> 2
+                else -> 3
+            }
+        }.map { it.first }
     }
 
     /**
@@ -958,10 +839,18 @@ class SearchActivity : PageActivity() {
     }
 
     companion object {
-        /** The rows that stand for sources still searching: their names say so, their cards pulse */
-        private const val PEOPLE_PENDING = "Starring · Supporting   ◌ searching people…"
-        private const val COLLECTIONS_PENDING = "Collections   ◌ searching…"
-        private fun waiting(n: Int) = List(n) { Item(id = "waiting-$it", type = RowPlan.TYPE, name = "", poster = "", background = "", description = "", year = "") }
+        /** Every source of a search answers within this, or is left out of the page (ms) */
+        private const val DEADLINE_MS = 12_000L
+        /** The letters typed before people are looked for */
+        private const val PEOPLE_MIN = 3
+        /** The kinds of title in their row order; any other kind follows, in the add-ons' order */
+        private val TYPE_ORDER = listOf("movie", "series")
+        /** Row kinds: a person's work (Tmdb.personRows), collections */
+        private const val PERSON = "person"
+        private const val COLLECTIONS = "collections"
+        /** The pages of the words searched while the app runs, the newest last */
+        private val pages = LinkedHashMap<String, Page>()
+        private const val PAGES_KEPT = 30
 
         /** Discover's + Add a title: OK on a poster returns it */
         const val PICK = "pick"
@@ -990,8 +879,7 @@ class SearchActivity : PageActivity() {
         private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
         private val TAB_NAMES = listOf("Movies & Shows", "People", "Collections")
 
-        /** The last search and its rows, while the app runs: Search opens showing them */
-        private class Kept(val query: String, val rows: List<Row>, val count: String)
-        private var last: Kept? = null
+        /** The last search's page, while the app runs: Search opens showing it */
+        private var last: Page? = null
     }
 }

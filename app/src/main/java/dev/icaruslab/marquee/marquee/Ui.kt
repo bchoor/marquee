@@ -623,18 +623,42 @@ fun paneSeen(name: String, v: View, index: Int, count: Int) {
  * Left/Right never makes the row jump and the card under the remote is always whole.
  */
 class CardRowLayout(ctx: Context) : androidx.recyclerview.widget.LinearLayoutManager(ctx, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false) {
+    /** The card the remote went to, measured once the row is laid out again */
+    private var target: View? = null
+
+    /**
+     * The row's only scroll. It is worked out after the next layout, from where the cards then are: at the moment the
+     * remote moves, the card it left is still open and the new one not yet, so their places are not the ones drawn.
+     */
     override fun requestChildRectangleOnScreen(parent: androidx.recyclerview.widget.RecyclerView, child: View, rect: android.graphics.Rect,
                                                immediate: Boolean, focusedChildVisible: Boolean): Boolean {
-        val peek = child.width / 3
-        val start = parent.paddingLeft
-        val end = parent.width - parent.paddingRight
-        val dx = when {
-            child.left - peek < start -> child.left - peek - start
-            child.right + peek > end -> child.right + peek - end
-            else -> 0
-        }
-        if (dx == 0) return false
-        if (immediate) parent.scrollBy(dx, 0) else parent.smoothScrollBy(dx, 0)
+        val waiting = target != null
+        target = child
+        if (waiting) return true
+        // the next layout keeps the row where it is: left alone, LinearLayoutManager lays the row out from the focused
+        // card's spot before the layout, and when the card on its left was open (the remote moving right) that spot is
+        // an open card's width too far right, so every card before it slid right (back to the row's start)
+        val first = findFirstVisibleItemPosition()
+        findViewByPosition(first)?.let { scrollToPositionWithOffset(first, getDecoratedLeft(it) - parent.paddingLeft) }
+        parent.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (parent.viewTreeObserver.isAlive) parent.viewTreeObserver.removeOnPreDrawListener(this)
+                val c = target ?: return true
+                target = null
+                if (c.parent !== parent) return true
+                // a third of a resting card stays in view past the card: the narrowest card is a resting one
+                val peek = (0 until parent.childCount).minOf { parent.getChildAt(it).width } / 3
+                val start = parent.paddingLeft
+                val end = parent.width - parent.paddingRight
+                val dx = when {
+                    c.left - peek < start -> c.left - peek - start
+                    c.right + peek > end -> c.right + peek - end
+                    else -> 0
+                }
+                if (dx != 0) parent.scrollBy(dx, 0)
+                return true
+            }
+        })
         return true
     }
 }
