@@ -418,7 +418,7 @@ object Api {
     }
 
     suspend fun library(): List<JSONObject> {
-        if (preview) { TestSeed.slow(); return TestSeed.library() }
+        if (BuildConfig.DEBUG && preview) { TestSeed.slow(); return TestSeed.library() }
         if (authKey == null && Nuvio.signedIn) return emptyList()
         val key = libraryKey() ?: return emptyList()
         val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true))

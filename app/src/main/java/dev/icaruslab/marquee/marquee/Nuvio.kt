@@ -28,7 +28,7 @@ import timber.log.Timber
 object Nuvio {
     private const val OFFICIAL = "https://api.nuvio.tv/.well-known/nuvio"
     /** Nuvio's own discovery file; a debug build can be pointed at a stand-in (tools/screens/tests/nuvio-account.sh) */
-    private val DISCOVERY get() = Prefs.text("test_nuvio").takeIf { dev.icaruslab.marquee.BuildConfig.DEBUG && it.isNotEmpty() } ?: OFFICIAL
+    private val DISCOVERY get() = if (dev.icaruslab.marquee.BuildConfig.DEBUG) Prefs.text("test_nuvio").ifEmpty { OFFICIAL } else OFFICIAL
     private val JSON = "application/json".toMediaType()
     private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build() }
     private val refreshing = Mutex()

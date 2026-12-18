@@ -32,8 +32,9 @@ object Trakt {
     private val http by lazy { Api.http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
 
     /** api.trakt.tv, or a stand-in in a debug build's test */
-    private val api get() = Prefs.text("test_trakt_api").ifEmpty { "https://api.trakt.tv" }
-    private val site get() = Prefs.text("test_trakt_api").ifEmpty { "https://trakt.tv" }
+    // a stand-in address for checks, debug builds only (BuildConfig.DEBUG first, so release builds drop it)
+    private val api get() = if (BuildConfig.DEBUG) Prefs.text("test_trakt_api").ifEmpty { "https://api.trakt.tv" } else "https://api.trakt.tv"
+    private val site get() = if (BuildConfig.DEBUG) Prefs.text("test_trakt_api").ifEmpty { "https://trakt.tv" } else "https://trakt.tv"
 
     val clientId get() = Prefs.text("trakt_client_id").trim().ifEmpty { Keys.traktId }
     private val clientSecret get() = Prefs.text("trakt_client_secret").trim()

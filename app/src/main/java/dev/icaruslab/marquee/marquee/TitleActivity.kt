@@ -2903,7 +2903,7 @@ open class TitleActivity : PageActivity() {
 
     private fun render() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
-        if (LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
+        if (BuildConfig.DEBUG && LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
         // pinned to the top, in this order, never hidden behind "More":
         // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (a stream
