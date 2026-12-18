@@ -403,6 +403,7 @@ class DiscoverActivity : PageActivity() {
         // so the row can follow its mix; none when not signed in or a language is picked
         val taste = Taste.now
         val tasteLangs = if (each.any { it.lang.isNotEmpty() }) emptyList() else Taste.languages(taste)
+        // why: the 150 ms stagger after the first row (as before) spreads the TMDB calls out; it orders nothing
         val answers = sorts.mapIndexed { i, (title, sort) ->
             title to each.map { f -> async { if (i > 0) delay(150); two(f.copy(sort = sort)) } } +
                 tasteLangs.flatMap { (l, _) -> each.map { f -> async { if (i > 0) delay(150); two(f.copy(sort = sort, lang = l)) } } }

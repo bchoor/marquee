@@ -62,15 +62,12 @@ object Taste {
         Prefs.setTextQuiet(AT + p, System.currentTimeMillis().toString())
     }
 
-    /** Keeps [t] as [profile]'s taste (also the debug builds' "testTaste" hook) */
-    fun set(profile: String, t: Profile?) {
+    /** Keeps [t] as [profile]'s taste */
+    private fun set(profile: String, t: Profile?) {
         synchronized(kept) { kept[profile] = t }
         // kept on this TV only (not synced): each TV reads it from Trakt itself
         Prefs.setTextQuiet(KEY + profile, t?.json()?.toString().orEmpty())
     }
-
-    /** Reads a taste from its JSON form ({"langs":{"hi":0.5},"genres":{"comedy":0.6}}) */
-    fun parse(json: String): Profile? = try { read(JSONObject(json)) } catch (err: Exception) { LogFile.failed("Taste.parse", err); null } // why: an unreadable taste reads as none
 
     private const val KEY = "taste:"
     private const val AT = "taste_at:"
