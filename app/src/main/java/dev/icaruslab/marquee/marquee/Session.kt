@@ -295,13 +295,6 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         val v = lm.findViewByPosition(first) ?: return
         places[holder.shows] = first to (v.left - holder.list.paddingLeft)
     }
-    /** The row shows its first card at the start (or nothing yet) */
-    private fun atStart(holder: Holder): Boolean {
-        val lm = holder.list.layoutManager as? LinearLayoutManager ?: return false
-        if (holder.list.childCount == 0) return true
-        val v = lm.findViewByPosition(0) ?: return false
-        return lm.findFirstVisibleItemPosition() == 0 && v.left >= holder.list.paddingLeft
-    }
     private fun putBack(holder: Holder) {
         val (first, off) = places[holder.shows] ?: return
         val lm = holder.list.layoutManager as? LinearLayoutManager ?: return
@@ -369,13 +362,8 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         // Sports and Live TV: the name and its line under the picture, as Continue watching (never on the watch bar)
         val below = row.kind == Sports.KIND || row.kind == Live.TYPE
         val resume = row.title == HomeActivity.CONTINUE
-        if (cards != null && holder.shows == row.title && cards.display == row.display && (cards.wide == row.wide || row.display == "tiles") && cards.below == below && cards.resume == resume) {
-            // a row showing its first card keeps showing the first card: a card put in front of the old first one
-            // (a search's better match arriving) would otherwise sit just off the left edge, the row scrolled one in
-            val atStart = atStart(holder)
-            cards.set(row.items)
-            if (atStart) { places[row.title] = 0 to 0; (holder.list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0) }
-        } else {
+        if (cards != null && holder.shows == row.title && cards.display == row.display && (cards.wide == row.wide || row.display == "tiles") && cards.below == below && cards.resume == resume) cards.set(row.items)
+        else {
             if (holder.shows != row.title) keep(holder)
             holder.list.adapter = skin.cards(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume, display = row.display, spotlight = spotlight)
         }
