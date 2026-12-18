@@ -60,21 +60,12 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
     /** The row's cards changed: only the cards whose content changed are drawn again ([swapIn]) */
     override fun set(list: List<Item>) {
         val before = items
-        val wasMixed = mixed
         items = list
-        mixed = mixedOf(list)
-        // the row became mixed (or single-kind): every card is drawn again, its MOVIE / SHOW tag showing or gone
-        swapIn(before, list, Item::id) { a, b -> mixed == wasMixed && a == b }
+        swapIn(before, list, Item::id) { a, b -> a == b }
     }
-
-    /** Movies and shows side by side in this row: each poster says which it is (a single-kind row says it in its title) */
-    private var mixed = mixedOf(items)
-    private fun mixedOf(list: List<Item>) = list.mapNotNull { kindWord(it.type) }.distinct().size > 1
 
     class Holder(view: View, val card: FrameLayout, val image: ImageView, val title: android.widget.TextView, val sub: android.widget.TextView?, val bar: View?,
                  val year: android.widget.TextView?, val rating: android.widget.TextView?, val theaters: View? = null,
-                 /** Mixed rows: the poster's MOVIE or SHOW tag */
-                 val kind: android.widget.TextView? = null,
                  /** [CardLook.logoOnArt]: the logo on a Continue watching picture */
                  val logo: ImageView? = null, val info: View? = null,
                  /** Ranked rows: the card's place, beside it */
@@ -134,10 +125,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             card.tag = t2
             // the one watch bar (Continue watching, Live TV, every wide card): inside the 3 dp focus ring, so the
             // ring never covers it (it did, on the card's bottom edge)
-            val track = View(ctx).apply { background = round(Ui.HERO_TRACK, 2, ctx) }
-            card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(4), Gravity.BOTTOM).apply { setMargins(ctx.dp(BAR_INSET), 0, ctx.dp(BAR_INSET), ctx.dp(BAR_INSET)) })
-            bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx); tag = track }
-            card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(4), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(BAR_INSET), 0, 0, ctx.dp(BAR_INSET)) })
+            bar = watchBar(card, ctx)
         }
         if (wide && under) {
             val box = LinearLayout(ctx).apply {
@@ -174,11 +162,11 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         // a film still in cinemas only: IN THEATERS on its poster
         val theaters = ctx.badge("IN THEATERS", Badge.WARN).apply { visibility = View.GONE }
         card.addView(theaters, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(6), ctx.dp(6), 0, 0) })
-        // a row of movies and shows together: MOVIE or SHOW on each poster's top right
-        val kind = ctx.badge("", Badge.ON_ART).apply { visibility = View.GONE }
-        card.addView(kind, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.dp(6), ctx.dp(6), 0) })
+        // partly watched: the one watch bar (as on Continue watching), inside the focus ring at the poster's foot
+        bar = watchBar(card, ctx)
         val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
-        val year = ctx.label("", 11f, Ui.MUTED)
+        // its words change as the remote moves (a show's years on focus): its line is reserved, so nothing under it jumps
+        val year = ctx.label("", 11f, Ui.MUTED, reserve = true)
         info.addView(year, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val rating = ctx.label("", 11f, Ui.ACCENT, bold = true)
         info.addView(rating)
@@ -195,7 +183,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             pair.addView(place, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = ctx.dp(6) })
             place.gravity = Gravity.BOTTOM or Gravity.END
             pair.addView(box)
-            return Holder(pair, card, image, title, sub, bar, year, rating, theaters, kind, info = info, rank = place)
+            return Holder(pair, card, image, title, sub, bar, year, rating, theaters, info = info, rank = place)
         }
         var spot: Spotlight? = null
         if (spotlight) {
@@ -210,7 +198,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             // the year and score stay under the picture, not across the open card
             info.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        return Holder(box, card, image, title, sub, bar, year, rating, theaters, kind, info = info, spot = spot)
+        return Holder(box, card, image, title, sub, bar, year, rating, theaters, info = info, spot = spot)
     }
 
     /** [spotlight]: the details read for the open card (the same reader as the hero's), and the card now open */
@@ -292,7 +280,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             holder.title.text = "See all ›"
             (holder.card.tag as? android.widget.TextView)?.text = "See all ›"
             holder.sub?.text = ""; holder.year?.text = ""; holder.rating?.text = ""
-            holder.theaters?.visibility = View.GONE; holder.kind?.visibility = View.GONE
+            holder.theaters?.visibility = View.GONE; holder.bar?.let { b -> b.visibility = View.GONE; (b.tag as? View)?.visibility = View.GONE }
             holder.card.setOnClickListener { onOpen(item) }
             holder.card.setOnLongClickListener { true }
             holder.card.setOnKeyListener(null)
@@ -344,14 +332,15 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             // a talk-show appearance says which episode under its poster ("S2 E7"), so two of one show differ
             val episode = item.subtitle.takeIf { item.videoId.isNotEmpty() && EPISODE.matches(it) }
             fun fill() {
-                holder.year?.text = episode ?: Session.yearOf(item)
+                if (episode != null) holder.year?.text = episode else sayHolds(holder, item, holder.card.hasFocus())
                 holder.rating?.text = Session.withThumb(holder.card.context, Session.scoresLine(item), item)
                 holder.theaters?.visibility = if (Tmdb.inTheaters(item)) View.VISIBLE else View.GONE
-                holder.kind?.let { k -> val w = kindWord(item.type)?.takeIf { mixed }; k.text = w?.uppercase().orEmpty(); k.visibility = if (w != null) View.VISIBLE else View.GONE }
+                showPart(holder, Session.partWatched(item))
                 Tmdb.checkTheaters(item) { if (holder.bindingAdapterPosition == position) fill() }
             }
             fill()
             Session.caption(item) { if (holder.bindingAdapterPosition == position) fill() }
+            Session.shape(item) { if (holder.bindingAdapterPosition == position) fill() }
         }
         holder.card.setOnClickListener { onOpen(item) }
         // the same three keys on every poster in the app: OK opens, ▶ plays, Hold OK the quick menu
@@ -371,6 +360,8 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             v.elevation = if (has) v.dp(6).toFloat() else 0f
             // Continue watching: the focused card names its episode (from memory only; the name was read at bind)
             if (resume && !channel && item.type != Collections.TYPE) paintResume(holder, item, has)
+            // a poster's line: a show's years and whether it is still running while it is under the remote
+            if (!wide && holder.year != null && !(item.videoId.isNotEmpty() && EPISODE.matches(item.subtitle))) sayHolds(holder, item, has)
             (holder.card.tag as? android.widget.TextView)?.takeIf { under }?.scrollOnce(has)
             if (has) onFocus(item)
         }
@@ -401,12 +392,44 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
     }
 
     /** The watch bar, only on a card with something under way (a card with none shows no empty track) */
-    private fun showBar(holder: Holder, item: Item) {
+    private fun showBar(holder: Holder, item: Item) = showPart(holder, item.progress)
+
+    private fun showPart(holder: Holder, part: Float) {
         val bar = holder.bar ?: return
-        val on = item.progress > 0f
+        val on = part > 0f
         bar.visibility = if (on) View.VISIBLE else View.GONE
         (bar.tag as? View)?.visibility = bar.visibility
-        bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * item.progress).toInt() }
+        bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * part).toInt() }
+    }
+
+    /**
+     * What a poster holds, in the line under it (never on its art): a film its year, a show its seasons, a collection
+     * its films. A focused show says its years and whether it is still running ("2008–2013 · Ended"). The year shows
+     * until the count is in.
+     */
+    private fun holds(item: Item, focused: Boolean): String {
+        Session.shapeOf(item)?.takeIf { it.seasons > 0 }?.let { s ->
+            if (focused && s.years.isNotEmpty()) return s.years + if (s.running) " · Still running" else " · Ended"
+            return if (s.seasons == 1) "1 season" else "${s.seasons} seasons"
+        }
+        Session.filmsOf(item)?.let { return if (it == 1) "1 film" else "$it films" }
+        return Session.yearOf(item)
+    }
+
+    /** The poster's line; a focused show's years take the whole line, its rating stepping aside until the remote leaves */
+    private fun sayHolds(holder: Holder, item: Item, focused: Boolean) {
+        holder.year?.text = holds(item, focused)
+        val years = focused && Session.shapeOf(item)?.years?.isNotEmpty() == true
+        holder.rating?.visibility = if (years) View.GONE else View.VISIBLE
+    }
+
+    /** The one watch bar: a track and its fill, inside the focus ring at the card's foot; the fill's tag is its track */
+    private fun watchBar(card: FrameLayout, ctx: android.content.Context): View {
+        val track = View(ctx).apply { background = round(Ui.HERO_TRACK, 2, ctx); visibility = View.GONE }
+        card.addView(track, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(4), Gravity.BOTTOM).apply { setMargins(ctx.dp(BAR_INSET), 0, ctx.dp(BAR_INSET), ctx.dp(BAR_INSET)) })
+        val bar = View(ctx).apply { background = round(Ui.ACCENT, 2, ctx); tag = track; visibility = View.GONE }
+        card.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(4), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(BAR_INSET), 0, 0, ctx.dp(BAR_INSET)) })
+        return bar
     }
 
     /** The watch bar's full width: the card less its inset on both sides */

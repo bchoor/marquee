@@ -42,6 +42,12 @@ internal fun HomeActivity.testHook(i: Intent) {
             .put("state", JSONObject().put("timeOffset", p[p.size - 2].toLong()).put("duration", p.last().toLong()).put("video_id", video))
         Play.toNuvio(entry)
     }
+    // "testSeen": video ids marked watched on this TV, comma-separated ("tt…" or "tt…:season:episode"); "testPart": "id:percent",
+    // a film stopped part-way on this TV (tools/screens/tests/poster-holds.sh)
+    i.getStringExtra("testSeen")?.split(',')?.filter { it.isNotBlank() }?.forEach { WatchState.markHere(it.trim()) } // why: debug builds only (BuildConfig.DEBUG gate), seeds tools/screens/tests/poster-holds.sh
+    i.getStringExtra("testPart")?.split(':')?.takeIf { it.size == 2 }?.let { (id, pct) -> // why: debug builds only (BuildConfig.DEBUG gate), seeds tools/screens/tests/poster-holds.sh
+        Store.putSpot(Extensions.profile, id, WatchState.Spot(pct.toFloat() / 100f, 0, 0, System.currentTimeMillis()))
+    }
     // "testTmdbKey": a TMDB key, so a debug build without one shows the TMDB rows (tools/screens/tests/settings-rework.sh)
     i.getStringExtra("testTmdbKey")?.let { Prefs.setText("tmdb_key", it) }
     // "testTraktSignIn": the current profile signs in by device code (the stand-in takes the code at once)
