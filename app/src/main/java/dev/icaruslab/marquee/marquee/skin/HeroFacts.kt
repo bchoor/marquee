@@ -75,7 +75,11 @@ class HeroFacts(private val act: AppCompatActivity, private val tmdbScore: Boole
             }
             if (plot.isEmpty()) plot = m.optString("description").takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
             // the card's own note (the episode, "Coming") stays after the details arrive
-            fun facts(lang: String) = base.copy(parts = lead() + MetaLine.of(m.optString("releaseInfo", m.optString("year")).takeIf { it != "null" }.orEmpty().ifEmpty { Session.yearOf(item) },
+            // a show's years say whether it still runs: the source leaves the end open ("2022–") while it does
+            val years = m.optString("releaseInfo", m.optString("year")).takeIf { it != "null" }.orEmpty().trim().ifEmpty { Session.yearOf(item) }
+            val span = if (item.type != "series" || tag.isNotEmpty() || !years.contains('–') && !years.contains('-')) years
+                else years + if (years.endsWith("–") || years.endsWith("-")) " · Still running" else " · Ended"
+            fun facts(lang: String) = base.copy(parts = lead() + MetaLine.of(span,
                 m.optString("runtime").takeIf { it != "null" }.orEmpty(), "",
                 if (tag.isNotEmpty()) epScore else if (tmdbScore) item.rating else m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" } ?: item.rating,
                 if (tag.isEmpty()) item else null, if (tag.isEmpty()) scoreName else "TMDB") + (if (tag.isEmpty()) item.subtitle else ""),

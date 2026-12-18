@@ -3,11 +3,13 @@
 # My List holds (debug hook testMyListIds) two films, three shows and a collection. On this TV: the film "Dune: Part Two"
 # stopped at 40%, Severance's first five episodes and every aired Breaking Bad episode watched (testSeen, testPart).
 #  C1 no MOVIE/SHOW badge on any poster; under them: a film its year, a show "N seasons", the collection "N films"
-#  C3 a focused show says its years and whether it still runs: Severance "2022– · Still running", Breaking Bad "2008–2013 · Ended"
+#  C3 a focused show's years and whether it still runs show at the top (the hero line), not on the card:
+#     Severance "2022– · Still running", Breaking Bad "2008–2013 · Ended"; the card line stays as it was
+#  C8 the longest line fits: The Simpsons (38 seasons, all watched) shows its count, its whole rating and the eye inside the card
 #  C4 Breaking Bad (all aired episodes watched) has the watched eye after its rating; The Bear (none watched) has none
 #  C5 the watch bar shows on Dune (40%) and Severance (5 of 19), not on Oppenheimer or The Bear
 #  C6 the first and the last card of the row focused: the focused card, ring included, lies inside the screen
-#  C7 nothing jumps: every card keeps its height when focus moves onto it
+#  C7 nothing jumps: the card line keeps its words and place when focus moves onto the card
 # Counts and years are read from Cinemeta at run time. Read from uiautomator dumps and screenshots. Prints PASS/FAIL.
 set -u
 OUT=${OUT:-screens}
@@ -19,14 +21,14 @@ mkdir -p "$OUT"; : > "$OUT/result.txt"
 T1=$(date +%s)
 fail=0
 res() { if [ "$2" = 1 ]; then echo "PASS $1: $3"; else echo "FAIL $1: $3"; fail=1; fi | tee -a "$OUT/result.txt"; }
-LIST="movie:tt15239678:Dune: Part Two,movie:tt15398776:Oppenheimer,series:tt11280740:Severance,series:tt0903747:Breaking Bad,series:tt14452776:The Bear,collections:mq.mcu:Marvel Cinematic Universe"
+LIST="movie:tt15239678:Dune: Part Two,movie:tt15398776:Oppenheimer,series:tt11280740:Severance,series:tt0903747:Breaking Bad,series:tt14452776:The Bear,series:tt0096697:The Simpsons,collections:mq.mcu:Marvel Cinematic Universe"
 SEEN=$(python3 -I - <<'PY'
 import json, urllib.request, datetime
 t = datetime.date.today().isoformat()
 def aired(i):
     m = json.load(urllib.request.urlopen("https://v3-cinemeta.strem.io/meta/series/%s.json" % i))["meta"]
     return [v["id"] for v in m["videos"] if v.get("season", 0) > 0 and (v.get("released") or "")[:10] <= t and v.get("released")]
-print(",".join(aired("tt11280740")[:5] + aired("tt0903747")))
+print(",".join(aired("tt11280740")[:5] + aired("tt0903747") + aired("tt0096697")))
 PY
 )
 $A shell pm clear $PKG >/dev/null
@@ -56,7 +58,7 @@ for i in $(seq 1 12); do
   $A shell input keyevent DPAD_DOWN; sleep 1; dump rest
 done
 cp "$WORK/rest.png" "$OUT/poster-holds-rest.png"; cp "$WORK/rest.xml" "$OUT/poster-holds-rest.xml"
-for n in "Dune: Part Two" Oppenheimer Severance "Breaking Bad" "The Bear" "Marvel Cinematic Universe"; do echo "$n: $(card rest "$n")"; done | tee "$OUT/cards-rest.txt"
+for n in "Dune: Part Two" Oppenheimer Severance "Breaking Bad" "The Bear" "The Simpsons" "Marvel Cinematic Universe"; do echo "$n: $(card rest "$n")"; done | tee "$OUT/cards-rest.txt"
 f() { grep "^$1: " "$OUT/cards-rest.txt" | sed "s/^$1: //" | cut -d'|' -f"$2"; }
 # C1
 badges=$(grep -c -E '\|(.*;)?(MOVIE|SHOW|SERIES)(;.*)?$' "$OUT/cards-rest.txt")
@@ -84,9 +86,15 @@ cp "$WORK/sev.png" "$OUT/poster-holds-focus-severance.png"
 s=$(card sev Severance); $A shell input keyevent DPAD_RIGHT; sleep 2; dump bb
 cp "$WORK/bb.png" "$OUT/poster-holds-focus-breaking-bad.png"
 b2=$(card bb 'Breaking Bad'); echo "focused Severance: $s"; echo "focused Breaking Bad: $b2"
-sl=$(echo "$s" | cut -d'|' -f3); bl=$(echo "$b2" | cut -d'|' -f3)
-ok=0; [ "$(echo "$s" | cut -d'|' -f2)" = True ] && [ "$sl" = "2022– · Still running" ] && [ "$bl" = "2008–2013 · Ended" ] && ok=1
-res C3 $ok "focused Severance '$sl', focused Breaking Bad '$bl'"
+hero() { python3 -I - "$WORK/$1.xml" "$2" <<'PY'
+import re, sys
+x = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+print("yes" if any(sys.argv[2] in t for t in re.findall(r' text="([^"]*)"', x)) else "no")
+PY
+}
+sl=$(echo "$s" | cut -d'|' -f3); bl=$(echo "$b2" | cut -d'|' -f3); hs1=$(hero sev "2022– · Still running"); hb1=$(hero bb "2008–2013 · Ended")
+ok=0; [ "$(echo "$s" | cut -d'|' -f2)" = True ] && [ "$hs1" = yes ] && [ "$hb1" = yes ] && [ "$sl" = "2 seasons" ] && [ "$bl" = "5 seasons" ] && ok=1
+res C3 $ok "hero has '2022– · Still running': $hs1, '2008–2013 · Ended': $hb1; focused card lines '$sl', '$bl'"
 hs=$(echo "$s" | cut -d'|' -f1 | awk -F, '{print $4-$2}')
 # line under: its top in both dumps
 lt() { python3 -I - "$WORK/$1.xml" "$2" <<'PY'
@@ -97,8 +105,21 @@ for m in re.finditer(r'<node [^>]*>', x):
     if 'text="%s"' % sys.argv[2] in n: print(re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).group(0)); break
 PY
 }
-ok=0; [ -n "$hs" ] && [ "$h0" -gt 0 ] && [ $((hs - h0)) -ge -1 ] && ok=1
-res C7 $ok "Severance card height at rest $h0 px, focused $hs px (focus may grow it, never shrink); line at rest $(lt rest '2 seasons'), focused $(lt sev "$sl")"
+ok=0; [ -n "$hs" ] && [ "$h0" -gt 0 ] && [ $((hs - h0)) -ge -1 ] && [ "$sl" = "$(f Severance 3)" ] && ok=1
+res C7 $ok "Severance line '$(f Severance 3)' at rest, '$sl' focused; card height $h0 px at rest, $hs px focused (focus may grow it, never shrink)"
+# C8: the count, the whole rating and the eye inside the card, count not cut
+fit=$(python3 -I - "$WORK/rest.xml" "$(f 'The Simpsons' 1)" <<'PY'
+import re, sys
+x = open(sys.argv[1], encoding="utf-8", errors="ignore").read(); l, t, r, b = map(int, sys.argv[2].split(","))
+under = [(tuple(map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).groups())), re.search(r' text="([^"]*)"', n).group(1))
+         for n in re.findall(r'<node [^>]*>', x) if re.search(r' text="[^"]+"', n)]
+under = [u for u in under if b - 30 <= u[0][1] <= b + 70 and l - 4 <= u[0][0] <= r]
+print(";".join("%s@%d-%d" % (u[1], u[0][0], u[0][2]) for u in sorted(under)) + "|card %d-%d" % (l, r))
+PY
+)
+ok=0; echo "$fit" | grep -q '^38 seasons@' && echo "$fit" | grep -q '★ [0-9.]*  •@' && python3 -I -c "
+import sys,re; s=sys.argv[1]; l,r=map(int,s.split('|card ')[1].split('-')); sys.exit(0 if all(int(e)<=r+4 for e in re.findall(r'-(\d+)(?=;|\|)',s)) else 1)" "$fit" && ok=1
+res C8 $ok "Simpsons line: $fit"
 # C6: first card focused, then the last; ring = the focused card's bounds fully on screen
 W=$($A shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f1)
 # the first card was focused in the rest dump (Left from it opens the side menu)

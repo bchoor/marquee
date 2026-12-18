@@ -165,7 +165,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         // partly watched: the one watch bar (as on Continue watching), inside the focus ring at the poster's foot
         bar = watchBar(card, ctx)
         val info = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(2), ctx.dp(7), ctx.dp(2), 0) }
-        // its words change as the remote moves (a show's years on focus): its line is reserved, so nothing under it jumps
+        // the year, or what the title holds ("37 seasons") once read: one reserved line that ends in "…" before the rating is pushed off
         val year = ctx.label("", 11f, Ui.MUTED, reserve = true)
         info.addView(year, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val rating = ctx.label("", 11f, Ui.ACCENT, bold = true)
@@ -332,7 +332,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             // a talk-show appearance says which episode under its poster ("S2 E7"), so two of one show differ
             val episode = item.subtitle.takeIf { item.videoId.isNotEmpty() && EPISODE.matches(it) }
             fun fill() {
-                if (episode != null) holder.year?.text = episode else sayHolds(holder, item, holder.card.hasFocus())
+                if (episode != null) holder.year?.text = episode else holder.year?.text = holds(item)
                 holder.rating?.text = Session.withThumb(holder.card.context, Session.scoresLine(item), item)
                 holder.theaters?.visibility = if (Tmdb.inTheaters(item)) View.VISIBLE else View.GONE
                 showPart(holder, Session.partWatched(item))
@@ -361,7 +361,6 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             // Continue watching: the focused card names its episode (from memory only; the name was read at bind)
             if (resume && !channel && item.type != Collections.TYPE) paintResume(holder, item, has)
             // a poster's line: a show's years and whether it is still running while it is under the remote
-            if (!wide && holder.year != null && !(item.videoId.isNotEmpty() && EPISODE.matches(item.subtitle))) sayHolds(holder, item, has)
             (holder.card.tag as? android.widget.TextView)?.takeIf { under }?.scrollOnce(has)
             if (has) onFocus(item)
         }
@@ -402,25 +401,11 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { width = (barTrack(holder) * part).toInt() }
     }
 
-    /**
-     * What a poster holds, in the line under it (never on its art): a film its year, a show its seasons, a collection
-     * its films. A focused show says its years and whether it is still running ("2008–2013 · Ended"). The year shows
-     * until the count is in.
-     */
-    private fun holds(item: Item, focused: Boolean): String {
-        Session.shapeOf(item)?.takeIf { it.seasons > 0 }?.let { s ->
-            if (focused && s.years.isNotEmpty()) return s.years + if (s.running) " · Still running" else " · Ended"
-            return if (s.seasons == 1) "1 season" else "${s.seasons} seasons"
-        }
+    /** What a poster holds, in the line under it (never on its art): a film its year, a show its seasons, a collection its films */
+    private fun holds(item: Item): String {
+        Session.shapeOf(item)?.takeIf { it.seasons > 0 }?.let { s -> return if (s.seasons == 1) "1 season" else "${s.seasons} seasons" }
         Session.filmsOf(item)?.let { return if (it == 1) "1 film" else "$it films" }
         return Session.yearOf(item)
-    }
-
-    /** The poster's line; a focused show's years take the whole line, its rating stepping aside until the remote leaves */
-    private fun sayHolds(holder: Holder, item: Item, focused: Boolean) {
-        holder.year?.text = holds(item, focused)
-        val years = focused && Session.shapeOf(item)?.years?.isNotEmpty() == true
-        holder.rating?.visibility = if (years) View.GONE else View.VISIBLE
     }
 
     /** The one watch bar: a track and its fill, inside the focus ring at the card's foot; the fill's tag is its track */

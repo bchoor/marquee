@@ -75,8 +75,8 @@ object Session {
     private val waiting = java.util.concurrent.ConcurrentHashMap<String, MutableList<() -> Unit>>()
 
     // ---- What a poster holds, said in the line under it: a show's seasons, a collection's films ----
-    /** A show's aired episodes (season 1 on, released by today), its season count, its years as the source gives them, and whether it is still running */
-    class Shape(val episodes: List<String>, val seasons: Int, val years: String, val running: Boolean)
+    /** A show's aired episodes (season 1 on, released by today) and its season count */
+    class Shape(val episodes: List<String>, val seasons: Int)
     private val shapes = java.util.concurrent.ConcurrentHashMap<String, Shape>()
     /** A collection's films out already */
     private val filmCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -109,9 +109,7 @@ object Session {
         val aired = m.optJSONArray("videos").objects().filter { v ->
             v.optInt("season") > 0 && v.optString("released").let { it.isNotEmpty() && it != "null" && it.take(10) <= today }
         }
-        // the years the source gives ("2022–"): an open end is a show still running
-        val years = m.optString("releaseInfo").trim()
-        return Shape(aired.map { it.optString("id") }, aired.map { it.optInt("season") }.distinct().size, years, years.endsWith("–") || years.endsWith("-"))
+        return Shape(aired.map { it.optString("id") }, aired.map { it.optInt("season") }.distinct().size)
     }
 
     /** How much of a title is watched, 0 to 1: a film's spot, a show's share of aired episodes; 0 once it is all watched */
@@ -193,8 +191,8 @@ object Session {
             out.setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), a, out.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (t.isNotEmpty()) add(if (t == "up") dev.icaruslab.marquee.R.drawable.ic_mq_thumb_up_on else dev.icaruslab.marquee.R.drawable.ic_mq_thumb_down_on, if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
-        // an eye once watched, so a poster says it without opening anything
-        if (seen) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.WATCHED_MUTED)
+        // an eye once watched, so a poster says it without opening anything; a thumb already says it, so one icon at most
+        if (seen && t.isEmpty()) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.WATCHED_MUTED)
         return out
     }
 
