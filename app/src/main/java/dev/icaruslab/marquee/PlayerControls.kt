@@ -582,8 +582,10 @@ class PlayerControls(
     private fun chapterKey(code: Int, event: KeyEvent): Boolean {
         val at = chapterAt
         if (at == null) {
-            // while a spot is chosen the buttons are faded out: Up and Down stay on the timeline (OK jumps, Back cancels)
-            if (scrubTo != null && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) return true
+            // while a spot is chosen the buttons are faded out, so Up and Down never leave the timeline: Up opens the
+            // chapter strip on the spot's chapter, Down stays (OK jumps, Back cancels)
+            if (scrubTo != null && code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+            if (scrubTo != null && code == KeyEvent.KEYCODE_DPAD_UP && chapters.isEmpty()) return true
             if (code != KeyEvent.KEYCODE_DPAD_UP || chapters.isEmpty()) return false
             if (event.action == KeyEvent.ACTION_DOWN) openChapters()
             return true
@@ -602,7 +604,8 @@ class PlayerControls(
                 exo.play()
                 hide()
             }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { if (event.action == KeyEvent.ACTION_DOWN) { closeChapters(); poke() }; return false }
+            // Down closes the strip: back to the buttons, or, opened mid-scrub, back to scrubbing at the same spot
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (event.action == KeyEvent.ACTION_DOWN) { closeChapters(); poke() }; return scrubTo != null }
             KeyEvent.KEYCODE_DPAD_UP -> {}
             else -> return false
         }
@@ -614,13 +617,16 @@ class PlayerControls(
 
     private fun openChapters() {
         if (chapters.isEmpty()) return
-        chapterAt = chapterOf(exo.currentPosition)
-        Timber.tag("MarqueeChapters").i("strip open on chapter ${chapterAt!! + 1}, playing at ${exo.currentPosition}")
+        // opened mid-scrub: on the chapter under the scrub spot, which stays chosen behind the strip
+        val from = scrubTo ?: exo.currentPosition
+        chapterAt = chapterOf(from)
+        Timber.tag("MarqueeChapters").i("strip open on chapter ${chapterAt!! + 1}, playing at ${exo.currentPosition}" + (scrubTo?.let { ", scrub spot $it" } ?: ""))
         chapterStrip.visibility = View.VISIBLE
         // the Info box steps aside while choosing a chapter, and comes back after
         infoAside = infoBox.visibility == View.VISIBLE
         if (infoAside) infoBox.visibility = View.GONE
-        controlsRow.animate().alpha(0.55f).setDuration(150).start()
+        // (mid-scrub the buttons stay faded out)
+        if (scrubTo == null) controlsRow.animate().alpha(0.55f).setDuration(150).start()
         paint(); poke()
     }
 
@@ -631,7 +637,7 @@ class PlayerControls(
         if (infoAside && infoOn) infoBox.visibility = View.VISIBLE
         infoAside = false
         line.picked = null
-        controlsRow.animate().cancel(); controlsRow.alpha = 1f
+        if (scrubTo == null) { controlsRow.animate().cancel(); controlsRow.alpha = 1f }
         paint()
     }
 
@@ -703,7 +709,8 @@ class PlayerControls(
      */
     private fun paintScrubCard(at: Long, duration: Long) {
         val lingering = android.os.SystemClock.uptimeMillis() < cardUntil
-        if ((scrubTo == null && !lingering) || duration <= 0 || liveBehind != null) {
+        // the chapter strip, opened mid-scrub, takes the card's place until it closes
+        if ((scrubTo == null && !lingering) || chapterAt != null || duration <= 0 || liveBehind != null) {
             if (scrubLane.visibility != View.GONE) { scrubLane.visibility = View.GONE; scrubPic.setImageDrawable(null) }
             return
         }
