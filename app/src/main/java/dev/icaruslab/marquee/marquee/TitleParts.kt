@@ -623,7 +623,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (w * p).toInt() }
         h.spin.visibility = if (r.id == startingId && !trailer) View.VISIBLE else View.GONE
         h.image.setImageDrawable(null)
-        r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
+        // a film card is decoded at its open size, shut or open: Coil sizes the picture to the view it is loaded into, and a
+        // shut card is 64 dp wide, so the picture it kept looked blocky when the card opened to 150 dp
+        r.thumb.takeIf { it.startsWith("http") }?.let { u -> if (film) h.image.load(u) { size(ctx.dp(OPEN_W), ctx.dp(OPEN_H)) } else h.image.load(u) }
         // read by the emulator checks (tools/screens/tests/show-episodes.txt): which row is up next, which is ticked
         h.row.contentDescription = r.title + (if (r.next && !trailer) " · up next" else "") + (if (r.done && !trailer) " · watched" else "")
         h.row.setOnFocusChangeListener { _, has ->
