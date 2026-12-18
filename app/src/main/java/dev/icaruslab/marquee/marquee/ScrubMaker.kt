@@ -77,6 +77,8 @@ class ScrubMaker(
     data class Progress(val done: Int = 0, val total: Int = 0, val final: Boolean = false, val coarse: Boolean = false, val problem: String? = null, val reading: Boolean = false,
                         /** The one-a-minute pass: spots tried of [minutes] (the stats panel shows which pass runs) */
                         val minutesDone: Int = 0, val minutes: Int = 0,
+                        /** Spots given up on (no picture could be made), of the minute spots and of the rest: they count as finished */
+                        val skippedMinutes: Int = 0, val skippedFine: Int = 0,
                         /** The fine pass's spacing in seconds (10, 15 or 30), for its stats row; 0 before the passes are known */
                         val stepS: Int = 0,
                         /** Making waits for playback's buffer to fill (pictures from the server may already be shown) */
@@ -432,10 +434,17 @@ class ScrubMaker(
         // a spot is settled when it has a picture (made here or resumed) or failed once (it is only read again at the end),
         // so neither the minute row nor the total stands still on spots that cannot be made
         fun passes(): Progress {
-            val minutesDone = (0 until n step each).count { tried[it] || failed[it] }
             val minutes = (n + each - 1) / each
-            val settled = (0 until n).count { tried[it] || failed[it] }
-            return Progress(settled, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes, stepS = (unitMs / 1000).toInt())
+            var minutesDone = 0; var settled = 0; var skippedMinutes = 0; var skippedFine = 0
+            for (i in 0 until n) {
+                if (!tried[i] && !failed[i]) continue
+                settled++
+                val minute = i % each == 0
+                if (minute) minutesDone++
+                if (pics[i] == null) { if (minute) skippedMinutes++ else skippedFine++ }
+            }
+            return Progress(settled, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes, stepS = (unitMs / 1000).toInt(),
+                skippedMinutes = skippedMinutes, skippedFine = skippedFine)
         }
         progress = passes()
         var finished = false
@@ -525,7 +534,8 @@ class ScrubMaker(
         }
         publish(true)
         if (loaded > 0) log("made $decodes pictures, $loaded came from an earlier play")
-        progress = Progress(final = true)
+        progress = passes().copy(final = true)
+        passes().let { if (it.skippedMinutes + it.skippedFine > 0) log("skipped: ${it.skippedMinutes} of ${it.minutes} minute spots, ${it.skippedFine} of ${it.total - it.minutes} others") }
         // a set with holes (reads or pictures that failed) stays on this TV: the server would hand it to every TV as the full set
         val real = pics.count { it != null }
         if (real * 100 < n * 95) { log("upload skipped: $real of $n pictures made"); sendPart("holes") }

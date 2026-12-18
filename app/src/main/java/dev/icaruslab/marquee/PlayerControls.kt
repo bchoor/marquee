@@ -713,10 +713,12 @@ class PlayerControls(
     }
 
     /**
-     * Stats > Connection > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available"
-     * (no frame yet), "Partial" (some), "Active" (every frame ready). Then one row per pass, each on one line:
-     * "1 min pass | 31/47" first, then "10 s pass | 48/278 · 17%"; "· wait" while making waits for playback.
-     * A set with no passes (from the server or the library) has one "Progress" row.
+     * Stats > Picture > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available"
+     * (no frame yet), "Partial" (some), "Active" (every frame ready). Then one row per pass, every row in one
+     * format, "done / total · %": the 1 min pass counts the one-a-minute spots, the fine pass only the rest, and a
+     * "Total" row comes once both are finished. A spot that could not be made counts as finished and is not shown,
+     * unless many (over 5% of the set) were skipped: then a "Skipped" row says how many. "· wait" while making waits
+     * for playback. A set with no passes (from the server or the library) has the "Total" row alone.
      */
     fun scrubbingRows(): Pair<String, List<Pair<String, String>>> {
         val p = makerProgress?.invoke()
@@ -731,19 +733,25 @@ class PlayerControls(
             else -> "Partial"
         }
         val wait = if (p?.waiting == true) " · wait" else ""
+        fun count(done: Int, of: Int) = "$done / $of · ${if (of > 0) (done * 100 / of).coerceIn(0, 100) else 0}%"
+        val split = p != null && total != null && p.minutes > 0
         val rows: List<Pair<String, String>> = when {
-            complete -> listOf("Progress" to "$shown/$shown · 100%")
-            makerNote != null -> listOf("Progress" to makerNote!!)
-            p != null && total != null && p.minutes > 0 -> {
-                val fine = "${p.stepS} s pass"
-                val fineRow = "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%$wait"
-                if (!p.coarse) listOf("1 min pass" to "${p.minutesDone}/${p.minutes}$wait", fine to fineRow)
-                else listOf("1 min pass" to "done ${p.minutes}/${p.minutes}", fine to fineRow)
+            makerNote != null && !complete -> listOf("Progress" to makerNote!!)
+            split -> {
+                val minutes = p!!.minutes
+                val rest = total!! - minutes
+                val skipped = p.skippedMinutes + p.skippedFine
+                val finished = p.coarse && complete
+                listOf("1 min pass" to count(p.minutesDone, minutes) + if (!p.coarse) wait else "",
+                    "${p.stepS} s pass" to count((p.done - p.minutesDone).coerceIn(0, rest), rest) + if (p.coarse && !finished) wait else "") +
+                    (if (skipped * 20 > total) listOf("Skipped" to "$skipped") else emptyList()) +
+                    (if (finished) listOf("Total" to count(total, total)) else emptyList())
             }
-            p != null && total != null -> listOf("Progress" to "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%$wait")
-            p != null && p.reading -> listOf("Progress" to "Reading the film's index")
+            complete -> listOf("Total" to "$shown / $shown · 100%")
+            p != null && total != null -> listOf("Total" to count(have, total) + wait)
+            p != null && p.reading -> listOf("Total" to "Reading the film's index")
             // before the film's length is known: the same shape, with no total yet
-            p != null && !p.final -> listOf("Progress" to "0 · 0%$wait")
+            p != null && !p.final -> listOf("Total" to "0 · 0%$wait")
             else -> emptyList()
         }
         return status to rows
