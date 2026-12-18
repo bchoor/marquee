@@ -30,6 +30,8 @@ internal fun HomeActivity.testHook(i: Intent) {
     // "testTrakt": a stand-in Trakt API (tools/screens/tests/trakt-app.sh); "testTraktId"/"testTraktSecret": the Trakt app's keys,
     // which a debug build can take over adb (a release build takes them only in Settings)
     i.getStringExtra("testTrakt")?.let { Prefs.setText("test_trakt_api", it) }
+    // "testTaste": the profile's taste as JSON ({"langs":{"hi":0.54},"genres":{"comedy":0.56}}), for Search and Discover ranking checks without a Trakt sign-in
+    i.getStringExtra("testTaste")?.let { Taste.set(Extensions.profile, Taste.parse(it)) }
     if (i.hasExtra("testTraktId")) Trakt.setApp(i.getStringExtra("testTraktId").orEmpty(), i.getStringExtra("testTraktSecret").orEmpty())
     // "testListAdd" / "testListRemove": an IMDb id put on or taken off My List, wherever it lives for the profile (home-hub.sh C6-C8)
     for ((k, on) in listOf("testListAdd" to true, "testListRemove" to false)) i.getStringExtra(k)?.let { id ->

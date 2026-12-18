@@ -399,20 +399,66 @@ class DiscoverActivity : PageActivity() {
             val second = if (first.more) Tmdb.discover(f, 2).items else emptyList()
             return Tmdb.Page(first.items + second, false, first.total)
         }
+        // the profile's taste (Trakt): with no language picked, each row also asks for the languages it watches most,
+        // so the row can follow its mix; none when not signed in or a language is picked
+        val taste = Taste.now
+        val tasteLangs = if (each.any { it.lang.isNotEmpty() }) emptyList() else Taste.languages(taste)
         val answers = sorts.mapIndexed { i, (title, sort) ->
-            title to each.map { f -> async { if (i > 0) delay(150); two(f.copy(sort = sort)) } }
+            title to each.map { f -> async { if (i > 0) delay(150); two(f.copy(sort = sort)) } } +
+                tasteLangs.flatMap { (l, _) -> each.map { f -> async { if (i > 0) delay(150); two(f.copy(sort = sort, lang = l)) } } }
         }
         val fresh = mutableListOf<Row>()
+        // Trakt's own picks for the profile that fit the filter, as the first row
+        val picks = forYou(each)
+        if (picks.isNotEmpty()) { fresh.add(Row(FOR_YOU, picks)); replaceWith(fresh.toList(), partial = true) }
         for ((title, parts) in answers) {
-            val got = parts.awaitAll()
+            val all = parts.awaitAll()
             if (asked != filter || ticks != Triple(kinds, genreTicks, studioTicks) || like) return@coroutineScope
+            val got = all.take(each.size)
             if (title == sorts[0].first) count.text = got.sumOf { it.total }.let { if (it == 0) "" else titles(it) }
-            val items = mix(got.map { it.items })
+            val base = mix(got.map { it.items })
+            val items = if (tasteLangs.isEmpty()) base
+                else byTaste(base, tasteLangs.mapIndexed { k, l -> l to mix(all.drop(each.size * (k + 1)).take(each.size).map { it.items }) }, picks)
             if (items.isNotEmpty()) { fresh.add(Row(title, items)); replaceWith(fresh.toList(), partial = true) }
         }
         replaceWith(fresh)
         if (fresh.isEmpty()) count.text = ""
         status.text = if (fresh.isEmpty()) "Nothing matches: try fewer filters" else ""
+    }
+
+    /** Trakt's picks for the profile, read once per page */
+    private var traktPicks: List<Item>? = null
+
+    /** Trakt's picks that pass the filter's kinds, languages and genres; empty when not signed in to Trakt */
+    private suspend fun forYou(each: List<Tmdb.Filter>): List<Item> {
+        if (!Trakt.signedIn || each.isEmpty()) return emptyList()
+        val all = traktPicks ?: (try { Trakt.forYou() } catch (err: Exception) { LogFile.failed("DiscoverActivity.forYou", err); emptyList() }).also { traktPicks = it } // why: no answer leaves the row out
+        val types = each.map { if (it.kind == "movie") "movie" else "series" }.toSet()
+        val langs = each.flatMap { it.lang.split('|') }.filter { it.isNotEmpty() }.toSet()
+        val genres = genreTicks.map(Taste::key).toSet()
+        return all.filter { it.type in types && (langs.isEmpty() || it.lang in langs) && (genres.isEmpty() || it.genres.any { g -> Taste.key(g) in genres }) }
+    }
+
+    /**
+     * A row in the profile's taste: its languages in turn, each as often as its share of what the profile watched,
+     * every [FRESH_EVERY]th card one from outside them (the row's own order otherwise). Nothing is left out: once a
+     * language runs out the others fill in. Titles already in [skip] (the For you row) are left out.
+     */
+    private fun byTaste(base: List<Item>, langs: List<Pair<Pair<String, Double>, List<Item>>>, skip: List<Item>): List<Item> {
+        val mine = langs.map { it.first.first }.toSet()
+        val pools = langs.map { (l, items) -> l to ArrayDeque(items + base.filter { it.lang == l.first }) }
+        val others = ArrayDeque(base.filter { it.lang !in mine })
+        val used = skip.map { it.id }.toHashSet()
+        val taken = IntArray(pools.size)
+        val out = mutableListOf<Item>()
+        fun next(q: ArrayDeque<Item>): Item? { while (q.isNotEmpty()) { val it = q.removeFirst(); if (used.add(it.id)) return it }; return null }
+        while (true) {
+            val pick = if ((out.size + 1) % FRESH_EVERY == 0) next(others)?.copy(subtitle = FRESH) else null
+            val got = pick ?: pools.indices.sortedBy { taken[it] / pools[it].first.second }.firstNotNullOfOrNull { k -> next(pools[k].second)?.also { taken[k]++ } }
+                ?: next(others) ?: break
+            out += got
+        }
+        return out
     }
 
     /** Films and shows taken in turn, so neither crowds the other out of a row */
@@ -433,6 +479,8 @@ class DiscoverActivity : PageActivity() {
         rows.rows.clear()
         rows.rows.addAll(next)
         rows.swapIn(before, next, Row::title)
+        // the first row to arrive takes the place of "Loading…", which would otherwise sit on its title
+        if (next.isNotEmpty()) status.text = ""
         // the hero shows the title under the remote, or the first one
         if (list.focusedChild == null) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) }
     }
@@ -462,6 +510,11 @@ class DiscoverActivity : PageActivity() {
     override fun onDestroy() { job?.cancel(); super.onDestroy() }
 
     private companion object {
+        /** Trakt's own picks for the profile, the first row of Browse when signed in */
+        const val FOR_YOU = "For you"
+        /** Every this many cards of a taste row, one from outside the profile's languages, marked [FRESH] */
+        private const val FRESH_EVERY = 4
+        const val FRESH = "Something different"
         const val MOVIES = "Movies"
         const val SHOWS = "Shows"
         const val BOLLYWOOD = "Bollywood"
