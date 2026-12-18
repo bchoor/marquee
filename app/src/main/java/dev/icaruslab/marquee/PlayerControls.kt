@@ -622,7 +622,9 @@ class PlayerControls(
                 t.setTextColor(if (i == playing) dev.icaruslab.marquee.marquee.Ui.ACCENT else dev.icaruslab.marquee.marquee.Ui.MUTED)
                 t.text = time(chapters[i].startMs) + if (i == playing) " · PLAYING" else ""
             }
-            if (pic.drawable == null) thumbs?.exact(chapters[i].startMs) { paint() }?.let { pic.setImageBitmap(it) }
+            // the chapter's best scrub picture, not its first frame (often a fade); OK still jumps to the start
+            val end = chapters.getOrNull(i + 1)?.startMs ?: Long.MAX_VALUE
+            thumbs?.best(chapters[i].startMs, end) { paint() }?.let { b -> if ((pic.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap !== b) pic.setImageBitmap(b) }
         }
         val step = dp(CARD_W + CARD_GAP)
         val most = (chapters.size * step + dp(CARD_BIG - CARD_W) - chapterStrip.width).coerceAtLeast(0)
