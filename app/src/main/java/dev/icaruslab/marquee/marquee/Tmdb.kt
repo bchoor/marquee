@@ -602,7 +602,7 @@ object Tmdb {
                     id = imdb,
                     type = type,
                     name = r.optString(if (kind == "movie") "title" else "name"),
-                    poster = IMG + "w342" + r.optString("poster_path"),
+                    poster = IMG + "w500" + r.optString("poster_path"),
                     background = r.optString("backdrop_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w1280" + it }.orEmpty(),
                     description = r.optString("overview"),
                     year = date.take(4),
