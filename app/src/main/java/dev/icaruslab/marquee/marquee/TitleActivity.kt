@@ -1732,7 +1732,8 @@ open class TitleActivity : PageActivity() {
         val b = pick() ?: return ""
         val q = listOf(b.resLabel.takeIf { it != "?" }.orEmpty(), when { b.dv && !b.dv7 -> "DV"; b.hdr -> "HDR"; else -> "" },
             if (b.audio.contains("Atmos")) "Atmos" else "").filter { it.isNotEmpty() }.joinToString(" ")
-        return listOf(q, b.size, b.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        // a title you have downloaded says so, with where it is
+        return listOf(if (redownload) "✓ Downloaded · $dlDestination" else "", q, b.size, b.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
@@ -3075,7 +3076,7 @@ open class TitleActivity : PageActivity() {
         playButton.sub = when {
             best == null && asking > 0 -> "Finding sources…"
             best == null -> if (asking == 0 && sources.isEmpty()) "No sources" else ""
-            else -> listOfNotNull(if (left > 0 && resumeMs() > 30_000) Session.leftText(left.toLong()) else null, if (best.local) "Your copy" else null,
+            else -> listOfNotNull(if (left > 0 && resumeMs() > 30_000) Session.leftText(left.toLong()) else null, if (redownload) "✓ Downloaded · $dlDestination" else null, if (best.local) "Your copy" else null,
                 listOf(best.resLabel, best.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")).joinToString(" · ")
         }
     }
@@ -3284,6 +3285,7 @@ open class TitleActivity : PageActivity() {
             redownload = true
             b.visibility = View.GONE
             replaceButton?.visibility = View.VISIBLE
+            paintPlay()
             return
         }
         val video = videoId
@@ -3307,6 +3309,7 @@ open class TitleActivity : PageActivity() {
                         redownload = true
                         b.visibility = View.GONE
                         replaceButton?.visibility = View.VISIBLE
+                        paintPlay()
                         awaitEmby()
                     } else if (!counts.containsKey(EMBY)) { b.visibility = View.GONE; note("✓ In $dlDestination") }
                 }
