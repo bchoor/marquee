@@ -74,6 +74,59 @@ object Session {
     }
     private val waiting = java.util.concurrent.ConcurrentHashMap<String, MutableList<() -> Unit>>()
 
+    // ---- What a poster holds, said in the line under it: a show's seasons, a collection's films ----
+    /** A show's aired episodes (season 1 on, released by today) and its season count */
+    class Shape(val episodes: List<String>, val seasons: Int)
+    private val shapes = java.util.concurrent.ConcurrentHashMap<String, Shape>()
+    /** A collection's films out already */
+    private val filmCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val shaping = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun shapeOf(item: Item) = shapes[item.id]
+    fun filmsOf(item: Item) = filmCounts[item.id]
+
+    /** Calls [done] once a show's seasons or a collection's films are known; nothing for a film */
+    fun shape(item: Item, done: () -> Unit) {
+        if (item.id.isEmpty() || shapes.containsKey(item.id) || filmCounts.containsKey(item.id)) return
+        val show = item.type == "series"
+        if (!show && item.type != Collections.TYPE) return
+        if (!shaping.add(item.id)) return
+        captionScope.launch {
+            if (show) {
+                val m = captionLimit.withPermit { withTimeoutOrNull(8_000) { withContext(Dispatchers.IO) { meta(item.type, item.id) } } }
+                if (m != null) shapes[item.id] = withContext(Dispatchers.Default) { shapeFrom(m) }
+            } else {
+                val n = withTimeoutOrNull(20_000) { Collections.films(item.id).size }
+                if (n != null && n > 0) filmCounts[item.id] = n
+            }
+            shaping.remove(item.id)
+            done()
+        }
+    }
+
+    private fun shapeFrom(m: JSONObject): Shape {
+        val today = java.time.LocalDate.now().toString()
+        val aired = m.optJSONArray("videos").objects().filter { v ->
+            v.optInt("season") > 0 && v.optString("released").let { it.isNotEmpty() && it != "null" && it.take(10) <= today }
+        }
+        return Shape(aired.map { it.optString("id") }, aired.map { it.optInt("season") }.distinct().size)
+    }
+
+    /** How much of a title is watched, 0 to 1: a film's spot, a show's share of aired episodes; 0 once it is all watched */
+    fun partWatched(item: Item): Float {
+        if (item.type == "series") {
+            val eps = shapes[item.id]?.episodes ?: return 0f
+            if (eps.isEmpty()) return 0f
+            val seen = eps.count { WatchState.watched(it) }
+            return if (seen in 1 until eps.size) seen.toFloat() / eps.size else 0f
+        }
+        if (item.type != "movie" || Collections.watched(item.id)) return 0f
+        return (WatchState.spot(item.id)?.pct ?: Collections.progress(item.id)).coerceIn(0f, 1f)
+    }
+
+    /** Every aired episode of a show watched */
+    fun allWatched(item: Item) = shapes[item.id]?.episodes?.let { e -> e.isNotEmpty() && e.all { WatchState.watched(it) } } == true
+
     /** A title's details, from the first add-on that has them (Cinemeta) */
     suspend fun meta(type: String, id: String): JSONObject? {
         val key = "$type/$id"
@@ -125,7 +178,7 @@ object Session {
     fun withThumb(ctx: android.content.Context, line: CharSequence, item: Item, sizeSp: Float = 11f): CharSequence {
         if (item.type == Live.TYPE || item.type == Collections.TYPE) return line
         val t = Trakt.thumb(item.id)
-        val seen = Collections.watched(item.id)
+        val seen = Collections.watched(item.id) || allWatched(item)
         if (t.isEmpty() && !seen) return line
         val px = (sizeSp * ctx.resources.displayMetrics.scaledDensity).toInt()
         val out = android.text.SpannableStringBuilder(line)
@@ -138,8 +191,8 @@ object Session {
             out.setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), a, out.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (t.isNotEmpty()) add(if (t == "up") dev.icaruslab.marquee.R.drawable.ic_mq_thumb_up_on else dev.icaruslab.marquee.R.drawable.ic_mq_thumb_down_on, if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
-        // an eye once watched, so a poster says it without opening anything
-        if (seen) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.WATCHED_MUTED)
+        // an eye once watched, so a poster says it without opening anything; a thumb already says it, so one icon at most
+        if (seen && t.isEmpty()) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.WATCHED_MUTED)
         return out
     }
 
