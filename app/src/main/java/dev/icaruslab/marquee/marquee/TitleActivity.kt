@@ -233,6 +233,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var panel: LinearLayout
     private lateinit var heading: TextView
     private lateinit var headNote: TextView
+    /** Download: what the indexers said, in full on its own line under the heading (the heading's note is only the count) */
+    private lateinit var statusLine: TextView
     private lateinit var summary: TextView
     /** The row over the sources: Refresh and the filter summary, one zone so ◀ ▶ move between them */
     private lateinit var sourcesHead: LinearLayout
@@ -1018,6 +1020,8 @@ open class TitleActivity : PageActivity() {
             if (kotlin.math.abs(refresh.translationY - dy) > 0.5f) refresh.translationY = dy
         }
         p.addView(head)
+        statusLine = label("", 13f, Ui.MUTED, lines = 3).apply { visibility = View.GONE; setPadding(0, dp(6), 0, 0) }
+        p.addView(statusLine)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
         return p
     }
@@ -1136,11 +1140,11 @@ open class TitleActivity : PageActivity() {
         // From first, then the cut and the source (they shape the rest), then resolution, picture, sound
         val froms = fromOptions()
         chips("From", froms)
-        chips("Edition", EDITIONS)
-        chips("Source", ORIGINS)
-        chips("Resolution", RES)
-        chips("Picture", PIC)
-        chips("Sound", SND)
+        // only the chips some listed source is on, like From (a ticked chip still shows, see chips())
+        listOf("Edition" to EDITIONS, "Source" to ORIGINS, "Resolution" to RES, "Picture" to PIC, "Sound" to SND).forEach { (g, all) ->
+            val there = listed().mapNotNull { chipOf(g, it) }.toSet()
+            chips(g, all.filter { it in there })
+        }
     }
 
     /** One group of tick chips; OK ticks one or unticks it, any number per group */
@@ -1203,6 +1207,11 @@ open class TitleActivity : PageActivity() {
     private fun groups() = listOf("From", "Edition", "Source", "Resolution", "Picture", "Sound")
 
     private fun on() = groups().any { pickedIn(it).isNotEmpty() }
+
+    /** The chip a source is on in a group; null when it is on none */
+    private fun chipOf(group: String, s: Source): String? = when (group) {
+        "Edition" -> editionChip(s); "Source" -> originChip(s); "Resolution" -> resChip(s); "Picture" -> picChip(s); else -> soundChip(s)
+    }
 
     private fun matches(s: Source): Boolean {
         // a group with nothing ticked lets everything through; with ticks, only sources on a ticked chip
@@ -3019,9 +3028,12 @@ open class TitleActivity : PageActivity() {
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {
             val total = Source.limited(listed()).size
-            headNote.text = if (on() && total > 0) "${adapter.items.size + adapter.more} of $total" + (if (searching) "  ·  searching your indexers…" else "") else releaseStatus
+            headNote.text = if (on() && total > 0) "${adapter.items.size + adapter.more} of $total" else ""
+            statusLine.text = releaseStatus
+            statusLine.visibility = if (releaseStatus.isEmpty()) View.GONE else View.VISIBLE
             return
         }
+        statusLine.visibility = View.GONE
         val total = Source.limited(listed()).size
         val note = when {
             sources.isEmpty() && (asking > 0 || pendingLoad) -> "Finding sources…"
@@ -3350,7 +3362,7 @@ open class TitleActivity : PageActivity() {
      * Emby's push ("the library changed") makes it look at once; it also looks every 20 s, for 15 minutes.
      */
     private fun awaitEmby() {
-        if (!Emby.signedIn) { note(""); return }
+        if (!Emby.signedIn) { note("✓ Downloaded · $dlDestination"); return }
         val t = target
         val id = videoId
         note("✓ Downloaded · waiting for ${Emby.serverName} to add it")
