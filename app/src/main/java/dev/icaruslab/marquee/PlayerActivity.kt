@@ -614,6 +614,9 @@ class PlayerActivity : AppCompatActivity() {
             stream.optString("audioUrl").isNotEmpty() -> "sound and picture in separate files"
             else -> null
         }
+        // a stream in pieces: the stats say which kind this TV cannot make pictures for yet
+        val inPieces = noMaker?.startsWith("a stream in pieces") == true
+        val pieceKind = if (stream.optString("manifestType") == "dash" || path.endsWith(".mpd")) "DASH" else "HLS"
         if (noMaker != null) Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("skipped: $noMaker")
         else {
             // its own calls, so cutting them never touches playback's; one connection kept open between its reads
@@ -745,7 +748,7 @@ class PlayerActivity : AppCompatActivity() {
                     gateImages(exo, c)
                 }
             } else {
-                noMaker?.let { c.makerNote = "Not made: $it"; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}") }
+                noMaker?.let { if (inPieces) c.makerStatus = "$pieceKind not supported yet" else c.makerNote = "Not made: $it"; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}") }
                 lifecycleScope.launch { dev.icaruslab.marquee.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
             }
         }
