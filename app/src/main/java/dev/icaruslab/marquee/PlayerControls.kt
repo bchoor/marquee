@@ -152,6 +152,8 @@ class PlayerControls(
     var makerProgress: (() -> dev.icaruslab.marquee.marquee.ScrubMaker.Progress)? = null
     /** Why this TV makes no scrub pictures for this film ("Not made: live TV", "Failed: no length"), for the stats line */
     var makerNote: String? = null
+    /** The stats' Status when this TV cannot make pictures for the stream's kind yet ("HLS not supported yet") */
+    var makerStatus: String? = null
     /** Every seek the controls make goes through here (Fast start: a seek waits for its spot, see PlayerActivity.goTo) */
     var seekTo: (Long) -> Unit = { exo.seekTo(it) }
     /** What the timeline says in place of a picture while there can be none yet ("waiting on end index"); null: nothing */
@@ -769,6 +771,7 @@ class PlayerControls(
             val spots = total ?: shown
             return "Active · ${spots - skipped} / $spots" to emptyList()
         }
+        makerStatus?.let { return it to emptyList() }
         val status = if (have == 0) "Not available" else "Partial"
         fun count(done: Int, of: Int) = "$done / $of · ${if (of > 0) (done * 100 / of).coerceIn(0, 100) else 0}%"
         val left = p?.let { picturesLeft(it) }?.let { listOf("Time left" to it) } ?: emptyList()
