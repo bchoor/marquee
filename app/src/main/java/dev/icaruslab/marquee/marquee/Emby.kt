@@ -347,5 +347,5 @@ object Emby {
         return listOfNotNull(both.takeIf { it.isNotEmpty() }?.let { Row(RECENT, it, kind = "jellyfin") })
     }
 
-    const val RECENT = "Recently added"
+    const val RECENT = "$serverName · Recently added"
 }

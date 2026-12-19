@@ -394,13 +394,14 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
     // ---- Home: one row order, one loader ----
     /**
      * Home's rows in one order that never changes while they load: your own rows (as Settings → Continue watching
-     * first puts them), Jellyfin's, Trakt's, then every add-on catalog in the add-ons' order (last visit's order until
-     * the add-on list is in).
+     * first puts them), Trakt's, every add-on catalog in the add-ons' order (last visit's order until the add-on
+     * list is in), then Jellyfin's library last.
      */
     private fun order(): List<String> =
         (if (Prefs.continueFirst) listOf(CONTINUE, LIVE_ROW, MY_LIST_ROW) else listOf(MY_LIST_ROW, CONTINUE, LIVE_ROW)) +
-            listOf(Emby.RECENT, Trakt.RECOMMENDED, Trakt.TRENDING) +
-            (catalogTitles ?: RowPlan.read(HOME).map { it.title }.filter { it !in OWN_ROWS })
+            listOf(Trakt.RECOMMENDED, Trakt.TRENDING) +
+            (catalogTitles ?: RowPlan.read(HOME).map { it.title }.filter { it !in OWN_ROWS && it != Emby.RECENT }) +
+            Emby.RECENT
 
     /** Each row as its own source last answered it, by title */
     private val got = HashMap<String, Row>()
