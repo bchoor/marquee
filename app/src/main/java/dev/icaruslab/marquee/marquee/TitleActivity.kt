@@ -407,8 +407,8 @@ open class TitleActivity : PageActivity() {
                 // every line keeps its height from the start: the story, its people and the cast fill in, nothing moves
                 plot = label("", 13f, Ui.DESC, lines = if (sport) 3 else 5, reserve = !sport).apply { setLineSpacing(0f, 1.35f) }
                 left.addView(plot, column(top = if (sport) 8 else 6))
-                // one line: Director · Writer (the cast row below carries the cast); a sports replay has none
-                facts = label("", 12f, Ui.MUTED, lines = 1, reserve = true)
+                // two lines: Directed by · Writer, then the Studio (the cast row below carries the cast); a sports replay has none
+                facts = label("", 12f, Ui.MUTED, lines = 2, reserve = true)
                 if (!sport) left.addView(facts, column(top = 8))
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
@@ -858,7 +858,7 @@ open class TitleActivity : PageActivity() {
         sdesc = label("", look.plotSp, Ui.SDESC, lines = look.plotLines, reserve = mode == Mode.SHOW).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
         info.addView(sdesc, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         if (mode == Mode.SHOW) {
-            showCast = label("", look.plotSp, Ui.MUTED, lines = 1, reserve = true)
+            showCast = label("", look.plotSp, Ui.MUTED, lines = 3, reserve = true)
             info.addView(showCast, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
@@ -1434,7 +1434,7 @@ open class TitleActivity : PageActivity() {
         val people = (when (mode) { Mode.SHOW -> showCast; Mode.COLLECTION -> null; else -> facts })?.detach()
         if (people != null) {
             // the hero's people line: Starring and Director (a film) or Created by (a show); Cast has the rest
-            (people as? TextView)?.let { it.maxLines = 2; it.minLines = 2; it.textSize = look.plotSp }
+            (people as? TextView)?.let { it.maxLines = 3; it.minLines = 3; it.textSize = look.plotSp }
             hero.addView(people, column(top = 8))
         }
         mHeroButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
@@ -1922,9 +1922,11 @@ open class TitleActivity : PageActivity() {
                     tagline?.text = a.tagline
                     val cast = a.cast.map { it.name }
                     val directors = names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2)
-                    facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Director" to directors))
-                    else factLines(listOf("Director" to directors,
-                        if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)))
+                    val studio = listOf("Studio" to names(a.studios, 2))
+                    // why: Modern puts Starring and Directed by on their own lines, Classic pairs Directed by with Writer; the Title rewrite merges the skins' people lines
+                    facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Directed by" to directors), studio)
+                    else factLines(listOf("Directed by" to directors,
+                        if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)), studio)
                     if (cast.isNotEmpty()) fillCast(a.cast)
                     if (matinee && a.cast.isNotEmpty()) people = a.cast + a.crew
                 }
@@ -1939,8 +1941,11 @@ open class TitleActivity : PageActivity() {
                 Mode.SHOW -> {
                     if (matinee && a.cast.isNotEmpty() && people.isEmpty()) people = a.cast + a.crew
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
-                    showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), listOf("Created by" to names(a.creators, 2)))
-                    else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
+                    val madeBy = listOf("Created by" to names(a.creators, 2), "Directed by" to names(a.directors, 2))
+                    val studio = listOf("Studio" to names(a.studios, 2))
+                    // why: Modern puts Starring on its own line, Classic's hero is narrower; the Title rewrite merges the skins' people lines
+                    showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), madeBy, studio)
+                    else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6)), madeBy, studio)
                 }
                 Mode.COLLECTION -> {}
             }
@@ -2123,11 +2128,11 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** A skin with tabs: TMDB's recommendations for this show, read off the main thread, as the "More like this" tab */
+    /** A skin with tabs: Trakt's related titles (TMDB's when Trakt has none), read off the main thread, as the "More like this" tab */
     private fun loadLikes() {
         if (!matinee || likes.isNotEmpty()) return
         lifecycleScope.launch {
-            val found = try { Tmdb.moreLikeThis(item.id.substringBefore(':'), item.type) } catch (err: Exception) { LogFile.failed("TitleActivity.loadLikes", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
+            val found = try { val imdb = item.id.substringBefore(':'); Trakt.related(imdb, item.type).ifEmpty { Tmdb.moreLikeThis(imdb, item.type) } } catch (err: Exception) { LogFile.failed("TitleActivity.loadLikes", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
             if (found.isEmpty()) return@launch
             likes = found
             if (drawerOpen && tabNow == LIKE) openTab(LIKE)

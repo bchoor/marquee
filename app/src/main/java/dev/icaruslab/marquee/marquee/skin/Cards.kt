@@ -228,12 +228,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             spot.clear()
             facts?.clear()
             facts?.show(item)
-            // the open card fits on screen: the row moves left by what it pushes past the edge
-            holder.itemView.post {
-                val rv = holder.itemView.parent as? RecyclerView ?: return@post
-                val over = holder.itemView.right - (rv.width - rv.paddingEnd)
-                if (over > 0) rv.scrollBy(over, 0)
-            }
+            // the row keeps the open card on screen itself (CardRowLayout), once it is laid out open
         } else if (open === holder) { open = null; facts?.clear() }
     }
 

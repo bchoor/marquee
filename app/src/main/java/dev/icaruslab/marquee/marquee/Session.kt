@@ -338,6 +338,11 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
      */
     private val places = HashMap<String, Pair<Int, Int>>()
 
+    /** A new answer's number: a row bound for a newer one starts at its first card, never at the old answer's place */
+    private var generation = 0
+    /** A whole new set of rows (a new search, a tab): every row starts at its first card */
+    fun startOver() { generation++; places.clear() }
+
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = rows[position].title.hashCode().toLong()
 
@@ -363,6 +368,8 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
     class Holder(view: LinearLayout, val title: android.widget.TextView, val list: RecyclerView) : RecyclerView.ViewHolder(view) {
         /** The row this holder shows: the same row again keeps its cards and only redraws the changed ones */
         var shows = ""
+        /** The [generation] it was bound for */
+        var generation = -1
     }
 
     override fun getItemCount() = rows.size
@@ -421,7 +428,8 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
             holder.list.adapter = skin.cards(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume, display = row.display, spotlight = spotlight)
         }
         holder.shows = row.title
-        putBack(holder)
+        if (holder.generation == generation) putBack(holder)
+        else { holder.generation = generation; (holder.list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0) }
     }
 }
 
@@ -449,6 +457,8 @@ private class DockedRows(ctx: android.content.Context) : LinearLayoutManager(ctx
      */
     override fun scrollToPosition(position: Int) = scrollToPositionWithOffset(position, 0)
     override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+        // a row already whole on screen stays where it is: the page scrolls only when the row would be cut off
+        if (child.top >= parent.paddingTop && child.bottom <= parent.height) return false
         val dy = child.top - parent.paddingTop
         if (dy == 0) return false
         if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)

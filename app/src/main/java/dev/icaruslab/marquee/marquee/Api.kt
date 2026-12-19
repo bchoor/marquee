@@ -139,6 +139,10 @@ data class Item(
     val left: String = "",
     /** Continue watching: the episode's own name, when the source gave it, or "" */
     val episode: String = "",
+    /** The title's original language (ISO 639-1, "hi"), when the source gave it, or "": taste ranking reads it */
+    val lang: String = "",
+    /** The title's genres as the source names them ("Comedy"), when it gave them: taste ranking reads them */
+    val genres: List<String> = emptyList(),
 ) {
     companion object {
         fun from(m: JSONObject) = traced("mq.parse") { Item(
@@ -150,6 +154,7 @@ data class Item(
             description = m.optString("description"),
             year = m.optString("releaseInfo", m.optString("year")),
             rating = m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" }.orEmpty(),
+            genres = m.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.optString(it) }.filter { it.isNotEmpty() } }.orEmpty(),
         ) }
     }
 }

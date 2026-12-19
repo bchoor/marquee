@@ -195,7 +195,9 @@ object Tmdb {
                 val directors: kotlin.collections.List<String>, val writers: kotlin.collections.List<String>,
                 val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>, val language: String = "",
                 /** The people behind it, each with their part as [Person.role] ("Directed by", "Written by", ...), in that order */
-                val crew: kotlin.collections.List<Person> = emptyList())
+                val crew: kotlin.collections.List<Person> = emptyList(),
+                /** The studios or networks behind it, the one it aired on first, then who produced it */
+                val studios: kotlin.collections.List<String> = emptyList())
 
     private val abouts = ConcurrentHashMap<String, About>()
 
@@ -240,7 +242,8 @@ object Tmdb {
             job("Director"), job("Screenplay", "Writer", "Teleplay"),
             m.optJSONArray("created_by").objects().map { text(it, "name") }.filter { it.isNotEmpty() },
             m.optJSONArray("guest_stars").objects().sortedBy { it.optInt("order", 999) }.take(12).map { Person(text(it, "name"), text(it, "character"), photo(it)) },
-            languageName(text(m, "original_language")), crewPeople)
+            languageName(text(m, "original_language")), crewPeople,
+            (m.optJSONArray("networks").objects() + m.optJSONArray("production_companies").objects()).map { text(it, "name") }.filter { it.isNotEmpty() }.distinct())
         abouts[key] = about
         about
     }
@@ -327,6 +330,24 @@ object Tmdb {
      * [imdb] id of the film or show they are in (OK opens it).
      */
     data class Suggestion(val text: String, val kind: String, val id: Int = 0, val photo: String = "", val imdb: String = "")
+
+    /**
+     * The original language of the films and shows TMDB finds for [q], by title and year ([langKey]), for taste
+     * ranking of titles that came without one (add-ons' search answers carry no language). Empty when TMDB can't answer.
+     */
+    suspend fun languagesFor(q: String): Map<String, String> = offMain {
+        if (!enabled) return@offMain emptyMap()
+        val words = java.net.URLEncoder.encode(q.trim(), "UTF-8")
+        // why: search/multi spends its 20 slots on people and shows too, so films the add-ons list (Raja 1995) fall off; each kind gets its own 20
+        coroutineScope { listOf("movie" to "title", "tv" to "name").map { (kind, name) -> async {
+            call("/search/$kind?query=$words&include_adult=false")?.optJSONArray("results").objects().map { r ->
+                langKey(r.optString(name), r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4)) to r.optString("original_language")
+            }
+        } }.awaitAll() }.flatten().toMap().filterValues { it.isNotEmpty() && it != "null" }
+    }
+
+    /** A title and year as one key, whatever the punctuation or case ("Dil Se.." 1998 = "dil se 1998") */
+    fun langKey(name: String, year: String) = name.lowercase().filter { it.isLetterOrDigit() } + "|" + year.take(4)
 
     /** What TMDB finds for the letters typed so far, best first: films, shows and people together (search/multi) */
     suspend fun suggest(text: String, max: Int): List<Suggestion> = offMain {
@@ -589,6 +610,8 @@ object Tmdb {
     /** TMDB results (each with its kind) as posters, with their IMDb ids; anime and titles with no poster are left out */
     private suspend fun toItems(results: kotlin.collections.List<Pair<String, JSONObject>>,
                                 adjust: (JSONObject, Item) -> Item = { _, it -> it }): kotlin.collections.List<Item> = coroutineScope {
+        // genre names by id, for taste ranking (each kind's list is read once and kept)
+        val names = results.map { it.first }.distinct().associateWith { k -> genres(k).associate { g -> g.id to g.name } }
         results
             // anime stays hidden: Japanese animation is left out of these rows
             .filter { (_, r) -> !(r.optString("original_language") == "ja" && r.optJSONArray("genre_ids")?.let { g -> (0 until g.length()).any { g.optInt(it) == 16 } } == true) }
@@ -609,6 +632,8 @@ object Tmdb {
                     // no TMDB score: the star under a poster is IMDb's (Session.caption fills it from the title's details),
                     // the same number as the banner
                     rating = "",
+                    lang = r.optString("original_language").takeIf { it != "null" }.orEmpty(),
+                    genres = r.optJSONArray("genre_ids")?.let { g -> (0 until g.length()).mapNotNull { names[kind]?.get(g.optInt(it)) } }.orEmpty(),
                 ).let { adjust(r, it) } }
             }
         }.awaitAll().filterNotNull()

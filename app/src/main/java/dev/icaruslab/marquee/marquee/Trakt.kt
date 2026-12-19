@@ -268,6 +268,40 @@ object Trakt {
         }.sortedByDescending { it.second }.map { it.first }
     }
 
+    /**
+     * Titles Trakt lists as related to one film or show, by its IMDb id, best first (Trakt's own order). Empty when
+     * Trakt has no key, doesn't answer or knows no related titles. No sign-in needed.
+     */
+    suspend fun related(imdb: String, type: String): List<Item> = if (!available || !imdb.startsWith("tt")) emptyList() else withContext(Dispatchers.IO) {
+        list("/${if (type == "series") "shows" else "movies"}/$imdb/related?limit=$RELATED_MAX", type, public = true)
+    }
+
+    /** How many related titles are asked for */
+    private const val RELATED_MAX = 30
+
+    /**
+     * What the profile watched, films and shows, each with its language and genres (Trakt's full records), for
+     * [Taste]; null when not signed in or Trakt didn't answer
+     */
+    suspend fun watched(): List<Item>? = if (!signedIn) null else withContext(Dispatchers.IO) {
+        val got = listOf("movies" to "movie", "shows" to "series").map { (path, type) ->
+            val a = try { user("GET", "/sync/watched/$path?extended=full,noseasons") } catch (err: Exception) { LogFile.failed("Trakt.watched", err); null } // why: no answer leaves the taste as it was
+            if (a?.code != 200) return@withContext null
+            val arr = try { JSONArray(a.body) } catch (err: Exception) { LogFile.failed("Trakt.watched", err); return@withContext null } // why: an unreadable answer leaves the taste as it was
+            arr.objects().mapNotNull { e -> e.optJSONObject(if (type == "movie") "movie" else "show")?.let { card(it, type) } }
+        }
+        got.flatten()
+    }
+
+    /** Trakt's own picks for the profile, films and shows taken in turn, with their language and genres; empty when not signed in */
+    suspend fun forYou(): List<Item> = if (!signedIn) emptyList() else withContext(Dispatchers.IO) {
+        coroutineScope {
+            listOf("movies" to "movie", "shows" to "series").map { (path, type) ->
+                async { list("/recommendations/$path?limit=40&ignore_collected=true&ignore_watchlisted=true&extended=full", type, public = false) }
+            }.awaitAll().let { mix(it) }.distinctBy { it.id }
+        }
+    }
+
     /** Movies and shows taken in turn, so one row shows both */
     private fun mix(lists: List<List<Item>>): List<Item> {
         val out = mutableListOf<Item>()
@@ -295,7 +329,9 @@ object Trakt {
         if (!tt.startsWith("tt")) return null
         return Item(id = tt, type = type, name = m.optString("title"), poster = "https://images.metahub.space/poster/medium/$tt/img",
             background = "https://images.metahub.space/background/medium/$tt/img", description = m.optString("overview").takeIf { it != "null" }.orEmpty(),
-            year = m.optInt("year").takeIf { it > 0 }?.toString().orEmpty())
+            year = m.optInt("year").takeIf { it > 0 }?.toString().orEmpty(),
+            lang = m.optString("language").takeIf { it != "null" }.orEmpty(),
+            genres = m.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.optString(it) } }.orEmpty())
     }
 
     // ---- Changes sent to Trakt, kept until Trakt takes them ----

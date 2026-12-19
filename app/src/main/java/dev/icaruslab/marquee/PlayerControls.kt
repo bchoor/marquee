@@ -207,6 +207,36 @@ class PlayerControls(
         while (rxTimes.size > 2 && t - rxTimes.first() > 10_000) { rxTimes.removeFirst(); rxBytes.removeFirst() }
         rateOver(2_000)?.let { if (it > rxPeak) rxPeak = it }
     }
+    /** Scrub pictures made so far, sampled each second while making runs (the last 10 s), and when it was first seen running */
+    private val picTimes = ArrayDeque<Long>()
+    private val picDone = ArrayDeque<Int>()
+    private var picSince = -1L
+    private fun samplePictures() {
+        val p = makerProgress?.invoke()
+        if (p == null || p.final || p.total <= 0) { picTimes.clear(); picDone.clear(); picSince = -1L; return }
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (picSince < 0) picSince = t
+        picTimes.addLast(t); picDone.addLast(p.done)
+        while (picTimes.size > 2 && t - picTimes.first() > 10_000) { picTimes.removeFirst(); picDone.removeFirst() }
+    }
+
+    /**
+     * Stats' "Time left" while the scrub pictures are still being made: the spots left at the pace of the last 10 s
+     * ("~40s", "~3 min"). Shown once making has run 10 s (a pace from less is a guess); "Waiting for playback" while
+     * making waits for the buffer; null when they are all made or no pace is known.
+     */
+    private fun picturesLeft(p: dev.icaruslab.marquee.marquee.ScrubMaker.Progress): String? {
+        if (p.final || p.total <= 0) return null
+        if (p.waiting) return "Waiting for playback"
+        if (picSince < 0 || picTimes.size < 2 || picTimes.last() - picSince < 10_000) return null
+        val made = picDone.last() - picDone.first()
+        val ms = picTimes.last() - picTimes.first()
+        val left = p.total - p.done
+        if (made <= 0 || ms <= 0 || left <= 0) return null
+        val s = left.toLong() * ms / made / 1000
+        return "~" + if (s < 60) "${maxOf(5L, (s + 4) / 5 * 5)}s" else "${(s + 30) / 60} min"
+    }
+
     /** Bits a second received over the last [ms], or null before there's that much */
     private fun rateOver(ms: Long): Long? {
         if (rxTimes.size < 2) return null
@@ -227,6 +257,7 @@ class PlayerControls(
             if (activity.isDestroyed) return
             sampleRx()
             sampleBufferRate()
+            samplePictures()
             ticker.postDelayed(this, 1_000)
         }
     }
@@ -551,8 +582,10 @@ class PlayerControls(
     private fun chapterKey(code: Int, event: KeyEvent): Boolean {
         val at = chapterAt
         if (at == null) {
-            // while a spot is chosen the buttons are faded out: Up and Down stay on the timeline (OK jumps, Back cancels)
-            if (scrubTo != null && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) return true
+            // while a spot is chosen the buttons are faded out, so Up and Down never leave the timeline: Up opens the
+            // chapter strip on the spot's chapter, Down stays (OK jumps, Back cancels)
+            if (scrubTo != null && code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+            if (scrubTo != null && code == KeyEvent.KEYCODE_DPAD_UP && chapters.isEmpty()) return true
             if (code != KeyEvent.KEYCODE_DPAD_UP || chapters.isEmpty()) return false
             if (event.action == KeyEvent.ACTION_DOWN) openChapters()
             return true
@@ -571,7 +604,8 @@ class PlayerControls(
                 exo.play()
                 hide()
             }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { if (event.action == KeyEvent.ACTION_DOWN) { closeChapters(); poke() }; return false }
+            // Down closes the strip: back to the buttons, or, opened mid-scrub, back to scrubbing at the same spot
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (event.action == KeyEvent.ACTION_DOWN) { closeChapters(); poke() }; return scrubTo != null }
             KeyEvent.KEYCODE_DPAD_UP -> {}
             else -> return false
         }
@@ -583,13 +617,16 @@ class PlayerControls(
 
     private fun openChapters() {
         if (chapters.isEmpty()) return
-        chapterAt = chapterOf(exo.currentPosition)
-        Timber.tag("MarqueeChapters").i("strip open on chapter ${chapterAt!! + 1}, playing at ${exo.currentPosition}")
+        // opened mid-scrub: on the chapter under the scrub spot, which stays chosen behind the strip
+        val from = scrubTo ?: exo.currentPosition
+        chapterAt = chapterOf(from)
+        Timber.tag("MarqueeChapters").i("strip open on chapter ${chapterAt!! + 1}, playing at ${exo.currentPosition}" + (scrubTo?.let { ", scrub spot $it" } ?: ""))
         chapterStrip.visibility = View.VISIBLE
         // the Info box steps aside while choosing a chapter, and comes back after
         infoAside = infoBox.visibility == View.VISIBLE
         if (infoAside) infoBox.visibility = View.GONE
-        controlsRow.animate().alpha(0.55f).setDuration(150).start()
+        // (mid-scrub the buttons stay faded out)
+        if (scrubTo == null) controlsRow.animate().alpha(0.55f).setDuration(150).start()
         paint(); poke()
     }
 
@@ -600,7 +637,7 @@ class PlayerControls(
         if (infoAside && infoOn) infoBox.visibility = View.VISIBLE
         infoAside = false
         line.picked = null
-        controlsRow.animate().cancel(); controlsRow.alpha = 1f
+        if (scrubTo == null) { controlsRow.animate().cancel(); controlsRow.alpha = 1f }
         paint()
     }
 
@@ -672,7 +709,8 @@ class PlayerControls(
      */
     private fun paintScrubCard(at: Long, duration: Long) {
         val lingering = android.os.SystemClock.uptimeMillis() < cardUntil
-        if ((scrubTo == null && !lingering) || duration <= 0 || liveBehind != null) {
+        // the chapter strip, opened mid-scrub, takes the card's place until it closes
+        if ((scrubTo == null && !lingering) || chapterAt != null || duration <= 0 || liveBehind != null) {
             if (scrubLane.visibility != View.GONE) { scrubLane.visibility = View.GONE; scrubPic.setImageDrawable(null) }
             return
         }
@@ -713,12 +751,11 @@ class PlayerControls(
     }
 
     /**
-     * Stats > Picture > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available"
-     * (no frame yet), "Partial" (some), "Active" (every frame ready). Then one row per pass, every row in one
-     * format, "done / total · %": the 1 min pass counts the one-a-minute spots, the fine pass only the rest, and a
-     * "Total" row comes once both are finished. A spot that could not be made counts as finished and is not shown,
-     * unless many (over 5% of the set) were skipped: then a "Skipped" row says how many. "· wait" while making waits
-     * for playback. A set with no passes (from the server or the library) has the "Total" row alone.
+     * Stats > Picture > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available" (no frame yet),
+     * "Partial" (some), "Active" (every frame ready). While making runs, one row per pass, every row in one format,
+     * "done / total · %" (the 1 min pass counts the one-a-minute spots, the fine pass only the rest), then "Time left"
+     * at the pace of the last 10 s, or "Waiting for playback" while making waits for the buffer. Once every frame is
+     * ready it is one line, "Active · made / spots" (a spot that could not be made is the gap between the two).
      */
     fun scrubbingRows(): Pair<String, List<Pair<String, String>>> {
         val p = makerProgress?.invoke()
@@ -727,31 +764,25 @@ class PlayerControls(
         val have = maxOf(p?.done ?: 0, shown)
         // every frame ready: the maker finished, or a whole set came from the server or the library with no maker at work
         val complete = shown > 0 && (p?.final == true || (total != null && have >= total) || (makerProgress == null && makerNote == null))
-        val status = when {
-            have == 0 -> "Not available"
-            complete -> "Active"
-            else -> "Partial"
+        if (complete) {
+            val skipped = (p?.skippedMinutes ?: 0) + (p?.skippedFine ?: 0)
+            val spots = total ?: shown
+            return "Active · ${spots - skipped} / $spots" to emptyList()
         }
-        val wait = if (p?.waiting == true) " · wait" else ""
+        val status = if (have == 0) "Not available" else "Partial"
         fun count(done: Int, of: Int) = "$done / $of · ${if (of > 0) (done * 100 / of).coerceIn(0, 100) else 0}%"
-        val split = p != null && total != null && p.minutes > 0
+        val left = p?.let { picturesLeft(it) }?.let { listOf("Time left" to it) } ?: emptyList()
         val rows: List<Pair<String, String>> = when {
-            makerNote != null && !complete -> listOf("Progress" to makerNote!!)
-            split -> {
-                val minutes = p!!.minutes
-                val rest = total!! - minutes
-                val skipped = p.skippedMinutes + p.skippedFine
-                val finished = p.coarse && complete
-                listOf("1 min pass" to count(p.minutesDone, minutes) + if (!p.coarse) wait else "",
-                    "${p.stepS} s pass" to count((p.done - p.minutesDone).coerceIn(0, rest), rest) + if (p.coarse && !finished) wait else "") +
-                    (if (skipped * 20 > total) listOf("Skipped" to "$skipped") else emptyList()) +
-                    (if (finished) listOf("Total" to count(total, total)) else emptyList())
+            makerNote != null -> listOf("Progress" to makerNote!!)
+            p != null && total != null && p.minutes > 0 -> {
+                val rest = total - p.minutes
+                listOf("1 min pass" to count(p.minutesDone, p.minutes),
+                    "${p.stepS} s pass" to count((p.done - p.minutesDone).coerceIn(0, rest), rest)) + left
             }
-            complete -> listOf("Total" to "$shown / $shown · 100%")
-            p != null && total != null -> listOf("Total" to count(have, total) + wait)
-            p != null && p.reading -> listOf("Total" to "Reading the film's index")
-            // before the film's length is known: the same shape, with no total yet
-            p != null && !p.final -> listOf("Total" to "0 · 0%$wait")
+            p != null && total != null -> listOf("Done" to count(have, total)) + left
+            p != null && p.reading -> listOf("Progress" to "Reading the film's index")
+            // before the film's length is known: the same shape, with no count yet
+            p != null && !p.final -> listOf("Done" to "0 · 0%") + left
             else -> emptyList()
         }
         return status to rows

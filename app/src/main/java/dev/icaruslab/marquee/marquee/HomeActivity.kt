@@ -500,6 +500,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Trakt's Recommended and Trending */
     private suspend fun fillTrakt() {
+        // the profile's taste for Search and Discover, read in the background (at most twice a day) so neither waits on Trakt
+        lifecycleScope.launch { try { Taste.refresh() } catch (err: Exception) { LogFile.failed("HomeActivity.taste", err) } } // why: no answer keeps the taste as it was
         val rows = if (Trakt.available && Trakt.rowsOn) withTimeoutOrNull(20_000) { try { Trakt.rows() } catch (err: Exception) { LogFile.failed("HomeActivity.fillTrakt", err); null } } else emptyList()
         for (t in listOf(Trakt.RECOMMENDED, Trakt.TRENDING)) fill(t, if (rows == null) got[t] else rows.firstOrNull { it.title == t })
     }
