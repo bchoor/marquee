@@ -24,7 +24,7 @@ New here? [Install on Fire Stick and Google TV](https://marquee.icaruslab.dev/fi
 
 Marquee is written from scratch in Kotlin for the remote and is small enough to customize yourself.
 
-![Highlights: scrub pictures, search, a show page, Discover and sports](docs/screens/highlights.gif)
+<!-- clip highlights -->
 
 ## Features
 
@@ -119,12 +119,12 @@ Browse by industry, genre, studio, years and rating, or start from a title you l
 ### A TV show
 Every show gets one clean page. Seasons and episodes are one press down, then similar titles and the cast.
 
-![A show page: resume, episodes by season, then similar titles](docs/screens/tour-show.gif)
+<!-- clip tour-show -->
 
 ### Collections
 Collections keep whole film series together. Open one and the next film you haven't watched is up first.
 
-![Collections, then one film series with its films in order](docs/screens/tour-collections.gif)
+<!-- clip tour-collections -->
 
 ### Sports
 Live games, what's coming up and replays, grouped by sport. Pick a sport, then a game. Listings come from your sports add-ons.
