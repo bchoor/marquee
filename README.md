@@ -24,7 +24,7 @@ New here? [Install on Fire Stick and Google TV](https://marquee.icaruslab.dev/fi
 
 Marquee is written from scratch in Kotlin for the remote and is small enough to customize yourself.
 
-![Highlights: scrub pictures, search, Discover and sports](docs/screens/highlights.gif)
+![Highlights: scrub pictures, search, episodes, Discover and sports](docs/screens/highlights.gif)
 
 ## Features
 
@@ -119,8 +119,12 @@ Browse by industry, genre, studio, years and rating, or start from a title you l
 ### A TV show
 Every show gets one clean page. Seasons and episodes are one press down, then similar titles and the cast.
 
+![A show page: play, then seasons and episodes](docs/screens/tour-show.gif)
+
 ### Collections
 Collections keep whole film series together. Open one and the next film you haven't watched is up first.
+
+![Collections, then one film series with its films in order](docs/screens/tour-collections.gif)
 
 ### Sports
 Live games, what's coming up and replays, grouped by sport. Pick a sport, then a game. Listings come from your sports add-ons.
@@ -132,4 +136,4 @@ Press left or right and a picture shows where you will land. Press OK to jump th
 
 ![Scrub pictures over Sintel: moving along the timeline](docs/screens/scrub.gif)
 
-Recorded on an Android TV emulator with version 0.3.50. The playback clip is Sintel, © Blender Foundation, CC BY 3.0. Posters and photos come from TMDB; sports listings come from add-ons. Source names are blurred. Built with [Claude Code](https://claude.com/claude-code).
+Recorded on an Android TV emulator with version 0.3.50. The playback clip is Sintel, © Blender Foundation, CC BY 3.0. Posters and photos come from TMDB; sports listings come from add-ons. Source names are blurred or are demo sources. Built with [Claude Code](https://claude.com/claude-code).
