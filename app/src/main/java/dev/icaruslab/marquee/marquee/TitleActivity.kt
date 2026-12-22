@@ -233,6 +233,8 @@ open class TitleActivity : PageActivity() {
     private lateinit var panel: LinearLayout
     private lateinit var heading: TextView
     private lateinit var headNote: TextView
+    /** Download: what the indexers said, in full on its own line under the heading (the heading's note is only the count) */
+    private lateinit var statusLine: TextView
     private lateinit var summary: TextView
     /** The row over the sources: Refresh and the filter summary, one zone so ◀ ▶ move between them */
     private lateinit var sourcesHead: LinearLayout
@@ -407,8 +409,8 @@ open class TitleActivity : PageActivity() {
                 // every line keeps its height from the start: the story, its people and the cast fill in, nothing moves
                 plot = label("", 13f, Ui.DESC, lines = if (sport) 3 else 5, reserve = !sport).apply { setLineSpacing(0f, 1.35f) }
                 left.addView(plot, column(top = if (sport) 8 else 6))
-                // one line: Director · Writer (the cast row below carries the cast); a sports replay has none
-                facts = label("", 12f, Ui.MUTED, lines = 1, reserve = true)
+                // two lines: Directed by · Writer, then the Studio (the cast row below carries the cast); a sports replay has none
+                facts = label("", 12f, Ui.MUTED, lines = 2, reserve = true)
                 if (!sport) left.addView(facts, column(top = 8))
                 icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
                 fillIcons()
@@ -598,7 +600,7 @@ open class TitleActivity : PageActivity() {
             watchers = views.map { v ->
                 val l = View.OnLayoutChangeListener { w, l, t, r, b, ol, ot, or, ob ->
                     if (CentreLayout.watchFrom > 0 && (r - l != or - ol || b - t != ob - ot || l != ol || t != ot)) {
-                        val name = try { resources.getResourceEntryName(w.id) } catch (_: Exception) { "" }
+                        val name = try { resources.getResourceEntryName(w.id) } catch (err: Exception) { LogFile.failed("TitleActivity.walk", err); "" } // why: an unreadable value reads as the default
                         Timber.tag("Marquee").i("fold: view ${w.javaClass.simpleName}$name ${or - ol}x${ob - ot}@$ol,$ot -> ${r - l}x${b - t}@$l,$t at +${android.os.SystemClock.uptimeMillis() - CentreLayout.watchFrom} ms")
                     }
                 }
@@ -858,7 +860,7 @@ open class TitleActivity : PageActivity() {
         sdesc = label("", look.plotSp, Ui.SDESC, lines = look.plotLines, reserve = mode == Mode.SHOW).apply { setLineSpacing(0f, 1.35f); visibility = if (mode == Mode.SHOW) View.VISIBLE else View.GONE }
         info.addView(sdesc, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         if (mode == Mode.SHOW) {
-            showCast = label("", look.plotSp, Ui.MUTED, lines = 1, reserve = true)
+            showCast = label("", look.plotSp, Ui.MUTED, lines = 3, reserve = true)
             info.addView(showCast, LinearLayout.LayoutParams(plotW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
         icons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
@@ -1018,6 +1020,8 @@ open class TitleActivity : PageActivity() {
             if (kotlin.math.abs(refresh.translationY - dy) > 0.5f) refresh.translationY = dy
         }
         p.addView(head)
+        statusLine = label("", 13f, Ui.MUTED, lines = 3).apply { visibility = View.GONE; setPadding(0, dp(6), 0, 0) }
+        p.addView(statusLine)
         p.addView(sourcesViewport(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
         return p
     }
@@ -1136,11 +1140,11 @@ open class TitleActivity : PageActivity() {
         // From first, then the cut and the source (they shape the rest), then resolution, picture, sound
         val froms = fromOptions()
         chips("From", froms)
-        chips("Edition", EDITIONS)
-        chips("Source", ORIGINS)
-        chips("Resolution", RES)
-        chips("Picture", PIC)
-        chips("Sound", SND)
+        // only the chips some listed source is on, like From (a ticked chip still shows, see chips())
+        listOf("Edition" to EDITIONS, "Source" to ORIGINS, "Resolution" to RES, "Picture" to PIC, "Sound" to SND).forEach { (g, all) ->
+            val there = listed().mapNotNull { chipOf(g, it) }.toSet()
+            chips(g, all.filter { it in there })
+        }
     }
 
     /** One group of tick chips; OK ticks one or unticks it, any number per group */
@@ -1203,6 +1207,11 @@ open class TitleActivity : PageActivity() {
     private fun groups() = listOf("From", "Edition", "Source", "Resolution", "Picture", "Sound")
 
     private fun on() = groups().any { pickedIn(it).isNotEmpty() }
+
+    /** The chip a source is on in a group; null when it is on none */
+    private fun chipOf(group: String, s: Source): String? = when (group) {
+        "Edition" -> editionChip(s); "Source" -> originChip(s); "Resolution" -> resChip(s); "Picture" -> picChip(s); else -> soundChip(s)
+    }
 
     private fun matches(s: Source): Boolean {
         // a group with nothing ticked lets everything through; with ticks, only sources on a ticked chip
@@ -1434,7 +1443,7 @@ open class TitleActivity : PageActivity() {
         val people = (when (mode) { Mode.SHOW -> showCast; Mode.COLLECTION -> null; else -> facts })?.detach()
         if (people != null) {
             // the hero's people line: Starring and Director (a film) or Created by (a show); Cast has the rest
-            (people as? TextView)?.let { it.maxLines = 2; it.minLines = 2; it.textSize = look.plotSp }
+            (people as? TextView)?.let { it.maxLines = 3; it.minLines = 3; it.textSize = look.plotSp }
             hero.addView(people, column(top = 8))
         }
         mHeroButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
@@ -1723,7 +1732,8 @@ open class TitleActivity : PageActivity() {
         val b = pick() ?: return ""
         val q = listOf(b.resLabel.takeIf { it != "?" }.orEmpty(), when { b.dv && !b.dv7 -> "DV"; b.hdr -> "HDR"; else -> "" },
             if (b.audio.contains("Atmos")) "Atmos" else "").filter { it.isNotEmpty() }.joinToString(" ")
-        return listOf(q, b.size, b.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        // a title you have downloaded says so, with where it is
+        return listOf(if (redownload) "✓ Downloaded · $dlDestination" else "", q, b.size, b.addon.name).filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 
     /** OK on the big button: the episode you're on (or the film), on its best source; it waits for one if none yet */
@@ -1777,8 +1787,6 @@ open class TitleActivity : PageActivity() {
 
     /** The episode Resume plays (a show): set by everything but the remote passing over a row */
     private var resumeId = ""
-
-    private fun currentRow(): TitleRow? = rows.items.firstOrNull { it.id == videoId }
 
     /** Resume's own row (the grid's PLAY), where the remote goes when the drawer closes */
     private var playZone: Zone? = null
@@ -1924,9 +1932,11 @@ open class TitleActivity : PageActivity() {
                     tagline?.text = a.tagline
                     val cast = a.cast.map { it.name }
                     val directors = names(a.directors.ifEmpty { m.optJSONArray("director").strings() }, 2)
-                    facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Director" to directors))
-                    else factLines(listOf("Director" to directors,
-                        if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)))
+                    val studio = listOf("Studio" to names(a.studios, 2))
+                    // why: Modern puts Starring and Directed by on their own lines, Classic pairs Directed by with Writer; the Title rewrite merges the skins' people lines
+                    facts.text = if (matinee) factLines(listOf("Starring" to names(cast.ifEmpty { m.optJSONArray("cast").strings() }, 3)), listOf("Directed by" to directors), studio)
+                    else factLines(listOf("Directed by" to directors,
+                        if (a.cast.isEmpty()) "Starring" to names(m.optJSONArray("cast").strings(), 3) else "Writer" to names(a.writers, 2)), studio)
                     if (cast.isNotEmpty()) fillCast(a.cast)
                     if (matinee && a.cast.isNotEmpty()) people = a.cast + a.crew
                 }
@@ -1941,8 +1951,11 @@ open class TitleActivity : PageActivity() {
                 Mode.SHOW -> {
                     if (matinee && a.cast.isNotEmpty() && people.isEmpty()) people = a.cast + a.crew
                     if (a.overview.length > sdesc.text.length) sdesc.text = a.overview
-                    showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), listOf("Created by" to names(a.creators, 2)))
-                    else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6), "Created by" to names(a.creators, 2)))
+                    val madeBy = listOf("Created by" to names(a.creators, 2), "Directed by" to names(a.directors, 2))
+                    val studio = listOf("Studio" to names(a.studios, 2))
+                    // why: Modern puts Starring on its own line, Classic's hero is narrower; the Title rewrite merges the skins' people lines
+                    showCast?.text = if (matinee) factLines(listOf("Starring" to names(a.cast.map { it.name }, 4)), madeBy, studio)
+                    else factLines(listOf("Starring" to names(a.cast.map { it.name }, 6)), madeBy, studio)
                 }
                 Mode.COLLECTION -> {}
             }
@@ -1956,7 +1969,7 @@ open class TitleActivity : PageActivity() {
         if (cast == castShown) return
         castShown = cast
         castReady = true
-        row.removeAllViews()
+        row.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         cast.forEachIndexed { i, p ->
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -2032,7 +2045,7 @@ open class TitleActivity : PageActivity() {
     /** "2025-12-07" as "Sun, Dec 7, 2025"; "" when it isn't a date */
     private fun sportDay(s: String): String = try {
         java.time.LocalDate.parse(s.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", java.util.Locale.US))
-    } catch (_: Exception) { "" }
+    } catch (err: Exception) { LogFile.failed("TitleActivity.sportDay", err); "" } // why: an unreadable value reads as the default
 
     /** "Starring Timothée Chalamet, Zendaya" / "Director Denis Villeneuve · Awards Won 2 Oscars": names bold, the rest muted */
     private fun factLines(vararg lines: List<Pair<String, String>>): CharSequence = SpannableStringBuilder().apply {
@@ -2082,7 +2095,7 @@ open class TitleActivity : PageActivity() {
     private fun upNextEpisode(): JSONObject? {
         val state = Play.library[item.id]?.optJSONObject("state")
         val lib = state?.optString("video_id")?.takeIf { it.isNotEmpty() && it != "null" }
-        val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (_: Exception) { 0L }
+        val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (err: Exception) { LogFile.failed("TitleActivity.upNextEpisode", err); 0L } // why: an unreadable value reads as the default
         val spot = WatchState.latestEpisode(item.id)
         val last = if (spot != null && spot.second > libAt) spot.first else lib
         var at = episodes.indexOfFirst { it.optString("id") == last }
@@ -2116,7 +2129,7 @@ open class TitleActivity : PageActivity() {
         val mine = seasons
         val imdb = item.id.substringBefore(':')
         lifecycleScope.launch {
-            val found = mine.filter { it > 0 }.map { n -> async { n to (try { Tmdb.seasonTrailers(imdb, n) } catch (_: Exception) { emptyList() }) } }
+            val found = mine.filter { it > 0 }.map { n -> async { n to (try { Tmdb.seasonTrailers(imdb, n) } catch (err: Exception) { LogFile.failed("TitleActivity.loadSeasonTrailers", err); emptyList() }) } } // why: no answer leaves this part out; the screen shows what it has
                 .awaitAll().filter { it.second.isNotEmpty() }
             if (found.isEmpty() || seasons.filter { it >= 0 } != mine.filter { it >= 0 }) return@launch
             trailers = found
@@ -2125,11 +2138,11 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** A skin with tabs: TMDB's recommendations for this show, read off the main thread, as the "More like this" tab */
+    /** A skin with tabs: Trakt's related titles (TMDB's when Trakt has none), read off the main thread, as the "More like this" tab */
     private fun loadLikes() {
         if (!matinee || likes.isNotEmpty()) return
         lifecycleScope.launch {
-            val found = try { Tmdb.moreLikeThis(item.id.substringBefore(':'), item.type) } catch (_: Exception) { emptyList() }
+            val found = try { val imdb = item.id.substringBefore(':'); Trakt.related(imdb, item.type).ifEmpty { Tmdb.moreLikeThis(imdb, item.type) } } catch (err: Exception) { LogFile.failed("TitleActivity.loadLikes", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
             if (found.isEmpty()) return@launch
             likes = found
             if (drawerOpen && tabNow == LIKE) openTab(LIKE)
@@ -2164,6 +2177,8 @@ open class TitleActivity : PageActivity() {
     private fun showSeason(s: Int, full: Boolean = false) {
         season = s
         if (single) paintPills() else pills.choose(seasons.indexOf(s))
+        // another tab (Cast, More like this) owns the list: coming back to the page, or a watch-state refresh, never swaps in episodes
+        if (s != TRAILERS && tabNow != EPISODES && drawerOpen) return
         if (s == TRAILERS) {
             rowsGen++
             // every season's trailers in season order, the same rows as an episode's
@@ -2192,7 +2207,7 @@ open class TitleActivity : PageActivity() {
         if (!full && list.none { it.skeleton }) { seasonScores(s); return }
         // the rest, built off the main thread; a newer listing meanwhile wins
         lifecycleScope.launch {
-            val all = withContext(kotlinx.coroutines.Dispatchers.Default) { try { eps.map { episodeRow(it, next) } } catch (_: Exception) { null } } ?: eps.map { episodeRow(it, next) }
+            val all = withContext(kotlinx.coroutines.Dispatchers.Default) { try { eps.map { episodeRow(it, next) } } catch (err: Exception) { LogFile.failed("TitleActivity.showSeason", err); null } } ?: eps.map { episodeRow(it, next) } // why: if building off the main thread fails, the rows are built again here
             if (gen != rowsGen) return@launch
             rows.set(all)
             seasonScores(s)
@@ -2209,7 +2224,7 @@ open class TitleActivity : PageActivity() {
         val left = minutesLeft(id)
         val day = ep.optString("released").take(10)
         // the air date, when the add-on has one
-        val aired = try { java.time.LocalDate.parse(day) } catch (_: Exception) { null }
+        val aired = try { java.time.LocalDate.parse(day) } catch (err: Exception) { LogFile.failed("TitleActivity.episodeRow", err); null } // why: an unreadable value reads as the default
         val shown = aired?.format(DAY).orEmpty()
         val sub = when {
             aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
@@ -2227,7 +2242,7 @@ open class TitleActivity : PageActivity() {
     private fun seasonScores(s: Int) {
         if (!item.id.startsWith("tt")) return
         lifecycleScope.launch {
-            val tm = try { Tmdb.season(item.id.substringBefore(':'), s) } catch (_: Exception) { emptyMap() }
+            val tm = try { Tmdb.season(item.id.substringBefore(':'), s) } catch (err: Exception) { LogFile.failed("TitleActivity.seasonScores", err); emptyMap() } // why: no answer leaves this part out; the screen shows what it has
             if (season != s || tm.isEmpty()) return@launch
             val mine = episodes.filter { it.optInt("season") == s }
             val bare = mine.filter { listOf("overview", "description").none { k -> ep(it, k) } }
@@ -2242,7 +2257,7 @@ open class TitleActivity : PageActivity() {
     // ================================================================ the list: a collection's films
 
     private suspend fun loadFilms() {
-        try { Play.library = Api.library().associateBy { it.optString("_id") }.toMutableMap() } catch (_: Exception) {}
+        try { Play.library = Api.library().associateBy { it.optString("_id") }.toMutableMap() } catch (err: Exception) { LogFile.failed("TitleActivity.loadFilms", err) } // why: no answer leaves this part out; the screen shows what it has
         films = Collections.films(item.id)
         if (films.isEmpty()) { headNote.text = "Couldn't load this collection's films"; return }
         val next = Collections.standing(films).next ?: films.last()
@@ -2284,7 +2299,7 @@ open class TitleActivity : PageActivity() {
         // an episode page asks for sources before its episodes are filled in, so the show's meta (cached) is read then
         val eps = episodes.ifEmpty { Session.meta(item.type, item.id)?.optJSONArray("videos").objects() }
         val airDay = eps.firstOrNull { it.optString("id") == videoId }?.optString("released").orEmpty().let { r ->
-            try { java.time.Instant.parse(r).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() } catch (_: Exception) { "" }
+            try { java.time.Instant.parse(r).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() } catch (err: Exception) { LogFile.failed("TitleActivity.thisEpisode", err); "" } // why: an unreadable value reads as the default
         }
         return list.filterNot { it.otherEpisode(s, e, airDay) }
     }
@@ -2292,7 +2307,7 @@ open class TitleActivity : PageActivity() {
     /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
     /** One add-on's sources for [id]: fetched on the IO threads, parsed on the others, never on the main thread */
     private suspend fun askAddon(a: Addon, type: String, id: String): List<Source> =
-        Api.read(a.streamUrl(type, id)) { j -> j.optJSONArray("streams").objects().mapNotNull { s -> try { Source(a, s) } catch (_: Exception) { null } } }
+        Api.read(a.streamUrl(type, id)) { j -> j.optJSONArray("streams").objects().mapNotNull { s -> try { Source(a, s) } catch (err: Exception) { LogFile.failed("TitleActivity.askAddon", err); null } } } // why: an unreadable value reads as the default
 
     /** Add-on answers asked for ahead of time (the films after the chosen one), by the same key as [SourceCache] */
     private val ahead = HashMap<String, Deferred<List<Source>?>>()
@@ -2308,7 +2323,7 @@ open class TitleActivity : PageActivity() {
             for (a in Session.addons.filter { it.supports("stream", t.type, n.id) && Prefs.streamsOn(it.id) }) {
                 val key = "${a.id}|${t.type}|${n.id}"
                 if (SourceCache.get(key) != null || key in ahead) continue
-                ahead[key] = lifecycleScope.async { withTimeoutOrNull(30_000) { try { askAddon(a, t.type, n.id) } catch (_: Exception) { null } } }
+                ahead[key] = lifecycleScope.async { withTimeoutOrNull(30_000) { try { askAddon(a, t.type, n.id) } catch (err: Exception) { LogFile.failed("TitleActivity.prefetchAfter", err); null } } } // why: no answer leaves this part out; the screen shows what it has
             }
         }
     }
@@ -2517,7 +2532,7 @@ open class TitleActivity : PageActivity() {
         val entry = Api.libraryItem(Play.library[film.id], film)
         entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)
         Play.library[film.id] = entry
-        lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
+        lifecycleScope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
         Trakt.watched(film, film.id)
         paintFilms()
     }
@@ -2534,7 +2549,7 @@ open class TitleActivity : PageActivity() {
                 val entry = Api.libraryItem(e, item)
                 entry.getJSONObject("state").put("timeOffset", 0)
                 Play.library[item.id] = entry
-                lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
+                lifecycleScope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
             }
             // the episode that was up next is done: the remote moves to the next unwatched one, in its season
             val moved = upNextEpisode()?.takeIf { r.next && it.optString("id") != r.id }
@@ -2568,7 +2583,7 @@ open class TitleActivity : PageActivity() {
             val entry = Api.libraryItem(e, item)
             entry.getJSONObject("state").put("timeOffset", 0)
             Play.library[item.id] = entry
-            lifecycleScope.launch { try { Api.libraryPut(entry) } catch (_: Exception) {} }
+            lifecycleScope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
         }
         if (LogFile.debugLogging) Timber.tag("Marquee").d("show: season $s ${if (on) "watched" else "unwatched"}, ${ids.size} episodes")
         val next = upNextEpisode()
@@ -2823,7 +2838,7 @@ open class TitleActivity : PageActivity() {
                         try { askAddon(a, t.type, id) } catch (e: Exception) { http = e.message ?: "error"; null }
                     }
                     // the film after the chosen one was asked for already, in the background: its answer
-                    val got = ahead.remove(cacheKey)?.let { try { it.await() } catch (_: Exception) { null } } ?: ask()
+                    val got = ahead.remove(cacheKey)?.let { try { it.await() } catch (err: Exception) { LogFile.failed("TitleActivity.ask", err); null } } ?: ask() // why: a failed early ask is asked again (ask())
                     if (got == null && http == "ok") http = "timed out"
                     suspend fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
                         // add-ons that search by words may list another film that merely ends in this title: drop it
@@ -2903,7 +2918,7 @@ open class TitleActivity : PageActivity() {
 
     private fun render() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
-        if (LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
+        if (BuildConfig.DEBUG && LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
         val playing = playingKey()
         // pinned to the top, in this order, never hidden behind "More":
         // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (a stream
@@ -3014,9 +3029,12 @@ open class TitleActivity : PageActivity() {
         // Download: the same "3 of 9" while filtered, ahead of what the indexers are doing
         if (downloading) {
             val total = Source.limited(listed()).size
-            headNote.text = if (on() && total > 0) "${adapter.items.size + adapter.more} of $total" + (if (searching) "  ·  searching your indexers…" else "") else releaseStatus
+            headNote.text = if (on() && total > 0) "${adapter.items.size + adapter.more} of $total" else ""
+            statusLine.text = releaseStatus
+            statusLine.visibility = if (releaseStatus.isEmpty()) View.GONE else View.VISIBLE
             return
         }
+        statusLine.visibility = View.GONE
         val total = Source.limited(listed()).size
         val note = when {
             sources.isEmpty() && (asking > 0 || pendingLoad) -> "Finding sources…"
@@ -3058,7 +3076,7 @@ open class TitleActivity : PageActivity() {
         playButton.sub = when {
             best == null && asking > 0 -> "Finding sources…"
             best == null -> if (asking == 0 && sources.isEmpty()) "No sources" else ""
-            else -> listOfNotNull(if (left > 0 && resumeMs() > 30_000) Session.leftText(left.toLong()) else null, if (best.local) "Your copy" else null,
+            else -> listOfNotNull(if (left > 0 && resumeMs() > 30_000) Session.leftText(left.toLong()) else null, if (redownload) "✓ Downloaded · $dlDestination" else null, if (best.local) "Your copy" else null,
                 listOf(best.resLabel, best.pictureLabel.takeIf { it != "SDR" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")).joinToString(" · ")
         }
     }
@@ -3267,12 +3285,13 @@ open class TitleActivity : PageActivity() {
             redownload = true
             b.visibility = View.GONE
             replaceButton?.visibility = View.VISIBLE
+            paintPlay()
             return
         }
         val video = videoId
         val film = target.id
         lifecycleScope.launch {
-            val found = try { dlIds()?.let { Downloads.item(dlKind, it) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            val found = try { dlIds()?.let { Downloads.item(dlKind, it) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (err: Exception) { LogFile.failed("TitleActivity.decideDownload", err); null } // why: no answer leaves this part out; the screen shows what it has
             // another episode or film was chosen meanwhile
             if (videoId != video || target.id != film) return@launch
             if (found == null) { b.visibility = View.VISIBLE; return@launch }
@@ -3280,7 +3299,7 @@ open class TitleActivity : PageActivity() {
             dlKeys = listOf(found.id)
             // already downloading (from this TV or anywhere else): show how it's going instead of the button,
             // so a second copy is never started by mistake. Only this title is asked about.
-            val p = try { Downloads.progress(dlKeys, found) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            val p = try { Downloads.progress(dlKeys, found) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (err: Exception) { LogFile.failed("TitleActivity.decideDownload", err); null } // why: no answer leaves this part out; the screen shows what it has
             val line = p?.line
             when {
                 p != null && line != null && !p.done -> { sent = true; b.visibility = View.GONE; note(line); bar(p.pct); follow() }
@@ -3290,6 +3309,7 @@ open class TitleActivity : PageActivity() {
                         redownload = true
                         b.visibility = View.GONE
                         replaceButton?.visibility = View.VISIBLE
+                        paintPlay()
                         awaitEmby()
                     } else if (!counts.containsKey(EMBY)) { b.visibility = View.GONE; note("✓ In $dlDestination") }
                 }
@@ -3325,7 +3345,7 @@ open class TitleActivity : PageActivity() {
                 var gone = 0
                 while (true) {
                     if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { kotlinx.coroutines.delay(5_000); continue }
-                    val p = try { Downloads.progress(keys, found) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                    val p = try { Downloads.progress(keys, found) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (err: Exception) { LogFile.failed("TitleActivity.follow", err); null } // why: no answer leaves this part out; the screen shows what it has
                     when {
                         p == null -> {}
                         // the extension has the file: its copy joins the sources once Jellyfin lists it
@@ -3345,7 +3365,7 @@ open class TitleActivity : PageActivity() {
      * Emby's push ("the library changed") makes it look at once; it also looks every 20 s, for 15 minutes.
      */
     private fun awaitEmby() {
-        if (!Emby.signedIn) { note(""); return }
+        if (!Emby.signedIn) { note("✓ Downloaded · $dlDestination"); return }
         val t = target
         val id = videoId
         note("✓ Downloaded · waiting for ${Emby.serverName} to add it")
@@ -3356,7 +3376,7 @@ open class TitleActivity : PageActivity() {
             try {
                 val until = System.currentTimeMillis() + 15 * 60_000
                 while (System.currentTimeMillis() < until) {
-                    val got = try { librarySources(t, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                    val got = try { librarySources(t, id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (err: Exception) { LogFile.failed("TitleActivity.awaitEmby", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
                     if (got.isNotEmpty()) {
                         SourceCache.drop("emby|${t.type}|$id")
                         // the download card goes as the library copy comes in, in its place at the top: one card, never two

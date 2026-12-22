@@ -44,6 +44,8 @@ interface Controls {
     fun jump(to: Long?) {}
     /** Any key: stay up a while longer */
     fun poke()
+    /** Back while the timeline is being moved: the spot is dropped and the video stays where it is; true if there was one */
+    fun cancelScrub(): Boolean = false
     /** Back: steps out of an open menu; true if there was one */
     fun closePanel(): Boolean
     fun panelKey(code: Int): Boolean // a key while a menu is open; true if the menu used it
@@ -53,7 +55,7 @@ interface Controls {
 
 /**
  * Marquee's player controls, worked by remote: back and the title at the top; at the bottom the timeline, playback
- * buttons on the left, the title in the middle, and stats, subtitles, the gear, sources and another player on the right.
+ * info and chapters on the left, restart, play and next in the middle, and stats, subtitles, the gear, sources and another player on the right.
  */
 @OptIn(UnstableApi::class)
 class PlayerControls(
@@ -115,7 +117,7 @@ class PlayerControls(
         val get = info ?: return
         infoJob?.cancel()
         infoJob = activity.lifecycleScope.launch {
-            val i = try { get() } catch (_: Exception) { null } ?: return@launch
+            val i = try { get() } catch (err: Exception) { LogFile.failed("PlayerControls.toggleInfo", err); null } ?: return@launch // why: no answer leaves this part out; the screen shows what it has
             lastInfo = i
             val poster = activity.findViewById<android.widget.ImageView>(R.id.info_poster)
             poster.visibility = if (i.poster.isNotEmpty()) View.VISIBLE else View.GONE
@@ -136,7 +138,8 @@ class PlayerControls(
     private var infoOn = false
     private fun infoShown(on: Boolean) {
         infoOn = on
-        infoBox.visibility = if (on) View.VISIBLE else View.GONE
+        if (on && chapterAt != null) infoAside = true // waits for the chapter strip to close
+        infoBox.visibility = if (on && chapterAt == null) View.VISIBLE else View.GONE
         activity.findViewById<android.widget.ImageView>(R.id.ctl_info).setImageResource(if (on) R.drawable.ic_info_on else R.drawable.ic_info)
         if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("info button " + if (on) "on" else "off")
     }
@@ -149,12 +152,25 @@ class PlayerControls(
     var makerProgress: (() -> dev.icaruslab.marquee.marquee.ScrubMaker.Progress)? = null
     /** Why this TV makes no scrub pictures for this film ("Not made: live TV", "Failed: no length"), for the stats line */
     var makerNote: String? = null
+    /** The stats' Status when this TV cannot make pictures for the stream's kind yet ("HLS not supported yet") */
+    var makerStatus: String? = null
     /** Every seek the controls make goes through here (Fast start: a seek waits for its spot, see PlayerActivity.goTo) */
     var seekTo: (Long) -> Unit = { exo.seekTo(it) }
     /** What the timeline says in place of a picture while there can be none yet ("waiting on end index"); null: nothing */
     var barNote: String? = null
     /** Fast start: whether the film's end index is in ("Waiting", "Ready", "None in file"), for the Connection column; null: no row */
     var endIndex: (() -> String?)? = null
+    /** The film's chapters as its file names them (FileChapters); empty: none, and no Chapters button or strip */
+    var chapters: List<dev.icaruslab.marquee.marquee.Chapter> = emptyList()
+        set(value) { field = value; chaptersIn() }
+    /** The chapter strip is open with this chapter picked; null: closed */
+    private var chapterAt: Int? = null
+    private val chapterButton: View = activity.findViewById(R.id.ctl_chapters)
+    private val chapterStrip: View = activity.findViewById(R.id.chapter_strip)
+    private val chapterCards: android.widget.LinearLayout = activity.findViewById(R.id.chapter_cards)
+    private val chapterCount: TextView = activity.findViewById(R.id.chapter_count)
+    private val scrubChapter: TextView = activity.findViewById(R.id.scrub_chapter)
+    private val controlsRow: View = activity.findViewById(R.id.controls_row)
     /** True while the timeline is being moved (a spot chosen, not yet played) */
     val scrubbing get() = scrubTo != null
     /** Called when the timeline starts being moved */
@@ -193,6 +209,36 @@ class PlayerControls(
         while (rxTimes.size > 2 && t - rxTimes.first() > 10_000) { rxTimes.removeFirst(); rxBytes.removeFirst() }
         rateOver(2_000)?.let { if (it > rxPeak) rxPeak = it }
     }
+    /** Scrub pictures made so far, sampled each second while making runs (the last 10 s), and when it was first seen running */
+    private val picTimes = ArrayDeque<Long>()
+    private val picDone = ArrayDeque<Int>()
+    private var picSince = -1L
+    private fun samplePictures() {
+        val p = makerProgress?.invoke()
+        if (p == null || p.final || p.total <= 0) { picTimes.clear(); picDone.clear(); picSince = -1L; return }
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (picSince < 0) picSince = t
+        picTimes.addLast(t); picDone.addLast(p.done)
+        while (picTimes.size > 2 && t - picTimes.first() > 10_000) { picTimes.removeFirst(); picDone.removeFirst() }
+    }
+
+    /**
+     * Stats' "Time left" while the scrub pictures are still being made: the spots left at the pace of the last 10 s
+     * ("~40s", "~3 min"). Shown once making has run 10 s (a pace from less is a guess); "Waiting for playback" while
+     * making waits for the buffer; null when they are all made or no pace is known.
+     */
+    private fun picturesLeft(p: dev.icaruslab.marquee.marquee.ScrubMaker.Progress): String? {
+        if (p.final || p.total <= 0) return null
+        if (p.waiting) return "Waiting for playback"
+        if (picSince < 0 || picTimes.size < 2 || picTimes.last() - picSince < 10_000) return null
+        val made = picDone.last() - picDone.first()
+        val ms = picTimes.last() - picTimes.first()
+        val left = p.total - p.done
+        if (made <= 0 || ms <= 0 || left <= 0) return null
+        val s = left.toLong() * ms / made / 1000
+        return "~" + if (s < 60) "${maxOf(5L, (s + 4) / 5 * 5)}s" else "${(s + 30) / 60} min"
+    }
+
     /** Bits a second received over the last [ms], or null before there's that much */
     private fun rateOver(ms: Long): Long? {
         if (rxTimes.size < 2) return null
@@ -213,6 +259,7 @@ class PlayerControls(
             if (activity.isDestroyed) return
             sampleRx()
             sampleBufferRate()
+            samplePictures()
             ticker.postDelayed(this, 1_000)
         }
     }
@@ -230,7 +277,8 @@ class PlayerControls(
 
     /** Going away by themselves after HIDE_AFTER_MS without a key, unless a menu is open */
     private val hide = Runnable {
-        if (panelOpen) return@Runnable
+        // (a spot chosen but not yet jumped to stays on screen until OK or Back)
+        if (panelOpen || scrubTo != null || chapterAt != null) return@Runnable
         hiddenAt = android.os.SystemClock.uptimeMillis()
         hide()
     }
@@ -246,7 +294,7 @@ class PlayerControls(
         if (up) ticker.post(tick)
     }
 
-    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_stats, R.id.ctl_subtitles, R.id.ctl_settings, R.id.ctl_sources, R.id.ctl_external)
+    private val buttons = listOf(R.id.ctl_play, R.id.ctl_restart, R.id.ctl_next, R.id.ctl_info, R.id.ctl_chapters, R.id.ctl_stats, R.id.ctl_subtitles, R.id.ctl_settings, R.id.ctl_sources, R.id.ctl_external)
         .map { activity.findViewById<View>(it) }
 
     override val visible get() = root.visibility == View.VISIBLE && !jumpOnly
@@ -330,6 +378,9 @@ class PlayerControls(
         click(R.id.ctl_next) { leave(true) }
         click(R.id.ctl_live) { leave(true) }
         click(R.id.ctl_info) { toggleInfo() }
+        click(R.id.ctl_chapters) { line.isFocusable = true; line.requestFocus(); openChapters() }
+        scrubChapter.setTextColor(dev.icaruslab.marquee.marquee.Ui.TEXT)
+        chapterCount.setTextColor(dev.icaruslab.marquee.marquee.Ui.MUTED)
         activity.findViewById<View>(R.id.ctl_next).visibility = if (hasNext) View.VISIBLE else View.GONE
         click(R.id.ctl_stats) { showStats(it) }
         click(R.id.ctl_subtitles) { showSubtitles(it) }
@@ -338,37 +389,32 @@ class PlayerControls(
         click(R.id.ctl_sources) { hide(); activity.openSources() }
         click(R.id.ctl_external) { showPlayers(it) }
         // Left/Right on the timeline: a press moves the smallest step chosen in Settings > Playback > Scrub steps
-        // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s. Only the head and its picture move while
-        // the remote is moving: the video jumps there once no Left/Right came for SCRUB_SETTLE_MS, or at once on OK
+        // (default 5 s and 30 s); held, it moves up to the next step every 1.5 s. Only the head and its picture move, and
+        // the video plays on where it was: OK jumps there (and hides the controls), Back drops the spot (cancelScrub)
         line.setOnKeyListener { _, code, event ->
+            if (chapterKey(code, event)) return@setOnKeyListener true
             val direction = when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
                 KeyEvent.KEYCODE_DPAD_RIGHT -> +1
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     if (scrubTo == null) return@setOnKeyListener false
-                    // OK commits the seek and plays on, even when the scrub started from pause
-                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); exo.play(); paint(); poke() }
+                    // OK commits the seek and plays on, even when the scrub started from pause; the controls go away
+                    if (event.action == KeyEvent.ACTION_UP) { commitScrub(); exo.play(); hide() }
                     return@setOnKeyListener true
                 }
                 else -> return@setOnKeyListener false
             }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
-                    ticker.removeCallbacks(settle)
                     val held = event.eventTime - event.downTime
                     val steps = Prefs.scrubSteps
                     val step = steps[(held / 1_500).toInt().coerceAtMost(steps.size - 1)] * 1_000L
                     val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                     var target = ((scrubTo ?: exo.currentPosition) + direction * step).coerceAtLeast(0L)
                     if (duration != null) target = target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
-                    if (scrubTo == null) onScrub?.invoke()
+                    if (scrubTo == null) { onScrub?.invoke(); scrubView(true) }
                     scrubTo = target
                     Timber.tag("MarqueeScrub").d("head $target")
-                }
-                KeyEvent.ACTION_UP -> {
-                    ticker.removeCallbacks(settle)
-                    ticker.postDelayed(settle, SCRUB_SETTLE_MS)
-                    cardUntil = android.os.SystemClock.uptimeMillis() + SCRUB_SETTLE_MS + CARD_LINGER_MS
                 }
             }
             paint()
@@ -396,22 +442,22 @@ class PlayerControls(
         val hint = activity.findViewById<TextView>(R.id.ctl_hint)
         button.setOnClickListener(action)
         button.setOnFocusChangeListener { v, focused ->
-            if (!focused) { if (hint?.tag != "plain") hint?.visibility = View.GONE; return@setOnFocusChangeListener }
+            if (!focused) { if (hint?.tag != "plain") hint?.visibility = View.INVISIBLE; return@setOnFocusChangeListener }
             lastFocus = v
             if (LogFile.debugLogging) Timber.tag("MarqueePane").d("button ${v.contentDescription}")
             val name = v.contentDescription?.toString().orEmpty()
-            if (hint != null && hint.tag != "plain") { hint.text = name; hint.visibility = if (name.isEmpty()) View.GONE else View.VISIBLE }
+            if (hint != null && hint.tag != "plain") { hint.text = name; hint.visibility = if (name.isEmpty()) View.INVISIBLE else View.VISIBLE }
         }
     }
 
-    /** Where the timeline is being moved to (the video jumps there once the remote settles, see [settle]) */
+    /** Where the timeline is being moved to (the video jumps there on OK, see [commitScrub]) */
     private var scrubTo: Long? = null
 
     /** The one seek of a scrub: the video goes to the head's spot and buffers only now, not on every press */
     private fun commitScrub() {
-        ticker.removeCallbacks(settle)
         val to = scrubTo ?: return
         scrubTo = null
+        scrubView(false)
         Timber.tag("MarqueeScrub").i("seek $to")
         // debug builds: where the scrub aimed and where the player is 3 s later (tools/screens/tests/live-any.sh G3)
         if (LogFile.debugLogging) {
@@ -421,7 +467,24 @@ class PlayerControls(
         seekTo(to)
         cardUntil = android.os.SystemClock.uptimeMillis() + CARD_LINGER_MS
     }
-    private val settle = Runnable { commitScrub(); exo.play(); paint() }
+
+    override fun cancelScrub(): Boolean {
+        if (chapterAt != null) { closeChapters(); Timber.tag("MarqueeChapters").i("strip closed by Back, stays at ${exo.currentPosition}"); poke(); return true }
+        val was = scrubTo ?: return false
+        scrubTo = null
+        cardUntil = 0L
+        scrubView(false)
+        Timber.tag("MarqueeScrub").i("cancel, stays at ${exo.currentPosition} (head was $was)")
+        paint()
+        poke()
+        return true
+    }
+
+    /** While the timeline is being moved only the timeline and its picture stay; the rest fades out and comes back after */
+    private fun scrubView(on: Boolean) {
+        if (jumpOnly) return
+        (chrome + listOfNotNull(clock)).forEach { it.animate().alpha(if (on) 0f else 1f).setDuration(150).start() }
+    }
 
     private var lastPicture: android.graphics.Bitmap? = null
 
@@ -468,8 +531,9 @@ class PlayerControls(
 
     override fun hide() {
         if (LogFile.debugLogging && visible) Timber.tag("MarqueeLive").d("controls hidden by " + Throwable().stackTrace.drop(1).take(3).joinToString(" < ") { it.methodName + ":" + it.lineNumber })
-        // (a spot chosen but not yet settled is not lost)
-        commitScrub()
+        // a spot chosen but not jumped to (no OK) is dropped: the video stays where it is
+        if (chapterAt != null) closeChapters()
+        if (scrubTo != null) { scrubTo = null; cardUntil = 0L; (chrome + listOfNotNull(clock)).forEach { it.animate().cancel(); it.alpha = 1f } }
         closePanel()
         infoShown(false)
         // INVISIBLE, not GONE: the controls stay laid out, so the first Left/Right after a video opens reaches the
@@ -483,16 +547,146 @@ class PlayerControls(
 
     override fun release() = ticker.removeCallbacksAndMessages(null)
 
+    // ---- chapters: a strip of every chapter over the timeline; the rest of the controls stay where they are ----
+    /** The length the chapter gaps were drawn for (they are drawn again once the length is known or changes) */
+    private var markedFor = -1L
+
+    /** The chapter playing at [ms]; -1 when the film has none */
+    private fun chapterOf(ms: Long): Int = chapters.indexOfLast { it.startMs <= ms }.let { if (it < 0 && chapters.isNotEmpty()) 0 else it }
+
+    private fun chapterLabel(i: Int) = chapters[i].name.ifEmpty { "Chapter ${i + 1}" }.let { "${i + 1} · $it" }
+
+    /** The chapters came in: the button shows, the timeline gets its gaps and the strip its cards */
+    private fun chaptersIn() {
+        markedFor = -1L
+        chapterButton.visibility = if (chapters.isNotEmpty()) View.VISIBLE else View.GONE
+        chapterCards.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
+        for ((i, c) in chapters.withIndex()) {
+            val card = android.widget.LinearLayout(activity).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            val pic = android.widget.ImageView(activity).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(dev.icaruslab.marquee.marquee.Ui.SURFACE_2) }
+                clipToOutline = true
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            card.addView(pic, android.widget.LinearLayout.LayoutParams(dp(CARD_W), dp(CARD_W * 9 / 16)))
+            card.addView(TextView(activity).apply { text = chapterLabel(i); textSize = 15f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(dev.icaruslab.marquee.marquee.Ui.TEXT); setPadding(0, dp(6), 0, 0) },
+                android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            card.addView(TextView(activity).apply { text = time(c.startMs); textSize = 13f; setTextColor(dev.icaruslab.marquee.marquee.Ui.MUTED); fontFeatureSettings = "tnum" })
+            chapterCards.addView(card, android.widget.LinearLayout.LayoutParams(dp(CARD_W), android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(CARD_GAP) })
+        }
+        Timber.tag("MarqueeChapters").i("${chapters.size} chapters on the timeline")
+        paint()
+    }
+
+    /** Keys while the remote is on the timeline: Up opens the strip; with it open, Left/Right pick, OK jumps, Down closes it */
+    private fun chapterKey(code: Int, event: KeyEvent): Boolean {
+        val at = chapterAt
+        if (at == null) {
+            // while a spot is chosen the buttons are faded out, so Up and Down never leave the timeline: Up opens the
+            // chapter strip on the spot's chapter, Down stays (OK jumps, Back cancels)
+            if (scrubTo != null && code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+            if (scrubTo != null && code == KeyEvent.KEYCODE_DPAD_UP && chapters.isEmpty()) return true
+            if (code != KeyEvent.KEYCODE_DPAD_UP || chapters.isEmpty()) return false
+            if (event.action == KeyEvent.ACTION_DOWN) openChapters()
+            return true
+        }
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.action == KeyEvent.ACTION_DOWN) {
+                chapterAt = (at + if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1).coerceIn(0, chapters.size - 1)
+                Timber.tag("MarqueeChapters").d("picked ${chapterAt!! + 1} at ${chapters[chapterAt!!].startMs}")
+                paint(); poke()
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (event.action == KeyEvent.ACTION_UP) {
+                val c = chapters[at]
+                Timber.tag("MarqueeChapters").i("jump to chapter ${at + 1} at ${c.startMs}")
+                closeChapters()
+                seekTo(c.startMs)
+                exo.play()
+                hide()
+            }
+            // Down closes the strip: back to the buttons, or, opened mid-scrub, back to scrubbing at the same spot
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (event.action == KeyEvent.ACTION_DOWN) { closeChapters(); poke() }; return scrubTo != null }
+            KeyEvent.KEYCODE_DPAD_UP -> {}
+            else -> return false
+        }
+        return true
+    }
+
+    /** The Info box was open when the chapter strip opened */
+    private var infoAside = false
+
+    private fun openChapters() {
+        if (chapters.isEmpty()) return
+        // opened mid-scrub: on the chapter under the scrub spot, which stays chosen behind the strip
+        val from = scrubTo ?: exo.currentPosition
+        chapterAt = chapterOf(from)
+        Timber.tag("MarqueeChapters").i("strip open on chapter ${chapterAt!! + 1}, playing at ${exo.currentPosition}" + (scrubTo?.let { ", scrub spot $it" } ?: ""))
+        chapterStrip.visibility = View.VISIBLE
+        // the Info box steps aside while choosing a chapter, and comes back after
+        infoAside = infoBox.visibility == View.VISIBLE
+        if (infoAside) infoBox.visibility = View.GONE
+        // (mid-scrub the buttons stay faded out)
+        if (scrubTo == null) controlsRow.animate().alpha(0.55f).setDuration(150).start()
+        paint(); poke()
+    }
+
+    private fun closeChapters() {
+        if (chapterAt == null) return
+        chapterAt = null
+        chapterStrip.visibility = View.GONE
+        if (infoAside && infoOn) infoBox.visibility = View.VISIBLE
+        infoAside = false
+        line.picked = null
+        if (scrubTo == null) { controlsRow.animate().cancel(); controlsRow.alpha = 1f }
+        paint()
+    }
+
+    /** The strip: the picked card bigger and framed, held third from the left while the others slide past */
+    private fun paintChapters() {
+        val pick = chapterAt ?: return
+        val playing = chapterOf(exo.currentPosition)
+        chapterCount.text = "Chapter ${pick + 1} of ${chapters.size}"
+        for (i in 0 until chapterCards.childCount) {
+            val card = chapterCards.getChildAt(i) as android.widget.LinearLayout
+            val pic = card.getChildAt(0) as android.widget.ImageView
+            val big = i == pick
+            val w = dp(if (big) CARD_BIG else CARD_W)
+            (card.layoutParams as android.widget.LinearLayout.LayoutParams).let { if (it.width != w) { it.width = w; card.layoutParams = it } }
+            (pic.layoutParams).let { if (it.width != w) { it.width = w; it.height = w * 9 / 16; pic.layoutParams = it } }
+            pic.foreground = if (big) android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setStroke(dp(3), dev.icaruslab.marquee.marquee.Ui.TEXT) } else null
+            card.alpha = if (big) 1f else 0.7f
+            (card.getChildAt(2) as TextView).let { t ->
+                t.setTextColor(if (i == playing) dev.icaruslab.marquee.marquee.Ui.ACCENT else dev.icaruslab.marquee.marquee.Ui.MUTED)
+                t.text = time(chapters[i].startMs) + if (i == playing) " · PLAYING" else ""
+            }
+            // the chapter's best scrub picture, not its first frame (often a fade); OK still jumps to the start
+            val end = chapters.getOrNull(i + 1)?.startMs ?: Long.MAX_VALUE
+            thumbs?.best(chapters[i].startMs, end) { paint() }?.let { b -> if ((pic.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap !== b) pic.setImageBitmap(b) }
+        }
+        val step = dp(CARD_W + CARD_GAP)
+        val most = (chapters.size * step + dp(CARD_BIG - CARD_W) - chapterStrip.width).coerceAtLeast(0)
+        val x = -(maxOf(0, pick - 2) * step).coerceAtMost(most).toFloat()
+        if (chapterCards.translationX != x) chapterCards.animate().translationX(x).setDuration(180).start()
+    }
+
     fun paint() {
         play.setImageResource(if (exo.playWhenReady) R.drawable.ic_player_pause else R.drawable.ic_player_play)
         val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         val at = scrubTo ?: exo.currentPosition
         timeNow.text = time(at)
+        val pick = chapterAt
+        if (pick != null) timeNow.text = "${time(exo.currentPosition)} → ${time(chapters[pick].startMs)}"
+        if (duration > 0 && chapters.isNotEmpty() && markedFor != duration) { markedFor = duration; line.marks = FloatArray(chapters.size) { chapters[it].startMs.toFloat() / duration } }
+        line.picked = if (pick != null && duration > 0) chapters[pick].startMs.toFloat() / duration to ((chapters.getOrNull(pick + 1)?.startMs ?: duration).toFloat() / duration) else null
         val behind = liveBehind?.invoke()
-        timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) "-" + time(duration - at) else "--:--"
+        timeLeft.text = if (behind != null) (if (behind < 15_000L) "LIVE" else "-" + time(behind)) else if (duration > 0) time(duration) else "--:--"
         line.played = if (duration > 0) at.toFloat() / duration else 0f
         line.loaded = if (duration > 0) exo.bufferedPosition.toFloat() / duration else 0f
+        line.playing = if (scrubTo != null && duration > 0) exo.currentPosition.toFloat() / duration else -1f
         paintScrubCard(at, duration)
+        if (pick != null) paintChapters()
         paintJump(duration)
         statsPanel?.show(statsColumns())
     }
@@ -517,7 +711,8 @@ class PlayerControls(
      */
     private fun paintScrubCard(at: Long, duration: Long) {
         val lingering = android.os.SystemClock.uptimeMillis() < cardUntil
-        if ((scrubTo == null && !lingering) || duration <= 0 || liveBehind != null) {
+        // the chapter strip, opened mid-scrub, takes the card's place until it closes
+        if ((scrubTo == null && !lingering) || chapterAt != null || duration <= 0 || liveBehind != null) {
             if (scrubLane.visibility != View.GONE) { scrubLane.visibility = View.GONE; scrubPic.setImageDrawable(null) }
             return
         }
@@ -532,6 +727,9 @@ class PlayerControls(
         // the picture says where you are (the clock sits under the timeline); the time only stands in for a missing picture
         scrubTime.visibility = if (picture != null) View.GONE else View.VISIBLE
         scrubTime.text = barNote?.let { "${time(at)}\n$it" } ?: time(at)
+        val ci = chapterOf(at)
+        scrubChapter.visibility = if (ci >= 0) View.VISIBLE else View.GONE
+        if (ci >= 0) scrubChapter.text = chapterLabel(ci)
         scrubLane.visibility = View.VISIBLE
         // (the timeline's row is laid out even before the lane, so its sizes are always there)
         val row = line.parent as View
@@ -555,35 +753,46 @@ class PlayerControls(
     }
 
     /**
-     * Stats > Connection > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available"
-     * (no frame yet), "Partial" (some), "Active" (every frame ready). Progress is how far: "221/699 · 32%", with
-     * "· waiting for buffer" while making waits for playback, or why none are made ("Not made: …", "Failed: …").
+     * Stats > Picture > Thumbnail Scrubbing. Status is what scrubbing can use now: "Not available" (no frame yet),
+     * "Partial" (some), "Active" (every frame ready). While making runs, one row per pass, every row in one format,
+     * "done / total · %" (the 1 min pass counts the one-a-minute spots, the fine pass only the rest), then "Time left"
+     * at the pace of the last 10 s, or "Waiting for playback" while making waits for the buffer. Once every frame is
+     * ready it is one line, "Active · made / spots" (a spot that could not be made is the gap between the two).
      */
-    fun scrubbingRows(): Pair<String, String?> {
+    fun scrubbingRows(): Pair<String, List<Pair<String, String>>> {
         val p = makerProgress?.invoke()
         val shown = thumbs?.count ?: 0
         val total = p?.total?.takeIf { it > 0 }
         val have = maxOf(p?.done ?: 0, shown)
         // every frame ready: the maker finished, or a whole set came from the server or the library with no maker at work
         val complete = shown > 0 && (p?.final == true || (total != null && have >= total) || (makerProgress == null && makerNote == null))
-        val status = when {
-            have == 0 -> "Not available"
-            complete -> "Active"
-            else -> "Partial"
+        if (complete) {
+            val skipped = (p?.skippedMinutes ?: 0) + (p?.skippedFine ?: 0)
+            val spots = total ?: shown
+            return "Active · ${spots - skipped} / $spots" to emptyList()
         }
-        val progress = when {
-            complete -> "$shown/$shown · 100%"
-            makerNote != null -> makerNote
-            // which pass runs: "Every minute · 9/70" first, then "Every 10 s · 221/699 · 32%"
-            p != null && total != null && p.minutes > 0 && !p.coarse -> "Every minute · ${p.minutesDone}/${p.minutes}" + if (p.waiting) " · waiting for buffer" else ""
-            p != null && total != null -> (if (p.minutes > 0) "Every 10 s · " else "") + "$have/$total · ${(have * 100 / total).coerceIn(0, 99)}%" + if (p.waiting) " · waiting for buffer" else ""
-            p != null && p.reading -> "Reading the film's index"
-            // before the film's length is known: the same shape, with no total yet
-            p != null && !p.final -> "0 · 0% · waiting for buffer"
-            else -> null
+        makerStatus?.let { return it to emptyList() }
+        val status = if (have == 0) "Not available" else "Partial"
+        fun count(done: Int, of: Int) = "$done / $of · ${if (of > 0) (done * 100 / of).coerceIn(0, 100) else 0}%"
+        val left = p?.let { picturesLeft(it) }?.let { listOf("Time left" to it) } ?: emptyList()
+        val rows: List<Pair<String, String>> = when {
+            makerNote != null -> listOf("Progress" to makerNote!!)
+            p != null && total != null && p.minutes > 0 -> {
+                val rest = total - p.minutes
+                listOf("1 min pass" to count(p.minutesDone, p.minutes),
+                    "${p.stepS} s pass" to count((p.done - p.minutesDone).coerceIn(0, rest), rest)) + left
+            }
+            p != null && total != null -> listOf("Done" to count(have, total)) + left
+            p != null && p.reading -> listOf("Progress" to "Reading the film's index")
+            // before the film's length is known: the same shape, with no count yet
+            p != null && !p.final -> listOf("Done" to "0 · 0%") + left
+            else -> emptyList()
         }
-        return status to progress
+        return status to rows
     }
+
+    /** The rows on one log line */
+    fun scrubbingLine() = scrubbingRows().let { (status, rows) -> status + rows.joinToString("") { " | ${it.first}: ${it.second}" } }
 
     /** 1:05 or 1:02:05 */
     private fun time(ms: Long): String {
@@ -793,7 +1002,7 @@ class PlayerControls(
                 paint()
                 val go = elsewhereIntent()?.setClassName(app.activityInfo.packageName, app.activityInfo.name) ?: return@row
                 try { activity.startActivity(go) }
-                catch (_: Exception) { android.widget.Toast.makeText(activity, "That player couldn't open it", android.widget.Toast.LENGTH_LONG).show() }
+                catch (err: Exception) { LogFile.failed("PlayerControls.showPlayers", err); android.widget.Toast.makeText(activity, "That player couldn't open it", android.widget.Toast.LENGTH_LONG).show() } // why: shown to the viewer as a message
             }
         }
     }
@@ -835,7 +1044,7 @@ class PlayerControls(
     private fun mbps(bits: Int) = "%.1f Mbps".format(bits / 1_000_000f)
     private fun trim(v: Float, unit: String) = "%.3f".format(v).trimEnd('0').trimEnd('.') + " $unit"
 
-    private fun scrubbingSection() = scrubbingRows().let { (status, progress) -> StatsPanel.Section("Thumbnail Scrubbing", listOf("Status" to status, "Progress" to progress)) }
+    private fun scrubbingSection() = scrubbingRows().let { (status, rows) -> StatsPanel.Section("Thumbnail Scrubbing", listOf<Pair<String, String?>>("Status" to status) + rows) }
 
     private fun pictureColumn(): StatsPanel.Column {
         val video = exo.videoFormat
@@ -1106,7 +1315,7 @@ class PlayerControls(
                 cpuText = "%.0f%% of %d cores".format(pct, cores)
             }
             if (cpuTicks < 0 || t - cpuAt >= 1000) { cpuTicks = ticks; cpuAt = t }
-        } catch (_: Exception) { cpuText = null }
+        } catch (err: Exception) { LogFile.failed("PlayerControls.sampleTv", err); cpuText = null } // why: no CPU reading on this device: the line is left out
         if (LogFile.debugLogging) Timber.tag("MarqueeStats").d("memory and CPU read on ${Thread.currentThread().name}")
     }
 
@@ -1114,7 +1323,7 @@ class PlayerControls(
         val t = android.os.SystemClock.elapsedRealtime()
         if (t - sampledAt >= 1000 && sampling.compareAndSet(false, true)) {
             sampledAt = t
-            statsReader.execute { try { sampleTv() } catch (_: Exception) {} finally { sampling.set(false) } }
+            statsReader.execute { try { sampleTv() } catch (err: Exception) { LogFile.failed("PlayerControls.tvColumn", err) } finally { sampling.set(false) } } // why: one stats sample lost; the next tick reads again
         }
         val mine = pss // this app's own share (PSS)
         val total = memTotal
@@ -1141,12 +1350,15 @@ class PlayerControls(
         /** Stats for nerds reads memory and CPU here, off the main thread */
         val statsReader: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "marquee-stats") }
         const val HIDE_AFTER_MS = 6000L
+        /** A chapter card's width (dp), and the picked one's */
+        const val CARD_W = 176
+        const val CARD_BIG = 224
+        const val CARD_GAP = 14
         /** Info open or shut, as left on this TV */
         const val INFO_KEY = "player_info"
         /** How long the scrub card stays after the last Left or Right is let go */
         const val CARD_LINGER_MS = 1500L
         /** How long after the last Left/Right the video seeks (Android TV and YouTube use about a second) */
-        const val SCRUB_SETTLE_MS = 1000L
         const val FIND = "Find subtitles"
         val ARROWS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
         val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)

@@ -126,6 +126,27 @@ object WatchState {
         WatchNext.remove(videoId)
     }
 
+    /** [key] is this title's own id or one of its episodes ("tt…:1:2") */
+    private fun ofTitle(id: String, key: String) = key == id || key.startsWith("$id:")
+
+    /** On Trakt's paused list: the card shows even when the library has no entry for it */
+    fun pausedOnTrakt(id: String) = traktCards().any { it.first.id == id }
+
+    /** Removed from Continue watching: every paused spot of the title goes from this TV, Trakt's list and the home screen row */
+    @Synchronized
+    fun droppedProgress(item: Item, videoId: String) {
+        val held = seen
+        val keys = (localCuts(local(), videoId) + local().keys.filter { ofTitle(item.id, it.substringBefore('#')) } +
+            held.remote.keys.filter { ofTitle(item.id, it) }).toSet()
+        Store.removeSpots(profile, keys.toList())
+        Trakt.dropPaused(held.remoteIds.filterKeys { ofTitle(item.id, it) }.values)
+        held.remote = held.remote.filterKeys { !ofTitle(item.id, it) }
+        held.remoteIds = held.remoteIds.filterKeys { !ofTitle(item.id, it) }
+        held.remoteCards = held.remoteCards.filter { it.first.id != item.id }
+        keys.forEach { WatchNext.remove(it.substringBefore('#')) }
+        WatchNext.remove(videoId)
+    }
+
     /** Marked watched by mistake: no longer watched */
     fun unmarkedWatched(videoId: String) {
         remoteWatched = remoteWatched - videoId

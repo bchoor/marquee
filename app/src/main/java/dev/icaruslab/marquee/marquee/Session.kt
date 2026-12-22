@@ -41,8 +41,8 @@ object Session {
 
     /** The account's add-ons, fetched again when the app was restarted on a later screen */
     suspend fun ensureAddons(): List<Addon> {
-        if (addons.isEmpty()) addons = try { addonsComing?.takeIf { !it.isCancelled }?.await() ?: Api.addons() } catch (_: Exception) { emptyList() }
-        if (Play.library.isEmpty()) try { Play.library = Play.readLibrary().associateBy { it.optString("_id") }.toMutableMap() } catch (_: Exception) { }
+        if (addons.isEmpty()) addons = try { addonsComing?.takeIf { !it.isCancelled }?.await() ?: Api.addons() } catch (err: Exception) { LogFile.failed("Session.ensureAddons", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
+        if (Play.library.isEmpty()) try { Play.library = Play.readLibrary().associateBy { it.optString("_id") }.toMutableMap() } catch (err: Exception) { LogFile.failed("Session.ensureAddons", err) } // why: no library yet: rows draw without progress; Home reads it again
         return addons
     }
 
@@ -74,6 +74,59 @@ object Session {
     }
     private val waiting = java.util.concurrent.ConcurrentHashMap<String, MutableList<() -> Unit>>()
 
+    // ---- What a poster holds, said in the line under it: a show's seasons, a collection's films ----
+    /** A show's aired episodes (season 1 on, released by today) and its season count */
+    class Shape(val episodes: List<String>, val seasons: Int)
+    private val shapes = java.util.concurrent.ConcurrentHashMap<String, Shape>()
+    /** A collection's films out already */
+    private val filmCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val shaping = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun shapeOf(item: Item) = shapes[item.id]
+    fun filmsOf(item: Item) = filmCounts[item.id]
+
+    /** Calls [done] once a show's seasons or a collection's films are known; nothing for a film */
+    fun shape(item: Item, done: () -> Unit) {
+        if (item.id.isEmpty() || shapes.containsKey(item.id) || filmCounts.containsKey(item.id)) return
+        val show = item.type == "series"
+        if (!show && item.type != Collections.TYPE) return
+        if (!shaping.add(item.id)) return
+        captionScope.launch {
+            if (show) {
+                val m = captionLimit.withPermit { withTimeoutOrNull(8_000) { withContext(Dispatchers.IO) { meta(item.type, item.id) } } }
+                if (m != null) shapes[item.id] = withContext(Dispatchers.Default) { shapeFrom(m) }
+            } else {
+                val n = withTimeoutOrNull(20_000) { Collections.films(item.id).size }
+                if (n != null && n > 0) filmCounts[item.id] = n
+            }
+            shaping.remove(item.id)
+            done()
+        }
+    }
+
+    private fun shapeFrom(m: JSONObject): Shape {
+        val today = java.time.LocalDate.now().toString()
+        val aired = m.optJSONArray("videos").objects().filter { v ->
+            v.optInt("season") > 0 && v.optString("released").let { it.isNotEmpty() && it != "null" && it.take(10) <= today }
+        }
+        return Shape(aired.map { it.optString("id") }, aired.map { it.optInt("season") }.distinct().size)
+    }
+
+    /** How much of a title is watched, 0 to 1: a film's spot, a show's share of aired episodes; 0 once it is all watched */
+    fun partWatched(item: Item): Float {
+        if (item.type == "series") {
+            val eps = shapes[item.id]?.episodes ?: return 0f
+            if (eps.isEmpty()) return 0f
+            val seen = eps.count { WatchState.watched(it) }
+            return if (seen in 1 until eps.size) seen.toFloat() / eps.size else 0f
+        }
+        if (item.type != "movie" || Collections.watched(item.id)) return 0f
+        return (WatchState.spot(item.id)?.pct ?: Collections.progress(item.id)).coerceIn(0f, 1f)
+    }
+
+    /** Every aired episode of a show watched */
+    fun allWatched(item: Item) = shapes[item.id]?.episodes?.let { e -> e.isNotEmpty() && e.all { WatchState.watched(it) } } == true
+
     /** A title's details, from the first add-on that has them (Cinemeta) */
     suspend fun meta(type: String, id: String): JSONObject? {
         val key = "$type/$id"
@@ -82,13 +135,23 @@ object Session {
         // an add-on can answer with only a plot and a cast, and the page would show no name and no picture
         var got: JSONObject? = null
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
-            val m = try { Api.read(a.url("meta", type, id), 10_000) { it.optJSONObject("meta") } } catch (_: Exception) { null } ?: continue
+            val url = a.url("meta", type, id)
+            var m = try { Api.read(url, 10_000) { it.optJSONObject("meta") } } catch (err: Exception) { LogFile.failed("Session.meta", err); null } ?: continue // why: an unreadable value reads as the default
+            // a show's answer with no episodes may be a partial one kept on the TV for a day: ask that add-on again, past the kept copy
+            if (type == "series" && !episodes(m)) m = try { Api.read(url, 10_000, fresh = true) { it.optJSONObject("meta") } } catch (err: Exception) { LogFile.failed("Session.meta", err); null } ?: m // why: an unreadable value reads as the default
             val base = got ?: m.also { got = it }
-            if (base !== m) for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
-            // only a missing name or picture asks further: a title no add-on rates never waits on every add-on
-            if (has(base, "name") && has(base, "background")) break
+            if (base !== m) {
+                for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
+                // a show needs its episodes from some add-on: the first answer without them takes them from the next that has them
+                if (type == "series" && !episodes(base) && episodes(m)) base.put("videos", m.opt("videos"))
+            }
+            // only a missing name, picture or (a show's) episodes asks further: a title no add-on rates never waits on every add-on
+            if (has(base, "name") && has(base, "background") && (type != "series" || episodes(base))) break
         }
-        got?.let { metas.put(key, it); return it }
+        got?.let {
+            Timber.tag("MarqueeMeta").i("$type $id: ${it.optJSONArray("videos")?.length() ?: 0} episodes")
+            metas.put(key, it); return it
+        }
         // the emulator walk (debug build, signed out, or "testTmdbSample" on a signed-in emulator): a sample film's details
         // come from the debug assets when no add-on has them (cast-profile.sh)
         if (Api.preview || Tmdb.sampleOnly) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.previewAsset("meta.json")?.optJSONObject(id) }?.let { metas.put(key, it); return it }
@@ -97,6 +160,8 @@ object Session {
 
     /** What a title's details need from some add-on before the page can show it whole */
     private val META_KEYS = listOf("name", "background", "poster", "logo", "imdbRating", "releaseInfo")
+    /** Whether a show's details list any episodes */
+    private fun episodes(m: JSONObject) = (m.optJSONArray("videos")?.length() ?: 0) > 0
     private fun has(m: JSONObject, k: String) = m.opt(k).let { it != null && it != JSONObject.NULL && it.toString().isNotEmpty() && it.toString() != "null" }
 
     /** The last 150 titles' details, kept while the app runs (the disk cache keeps them a day) */
@@ -113,17 +178,22 @@ object Session {
     fun withThumb(ctx: android.content.Context, line: CharSequence, item: Item, sizeSp: Float = 11f): CharSequence {
         if (item.type == Live.TYPE || item.type == Collections.TYPE) return line
         val t = Trakt.thumb(item.id)
-        if (t.isEmpty()) return line
-        val d = icon(ctx, if (t == "up") dev.icaruslab.marquee.R.drawable.ic_mq_thumb_up_on else dev.icaruslab.marquee.R.drawable.ic_mq_thumb_down_on)?.mutate() ?: return line
+        val seen = Collections.watched(item.id) || allWatched(item)
+        if (t.isEmpty() && !seen) return line
         val px = (sizeSp * ctx.resources.displayMetrics.scaledDensity).toInt()
-        d.setBounds(0, 0, px, px)
-        d.setTint(if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
-        return android.text.SpannableStringBuilder(line).apply {
-            if (isNotEmpty()) append("  ")
-            val a = length
-            append("•")
-            setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), a, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val out = android.text.SpannableStringBuilder(line)
+        fun add(res: Int, tint: Int) {
+            val d = icon(ctx, res)?.mutate() ?: return
+            d.setBounds(0, 0, px, px); d.setTint(tint)
+            if (out.isNotEmpty()) out.append("  ")
+            val a = out.length
+            out.append("•")
+            out.setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), a, out.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        if (t.isNotEmpty()) add(if (t == "up") dev.icaruslab.marquee.R.drawable.ic_mq_thumb_up_on else dev.icaruslab.marquee.R.drawable.ic_mq_thumb_down_on, if (t == "up") Ui.THUMB_UP_MUTED else Ui.THUMB_DOWN_MUTED)
+        // an eye once watched, so a poster says it without opening anything; a thumb already says it, so one icon at most
+        if (seen && t.isEmpty()) add(dev.icaruslab.marquee.R.drawable.ic_mq_watched_on, Ui.WATCHED_MUTED)
+        return out
     }
 
     fun trailerId(meta: JSONObject?): String? {
@@ -155,16 +225,18 @@ object Session {
      * Continue watching: the account library's entries in progress (Stremio or Nuvio) together with Trakt's paused
      * titles when the profile is signed in to Trakt, each title once, the newest spot first.
      */
+    const val UP_NEXT = "Up next"
     fun continueWatching(library: Collection<JSONObject>, trakt: List<Pair<Item, Long>> = emptyList()): List<Item> {
-        fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (_: Exception) { 0L }
+        fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (err: Exception) { LogFile.failed("Session.ms", err); 0L } // why: an unreadable value reads as the default
         val mine = library
-            .filter { !it.optBoolean("removed") && (it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 }
+            .filter { !it.optBoolean("removed") && ((it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 || it.optBoolean("upNext")) }
             .map { e ->
                 val s = e.optJSONObject("state")!!
                 val video = s.optString("video_id").takeIf { it != "null" }.orEmpty()
                 val parts = video.split(':')
                 val ep = if (typeOf(e) == "series" && parts.size >= 3) "S${parts[parts.size - 2]} E${parts.last()}" else ""
-                val left = leftText((s.optLong("duration") - s.optLong("timeOffset")) / 60_000)
+                // a show whose last episode was finished: its next one, not started
+                val left = if (e.optBoolean("upNext")) UP_NEXT else leftText((s.optLong("duration") - s.optLong("timeOffset")) / 60_000)
                 Item(e.optString("_id"), typeOf(e), e.optString("name"), e.optString("poster"), "", "", "",
                     progress = (s.optLong("timeOffset").toFloat() / s.optLong("duration").coerceAtLeast(1)).coerceIn(0f, 1f),
                     videoId = video, subtitle = listOf(ep, left).filter { it.isNotEmpty() }.joinToString(" · "), left = left) to ms(s.optString("lastWatched"))
@@ -197,6 +269,24 @@ object Session {
 
     /** The card's episode name when known (memory only, for focus changes), else "" */
     fun episodeName(item: Item): String = item.episode.ifEmpty { episodeNames[item.videoId].orEmpty() }
+
+    /** Each episode's own TMDB score by episode id, read from the season once ("" when nobody voted) */
+    private val episodeScores = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val askingScore = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun episodeScore(item: Item): String = episodeScores[item.videoId].orEmpty()
+
+    /** Reads the episode's TMDB score off the main thread, then calls [done]; nothing when known or not an episode */
+    fun findEpisodeScore(item: Item, done: () -> Unit) {
+        if (episodeTag(item).isEmpty() || episodeScores.containsKey(item.videoId) || !askingScore.add(item.videoId)) return
+        val parts = item.videoId.split(':')
+        val season = parts[parts.size - 2].toIntOrNull() ?: return
+        val number = parts.last().toIntOrNull() ?: return
+        captionScope.launch {
+            val score = try { Tmdb.season(item.id.substringBefore(':'), season)[number]?.score.orEmpty() } catch (err: Exception) { LogFile.failed("Session.findEpisodeScore", err); null } // why: no answer leaves this part out; the screen shows what it has
+            askingScore.remove(item.videoId)
+            if (score != null) { episodeScores[item.videoId] = score; withContext(Dispatchers.Main) { done() } }
+        }
+    }
 
     /** Reads the episode's name from the show's details off the main thread, then calls [done]; nothing when known or not an episode */
     fun findEpisode(item: Item, done: () -> Unit) {
@@ -248,6 +338,11 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
      */
     private val places = HashMap<String, Pair<Int, Int>>()
 
+    /** A new answer's number: a row bound for a newer one starts at its first card, never at the old answer's place */
+    private var generation = 0
+    /** A whole new set of rows (a new search, a tab): every row starts at its first card */
+    fun startOver() { generation++; places.clear() }
+
     init { setHasStableIds(true) }
     override fun getItemId(position: Int) = rows[position].title.hashCode().toLong()
 
@@ -273,6 +368,8 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
     class Holder(view: LinearLayout, val title: android.widget.TextView, val list: RecyclerView) : RecyclerView.ViewHolder(view) {
         /** The row this holder shows: the same row again keeps its cards and only redraws the changed ones */
         var shows = ""
+        /** The [generation] it was bound for */
+        var generation = -1
     }
 
     override fun getItemCount() = rows.size
@@ -322,7 +419,8 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
         }
         // the same row with new cards: only the changed cards are drawn again, and the row keeps its place
         val cards = holder.list.adapter as? CardRow<*>
-        val below = row.kind == Sports.KIND
+        // Sports and Live TV: the name and its line under the picture, as Continue watching (never on the watch bar)
+        val below = row.kind == Sports.KIND || row.kind == Live.TYPE
         val resume = row.title == HomeActivity.CONTINUE
         if (cards != null && holder.shows == row.title && cards.display == row.display && (cards.wide == row.wide || row.display == "tiles") && cards.below == below && cards.resume == resume) cards.set(row.items)
         else {
@@ -330,7 +428,8 @@ class RowsAdapter(private val onFocus: (Item) -> Unit, private val onOpen: (Item
             holder.list.adapter = skin.cards(row.items, row.wide, onFocus, onOpen, compact = compact, below = below, resume = resume, display = row.display, spotlight = spotlight)
         }
         holder.shows = row.title
-        putBack(holder)
+        if (holder.generation == generation) putBack(holder)
+        else { holder.generation = generation; (holder.list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0) }
     }
 }
 
@@ -358,11 +457,20 @@ private class DockedRows(ctx: android.content.Context) : LinearLayoutManager(ctx
      */
     override fun scrollToPosition(position: Int) = scrollToPositionWithOffset(position, 0)
     override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: android.graphics.Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+        // a row already whole on screen stays where it is: the page scrolls only when the row would be cut off
+        if (child.top >= parent.paddingTop && child.bottom <= parent.height) return false
         val dy = child.top - parent.paddingTop
         if (dy == 0) return false
         if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
         return true
     }
+}
+
+/** One title's kind, as the hero's meta line and a mixed row's cards say it: "Movie" or "Show", null for anything else */
+fun kindWord(type: String): String? = when (type) {
+    "movie" -> "Movie"
+    "series" -> "Show"
+    else -> null
 }
 
 fun typeName(type: String): String = when (type) {
@@ -381,17 +489,6 @@ fun android.content.Context.chip(text: String): android.widget.TextView = label(
     }
     setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.ACCENT, Ui.TEXT)))
     focusGrow(1.05f)
-}
-
-/** Changes a pill button's icon and word */
-fun setPill(button: LinearLayout, iconRes: Int?, text: String, sub: String? = null) {
-    if (iconRes != null) (button.getChildAt(0) as? ImageView)?.setImageResource(iconRes)
-    val words = button.getChildAt(button.childCount - 1) as LinearLayout
-    (words.getChildAt(0) as android.widget.TextView).text = text
-    if (sub != null) (words.findViewWithTag<android.widget.TextView>("sub"))?.text = sub
-    // a longer word ("Play" to "Play next") must widen the button, not be cut to "Pl…"
-    var v: android.view.View? = words
-    while (v != null) { v.requestLayout(); v = v.parent as? android.view.View }
 }
 
 /** The activity behind a view's context (a view's context can be a wrapper around it) */

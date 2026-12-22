@@ -1,4 +1,8 @@
-# Marquee: a native Android TV app for Stremio and Nuvio add-ons
+# Marquee
+
+**Marquee TV: a small, fast, native app for Android TV, Google TV and Fire OS that plays your Stremio and Nuvio add-ons. DTS and TrueHD are converted live to Dolby Digital 5.1, so sound works on any soundbar, and preview thumbnails work on any video.**
+
+New here? [Install on Fire Stick and Google TV](https://marquee.icaruslab.dev/firestick) · [DTS with no sound on a soundbar](https://marquee.icaruslab.dev/dts-soundbar) · [Marquee, Stremio and Nuvio](https://marquee.icaruslab.dev/compare)
 
 <p align="center">
   <a href="https://github.com/bchoor/marquee/releases/latest"><b>⬇️ Download Marquee for your TV</b></a>
@@ -18,7 +22,7 @@
 > [!NOTE]
 > Marquee is beta software. Expect bugs and changes. It hosts no content, ships with no add-ons, and is not affiliated with Stremio, Nuvio or Trakt.
 
-Marquee plays your Stremio and Nuvio add-ons on Google TV, Android TV and Fire OS. It is written from scratch in Kotlin for the remote and small enough to customize yourself.
+Marquee is written from scratch in Kotlin for the remote and is small enough to customize yourself.
 
 ![Highlights: scrub pictures, search, episodes, Discover and sports](docs/screens/highlights.gif)
 

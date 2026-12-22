@@ -1,5 +1,6 @@
 package dev.icaruslab.marquee.marquee
 
+import kotlinx.coroutines.launch
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -20,6 +21,9 @@ import java.util.concurrent.TimeUnit
  * Results are kept 6 h per source address. Logs hosts only, never addresses.
  */
 object LiveProbe {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     class Result(val height: Int, val bits: Long?, val delivery: Float?, val startMs: Long?, val lang: String?, val error: String? = null) {
         val res get() = if (height > 0) "${height}p" else ""
     }
@@ -36,7 +40,7 @@ object LiveProbe {
     /** A check is running */
     @Volatile var busy = false; private set
 
-    fun host(url: String) = try { java.net.URI(url).let { u -> u.host.orEmpty() + if (u.port > 0) ":${u.port}" else "" } } catch (_: Exception) { "" }
+    fun host(url: String) = try { java.net.URI(url).let { u -> u.host.orEmpty() + if (u.port > 0) ":${u.port}" else "" } } catch (err: Exception) { LogFile.failed("LiveProbe.host", err); "" } // why: an unreadable value reads as the default
     fun known(url: String): Result? = kept[url]?.takeIf { SystemClock.elapsedRealtime() - it.at < KEEP_MS }?.r
     fun refuses(url: String) = host(url) in refused
     /** A source whose check failed in the last 5 min (kept across source switches; then it is checked again) */
@@ -61,7 +65,7 @@ object LiveProbe {
         if (busy) return
         busy = true
         val my = ++gen
-        Thread {
+        work.launch {
             val r = try { probe(url, my) } catch (e: Exception) { Result(0, null, null, null, null, e.javaClass.simpleName) }
             main.post {
                 if (my != gen) return@post
@@ -75,7 +79,7 @@ object LiveProbe {
                         (r.error?.let { ", failed $it" } ?: "") + ", host ${host(url)}")
                 done(r)
             }
-        }.apply { name = "marquee-live-probe"; isDaemon = true }.start()
+        }
     }
 
     private class Got(val code: Int, val text: String?, val bytes: Long, val firstMs: Long, val ms: Long, val finalUrl: String)
@@ -159,7 +163,7 @@ object LiveProbe {
     /** Two language codes name the same language ("en", "eng", "en-US") */
     fun sameLang(a: String?, b: String?): Boolean {
         if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
-        fun three(l: String) = try { Locale.forLanguageTag(l.replace('_', '-')).isO3Language } catch (_: Exception) { l.lowercase() }
+        fun three(l: String) = try { Locale.forLanguageTag(l.replace('_', '-')).isO3Language } catch (err: Exception) { LogFile.failed("LiveProbe.three", err); l.lowercase() } // why: an unreadable value reads as the default
         return three(a).equals(three(b), ignoreCase = true)
     }
 

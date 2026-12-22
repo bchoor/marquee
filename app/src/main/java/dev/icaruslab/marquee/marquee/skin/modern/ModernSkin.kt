@@ -26,7 +26,7 @@ object ModernSkin : Skin {
     override val name = "Modern"
 
     private val look = CardLook(poster = 116 to 174, posterCompact = 110 to 165, wide = 240 to 135, wideCompact = 224 to 126,
-        radius = 12, gap = 16, posterName = true, logoOnArt = true)
+        radius = 12, gap = 16, logoOnArt = true)
 
     override fun hero(act: AppCompatActivity, tmdbScore: Boolean): HeroPart = ModernHero(act, tmdbScore)
 
@@ -35,6 +35,8 @@ object ModernSkin : Skin {
         // the blocks the source can ask for: ranked (numbers beside posters) and tiles (wide name tiles)
         Cards(items, wide || display == "tiles", onFocus, onOpen, compact = compact, below = below, resume = resume, look = look,
             display = display.takeIf { !resume && !below }.orEmpty(), spotlight = spotlight && !wide && !resume && !below && display.isEmpty())
+
+    override fun posterStep(compact: Boolean) = look.step(compact)
 
     override fun rowHeading(ctx: Context) = ctx.label("", 18f, bold = true).apply { setPadding(ctx.dp(16), 0, 0, ctx.dp(8)) }
 

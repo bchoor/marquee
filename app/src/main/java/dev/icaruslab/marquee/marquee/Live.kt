@@ -1,5 +1,6 @@
 package dev.icaruslab.marquee.marquee
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
 import dev.icaruslab.marquee.PlayerActivity
@@ -16,6 +17,9 @@ import timber.log.Timber
  * copy takes over when one fails. Copies the playlist marks [DOWN] are hidden.
  */
 object Live {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     /** The channel playlist: one pasted in Settings, else the build's own (none in the Play build) */
     val playlist: String get() = Prefs.text("live_playlist")
     const val RECENT = "Recent"
@@ -80,8 +84,6 @@ object Live {
     @Volatile var groups: List<Group> = emptyList(); private set
     /** Every group, on or off */
     @Volatile var allGroups: List<Group> = emptyList(); private set
-    /** A side-menu page picked while watching: Home opens it once Live has closed */
-    @Volatile var goTo: String? = null
 
     private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 
@@ -91,7 +93,7 @@ object Live {
     /** Playlists added in Live TV's right pane (one M3U address a line); each is its own playlist, named by its host */
     fun extras(): List<String> = Store.liveAdded().values.toList()
     fun addExtra(url: String) = Store.addLivePlaylist(extraName(url), url)
-    private fun extraName(url: String) = try { java.net.URI(url).host.orEmpty() } catch (_: Exception) { "" }.ifEmpty { url }
+    private fun extraName(url: String) = try { java.net.URI(url).host.orEmpty() } catch (err: Exception) { LogFile.failed("Live.extraName", err); "" }.ifEmpty { url } // why: an unreadable value reads as the default
 
     /** The text kept for each playlist: ours, then the added ones */
     private val texts = LinkedHashMap<String, Pair<String, String>>()
@@ -105,21 +107,34 @@ object Live {
         else l.replaceFirst("#EXTINF:-1", "#EXTINF:-1 group-title=\"$name / Other\"")
     }
 
+    /** Each playlist's address and the copy of it kept on the TV: ours, then the added ones */
+    private fun kept(ctx: Context) = listOf(playlist to cache(ctx)) + extras().map { it to cacheExtra(ctx, it) }
+
+    /**
+     * The playlists kept on the TV, read and parsed when nothing is loaded yet; true when they were. The one way
+     * in for Home's Live TV row and Live TV itself, so both see the same channels (every playlist, same ids).
+     */
+    @Synchronized private fun readKept(ctx: Context): Boolean {
+        val all = kept(ctx)
+        if (channels.isNotEmpty() || all.none { it.second.exists() }) return false
+        texts.clear()
+        for ((url, file) in all) if (file.exists()) try { texts[url] = (if (url == playlist) OURS else extraName(url)) to file.readText() } catch (err: Exception) { LogFile.failed("Live.readKept", err) }
+        try { reparse() } catch (err: Exception) { LogFile.failed("Live.readKept", err) }
+        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
+        return true
+    }
+
     /**
      * The playlists from the last run (if any; [cached] runs once they are read), then fresh copies from the servers.
      * All are read and parsed off the main thread.
      */
     fun load(ctx: Context, cached: () -> Unit = {}, done: (fresh: Boolean) -> Unit) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        val all = listOf(playlist to cache(ctx)) + extras().map { it to cacheExtra(ctx, it) }
-        Thread {
-            if (channels.isEmpty() && all.any { it.second.exists() }) {
-                texts.clear()
-                for ((url, file) in all) if (file.exists()) try { texts[url] = (if (url == playlist) OURS else extraName(url)) to file.readText() } catch (_: Exception) {}
-                try { reparse() } catch (_: Exception) {}
-                if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("playlist read and parsed (${channels.size} channels) on ${Thread.currentThread().name}")
-                main.post { cached() }
-            }
+        val all = kept(ctx)
+        work.launch {
+            // read now, or already in (Home's Live TV row read them): Live TV can start on them before the fresh copies land
+            readKept(ctx)
+            if (channels.isNotEmpty()) main.post { cached() }
             var ok = false
             for ((url, file) in all) {
                 val got = try {
@@ -127,12 +142,12 @@ object Live {
                         val body = r.body?.string()
                         if (r.isSuccessful && body != null && body.contains("#EXTINF")) { file.writeText(body); texts[url] = (if (url == playlist) OURS else extraName(url)) to body; true } else false
                     }
-                } catch (_: Exception) { false }
+                } catch (err: Exception) { LogFile.failed("Live.load", err); false } // why: not reachable: the kept copy stays
                 if (url == playlist) ok = got
             }
-            try { reparse() } catch (_: Exception) {}
+            try { reparse() } catch (err: Exception) { LogFile.failed("Live.load", err) } // why: a bad copy leaves the last good channel list
             main.post { done(ok) }
-        }.apply { name = "marquee-live-load" }.start()
+        }
     }
 
     private val resRx = Regex("""\[(\d{3,4})p]""")
@@ -198,13 +213,15 @@ object Live {
      * Reads the playlist kept on the TV when Live TV has not loaded it yet; runs off the main thread.
      */
     suspend fun recentCards(ctx: Context): List<Item> = offMain {
-        if (channels.isEmpty()) cache(ctx).takeIf { it.exists() }?.let { parse(it.readText()) }
+        readKept(ctx)
         recent().filter { it.copies.isNotEmpty() }.take(10)
             .map { c ->
                 // the picture: the playlist's logo, else the guide's for the channel; the programme on now and how far in it is, from the guide
                 val now = Epg.nowNext(c.tvg).first
+                // "Squawk Box · 32 min left", as Continue watching says what is left
+                val left = now?.let { Session.leftText(((it.stop - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)) }.orEmpty()
                 Item(c.id, TYPE, c.name, c.logo.ifEmpty { Epg.icon(c.tvg) }, now?.icon.orEmpty(), "", "",
-                    progress = now?.elapsed() ?: 0f, subtitle = now?.title ?: c.group)
+                    progress = now?.elapsed() ?: 0f, subtitle = listOf(now?.title ?: c.group, left).filter { it.isNotEmpty() }.joinToString(" · "), left = left)
             }
     }
 

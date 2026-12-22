@@ -17,14 +17,16 @@ object RowPlan {
 
     class Planned(val title: String, val wide: Boolean, val kind: String, val cards: Int)
 
-    /** The page's kept layout, or its fixed top rows when none was kept yet */
-    fun read(page: String): List<Planned> = kept(page).ifEmpty { fixed(page) }
+    /** The page's kept layout (its fixed top rows when none was kept yet); Live TV is in it whenever a channel was watched */
+    fun read(page: String): List<Planned> = kept(page).ifEmpty { fixed(page) }.let { plan ->
+        plan + fixed(page).filter { f -> f.title == HomeActivity.LIVE_ROW && plan.none { it.title == f.title } }
+    }
 
     private fun kept(page: String): List<Planned> = try {
         JSONArray(Prefs.text("row_plan_$page").ifEmpty { "[]" }).objects().map {
             Planned(it.optString("t"), it.optBoolean("w"), it.optString("k"), it.optInt("n", 6))
         }.filter { it.title.isNotEmpty() }
-    } catch (_: Exception) { emptyList() }
+    } catch (err: Exception) { LogFile.failed("RowPlan.kept", err); emptyList() } // why: an unreadable value reads as the default
 
     fun write(page: String, rows: List<Row>) {
         val a = JSONArray()
@@ -65,7 +67,7 @@ object RowPlan {
                     o.optDouble("progress", 0.0).toFloat(), t("videoId"), t("subtitle"), t("rating"), t("left"), t("episode"))
             }, r.optBoolean("w"), r.optString("k"), r.optBoolean("h", true), r.optInt("c", -1), r.optString("d"))
         }.filter { it.title.isNotEmpty() && it.items.isNotEmpty() }.associateBy { it.title }
-    } catch (_: Exception) { emptyMap() }
+    } catch (err: Exception) { LogFile.failed("RowPlan.readCards", err); emptyMap() } // why: an unreadable kept layout: rows are planned fresh
 
     fun keepCards(page: String, rows: List<Row>) {
         if (!::cards.isInitialized) return

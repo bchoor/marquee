@@ -41,6 +41,10 @@ type Scrubber interface {
 	ServePartPut(w http.ResponseWriter, r *http.Request, key string)
 	// ServePart handles GET /scrub/{fileKey}.part.bif: the pictures made so far, or 404.
 	ServePart(w http.ResponseWriter, r *http.Request, key string)
+	// ServeTimes handles GET /scrub/{fileKey}.times and .part.times: the real time of each picture's keyframe, or 404.
+	ServeTimes(w http.ResponseWriter, r *http.Request, fileKey string, part bool)
+	// ServeTimesPut handles PUT /scrub/{fileKey}.times and .part.times: the same, handed in beside the pictures.
+	ServeTimesPut(w http.ResponseWriter, r *http.Request, fileKey string, part bool)
 	// ServeCancel handles DELETE /scrub/{fileKey}, which older clients still send: 200, nothing to do.
 	ServeCancel(w http.ResponseWriter, r *http.Request, fileKey string)
 	// Sets and Clear serve the admin page's Scrub pictures.
@@ -252,6 +256,14 @@ func (s *server) scrubPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	if k, p, ok := timesName(name); ok {
+		if !fileKeyRE.MatchString(k) {
+			writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "bad fileKey"})
+			return
+		}
+		s.Scrub.ServeTimesPut(w, r, k, p)
+		return
+	}
 	key, part := strings.CutSuffix(name, ".part.bif")
 	if !part {
 		key = strings.TrimSuffix(name, ".bif")
@@ -277,6 +289,14 @@ func (s *server) scrub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	if k, p, ok := timesName(name); ok {
+		if !fileKeyRE.MatchString(k) {
+			writeJSON(w, http.StatusBadRequest, "no-store", map[string]string{"error": "bad fileKey"})
+			return
+		}
+		s.Scrub.ServeTimes(w, r, k, p)
+		return
+	}
 	var key string
 	var bif, part bool
 	switch {
@@ -301,6 +321,15 @@ func (s *server) scrub(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.Scrub.ServeStatus(w, r, key)
 	}
+}
+
+// timesName splits "<fileKey>.times" / "<fileKey>.part.times" (the keyframe times beside a set's pictures).
+func timesName(name string) (key string, part, ok bool) {
+	if k, found := strings.CutSuffix(name, ".part.times"); found {
+		return k, true, true
+	}
+	k, found := strings.CutSuffix(name, ".times")
+	return k, false, found
 }
 
 func writeJSON(w http.ResponseWriter, status int, cache string, v any) {

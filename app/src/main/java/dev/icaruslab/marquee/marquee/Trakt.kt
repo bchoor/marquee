@@ -32,8 +32,9 @@ object Trakt {
     private val http by lazy { Api.http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
 
     /** api.trakt.tv, or a stand-in in a debug build's test */
-    private val api get() = Prefs.text("test_trakt_api").ifEmpty { "https://api.trakt.tv" }
-    private val site get() = Prefs.text("test_trakt_api").ifEmpty { "https://trakt.tv" }
+    // a stand-in address for checks, debug builds only (BuildConfig.DEBUG first, so release builds drop it)
+    private val api get() = if (BuildConfig.DEBUG) Prefs.text("test_trakt_api").ifEmpty { "https://api.trakt.tv" } else "https://api.trakt.tv"
+    private val site get() = if (BuildConfig.DEBUG) Prefs.text("test_trakt_api").ifEmpty { "https://trakt.tv" } else "https://trakt.tv"
 
     val clientId get() = Prefs.text("trakt_client_id").trim().ifEmpty { Keys.traktId }
     private val clientSecret get() = Prefs.text("trakt_client_secret").trim()
@@ -57,7 +58,7 @@ object Trakt {
 
     private fun tokenKey(profile: String) = "trakt_token:$profile"
     private fun token(profile: String): Token? = Prefs.text(tokenKey(profile)).takeIf { it.isNotEmpty() }?.let {
-        try { JSONObject(it).let { o -> Token(o.getString("access"), o.optString("refresh"), o.optLong("expires"), o.optString("user")) } } catch (_: Exception) { null }
+        try { JSONObject(it).let { o -> Token(o.getString("access"), o.optString("refresh"), o.optLong("expires"), o.optString("user")) } } catch (err: Exception) { LogFile.failed("Trakt.token", err); null } // why: an unreadable value reads as the default
     }
     /** A new token is on disk before the call returns (always off the main thread), so a sign-in survives the app
      *  being stopped right after it; a sign-out (main thread) is written in the background */
@@ -69,16 +70,12 @@ object Trakt {
     /** The current profile is signed in to Trakt on this TV */
     val signedIn get() = available && token(Extensions.profile) != null
     /** Debug logs only: whether [profile] has a sign-in on this TV */
-    /** [profile]'s Trakt name; "" when it isn't signed in here */
-    fun userOf(profile: String) = if (available) token(profile)?.user.orEmpty() else ""
     fun signedInAs(profile: String) = available && token(profile) != null
     /** The current profile's Trakt name; "" when it isn't signed in here */
     val userName get() = if (available) token(Extensions.profile)?.user.orEmpty() else ""
 
     /** A profile's Trakt picture ("" = the main profile); "" when none is known */
     fun avatar(profile: String) = Prefs.text("trakt_avatar:$profile")
-    /** A profile disconnected from Trakt loses its picture too (the household learns it) */
-    fun avatarGone(profile: String) { if (avatar(profile).isNotEmpty()) { Prefs.setText("trakt_avatar:$profile", ""); Household.changed() } }
 
     private fun fromOAuth(o: JSONObject, user: String = ""): Token? {
         val access = o.optString("access_token").takeIf { it.isNotEmpty() } ?: return null
@@ -109,9 +106,9 @@ object Trakt {
             listOf("movies" to "movie", "shows" to "show").map { (path, key) ->
                 async {
                     if (BuildConfig.DEBUG) Timber.tag("MarqueeCalls").i("trakt /people/$path")
-                    val a = try { send("GET", "/people/$person/$path") } catch (_: Exception) { null }
+                    val a = try { send("GET", "/people/$person/$path") } catch (err: Exception) { LogFile.failed("Trakt.personIds", err); null } // why: no answer leaves this part out; the screen shows what it has
                     if (a?.code != 200) return@async emptyList<Pair<String, String>>()
-                    val j = try { JSONObject(a.body) } catch (_: Exception) { return@async emptyList<Pair<String, String>>() }
+                    val j = try { JSONObject(a.body) } catch (err: Exception) { LogFile.failed("Trakt.personIds", err); return@async emptyList<Pair<String, String>>() } // why: an unreadable value reads as the default
                     // crew comes grouped by department ("directing": [...])
                     val crew = j.optJSONObject("crew")?.let { c -> c.keys().asSequence().toList().flatMap { c.optJSONArray(it).objects() } }.orEmpty()
                     val all = j.optJSONArray("cast").objects() + crew
@@ -127,21 +124,40 @@ object Trakt {
 
     private val refreshing = Mutex()
 
-    /** [profile]'s access token, refreshed first when it runs out within a day (or when [force]) */
-    private suspend fun bearer(profile: String, force: Boolean = false): String? = refreshing.withLock {
+    /**
+     * [profile]'s access token; renewed only when Trakt refused it ([stale]: the token that was refused, 401).
+     * Each renewal retires the refresh token, so there is one renewal at a time, and a call that waited for one
+     * takes the token it got. A network error or a busy Trakt keeps the sign-in; only Trakt refusing the refresh
+     * token itself ends it, and the TV then says so ([lost]).
+     */
+    private suspend fun bearer(profile: String, stale: String? = null): String? = refreshing.withLock {
         val t = token(profile) ?: return null
-        if (!force && t.expires - System.currentTimeMillis() > 86_400_000L) return t.access
+        // a renewal that finished while this call waited already gave a fresh token
+        if (stale == null || t.access != stale) return t.access
         if (t.refresh.isEmpty()) return t.access
         val a = try {
             send("POST", "/oauth/token", JSONObject().put("refresh_token", t.refresh).app()
                 .put("redirect_uri", "urn:ietf:wg:oauth:2.0:oob").put("grant_type", "refresh_token"))
-        } catch (_: Exception) { return t.access }
+        } catch (err: Exception) { LogFile.failed("Trakt.bearer", err); Timber.tag("MarqueeTrakt").i("renew: no answer, kept"); return t.access }
         when {
             a.code == 200 -> fromOAuth(JSONObject(a.body), t.user)?.also { keep(profile, it) }?.access ?: t.access
-            a.code == 400 || a.code == 401 -> { keep(profile, null); null } // refused for good: sign in again
-            else -> t.access
+            a.code == 400 || a.code == 401 -> {
+                Timber.tag("MarqueeTrakt").i("renew refused (${a.code}): ${Extensions.profileLabel(profile)} signed out")
+                keep(profile, null)
+                Prefs.setText(LOST + profile, System.currentTimeMillis().toString())
+                null
+            }
+            else -> { Timber.tag("MarqueeTrakt").i("renew: Trakt answered ${a.code}, kept"); t.access }
         }
     }
+
+    /** When Trakt ended [profile]'s sign-in on this TV (millis), until it signs in again or signs out; 0 when it didn't */
+    fun lost(profile: String = Extensions.profile): Long = if (available) Prefs.text(LOST + profile).toLongOrNull() ?: 0L else 0L
+    private const val LOST = "trakt_lost:"
+    /** The sign-out has not been told yet on this profile; telling it once marks it told */
+    fun lostUntold(profile: String = Extensions.profile) = lost(profile).let { it > 0 && Prefs.text(TOLD + profile) != it.toString() }
+    fun toldLost(profile: String = Extensions.profile) = Prefs.setText(TOLD + profile, lost(profile).toString())
+    private const val TOLD = "trakt_lost_told:"
 
     /** A call as [profile]; null when it isn't signed in. A 401 refreshes the token and tries once more */
     private suspend fun user(method: String, path: String, body: JSONObject? = null, profile: String = Extensions.profile): Answer? {
@@ -149,7 +165,7 @@ object Trakt {
         val b = bearer(profile) ?: return null
         val a = send(method, path, body, b)
         if (a.code != 401) return a
-        val again = bearer(profile, force = true) ?: return a
+        val again = bearer(profile, stale = b) ?: return a
         return send(method, path, body, again)
     }
 
@@ -164,7 +180,7 @@ object Trakt {
             if (a.code != 200) return@withContext null
             JSONObject(a.body).let { Code(it.optString("user_code"), it.optString("verification_url").ifEmpty { "$site/activate" }, it.optString("device_code"), it.optInt("interval", 5).coerceIn(1, 30)) }
                 .takeIf { it.user.isNotEmpty() }
-        } catch (_: Exception) { null }
+        } catch (err: Exception) { LogFile.failed("Trakt.startSignIn", err); null } // why: no answer leaves this part out; the screen shows what it has
     }
 
     /** One check of a sign-in: "pending", "done", or "stop" (refused, expired or cancelled on trakt.tv) */
@@ -175,25 +191,27 @@ object Trakt {
                 200 -> {
                     val t = fromOAuth(JSONObject(a.body)) ?: return@withContext "stop"
                     keep(profile, t)
+                    Prefs.setText(LOST + profile, "")
                     loadAccount(profile)
                     "done"
                 }
                 400, 429 -> "pending"
                 else -> "stop"
             }
-        } catch (_: Exception) { "pending" }
+        } catch (err: Exception) { LogFile.failed("Trakt.pollSignIn", err); "pending" } // why: no answer yet: the sign-in keeps polling
     }
 
     /** Forgets the current profile's sign-in on this TV */
     fun signOut(p: String = Extensions.profile) {
+        Prefs.setText(LOST + p, "")
         val t = token(p) ?: return
         keep(p, null)
-        scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).app()) } catch (_: Exception) {} }
+        scope.launch { try { send("POST", "/oauth/revoke", JSONObject().put("token", t.access).app()) } catch (err: Exception) { LogFile.failed("sign-out revoke", err) } }
     }
 
     /** Reads [profile]'s Trakt name and picture (/users/settings) */
     private suspend fun loadAccount(profile: String): Boolean {
-        val a = try { user("GET", "/users/settings", profile = profile) } catch (_: Exception) { null } ?: return false
+        val a = try { user("GET", "/users/settings", profile = profile) } catch (err: Exception) { LogFile.failed("Trakt.loadAccount", err); null } ?: return false // why: no answer leaves this part out; the screen shows what it has
         if (a.code != 200) return false
         val u = JSONObject(a.body).optJSONObject("user") ?: return false
         val name = u.optString("name").takeIf { it.isNotEmpty() && it != "null" } ?: u.optString("username")
@@ -239,15 +257,49 @@ object Trakt {
     /** The profile's watchlist (My List when signed in to Trakt), newest first; null when Trakt didn't answer */
     suspend fun watchlist(): List<Item>? = if (!signedIn) null else withContext(Dispatchers.IO) {
         flush()
-        val a = try { user("GET", "/sync/watchlist") } catch (_: Exception) { null } ?: return@withContext null
+        val a = try { user("GET", "/sync/watchlist") } catch (err: Exception) { LogFile.failed("Trakt.watchlist", err); null } ?: return@withContext null // why: no answer leaves this part out; the screen shows what it has
         if (a.code != 200) return@withContext null
-        val arr = try { JSONArray(a.body) } catch (_: Exception) { return@withContext null }
+        val arr = try { JSONArray(a.body) } catch (err: Exception) { LogFile.failed("Trakt.watchlist", err); return@withContext null } // why: an unreadable value reads as the default
         (0 until arr.length()).mapNotNull { i ->
             val e = arr.optJSONObject(i) ?: return@mapNotNull null
             val type = when (e.optString("type")) { "movie" -> "movie"; "show" -> "series"; else -> return@mapNotNull null }
             val m = e.optJSONObject(if (type == "movie") "movie" else "show") ?: return@mapNotNull null
             card(m, type)?.let { it to e.optString("listed_at") }
         }.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /**
+     * Titles Trakt lists as related to one film or show, by its IMDb id, best first (Trakt's own order). Empty when
+     * Trakt has no key, doesn't answer or knows no related titles. No sign-in needed.
+     */
+    suspend fun related(imdb: String, type: String): List<Item> = if (!available || !imdb.startsWith("tt")) emptyList() else withContext(Dispatchers.IO) {
+        list("/${if (type == "series") "shows" else "movies"}/$imdb/related?limit=$RELATED_MAX", type, public = true)
+    }
+
+    /** How many related titles are asked for */
+    private const val RELATED_MAX = 30
+
+    /**
+     * What the profile watched, films and shows, each with its language and genres (Trakt's full records), for
+     * [Taste]; null when not signed in or Trakt didn't answer
+     */
+    suspend fun watched(): List<Item>? = if (!signedIn) null else withContext(Dispatchers.IO) {
+        val got = listOf("movies" to "movie", "shows" to "series").map { (path, type) ->
+            val a = try { user("GET", "/sync/watched/$path?extended=full,noseasons") } catch (err: Exception) { LogFile.failed("Trakt.watched", err); null } // why: no answer leaves the taste as it was
+            if (a?.code != 200) return@withContext null
+            val arr = try { JSONArray(a.body) } catch (err: Exception) { LogFile.failed("Trakt.watched", err); return@withContext null } // why: an unreadable answer leaves the taste as it was
+            arr.objects().mapNotNull { e -> e.optJSONObject(if (type == "movie") "movie" else "show")?.let { card(it, type) } }
+        }
+        got.flatten()
+    }
+
+    /** Trakt's own picks for the profile, films and shows taken in turn, with their language and genres; empty when not signed in */
+    suspend fun forYou(): List<Item> = if (!signedIn) emptyList() else withContext(Dispatchers.IO) {
+        coroutineScope {
+            listOf("movies" to "movie", "shows" to "series").map { (path, type) ->
+                async { list("/recommendations/$path?limit=40&ignore_collected=true&ignore_watchlisted=true&extended=full", type, public = false) }
+            }.awaitAll().let { mix(it) }.distinctBy { it.id }
+        }
     }
 
     /** Movies and shows taken in turn, so one row shows both */
@@ -261,9 +313,9 @@ object Trakt {
     const val TRENDING = "Trending"
 
     private suspend fun list(path: String, type: String, public: Boolean): List<Item> {
-        val a = try { if (public) send("GET", path) else user("GET", path) } catch (_: Exception) { null } ?: return emptyList()
+        val a = try { if (public) send("GET", path) else user("GET", path) } catch (err: Exception) { LogFile.failed("Trakt.list", err); null } ?: return emptyList() // why: no answer leaves this part out; the screen shows what it has
         if (a.code != 200) return emptyList()
-        val arr = try { JSONArray(a.body) } catch (_: Exception) { return emptyList() }
+        val arr = try { JSONArray(a.body) } catch (err: Exception) { LogFile.failed("Trakt.list", err); return emptyList() } // why: an unreadable value reads as the default
         val key = if (type == "series") "show" else "movie"
         return (0 until arr.length()).mapNotNull { i ->
             val e = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -277,7 +329,9 @@ object Trakt {
         if (!tt.startsWith("tt")) return null
         return Item(id = tt, type = type, name = m.optString("title"), poster = "https://images.metahub.space/poster/medium/$tt/img",
             background = "https://images.metahub.space/background/medium/$tt/img", description = m.optString("overview").takeIf { it != "null" }.orEmpty(),
-            year = m.optInt("year").takeIf { it > 0 }?.toString().orEmpty())
+            year = m.optInt("year").takeIf { it > 0 }?.toString().orEmpty(),
+            lang = m.optString("language").takeIf { it != "null" }.orEmpty(),
+            genres = m.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.optString(it) } }.orEmpty())
     }
 
     // ---- Changes sent to Trakt, kept until Trakt takes them ----
@@ -300,7 +354,7 @@ object Trakt {
                 val a = if (token(profile) == null) null else user(job.optString("method"), job.optString("path"), job.optJSONObject("body"), profile)
                 // taken, or refused for good (a title Trakt doesn't know): either way it is done with
                 a == null || a.code < 300 || (a.code in 400..499 && a.code != 401 && a.code != 408 && a.code != 429)
-            } catch (_: Exception) { false }
+            } catch (err: Exception) { LogFile.failed("Trakt.flush", err); false } // why: an unsent job stays queued and goes on the next run
             if (!ok) return@withLock
             if (LogFile.debugLogging) Timber.tag("MarqueeTrakt").d("sent row $n ${job.optString("path")} as ${profile.ifEmpty { "main" }}: ${job.optJSONObject("body")?.toString()?.take(120)}")
             Store.queueDone(n)
@@ -342,6 +396,9 @@ object Trakt {
         if (on) WatchState.playbackId(if (item.type == "movie") item.id.substringBefore(':') else videoId)?.let { queue("DELETE", "/sync/playback/$it", JSONObject()) }
     }
 
+    /** Removed from Continue watching: the title's paused spots (their Trakt ids) go from Trakt too */
+    fun dropPaused(playbackIds: Collection<Long>) { for (id in playbackIds) queue("DELETE", "/sync/playback/$id", JSONObject()) }
+
     /** The title Trakt was last told is playing (start), so the 5 s reports send it once */
     @Volatile private var started = ""
 
@@ -374,7 +431,7 @@ object Trakt {
     private val thumbs: MutableMap<String, String> get() {
         if (thumbsOf != Extensions.profile) {
             thumbMap.clear()
-            try { val o = JSONObject(Prefs.text(thumbsKey()).ifEmpty { "{}" }); o.keys().forEach { k -> thumbMap[k] = o.optString(k) } } catch (_: Exception) {}
+            try { val o = JSONObject(Prefs.text(thumbsKey()).ifEmpty { "{}" }); o.keys().forEach { k -> thumbMap[k] = o.optString(k) } } catch (err: Exception) { LogFile.failed("Trakt.playing", err) } // why: unreadable thumbs: the profile starts with none
             thumbsOf = Extensions.profile
         }
         return thumbMap
@@ -387,7 +444,8 @@ object Trakt {
 
     /** Poster rows that show thumbs: told (on the main thread) which IMDb ids changed, so only those cards redraw */
     val thumbWatchers = java.util.concurrent.CopyOnWriteArraySet<(Set<String>) -> Unit>()
-    private fun thumbsChanged(ids: Set<String>) {
+    /** Also told when a title's watched mark changes, since the same card line shows both */
+    fun thumbsChanged(ids: Set<String>) {
         if (ids.isEmpty()) return
         android.os.Handler(android.os.Looper.getMainLooper()).post { thumbWatchers.forEach { it(ids) } }
     }
@@ -409,9 +467,9 @@ object Trakt {
         if (!signedIn) return@withContext false
         val fresh = HashMap<String, String>()
         for (kind in listOf("movies", "shows")) {
-            val a = try { user("GET", "/sync/ratings/$kind") } catch (_: Exception) { null }
+            val a = try { user("GET", "/sync/ratings/$kind") } catch (err: Exception) { LogFile.failed("Trakt.loadThumbs", err); null } // why: no answer leaves this part out; the screen shows what it has
             if (a == null || a.code != 200) return@withContext false
-            val arr = try { JSONArray(a.body) } catch (_: Exception) { return@withContext false }
+            val arr = try { JSONArray(a.body) } catch (err: Exception) { LogFile.failed("Trakt.loadThumbs", err); return@withContext false } // why: an unreadable value reads as the default
             for (i in 0 until arr.length()) {
                 val e = arr.optJSONObject(i) ?: continue
                 val tt = (e.optJSONObject("movie") ?: e.optJSONObject("show"))?.optJSONObject("ids")?.optString("imdb").orEmpty()
@@ -450,7 +508,7 @@ object Trakt {
                             o.optJSONObject("episode")?.let { "$tt:${it.optInt("season")}:${it.optInt("number")}" }
                         }
                     if (id == null || !id.startsWith("tt")) continue
-                    val at = try { java.time.Instant.parse(o.optString("paused_at")).toEpochMilli() } catch (_: Exception) { 0L }
+                    val at = try { java.time.Instant.parse(o.optString("paused_at")).toEpochMilli() } catch (err: Exception) { LogFile.failed("Trakt.progress", err); 0L } // why: an unreadable value reads as the default
                     spots += Triple(id, (o.optDouble("progress") / 100).toFloat(), at)
                     val pct = (o.optDouble("progress") / 100).toFloat().coerceIn(0f, 1f)
                     val isEp = kind == "episodes"
@@ -486,6 +544,6 @@ object Trakt {
                 if (arr.length() < 500) break
             }
             Progress(spots.sortedByDescending { it.third }, pids, watched, cards.sortedByDescending { it.second })
-        } catch (_: Exception) { null }
+        } catch (err: Exception) { LogFile.failed("Trakt.progress", err); null } // why: no answer leaves this part out; the screen shows what it has
     }
 }

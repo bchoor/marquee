@@ -127,7 +127,7 @@ object Store {
         m.forEach { (k, v) -> marks[k] = v }
         synchronized(queue) {
             d.rawQuery("SELECT n, job FROM trakt_queue ORDER BY n", null).use { c ->
-                while (c.moveToNext()) try { queue += c.getLong(0) to JSONObject(c.getString(1)) } catch (_: Exception) {}
+                while (c.moveToNext()) try { queue += c.getLong(0) to JSONObject(c.getString(1)) } catch (err: Exception) { LogFile.failed("Store.load", err) } // why: an unreadable queued item is dropped; the rest still go
             }
             queueNext = (queue.lastOrNull()?.first ?: 0L) + 1
         }
@@ -418,7 +418,7 @@ object Store {
                         }, SQLiteDatabase.CONFLICT_IGNORE)
                         counts.merge("marks", 1, Int::plus)
                     }
-                    "trakt_queue" -> try { JSONArray(Prefs.text(k).ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }.let { a ->
+                    "trakt_queue" -> try { JSONArray(Prefs.text(k).ifEmpty { "[]" }) } catch (err: Exception) { LogFile.failed("Store.migrate", err); JSONArray() }.let { a -> // why: an unreadable value reads as the default
                         for (i in 0 until a.length()) {
                             val job = a.optJSONObject(i) ?: continue
                             d.insert("trakt_queue", null, ContentValues().apply { put("job", job.toString()) })
@@ -456,5 +456,5 @@ object Store {
         if (LogFile.debugLogging) Timber.tag(TAG).d("migrated ${old.sorted().joinToString(",")}: $counts")
     }
 
-    private fun json(t: String) = try { JSONObject(t.ifEmpty { "{}" }) } catch (_: Exception) { null }
+    private fun json(t: String) = try { JSONObject(t.ifEmpty { "{}" }) } catch (err: Exception) { LogFile.failed("Store.json", err); null } // why: an unreadable value reads as the default
 }

@@ -20,6 +20,8 @@ ffmpeg -loglevel error -f lavfi -i color=c=orange:size=200x100 -frames:v 1 "$WOR
 printf '1\n00:00:01,000 --> 00:00:30,000\nStand-in line\n' > "$WORK/s.srt"
 SUBS=""; MAPS="-map 0:v"; for k in $(seq 1 15); do SUBS="$SUBS -i $WORK/s.srt"; MAPS="$MAPS -map $k:s"; done
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25:duration=20 $SUBS $MAPS -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -c:s mov_text -movflags +faststart "$WORK/film.mp4"
+# pad past the player's 1 MB "too small for a film" floor with an empty mp4 free box
+python3 -c "import struct,sys; f=open(sys.argv[1],'ab'); f.write(struct.pack('>I',8+700000)+b'free'+bytes(700000))" "$WORK/film.mp4"
 BASE="http://10.0.2.2:8096"
 { echo "#EXTM3U"
   for k in $(seq 1 12); do echo "#EXTINF:-1 tvg-id=\"c1\" tvg-logo=\"$BASE/logo.png\" group-title=\"US News\",Channel 1"; echo "$BASE/test.mp4?copy=$k"; done
@@ -27,7 +29,8 @@ BASE="http://10.0.2.2:8096"
   for n in $(seq -w 1 11); do echo "#EXTINF:-1 tvg-id=\"g$n\" group-title=\"Group $n\",Group channel $n"; echo "$BASE/test.mp4"; done
   for n in $(seq -w 1 13); do echo "#EXTINF:-1 tvg-id=\"p$n\" group-title=\"Playlist $n / News\",Playlist channel $n"; echo "$BASE/test.mp4"; done
 } > "$WORK/playlist.m3u"
-S=$(date -u -d '-30 min' +%Y%m%d%H%M%S); E=$(date -u -d '+90 min' +%Y%m%d%H%M%S)
+# guide times from the emulator clock (it can differ from this machine's)
+NOW=$($A shell date -u +%s </dev/null | tr -d '\r'); S=$(date -u -d @$((NOW-1800)) +%Y%m%d%H%M%S); E=$(date -u -d @$((NOW+5400)) +%Y%m%d%H%M%S)
 printf '<?xml version="1.0"?><tv><programme start="%s +0000" stop="%s +0000" channel="c1"><title>Stand-in News Hour</title><sub-title>Top stories</sub-title><desc>A bright picture behind the Info card.</desc></programme></tv>' "$S" "$E" | gzip > "$WORK/epg.xml.gz"
 python3 -m http.server 8096 --directory "$WORK" </dev/null >/dev/null 2>&1 &
 SERVER=$!
@@ -80,7 +83,8 @@ check S2c groups "groups (12 + 14 playlists)"
 # Down row (cards), then its TV guide button
 $A logcat -c; key 20; sleep 0.6; keys 22 12; keys 21 12
 check S2d down "Down row (12)"
-$A logcat -c; key 19; sleep 0.3; key 22 22; sleep 0.3; key 23; sleep 0.8; keys 20 18; keys 19 18; key 4; sleep 0.4
+# the Down row hides after 8 s; wait it out, reopen it, Up to its buttons, right to TV guide
+sleep 9; $A logcat -c; key 20; sleep 0.6; key 19; sleep 0.4; key 22 22; sleep 0.4; key 23; sleep 1.2; keys 20 18; keys 19 18; key 4; sleep 0.4
 check S2e guide "TV guide (16)"
 
 # S3: Hold OK menu with 30 rows

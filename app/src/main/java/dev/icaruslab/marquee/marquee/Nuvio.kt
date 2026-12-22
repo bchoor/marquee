@@ -28,7 +28,7 @@ import timber.log.Timber
 object Nuvio {
     private const val OFFICIAL = "https://api.nuvio.tv/.well-known/nuvio"
     /** Nuvio's own discovery file; a debug build can be pointed at a stand-in (tools/screens/tests/nuvio-account.sh) */
-    private val DISCOVERY get() = Prefs.text("test_nuvio").takeIf { dev.icaruslab.marquee.BuildConfig.DEBUG && it.isNotEmpty() } ?: OFFICIAL
+    private val DISCOVERY get() = if (dev.icaruslab.marquee.BuildConfig.DEBUG) Prefs.text("test_nuvio").ifEmpty { OFFICIAL } else OFFICIAL
     private val JSON = "application/json".toMediaType()
     private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build() }
     private val refreshing = Mutex()
@@ -52,7 +52,7 @@ object Nuvio {
     val profiles: List<Profile>
         get() {
             if (!signedIn) return emptyList()
-            val a = try { JSONArray(Prefs.text("nuvio_profiles").ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+            val a = try { JSONArray(Prefs.text("nuvio_profiles").ifEmpty { "[]" }) } catch (err: Exception) { LogFile.failed("Nuvio", err); JSONArray() } // why: an unreadable value reads as the default
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                 Profile(it.optInt("index"), it.optString("key"), it.optString("name"), it.optString("avatar"),
                     it.optString("color"), it.optBoolean("pin"), it.optBoolean("primaryAddons"))
@@ -88,7 +88,7 @@ object Nuvio {
     private fun message(text: String): String = try {
         val o = JSONObject(text)
         o.optString("msg").ifEmpty { o.optString("message") }.ifEmpty { o.optString("error_description") }.ifEmpty { o.optString("error") }
-    } catch (_: Exception) { "" }
+    } catch (err: Exception) { LogFile.failed("Nuvio.message", err); "" } // why: an unreadable value reads as the default
 
     private fun keep(o: JSONObject) {
         val a = o.optString("access_token")
@@ -100,9 +100,13 @@ object Nuvio {
         o.optJSONObject("user")?.optString("email")?.takeIf { it.isNotEmpty() }?.let { Prefs.setText("nuvio_email", it) }
     }
 
-    /** A token good for a while yet: refreshed first when it runs out within a minute */
-    private suspend fun token(force: Boolean = false): String = refreshing.withLock {
-        if (!force && access.isNotEmpty() && System.currentTimeMillis() < expires - 60_000) return@withLock access
+    /**
+     * A token good for a while yet: refreshed first when it runs out within a minute, or when Nuvio refused it
+     * ([stale]: the token that was refused). One refresh at a time; a call that waited for one takes the token it got.
+     */
+    private suspend fun token(stale: String? = null): String = refreshing.withLock {
+        if (stale != null && access.isNotEmpty() && access != stale) return@withLock access
+        if (stale == null && access.isNotEmpty() && System.currentTimeMillis() < expires - 60_000) return@withLock access
         val (code, text) = withContext(Dispatchers.IO) { call("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refresh), null) }
         if (code in 400..499) { forget(); throw ApiError("Nuvio session ended: sign in again") }
         if (code !in 200..299) throw ApiError("Nuvio answered $code")
@@ -112,8 +116,9 @@ object Nuvio {
 
     /** A signed-in call; a refused token is refreshed and the call made once more */
     private suspend fun authed(path: String, body: JSONObject?, method: String = "POST"): String = withContext(Dispatchers.IO) {
-        var (code, text) = call(path, body, token(), method)
-        if (code == 401) { val r = call(path, body, token(force = true), method); code = r.first; text = r.second }
+        val used = token()
+        var (code, text) = call(path, body, used, method)
+        if (code == 401) { val r = call(path, body, token(stale = used), method); code = r.first; text = r.second }
         if (code !in 200..299) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
         text
     }
@@ -191,7 +196,7 @@ object Nuvio {
     suspend fun pullProfiles(): Boolean = withContext(Dispatchers.IO) {
         if (!signedIn) return@withContext false
         val rows = JSONArray(rpc("sync_pull_profiles"))
-        val locks = try { JSONArray(rpc("sync_pull_profile_locks")) } catch (_: Exception) { JSONArray() }
+        val locks = try { JSONArray(rpc("sync_pull_profile_locks")) } catch (err: Exception) { LogFile.failed("Nuvio.pullProfiles", err); JSONArray() } // why: an unreadable value reads as the default
         val pins = (0 until locks.length()).mapNotNull { locks.optJSONObject(it) }.associate { it.optInt("profile_index") to it.optBoolean("pin_enabled") }
         val list = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.sortedBy { it.optInt("profile_index") }
         val ids = list.mapNotNull { p -> p.optString("avatar_id").takeIf { it.isNotEmpty() && it != "null" && p.optString("avatar_url").let { u -> u.isEmpty() || u == "null" } } }
@@ -240,7 +245,8 @@ object Nuvio {
     /** Sends the account's profiles back to Nuvio with [edit] made, then reads them again */
     private suspend fun saveProfiles(edit: (MutableList<JSONObject>) -> Unit) {
         if (!signedIn) return
-        if (Prefs.text("nuvio_rows").isEmpty()) pullProfiles()
+        // the account's current list first, so a change made on another device is kept, not written over
+        pullProfiles()
         val a = JSONArray(Prefs.text("nuvio_rows").ifEmpty { "[]" })
         val rows = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.toMutableList()
         edit(rows)
@@ -266,7 +272,7 @@ object Nuvio {
             val path = o.optString("storage_path").trimStart('/')
             o.optString("id") to (if (path.startsWith("http")) path else "$backend/storage/v1/object/public/avatars/$path")
         }
-    } catch (_: Exception) { emptyMap() }
+    } catch (err: Exception) { LogFile.failed("Nuvio.avatarCatalog", err); emptyMap() } // why: an unreadable value reads as the default
 
     /** Checks a profile's PIN with Nuvio: null when right, else what to tell the user */
     suspend fun checkPin(key: String, pin: String): String? {
@@ -353,20 +359,38 @@ object Nuvio {
             if (o.optLong("last_watched") > (latest[id]?.optLong("last_watched") ?: -1)) latest[id] = o
         }
         val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-        val open = latest.values.filter { o -> val d = o.optLong("duration"); o.optLong("position") > 0 && d > 0 && o.optLong("position") < d * 0.9 }
+        fun finished(o: JSONObject) = o.optLong("duration").let { d -> d > 0 && o.optLong("position") >= d * 0.9 }
+        // left part-way, or a show whose last episode was finished (its next episode is Up next)
+        val open = latest.values.filter { o -> o.optLong("duration") > 0 && o.optLong("position") > 0 &&
+                (!finished(o) || o.optString("content_type") != "movie") }
             .sortedByDescending { it.optLong("last_watched") }.take(20)
         coroutineScope {
             open.map { o -> async {
                 val type = if (o.optString("content_type") == "movie") "movie" else "series"
                 val m = Session.meta(type, o.optString("content_id"))
+                val video = o.optString("video_id").takeIf { it != "null" }.orEmpty()
+                val next = if (finished(o)) nextEpisode(m, video) ?: return@async null else null
                 JSONObject().put("_id", o.optString("content_id")).put("type", type)
                     .put("name", m?.optString("name").orEmpty()).put("poster", m?.optString("poster").orEmpty())
                     .put("removed", false).put("temp", true).put("_mtime", iso.format(java.util.Date(o.optLong("last_watched"))))
-                    .put("state", JSONObject().put("timeOffset", o.optLong("position")).put("duration", o.optLong("duration"))
+                    .put("upNext", next != null)
+                    .put("state", JSONObject().put("timeOffset", if (next != null) 0 else o.optLong("position"))
+                        .put("duration", if (next != null) 0 else o.optLong("duration"))
                         .put("lastWatched", iso.format(java.util.Date(o.optLong("last_watched"))))
-                        .put("video_id", o.optString("video_id").takeIf { it != "null" }.orEmpty()))
-            } }.awaitAll()
+                        .put("video_id", next ?: video))
+            } }.awaitAll().filterNotNull()
         }
+    }
+
+    /** The episode after [video] in the show's details, already out; null after the last one (specials, season 0, left out) */
+    private fun nextEpisode(meta: JSONObject?, video: String): String? {
+        val eps = meta?.optJSONArray("videos")?.objects().orEmpty()
+            .filter { it.optInt("season") > 0 && it.optString("id").isNotEmpty() }
+            .sortedWith(compareBy({ it.optInt("season") }, { it.optInt("episode") }))
+        val at = eps.indexOfFirst { it.optString("id") == video }.takeIf { it >= 0 } ?: return null
+        val n = eps.getOrNull(at + 1) ?: return null
+        val out = n.optString("released").takeIf { it.isNotEmpty() && it != "null" }?.let { parseTime(it) <= System.currentTimeMillis() } ?: true
+        return n.optString("id").takeIf { out }
     }
 
     /**
@@ -375,7 +399,7 @@ object Nuvio {
      * is deleted (sync_delete_watch_progress). Keys as Nuvio writes them: the IMDb id for a film,
      * "<id>_s<season>e<episode>" for an episode.
      */
-    suspend fun saveProgress(key: String, entry: JSONObject) {
+    suspend fun saveProgress(key: String, entry: JSONObject, finished: Boolean = false) {
         val st = entry.optJSONObject("state") ?: return
         val id = entry.optString("_id").takeIf { it.startsWith("tt") } ?: return
         val type = if (entry.optString("type") == "movie") "movie" else "series"
@@ -384,8 +408,18 @@ object Nuvio {
         val ep = if (type == "series" && parts.size >= 3) parts[parts.size - 2].toIntOrNull()?.let { s -> parts.last().toIntOrNull()?.let { e -> s to e } } else null
         val progressKey = ep?.let { "${id}_s${it.first}e${it.second}" } ?: id
         val params = JSONObject().put("p_profile_id", profileId(key)).put("p_origin_client_id", clientId)
-        val at = st.optLong("timeOffset")
-        if (at <= 0) { rpc("sync_delete_watch_progress", params.put("p_keys", JSONArray().put(progressKey))); return }
+        // a finished episode is kept at its end, as Nuvio keeps it: the show's next episode is Up next
+        val at = if (finished && ep != null) st.optLong("duration") else st.optLong("timeOffset")
+        if (at <= 0) {
+            // every paused episode of the show goes, or the next older one takes the card's place
+            val keys = JSONArray().put(progressKey)
+            if (type == "series") try {
+                val rows = JSONArray(rpc("sync_pull_watch_progress", JSONObject().put("p_profile_id", profileId(key))))
+                for (i in 0 until rows.length()) rows.optJSONObject(i)?.takeIf { it.optString("content_id") == id }
+                    ?.optString("progress_key")?.takeIf { it.isNotEmpty() && it != "null" && it != progressKey }?.let { keys.put(it) }
+            } catch (err: Exception) { LogFile.failed("older progress read", err) }
+            rpc("sync_delete_watch_progress", params.put("p_keys", keys)); return
+        }
         rpc("sync_push_watch_progress", params.put("p_entries", JSONArray().put(JSONObject()
             .put("content_id", id).put("content_type", type).put("video_id", video)
             .put("season", ep?.first ?: JSONObject.NULL).put("episode", ep?.second ?: JSONObject.NULL)
@@ -397,5 +431,5 @@ object Nuvio {
     private fun parseTime(s: String): Long = try {
         val t = s.replace(Regex("""\.\d+"""), "").replace(Regex("""Z$"""), "+00:00").replace(Regex("""([+-]\d\d):(\d\d)$"""), "$1$2")
         java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US).parse(t)!!.time
-    } catch (_: Exception) { System.currentTimeMillis() + 10 * 60_000 }
+    } catch (err: Exception) { LogFile.failed("Nuvio.parseTime", err); System.currentTimeMillis() + 10 * 60_000 } // why: an unreadable expiry is treated as soon, so the token is refreshed early
 }

@@ -71,7 +71,7 @@ object Tmdb {
         limit.withPermit {
             http.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
         }
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("Tmdb.get", err); null } // why: no answer leaves this part out; the screen shows what it has
 
     private fun previewCall(path: String): JSONObject? {
         val sample = Api.previewAsset("tmdb-discover.json") ?: return null
@@ -108,6 +108,17 @@ object Tmdb {
             Regex("^/tv/\\d+/season/\\d+$").matches(path.substringBefore('?')) -> Api.previewAsset("tmdb-season.json")
             else -> null
         }
+    }
+
+    /** A film or show by its IMDb id, as a card to open (Search's character suggestions), or null when TMDB has neither */
+    suspend fun title(imdb: String): Item? = offMain {
+        if (!enabled || !imdb.startsWith("tt")) return@offMain null
+        val found = call("/find/$imdb?external_source=imdb_id") ?: return@offMain null
+        val (kind, r) = listOf("tv", "movie").firstNotNullOfOrNull { k -> found.optJSONArray("${k}_results").objects().firstOrNull()?.let { k to it } } ?: return@offMain null
+        val poster = r.optString("poster_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w342" + it }.orEmpty()
+        Item(id = imdb, type = if (kind == "movie") "movie" else "series", name = r.optString(if (kind == "movie") "title" else "name"),
+            poster = poster, background = r.optString("backdrop_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w1280" + it }.orEmpty(),
+            description = r.optString("overview"), year = r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4))
     }
 
     /** Titles TMDB recommends for one title, by its IMDb id, films and shows mixed */
@@ -184,7 +195,9 @@ object Tmdb {
                 val directors: kotlin.collections.List<String>, val writers: kotlin.collections.List<String>,
                 val creators: kotlin.collections.List<String>, val guests: kotlin.collections.List<Person>, val language: String = "",
                 /** The people behind it, each with their part as [Person.role] ("Directed by", "Written by", ...), in that order */
-                val crew: kotlin.collections.List<Person> = emptyList())
+                val crew: kotlin.collections.List<Person> = emptyList(),
+                /** The studios or networks behind it, the one it aired on first, then who produced it */
+                val studios: kotlin.collections.List<String> = emptyList())
 
     private val abouts = ConcurrentHashMap<String, About>()
 
@@ -229,7 +242,8 @@ object Tmdb {
             job("Director"), job("Screenplay", "Writer", "Teleplay"),
             m.optJSONArray("created_by").objects().map { text(it, "name") }.filter { it.isNotEmpty() },
             m.optJSONArray("guest_stars").objects().sortedBy { it.optInt("order", 999) }.take(12).map { Person(text(it, "name"), text(it, "character"), photo(it)) },
-            languageName(text(m, "original_language")), crewPeople)
+            languageName(text(m, "original_language")), crewPeople,
+            (m.optJSONArray("networks").objects() + m.optJSONArray("production_companies").objects()).map { text(it, "name") }.filter { it.isNotEmpty() }.distinct())
         abouts[key] = about
         about
     }
@@ -310,8 +324,30 @@ object Tmdb {
     private val TALK = setOf(10767, 10763, 10764) // TMDB genres: talk, news, reality
     private const val DOCUMENTARY = 99
 
-    /** One suggestion under the Search keyboard: the words to search, and what it is ("Film", "Show", "Person") */
-    data class Suggestion(val text: String, val kind: String)
+    /**
+     * One suggestion under the Search keyboard: the words to search, and what it is ("Film", "Show", "Person",
+     * "Character"). A person carries their TMDB [id] and [photo] (OK opens their page); a character carries the
+     * [imdb] id of the film or show they are in (OK opens it).
+     */
+    data class Suggestion(val text: String, val kind: String, val id: Int = 0, val photo: String = "", val imdb: String = "")
+
+    /**
+     * The original language of the films and shows TMDB finds for [q], by title and year ([langKey]), for taste
+     * ranking of titles that came without one (add-ons' search answers carry no language). Empty when TMDB can't answer.
+     */
+    suspend fun languagesFor(q: String): Map<String, String> = offMain {
+        if (!enabled) return@offMain emptyMap()
+        val words = java.net.URLEncoder.encode(q.trim(), "UTF-8")
+        // why: search/multi spends its 20 slots on people and shows too, so films the add-ons list (Raja 1995) fall off; each kind gets its own 20
+        coroutineScope { listOf("movie" to "title", "tv" to "name").map { (kind, name) -> async {
+            call("/search/$kind?query=$words&include_adult=false")?.optJSONArray("results").objects().map { r ->
+                langKey(r.optString(name), r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4)) to r.optString("original_language")
+            }
+        } }.awaitAll() }.flatten().toMap().filterValues { it.isNotEmpty() && it != "null" }
+    }
+
+    /** A title and year as one key, whatever the punctuation or case ("Dil Se.." 1998 = "dil se 1998") */
+    fun langKey(name: String, year: String) = name.lowercase().filter { it.isLetterOrDigit() } + "|" + year.take(4)
 
     /** What TMDB finds for the letters typed so far, best first: films, shows and people together (search/multi) */
     suspend fun suggest(text: String, max: Int): List<Suggestion> = offMain {
@@ -322,7 +358,8 @@ object Tmdb {
                 when (r.optString("media_type")) {
                     "movie" -> Suggestion(r.optString("title"), "Film")
                     "tv" -> Suggestion(r.optString("name"), "Show")
-                    "person" -> Suggestion(r.optString("name"), "Person")
+                    "person" -> Suggestion(r.optString("name"), "Person", id = r.optInt("id"),
+                        photo = r.optString("profile_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w185" + it }.orEmpty())
                     else -> null
                 }?.takeIf { it.text.isNotBlank() }
             }
@@ -538,26 +575,11 @@ object Tmdb {
             r.optString("poster_path").let { if (it.isEmpty() || it == "null") "" else IMG + "w185" + it })
     }
 
-    /** Movies and shows whose name matches, most popular first */
-    suspend fun findSeeds(text: String): kotlin.collections.List<Seed> = offMain {
-        if (!enabled || text.isBlank()) return@offMain emptyList()
-        val q = java.net.URLEncoder.encode(text.trim(), "UTF-8")
-        return@offMain call("/search/multi?query=$q&include_adult=false")?.optJSONArray("results").objects()
-            .filter { it.optString("media_type") in setOf("movie", "tv") }
-            .take(10)
-            .map { r ->
-                val kind = r.optString("media_type")
-                Seed(kind, r.optInt("id"), r.optString(if (kind == "movie") "title" else "name"),
-                    r.optString(if (kind == "movie") "release_date" else "first_air_date").take(4),
-                    r.optString("poster_path").let { if (it.isEmpty() || it == "null") "" else IMG + "w185" + it })
-            }
-    }
-
     /**
      * Titles like all the seeds together: each seed's recommendations and similar titles (two pages),
      * ranked by how many seeds point at them, then by how high each seed ranks them. Seeds themselves are left out.
      */
-    suspend fun likeThese(seeds: kotlin.collections.List<Seed>, keep: (kind: String, r: JSONObject) -> Boolean = { _, _ -> true }): kotlin.collections.List<Item> = offMain {
+    suspend fun likeThese(seeds: kotlin.collections.List<Seed>): kotlin.collections.List<Item> = offMain {
         if (!enabled || seeds.isEmpty()) return@offMain emptyList()
         val score = HashMap<String, Double>()
         val hits = HashMap<String, Int>()
@@ -578,8 +600,8 @@ object Tmdb {
                 if (mine.add(k)) hits[k] = (hits[k] ?: 0) + 1
             }
         }
-        // [keep]: the kinds ticked in Like these (Bollywood: Hindi-language films)
-        val ranked = found.keys.filter { found.getValue(it).let { (k, r) -> keep(k, r) } }
+        // the titles that match most picks first, then by how high each pick ranks them
+        val ranked = found.keys
             .sortedWith(compareByDescending<String> { hits[it] ?: 0 }.thenByDescending { score[it] ?: 0.0 })
             .take(60).map { found.getValue(it) }
         toItems(ranked)
@@ -588,6 +610,8 @@ object Tmdb {
     /** TMDB results (each with its kind) as posters, with their IMDb ids; anime and titles with no poster are left out */
     private suspend fun toItems(results: kotlin.collections.List<Pair<String, JSONObject>>,
                                 adjust: (JSONObject, Item) -> Item = { _, it -> it }): kotlin.collections.List<Item> = coroutineScope {
+        // genre names by id, for taste ranking (each kind's list is read once and kept)
+        val names = results.map { it.first }.distinct().associateWith { k -> genres(k).associate { g -> g.id to g.name } }
         results
             // anime stays hidden: Japanese animation is left out of these rows
             .filter { (_, r) -> !(r.optString("original_language") == "ja" && r.optJSONArray("genre_ids")?.let { g -> (0 until g.length()).any { g.optInt(it) == 16 } } == true) }
@@ -601,13 +625,15 @@ object Tmdb {
                     id = imdb,
                     type = type,
                     name = r.optString(if (kind == "movie") "title" else "name"),
-                    poster = IMG + "w342" + r.optString("poster_path"),
+                    poster = IMG + "w500" + r.optString("poster_path"),
                     background = r.optString("backdrop_path").takeIf { it.isNotEmpty() && it != "null" }?.let { IMG + "w1280" + it }.orEmpty(),
                     description = r.optString("overview"),
                     year = date.take(4),
                     // no TMDB score: the star under a poster is IMDb's (Session.caption fills it from the title's details),
                     // the same number as the banner
                     rating = "",
+                    lang = r.optString("original_language").takeIf { it != "null" }.orEmpty(),
+                    genres = r.optJSONArray("genre_ids")?.let { g -> (0 until g.length()).mapNotNull { names[kind]?.get(g.optInt(it)) } }.orEmpty(),
                 ).let { adjust(r, it) } }
             }
         }.awaitAll().filterNotNull()
@@ -673,5 +699,5 @@ object Tmdb {
 
     private fun dayOf(date: String): Long? = try {
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(date.take(10))?.time
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("Tmdb.dayOf", err); null } // why: an unreadable value reads as the default
 }

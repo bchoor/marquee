@@ -21,16 +21,17 @@ class PhoneEntry(private val title: String, private val hint: String, private va
     val url: String? = lanAddress()?.let { "http://$it:${socket.localPort}/" }
 
     init {
-        if (LogFile.debugLogging) Timber.tag("MarqueeQr").d("phone page port ${socket.localPort} url $url")
+        if (LogFile.debugLogging) Timber.tag("MarqueeQr").d("phone page port ${socket.localPort}, address ${if (url == null) "none" else "found"}")
+        // why: a blocking socket server needs its own thread; close() ends the loop
         Thread {
             while (open) {
-                val c = try { socket.accept() } catch (_: Exception) { break }
-                Thread { try { c.use { serve(it) } } catch (_: Exception) {} }.start()
+                val c = try { socket.accept() } catch (_: Exception) { break } // why: the socket closed: the phone page stops
+                Thread { try { c.use { serve(it) } } catch (err: Exception) { LogFile.failed("PhoneEntry", err) } }.start() // why: one phone request failed; the page keeps serving
             }
         }.start()
     }
 
-    fun close() { open = false; try { socket.close() } catch (_: Exception) {} }
+    fun close() { open = false; try { socket.close() } catch (_: Exception) {} } // why: cleanup: a failure to close changes nothing
 
     private fun serve(c: java.net.Socket) {
         c.soTimeout = 10_000
@@ -64,5 +65,5 @@ class PhoneEntry(private val title: String, private val hint: String, private va
         NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>()
             .firstOrNull { it.isSiteLocalAddress }?.hostAddress
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("PhoneEntry.lanAddress", err); null } // why: no network address: the phone option is hidden
 }

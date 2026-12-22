@@ -36,13 +36,7 @@ import timber.log.Timber
  */
 open class SettingsActivity : PageActivity() {
     override val area = "settings"
-    override val pageBackground: Int get() = if (overLive) Ui.OVER_LIVE else Ui.BG
-
-    /** Opened from Live TV's side menu (LiveSettingsActivity): see-through, the channel keeps playing behind */
-    protected open val overLive = false
-
-    /** Over Live TV, Home is the channel's own Home page underneath: Back from the menu returns to it */
-    override fun back() { if (overLive && menu.isOpen) finish() else super.back() }
+    override val pageBackground: Int get() = Ui.BG
 
     /** One row of a section */
     private sealed class Row(val title: String, val desc: String = "") {
@@ -55,6 +49,8 @@ open class SettingsActivity : PageActivity() {
         /** Shown so the page matches the plan, but not working yet */
         class Soon(t: String, d: String) : Row(t, d)
         class AddonLine(val addon: Addon) : Row(addon.name)
+        /** Settings → Home: one add-on catalog's row, its place on Home and whether it shows */
+        class CatalogLine(val catalog: Catalog, t: String, val place: Int) : Row(t)
         class Meter : Row("")
         /** A strength bar: 1 to [steps] tenths, greyed and skipped by the remote while [gate] is off; OK grabs it, Left and Right change it, OK or Back lets go */
         class Slider(t: String, d: String, val key: String, val gate: String, val default: Int, val steps: Int, val after: () -> Unit = {}) : Row(t, d)
@@ -75,6 +71,8 @@ open class SettingsActivity : PageActivity() {
     private var inRows = false
     /** Settings → Add-ons: the add-on picked up with OK on its number, moved with Up and Down until OK or Back drops it */
     private var moving: String? = null
+    /** Settings → Home: the catalog row picked up (its key), moved with Up and Down until OK or Back drops it */
+    private var movingRow: String? = null
     /** While a section's rows are rebuilt, focus passes through the rail for a moment: ignore that */
     private var rebuilding = false
     /** Settings → App → Dimmer strength while picked up: Left and Right change it */
@@ -99,6 +97,7 @@ open class SettingsActivity : PageActivity() {
             Row.Action("Start before index", "Starts a film at once and reads its index on the side. Pick the add-ons it is for: it suits some sources and slows others",
                 Session.addons.filter { hasSources(it) && Prefs.fastFor(it.id) }.size.let { if (it == 0) "None" else "$it add-on${if (it > 1) "s" else ""}" }) { fastStartPicker() },
             Row.Head("Timeline"),
+            Row.Opt("Preview pictures", "How often a picture is made for the scrub card. Closer pictures take longer to make and use more storage. Applies from the next film", "scrub_pics", listOf("Every 10 s", "Every 15 s", "Every 30 s"), 0),
             Row.Chips("Scrub steps", "A press of Left or Right moves the smallest one on; holding the key moves up to the next every 1.5 s", listOf("5 s", "10 s", "30 s", "1 min", "2 min"),
                 { i -> Prefs.SCRUB_STEPS[i] in Prefs.scrubSteps },
                 { i, on -> Prefs.setScrubStep(Prefs.SCRUB_STEPS[i], on) }),
@@ -145,7 +144,7 @@ open class SettingsActivity : PageActivity() {
             listOf<Row>(Row.Head("Add-on")) + (ordered + (Session.addons - ordered.toSet())).map { Row.AddonLine(it) }
                 .ifEmpty { listOf(Row.Info("Loading your add-ons…", "") { "" }) }
         },
-        Section("Home", R.drawable.ic_mq_home, "Home has your own rows; the add-ons' catalogs are on Movies and Shows. The side menu and how Home shows them.") { listOf(
+        Section("Home", R.drawable.ic_mq_home, "Home has your own rows, then every add-on catalog in the add-ons' order; Movies and Shows list the same catalogs by type. The side menu and how Home shows them.") { listOf(
             Row.Head("Look"),
             Row.Opt("Skin", "How Home and the other pages of rows look. Modern: large art and bigger cards. Search and the player stay the same", "skin",
                 dev.icaruslab.marquee.marquee.skin.Skins.all.map { it.name }, dev.icaruslab.marquee.marquee.skin.Skins.DEFAULT),
@@ -156,14 +155,14 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Continue watching first", "", "cw_first", true),
             Row.Sw("Hide what I've watched", "In catalog rows (not in My List)", "hide_watched", false),
             Row.Soon("Play the trailer in the banner", "Coming in a later release"),
-        ) },
+        ) + catalogRows() },
         Section("Ratings & tracking", R.drawable.ic_mq_bookmark, "Scores on posters and title pages, your Trakt account, and what TMDB adds.") { listOfNotNull(
             Row.Head("Ratings"),
             Row.Sw("IMDb score", "From Cinemeta, no key needed", "r_imdb", true),
             Row.Head("Trakt"),
             // each profile signs in to its own Trakt account, once on each TV
             if (Trakt.available) Row.Action("Trakt account", "${Extensions.profileLabel(Extensions.profile)}'s account on this TV · " +
-                Trakt.userName.ifEmpty { "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign out") { if (Trakt.userName.isEmpty()) traktSignIn() else { Trakt.signOut(); render() } } else null,
+                Trakt.userName.ifEmpty { Trakt.lost().takeIf { it > 0 }?.let { "signed out by Trakt on ${lostDay(it)} · sign in again" } ?: "not signed in" }, if (Trakt.userName.isEmpty()) "Sign in" else "Sign out") { if (Trakt.userName.isEmpty()) traktSignIn() else { Trakt.signOut(); render() } } else null,
             if (Trakt.available) Row.Sw("Show Trakt rows on Home", "Recommended and Trending from Trakt", "trakt_rows", true) else null,
             Row.Head("TMDB"),
             Row.Info("Built in, no key needed", "Gives cast rows, More like this, season trailers and Discover") { "" },
@@ -236,7 +235,7 @@ open class SettingsActivity : PageActivity() {
         rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(Ui.EDGE - Ui.RAIL - 12), dp(28), dp(14), dp(20))
-            setBackgroundColor(if (overLive) Ui.SETTINGS_RAIL_LIVE else Ui.SETTINGS_RAIL)
+            setBackgroundColor(Ui.SETTINGS_RAIL)
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), 0, 0, dp(18)) }
         brand.addView(label("Settings", 22f, bold = true))
@@ -279,12 +278,14 @@ open class SettingsActivity : PageActivity() {
             back = Exit.Do { if (!drop()) toRail() }
         }
         zones(sections, sections, options)
-        // debug: "testSection" opens that section (tools/screens/tests/qr-signin.sh)
-        val first = if (BuildConfig.DEBUG) this.sections.indexOfFirst { it.name == intent.getStringExtra("testSection") }.coerceAtLeast(0) else 0
+        // "section" opens that section (a notice's Reconnect; debug tests: "testSection", tools/screens/tests/qr-signin.sh)
+        val asked = intent.getStringExtra("section") ?: if (BuildConfig.DEBUG) intent.getStringExtra("testSection") else null
+        val first = this.sections.indexOfFirst { it.name == asked }.coerceAtLeast(0)
         show(first)
         railItems[first].requestFocus()
+        if (intent.getBooleanExtra(TRAKT_SIGN_IN, false) && Trakt.available) traktSignIn()
         // the add-ons are read again when Settings opened before Home loaded them
-        if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name == "Add-ons") render() }
+        if (Session.addons.isEmpty()) lifecycleScope.launch { Session.ensureAddons(); if (this@SettingsActivity.sections[current].name in listOf("Add-ons", "Home")) render() }
     }
 
     /** Back: from a section's rows to its name; from the names, the side menu (then Back exits Marquee) */
@@ -355,7 +356,7 @@ open class SettingsActivity : PageActivity() {
         // debug: the shown section and its rows, for tools/screens/tests/settings-rework.sh
         if (LogFile.debugLogging) Timber.tag("MarqueeSettings").d("section ${sections[current].name}: " + rows.filter { it !is Row.Head && it !is Row.Meter }.joinToString(" | ") { r ->
             r.title + when (r) { is Row.Opt -> "=" + r.options[Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)]; is Row.Sw -> "=" + (if (Prefs.on(r.key, r.default)) "on" else "off"); is Row.Slider -> "=" + Prefs.choice(r.key, r.default) * 10 + "%" + (if (Prefs.on(r.gate, false)) "" else " (greyed)"); else -> "" } })
-        list.removeAllViews()
+        list.removeAllViews() // why: one section of a few dozen rows at most, rebuilt only after a setting changes (never on a remote move), keeping the remote on its row
         rowViews.clear()
         if (rows.any { it is Row.AddonLine }) list.addView(addonHeader())
         for (r in rows) {
@@ -460,6 +461,18 @@ open class SettingsActivity : PageActivity() {
             addView(cells)
             setOnClickListener { if (!drop()) addonMenu(a, rank >= 0) }
         }
+        is Row.CatalogLine -> rowBox().apply {
+            val lifted = movingRow == HomeCatalogs.key(r.catalog)
+            val on = HomeCatalogs.on(r.catalog)
+            addView(label("${r.place + 1}", 12f, if (lifted) Ui.BG else Ui.PEACH, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = round(if (lifted) Ui.ACCENT else Ui.BG, 12, this@SettingsActivity)
+            }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(NUM - 24) })
+            words(this, r.title, if (lifted) "▲ ▼ to move · OK to drop" else r.catalog.addon.name, dim = !on)
+            if (lifted) background = round(Ui.SURFACE_2, 8, this@SettingsActivity, 2, Ui.ACCENT)
+            addView(switchView(on))
+            setOnClickListener { if (!drop()) catalogMenu(r) }
+        }
         is Row.Meter -> meterView()
         is Row.Slider -> sliderView(r)
     }
@@ -520,6 +533,7 @@ open class SettingsActivity : PageActivity() {
     /** Drops the add-on being moved where it is (its order was saved at each step); false when none was */
     private fun drop(): Boolean {
         if (grabbed != null) { grabbed = null; render(); return true }
+        if (movingRow != null) { movingRow = null; render(); return true }
         if (moving == null) return false
         moving = null
         render()
@@ -559,7 +573,7 @@ open class SettingsActivity : PageActivity() {
     }
 
     private fun fillMeter(box: LinearLayout) {
-        box.removeAllViews()
+        box.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         val free = freeMb().coerceAtLeast(1)
         val cap = Prefs.memoryCapMb
         val risky = cap >= 256
@@ -616,6 +630,44 @@ open class SettingsActivity : PageActivity() {
             .setPositiveButton("OK", null)
             .setOnDismissListener { render() }
             .show()
+    }
+
+    /**
+     * The add-ons' catalogs as Home lists them, after Home's own rows: OK turns one off or picks it up to move it.
+     * The same rows (by type) fill Movies and Shows.
+     */
+    private fun catalogRows(): List<Row> {
+        val all = HomeCatalogs.all(Session.addons)
+        if (all.isEmpty()) return emptyList()
+        val titles = HomeCatalogs.titles(all)
+        return listOf<Row>(Row.Head("Catalog rows")) +
+            all.mapIndexed { i, c -> Row.CatalogLine(c, titles[i], i) } +
+            (if (HomeCatalogs.changed()) listOf<Row>(Row.Action("Reset catalog rows", "Every row on, in the add-ons' order", "Reset") { HomeCatalogs.reset(); movingRow = null; render() }) else emptyList())
+    }
+
+    /** OK on a catalog row: turn it off or on, or pick it up to move it */
+    private fun catalogMenu(r: Row.CatalogLine) {
+        val on = HomeCatalogs.on(r.catalog)
+        val items = listOf("Move", if (on) "Hide this row" else "Show this row")
+        AlertDialog.Builder(this)
+            .setTitle(r.title)
+            .setItems(items.toTypedArray()) { _, i ->
+                if (i == 0) movingRow = HomeCatalogs.key(r.catalog) else HomeCatalogs.setOn(r.catalog, !on)
+                render()
+            }
+            .show()
+    }
+
+    /** Moves the picked-up catalog row one place up ([by] -1) or down (+1), and keeps the order */
+    private fun moveRow(by: Int) {
+        val key = movingRow ?: return
+        val all = HomeCatalogs.all(Session.addons)
+        val c = all.firstOrNull { HomeCatalogs.key(it) == key } ?: return
+        HomeCatalogs.move(all, c, by)
+        render()
+        // the remote stays on the moved row
+        val at = rows.indexOfFirst { it is Row.CatalogLine && HomeCatalogs.key(it.catalog) == key }
+        rowViews.getOrNull(at)?.let { v -> v.requestFocus(); scroll.post { scroll.smoothScrollTo(0, (v.top - scroll.height / 3).coerceAtLeast(0)) } }
     }
 
     /** OK on an add-on: move it in the order, or turn its catalogs or its sources and subtitles on or off */
@@ -678,6 +730,14 @@ open class SettingsActivity : PageActivity() {
             }
             return true
         }
+        // a catalog row picked up: Up and Down move it, Left and Right do nothing
+        if (movingRow != null && r is Row.CatalogLine) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> moveRow(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> moveRow(+1)
+            }
+            return true
+        }
         // an add-on picked up: Up and Down move it, Left and Right do nothing
         if (moving != null && r is Row.AddonLine) {
             when (code) {
@@ -733,6 +793,9 @@ open class SettingsActivity : PageActivity() {
         }
         return out
     }
+
+    /** "Dec 15" */
+    private fun lostDay(ms: Long) = java.text.SimpleDateFormat("MMM d", java.util.Locale.US).format(java.util.Date(ms))
 
     private fun traktSignIn() = lifecycleScope.launch {
         val c = Trakt.startSignIn() ?: run {
@@ -839,7 +902,7 @@ open class SettingsActivity : PageActivity() {
     /** The Marquee server's address: typed here or on a phone (the QR); a Nuvio account keeps it for its other TVs */
     private fun serverDialog() =
         pasteKey("Marquee server", "server_url", "Your Marquee server's address, such as https://my-server.local:8098. Marquee checks that it answers before saving it.",
-            phone = "https://my-server.local:8098", saved = { u -> try { NuvioSync.pushServer(u) } catch (_: Exception) {} }) { u ->
+            phone = "https://my-server.local:8098", saved = { u -> try { NuvioSync.pushServer(u) } catch (err: Exception) { LogFile.failed("account server address save", err) } }) { u ->
             MarqueeServer.test(u, pairing = true)
         }
 
@@ -951,6 +1014,9 @@ open class SettingsActivity : PageActivity() {
     }
 
     companion object {
+        /** Opens Trakt's sign-in code at once (a notice's Reconnect) */
+        const val TRAKT_SIGN_IN = "traktSignIn"
+        const val TRACKING = "Ratings & tracking"
         private const val COL = 120
         /** An add-on line's number column */
         private const val NUM = 36

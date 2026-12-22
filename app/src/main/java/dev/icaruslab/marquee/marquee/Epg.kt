@@ -1,5 +1,6 @@
 package dev.icaruslab.marquee.marquee
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.util.Xml
 import okhttp3.OkHttpClient
@@ -17,6 +18,9 @@ import timber.log.Timber
  * Only the programmes around now are kept (a few per channel), never the whole guide.
  */
 object Epg {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     /** The channel guide (XMLTV): one pasted in Settings, else the build's own (none in the Play build) */
     val URL: String get() = Prefs.text("live_epg")
     private const val MAX_AGE_MS = 8 * 60 * 60 * 1000L
@@ -62,7 +66,7 @@ object Epg {
     /** Reads the guide kept on the TV, refreshes it when older than 8 h (or now, [force]), then calls done on the main thread */
     fun load(ctx: Context, force: Boolean = false, done: () -> Unit) {
         val file = cache(ctx)
-        Thread {
+        work.launch {
             val before = file.lastModified()
             try {
                 val stale = force || !file.exists() || System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
@@ -76,18 +80,18 @@ object Epg {
                         }
                     }
                 }
-            } catch (_: Exception) { }
+            } catch (err: Exception) { LogFile.failed("Epg.load", err) } // why: the guide download failed; the copy kept on the TV stays
             if (LogFile.debugLogging && force) Timber.tag("MarqueeLive").d("guide refreshed: ${file.lastModified() != before}")
             if (file.exists() && (byChannel.isEmpty() || System.currentTimeMillis() > keptUntil || (force && file.lastModified() != before))) {
-                try { parse(file) } catch (_: Exception) { }
+                try { parse(file) } catch (err: Exception) { LogFile.failed("Epg.load", err) } // why: an unreadable guide leaves the last good one
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post { done() }
-        }.start()
+        }
     }
 
     private val fmt = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
 
-    private fun time(s: String?): Long = if (s == null) 0 else try { fmt.parse(s.trim())?.time ?: 0 } catch (_: Exception) { 0 }
+    private fun time(s: String?): Long = if (s == null) 0 else try { fmt.parse(s.trim())?.time ?: 0 } catch (err: Exception) { LogFile.failed("Epg.time", err); 0 } // why: an unreadable value reads as the default
 
     /** Streams the file and keeps only programmes from 1 h ago to 12 h ahead */
     private fun parse(file: File) {

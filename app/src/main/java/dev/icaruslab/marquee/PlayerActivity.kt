@@ -114,7 +114,7 @@ class PlayerActivity : AppCompatActivity() {
                         val byName = "filename=" in q.optString("url")
                         try { dev.icaruslab.marquee.marquee.Api.read(q.optString("url"), 20_000) { j -> j.optJSONArray("subtitles")
                             ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Triple(q.optString("name"), byName, it) } } ?: emptyList() } }
-                        catch (_: Exception) { emptyList() }
+                        catch (err: Exception) { LogFile.failed("PlayerActivity.searchSubtitles", err); emptyList() } // why: no answer leaves this part out; the screen shows what it has
                     }
                 }.awaitAll().flatten()
             }
@@ -211,7 +211,7 @@ class PlayerActivity : AppCompatActivity() {
         val fileFirst = currentStream?.optBoolean("subsFileFirst", true) ?: true
         val sdhFirst = currentStream?.optBoolean("subsSdhFirst", true) ?: true
         val added = subIds.values.toSet()
-        fun lang3(l: String?) = try { java.util.Locale.forLanguageTag(l ?: "").isO3Language } catch (_: Exception) { l.orEmpty() }
+        fun lang3(l: String?) = try { java.util.Locale.forLanguageTag(l ?: "").isO3Language } catch (err: Exception) { LogFile.failed("PlayerActivity.lang3", err); l.orEmpty() } // why: an unreadable value reads as the default
         data class T(val g: Tracks.Group, val i: Int, val score: Int)
         val all = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { i ->
             val f = g.getTrackFormat(i)
@@ -528,19 +528,11 @@ class PlayerActivity : AppCompatActivity() {
         deadAfterMs = stream.optLong("deadAfterMs", DEAD_AFTER_MS).takeIf { it > 0 } ?: DEAD_AFTER_MS
         // "plain": no words over the picture (title, details, button names): Marquee's player
         val plain = stream.optBoolean("plain", false)
-        findViewById<TextView>(R.id.title).apply {
-            text = stream.optString("title")
-            if (plain) visibility = View.GONE
-        }
-        findViewById<TextView>(R.id.subtitle).apply {
-            text = stream.optString("subtitle")
-            visibility = if (plain || text.isNullOrEmpty()) View.GONE else View.VISIBLE
-        }
-        if (plain) findViewById<View>(R.id.ctl_hint)?.tag = "plain"
-        // the name at the top, between Back and the clock (and the episode under it)
+        if (plain) findViewById<View>(R.id.ctl_hint)?.apply { tag = "plain"; visibility = View.GONE }
+        // the name at the top, between Back and the clock, and under it the episode and the source's quality
         findViewById<TextView>(R.id.top_title_name)?.text = stream.optString("title")
         findViewById<TextView>(R.id.top_title_episode)?.apply {
-            text = stream.optString("episode")
+            text = stream.optString("subtitle").ifEmpty { stream.optString("episode") }
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
 
@@ -622,6 +614,9 @@ class PlayerActivity : AppCompatActivity() {
             stream.optString("audioUrl").isNotEmpty() -> "sound and picture in separate files"
             else -> null
         }
+        // a stream in pieces: the stats say which kind this TV cannot make pictures for yet
+        val inPieces = noMaker?.startsWith("a stream in pieces") == true
+        val pieceKind = if (stream.optString("manifestType") == "dash" || path.endsWith(".mpd")) "DASH" else "HLS"
         if (noMaker != null) Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("skipped: $noMaker")
         else {
             // its own calls, so cutting them never touches playback's; one connection kept open between its reads
@@ -685,7 +680,7 @@ class PlayerActivity : AppCompatActivity() {
         subSource = dataSource
         overlay?.release()
         overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs + mainStartMs } }
-        val accent = try { Color.parseColor(stream.optString("accent")) } catch (_: Exception) { Color.parseColor("#E50914") }
+        val accent = try { Color.parseColor(stream.optString("accent")) } catch (err: Exception) { LogFile.failed("PlayerActivity.onCreate", err); Color.parseColor("#E50914") } // why: an unreadable value reads as the default
         zoom = dev.icaruslab.marquee.player.Framing(playerView)
         subtitlesOnScreen()
         val next = stream.optJSONObject("next")
@@ -724,7 +719,7 @@ class PlayerActivity : AppCompatActivity() {
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: dev.icaruslab.marquee.marquee.ScrubMaker.PART_EVERY_MS, fresh)
-                    .also { m -> c.makerProgress = { m.shown }; m.start() } }
+                    .also { m -> c.makerProgress = { m.shown }; m.firstMs = c.chapters.map { it.startMs }; m.start() } }
                 // Settings > Rebuild thumbnails: this film's pictures are dropped and made again
                 c.rebuildThumbs = { maker?.stop(); c.thumbs = null; c.makerNote = null; make(true) }
                 // Fast start: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
@@ -745,7 +740,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (m == null) {
                     Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("skipped: $why")
                     c.makerNote = "Not made: $why"
-                    Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}")
+                    Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}")
                 } else {
                     images = m
                     c.makerProgress = { m.progress }
@@ -753,8 +748,19 @@ class PlayerActivity : AppCompatActivity() {
                     gateImages(exo, c)
                 }
             } else {
-                noMaker?.let { c.makerNote = "Not made: $it"; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingRows().let { "${it.first} | ${it.second}" }}") }
+                noMaker?.let { if (inPieces) c.makerStatus = "$pieceKind not supported yet" else c.makerNote = "Not made: $it"; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}") }
                 lifecycleScope.launch { dev.icaruslab.marquee.marquee.ScrubThumbs.load(url)?.let { c.thumbs = it } }
+            }
+        }
+        // the film's own chapters (any source that hands over a file): the timeline gets its gaps and the strip its cards,
+        // and their pictures are made before all others
+        if (!isLive && url.startsWith("http")) (controls as? PlayerControls)?.let { c ->
+            lifecycleScope.launch {
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.icaruslab.marquee.marquee.FileChapters.read(url) }
+                if (closed || found.isEmpty()) return@launch
+                c.chapters = found
+                maker?.firstMs = found.map { it.startMs }
+                fitControls()
             }
         }
         fitControls()
@@ -971,17 +977,10 @@ class PlayerActivity : AppCompatActivity() {
                 override fun showInfo() { controls.showInfo() }
                 override fun leave() { finishWith() }
                 override fun browse(key: String) {
-                    // a sports game: a page picked from the side menu opens over Home, the game stops
-                    if (sportsGame != null) {
-                        startActivity(android.content.Intent(this@PlayerActivity, dev.icaruslab.marquee.marquee.HomeActivity::class.java).putExtra("page", key).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                        finishWith(); return
-                    }
-                    // Home, Movies, Settings and the rest stop and unload Live TV; only Live's own
-                    // guide and channel list keep it playing. Back to Live rebuilds this page and tunes in at live.
-                    unloadLive()
-                    dev.icaruslab.marquee.marquee.Live.goTo = key
-                    startActivity(android.content.Intent(this@PlayerActivity, dev.icaruslab.marquee.marquee.LiveHomeActivity::class.java))
-                    @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+                    // a page picked from the side menu: the channel stops and the one Home under it shows that page,
+                    // with the rows it already has (never a second Home loaded from scratch)
+                    startActivity(android.content.Intent(this@PlayerActivity, dev.icaruslab.marquee.marquee.HomeActivity::class.java).putExtra("page", key).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    finishWith()
                 }
                 override fun flash(text: String) {
                     notice.text = text
@@ -1004,8 +1003,9 @@ class PlayerActivity : AppCompatActivity() {
         ticks.post(peerStatus)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            // Back closes an open panel, then hides the controls, then leaves the player (the position is kept)
+            // Back drops a spot being scrubbed to, closes an open panel, then hides the controls, then leaves the player (the position is kept)
             override fun handleOnBackPressed() {
+                if (controls.cancelScrub()) return
                 if (controls.closePanel()) return
                 if (controls.visible) { controls.hide(); return }
                 // a seek waiting for its spot, its banner the only thing left on screen: Back stays here (a second Back leaves as usual)
@@ -1062,8 +1062,9 @@ class PlayerActivity : AppCompatActivity() {
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { controls.scrub(); return super.dispatchKeyEvent(event) }
                     // OK shows the info card: the controls with Info open
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { controls.showInfo(); return true }
-                    // Up and Down bring the controls up (pause from their play button, or the remote's play/pause key)
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
+                    // Up brings the controls up on the timeline; Down on the buttons (pause from play, or the remote's play/pause key)
+                    KeyEvent.KEYCODE_DPAD_UP -> { controls.scrub(); return true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { controls.show(); return true }
                 }
             }
         }
@@ -1084,7 +1085,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun focusName(v: View?): String =
-        if (v == null) "none" else if (v.id != View.NO_ID) try { resources.getResourceEntryName(v.id) } catch (_: Exception) { v.javaClass.simpleName } else v.javaClass.simpleName
+        if (v == null) "none" else if (v.id != View.NO_ID) try { resources.getResourceEntryName(v.id) } catch (err: Exception) { LogFile.failed("PlayerActivity", err); v.javaClass.simpleName } else v.javaClass.simpleName // why: an unreadable value reads as the default
 
     /**
      * The tracks a video starts with. Audio: the page's audio language (Stremio's Settings → Player), for files with
@@ -1155,7 +1156,7 @@ class PlayerActivity : AppCompatActivity() {
         val subs = files.map { FoundSub(it.optString("url"), it.optString("lang"), name, matched = true, loaded = true) }
         addedSubs += subs
         val want = stream.optString("subtitleLanguage")
-        fun lang3(l: String) = try { java.util.Locale.forLanguageTag(l).isO3Language } catch (_: Exception) { l }
+        fun lang3(l: String) = try { java.util.Locale.forLanguageTag(l).isO3Language } catch (err: Exception) { LogFile.failed("PlayerActivity.lang3", err); l } // why: an unreadable value reads as the default
         val first = files.indexOfFirst { (want.isNotEmpty() && lang3(it.optString("lang")) == lang3(want)) || it.optBoolean("start") }
         if (first < 0) return
         val sub = subs[first]
@@ -1324,8 +1325,6 @@ class PlayerActivity : AppCompatActivity() {
         goTo(to)
     }
 
-    private fun clockOf(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
-
     private fun toast(text: String) {
         notice.text = text
         notice.visibility = View.VISIBLE
@@ -1396,7 +1395,7 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun sourceDead(why: String) {
         if (closed || deadHeld) return
-        val host = try { Uri.parse(playUrl).host } catch (_: Exception) { null }
+        val host = try { Uri.parse(playUrl).host } catch (err: Exception) { LogFile.failed("PlayerActivity.sourceDead", err); null } // why: an unreadable value reads as the default
         note("dead: $why (${host ?: "?"})")
         when {
             overlayUp -> { deadHeld = true; deadFinal = false }
@@ -1432,7 +1431,7 @@ class PlayerActivity : AppCompatActivity() {
                 val toEnd = length > 0 && exo.bufferedPosition >= length - 1000
                 roomNow = exo.playbackState == Player.STATE_READY && !c.scrubbing && (toEnd || exo.totalBufferedDuration >= StreamBuffer.maxMs / 2)
                 // what the stats line says about the pictures, in the log each time its wording changes (as for ScrubMaker)
-                val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
+                val row = c.scrubbingLine()
                 val kind = row.replace(digits, "#")
                 if (kind != rowKind) { rowKind = kind; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: $row") }
                 ticks.postDelayed(this, 500)
@@ -1465,7 +1464,7 @@ class PlayerActivity : AppCompatActivity() {
                     else -> null
                 }
                 // what the stats line says about the pictures, in the log each time its wording changes (not each picture)
-                val row = c.scrubbingRows().let { "${it.first} | ${it.second}" }
+                val row = c.scrubbingLine()
                 // while making waits, a changed count is logged too (none should be made then)
                 val kind = if (row.endsWith("waiting for buffer")) row else row.replace(digits, "#")
                 if (kind != rowKind) { rowKind = kind; Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: $row") }
@@ -1518,7 +1517,9 @@ class PlayerActivity : AppCompatActivity() {
         if (::controls.isInitialized) controls.release()
         if (live == null) PlaybackBus.closed(position, duration, ended, error, next, auto, dead, switch)
         val finishAt = android.os.SystemClock.uptimeMillis()
-        finish()
+        // a recreate() (Live TV coming back after its page was unloaded) destroys this instance on the same
+        // activity record, so finishing here would also close the new instance just built on it
+        if (!isChangingConfigurations) finish()
         if (LogFile.debugLogging) Timber.tag("MarqueeExit").d("exit work ${finishAt - exitAt} ms, then finish() ${android.os.SystemClock.uptimeMillis() - finishAt} ms")
     }
 
@@ -1595,30 +1596,6 @@ class PlayerActivity : AppCompatActivity() {
         player?.release()
         player = null
     }
-
-    /**
-     * Leaving Live TV for another page: picture and sound stop at once (stop() lets the codecs go on the player's own
-     * thread), and the player is released after the page has drawn, so the main thread is never held up.
-     */
-    private fun unloadLive() {
-        if (live == null || liveReleased) return
-        liveReleased = true
-        live?.release()
-        liveSources?.release()
-        if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live unload at ${android.os.SystemClock.uptimeMillis()}")
-        val exo = player ?: return
-        player = null
-        exo.stop()
-        playerView.visibility = View.INVISIBLE
-        ticks.removeCallbacksAndMessages(null)
-        if (::cards.isInitialized) cards.stop()
-        if (::controls.isInitialized) controls.release()
-        android.os.Handler(mainLooper).post {
-            exo.release()
-            if (LogFile.debugLogging) Timber.tag("MarqueeLive").d("live player released at ${android.os.SystemClock.uptimeMillis()}")
-        }
-    }
-
 
     /** Settings → Match frame rate: the TV's mode with the film's rate (24p for films), same resolution, where it has one */
     private var frameRateMatched = false
@@ -1711,7 +1688,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showRuntime(duration: Long) {
         if (duration == C.TIME_UNSET || duration <= 0) return
         val line = findViewById<TextView>(R.id.top_title_episode) ?: return
-        val episode = currentStream?.optString("episode").orEmpty()
+        val episode = currentStream?.let { it.optString("subtitle").ifEmpty { it.optString("episode") } }.orEmpty()
         val min = ((duration + 30_000L) / 60_000L).coerceAtLeast(1L)
         val runtime = if (min >= 60) (if (min % 60 == 0L) "${min / 60}h" else "${min / 60}h ${min % 60}m") else "${min}m"
         line.text = if (episode.isEmpty()) runtime else "$episode · $runtime"

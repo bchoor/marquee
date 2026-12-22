@@ -44,7 +44,7 @@ object NuvioSync {
             jf != null -> {}
             Emby.signedIn && Emby.fromNuvio.isNotEmpty() -> { Emby.signOut(); changed = true }
         }
-        val address = try { blob()?.optJSONObject("marquee")?.optString("server_url").orEmpty() } catch (_: Exception) { "" }
+        val address = try { blob()?.optJSONObject("marquee")?.optString("server_url").orEmpty() } catch (err: Exception) { LogFile.failed("NuvioSync.pull", err); "" } // why: an unreadable value reads as the default
         if (address.isNotEmpty() && address != MarqueeServer.address) { Prefs.setText("server_url", address); changed = true }
         if (LogFile.debugLogging) Timber.tag("MarqueeNuvioSync").d("pulled profile $i: jellyfin=${jf != null} server=${address.isNotEmpty()} changed=$changed")
         return changed

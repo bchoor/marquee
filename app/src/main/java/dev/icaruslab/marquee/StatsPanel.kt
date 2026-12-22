@@ -138,7 +138,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     }
 
     private fun fillDetails(items: List<String>) {
-        detailsRow.removeAllViews()
+        detailsRow.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         if (items.isEmpty()) return
         detailsRow.addView(View(ctx).apply {
             background = GradientDrawable().apply { setStroke(dp(1), 0x33FFFFFF, dp(4).toFloat(), dp(3).toFloat()) }
@@ -154,7 +154,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
     }
 
     private fun fill(cell: LinearLayout, c: Column) {
-        cell.removeAllViews()
+        cell.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         // label: icon + caps
         cell.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL

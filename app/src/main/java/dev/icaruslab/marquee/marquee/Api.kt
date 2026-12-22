@@ -55,13 +55,29 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
         return false
     }
 
+    /**
+     * Catalogs that can list one genre, with that catalog's genre names as the add-on sends them ("Game-Show"),
+     * nothing else required; one per type
+     */
+    fun genreCatalogs(): List<Pair<Catalog, List<String>>> {
+        val list = manifest.optJSONArray("catalogs") ?: return emptyList()
+        return list.objects().mapNotNull { c ->
+            val extras = c.optJSONArray("extra").objects()
+            val genre = extras.firstOrNull { it.optString("name") == "genre" } ?: return@mapNotNull null
+            val names = genre.optJSONArray("options").strings().filter { it.isNotBlank() }
+            val otherRequired = extras.any { it.optBoolean("isRequired") && it.optString("name") != "genre" }
+            if (names.isEmpty() || otherRequired) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c)) to names
+        }.distinctBy { it.first.type }
+    }
+
     /** Catalogs that can be listed with nothing asked (no required genre, search or ids) */
     fun homeCatalogs(): List<Catalog> {
         val list = manifest.optJSONArray("catalogs") ?: return emptyList()
         return list.objects().mapNotNull { c ->
             val extras = c.optJSONArray("extra").objects()
             val required = extras.any { it.optBoolean("isRequired") } || (c.optJSONArray("extraRequired")?.length() ?: 0) > 0
-            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c), displayOf(c))
+            if (required) null else Catalog(this, c.optString("type"), c.optString("id"), catalogName(c), displayOf(c),
+                genres = extras.firstOrNull { it.optString("name") == "genre" }?.optJSONArray("options")?.let { o -> (0 until o.length()).map { o.optString(it) } }.orEmpty())
         }
     }
 
@@ -94,7 +110,14 @@ class Addon(val transportUrl: String, val manifest: JSONObject) {
  * [display]: how the source asks its row to be drawn: "ranked" (numbered, in the order given) or "tiles" (name tiles);
  * "" lets the cards' own shape decide (docs/design.md, server/docs/extensions.md)
  */
-class Catalog(val addon: Addon, val type: String, val id: String, val name: String, val display: String = "")
+class Catalog(val addon: Addon, val type: String, val id: String, val name: String, val display: String = "",
+              /** The genres the catalog can be asked for (its "genre" extra's options), as the add-on names them */
+              val genres: List<String> = emptyList(),
+              /** Asked with this extra ("genre=Game-Show"), "" for the catalog's own feed; such a row is titled [name] as is */
+              val extra: String = "") {
+    /** This catalog asked for one of its genres, as a row of its own titled [title] */
+    fun genre(genre: String, title: String) = Catalog(addon, type, id, title, display, extra = "genre=$genre")
+}
 
 /** The row looks a catalog may ask for */
 val DISPLAYS = setOf("ranked", "tiles")
@@ -116,6 +139,10 @@ data class Item(
     val left: String = "",
     /** Continue watching: the episode's own name, when the source gave it, or "" */
     val episode: String = "",
+    /** The title's original language (ISO 639-1, "hi"), when the source gave it, or "": taste ranking reads it */
+    val lang: String = "",
+    /** The title's genres as the source names them ("Comedy"), when it gave them: taste ranking reads them */
+    val genres: List<String> = emptyList(),
 ) {
     companion object {
         fun from(m: JSONObject) = traced("mq.parse") { Item(
@@ -127,6 +154,7 @@ data class Item(
             description = m.optString("description"),
             year = m.optString("releaseInfo", m.optString("year")),
             rating = m.optString("imdbRating").takeIf { it.isNotEmpty() && it != "null" }.orEmpty(),
+            genres = m.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.optString(it) }.filter { it.isNotEmpty() } }.orEmpty(),
         ) }
     }
 }
@@ -230,15 +258,15 @@ object Api {
      * time, so a profile's add-ons never wait on the slowest one; with no copy kept, read now (10 s cap). Null when it can't be read.
      */
     suspend fun manifest(url: String): JSONObject? {
-        val stored = kept.getString(url, null)?.let { try { JSONObject(it) } catch (_: Exception) { null } }
-        val fresh = keepScope.async { try { get(url, 10_000).also { kept.edit().putString(url, it.toString()).apply() } } catch (_: Exception) { null } }
+        val stored = kept.getString(url, null)?.let { try { JSONObject(it) } catch (err: Exception) { LogFile.failed("Api.manifest", err); null } } // why: an unreadable value reads as the default
+        val fresh = keepScope.async { try { get(url, 10_000).also { kept.edit().putString(url, it.toString()).apply() } } catch (err: Exception) { LogFile.failed("Api.manifest", err); null } } // why: offline: the kept copy is used
         return stored ?: fresh.await()
     }
     fun init(context: Context) {
         prefs = context.getSharedPreferences("marquee", Context.MODE_PRIVATE)
         kept = context.getSharedPreferences("manifests", Context.MODE_PRIVATE)
         assets = context.applicationContext.assets
-        val named = try { android.provider.Settings.Global.getString(context.contentResolver, "device_name") } catch (_: Exception) { null }
+        val named = try { android.provider.Settings.Global.getString(context.contentResolver, "device_name") } catch (err: Exception) { LogFile.failed("Api.init", err); null } // why: an unreadable value reads as the default
         // headers carry printable ASCII only
         tvName = (named ?: tvName).filter { it in ' '..'~' }.trim().take(40).ifEmpty { "Marquee TV" }
         http = base().cache(okhttp3.Cache(java.io.File(context.cacheDir, "http"), 64L * 1024 * 1024))
@@ -253,14 +281,18 @@ object Api {
      * One add-on answer, fetched and turned into what the page shows off the main thread, so the main thread only
      * draws (AGENTS.md, "Smooth lists"). Every add-on call goes through here; [parse] never touches a view.
      */
-    suspend fun <T> read(url: String, timeoutMs: Long = 0, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs)) }
+    suspend fun <T> read(url: String, timeoutMs: Long = 0, fresh: Boolean = false, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs, fresh)) }
 
     /** The raw answer; pages call [read], which also parses it off the main thread */
-    suspend fun get(url: String, timeoutMs: Long = 0): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, timeoutMs: Long = 0, fresh: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         if (preview && url.startsWith(PREVIEW_HOST)) return@withContext previewReply(url)
         val client = if (timeoutMs > 0) http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else http
-        client.newCall(Request.Builder().url(url).header("User-Agent", "Marquee").build()).execute().use { r ->
-            if (!r.isSuccessful) throw ApiError("${r.code} from ${Request.Builder().url(url).build().url.host}")
+        // fresh: skip the copy kept on the TV (a title's details are kept a day) and ask the add-on again
+        val req = Request.Builder().url(url).header("User-Agent", "Marquee").apply { if (fresh) cacheControl(okhttp3.CacheControl.FORCE_NETWORK) }.build()
+        client.newCall(req).execute().use { r ->
+            // a title's details: which add-on answered and whether the TV's copy did, so an empty page can be traced (host only, never the path)
+            if (url.contains("/meta/")) Timber.tag("MarqueeMeta").i("answer from ${req.url.host}: ${if (r.cacheResponse != null && r.networkResponse == null) "kept copy" else "network"}, ${r.code}")
+            if (!r.isSuccessful) throw ApiError("${r.code} from ${req.url.host}")
             JSONObject(r.body!!.string())
         }
     }
@@ -288,7 +320,7 @@ object Api {
     /** The account's key once the code is approved, else null */
     suspend fun linkRead(code: String): String? = try {
         get("$LINK/read?type=Read&code=${URLEncoder.encode(code, "UTF-8")}").optJSONObject("result")?.optString("authKey")?.ifEmpty { null }
-    } catch (_: Exception) { null }
+    } catch (err: Exception) { LogFile.failed("Api.linkRead", err); null } // why: no answer leaves this part out; the screen shows what it has
 
     // ---- The account ----
     /** The emulator screen test (debug builds only) runs signed out on Stremio's public add-ons */
@@ -306,7 +338,7 @@ object Api {
         return JSONObject(assets.open("preview/$addon-$file.json").bufferedReader().use { it.readText() })
     }
     /** A sample file from the debug build's assets (TMDB answers for Discover in the emulator) */
-    fun previewAsset(name: String): JSONObject? = try { JSONObject(assets.open("preview/$name").bufferedReader().use { it.readText() }) } catch (_: Exception) { null }
+    fun previewAsset(name: String): JSONObject? = try { JSONObject(assets.open("preview/$name").bufferedReader().use { it.readText() }) } catch (err: Exception) { LogFile.failed("Api.previewAsset", err); null } // why: an unreadable value reads as the default
     val preview get() = dev.icaruslab.marquee.BuildConfig.DEBUG && authKey == null && !Nuvio.signedIn
 
     /** Signed in to Stremio or to a Nuvio account: either gives the app its add-ons */
@@ -319,7 +351,7 @@ object Api {
     /** The account's profiles as last read, its own first; empty for an account with one profile. */
     val stremioProfiles: List<StremioProfile>
         get() {
-            val a = try { JSONArray(Prefs.text("stremio_profiles").ifEmpty { "[]" }) } catch (_: Exception) { JSONArray() }
+            val a = try { JSONArray(Prefs.text("stremio_profiles").ifEmpty { "[]" }) } catch (err: Exception) { LogFile.failed("Api.previewAsset", err); JSONArray() } // why: an unreadable value reads as the default
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                 StremioProfile(it.optString("id"), it.optString("key"), it.optString("name"), it.optBoolean("master"), it.optBoolean("pin"))
             }
@@ -331,7 +363,7 @@ object Api {
     /** Reads the account's profiles from Stremio (getUser) and keeps them; an answer with no profiles clears them. */
     suspend fun pullStremioProfiles() {
         val key = authKey ?: return
-        val user = try { post("getUser", JSONObject().put("authKey", key)) as? JSONObject } catch (_: Exception) { null } ?: return
+        val user = try { post("getUser", JSONObject().put("authKey", key)) as? JSONObject } catch (err: Exception) { LogFile.failed("Api.pullStremioProfiles", err); null } ?: return // why: an unreadable value reads as the default
         val map = (user.optJSONObject("premiumPrefs") ?: user.optJSONObject("premium_prefs"))?.let { it.optJSONObject("userProfiles") ?: it.optJSONObject("user_profiles") }
         val own = user.optString("_id")
         val out = JSONArray()
@@ -355,7 +387,7 @@ object Api {
         val sub = subProfile() ?: return authKey
         Prefs.text("stremio_sub_${sub.id}").ifEmpty { null }?.let { return it }
         val master = authKey ?: return null
-        val r = try { post("premiumPrefs/authenticateProfile", JSONObject().put("authKey", master).put("profileId", sub.id).put("pin", "")) } catch (_: Exception) { return null }
+        val r = try { post("premiumPrefs/authenticateProfile", JSONObject().put("authKey", master).put("profileId", sub.id).put("pin", "")) } catch (err: Exception) { LogFile.failed("Api.libraryKey", err); return null } // why: an unreadable value reads as the default
         val k = ((r as? JSONObject)?.optString("authKey") ?: (r as? String)).orEmpty().ifEmpty { null } ?: return null
         Prefs.setTextQuiet("stremio_sub_${sub.id}", k)
         return k
@@ -373,7 +405,7 @@ object Api {
     }
 
     suspend fun addons(): List<Addon> {
-        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (_: Exception) { null } }
+        if (preview) return PREVIEW_ADDONS.mapNotNull { u -> try { Addon(u, get(u)) } catch (err: Exception) { LogFile.failed("Api.addons", err); null } } // why: no answer leaves this part out; the screen shows what it has
             .also { if (LogFile.debugLogging) Timber.tag("MarqueeNuvio").d("addons stremio: ${it.joinToString(",") { a -> a.name }}") } + Extensions.addons()
         // a Nuvio profile has its own add-ons, in the account's order; the Stremio profile has the Stremio account's
         if (!Extensions.isStremio(Extensions.profile)) return Nuvio.addons(Extensions.profile) + Extensions.addons()
@@ -391,7 +423,7 @@ object Api {
     }
 
     suspend fun library(): List<JSONObject> {
-        if (preview) { TestSeed.slow(); return TestSeed.library() }
+        if (BuildConfig.DEBUG && preview) { TestSeed.slow(); return TestSeed.library() }
         if (authKey == null && Nuvio.signedIn) return emptyList()
         val key = libraryKey() ?: return emptyList()
         val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray()).put("all", true))

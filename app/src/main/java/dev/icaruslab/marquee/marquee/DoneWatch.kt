@@ -48,7 +48,7 @@ object DoneWatch : Application.ActivityLifecycleCallbacks {
     }
 
     private suspend fun check() {
-        val now = try { Downloads.queue() } catch (_: Exception) { return }
+        val now = try { Downloads.queue() } catch (err: Exception) { LogFile.failed("DoneWatch.check", err); return } // why: no answer: checked again on the next tick
         val keys = now.map { it.key }.toSet()
         for (e in now) if (e.state == "ready" && e.key in watching) announce(e.title)
         // a finished download leaves a queue without a word: one that was nearly done is taken as finished

@@ -42,6 +42,7 @@
         <ImageButton
             android:id="@+id/ctl_back"
             style="@style/Player.Icon"
+            android:focusable="false"
             android:layout_gravity="top|start"
             android:layout_marginStart="44dp"
             android:layout_marginTop="28dp"
@@ -153,13 +154,13 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls). No net height (180 - 184 + 4 = 0):
+            <!-- the picture at the head's time while scrubbing, or the time alone (styled in PlayerControls). No net height (214 - 218 + 4 = 0; 34 of it for the chapter name):
                  the card rises from the timeline over whatever is above, so the Info card stays put -->
             <FrameLayout
                 android:id="@+id/scrub_lane"
                 android:layout_width="match_parent"
-                android:layout_height="180dp"
-                android:layout_marginTop="-184dp"
+                android:layout_height="214dp"
+                android:layout_marginTop="-218dp"
                 android:layout_marginBottom="4dp"
                 android:visibility="gone">
 
@@ -170,6 +171,17 @@
                     android:layout_gravity="bottom"
                     android:gravity="center_horizontal"
                     android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/scrub_chapter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="6dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <ImageView
                         android:id="@+id/scrub_pic"
@@ -191,6 +203,35 @@
                         android:paddingBottom="3dp"
                         android:textSize="15sp" />
                 </LinearLayout>
+            </FrameLayout>
+
+            <!-- the film's chapters, one card each (PlayerControls.chapterMode): opened with Up on the timeline or the Chapters
+                 button. No net height (186 - 190 + 4 = 0): it rises from the timeline over what is above, so nothing else moves -->
+            <FrameLayout
+                android:id="@+id/chapter_strip"
+                android:layout_width="match_parent"
+                android:layout_height="186dp"
+                android:layout_marginTop="-190dp"
+                android:layout_marginBottom="4dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/chapter_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|end"
+                    android:textSize="14sp" />
+
+                <LinearLayout
+                    android:id="@+id/chapter_cards"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|start"
+                    android:clipChildren="false"
+                    android:gravity="bottom"
+                    android:orientation="horizontal" />
             </FrameLayout>
 
             <!-- a jump waiting for its spot: "Loading 1:12:04…" over its diamond (PlayerControls.jump) -->
@@ -236,7 +277,7 @@
                     android:gravity="end" />
             </LinearLayout>
 
-            <!-- the bar: playback on the left, the title in the middle, options on the right -->
+            <!-- the bar: info and chapters on the left, playback in the middle, options on the right -->
             <FrameLayout
                 android:id="@+id/controls_row"
                 android:layout_width="match_parent"
@@ -244,84 +285,91 @@
                 android:layout_marginTop="8dp"
                 android:clipToPadding="false">
 
+                <!-- info and chapters on the left -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="start|center_vertical"
+                    android:layout_gravity="start|top"
                     android:orientation="horizontal">
-
-                    <ImageButton
-                        android:id="@+id/ctl_play"
-                        style="@style/Player.Icon"
-                        android:contentDescription="Play or pause"
-                        android:src="@drawable/ic_player_pause" />
-
-                    <ImageButton
-                        android:id="@+id/ctl_restart"
-                        style="@style/Player.Icon"
-                        android:contentDescription="Start from the beginning"
-                        android:src="@drawable/ic_restart" />
-
-                    <ImageButton
-                        android:id="@+id/ctl_next"
-                        style="@style/Player.Icon"
-                        android:contentDescription="Next episode"
-                        android:src="@drawable/ic_player_next" />
-
-                    <TextView
-                        android:id="@+id/ctl_live"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="4dp"
-                        android:background="@drawable/player_button"
-                        android:contentDescription="Back to live"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:text="LIVE"
-                        android:textColor="#FFFFFFFF"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
 
                     <ImageButton
                         android:id="@+id/ctl_info"
                         style="@style/Player.Icon"
                         android:contentDescription="Info"
                         android:src="@drawable/ic_info" />
+
+                    <ImageButton
+                        android:id="@+id/ctl_chapters"
+                        style="@style/Player.Icon"
+                        android:contentDescription="Chapters"
+                        android:src="@drawable/ic_chapters"
+                        android:visibility="gone" />
                 </LinearLayout>
 
+                <!-- restart · play · next in the middle (play on the centre line), the focused button's name under them -->
                 <LinearLayout
                     android:id="@+id/controls_title"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
+                    android:layout_gravity="top"
                     android:gravity="center_horizontal"
                     android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/title"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxWidth="300dp"
-                        android:maxLines="1"
-                        android:textColor="#FFFFFFFF"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
+                        android:orientation="horizontal">
 
-                    <TextView
-                        android:id="@+id/subtitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxWidth="300dp"
-                        android:maxLines="1"
-                        android:textColor="#CCFFFFFF"
-                        android:textSize="13sp" />
+                        <FrameLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1">
 
-                    <!-- the focused button's name -->
+                            <ImageButton
+                                android:id="@+id/ctl_restart"
+                                style="@style/Player.Icon"
+                                android:layout_gravity="end"
+                                android:contentDescription="Start from the beginning"
+                                android:src="@drawable/ic_restart" />
+                        </FrameLayout>
+
+                        <ImageButton
+                            android:id="@+id/ctl_play"
+                            style="@style/Player.Icon"
+                            android:contentDescription="Play or pause"
+                            android:src="@drawable/ic_player_pause" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="horizontal">
+
+                            <ImageButton
+                                android:id="@+id/ctl_next"
+                                style="@style/Player.Icon"
+                                android:contentDescription="Next episode"
+                                android:src="@drawable/ic_player_next" />
+
+                            <TextView
+                                android:id="@+id/ctl_live"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="4dp"
+                                android:background="@drawable/player_button"
+                                android:contentDescription="Back to live"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:paddingStart="14dp"
+                                android:paddingEnd="14dp"
+                                android:text="LIVE"
+                                android:textColor="#FFFFFFFF"
+                                android:textSize="13sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </LinearLayout>
+
                     <TextView
                         android:id="@+id/ctl_hint"
                         android:layout_width="wrap_content"
@@ -330,14 +378,14 @@
                         android:maxLines="1"
                         android:textColor="#FFFFFFFF"
                         android:textSize="13sp"
-                        android:visibility="gone" />
+                        android:visibility="invisible" />
                 </LinearLayout>
 
                 <!-- stats · subtitles · settings (gear) · sources · another player -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="end|center_vertical"
+                    android:layout_gravity="end|top"
                     android:orientation="horizontal">
 
                     <ImageButton

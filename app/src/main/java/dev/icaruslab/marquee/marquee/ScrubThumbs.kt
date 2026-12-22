@@ -32,6 +32,9 @@ class ScrubThumbs private constructor(
     /** Decodes picture [n] */
     private val picture: (Int) -> Bitmap?,
 ) {
+    /** Each picture's real time in ms (the keyframe it is of, seldom on its slot; -1: not known), same length as [times] */
+    @Volatile var real: LongArray? = null
+
     private val decoded = LruCache<Int, Bitmap>(12)
 
     val count get() = live?.count { it != null } ?: times.size
@@ -47,7 +50,70 @@ class ScrubThumbs private constructor(
      * stands, and [ready] runs on the main thread once the new one can be shown.
      */
     fun at(ms: Long, ready: () -> Unit = {}): Bitmap? {
-        if (times.isEmpty()) return null
+        val lo = slot(ms)
+        if (lo < 0) return null
+        decoded.get(lo)?.let { shown = it; return it }
+        ask(lo, ready)
+        return shown
+    }
+
+    /** Like [at], but only the picture of [ms]'s own spot once it is decoded: null until then (a chapter card shows no other spot's picture) */
+    fun exact(ms: Long, ready: () -> Unit = {}): Bitmap? {
+        val lo = slot(ms)
+        if (lo < 0) return null
+        decoded.get(lo)?.let { return it }
+        ask(lo, ready)
+        return null
+    }
+
+    /**
+     * A chapter's card picture: the best of the scrub pictures made inside [from, to) ms, so a chapter that opens on a
+     * fade does not show black. Until they are scored (on the decode thread) it is the picture of [from]'s own spot,
+     * and [ready] runs once a better one can be shown. The rule is in docs/chapter-pictures.md.
+     */
+    fun best(from: Long, to: Long, ready: () -> Unit = {}): Bitmap? {
+        val inside = times.indices.filter { times[it] in from until to && (live == null || live[it] != null) }
+        if (inside.any { !scores.containsKey(it) }) rate(from, inside, ready)
+        val top = inside.filter { (scores[it] ?: DUD) > DUD }.maxByOrNull { scores[it]!! }
+        return top?.let { t -> chosen[from]?.takeIf { it.first == t }?.second } ?: exact(from, ready)
+    }
+
+    /** Each spot's score as a chapter picture ([DUD]: black, a fade or flat), and per chapter start its best spot's picture */
+    private val scores = java.util.concurrent.ConcurrentHashMap<Int, Float>()
+    private val chosen = java.util.concurrent.ConcurrentHashMap<Long, Pair<Int, Bitmap>>()
+    private val rating = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
+    /** Scores the chapter's spots not scored yet and keeps its best picture; one run per chapter at a time */
+    private fun rate(from: Long, inside: List<Int>, ready: () -> Unit) {
+        if (!rating.add(from)) return
+        decoder.execute {
+            try {
+                for (n in inside) {
+                    if (scores.containsKey(n)) continue
+                    val pic = cut(n) ?: run { scores[n] = DUD; null } ?: continue
+                    val s = score(pic)
+                    scores[n] = s
+                    val now = chosen[from]
+                    if (s > DUD && (now == null || s > (scores[now.first] ?: DUD))) chosen[from] = n to pic
+                }
+            } finally { rating.remove(from) }
+            if (LogFile.debugLogging) Timber.tag("MarqueeChapters").d("chapter at $from: best spot ${chosen[from]?.first}")
+            main.post(ready)
+        }
+    }
+
+    /** Picture [n] with its bars cut, decoded now on the decode thread (scoring leaves the scrub cache alone); null when it can't be read */
+    private fun cut(n: Int): Bitmap? = decoded.get(n) ?: make(n)
+
+    private fun make(n: Int): Bitmap? {
+        val raw = try { picture(n) } catch (err: Exception) { LogFile.failed("ScrubThumbs.decode", err); null } ?: return null // why: a picture that cannot be read is skipped
+        val cut = bars
+        return if (cut > 0 && raw.height > 2 * cut) Bitmap.createBitmap(raw, 0, cut, raw.width, raw.height - 2 * cut) else raw
+    }
+
+    /** The spot whose picture stands for [ms]; -1 when there is none yet */
+    private fun slot(ms: Long): Int {
+        if (times.isEmpty()) return -1
         var lo = 0
         var hi = times.size - 1
         while (lo < hi) {
@@ -55,10 +121,16 @@ class ScrubThumbs private constructor(
             if (times[mid] <= ms) lo = mid else hi = mid - 1
         }
         // a spot not made yet shows the nearest earlier one that is
-        if (live != null) { while (lo >= 0 && live[lo] == null) lo--; if (lo < 0) return null }
-        decoded.get(lo)?.let { shown = it; return it }
-        ask(lo, ready)
-        return shown
+        if (live != null) { while (lo >= 0 && live[lo] == null) lo-- ; if (lo < 0) return -1 }
+        // a picture is of a keyframe, whose real time is not its slot's: of this slot's and the next one's (the keyframe
+        // before the slot after, which may lie between the position and it), the one whose real time is nearer wins
+        real?.let { r ->
+            val next = lo + 1
+            if (r.size == times.size && lo < r.size && next < times.size && r[lo] >= 0 && r[next] >= 0 && (live == null || live[next] != null) &&
+                kotlin.math.abs(r[next] - ms) < kotlin.math.abs(r[lo] - ms)) lo = next
+            if (lo < r.size && dev.icaruslab.marquee.BuildConfig.DEBUG) Timber.tag("MarqueeScrub").d("at $ms: slot $lo, keyframe ${r[lo]}")
+        }
+        return lo
     }
 
     private fun ask(n: Int, ready: () -> Unit) {
@@ -79,9 +151,7 @@ class ScrubThumbs private constructor(
     }
 
     private fun decode(n: Int) {
-        val raw = try { picture(n) } catch (_: Exception) { null } ?: return
-        val cut = bars
-        val pic = if (cut > 0 && raw.height > 2 * cut) Bitmap.createBitmap(raw, 0, cut, raw.width, raw.height - 2 * cut) else raw
+        val pic = make(n) ?: return
         decoded.put(n, pic)
         if (LogFile.debugLogging) Timber.tag("MarqueeScrub").d("decoded picture $n on ${Thread.currentThread().name}")
     }
@@ -108,7 +178,7 @@ class ScrubThumbs private constructor(
         var best = Int.MAX_VALUE
         var height = 0
         for (i in (1..9).map { have[(n * it / 10).coerceIn(0, n - 1)] }.distinct()) {
-            val b = try { picture(i) } catch (_: Exception) { null } ?: continue
+            val b = try { picture(i) } catch (err: Exception) { LogFile.failed("ScrubThumbs.findBars", err); null } ?: continue // why: a picture that cannot be read is skipped
             height = b.height
             val top = darkRows(b, top = true)
             // an all-dark picture (a fade) says nothing about the bars
@@ -130,6 +200,34 @@ class ScrubThumbs private constructor(
     }
 
     companion object {
+        /** A spot that can't be a chapter picture */
+        private const val DUD = -1f
+
+        /**
+         * How good [b] is as a chapter picture: brightness + contrast + 2 x detail, each 0..1 (detail = the mean of a
+         * 3x3 edge filter on the brightness). Black, a fade or a flat frame (brightness under 8% or contrast under 5%) is
+         * a [DUD]. See docs/chapter-pictures.md.
+         */
+        fun score(b: Bitmap): Float {
+            val w = b.width; val h = b.height
+            if (w < 3 || h < 3) return DUD
+            val px = IntArray(w * h)
+            b.getPixels(px, 0, w, 0, 0, w, h)
+            val luma = FloatArray(px.size) { val p = px[it]; 0.299f * ((p shr 16) and 0xFF) + 0.587f * ((p shr 8) and 0xFF) + 0.114f * (p and 0xFF) }
+            val mean = luma.average().toFloat()
+            val sd = kotlin.math.sqrt(luma.fold(0.0) { a, v -> a + (v - mean) * (v - mean) } / luma.size).toFloat()
+            var edges = 0.0
+            for (y in 1 until h - 1) for (x in 1 until w - 1) {
+                val i = y * w + x
+                var around = 0f
+                for (dy in -1..1) for (dx in -1..1) if (dx != 0 || dy != 0) around += luma[i + dy * w + dx]
+                edges += (8 * luma[i] - around).coerceIn(0f, 255f)
+            }
+            val bright = mean / 255; val contrast = sd / 255; val detail = (edges / (w * h) / 255).toFloat()
+            return if (bright < 0.08f || contrast < 0.05f) DUD else bright + contrast + 2 * detail
+        }
+
+
         /** Every scrub picture is decoded here, one at a time */
         private val decoder = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "marquee-scrub-decode") }
         private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -151,7 +249,7 @@ class ScrubThumbs private constructor(
                     // Jellyfin takes its token as ApiKey (see Emby.kt)
                     val jfKey = m.groupValues[3].split('&').firstOrNull { it.startsWith("ApiKey=") }?.substringAfter('=')
                     jfKey?.let { jellyfin(m.groupValues[1], m.groupValues[2], params["mediasourceid"], it) }
-                } catch (_: Exception) { null }
+                } catch (err: Exception) { LogFile.failed("ScrubThumbs.load", err); null } // why: no answer leaves this part out; the screen shows what it has
             }
         }
 
@@ -203,8 +301,32 @@ class ScrubThumbs private constructor(
             ScrubThumbs(times, from) { n -> BitmapFactory.decodeByteArray(jpegs[n], 0, jpegs[n].size) }
 
         /** The maker's pictures as it makes them: [spots]\[i] is the picture at i x [unitMs], read from memory as it fills */
-        fun live(spots: Array<ByteArray?>, unitMs: Long, from: String): ScrubThumbs =
-            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+        fun live(spots: Array<ByteArray?>, real: LongArray, unitMs: Long, from: String): ScrubThumbs =
+            ScrubThumbs(LongArray(spots.size) { it * unitMs }, from, spots) { n -> spots[n]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.also { it.real = real }
+
+        /**
+         * The keyframe times kept beside a set, one little-endian uint32 ms per spot (all ones: no picture there). [filled]
+         * lays a spot without a picture onto the one before, as [bif] does with the pictures. The BIF itself stays standard.
+         */
+        fun times(pics: Array<ByteArray?>, real: LongArray, filled: Boolean): ByteArray {
+            val out = java.nio.ByteBuffer.allocate(4 * pics.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            var last = real.firstOrNull { it >= 0 } ?: 0L
+            for (i in pics.indices) {
+                val t = if (pics[i] != null && real[i] >= 0) real[i] else -1L
+                if (t >= 0) last = t
+                out.putInt(if (t >= 0) t.toInt() else if (filled) last.toInt() else -1)
+            }
+            return out.array()
+        }
+
+        /** A spot with no picture in a times file: all ones */
+        private const val UNSET = (1L shl 32) - 1
+
+        /** The times of [spots] spots from [times]; null when the count does not fit */
+        fun readTimes(b: ByteArray, spots: Int): LongArray? {
+            if (b.size != 4 * spots) return null
+            return LongArray(spots) { u32(b, 4 * it).let { v -> if (v >= UNSET) -1L else v } }
+        }
 
         /**
          * The BIF file for [pics] (picture i at i x [unitMs]), laid out as marquee-server writes it: a spot with no

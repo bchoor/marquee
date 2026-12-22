@@ -343,30 +343,35 @@ abstract class PageActivity : AppCompatActivity() {
             // own scroll, so poster 15 in a scrolled row sits over poster 5 in the next
             View.FOCUS_UP -> (r > 0).also { if (it) focusNear(rows, r - 1, card) }
             View.FOCUS_DOWN -> (r < rowCount - 1).also { if (it) focusNear(rows, r + 1, card) }
-            View.FOCUS_LEFT -> (c > 0).also { if (it) focusAt(list, c - 1) }
-            else -> (c < count - 1).also { if (it) focusAt(list, c + 1) }
+            View.FOCUS_LEFT -> (c > 0).also { if (it) { column = null; focusAt(list, c - 1) } }
+            else -> (c < count - 1).also { if (it) { column = null; focusAt(list, c + 1) } }
         }
     }
 
-    /** Puts the remote on the card of row [row] whose centre is nearest [from]'s on screen; the row is not scrolled */
+    /**
+     * Puts the remote on the card of row [row] whose left edge is nearest [from]'s on screen (the same column: a focused
+     * card opens wider to the right, so its centre sits over the next card); the row is not scrolled sideways
+     */
     private fun focusNear(rows: RecyclerView, row: Int, from: View) {
-        val at = IntArray(2).also { from.getLocationOnScreen(it) }
-        val x = at[0] + from.width / 2
+        val at = IntArray(2)
+        // the column: where Up/Down started, kept over Up/Down after Up/Down; any other move starts a new one
+        val x = column?.takeIf { from === landed } ?: leftOnScreen(from, at).also { column = it }
         fun land(list: RecyclerView): Boolean {
             var best: View? = null
             var gap = Int.MAX_VALUE
             for (i in 0 until list.childCount) {
                 val v = list.getChildAt(i)
                 if (!v.isFocusable && !v.hasFocusable()) continue
-                v.getLocationOnScreen(at)
-                val d = kotlin.math.abs(at[0] + v.width / 2 - x)
+                val d = kotlin.math.abs(leftOnScreen(v, at) - x)
                 if (d < gap) { gap = d; best = v }
             }
+            landed = best
             return best?.requestFocus() == true
         }
-        // the row goes to the top as before (scrolling the page up or down moves no row sideways)
+        // a row already whole on screen: the page stays still. Otherwise the row goes to the top (scrolling the page up
+        // or down moves no row sideways)
         val box = rows.layoutManager?.findViewByPosition(row)
-        if (box != null && box.top == rows.paddingTop) innerList(box)?.let { if (land(it)) return }
+        if (box != null && box.top >= rows.paddingTop && box.bottom <= rows.height) innerList(box)?.let { if (land(it)) return }
         (rows.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
         // land once the frame's layout is finished: a row coming back on screen is laid out more than once in that frame,
         // and between passes reads as scrolled to its start (emulator trace, 2026-12-06: offset 0 -> 1762 -> 0 -> 1762)
@@ -377,6 +382,17 @@ abstract class PageActivity : AppCompatActivity() {
                 return true
             }
         })
+    }
+
+    /** The column Up/Down keeps (a card's left edge on screen), null until an Up/Down starts one */
+    private var column: Int? = null
+    /** The card the last Up/Down landed on: the column holds only while the remote is still there */
+    private var landed: View? = null
+
+    /** [v]'s left edge on screen where it rests: its row's place plus its own, unmoved by a card growing as it is focused */
+    private fun leftOnScreen(v: View, at: IntArray): Int {
+        (v.parent as View).getLocationOnScreen(at)
+        return at[0] + v.left
     }
 
     /** Puts the remote on item [pos] of [list], scrolling to it first when it isn't laid out */
@@ -554,6 +570,12 @@ abstract class PageActivity : AppCompatActivity() {
 
     /** The menu's entries again (the profile entry appears or changes with the household) */
     fun refreshMenu() { if (::menu.isInitialized) menu.shown() }
+
+    /** Back on this page: the menu's dots catch up with what changed on another page (a sign-in) */
+    override fun onResume() {
+        super.onResume()
+        if (::menu.isInitialized) menu.repaint()
+    }
 
     fun openMenu() {
         capture()
@@ -879,6 +901,8 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
     }
 
     fun mark(key: String) { here = key; paint() }
+    /** Paints again: the dots may have changed while another page was open */
+    fun repaint() = paint()
 
     /** Whether a page is in the menu (Settings can hide Shows, Movies, My List…) */
     fun visible(key: String) = items[key]?.visibility == View.VISIBLE
@@ -890,8 +914,16 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
             if (!(key == "profile" && pic().isNotEmpty())) (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.WARN else Color.WHITE)
             (item.getChildAt(1) as TextView).setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                 intArrayOf(Color.WHITE, if (gold) Ui.WARN else Ui.MUTED)))
+            // a dot on the icon while that page needs the viewer (Settings: a sign-in a service ended)
+            (item.getChildAt(0) as ImageView).foreground = if (needs(key)) dot() else null
         }
     }
+
+    /** Whether [key]'s page has something waiting for the viewer */
+    private fun needs(key: String) = key == "settings" && Trakt.lost() > 0
+    /** A small dot at the icon's top right */
+    private fun dot() = android.graphics.drawable.InsetDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Ui.ACCENT) },
+        act.dp(16), 0, 0, act.dp(16))
 
     fun contains(v: View): Boolean {
         var p: View? = v
@@ -1150,7 +1182,7 @@ class Sheet(private val ctx: android.content.Context, title: String) {
         keep = f?.let { v -> groupsBuilt.firstNotNullOfOrNull { (g, chips) -> chips.indexOf(v).takeIf { it >= 0 }?.let { g to it } } }
         if (f != null) { holder.isFocusable = true; holder.requestFocus() }
         groupsBuilt.clear()
-        body.removeAllViews()
+        body.removeAllViews() // why: a few chip groups, rebuilt only when the filters change; the chip the remote was on gets it back
         if (f != null) view.post {
             if (holder.isFocused) focusFirst()
             holder.isFocusable = false
@@ -1227,7 +1259,7 @@ class Sheet(private val ctx: android.content.Context, title: String) {
 
     fun show(on: Boolean) {
         view.visibility = if (on) View.VISIBLE else View.GONE
-        if (on && !following) { following = true; view.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null && contains(now)) follow(now) } }
+        if (on && !following) { following = true; view.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null && Zone.isWithin(body, now)) follow(now) } }
     }
 
     /** Scrolls so the chip the remote is on keeps a line of room past it, so the lines ahead show before focus reaches them */
@@ -1270,11 +1302,6 @@ class Sheet(private val ctx: android.content.Context, title: String) {
 
     companion object {
         private const val TAG = "marquee-sheet"
-        fun isSheet(v: View): Boolean {
-            var p: View? = v
-            while (p != null) { if (p.tag == TAG) return true; p = p.parent as? View }
-            return false
-        }
     }
 }
 
@@ -1326,7 +1353,7 @@ class MetaLine(private val ctx: android.content.Context, private val sizeSp: Flo
      * [genres]: up to 3 chips after the parts; a chip that does not fit the line is dropped.
      */
     fun set(parts: List<String>, lead: Boolean = true, genres: List<String> = emptyList(), language: String = "") {
-        view.removeAllViews()
+        view.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         fun lp(first: Boolean) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (!first) marginStart = ctx.dp(9) }
         var n = 0
         parts.filter { it.isNotBlank() }.forEachIndexed { i, p ->
@@ -1457,7 +1484,7 @@ class PillRow(private val ctx: android.content.Context, private val pick: (Int) 
     /** [names] spelled out ("Season 16", "Specials"), [short] the same in brief ("S16", "Specials") */
     fun set(names: List<String>, short: List<String>, chosen: Int) {
         this.names = names; this.short = short; this.chosen = chosen
-        row.removeAllViews()
+        row.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         names.forEachIndexed { i, n ->
             row.addView(ctx.chipOf(if (shortened) short[i] else n, 12f).apply {
                 setPadding(ctx.dp(11), ctx.dp(4), ctx.dp(11), ctx.dp(4))

@@ -78,6 +78,8 @@ object Ui {
     const val CHIP = 0x14FFFFFF
     /** A pill or chip with the remote on it (under the white ring) */
     const val FILL_FOCUSED = 0x22FFFFFF
+    /** Words that the next key replaces (a search box's last search, selected) */
+    const val TEXT_SELECTED = 0x66FF8A3D
     /** The page behind an open menu */
     const val SCRIM = 0x99000000.toInt()
     /** The deep end of the shade behind words on a card's picture */
@@ -108,7 +110,6 @@ object Ui {
     const val TITLE_LEFT_W = 408
     /** A collection (mock A2): the films' list, from the page line down, and the narrower sources panel */
     const val COLL_LIST_W = 510
-    const val COLL_LIST_TOP = 44
     /** A collection's banner (mock A3): its artwork, shown while the first film is chosen */
     const val COLL_BANNER_H = 124
     const val COLL_LIST_BOTTOM = 28
@@ -125,6 +126,8 @@ object Ui {
     /** The same thumbs, muted, beside a poster's rating */
     const val THUMB_UP_MUTED = 0xFF3E7A52.toInt()
     const val THUMB_DOWN_MUTED = 0xFF8A3A3A.toInt()
+    /** The watched eye beside a poster's rating: blue, so a title you have seen reads as seen */
+    const val WATCHED_MUTED = 0xFF4C8DDB.toInt()
     /** Genre chips on the meta line: text and a soft fill per genre family */
     val CHIP_WARM = 0xFFF0C49A.toInt() to 0x33D9894A
     val CHIP_PLUM = 0xFFE3B8D9.toInt() to 0x33B0609E
@@ -160,7 +163,6 @@ object Ui {
     const val EMBY_CARD_END = 0xFF14302A.toInt()
     const val EMBY_CARD_LINE = 0x556FE3BC
     // ---- Live TV, Settings and the splash (moved here from their screens) ----
-    const val OVER_LIVE = 0xD90B1026.toInt()
     const val LIVE_SEE_2 = 0x990B1026.toInt()
     const val ON_WHITE_ACCENT = 0xFF7A3D12.toInt()
     const val LIVE_RED = 0xFFE5484D.toInt()
@@ -169,7 +171,6 @@ object Ui {
     const val LIVE_BAR = 0x2EFFFFFF
     const val NOTE_ON_WHITE = 0xFF41475E.toInt()
     const val HERO_TRACK = 0x40FFFFFF
-    const val SETTINGS_RAIL_LIVE = 0xE60E1430.toInt()
     const val SETTINGS_RAIL = 0xFF0E1430.toInt()
     const val SWITCH_OFF = 0xFF3A4166.toInt()
     const val KNOB_OFF = 0xFFCFD3DE.toInt()
@@ -178,15 +179,6 @@ object Ui {
     const val GUIDE_EMPTY = 0x0AFFFFFF
     const val CLEAR = 0x00000000
     const val CHIP_EDGE = 0x47FFFFFF // a count chip's thin outline at rest
-    const val SPLASH_TOP = 0xFF3A4A8C.toInt()
-    const val SPLASH_LEFT = 0xFF1F2A5C.toInt()
-    const val SPLASH_EDGE = 0xFF6F7FC4.toInt()
-    const val SPLASH_GOLD = 0xFFFFB35C.toInt()
-    const val SPLASH_GLOW_CORE = 0xFFFFF7D6.toInt()
-    const val SPLASH_GLOW_MID = 0xE6FFD27A.toInt()
-    const val SPLASH_GLOW_EDGE = 0x00FF6A00
-    const val SPLASH_SPARK = 0xFFFFF3C4.toInt()
-    const val SPLASH_EMBER = 0xFFFF6A00.toInt()
     /** The quick menu's line */
     const val QUICK_LINE = 0x22FFFFFF
 
@@ -283,6 +275,20 @@ fun Context.addonChip(name: String) = label(name.uppercase(), 10f, Color.WHITE, 
     setPadding(dp(6), dp(2), dp(6), dp(2))
 }
 
+/**
+ * One step through a list of [n] rows from [i] ([by] -1 up, +1 down). Past an end, a fresh press goes round to the
+ * other end; a held key ([held]: a repeat) stops there, so holding ▼ runs to the bottom and waits for a new press.
+ */
+fun listStep(i: Int, n: Int, by: Int, held: Boolean): Int {
+    if (n <= 0) return i
+    val to = i + by
+    return when {
+        to in 0 until n -> to
+        held -> i.coerceIn(0, n - 1)
+        else -> (to + n) % n
+    }
+}
+
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 fun View.dp(v: Int): Int = context.dp(v)
 
@@ -338,7 +344,7 @@ fun debugProp(name: String): String {
     if (!dev.icaruslab.marquee.BuildConfig.DEBUG) return ""
     return try {
         Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.marquee.$name") as String
-    } catch (_: Exception) { "" }
+    } catch (err: Exception) { LogFile.failed("Ui.debugProp", err); "" } // why: debug knob unreadable: treated as unset
 }
 
 /** A tag: on a source card (WEB, REMUX, IN YOUR LIBRARY), and the SOON chip. One shape, the colour says what it is */
@@ -347,6 +353,7 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
     val (fg, bg) = when (kind) {
         Badge.TAG -> Ui.TEXT to Ui.TAG
         Badge.STRONG -> Ui.TEXT to Ui.TAG_STRONG
+        Badge.ON_ART -> Ui.TEXT to Ui.CARD_SCRIM
         Badge.LIB -> Ui.BG to Ui.GO
         Badge.IMAX -> Color.WHITE to Ui.IMAX
         Badge.SOLID -> Ui.BG to Ui.PEACH
@@ -467,67 +474,111 @@ fun vScroll(ctx: Context, content: View) = android.widget.ScrollView(ctx).apply 
 }.clipsOwnEdges()
 
 /**
- * Rows the remote moves through by index, not by Android focus (Live TV's panes, guide and Down row): every row is
- * added, and the pane scrolls so the remote's row is always whole on screen, with one row's room past it, before
- * the frame is drawn. The one way such a pane scrolls.
+ * Rows the remote moves through by index, not by Android focus (Live TV's panes, guide and Down row). Each repaint
+ * hands over every row again with what it shows; only rows whose [add] `shows` changed are built again (swapIn),
+ * so moving the remote one row redraws two rows, not the list. The pane scrolls so the remote's row is always
+ * whole on screen, with one row's room past it, before the frame is drawn. The one way such a pane scrolls.
  * Use: [clear], [add] each row (focus = true on the remote's), put [view] in the layout, then [show].
  */
 class PaneList(ctx: Context, private val name: String, private val horizontal: Boolean = false) {
-    val rows = LinearLayout(ctx).apply { orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
-    val view: FrameLayout = (if (horizontal) android.widget.HorizontalScrollView(ctx) else android.widget.ScrollView(ctx)).apply {
+    /** One row: [key] says which row it is, [shows] holds everything it draws (compared with ==), [build] draws it */
+    private class Row(val key: Any, val shows: Any, val lp: ViewGroup.MarginLayoutParams, val build: () -> View)
+    private var shown = listOf<Row>()
+    private val next = ArrayList<Row>()
+    private var at = -1
+    private var nextAt = -1
+
+    private val adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+        override fun getItemCount() = shown.size
+        override fun onCreateViewHolder(parent: ViewGroup, type: Int) =
+            object : androidx.recyclerview.widget.RecyclerView.ViewHolder(FrameLayout(parent.context)) {}
+        override fun onBindViewHolder(h: androidx.recyclerview.widget.RecyclerView.ViewHolder, pos: Int) {
+            val r = shown[pos]
+            h.bound(r.shows) {
+                val box = h.itemView as FrameLayout
+                box.layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(r.lp)
+                box.removeAllViews() // why: this one row changed; its holder takes the new drawing
+                box.addView(r.build(), FrameLayout.LayoutParams(if (horizontal) r.lp.width else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+    }
+
+    val view: androidx.recyclerview.widget.RecyclerView = androidx.recyclerview.widget.RecyclerView(ctx).apply {
+        layoutManager = androidx.recyclerview.widget.LinearLayoutManager(ctx,
+            if (horizontal) androidx.recyclerview.widget.RecyclerView.HORIZONTAL else androidx.recyclerview.widget.RecyclerView.VERTICAL, false)
+        adapter = this@PaneList.adapter
+        itemAnimator = null
+        overScrollMode = View.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
         // the pane never takes the remote's keys: its owner moves the index
         isFocusable = false; descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        addView(rows)
     }.clipsOwnEdges()
-    private var focused: View? = null
-    private var at = 0
-    private var count = 0
 
-    fun clear() { rows.removeAllViews(); focused = null; count = 0 }
+    fun clear() { next.clear(); nextAt = -1 }
 
-    fun add(v: View, lp: LinearLayout.LayoutParams = if (horizontal) LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT), focus: Boolean = false) {
-        rows.addView(v, lp)
-        if (focus) { focused = v; at = count }
-        count++
+    fun add(key: Any, shows: Any, lp: ViewGroup.MarginLayoutParams = if (horizontal) LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT), focus: Boolean = false, build: () -> View) {
+        if (focus) nextAt = next.size
+        next += Row(key, shows, lp, build)
     }
 
-    /** After the rows are in: scrolls to the remote's row once laid out, before drawing */
+    /** After the rows are in: changes only the rows that changed, and scrolls to the remote's row once laid out, before drawing */
     fun show() {
-        val vto = view.viewTreeObserver
-        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+        val old = shown
+        shown = next.toList(); at = nextAt
+        adapter.swapIn(old, shown, Row::key) { a, b -> a.shows == b.shows }
+        // every row the remote stood on is brought into view in turn, even when several key presses land in one frame
+        // (each scroll moves the rows at once, so the last one decides what is drawn)
+        stops += at
+        if (pending != null) return
+        var tries = 10
+        pending = object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
+                while (stops.isNotEmpty()) {
+                    at = stops.first()
+                    if (!scroll() && --tries > 0) return false
+                    stops.removeAt(0)
+                }
                 if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnPreDrawListener(this)
-                scroll()
+                pending = null
                 return true
             }
-        })
+        }.also { view.viewTreeObserver.addOnPreDrawListener(it) }
     }
+    private val stops = ArrayList<Int>()
+    private var pending: android.view.ViewTreeObserver.OnPreDrawListener? = null
 
-    private fun scroll() {
-        val f = focused ?: return
-        if (f.parent !== rows) return
+    /** True when the remote's row is in place (scrolled now, in this frame); false when it is not laid out yet */
+    private fun scroll(): Boolean {
+        if (at < 0 || at >= shown.size) return true
+        val lm = view.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
         val size = if (horizontal) view.width - view.paddingLeft - view.paddingRight else view.height - view.paddingTop - view.paddingBottom
-        if (size <= 0) return
-        val a = if (horizontal) f.left else f.top
-        val b = if (horizontal) f.right else f.bottom
-        val room = minOf(b - a, size / 4)
-        val pos = if (horizontal) view.scrollX else view.scrollY
-        var to = pos
-        if (a - room < to) to = a - room
-        if (b + room > to + size) to = b + room - size
-        val end = ((if (horizontal) rows.width else rows.height) - size).coerceAtLeast(0)
-        to = to.coerceIn(0, end)
-        if (to != pos) { if (horizontal) view.scrollTo(to, 0) else view.scrollTo(0, to) }
+        if (size <= 0) return true
+        val start = if (horizontal) view.paddingLeft else view.paddingTop
+        var a = 0; var b = 0
+        for (pass in 0 until 3) {
+            // not laid out yet (off screen): bring it in, and measure it on the next pass
+            val f = lm.findViewByPosition(at) ?: run { lm.scrollToPositionWithOffset(at, if (at > lm.findLastVisibleItemPosition()) size / 2 else 0); return false }
+            val m = f.layoutParams as ViewGroup.MarginLayoutParams
+            a = (if (horizontal) lm.getDecoratedLeft(f) - m.leftMargin else lm.getDecoratedTop(f) - m.topMargin) - start
+            b = (if (horizontal) lm.getDecoratedRight(f) + m.rightMargin else lm.getDecoratedBottom(f) + m.bottomMargin) - start
+            val room = minOf(b - a, size / 4)
+            var by = 0
+            if (a - room < 0) by = a - room
+            if (b + room > size) by = b + room - size
+            if (by == 0 || !(if (horizontal) view.canScrollHorizontally(by) else view.canScrollVertically(by))) break
+            // a RecyclerView scrolls at once (its rows move in this call), so the row is measured again straight away
+            if (horizontal) view.scrollBy(by, 0) else view.scrollBy(0, by)
+        }
         if (dev.icaruslab.marquee.BuildConfig.DEBUG) {
             val loc = IntArray(2).also { view.getLocationOnScreen(it) }
             val screen = if (horizontal) view.resources.displayMetrics.widthPixels else view.resources.displayMetrics.heightPixels
-            val s0 = (if (horizontal) loc[0] else loc[1]) + (if (horizontal) view.paddingLeft else view.paddingTop)
-            val top = s0 + a - to; val bottom = s0 + b - to
+            val s0 = (if (horizontal) loc[0] else loc[1]) + start
+            val top = s0 + a; val bottom = s0 + b
             val whole = top >= s0 && bottom <= s0 + size && top >= 0 && bottom <= screen
-            Timber.tag("MarqueePane").i("pane $name row ${at + 1} of $count: $top-$bottom in $s0-${s0 + size} of $screen, whole $whole")
+            Timber.tag("MarqueePane").i("pane $name row ${at + 1} of ${shown.size}: $top-$bottom in $s0-${s0 + size} of $screen, whole $whole")
         }
+        return true
     }
 }
 
@@ -572,18 +623,42 @@ fun paneSeen(name: String, v: View, index: Int, count: Int) {
  * Left/Right never makes the row jump and the card under the remote is always whole.
  */
 class CardRowLayout(ctx: Context) : androidx.recyclerview.widget.LinearLayoutManager(ctx, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false) {
+    /** The card the remote went to, measured once the row is laid out again */
+    private var target: View? = null
+
+    /**
+     * The row's only scroll. It is worked out after the next layout, from where the cards then are: at the moment the
+     * remote moves, the card it left is still open and the new one not yet, so their places are not the ones drawn.
+     */
     override fun requestChildRectangleOnScreen(parent: androidx.recyclerview.widget.RecyclerView, child: View, rect: android.graphics.Rect,
                                                immediate: Boolean, focusedChildVisible: Boolean): Boolean {
-        val peek = child.width / 3
-        val start = parent.paddingLeft
-        val end = parent.width - parent.paddingRight
-        val dx = when {
-            child.left - peek < start -> child.left - peek - start
-            child.right + peek > end -> child.right + peek - end
-            else -> 0
-        }
-        if (dx == 0) return false
-        if (immediate) parent.scrollBy(dx, 0) else parent.smoothScrollBy(dx, 0)
+        val waiting = target != null
+        target = child
+        if (waiting) return true
+        // the next layout keeps the row where it is: left alone, LinearLayoutManager lays the row out from the focused
+        // card's spot before the layout, and when the card on its left was open (the remote moving right) that spot is
+        // an open card's width too far right, so every card before it slid right (back to the row's start)
+        val first = findFirstVisibleItemPosition()
+        findViewByPosition(first)?.let { scrollToPositionWithOffset(first, getDecoratedLeft(it) - parent.paddingLeft) }
+        parent.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (parent.viewTreeObserver.isAlive) parent.viewTreeObserver.removeOnPreDrawListener(this)
+                val c = target ?: return true
+                target = null
+                if (c.parent !== parent) return true
+                // a third of a resting card stays in view past the card: the narrowest card is a resting one
+                val peek = (0 until parent.childCount).minOf { parent.getChildAt(it).width } / 3
+                val start = parent.paddingLeft
+                val end = parent.width - parent.paddingRight
+                val dx = when {
+                    c.left - peek < start -> c.left - peek - start
+                    c.right + peek > end -> c.right + peek - end
+                    else -> 0
+                }
+                if (dx != 0) parent.scrollBy(dx, 0)
+                return true
+            }
+        })
         return true
     }
 }

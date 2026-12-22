@@ -276,7 +276,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         h.snd.visibility = if (h.snd.text.isEmpty()) View.GONE else View.VISIBLE
 
         h.bolt.visibility = if (s.instant && !s.local) View.VISIBLE else View.GONE
-        h.tags.removeAllViews()
+        h.tags.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         val gap = { LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(5) } }
         if (download) {
             if (position == 0 && !Downloads.disc(s)) h.tags.addView(ctx.badge("BEST PICK", Badge.GOLD), gap())
@@ -384,12 +384,6 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
 
     /** Grey placeholder rows while a show's episodes load, the same size as real ones */
     fun skeletons(n: Int) = set((0 until n).map { TitleRow("skeleton:$it", "", "", "", poster = false, skeleton = true) })
-
-    /** Rows that go before the rest (a season's trailers) */
-    fun addTop(list: List<TitleRow>) {
-        items.addAll(0, list)
-        notifyItemRangeInserted(0, list.size)
-    }
 
     /** Plots that arrived later (from TMDB), by row id */
     fun describe(texts: Map<String, String>) {
@@ -604,7 +598,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.people.visibility = if (r.people.isEmpty()) View.GONE else View.VISIBLE
         h.people2.text = lines.getOrNull(1).orEmpty()
         h.people2.visibility = if (lines.size > 1) View.VISIBLE else View.GONE
-        h.tag.removeAllViews()
+        h.tag.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         when (r.tag) {
             "lib" -> h.tag.addView(ctx.badge("IN LIBRARY", Badge.LIB))
             "dl" -> h.tag.addView(ctx.badge("DOWNLOADING", Badge.GOLD))
@@ -629,7 +623,9 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.bar.layoutParams = (h.bar.layoutParams as FrameLayout.LayoutParams).apply { width = (w * p).toInt() }
         h.spin.visibility = if (r.id == startingId && !trailer) View.VISIBLE else View.GONE
         h.image.setImageDrawable(null)
-        r.thumb.takeIf { it.startsWith("http") }?.let { h.image.load(it) }
+        // a film card is decoded at its open size, shut or open: Coil sizes the picture to the view it is loaded into, and a
+        // shut card is 64 dp wide, so the picture it kept looked blocky when the card opened to 150 dp
+        r.thumb.takeIf { it.startsWith("http") }?.let { u -> if (film) h.image.load(u) { size(ctx.dp(OPEN_W), ctx.dp(OPEN_H)) } else h.image.load(u) }
         // read by the emulator checks (tools/screens/tests/show-episodes.txt): which row is up next, which is ticked
         h.row.contentDescription = r.title + (if (r.next && !trailer) " · up next" else "") + (if (r.done && !trailer) " · watched" else "")
         h.row.setOnFocusChangeListener { _, has ->
@@ -844,7 +840,7 @@ class FilmRows(private val extras: View) : RecyclerView.Adapter<FilmRows.Holder>
             LinearLayout.LayoutParams(ctx.dp(120), ctx.dp(14)).apply { if (h.meta.view.childCount > 0) marginStart = ctx.dp(9) })
         r.ext?.let { h.meta.view.addView(ctx.badge(if (it.isEmpty()) "EXT" else "EXT $it", Badge.EXTENDED), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ctx.dp(9) }) }
         // the other films carry a small library tag by the title; the chosen one has its own library line
-        h.tag.removeAllViews()
+        h.tag.removeAllViews() // why: a handful of fixed views, rebuilt whole when their content changes
         if (!big) when (r.lib) {
             "lib" -> h.tag.addView(ctx.badge("IN LIBRARY", Badge.LIB))
             "dl" -> h.tag.addView(ctx.badge("DOWNLOADING", Badge.GOLD))

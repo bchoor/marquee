@@ -26,6 +26,9 @@ import java.util.concurrent.TimeUnit
  * DOWNLOAD badge and one DOWNLOADING n% card.
  */
 object Downloads {
+    /** Background reads (playlist, guide, server and probe checks) run here, not on raw threads, so they can be cancelled */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     private val JSON = "application/json".toMediaType()
     private val http by lazy { MarqueeServer.http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build() }
     /** A release search can take a minute or more */
@@ -51,7 +54,7 @@ object Downloads {
         if (!MarqueeServer.connected) return emptyList()
         val keep = if (known.isNotEmpty()) 5 * 60_000L else 30_000L
         val stale = knownFor != MarqueeServer.address || System.currentTimeMillis() - knownAt > keep
-        if (stale && !asking) { asking = true; Thread { try { refreshExtensions() } finally { asking = false } }.start() }
+        if (stale && !asking) { asking = true; work.launch { try { refreshExtensions() } finally { asking = false } } }
         return if (knownFor == MarqueeServer.address) known else emptyList()
     }
 
@@ -70,7 +73,7 @@ object Downloads {
                 knownAt = System.currentTimeMillis()
                 knownFor = a
             }
-        } catch (_: Exception) {}
+        } catch (err: Exception) { LogFile.failed("extensions read", err) }
     }
 
     /** Whether this build and server can download a [kind] ("movie", "episode", "event") */
@@ -94,7 +97,7 @@ object Downloads {
             }
             (if (long) slow else http).newCall(b.build()).execute().use { r ->
                 val text = r.body?.string().orEmpty().trim()
-                val why = try { JSONObject(text).optString("error") } catch (_: Exception) { "" }.trim()
+                val why = try { JSONObject(text).optString("error") } catch (err: Exception) { LogFile.failed("Downloads.call", err); "" }.trim() // why: an unreadable value reads as the default
                 if (r.code == 404 && soft) return@use null
                 // a route this server doesn't have answers a bare 404 (no error text)
                 if ((r.code == 404 || r.code == 405) && why.isEmpty()) throw Unsupported()
@@ -159,9 +162,6 @@ object Downloads {
         return Source(addon, json)
     }
 
-    /** Whether a source is an extension's release (not an add-on's stream) */
-    fun isRelease(s: Source) = s.json.has("release")
-
     /** Sends that exact release to the extension; the extension says it forgot an old search, so the same release is searched for again */
     suspend fun grab(f: Found, s: Source) {
         val r = s.json.optJSONObject("release") ?: throw ApiError("not a release")
@@ -220,7 +220,7 @@ object Downloads {
     suspend fun progress(keys: List<String>, f: Found?): Progress {
         val queued = queue(keys).firstOrNull { it.item in keys || it.key in keys }
         if (queued == null) {
-            val has = try { f != null && fresh(f)?.hasFile == true } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (_: Exception) { false }
+            val has = try { f != null && fresh(f)?.hasFile == true } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (err: Exception) { LogFile.failed("Downloads.progress", err); false } // why: no answer leaves this part out; the screen shows what it has
             return Progress(if (has) "✓ Downloaded · ${Emby.serverName} adds it shortly" else null, has)
         }
         return progressOf(queued)
@@ -407,7 +407,7 @@ object Downloads {
                     if (extensions().none { it.send }) refreshExtensions()
                     if (extensions().any { it.send }) fetch(keys)
                 }
-            } catch (_: Exception) { return@launch }
+            } catch (err: Exception) { LogFile.failed("Downloads.refresh", err); return@launch } // why: no answer: the card keeps its last state
             keys.forEach { sentStatus(it) } // drops the notes that ran out
             if (keys.any { (seen[it] to sent.containsKey(it)) != before[it] }) changed()
         }

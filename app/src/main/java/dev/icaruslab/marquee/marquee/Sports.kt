@@ -152,13 +152,13 @@ object Sports {
         while (read < LIVE_MAX) {
             val extra = if (read == 0) "" else "skip=$read"
             val page = withTimeoutOrNull(20_000) {
-                try { Api.read(addon.url("catalog", "tv", id, extra)) { j -> j.optJSONArray("metas").objects() } } catch (_: Exception) { null }
+                try { Api.read(addon.url("catalog", "tv", id, extra)) { j -> j.optJSONArray("metas").objects() } } catch (err: Exception) { LogFile.failed("Sports.liveCatalog", err); null } // why: an unreadable value reads as the default
             } ?: if (read == 0) return null else break
             if (page.isEmpty()) break
             read += page.size
             out += page.filter { it.optString("releaseInfo") != "24/7" }.map { m ->
                 val item = Item.from(m)
-                val start = try { Instant.parse(m.optString("released")) } catch (_: Exception) { null }
+                val start = try { Instant.parse(m.optString("released")) } catch (err: Exception) { LogFile.failed("Sports.liveCatalog", err); null } // why: an unreadable value reads as the default
                 val sport = m.optJSONArray("genres")?.optString(0).orEmpty().trim().lowercase().split(' ')
                     .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }.ifEmpty { OTHER }
                 LiveEvent(item.copy(type = item.type.ifEmpty { "tv" }, name = liveName(item.name), background = item.background.ifEmpty { item.poster }), start, sport)
@@ -181,7 +181,7 @@ object Sports {
         while (out.size < MAX) {
             val extra = if (seen.isEmpty()) "" else "skip=${seen.size}"
             val page = withTimeoutOrNull(20_000) {
-                try { Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects().map(Item::from) } } catch (_: Exception) { null }
+                try { Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects().map(Item::from) } } catch (err: Exception) { LogFile.failed("Sports.catalog", err); null } // why: an unreadable value reads as the default
             } ?: break
             val fresh = page.filter { it.id.isNotEmpty() && seen.add(it.id) }
             if (fresh.isEmpty()) break
@@ -194,7 +194,7 @@ object Sports {
         return out
     }
 
-    private fun dayOf(s: String): LocalDate? = try { LocalDate.parse(s.take(10)) } catch (_: Exception) { null }
+    private fun dayOf(s: String): LocalDate? = try { LocalDate.parse(s.take(10)) } catch (err: Exception) { LogFile.failed("Sports.dayOf", err); null } // why: an unreadable value reads as the default
 
     private val SHORT = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
 

@@ -77,7 +77,7 @@ class ScrubImages private constructor(
         val pics = arrayOfNulls<ByteArray>(n)
         // the server first (our own, on the home network): a whole set is used as it is, a part set is carried on
         if (server) {
-            val had = try { askServer(length) } catch (_: Exception) { null }
+            val had = try { askServer(length) } catch (err: Exception) { LogFile.failed("ScrubImages.run", err); null } // why: no server copy: the pictures are made on the TV
             val whole = had?.takeIf { it.second }?.first?.let { ScrubThumbs.parse(it) }
             if (whole != null) {
                 onPictures(whole)
@@ -85,7 +85,7 @@ class ScrubImages private constructor(
                 progress = ScrubMaker.Progress(final = true)
                 return
             }
-            (try { askPart(length, n) } catch (_: Exception) { null })?.let { part ->
+            (try { askPart(length, n) } catch (err: Exception) { LogFile.failed("ScrubImages.run", err); null })?.let { part -> // why: no answer leaves this part out; the screen shows what it has
                 for (i in 0 until n) pics[i] = part[i]
                 show(pics)
                 log("images resumed: ${pics.count { it != null }} of $n pictures from the server")

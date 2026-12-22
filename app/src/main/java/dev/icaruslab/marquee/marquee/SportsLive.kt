@@ -97,7 +97,7 @@ object SportsLive {
                 withTimeoutOrNull(20_000) {
                     try {
                         Api.read(addon.url("stream", "tv", c.id)) { j -> parse(j) }
-                    } catch (_: Exception) { null }
+                    } catch (err: Exception) { LogFile.failed("SportsLive.fetch", err); null } // why: no answer leaves this part out; the screen shows what it has
                 }
             }
             fetching -= c.id

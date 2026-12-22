@@ -72,6 +72,18 @@ object TestSeed {
             for (n in 1..shows) put("series", "Show $n", "tt92%05d".format(n))
             Prefs.setTextQuiet("test_library", list.toString())
         }
+        // "testMyListIds": real titles on My List, "type:id:name" comma-separated, newest first, with their real posters
+        // (tools/screens/tests/poster-holds.sh)
+        i.getStringExtra("testMyListIds")?.let { all -> // why: debug builds only (BuildConfig.DEBUG gate), seeds tools/screens/tests/poster-holds.sh
+            val list = JSONArray()
+            for (t in all.split(',')) {
+                val (type, id, name) = t.split(':', limit = 3).takeIf { it.size == 3 } ?: continue
+                val poster = if (id.startsWith("tt")) "https://images.metahub.space/poster/medium/$id/img" else ""
+                list.put(JSONObject().put("_id", id).put("type", type).put("name", name).put("poster", poster)
+                    .put("removed", false).put("temp", false).put("_mtime", "2026-11-28T10:%02d:00.000Z".format(59 - list.length())))
+            }
+            Prefs.setTextQuiet("test_library", list.toString()) // why: debug builds only (BuildConfig.DEBUG gate), seeds tools/screens/tests/poster-holds.sh
+        }
         // "testLive": a base URL serving test.mp4 and logo.png; four channels, three of them watched (C3 newest)
         i.getStringExtra("testLive")?.let { base ->
             val m3u = StringBuilder("#EXTM3U\n")
@@ -89,6 +101,8 @@ object TestSeed {
             (i.getStringExtra("testLiveRecent") ?: "US News|c3\nUS News|c1\nUS News|c2").split('\n', ',').filter { it.isNotEmpty() }
                 .forEachIndexed { n, id -> Store.putLiveRecent(id, now - n) }
             i.getStringExtra("testLiveLast")?.let { Live.lastId = it }
+            // "testLiveFav": channel ids to mark as favourites (kept on the TV only, never synced)
+            i.getStringExtra("testLiveFav")?.split(',')?.filter { it.isNotEmpty() }?.forEach { Store.setLiveFav(it, true) }
         }
     }
 
