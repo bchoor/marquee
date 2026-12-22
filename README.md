@@ -24,7 +24,7 @@ New here? [Install on Fire Stick and Google TV](https://marquee.icaruslab.dev/fi
 
 Marquee is written from scratch in Kotlin for the remote and is small enough to customize yourself.
 
-<!-- clip highlights -->
+![Highlights: scrub pictures, search, Discover and sports](docs/screens/highlights.gif)
 
 ## Features
 
@@ -39,7 +39,7 @@ Marquee is written from scratch in Kotlin for the remote and is small enough to 
 ### Playback
 
 🖼️&nbsp; Scrub pictures for video files (not HLS or DASH yet)  
-📚&nbsp; Jellyfin files use the library's own scrub pictures  
+📚&nbsp; Jellyfin files use the library's scrub pictures, when it has them  
 🌈&nbsp; 4K, HDR10 and Dolby Vision, where your TV supports them  
 🔊&nbsp; DTS and TrueHD converted live for soundbars  
 📊&nbsp; Stats panel, trailers and a night dimmer
@@ -119,12 +119,8 @@ Browse by industry, genre, studio, years and rating, or start from a title you l
 ### A TV show
 Every show gets one clean page. Seasons and episodes are one press down, then similar titles and the cast.
 
-<!-- clip tour-show -->
-
 ### Collections
 Collections keep whole film series together. Open one and the next film you haven't watched is up first.
-
-<!-- clip tour-collections -->
 
 ### Sports
 Live games, what's coming up and replays, grouped by sport. Pick a sport, then a game. Listings come from your sports add-ons.
@@ -132,7 +128,7 @@ Live games, what's coming up and replays, grouped by sport. Pick a sport, then a
 ![Sports: live, upcoming and previously aired games by sport](docs/screens/tour-sports.gif)
 
 ### Scrub pictures
-Press left or right and a picture shows where you will land. Press OK to jump there. Marquee makes these on the TV while you watch a video file. Jellyfin files use the library's own pictures.
+Press left or right and a picture shows where you will land. Press OK to jump there. Marquee makes these on the TV while you watch a video file. Jellyfin files use the library's pictures, when it has them.
 
 ![Scrub pictures over Sintel: moving along the timeline](docs/screens/scrub.gif)
 

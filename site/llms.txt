@@ -5,7 +5,7 @@
 Key facts:
 - Native Kotlin app for TV remotes, about a 4 MB download, small and easy to customize, built on Stremio add-ons.
 - Built lean: a trimmed FFmpeg with only the codecs the audio converter needs; scrub pictures from keyframes on the TV's own decoder; network and parsing work stays off the screen thread.
-- Preview thumbnails (also called seek preview or trickplay) for on-demand video files (not HLS or DASH yet), made on the TV in the background while you watch: one a minute first, then one every 10 seconds; Jellyfin libraries use their own.
+- Preview thumbnails (also called seek preview or trickplay) for on-demand video files (not HLS or DASH yet), made on the TV in the background while you watch: one a minute first, then one every 10 seconds; Jellyfin libraries use their own, when they have them.
 - Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus, including Atmos carried in it, passes through where the TV takes it.
 - Live TV from M3U/M3U8 playlists with an XMLTV guide; during a live stream it tests other sources and offers a better one.
 - Profiles with QR sign-in from a phone, My List, trailers, a night dimmer and a stream stats panel; Trakt built in.
