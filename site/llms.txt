@@ -1,16 +1,16 @@
 # Marquee
 
-> Marquee (also called Marquee TV) is a small, native app for Android TV, Google TV and Fire OS that plays your Stremio and Nuvio add-ons. It converts DTS, DTS-HD and TrueHD live to Dolby Digital 5.1 so sound works on any soundbar, and shows preview thumbnails for any video. It is free and open source under the GPL-3.0, hosts no content, ships with no add-ons and collects no data. Not to be confused with unrelated Stremio add-ons named Marquee.
+> Marquee (also called Marquee TV) is a small, native app for Android TV, Google TV and Fire OS that plays your Stremio and Nuvio add-ons. It converts DTS, DTS-HD and TrueHD live to Dolby Digital 5.1 for soundbars that need it, and shows preview thumbnails for video files (not HLS or DASH yet). It is free and open source under the GPL-3.0, hosts no content, ships with no add-ons and collects no data. Not to be confused with unrelated Stremio add-ons named Marquee.
 
 Key facts:
-- Native Kotlin app for TV remotes, about 21,000 lines of code and a 4.2 MB download.
-- Fast start: slow on-demand sources usually show a picture in under 10 seconds instead of waiting for the file's index.
-- Preview thumbnails (also called seek preview or trickplay) for any on-demand video, made on the TV in the background while you watch: one a minute first, then one every 10 seconds; Jellyfin libraries use their own.
-- Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus and Atmos pass through.
-- Live TV from M3U/M3U8 playlists with an XMLTV guide; during live games it tests other sources and offers a better one.
+- Native Kotlin app for TV remotes, about a 4 MB download, small and easy to customize, built on Stremio add-ons.
+- Built lean: a trimmed FFmpeg with only the codecs the audio converter needs; scrub pictures from keyframes on the TV's own decoder; network and parsing work stays off the screen thread.
+- Preview thumbnails (also called seek preview or trickplay) for on-demand video files (not HLS or DASH yet), made on the TV in the background while you watch: one a minute first, then one every 10 seconds; Jellyfin libraries use their own, when they have them.
+- Sound for soundbars: DTS, DTS-HD and TrueHD converted live to Dolby Digital 5.1 at 640 kb/s; Dolby Digital Plus, including Atmos carried in it, passes through where the TV takes it.
+- Live TV from M3U/M3U8 playlists with an XMLTV guide; during a live stream it tests other sources and offers a better one.
 - Profiles with QR sign-in from a phone, My List, trailers, a night dimmer and a stream stats panel; Trakt built in.
-- Optional sidecar, marquee-server: one Docker container that adds downloads to your library, shared scrub pictures and settings, and extensions.
-- Install: APKs (marquee-arm32, marquee-arm64) from the latest GitHub release; on Fire OS, open marquee.icaruslab.dev/get (Downloader code 5796269) in the Downloader app. A Play Store release is in progress.
+- Optional sidecar, marquee-server: one Docker container that shares scrub pictures and settings and hosts extensions, such as ones that add downloads to your library.
+- Install: APKs (marquee-arm32, marquee-arm64) from the latest GitHub release; on Fire OS, open marquee.icaruslab.dev/get (Downloader code 5796269) in the Downloader app. It is not public on Google Play yet.
 
 ## Pages
 
@@ -19,7 +19,7 @@ Key facts:
 - [DTS or TrueHD has no sound on my soundbar](https://marquee.icaruslab.dev/dts-soundbar): why it happens and how Marquee converts to Dolby Digital 5.1
 - [Marquee, Stremio and Nuvio](https://marquee.icaruslab.dev/compare): what they share and where Marquee differs
 - [Privacy](https://marquee.icaruslab.dev/privacy): what stays on the TV and what goes to services the viewer connects
-- [Terms of use](https://marquee.icaruslab.dev/terms): licence, no content, responsibilities, no warranty
+- [Terms of use](https://marquee.icaruslab.dev/terms): license, no content, responsibilities, no warranty
 
 ## Source
 
