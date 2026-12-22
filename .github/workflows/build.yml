@@ -9,7 +9,8 @@ name: Build
 #   marquee-play-arm32.apk  the same build as an APK, to try on a TV before uploading
 # A release is cut with tools/release.sh (gh CLI, from the build host or laptop): it merges the release
 # PR (version.txt + docs/releases/vX.Y.Z.md), then runs this workflow on main with "release" ticked, which
-# tags that commit v<version.txt> and publishes the GitHub release with the notes and both APKs attached.
+# tags that commit v<version.txt> and publishes the GitHub release with the notes and both APKs attached
+# (a pre-release unless "public" is ticked: only TVs on the Beta update channel see it, and it stays out of the public download counts).
 # Nothing here starts on a push. See RELEASING.md.
 #
 # Signed with Marquee's key, kept in the repository's secrets:
@@ -25,6 +26,10 @@ on:
     inputs:
       release:
         description: "Publish v<version.txt> from this commit (main only)"
+        type: boolean
+        default: false
+      public:
+        description: "With release: publish for everyone. Unticked, it is a pre-release that only TVs on the Beta update channel follow (promote it later, see RELEASING.md)"
         type: boolean
         default: false
       play:
@@ -47,6 +52,7 @@ jobs:
       RELEASE: ${{ github.ref == 'refs/heads/main' && inputs.release == true && inputs.debug != true }}
       DEBUG: ${{ inputs.debug == true }}
       PLAY: ${{ inputs.play == true }}
+      PUBLIC: ${{ inputs.public == true }}
     steps:
       - name: Signing key needed
         if: env.HAS_KEY != 'true'
@@ -167,6 +173,7 @@ jobs:
           cp marquee-arm32.apk "marquee-arm32-${TAG}.apk"
           cp marquee-arm64.apk "marquee-arm64-${TAG}.apk"
           # --target tags this commit when the tag doesn't exist yet (a hand-run release)
-          gh release create "$TAG" "marquee-arm32-${TAG}.apk" "marquee-arm64-${TAG}.apk" --target "$(git rev-parse HEAD)" --title "Marquee $TAG" --notes-file "docs/releases/$TAG.md"
+          pre="--prerelease"; [ "$PUBLIC" = true ] && pre=""
+          gh release create "$TAG" $pre "marquee-arm32-${TAG}.apk" "marquee-arm64-${TAG}.apk" --target "$(git rev-parse HEAD)" --title "Marquee $TAG" --notes-file "docs/releases/$TAG.md"
         env:
           GH_TOKEN: ${{ github.token }}

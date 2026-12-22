@@ -8,6 +8,7 @@ object Updater {
     var onChange: (() -> Unit)? = null
     fun desc(): String = ""
     fun button(): String = ""
+    fun reset() {}
     @Suppress("UNUSED_PARAMETER")
     fun press(context: Context) {}
 }

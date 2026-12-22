@@ -214,6 +214,7 @@ open class SettingsActivity : PageActivity() {
             Row.Soon("Send log", "For a bug report: coming in a later release"),
             Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },
             // the full build only: checks the newest release and installs it (Updater.kt; the Play build's stub is off)
+            if (Updater.available) Row.Opt("Update channel", "Stable: public releases. Beta: also builds not yet released to everyone. Applies to the next check", "update_channel", listOf("Stable", "Beta"), 0) { Updater.reset() } else null,
             if (Updater.available) Row.Action("Updates", Updater.desc(), Updater.button()) { Updater.press(this) } else null,
         ) },
     ) }
