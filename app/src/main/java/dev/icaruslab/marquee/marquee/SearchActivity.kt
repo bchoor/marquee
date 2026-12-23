@@ -749,6 +749,7 @@ class SearchActivity : PageActivity() {
         // the titles' languages from TMDB, for taste ranking only (add-ons send none); asked alongside the add-ons
         val langs = if (Taste.now == null) null else async { withTimeoutOrNull(DEADLINE_MS) { Tmdb.languagesFor(q) }.orEmpty() }
         var lang: Map<String, String> = emptyMap()
+        // why: not a step of its own: it only lets the first page go before every title kind is in
         var open = false
         fun titlesDone() = genreItems != null && got.none { it == null }
         fun page(done: Boolean): Page {
@@ -793,7 +794,7 @@ class SearchActivity : PageActivity() {
         // movie collections ("thor" finds the Thor Collection), and people ("vidya balan" finds her work)
         if (!pick) sources += launch { collections = withTimeoutOrNull(DEADLINE_MS) { Collections.search(q) }.orEmpty(); arrived() }
         if (!pick && q.length >= PEOPLE_MIN) sources += launch { people = withTimeoutOrNull(DEADLINE_MS) { Tmdb.people(q) }?.rows.orEmpty().filter { it.items.isNotEmpty() }; arrived() }
-        // one slow kind holds the others back no longer than this
+        // why: a time-out, not an order: one slow kind holds the others back no longer than this
         val wait = launch { kotlinx.coroutines.delay(FIRST_WAIT_MS); open = true; arrived() }
         sources.joinAll()
         wait.cancel()
@@ -873,6 +874,7 @@ class SearchActivity : PageActivity() {
 
     /** Whether [next] leaves every row and card drawn (in the tab shown) where it is */
     private fun onlyAdds(next: List<Row>): Boolean {
+        // why: only the Modern page draws one tab at a time, so only its drawn rows are compared
         val view = if (matinee) next.filter { tabOf(it) == tab } else next
         return view.size >= rows.rows.size && rows.rows.withIndex().all { (i, r) ->
             view[i].title == r.title && view[i].items.take(r.items.size).map { it.id } == r.items.map { it.id }
