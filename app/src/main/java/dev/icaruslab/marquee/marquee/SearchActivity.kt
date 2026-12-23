@@ -784,6 +784,7 @@ class SearchActivity : PageActivity() {
             "search \"$q\": $source ${gave?.let { "gave $it" } ?: if (failed) "failed" else "timed out"} in ${SystemClock.elapsedRealtime() - began} ms")
         catalogs.forEachIndexed { i, c ->
             sources += launch {
+                // why: only words for the log line, not a step the search takes
                 var failed = false
                 val answer = withTimeoutOrNull(DEADLINE_MS) {
                     try {
