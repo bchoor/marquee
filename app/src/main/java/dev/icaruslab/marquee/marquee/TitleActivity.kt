@@ -2237,6 +2237,7 @@ open class TitleActivity : PageActivity() {
         val at = list.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: list.indexOfFirst { it.id == next }.coerceAtLeast(0)
         val lz = listZone
         val playing = list.indexOfFirst { it.id == videoId }
+        // why: the skin branch was already here; only a late list's keepPlace is new
         if (!keepPlace) { if (matinee && lz != null) restart(lz, at) else if (playing > 0) rowsList.scrollToPosition(playing) }
         if (!full && list.none { it.skeleton }) { seasonScores(s); return }
         // the rest, built off the main thread; a newer listing meanwhile wins

@@ -148,7 +148,7 @@ object Session {
         // the answers in the add-ons' order; one still out or failed is stood in for by its last answer kept on the TV
         val answers = mutableListOf<JSONObject>()
         val asked = mutableListOf<Pair<Asking, JSONObject?>>()
-        var missing = false
+        var missing = false // why: a plain local for this one walk of the add-ons, not a flow's state
         var got: JSONObject? = null
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
             val url = a.url("meta", type, id)
