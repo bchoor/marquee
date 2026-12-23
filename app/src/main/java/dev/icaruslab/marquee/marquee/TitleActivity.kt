@@ -559,6 +559,12 @@ open class TitleActivity : PageActivity() {
         head.addView(headBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.COLL_BANNER_H)))
         headDesc = label("", look.collDescSp, Ui.DESC, lines = look.collDescLines).apply { setLineSpacing(0f, 1.4f) }
         head.addView(headDesc, column(top = 10))
+        placeRetry = { words, retry ->
+            headText.addView(words, column(top = 8))
+            collIcons.addView(retry, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            val off = { headText.removeView(words); collIcons.removeView(retry) }
+            off
+        }
         updatePinButton()
         foldHead(open = true, force = true)
         return head
@@ -1460,6 +1466,21 @@ open class TitleActivity : PageActivity() {
         val row = mResumeRow.view
         mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         hero.addView(mHeroButtons, column(top = 22))
+        // the hero's place for a collection that could not load: Try again where Resume sits, the message above it
+        if (mode == Mode.COLLECTION) placeRetry = { words, retry ->
+            val parts = (0 until mResumeRow.view.childCount).map { mResumeRow.view.getChildAt(it) }
+            parts.forEach { it.visibility = View.GONE }
+            mResumeRow.view.addView(retry)
+            mHeroButtons.addView(words, mHeroButtons.indexOfChild(mResumeRow.view), column(top = 12))
+            val off = {
+                val had = retry.hasFocus()
+                mHeroButtons.removeView(words)
+                mResumeRow.view.removeView(retry)
+                parts.forEach { it.visibility = View.VISIBLE }
+                if (had) mResume.requestFocus()
+            }
+            off
+        }
         page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
         })
@@ -2292,8 +2313,11 @@ open class TitleActivity : PageActivity() {
     }
 
     /** Nothing to list: say so where the remote is, with a way to ask again */
-    /** The page's "couldn't load" line and its Try again, where the skin's buttons sit: kept up until films arrive */
+    /** The page's "couldn't load" line and its Try again, kept up until films arrive */
     private var noFilms: Pair<TextView, View>? = null
+    /** Each layout says where the two go on its page, and hands back how to take them off again */
+    private lateinit var placeRetry: (TextView, View) -> () -> Unit
+    private var removeRetry: () -> Unit = {}
 
     private fun filmsFailed() {
         noFilms?.let { it.first.text = FILMS_FAILED; return }
@@ -2302,30 +2326,15 @@ open class TitleActivity : PageActivity() {
             isFocusable = true
             setOnClickListener { words.text = "Loading…"; lifecycleScope.launch { loadFilms() } }
         }
-        if (matinee) {
-            // in the Resume button's place under the hero; the message above it
-            for (i in 0 until mResumeRow.view.childCount) mResumeRow.view.getChildAt(i).visibility = View.GONE
-            mResumeRow.view.addView(retry)
-            mHeroButtons.addView(words, mHeroButtons.indexOfChild(mResumeRow.view), column(top = 12))
-        } else {
-            // the collection's own head: the message under its name, the button first among the head's buttons
-            headText.addView(words, column(top = 8))
-            collIcons.addView(retry, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-        }
+        removeRetry = placeRetry(words, retry)
         noFilms = words to retry
-        retry.post { retry.requestFocus() }
+        retry.requestFocus()
     }
 
     private fun filmsArrived() {
-        val (words, retry) = noFilms ?: return
+        if (noFilms == null) return
         noFilms = null
-        val had = retry.hasFocus()
-        (words.parent as ViewGroup).removeView(words)
-        (retry.parent as ViewGroup).removeView(retry)
-        if (matinee) {
-            for (i in 0 until mResumeRow.view.childCount) mResumeRow.view.getChildAt(i).visibility = View.VISIBLE
-            if (had) mResume.requestFocus()
-        }
+        removeRetry()
     }
 
     private var filmsPending = false
