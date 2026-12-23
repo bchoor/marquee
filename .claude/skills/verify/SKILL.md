@@ -10,18 +10,24 @@ description: Prove a change or bug fix in the running app on a TV emulator, endi
 1. **Start from the complaint** in the person's own words, or the claim made for the change. Before running
    anything, write the check: start screen, exact steps, the one thing that must be true on screen.
    Do not edit the check afterwards.
-2. **Two builds:** *base* (without the change) and *change*. Same device, same data, same steps.
+2. **Two builds:** *base* (without the change) and *change*. Same device, same data, same steps. Start each
+   build, and each scenario, from a fresh copy of the device or a cleared cache: a cached answer hides the fault.
 3. **Reproduce first.** If base does not show the complaint, the conditions are probably wrong: vary what you
    can (speed of input, a pause longer than any delay, order of steps, a fresh start, what was done before) and
    try again. Only then is it NOT VERIFIED, with what you tried listed.
 4. **Forced conditions** (stand-in server, fake delay, temporary patch) go into both builds the same way.
    Report the mechanism as PASS or FAIL, and the real complaint as NOT VERIFIED.
-5. **Walk the other screens** on both builds. Any difference the claim does not explain is a FAIL.
+5. **Walk the other screens** on both builds. Any difference the claim does not explain is a FAIL. One that
+   follows from the same fix and harms nothing (a second stale thing gone too) is listed with why, not failed.
+   If you cannot tie it to the diff, it is a FAIL.
 6. **Could not build, run or see it? NOT VERIFIED.** A passing build, code reading or a log alone is never
    PASS.
-7. **Report:** one overall verdict, worst first: FAIL, then NOT VERIFIED, then PASS. Under it, the claim's own
-   verdict, then each difference the claim does not explain (on its own screen too). A claim that is
-   NOT VERIFIED with a broken screen elsewhere is FAIL overall. Add the check, before and after screenshots,
+7. **A claim about every moment** ("never", "at any time") needs a screen recording or a tight screenshot
+   loop through that whole time. Step screenshots cannot show it.
+8. **Report:** one overall verdict for what you were asked, worst first: FAIL, then NOT VERIFIED, then PASS.
+   A claim that names its forced condition can PASS: head it `PASS (forced); real complaint NOT VERIFIED`.
+   Asked about the complaint itself, a forced run is NOT VERIFIED. A broken screen elsewhere makes it FAIL.
+   Under the headline: the claim's verdict, each other difference, the check, before and after screenshots,
    the log lines that matter, and what was not covered. Screenshots that show a real account stay private:
    never in a PR or issue.
 
@@ -36,6 +42,9 @@ to the account.
 
 **Build** each side: `./gradlew assembleFullDebug`
 (`app/build/outputs/apk/full/debug/app-full-debug.apk`).
+
+**Given APKs instead of source,** take `tools/screens/` from the branch that carries this skill (`main` once
+merged).
 
 **Install** on the emulator: `adb install -r APK`. On a signed-in emulator copy whose app was signed with
 another key, use `tools/screens/swap-build.sh <serial> APK` (keeps the sign-in).
@@ -58,7 +67,9 @@ It saves a screenshot and a view tree per step. Then run your own check as a sec
 - **Type as a person does,** one `TYPE:` per letter. Letters on one step line are 1 to 2 s apart, each on its
   own step about 5 s. Put a `WAIT` where the person pauses; it must outlast a delay for that search to finish.
 - **Wait for the screen**, not the keys: add `WAIT`, `AT:` or `READY:<text>`.
+- **Record** every-moment claims: `adb shell screenrecord --time-limit 60 /sdcard/v.mp4` in the background while
+  the steps run, then `adb pull` it and look through the frames.
 - **Log:** `adb shell cat /sdcard/Android/data/dev.icaruslab.marquee/files/logs/marquee.log` (`docs/logs.md`).
-  Builds from v0.3.51 write `search "<words>": <source> gave <n> in <ms> ms`; older ones do not.
+  Look for `search "<words>": <source> gave <n> in <ms> ms`. Not every build writes it, whatever its version.
 
 How criteria are written and judged: `REVIEW.md`, "How a change is proven".
