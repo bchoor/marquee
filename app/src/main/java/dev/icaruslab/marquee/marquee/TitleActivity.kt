@@ -559,6 +559,12 @@ open class TitleActivity : PageActivity() {
         head.addView(headBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.COLL_BANNER_H)))
         headDesc = label("", look.collDescSp, Ui.DESC, lines = look.collDescLines).apply { setLineSpacing(0f, 1.4f) }
         head.addView(headDesc, column(top = 10))
+        placeRetry = { words, retry ->
+            headText.addView(words, column(top = 8))
+            collIcons.addView(retry, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            val off = { headText.removeView(words); collIcons.removeView(retry) }
+            off
+        }
         updatePinButton()
         foldHead(open = true, force = true)
         return head
@@ -1460,6 +1466,21 @@ open class TitleActivity : PageActivity() {
         val row = mResumeRow.view
         mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         hero.addView(mHeroButtons, column(top = 22))
+        // the hero's place for a collection that could not load: Try again where Resume sits, the message above it
+        if (mode == Mode.COLLECTION) placeRetry = { words, retry ->
+            val parts = (0 until mResumeRow.view.childCount).map { mResumeRow.view.getChildAt(it) }
+            parts.forEach { it.visibility = View.GONE }
+            mResumeRow.view.addView(retry)
+            mHeroButtons.addView(words, mHeroButtons.indexOfChild(mResumeRow.view), column(top = 12))
+            val off = {
+                val had = retry.hasFocus()
+                mHeroButtons.removeView(words)
+                mResumeRow.view.removeView(retry)
+                parts.forEach { it.visibility = View.VISIBLE }
+                if (had) mResume.requestFocus()
+            }
+            off
+        }
         page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
         })
@@ -1799,7 +1820,7 @@ open class TitleActivity : PageActivity() {
     private fun matineeZones() {
         val buttons = zone("buttons", icons)
         iconsZone = buttons
-        val play = zone("play", mResumeRow.view) { entry = { mResume } }
+        val play = zone("play", mResumeRow.view) { entry = { noFilms?.second ?: mResume } }
         playZone = play
         val drawerBack = Exit.Do { closeDrawer() }
         // the tabs: the drawer's strip (the bar under the hero only shows which one is open)
@@ -2261,6 +2282,7 @@ open class TitleActivity : PageActivity() {
         headNote.text = ""
         films = Collections.films(item.id)
         if (films.isEmpty()) { filmsFailed(); return }
+        filmsArrived()
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
         paintFilmsNow()
@@ -2291,13 +2313,28 @@ open class TitleActivity : PageActivity() {
     }
 
     /** Nothing to list: say so where the remote is, with a way to ask again */
+    /** The page's "couldn't load" line and its Try again, kept up until films arrive */
+    private var noFilms: Pair<TextView, View>? = null
+    /** Each layout says where the two go on its page, and hands back how to take them off again */
+    private lateinit var placeRetry: (TextView, View) -> () -> Unit
+    private var removeRetry: () -> Unit = {}
+
     private fun filmsFailed() {
-        val words = "Couldn't load this collection's films"
-        headNote.text = words
-        if (isFinishing || isDestroyed) return
-        android.app.AlertDialog.Builder(this).setTitle(words)
-            .setPositiveButton("Try again") { _, _ -> lifecycleScope.launch { loadFilms() } }
-            .setNegativeButton("Close", null).show()
+        noFilms?.let { it.first.text = FILMS_FAILED; return }
+        val words = label(FILMS_FAILED, 14f, Ui.TEXT)
+        val retry = pillButton(Icons.RESTART, "Try again", primary = true).apply {
+            isFocusable = true
+            setOnClickListener { words.text = "Loading…"; lifecycleScope.launch { loadFilms() } }
+        }
+        removeRetry = placeRetry(words, retry)
+        noFilms = words to retry
+        retry.requestFocus()
+    }
+
+    private fun filmsArrived() {
+        if (noFilms == null) return
+        noFilms = null
+        removeRetry()
     }
 
     private var filmsPending = false
@@ -3643,7 +3680,8 @@ open class TitleActivity : PageActivity() {
         private const val TAB_BAR_H = 72
         private const val SEASONS_W = 230
         /** How far the drawer slides left to light the sources: the seasons keep a sliver */
-        private const val SLIDE = SEASONS_W - 48
+        private const val FILMS_FAILED = "Couldn't load this collection's films"
+        const val SLIDE = SEASONS_W - 48
         /** How much of a collection's sources shows at the right edge before ▶ slides them in */
         private const val COLL_PEEK = 260
         private const val GHOST = 0.35f
