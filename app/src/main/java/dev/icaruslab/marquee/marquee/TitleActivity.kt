@@ -2755,7 +2755,7 @@ open class TitleActivity : PageActivity() {
         val t = target
         showAll = false
         // debug builds only: tools/screens/tests/providers.sh's stand-ins: add-ons A, B and C (one 4K release from A and from B,
-        // two 1080p files from C) and, with "1", a Jellyfin copy
+        // two 1080p files from C) and, with "1", a Jellyfin copy; "twins": add-on C's one file name at two sizes (twin-sources.sh)
         if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) {
             val base = "http://10.0.2.2:8096"
             fun addon(id: String, name: String) = Addon("$base/$id/manifest.json", JSONObject().put("id", id).put("name", name))
@@ -2776,7 +2776,9 @@ open class TitleActivity : PageActivity() {
                 .put("name", "[XB download] Slow add-on\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
                 .put("infoHash", "89abcdef0123456789abcdef0123456789abcdef")
                 .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
-            merge(if (Prefs.text("test_providers") == "download") listOf(slowOne) else list)
+            fun twin(gb: Int, file: String) = Source(addon("c", "Add-on C"), JSONObject().put("url", "http://10.0.2.2:8197/$file").put("name", "Add-on C\n1080p")
+                .put("title", "Film.1080p.WEB.mkv\n💾 $gb GB").put("behaviorHints", JSONObject().put("filename", "Film.1080p.WEB.mkv")))
+            merge(when (Prefs.text("test_providers")) { "download" -> listOf(slowOne); "twins" -> listOf(twin(9, "big.mp4"), twin(5, "small.mp4")); else -> list }) // why: debug builds only (BuildConfig.DEBUG gate), stand-ins for tools/screens/tests
             Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
             paintPlay()
             if (autoplay) { autoplay = false; pick()?.let { play(it) } }
@@ -2971,11 +2973,11 @@ open class TitleActivity : PageActivity() {
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    /** Over the player: the key of the source playing now */
-    private fun playingKey(): String? =
-        if (asOverlay && !downloading && dev.icaruslab.marquee.PlaybackBus.player != null) Play.playingKey?.takeIf { k -> sources.any { it.key == k } } else null
+    /** Over the player: the source playing now, as this list has it */
+    private fun playingSource(): Source? =
+        if (asOverlay && !downloading && dev.icaruslab.marquee.PlaybackBus.player != null) Play.playingSource?.let { Source.copyOf(sources, it.key, it.sizeBytes.toLong()) } else null
 
-    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).let { l ->
+    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingSource()?.key ?: Prefs.text("last_source:$videoId")).let { l ->
         if (!downloading) l
         // Download: the usual order, DTS last
         else l.sortedWith(compareByDescending<Source> { it.resTier }
@@ -2985,19 +2987,19 @@ open class TitleActivity : PageActivity() {
     private fun render() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
         if (BuildConfig.DEBUG && LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
-        val playing = playingKey()
+        val playing = playingSource()
         // pinned to the top, in this order, never hidden behind "More":
         // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (a stream
         // being fetched; a title's own download is its own card right after the library ones); the rest keep their order
-        val willKey = if (!downloading && playing == null) pick()?.key else null
+        val will = if (!downloading && playing == null) pick() else null
         var pinned = 0
         val all = ranked().let { l ->
-            val top = l.filter { it.key == playing } +
-                (if (downloading) emptyList() else l.filter { it.key != playing && it.key == willKey && matches(it) } +
-                    l.filter { it.key != playing && it.key != willKey && it.local && matches(it) })
-            val dl = l.filter { it !in top && it.key != playing && Downloads.status(it) != null && matches(it) }
+            val top = l.filter { it === playing } +
+                (if (downloading) emptyList() else l.filter { it !== playing && it === will && matches(it) } +
+                    l.filter { it !== playing && it !== will && it.local && matches(it) })
+            val dl = l.filter { it !in top && it !== playing && Downloads.status(it) != null && matches(it) }
             pinned = top.size
-            top + dl + l.filter { it.key != playing && it !in top && it !in dl && matches(it) }
+            top + dl + l.filter { it !== playing && it !in top && it !in dl && matches(it) }
         }
         downloadWatch = all
         // a default filter (Settings > Sources) never hides every source: it gives way
@@ -3014,19 +3016,19 @@ open class TitleActivity : PageActivity() {
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
-            all.filter { s -> s.key == playing || s.key == willKey || s.local || Downloads.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
+            all.filter { s -> s === playing || s === will || s.local || Downloads.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
         val wasWill = adapter.willPlay
         val wasFirst = adapter.firstDrawn()
         // the card the remote is on, if it is in the list
-        val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it)?.key }
+        val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it) }
         // debug log: whether the list showed its top before the update
         val atTop = ::sourcesList.isInitialized && !sourcesList.canScrollVertically(-1) && !sourcesList.canScrollHorizontally(-1)
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
         // WILL PLAY on the source Play starts, on every page (it was on collections only)
-        adapter.willPlay = willKey
+        adapter.willPlay = will
         adapter.fetchAt = pinned
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
@@ -3043,9 +3045,8 @@ open class TitleActivity : PageActivity() {
         // sources arriving late never move the remote off WILL PLAY: a remote on the WILL PLAY card (or on the top
         // card) stays on the WILL PLAY card, with the list at its top so the card is in view; a remote that moved
         // to another card stays on it (the card slides to its new place)
-        val will = adapter.willPlay
         if (onCard != null && (onCard == wasWill || onCard == wasFirst) && will != null) {
-            val at = shown.indexOfFirst { it.key == will }
+            val at = shown.indexOfFirst { it === will }
             if (at >= 0) {
                 // the layout that lays out the new cards starts at the top (same frame, never drawn scrolled)
                 (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
@@ -3056,7 +3057,7 @@ open class TitleActivity : PageActivity() {
         // best first, with WILL PLAY in view, however it was scrolled before; the remote comes back into it at the top
         else if (onCard == null && ::sourcesList.isInitialized) {
             forgetSources()
-            val at = will?.let { k -> shown.indexOfFirst { it.key == k } } ?: -1
+            val at = will?.let { w -> shown.indexOfFirst { it === w } } ?: -1
             // now, not posted: the next layout (the one that lays out the new cards) starts at the top
             sourcesList.stopScroll()
             (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
@@ -3067,9 +3068,9 @@ open class TitleActivity : PageActivity() {
             }
         }
         if (BuildConfig.DEBUG && ::sourcesList.isInitialized) afterLayout(sourcesList) {
-            val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it)?.key }
+            val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it) }
             val top = (sourcesList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
-            Timber.tag("MarqueeOrder").i("focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
+            Timber.tag("MarqueeOrder").i("focus was=${onCard?.key} now=${now?.key} will was=${wasWill?.key} now=${will?.key} top was=$atTop first=$top")
         }
         paintHeading()
         waiting()
@@ -3201,8 +3202,10 @@ open class TitleActivity : PageActivity() {
         val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
         // the source you used last for this film or episode, whenever it's still offered, else the best
         // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
-        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }
-            ?.let { k -> sources.firstOrNull { it.key == k && !DeadSources.isDead(k) && (!it.aside || best?.aside != false) } } ?: best
+        val size = Prefs.text("last_source_size:$videoId").toLongOrNull() ?: -1L
+        // another version of the show is not taken over one that matches, however it was picked
+        val offered = sources.filter { !it.aside || best?.aside != false }
+        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() && !DeadSources.isDead(it) }?.let { Source.copyOf(offered, it, size) } ?: best
     }
 
     /**
@@ -3223,7 +3226,7 @@ open class TitleActivity : PageActivity() {
         // over the player: the pick goes back to it (it plays from where the video is now)
         if (asOverlay) {
             // the source playing now: the panel closes and the video goes on where it is
-            if (source.key == playingKey()) { finish(); return }
+            if (source === playingSource()) { finish(); return }
             if (dev.icaruslab.marquee.PlaybackBus.player != null) Play.switchTo = source else Play.pickWithoutPlayer(source)
             finish()
             return
