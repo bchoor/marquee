@@ -17,4 +17,8 @@ tar -tf "$data" >/dev/null
 "${A[@]}" uninstall $PKG </dev/null >/dev/null
 "${A[@]}" install -g "$apk" </dev/null >/dev/null
 "${A[@]}" shell run-as $PKG tar -xf - < "$data"
+# the first start after an install can sit on a black screen: get it over with here, then leave the app stopped
+"${A[@]}" shell monkey -p $PKG -c android.intent.category.LEANBACK_LAUNCHER --pct-syskeys 0 1 </dev/null >/dev/null 2>&1
+sleep 20
+"${A[@]}" shell am force-stop $PKG </dev/null
 echo "swap-build: $(basename "$apk") installed, sign-in kept"
