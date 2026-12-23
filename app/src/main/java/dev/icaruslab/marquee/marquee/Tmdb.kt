@@ -164,6 +164,26 @@ object Tmdb {
      * title's own language first (a Hindi film's in Hindi), else English; official before fan uploads; the oldest
      * first, so a re-release or a later season's trailer never stands for the title. "" when TMDB has none.
      */
+    // ---- Collections ([Collections]) ----
+
+    /** One TMDB collection (name, story, pictures, its films), null when TMDB can't answer */
+    suspend fun collection(id: Int): JSONObject? = if (!enabled) null else call("/collection/$id")
+
+    /** The TMDB ids of the films on one page of a film list ("popular", "top_rated", "now_playing") */
+    suspend fun filmList(list: String, page: Int): kotlin.collections.List<Int> =
+        if (!enabled) emptyList() else call("/movie/$list?page=$page")?.optJSONArray("results").objects().map { it.optInt("id") }
+
+    /** The collection a film belongs to, null when none (or no answer) */
+    suspend fun collectionOf(film: Int): Int? =
+        if (!enabled) null else call("/movie/$film")?.optJSONObject("belongs_to_collection")?.optInt("id")?.takeIf { it > 0 }
+
+    suspend fun searchCollections(q: String): kotlin.collections.List<JSONObject> =
+        if (!enabled) emptyList() else call("/search/collection?query=" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20"))
+            ?.optJSONArray("results").objects()
+
+    /** A film's IMDb id by its TMDB id: "" when TMDB has none for it, null when TMDB didn't answer */
+    suspend fun filmImdb(film: Int): String? = imdbOf("movie", film) ?: call("/movie/$film/external_ids")?.let { "" }
+
     /** A TMDB collection's pictures (wide, then poster), for a Collections tile: null when TMDB can't answer */
     suspend fun collectionArt(id: String): Pair<String, String>? = if (!enabled) null else offMain {
         val j = call("/collection/$id") ?: return@offMain null

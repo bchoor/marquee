@@ -2258,8 +2258,9 @@ open class TitleActivity : PageActivity() {
 
     private suspend fun loadFilms() {
         try { Play.library = Api.library().associateBy { it.optString("_id") }.toMutableMap() } catch (err: Exception) { LogFile.failed("TitleActivity.loadFilms", err) } // why: no answer leaves this part out; the screen shows what it has
+        headNote.text = ""
         films = Collections.films(item.id)
-        if (films.isEmpty()) { headNote.text = "Couldn't load this collection's films"; return }
+        if (films.isEmpty()) { filmsFailed(); return }
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
         paintFilmsNow()
@@ -2287,6 +2288,16 @@ open class TitleActivity : PageActivity() {
         adapter.runtimeMin = filmMinutes[target.id] ?: 0
         paintTrailer()
         paintFilms()
+    }
+
+    /** Nothing to list: say so where the remote is, with a way to ask again */
+    private fun filmsFailed() {
+        val words = "Couldn't load this collection's films"
+        headNote.text = words
+        if (isFinishing || isDestroyed) return
+        android.app.AlertDialog.Builder(this).setTitle(words)
+            .setPositiveButton("Try again") { _, _ -> lifecycleScope.launch { loadFilms() } }
+            .setNegativeButton("Close", null).show()
     }
 
     private var filmsPending = false

@@ -35,6 +35,7 @@ class MarqueeApp : Application() {
         Play.init(this)
         Store.init(this)
         Tmdb.init(this)
+        Collections.init(this)
         DoneWatch.init(this)
         Night.init(this)
         WatchNext.init(this)
