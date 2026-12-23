@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  * here; the MCU isn't one TMDB collection, so it's a fixed list read from Cinemeta.
  *
  * Each film list is kept on the TV: it opens at once, and still opens when the source doesn't answer.
+ * Each row of collections is kept too, so reopening the app doesn't ask for them all again.
  */
 object Collections {
     private const val CINEMETA = "https://v3-cinemeta.strem.io"
@@ -58,7 +59,7 @@ object Collections {
     private val limit = Semaphore(16)
     private var store: SharedPreferences? = null
     private val refresh = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    /** A kept film list is asked for again, behind the page, once it is this old */
+    /** A kept film list or row is asked for again once it is this old (a film list behind the page) */
     private const val FRESH_MS = 6 * 3_600_000L
     /** How many pages (20 films each) of a TMDB film list a row's collections are read from */
     private const val PAGES = 3
@@ -71,13 +72,16 @@ object Collections {
      */
     suspend fun catalog(id: String): List<Item> = offMain {
         if (!Tmdb.enabled) return@offMain emptyList()
+        keptRow(id)?.let { return@offMain it }
         val list = when (id) { "topRated" -> "top_rated"; "newReleases" -> "now_playing"; else -> "popular" }
-        val ids = (1..PAGES).map { page -> async { Tmdb.filmList(list, page) } }.awaitAll().flatten()
-        val sets = ids.map { async { Tmdb.collectionOf(it) } }.awaitAll().filterNotNull().distinct()
-        var found = sets.map { set -> async { Tmdb.collection(set) } }.awaitAll().filterNotNull().filter { parts(it).size > 1 }
+        // a null is a lookup that got no answer: the row then shows what it has, but isn't kept
+        val pages = (1..PAGES).map { page -> async { Tmdb.filmList(list, page) } }.awaitAll()
+        val sets = pages.filterNotNull().flatten().map { async { Tmdb.collectionOf(it) } }.awaitAll()
+        val answers = sets.filterNotNull().filter { it > 0 }.distinct().map { set -> async { Tmdb.collection(set) } }.awaitAll()
+        var found = answers.filterNotNull().filter { parts(it).size > 1 }
         // new releases: the collection with the newest film first
         if (id == "newReleases") found = found.sortedByDescending { c -> parts(c).maxOf { it.optString("release_date") } }
-        found.mapNotNull { card(it) }
+        found.mapNotNull { card(it) }.also { if (null !in pages && null !in sets && null !in answers) keepRow(id, it) }
     }
 
     fun known(id: String): Item? = items[id]
@@ -107,7 +111,10 @@ object Collections {
      * fixed film lists can open, so only those are offered.
      */
     suspend fun featuredItems(): List<Item> = offMain {
-        FEATURED.filter { Tmdb.enabled || it.films.isNotEmpty() }.map { f -> async {
+        val shown = FEATURED.filter { Tmdb.enabled || it.films.isNotEmpty() }
+        // kept tiles stand only while they are the same franchises
+        keptRow("featured")?.takeIf { kept -> kept.map { it.id } == shown.map { it.id } }?.let { return@offMain it }
+        shown.map { f -> async {
             items[f.id] ?: run {
                 val pic = if (f.parts.isNotEmpty()) Tmdb.collectionArt(f.parts.first().removePrefix(PREFIX))
                     else cinemeta(f.films.first())?.let { it.picture to "" }
@@ -115,7 +122,7 @@ object Collections {
                     // a tile whose picture didn't come is asked again next time
                     .also { if (pic != null) items[f.id] = it }
             }
-        } }.awaitAll()
+        } }.awaitAll().also { tiles -> if (tiles.all { items.containsKey(it.id) }) keepRow("featured", tiles) }
     }
 
     /** The films of a collection that are out already, oldest first: the kept list at once, else asked for now */
@@ -149,6 +156,29 @@ object Collections {
                 Film(tt, p.optString("title"), p.optString("release_date"), image(p, "backdrop_path", "w780").ifEmpty { image(p, "poster_path", "w500") }, "")
             }
         } }.awaitAll()
+    }
+
+    /** A row's tiles as kept, while still fresh */
+    private fun keptRow(row: String): List<Item>? = try {
+        store?.getString("row:$row", null)?.let { text ->
+            val o = JSONObject(text)
+            if (System.currentTimeMillis() - o.optLong("at") > FRESH_MS) null
+            else tiles(o.optJSONArray("tiles") ?: JSONArray()).onEach { items[it.id] = it }.takeIf { it.isNotEmpty() }
+        }
+    } catch (err: Exception) { LogFile.failed("Collections.keptRow", err); null } // why: an unreadable kept row is asked for again
+
+    private fun keepRow(row: String, list: List<Item>) {
+        if (list.isEmpty()) return
+        store?.edit()?.putString("row:$row", JSONObject().put("at", System.currentTimeMillis()).put("tiles", json(list)).toString())?.apply()
+    }
+
+    /** Collection tiles as they are kept, for rows and pins */
+    private fun json(list: List<Item>) = JSONArray(list.map { i ->
+        JSONObject().put("id", i.id).put("name", i.name).put("poster", i.poster).put("background", i.background).put("description", i.description)
+    })
+
+    private fun tiles(a: JSONArray) = a.objects().map { o ->
+        Item(o.optString("id"), TYPE, o.optString("name"), o.optString("poster"), o.optString("background"), o.optString("description"), "")
     }
 
     private fun kept(id: String): Pair<Long, List<Film>>? = try {
@@ -206,9 +236,7 @@ object Collections {
     // ---- Pinned collections: your own list, kept on this TV (the Stremio library holds titles only) ----
 
     fun pinned(): List<Item> = try {
-        JSONArray(Prefs.text("pinned_collections").ifEmpty { "[]" }).objects().map { o ->
-            Item(o.optString("id"), TYPE, o.optString("name"), o.optString("poster"), o.optString("background"), o.optString("description"), "")
-        }.onEach { items.putIfAbsent(it.id, it) }
+        tiles(JSONArray(Prefs.text("pinned_collections").ifEmpty { "[]" })).onEach { items.putIfAbsent(it.id, it) }
     } catch (err: Exception) { LogFile.failed("Collections.pinned", err); emptyList() } // why: an unreadable value reads as the default
 
     fun isPinned(id: String) = pinned().any { it.id == id }
@@ -218,9 +246,7 @@ object Collections {
         val now = pinned()
         val on = now.none { it.id == item.id }
         val next = if (on) listOf(item) + now else now.filter { it.id != item.id }
-        Prefs.setText("pinned_collections", JSONArray(next.map { i ->
-            JSONObject().put("id", i.id).put("name", i.name).put("poster", i.poster).put("background", i.background).put("description", i.description)
-        }).toString())
+        Prefs.setText("pinned_collections", json(next).toString())
         return on
     }
 

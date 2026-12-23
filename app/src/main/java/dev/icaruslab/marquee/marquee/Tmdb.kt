@@ -169,13 +169,13 @@ object Tmdb {
     /** One TMDB collection (name, story, pictures, its films), null when TMDB can't answer */
     suspend fun collection(id: Int): JSONObject? = if (!enabled) null else call("/collection/$id")
 
-    /** The TMDB ids of the films on one page of a film list ("popular", "top_rated", "now_playing") */
-    suspend fun filmList(list: String, page: Int): kotlin.collections.List<Int> =
-        if (!enabled) emptyList() else call("/movie/$list?page=$page")?.optJSONArray("results").objects().map { it.optInt("id") }
+    /** The TMDB ids of the films on one page of a film list ("popular", "top_rated", "now_playing"), null when no answer */
+    suspend fun filmList(list: String, page: Int): kotlin.collections.List<Int>? =
+        if (!enabled) null else call("/movie/$list?page=$page")?.let { j -> j.optJSONArray("results").objects().map { it.optInt("id") } }
 
-    /** The collection a film belongs to, null when none (or no answer) */
+    /** The collection a film belongs to: 0 when none, null when no answer */
     suspend fun collectionOf(film: Int): Int? =
-        if (!enabled) null else call("/movie/$film")?.optJSONObject("belongs_to_collection")?.optInt("id")?.takeIf { it > 0 }
+        if (!enabled) null else call("/movie/$film")?.let { it.optJSONObject("belongs_to_collection")?.optInt("id") ?: 0 }
 
     suspend fun searchCollections(q: String): kotlin.collections.List<JSONObject> =
         if (!enabled) emptyList() else call("/search/collection?query=" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20"))
