@@ -294,7 +294,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (page == SPORTS) showPageAgain()
         }
         // the page as it last showed for this profile, at once; fresh rows replace it as they come
-        if (p == COLLECTIONS && collectionRows.isEmpty()) collectionRows += RowPlan.keptCards(COLLECTIONS).values
+        // (without TMDB the kept cards could not open, so none are drawn)
+        if (p == COLLECTIONS && collectionRows.isEmpty() && Tmdb.enabled) collectionRows += RowPlan.keptCards(COLLECTIONS).values
         // nothing kept yet (the first opening): the rows to come show as placeholder cards at once, each filled as it lands
         if (p == COLLECTIONS && collectionRows.isEmpty() && !collectionsLoading)
             collectionRows += COLLECTION_ROWS.map { RowPlan.placeholder(RowPlan.Planned(it, true, COLLECTIONS, 6)) }
@@ -546,7 +547,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             var keep: List<Item> = emptyList()
             var f: List<Item> = emptyList()
             val lists = linkedMapOf<String, List<Item>>(*COLLECTION_ROWS.drop(1).map { it to emptyList<Item>() }.toTypedArray())
-            val kept = collectionsKept.orEmpty()
+            val kept = if (Tmdb.enabled) collectionsKept.orEmpty() else emptyMap()
             // a row not answered yet keeps last time's cards
             var done = false
             // (placeholder cards go once loading is over and the row's answer never came)
