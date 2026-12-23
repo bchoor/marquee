@@ -2,6 +2,7 @@ package dev.icaruslab.marquee.marquee
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
@@ -717,6 +718,7 @@ class SearchActivity : PageActivity() {
         }
         val key = pageKey(q)
         var page = pages[key]
+        if (page != null) Timber.tag("Marquee").i("search \"$q\": shown from the page kept since it was last searched")
         if (page == null) {
             count.text = "Searching…"
             val got = gather(q) { part -> if (gen == searches) commit(part) }
@@ -776,30 +778,57 @@ class SearchActivity : PageActivity() {
             if (open) page(false).takeIf { it.rows.isNotEmpty() }?.let(show)
         }
         val sources = mutableListOf<Job>()
+        // the log's account of a search, one line a source: what it was, how long it took, what it gave (no addresses)
+        val began = SystemClock.elapsedRealtime()
+        fun took(source: String, gave: Int?, failed: Boolean = false) = Timber.tag("Marquee").i(
+            "search \"$q\": $source ${gave?.let { "gave $it" } ?: if (failed) "failed" else "timed out"} in ${SystemClock.elapsedRealtime() - began} ms")
         catalogs.forEachIndexed { i, c ->
             sources += launch {
-                val items = withTimeoutOrNull(DEADLINE_MS) {
+                var failed = false
+                val answer = withTimeoutOrNull(DEADLINE_MS) {
                     try {
                         Api.read(c.addon.url("catalog", c.type, c.id, extra)) { j -> j.optJSONArray("metas").objects()
                             .map(Item::from).filter { it.id.isNotEmpty() }
                             .map { if (it.type.isEmpty()) it.copy(type = c.type) else it } }
-                    } catch (err: Exception) { LogFile.failed("SearchActivity.gather", err); null } // why: no answer leaves this add-on out; the page shows what the others found
-                }.orEmpty()
+                    } catch (err: Exception) { LogFile.failed("SearchActivity.gather", err); failed = true; null } // why: no answer leaves this add-on out; the page shows what the others found
+                }
+                took("${c.addon.name} ${c.type}/${c.id}", answer?.size, failed)
+                val items = answer.orEmpty()
                 // the taste's languages, waited on only briefly so an add-on's titles never wait long for them
                 langs?.let { l -> withTimeoutOrNull(LANG_WAIT_MS) { l.await() }?.let { lang = it } }
                 got[i] = items
                 arrived()
             }
         }
-        if (genre != null) sources += launch { genreItems = withTimeoutOrNull(DEADLINE_MS) { genreTitles(genre) }.orEmpty(); arrived() }
+        if (genre != null) sources += launch {
+            val answer = withTimeoutOrNull(DEADLINE_MS) { genreTitles(genre) }
+            took("genre $genre", answer?.size)
+            genreItems = answer.orEmpty(); arrived()
+        }
         // movie collections ("thor" finds the Thor Collection), and people ("vidya balan" finds her work)
-        if (!pick) sources += launch { collections = withTimeoutOrNull(DEADLINE_MS) { Collections.search(q) }.orEmpty(); arrived() }
-        if (!pick && q.length >= PEOPLE_MIN) sources += launch { people = withTimeoutOrNull(DEADLINE_MS) { Tmdb.people(q) }?.rows.orEmpty().filter { it.items.isNotEmpty() }; arrived() }
+        if (!pick) sources += launch {
+            val answer = withTimeoutOrNull(DEADLINE_MS) { Collections.search(q) }
+            took("collections", answer?.size)
+            collections = answer.orEmpty(); arrived()
+        }
+        if (!pick && q.length >= PEOPLE_MIN) sources += launch {
+            val answer = withTimeoutOrNull(DEADLINE_MS) { Tmdb.people(q) }
+            took("people", answer?.rows?.sumOf { it.items.size })
+            people = answer?.rows.orEmpty().filter { it.items.isNotEmpty() }; arrived()
+        }
         // why: a time-out, not an order: one slow kind holds the others back no longer than this
         val wait = launch { kotlinx.coroutines.delay(FIRST_WAIT_MS); open = true; arrived() }
         sources.joinAll()
         wait.cancel()
-        page(true).also { p -> Timber.tag("Marquee").i("search \"$q\": ${p.rows.joinToString { "${it.title}:${it.items.size}" }}") }
+        page(true).also { p ->
+            // each row's titles counted by the add-on catalog that gave them first
+            val from = HashMap<String, String>()
+            catalogs.forEachIndexed { i, c -> got[i].orEmpty().forEach { from.getOrPut(it.id) { "${c.addon.name} ${c.type}/${c.id}" } } }
+            Timber.tag("Marquee").i("search \"$q\": " + p.rows.joinToString { r ->
+                val by = r.items.mapNotNull { from[it.id] }.groupingBy { it }.eachCount()
+                "${r.title}:${r.items.size}" + if (by.isEmpty()) "" else by.entries.joinToString(prefix = " (", postfix = ")") { "${it.key}: ${it.value}" }
+            })
+        }
     }
 
     /** The page's words as the cache knows them: the same words, however typed, are one page */
