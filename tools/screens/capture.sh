@@ -11,6 +11,10 @@
 # TEXT:<words> / NOTEXT:<words> check that a text on screen contains / does not contain them (use _ for a space).
 # TICKS logs the ticked (selected) chips once the step is done. FOCUS:<what> checks where the remote is once the step is done: FOCUS:poster (a poster card) or
 # FOCUS:<words> (the focused view's text). A step whose check fails is listed and the walk exits 1.
+# AT:<Activity>[/<focus>] waits (about 30 s) until that activity is on top and, if given, the focused view's text or content
+# description is <focus> (use _ for a space; "poster" = any poster card). If it never is, the walk stops there.
+# GUARD=1 (always on a signed-in account): no key is sent unless Marquee is on top, OK / HOLD / ENTER only right
+# after a passed AT:, PLAY never. A refused key stops the walk.
 # OPENSHOW opens Breaking Bad's page with S3 E1 finished (debug hook testWatched), so S3 E2 is up next.
 # FOCUSHAS:<words> / FOCUSLACKS:<words>: the focused view's content description contains / does not contain them.
 # OPENSERIES:<imdb id> opens that show's page. ORDER:a,b,c checks those texts sit left to right in that order. TOPIS:<words> waits (10 s) until the top
@@ -21,6 +25,32 @@ OUT=${OUT:-screens}
 STEPS=${1:-$(dirname "$0")/steps.txt}
 A="adb ${ADB_SERIAL:+-s $ADB_SERIAL}"
 mkdir -p "$OUT"
+stop() { $A exec-out screencap -p > "$OUT/stopped.png"; echo "STOPPED at $name: $*"; exit 3; }
+top_activity() { $A shell dumpsys activity activities </dev/null | grep -m1 -E "topResumedActivity|mResumedActivity"; }
+# guard <what is about to be sent>: with GUARD=1, refuse anything that could act on the wrong screen
+guard() {
+  [ -n "${GUARD:-}" ] || return 0
+  case $1 in OK|HOLD|ENTER) [ -n "$at" ] || stop "$1 without a passed AT: just before it" ;; PLAY) stop "PLAY is not sent with GUARD=1" ;; esac
+  local t; t=$(top_activity)   # a variable, not a pipe: under pipefail an early grep exit would read as "not on top"
+  case $t in *" dev.icaruslab.marquee"*) ;; *) stop "$1 not sent, Marquee is not on top: $t" ;; esac
+}
+# at_screen <Activity>[/<focus>]
+at_screen() {
+  local act=${1%%/*} focus="" i f="" t=""
+  case $1 in */*) focus=${1#*/}; focus=${focus//_/ } ;; esac
+  for i in $(seq 1 30); do
+    t=$(top_activity)
+    if grep -qE "\.$act[ }]" <<<"$t"; then
+      [ -z "$focus" ] && return 0
+      $A shell rm -f /sdcard/at.xml </dev/null; $A shell uiautomator dump /sdcard/at.xml </dev/null >/dev/null 2>&1
+      f=$($A shell cat /sdcard/at.xml </dev/null 2>/dev/null | grep -o '<node [^>]*focused="true"[^>]*>' | head -1)
+      if [ "$focus" = poster ]; then printf '%s' "$f" | grep -q 'class="android.widget.FrameLayout" package="dev.icaruslab.marquee" content-desc="[^"]' && return 0
+      elif printf '%s' "$f" | grep -qF -e " text=\"$focus\"" -e "content-desc=\"$focus\""; then return 0; fi
+    fi
+    sleep 1
+  done
+  stop "AT:$1 not reached; on top: $t; focused: ${f:-unknown}"
+}
 key() { $A shell input keyevent "$1"; sleep 0.6; }
 n=0
 failed=""
@@ -29,11 +59,16 @@ while IFS= read -r line <&3; do
   case "$line" in ''|'#'*) continue ;; esac
   name=${line%%:*}; keys=${line#*:}
   want=""; ticks=""; desc=""; fdesc=""; nodesc=""; text=""; notext=""; fhas=""; flacks=""; order=""; topis=""; edge=""; toprow=""
+  at=""
   for k in $keys; do
+    case $k in
+      LEFT|RIGHT|UP|DOWN|OK|BACK|PLAY|PAUSE|MENU|ESC|ENTER|SEARCHKEY|HOLD|DEL|TYPE:*) guard "${k%%:*}"; at="" ;;
+    esac
     case $k in
       LEFT) key 21 ;; RIGHT) key 22 ;; UP) key 19 ;; DOWN) key 20 ;; OK) key 23 ;; BACK) key 4 ;;
       PLAY) key 126 ;; PAUSE) key 127 ;; MENU) key 82 ;; ESC) key 111 ;; ENTER) key 66 ;; SEARCHKEY) key 84 ;;
       HOLD) $A shell input keyevent --longpress 23; sleep 1 ;;
+      AT:*) at_screen "${k#AT:}"; at=1 ;;
       WAIT*) sleep "${k#WAIT}" ;;
       READY:*) r=${k#READY:}; r=${r//_/ }; ok=""; until=$(( $(date +%s) + 15 ))
         while [ "$(date +%s)" -lt "$until" ]; do
@@ -99,7 +134,7 @@ while IFS= read -r line <&3; do
       PROFILES) $A shell am force-stop dev.icaruslab.marquee; $A shell am start -n dev.icaruslab.marquee/dev.icaruslab.marquee.marquee.HomeActivity --es testProfile "''" --es testProfiles bea --es testMainName Ann >/dev/null; sleep 6 ;;
       # opened from the TV home screen with the start gate (as on the TV, signed out here): Who's watching? holds on it
       WHOSWATCHING) $A shell am force-stop dev.icaruslab.marquee; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n dev.icaruslab.marquee/dev.icaruslab.marquee.marquee.HomeActivity --ez testSplash true >/dev/null; sleep 4 ;;
-      START) $A shell am force-stop dev.icaruslab.marquee; $A shell monkey -p dev.icaruslab.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
+      START) $A shell am force-stop dev.icaruslab.marquee; $A shell monkey -p dev.icaruslab.marquee -c android.intent.category.LEANBACK_LAUNCHER --pct-syskeys 0 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
     esac
   done

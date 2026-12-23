@@ -30,7 +30,7 @@ How any coding agent (or person) works in this repository. For the server, also 
   - Text that changes as the remote moves uses `label(..., reserve = true)` so nothing under it jumps.
   - How browse pages and title pages look is a **skin**: one folder per skin under `marquee/skin/`, behind the `Skin` interface. Read `marquee/skin/README.md` before touching a hero, a card or a browse layout. Shared parts go in the UI kit or `skin/`, never copied between skins.
   - Colours are named tokens in `Ui.kt` or a skin's `Tokens.kt`, never typed inline.
-- **No unit tests.** Do not add test files or harnesses. Verify on the running thing and say what you did not verify (see `REVIEW.md`).
+- **No unit tests.** Do not add test files or harnesses. Verify on the running thing with the `verify` skill (`.claude/skills/verify/SKILL.md`) and say what you did not verify (see `REVIEW.md`).
 - **Secrets never enter the repository** and are never logged. Stream URLs are never logged (host only). Examples use placeholders.
 
 ## Build and check
@@ -45,7 +45,7 @@ How any coding agent (or person) works in this repository. For the server, also 
 | Criteria tests on an emulator | `tools/screens/capture.sh tools/screens/tests/<test>.txt` |
 
 - The Check workflow runs on every ready PR: lint, build, tokens-only colours, no provider names, no full-list redraws. The server workflow vets and builds `server/`.
-- Test against **stand-in servers** (`tools/screens/*-standin.py`, `tools/playback/standin.py`), never a real user's account.
+- Test against **stand-in servers** (`tools/screens/*-standin.py`, `tools/playback/standin.py`), never a real user's account. One exception: the `verify` skill may reproduce a complaint on a throwaway copy of the signed-in Stremio emulator, looking only (no play, rating, list edit or sign out). Never a Nuvio profile.
 - Releases: follow `RELEASING.md`. Bump the patch by default. Keep the signing key and application id unchanged and the version code rising so updates install over the old copy.
 
 ## Pull requests
