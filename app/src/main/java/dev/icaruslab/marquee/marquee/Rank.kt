@@ -238,7 +238,7 @@ class Source(val addon: Addon, val json: JSONObject) {
      * whose name ends in this one's title. It stays listed, after the rest, never played by itself over one that
      * matches, and never a reason to hide another. Set by [place]; false while nothing is known.
      */
-    var aside = false
+    var aside = false // why: a mark on one source, set once from the show's details, not a step of a flow
         private set
 
     /**
