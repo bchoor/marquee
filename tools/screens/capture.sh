@@ -99,7 +99,7 @@ while IFS= read -r line <&3; do
       PROFILES) $A shell am force-stop dev.icaruslab.marquee; $A shell am start -n dev.icaruslab.marquee/dev.icaruslab.marquee.marquee.HomeActivity --es testProfile "''" --es testProfiles bea --es testMainName Ann >/dev/null; sleep 6 ;;
       # opened from the TV home screen with the start gate (as on the TV, signed out here): Who's watching? holds on it
       WHOSWATCHING) $A shell am force-stop dev.icaruslab.marquee; $A shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n dev.icaruslab.marquee/dev.icaruslab.marquee.marquee.HomeActivity --ez testSplash true >/dev/null; sleep 4 ;;
-      START) $A shell am force-stop dev.icaruslab.marquee; $A shell monkey -p dev.icaruslab.marquee -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 ;;
+      START) $A shell am force-stop dev.icaruslab.marquee; $A shell monkey -p dev.icaruslab.marquee -c android.intent.category.LEANBACK_LAUNCHER --pct-syskeys 0 1 >/dev/null 2>&1 ;;
       *) echo "unknown key $k"; exit 1 ;;
     esac
   done

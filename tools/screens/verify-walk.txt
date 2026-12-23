@@ -1,0 +1,7 @@
+# The screens the verify skill walks on both builds (.claude/skills/verify/SKILL.md). Format: capture.sh.
+# The OK after START picks the profile on "Who's watching?". With no account that screen is absent: delete it.
+home: START WAIT8 OK WAIT20
+search: LEFT UP UP OK WAIT6
+results: TYPE:dune WAIT10
+title: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT DOWN OK WAIT14
+settings: START WAIT8 OK WAIT20 LEFT DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN OK WAIT3
