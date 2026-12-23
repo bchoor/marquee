@@ -74,7 +74,10 @@ object Collections {
         val list = when (id) { "topRated" -> "top_rated"; "newReleases" -> "now_playing"; else -> "popular" }
         val ids = (1..PAGES).map { page -> async { Tmdb.filmList(list, page) } }.awaitAll().flatten()
         val sets = ids.map { async { Tmdb.collectionOf(it) } }.awaitAll().filterNotNull().distinct()
-        sets.map { set -> async { Tmdb.collection(set)?.takeIf { c -> parts(c).size > 1 }?.let { card(it) } } }.awaitAll().filterNotNull()
+        var found = sets.map { set -> async { Tmdb.collection(set) } }.awaitAll().filterNotNull().filter { parts(it).size > 1 }
+        // new releases: the collection with the newest film first
+        if (id == "newReleases") found = found.sortedByDescending { c -> parts(c).maxOf { it.optString("release_date") } }
+        found.mapNotNull { card(it) }
     }
 
     fun known(id: String): Item? = items[id]
@@ -184,6 +187,8 @@ object Collections {
         return Standing(done, list.size, next, last)
     }
 
+    fun count(films: Int) = if (films == 1) "1 film" else "$films films"
+
     fun years(list: List<Film>) = if (list.isEmpty()) "" else list.first().year.let { a -> list.last().year.let { b -> if (a == b) a else "$a–$b" } }
 
     /** Keep going: started (one film watched or under way) but not finished, the one watched last first */
@@ -226,7 +231,7 @@ object Collections {
         return when {
             s.total > 0 && s.watched >= s.total -> item.copy(subtitle = "✓ Watched all ${s.total}", progress = 1f)
             s.watched > 0 -> item.copy(subtitle = "${s.watched} / ${s.total}", progress = s.watched.toFloat() / s.total)
-            else -> item.copy(subtitle = item.subtitle.ifEmpty { "${s.total} films" })
+            else -> item.copy(subtitle = item.subtitle.ifEmpty { count(s.total) })
         }
     }
 

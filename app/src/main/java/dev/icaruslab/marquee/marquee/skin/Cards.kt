@@ -399,7 +399,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
     /** What a poster holds, in the line under it (never on its art): a film its year, a show its seasons, a collection its films */
     private fun holds(item: Item): String {
         Session.shapeOf(item)?.takeIf { it.seasons > 0 }?.let { s -> return if (s.seasons == 1) "1 season" else "${s.seasons} seasons" }
-        Session.filmsOf(item)?.let { return if (it == 1) "1 film" else "$it films" }
+        Session.filmsOf(item)?.let { return Collections.count(it) }
         return Session.yearOf(item)
     }
 

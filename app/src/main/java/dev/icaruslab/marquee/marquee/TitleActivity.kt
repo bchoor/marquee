@@ -684,7 +684,7 @@ open class TitleActivity : PageActivity() {
         val s = Collections.standing(films)
         val years = films.mapNotNull { it.year.take(4).toIntOrNull() }
         val span = if (headOpen && years.isNotEmpty()) (if (years.min() == years.max()) "${years.min()}" else "${years.min()} – ${years.max()}") else ""
-        meta.set(listOf("${films.size} films", span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
+        meta.set(listOf(Collections.count(films.size), span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
         fitName()
     }
 
