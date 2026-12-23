@@ -45,7 +45,7 @@ How any coding agent (or person) works in this repository. For the server, also 
 | Criteria tests on an emulator | `tools/screens/capture.sh tools/screens/tests/<test>.txt` |
 
 - The Check workflow runs on every ready PR: lint, build, tokens-only colours, no provider names, no full-list redraws. The server workflow vets and builds `server/`.
-- Test against **stand-in servers** (`tools/screens/*-standin.py`, `tools/playback/standin.py`), never a real user's account. The one exception is the `verify` skill reproducing a complaint on a throwaway signed-in emulator, looking only.
+- Test against **stand-in servers** (`tools/screens/*-standin.py`, `tools/playback/standin.py`), never a real user's account. One exception: the `verify` skill may reproduce a complaint on a throwaway copy of the signed-in Stremio emulator, looking only (no play, rating, list edit or sign out). Never a Nuvio profile.
 - Releases: follow `RELEASING.md`. Bump the patch by default. Keep the signing key and application id unchanged and the version code rising so updates install over the old copy.
 
 ## Pull requests

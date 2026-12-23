@@ -35,7 +35,7 @@ Tests are runs on an emulator, not unit tests.
    - **Test:** the start screen, the exact keys, the one result that must be true.
    - **Before:** the test fails on the build without the change.
    - **After:** the same test passes on the change, with one screenshot of that moment.
-3. **Real device state.** The test drives the app by remote keys and reads what is on screen or in the log. It does not read a screenshot by eye. Use stand-in servers; the one exception is reproducing a complaint as the `verify` skill says.
+3. **Real device state.** The test drives the app by remote keys and reads what is on screen or in the log. It does not read a screenshot by eye. Use stand-in servers; the one exception is a throwaway copy of the signed-in Stremio emulator, looking only and never a Nuvio profile, as the `verify` skill says.
 4. **Raw output kept.** Keep the run's output with the PR. An honest FAIL is fine and gets fixed. A faked or edited check is never fine.
 5. **Nothing outside the criteria.** No extra walks "while here". New scope gets its own criteria.
 6. **Under 2 minutes.** Each test has a hard 120 s limit; a test that can't fit is split, not given more time. Wait for the screen to be ready, not a fixed sleep.

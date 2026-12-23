@@ -37,8 +37,8 @@ description: Prove a change or bug fix in the running app on a TV emulator, endi
 maintainer's private operations repository. Without it, use any Android TV emulator with sample add-ons;
 a complaint that depends on real add-ons is then NOT VERIFIED.
 
-**On a signed-in account only look:** never press Play, rate, edit My List or sign out, since those are saved
-to the account.
+**The only signed-in account allowed is a throwaway copy of the signed-in Stremio emulator, looking only:** never
+press Play, rate, edit My List or sign out, since those are saved to the account. Never use a Nuvio profile.
 
 **Build** each side: `./gradlew assembleFullDebug`
 (`app/build/outputs/apk/full/debug/app-full-debug.apk`).
