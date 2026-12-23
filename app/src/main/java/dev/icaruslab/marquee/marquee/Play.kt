@@ -349,7 +349,7 @@ object Play : PlaybackBus.Listener {
         val addons = Session.ensureAddons().filter { it.supports("stream", item.type, videoId) && Prefs.streamsOn(it.id) }
         return addons.map { a ->
             scope.async(Dispatchers.IO) {
-                withTimeoutOrNull(20_000) { try { Api.read(a.streamUrl(item.type, videoId)) { j -> j.optJSONArray("streams").objects().map { Source(a, it) } } } catch (err: Exception) { LogFile.failed("Play.sourcesFor", err); null } }.orEmpty() // why: an unreadable value reads as the default
+                withTimeoutOrNull(20_000) { try { Source.placed(Api.read(a.streamUrl(item.type, videoId)) { j -> j.optJSONArray("streams").objects().map { Source(a, it) } }, item, videoId) } catch (err: Exception) { LogFile.failed("Play.sourcesFor", err); null } }.orEmpty() // why: an unreadable value reads as the default
             }
         }.awaitAll().flatten().filter { it.url.isNotEmpty() } +
             withTimeoutOrNull(15_000) { try { Emby.sources(item, videoId) } catch (err: Exception) { LogFile.failed("Play.sourcesFor", err); null } }.orEmpty() // why: no answer leaves this part out; the screen shows what it has
@@ -370,7 +370,7 @@ object Play : PlaybackBus.Listener {
         candidates = ranked
         val was = lastSource
         fun tier(s: Source) = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
-        val best = was?.let { w -> ranked.firstOrNull { !it.pending && it.addon.id == w.addon.id && tier(it) == tier(w) } }
+        val best = was?.let { w -> ranked.firstOrNull { !it.pending && !it.aside && it.addon.id == w.addon.id && tier(it) == tier(w) } }
             ?: ranked.firstOrNull { !it.pending } ?: ranked.firstOrNull()
         if (best == null) { Toast.makeText(app, "No sources for ${n.label}", Toast.LENGTH_LONG).show(); return@launch }
         if (auto) autoInARow++ else autoInARow = 0

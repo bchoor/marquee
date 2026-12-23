@@ -1,5 +1,6 @@
 package dev.icaruslab.marquee.marquee
 
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -227,20 +228,52 @@ class Source(val addon: Addon, val json: JSONObject) {
         fun norm(s: String) = " " + s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() + " "
         val t = norm(title)
         if (t.isBlank()) return false
-        val f = norm(fileName.replace(Regex("""^\s*(\[[^\]]*\]\s*|www\.\S+\s*-?\s*)+""", RegexOption.IGNORE_CASE), ""))
+        val f = norm(fileName.replace(LEADING_TAGS, ""))
         val at = f.indexOf(t)
         return at > 0
     }
 
     /**
-     * True when the file name plainly names another episode: a date ("Jeopardy 2026.11.30") that isn't [airDay] ("2026-12-01"), or an SxxExx that isn't
-     * this one. A name with neither is kept (season packs, odd names); an empty [airDay] skips the date check.
+     * True when this looks like another country's or language's version of the show on the page, or another show
+     * whose name ends in this one's title. It stays listed, after the rest, never played by itself over one that
+     * matches, and never a reason to hide another. Set by [place]; false while nothing is known.
+     */
+    var aside = false
+        private set
+
+    /**
+     * [language] is the show's original language (ISO code, "" unknown), [countries] where it was made (ISO codes,
+     * empty unknown), [mine] the viewer's languages. With the original language unknown, languages are not judged.
+     */
+    fun place(title: String, language: String, countries: Set<String>, mine: List<String>, episode: Boolean) {
+        val name = fileName.replace(LEADING_TAGS, "")
+        val words = title.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return
+        val titled = Regex(words.joinToString("""[\W_]+""") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+        // the title's own words are not a label ("The French Dispatch")
+        val said = "$text\n$fileName".replace(titled, " ")
+        // (a show in a language with no flag here is not judged: its own releases must not read as foreign)
+        val tongue = Langs.ofTracks(listOf(language)).isNotEmpty() && !Langs.several(said) && Langs.otherThan(Langs.inText(said), mine + language)
+        // a country right after the title, before the year or episode: "Title.US.S01E01"
+        val tag = Regex("^(?i:${titled.pattern})" + """[ ._-]+\(?(US|USA|UK|AU|NZ|CA|NL|DE|FR|IN|IE)\)?(?=[ ._-]+(?:[Ss]\d|\(?(?:19|20)\d\d)|\.(?:mkv|mp4|avi|ts|m2ts)$|$)""")
+            .find(name)?.groupValues?.get(1)?.let { countryCode(it) }
+        val place = tag != null && countries.isNotEmpty() && tag !in countries
+        aside = tongue || place || (episode && otherFilm(title))
+    }
+
+    /** True when the file name carries this very episode's number */
+    fun names(season: Int, episode: Int): Boolean = season > 0 && SXXEXX.findAll(fileName).any { it.groupValues[1].toInt() == season && it.groupValues[2].toInt() == episode }
+
+    /**
+     * True when the file name plainly names another episode: an SxxExx that isn't this one, or a date ("Jeopardy 2026.11.30")
+     * that isn't [airDay] ("2026-12-01"). This episode's own number settles it, whatever date the name carries. A name with neither is kept (season packs, odd names); an empty [airDay] skips the date check.
      */
     fun otherEpisode(season: Int, episode: Int, airDay: String): Boolean {
+        if (names(season, episode)) return false
         Regex("""\b((?:19|20)\d{2})[. _-](0[1-9]|1[0-2])[. _-](0[1-9]|[12]\d|3[01])\b""").find(fileName)?.let { m ->
             if (airDay.isNotEmpty()) return m.groupValues.drop(1).joinToString("-") != airDay
         }
-        val se = Regex("""\bS(\d{1,4})[ ._-]?E(\d{1,4})\b""", RegexOption.IGNORE_CASE).find(fileName) ?: return false
+        val se = SXXEXX.find(fileName) ?: return false
         return season > 0 && (se.groupValues[1].toInt() != season || se.groupValues[2].toInt() != episode)
     }
 
@@ -281,10 +314,36 @@ class Source(val addon: Addon, val json: JSONObject) {
     init { if (dev.icaruslab.marquee.BuildConfig.DEBUG) MainWatch.note("mq.parse", System.nanoTime() - readStart) }
 
     companion object {
+        private val LEADING_TAGS = Regex("""^\s*(\[[^\]]*\]\s*|www\.\S+\s*-?\s*)+""", RegexOption.IGNORE_CASE)
+        private val SXXEXX = Regex("""\bS(\d{1,4})[ ._-]?E(\d{1,4})\b""", RegexOption.IGNORE_CASE)
+
+        /** Country names and short forms ("United Kingdom", "UK", "USA") as ISO codes */
+        private val countryNames: Map<String, String> by lazy {
+            java.util.Locale.getISOCountries().associateBy { java.util.Locale("", it).getDisplayCountry(java.util.Locale.ENGLISH).lowercase() } +
+                java.util.Locale.getISOCountries().associateBy { it.lowercase() } + mapOf("uk" to "GB", "usa" to "US")
+        }
+
+        fun countryCode(name: String): String? = countryNames[name.trim().lowercase()]
+
+        /** Marks the sources that are another version of [item] ([aside]), from its details and TMDB's original language */
+        suspend fun placed(list: List<Source>, item: Item, videoId: String): List<Source> {
+            if (list.isEmpty()) return list
+            val imdb = if (item.id.startsWith("tt")) item.id.substringBefore(':') else item.id
+            val meta = withTimeoutOrNull(5_000) { Session.meta(item.type, imdb) }
+            val language = withTimeoutOrNull(5_000) { Tmdb.language(imdb, item.type) }.orEmpty()
+                .let { if (it.isEmpty()) "" else Tmdb.languageCode(it).lowercase() }
+            val countries = meta?.optString("country").orEmpty().split(',', '/').mapNotNull { countryCode(it) }.toSet()
+            val mine = listOfNotNull(Prefs.audioLanguage, Prefs.homeLanguage)
+            val title = item.name.ifEmpty { meta?.optString("name").orEmpty() }
+            list.forEach { it.place(title, language, countries, mine, videoId.count { c -> c == ':' } >= 2) }
+            return list
+        }
+
         /** Settings → Sources limits, applied on the TV after the add-ons answer (best first) */
         /** [keep]: the source used last, never hidden by Settings > Sources, so the card Play starts (WILL PLAY) is on screen */
         fun limited(list: List<Source>, runtimeMin: Int = -1, keep: String = ""): List<Source> {
-            val has1080 = list.any { it.res in 1080..2159 }
+            // only a 1080p that would really stand in for it hides a 720p: this version, ready to play
+            val has1080 = list.any { it.res in 1080..2159 && !it.aside && !it.pending && !DeadSources.isDead(it.key) }
             val kept = list.filter { s ->
                 (keep.isNotEmpty() && s.key == keep) || !(Prefs.hideCam && (s.kind == "CAM" || s.screener)) &&
                     !(Prefs.hide720 && has1080 && s.res in 720..1079)
@@ -296,7 +355,7 @@ class Source(val addon: Addon, val json: JSONObject) {
                 else if (Prefs.instantFirst) kept.sortedByDescending { it.score } else kept.sortedByDescending { it.score - if (it.instant) 1e9 else 0.0 }
             // sources that turned out dead go after everything else, still listed and pickable by hand (the sort is stable);
             // [keep] is the source picked last, which Play starts first whatever its place, so it is not pushed back
-            return preferMine(ranked.sortedBy { big(it) }.sortedBy { DeadSources.isDead(it.key) && it.key != keep })
+            return preferMine(ranked.sortedBy { big(it) }.sortedBy { DeadSources.isDead(it.key) && it.key != keep }.sortedBy { it.aside })
         }
 
         /** Mbps from the size over the running time (the add-on's, else the title's); 0 when either is unknown */
