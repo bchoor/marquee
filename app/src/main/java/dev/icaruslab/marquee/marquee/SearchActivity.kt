@@ -156,8 +156,11 @@ class SearchActivity : PageActivity() {
         if (kept != null) { searches++; commit(kept) } else hero.clear()
         // a page that came in while the remote was on the results is drawn as the remote leaves them
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            if (now == null || results.contains(now)) return@addOnGlobalFocusChangeListener
             val p = waiting
-            if (p != null && now != null && !results.contains(now)) list.post { if (waiting === p) commit(p) }
+            if (p != null) list.post { if (waiting === p) commit(p) }
+            // a row that came in below while the remote was on the results goes to its place
+            else if (inOrder(onPage) != onPage) list.post { draw(inOrder(onPage), fresh = false) }
         }
         // the genres the add-ons can list ("game show" and the like), and the library's titles for the suggestions
         if (pick) genresReady.complete(Unit) else lifecycleScope.launch {
@@ -751,17 +754,15 @@ class SearchActivity : PageActivity() {
         var lang: Map<String, String> = emptyMap()
         // why: not a step of its own: it only lets the first page go before every title kind is in
         var open = false
-        fun titlesDone() = genreItems != null && got.none { it == null }
         fun page(done: Boolean): Page {
             val n = norm(q)
-            val all = titlesDone()
             val rows = buildList {
                 genre?.let { g -> genreItems?.takeIf { it.isNotEmpty() }?.let { add(Row(g, it, kind = GENRE)) } }
                 // one row per kind of title; each row's add-ons in their installed order, each title once
                 for (type in types) {
                     var items = catalogs.indices.filter { catalogs[it].type == type }.flatMap { got[it].orEmpty() }.distinctBy { it.id }
-                    // names that don't fit wait for every source, and then follow the ones that do
-                    if (!all) items = items.filter { matchOf(it, n) < NO_MATCH }
+                    // names that don't fit wait for every source of this row, and then follow the ones that do
+                    if (catalogs.indices.any { catalogs[it].type == type && got[it] == null }) items = items.filter { matchOf(it, n) < NO_MATCH }
                     if (lang.isNotEmpty()) items = items.map { if (it.lang.isNotEmpty()) it else it.copy(lang = lang[Tmdb.langKey(it.name, it.year)].orEmpty()) }
                     if (items.isNotEmpty()) add(Row(typeName(type), byMatch(items, q)))
                 }
@@ -820,11 +821,16 @@ class SearchActivity : PageActivity() {
         }
         // a row whose sources haven't answered for the new words yet keeps what still fits them
         val kept = if (p.query.length < 2) emptyList() else onPage.filter { o -> p.rows.none { it.title == o.title } }
-        if (!same) return (rows + kept).sortedBy { slot(it) }
-        // the same words: rows drawn keep their order, new ones come below (people and collections after titles)
+        if (!list.hasFocus()) return inOrder(rows + kept)
+        // the remote is on the results: rows drawn keep their place, new ones come below
         val drawn = onPage.map { it.title }
         return (rows + kept).sortedWith(compareBy<Row> { slot(it) }.thenBy { drawn.indexOf(it.title).takeIf { i -> i >= 0 } ?: drawn.size })
     }
+
+    /** The page's one row order, however late a row's answer came: a genre named, movies, shows, people, collections */
+    private fun inOrder(all: List<Row>) = all.sortedWith(compareBy<Row> { slot(it) }.thenBy { r ->
+        if (r.kind == GENRE) -1 else TYPE_ORDER.indexOf(r.items.firstOrNull()?.type).takeIf { it >= 0 } ?: TYPE_ORDER.size
+    })
 
     /** Titles first, then people's work, then collections */
     private fun slot(r: Row) = when (r.kind) { PERSON -> 1; COLLECTIONS -> 2; else -> 0 }
@@ -889,7 +895,9 @@ class SearchActivity : PageActivity() {
         rows.rows.clear()
         rows.rows.addAll(next)
         rows.swapIn(before, next, Row::title)
-        if (fresh) { forget(results); list.scrollToPosition(0) }
+        if (fresh) forget(results)
+        // a row put in above the first one is brought into view
+        if (fresh || (!list.hasFocus() && before.firstOrNull()?.title != next.firstOrNull()?.title)) list.scrollToPosition(0)
         // the hero follows the remote while it is on the results, else the first card
         if (!list.hasFocus()) next.firstOrNull()?.items?.firstOrNull()?.let { hero.show(it) } ?: hero.clear()
     }
