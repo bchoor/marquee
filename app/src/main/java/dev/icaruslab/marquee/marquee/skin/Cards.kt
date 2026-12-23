@@ -232,6 +232,12 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
         } else if (open === holder) { open = null; facts?.clear() }
     }
 
+    /**
+     * Whether [holder] still shows [item], for an answer that comes after the bind. Not by the bind's position: cards
+     * added or removed before this one move it without binding it again.
+     */
+    private fun stillShows(holder: Holder, item: Item) = this.items.getOrNull(holder.bindingAdapterPosition)?.let { it.id == item.id && it.videoId == item.videoId } == true
+
     // a ranked card shows its place, so its place is part of what it shows
     override fun onBindViewHolder(holder: Holder, position: Int): Unit = holder.bound(if (ranked) items[position] to position else items[position]) {
         val item = items[position]
@@ -244,7 +250,7 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             lg.visibility = View.INVISIBLE
             val id = item.id.substringBefore(':')
             if (id.startsWith("tt") && item.type != Collections.TYPE) lg.load("https://images.metahub.space/logo/medium/$id/img") {
-                listener(onSuccess = { _, _ -> if (holder.bindingAdapterPosition == position) lg.visibility = View.VISIBLE })
+                listener(onSuccess = { _, _ -> if (stillShows(holder, item)) lg.visibility = View.VISIBLE })
             } else lg.setImageDrawable(null)
         }
         // a placeholder: an empty card of the row's shape, pulsing until its title is in (RowPlan)
@@ -312,12 +318,12 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
             }
             if (resume) {
                 paintResume(holder, item, holder.card.hasFocus())
-                Session.findEpisode(item) { if (holder.bindingAdapterPosition == position) paintResume(holder, item, holder.card.hasFocus()) }
-                Session.findEpisodeScore(item) { if (holder.bindingAdapterPosition == position) paintResume(holder, item, holder.card.hasFocus()) }
+                Session.findEpisode(item) { if (stillShows(holder, item)) paintResume(holder, item, holder.card.hasFocus()) }
+                Session.findEpisodeScore(item) { if (stillShows(holder, item)) paintResume(holder, item, holder.card.hasFocus()) }
             } else {
                 fillWide()
                 if (item.type != Collections.TYPE) {
-                    Session.caption(item) { if (holder.bindingAdapterPosition == position) fillWide() }
+                    Session.caption(item) { if (stillShows(holder, item)) fillWide() }
                 }
             }
             showBar(holder, item)
@@ -331,11 +337,11 @@ class Cards(items: List<Item>, override val wide: Boolean, private val onFocus: 
                 holder.rating?.text = Session.withThumb(holder.card.context, Session.scoresLine(item), item)
                 holder.theaters?.visibility = if (Tmdb.inTheaters(item)) View.VISIBLE else View.GONE
                 showPart(holder, Session.partWatched(item))
-                Tmdb.checkTheaters(item) { if (holder.bindingAdapterPosition == position) fill() }
+                Tmdb.checkTheaters(item) { if (stillShows(holder, item)) fill() }
             }
             fill()
-            Session.caption(item) { if (holder.bindingAdapterPosition == position) fill() }
-            Session.shape(item) { if (holder.bindingAdapterPosition == position) fill() }
+            Session.caption(item) { if (stillShows(holder, item)) fill() }
+            Session.shape(item) { if (stillShows(holder, item)) fill() }
         }
         holder.card.setOnClickListener { onOpen(item) }
         // the same three keys on every poster in the app: OK opens, ▶ plays, Hold OK the quick menu

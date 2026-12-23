@@ -80,7 +80,7 @@ object Session {
     private val shapes = java.util.concurrent.ConcurrentHashMap<String, Shape>()
     /** A collection's films out already */
     private val filmCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    private val shaping = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val shaping = java.util.concurrent.ConcurrentHashMap<String, MutableList<() -> Unit>>()
 
     fun shapeOf(item: Item) = shapes[item.id]
     fun filmsOf(item: Item) = filmCounts[item.id]
@@ -90,7 +90,8 @@ object Session {
         if (item.id.isEmpty() || shapes.containsKey(item.id) || filmCounts.containsKey(item.id)) return
         val show = item.type == "series"
         if (!show && item.type != Collections.TYPE) return
-        if (!shaping.add(item.id)) return
+        // a second card for a title already being read (the row was redrawn) is told the same answer
+        shaping.getOrPut(item.id) { java.util.concurrent.CopyOnWriteArrayList() }.let { calls -> calls.add(done); if (calls.size > 1) return }
         captionScope.launch {
             if (show) {
                 val m = captionLimit.withPermit { withTimeoutOrNull(8_000) { withContext(Dispatchers.IO) { meta(item.type, item.id) } } }
@@ -99,8 +100,7 @@ object Session {
                 val n = withTimeoutOrNull(20_000) { Collections.films(item.id).size }
                 if (n != null && n > 0) filmCounts[item.id] = n
             }
-            shaping.remove(item.id)
-            done()
+            shaping.remove(item.id).orEmpty().forEach { it() }
         }
     }
 
