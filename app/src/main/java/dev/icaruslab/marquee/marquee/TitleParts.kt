@@ -61,9 +61,9 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     /** Listing releases to download: each card says where it comes from, the first is the best pick */
     var download = false
     /** A collection (mock A2): the source Resume plays carries WILL PLAY, a tag and never a ring (a ring means the remote) */
-    var willPlay: String? = null
+    var willPlay: Source? = null
     /** Over the player: the source playing now, first in the list with PLAYING in the WILL PLAY chip's place */
-    var playing: String? = null
+    var playing: Source? = null
     /** A collection's narrow panel (mock A2): the foot shows the running time and the add-on only, so the add-on fits */
     var compact = false
 
@@ -86,7 +86,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
     data class Card(val s: Source?, val more: Int, val first: Boolean, val willPlay: Boolean, val runtimeMin: Int, val download: Boolean, val compact: Boolean, val dead: Boolean = false, val playing: Boolean = false, val downloading: String = "", val fetch: Fetch? = null, val check: String = "", val fileRuns: Int = 0, val langs: List<String> = emptyList(), val reading: Boolean = false)
 
     /** The cards as they are now (DOWN marks read live) */
-    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s.key == willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s.key == playing, Downloads.status(s)?.badge.orEmpty(), check = if (download) "" else LiveProbe.summary(s.url), fileRuns = FileRuns.of(s.url) ?: 0, langs = Langs.merge(s.langs, FileRuns.langsOf(s.url)), reading = !download && FileRuns.waits(s)) }
+    private fun cards(): List<Card> = items.mapIndexed { i, s -> Card(s, 0, download && i == 0, s === willPlay, runtimeMin, download, compact, !download && DeadSources.isDead(s.key), !download && s === playing, Downloads.status(s)?.badge.orEmpty(), check = if (download) "" else LiveProbe.summary(s.url), fileRuns = FileRuns.of(s.url) ?: 0, langs = Langs.merge(s.langs, FileRuns.langsOf(s.url)), reading = !download && FileRuns.waits(s)) }
         .toMutableList().apply { fetch?.let { add(fetchPos(), Card(null, 0, false, false, 0, download, compact, fetch = it)) } } +
         (if (more > 0) listOf(Card(null, more, false, false, 0, download, false)) else emptyList())
 
@@ -103,7 +103,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         swapIn(was, now, { it.s?.let { s -> uid(s) } ?: if (it.fetch != null) "\u0000fetch" else "\u0000more" }, moves = true)
     }
     /** The source on the first card on screen */
-    fun firstDrawn(): String? = drawn.firstOrNull { it.s != null }?.s?.key
+    fun firstDrawn(): Source? = drawn.firstOrNull { it.s != null }?.s
     /** The cards as last put on screen */
     private var drawn: List<Card> = emptyList()
     override fun getItemViewType(position: Int) = when {
@@ -232,7 +232,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
 
     override fun onBindViewHolder(vh: RecyclerView.ViewHolder, position: Int): Unit = vh.bound(
         // everything the card shows (Smooth lists check, debug builds)
-        if (position == fetchPos()) listOf("fetch", fetch) else if (getItemViewType(position) == 1) listOf("more", more, download) else sourceAt(position)!!.let { listOf(it, position == 0 && download, it.key == willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key), it.key == playing, FileRuns.of(it.url), FileRuns.langsOf(it.url), FileRuns.waits(it)) }) {
+        if (position == fetchPos()) listOf("fetch", fetch) else if (getItemViewType(position) == 1) listOf("more", more, download) else sourceAt(position)!!.let { listOf(it, position == 0 && download, it === willPlay, runtimeMin, download, compact, DeadSources.isDead(it.key), it === playing, FileRuns.of(it.url), FileRuns.langsOf(it.url), FileRuns.waits(it)) }) {
         if (vh is FetchHolder) {
             val f = fetch ?: return
             vh.from.text = f.from.uppercase()
@@ -284,8 +284,8 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
             if (!s.instant) h.tags.addView(ctx.badge("DOWNLOAD", Badge.SOLID), gap())
             if (Downloads.disc(s)) h.tags.addView(ctx.badge("DISC IMAGE", Badge.WARN), gap())
         }
-        if (!download && s.key == playing) h.tags.addView(ctx.badge("PLAYING", Badge.SOLID), gap())
-        else if (!download && s.key == willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
+        if (!download && s === playing) h.tags.addView(ctx.badge("PLAYING", Badge.SOLID), gap())
+        else if (!download && s === willPlay) h.tags.addView(ctx.badge("WILL PLAY", Badge.SOLID), gap())
         // a source that came back dead (a takedown, a fake): said on the card, the card dimmed, still pickable
         val dead = !download && DeadSources.isDead(s.key)
         if (dead) h.tags.addView(ctx.badge("DOWN", Badge.DOWN), gap())

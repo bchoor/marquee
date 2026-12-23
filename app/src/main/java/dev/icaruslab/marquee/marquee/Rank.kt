@@ -314,6 +314,13 @@ class Source(val addon: Addon, val json: JSONObject) {
     init { if (dev.icaruslab.marquee.BuildConfig.DEBUG) MainWatch.note("mq.parse", System.nanoTime() - readStart) }
 
     companion object {
+        /**
+         * The source a saved or playing pick means. Same-named files of different sizes share a [key], so the size tells
+         * them apart; with no size kept (an older pick) or none matching, the first with the key.
+         */
+        fun copyOf(list: List<Source>, key: String, bytes: Long): Source? =
+            list.filter { it.key == key }.let { twins -> twins.firstOrNull { it.sizeBytes.toLong() == bytes } ?: twins.firstOrNull() }
+
         private val LEADING_TAGS = Regex("""^\s*(\[[^\]]*\]\s*|www\.\S+\s*-?\s*)+""", RegexOption.IGNORE_CASE)
         private val SXXEXX = Regex("""\bS(\d{1,4})[ ._-]?E(\d{1,4})\b""", RegexOption.IGNORE_CASE)
 

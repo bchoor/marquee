@@ -170,7 +170,7 @@ object Play : PlaybackBus.Listener {
      */
     fun liveChoices(): Pair<List<Source>, Int>? {
         val list = candidates.filter { it.url.isNotEmpty() }
-        val at = list.indexOfFirst { it.key == lastSource?.key }
+        val at = list.indexOf(lastSource?.let { Source.copyOf(list, it.key, it.sizeBytes.toLong()) })
         return if (list.size < 2 || at < 0) null else list to at
     }
 
@@ -199,7 +199,7 @@ object Play : PlaybackBus.Listener {
         deadRun = 0
         note("first frame: ${lastSource?.addon?.name}")
         lastSource?.let { DeadSources.clear(it.key) }
-        playingKey = lastSource?.key
+        playingSource = lastSource
         announce?.let { announce = null; Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
     }
 
@@ -239,6 +239,7 @@ object Play : PlaybackBus.Listener {
         playingLabel = episodeLabel
         // Resume picks this source again next time (a newer pick replaces it)
         Prefs.setText("last_source:$videoId", source.key)
+        Prefs.setText("last_source_size:$videoId", source.sizeBytes.toLong().toString())
         // no add-on subtitles up front: the file's own tracks play, and the subtitle
         // menu's "Find subtitles…" asks the add-ons (OpenSubtitles) only when he wants one. A stream's own
         // subtitle files (an extension's, marquee-server docs/extensions.md) are its tracks, like a file's, so they come along
@@ -316,7 +317,7 @@ object Play : PlaybackBus.Listener {
         playingCut = WatchState.cut(source.edition)
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false; left = false
         lastSource = source
-        playingKey = null
+        playingSource = null
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
         val json = stream.toString()
@@ -341,7 +342,7 @@ object Play : PlaybackBus.Listener {
     /** What this episode is playing from, so the next one keeps the same add-on and resolution */
     private var lastSource: Source? = null
     /** The source whose first picture is up (the Sources panel over the player marks it PLAYING); null while one loads */
-    var playingKey: String? = null
+    var playingSource: Source? = null
         private set
     private var prefetch: Pair<String, kotlinx.coroutines.Deferred<List<Source>>>? = null
 
