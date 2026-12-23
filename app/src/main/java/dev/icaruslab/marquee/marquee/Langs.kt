@@ -51,6 +51,25 @@ object Langs {
         iso[base]?.let { flag(it) }
     }.distinct()
 
+    /** A flag as the language it stands for: English-speaking, Spanish-speaking and like countries share one */
+    private val sameTongue = listOf("US" to "GB", "AU" to "GB", "NZ" to "GB", "IE" to "GB", "BR" to "PT", "MX" to "ES", "AR" to "ES", "AT" to "DE")
+        .associate { flag(it.first) to flag(it.second) }
+    private val spoken by lazy { iso.values.map { flag(it) }.toSet() }
+
+    /**
+     * True when [flags] name languages and none of them is one of [wanted] (ISO codes: the show's original language,
+     * the viewer's own). False when nothing is stated, when any flag is unfamiliar or says several, or when [wanted] has none we know.
+     */
+    fun otherThan(flags: List<String>, wanted: List<String>): Boolean {
+        val said = flags.map { sameTongue[it] ?: it }
+        val want = ofTracks(wanted)
+        return said.isNotEmpty() && want.isNotEmpty() && said.all { it in spoken } && said.none { it in want }
+    }
+
+    /** True when the text says it carries several audio languages */
+    fun several(text: String) = multiRe.containsMatchIn(text) || dualRe.containsMatchIn(text)
+    private val dualRe = Regex("""\bdual(?:[ ._-]?audio)?\b""", RegexOption.IGNORE_CASE)
+
     /** The source's own text first, then what its file adds; "Multi" dropped once real flags are known */
     fun merge(text: List<String>, file: List<String>): List<String> {
         val all = LinkedHashSet<String>().apply { addAll(text); addAll(file) }
