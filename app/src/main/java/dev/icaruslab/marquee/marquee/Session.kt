@@ -12,6 +12,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -75,8 +77,8 @@ object Session {
     private val waiting = java.util.concurrent.ConcurrentHashMap<String, MutableList<() -> Unit>>()
 
     // ---- What a poster holds, said in the line under it: a show's seasons, a collection's films ----
-    /** A show's aired episodes (season 1 on, released by today) and its season count */
-    class Shape(val episodes: List<String>, val seasons: Int)
+    /** A show's aired episodes (season 1 on, released by today) and its season count; [whole] once no add-on's answer is missing */
+    class Shape(val episodes: List<String>, val seasons: Int, val whole: Boolean = false)
     private val shapes = java.util.concurrent.ConcurrentHashMap<String, Shape>()
     /** A collection's films out already */
     private val filmCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -87,7 +89,7 @@ object Session {
 
     /** Calls [done] once a show's seasons or a collection's films are known; nothing for a film */
     fun shape(item: Item, done: () -> Unit) {
-        if (item.id.isEmpty() || shapes.containsKey(item.id) || filmCounts.containsKey(item.id)) return
+        if (item.id.isEmpty() || shapes[item.id]?.whole == true || filmCounts.containsKey(item.id)) return
         val show = item.type == "series"
         if (!show && item.type != Collections.TYPE) return
         // a second card for a title already being read (the row was redrawn) is told the same answer
@@ -95,7 +97,10 @@ object Session {
         captionScope.launch {
             if (show) {
                 val m = captionLimit.withPermit { withTimeoutOrNull(8_000) { withContext(Dispatchers.IO) { meta(item.type, item.id) } } }
-                if (m != null) shapes[item.id] = withContext(Dispatchers.Default) { shapeFrom(m) }
+                if (m != null) {
+                    val whole = metas.get("${item.type}/${item.id}") != null
+                    shapes[item.id] = withContext(Dispatchers.Default) { shapeFrom(m, whole) }
+                }
             } else {
                 val n = withTimeoutOrNull(20_000) { Collections.films(item.id).size }
                 if (n != null && n > 0) filmCounts[item.id] = n
@@ -104,12 +109,12 @@ object Session {
         }
     }
 
-    private fun shapeFrom(m: JSONObject): Shape {
+    private fun shapeFrom(m: JSONObject, whole: Boolean): Shape {
         val today = java.time.LocalDate.now().toString()
         val aired = m.optJSONArray("videos").objects().filter { v ->
             v.optInt("season") > 0 && v.optString("released").let { it.isNotEmpty() && it != "null" && it.take(10) <= today }
         }
-        return Shape(aired.map { it.optString("id") }, aired.map { it.optInt("season") }.distinct().size)
+        return Shape(aired.map { it.optString("id") }, aired.map { it.optInt("season") }.distinct().size, whole)
     }
 
     /** How much of a title is watched, 0 to 1: a film's spot, a show's share of aired episodes; 0 once it is all watched */
@@ -128,35 +133,96 @@ object Session {
     fun allWatched(item: Item) = shapes[item.id]?.episodes?.let { e -> e.isNotEmpty() && e.all { WatchState.watched(it) } } == true
 
     /** A title's details, from the first add-on that has them (Cinemeta) */
-    suspend fun meta(type: String, id: String): JSONObject? {
+    suspend fun meta(type: String, id: String): JSONObject? = details(type, id).meta
+
+    /**
+     * [meta] answered in time. [later] is set while an add-on asked before the one that answered is still working:
+     * it gives the details with that add-on's answer in its place, or null when it never comes.
+     */
+    class Details(val meta: JSONObject?, val later: Deferred<JSONObject?>?)
+
+    suspend fun details(type: String, id: String): Details {
         val key = "$type/$id"
-        metas.get(key)?.let { return it }
-        // the first add-on's answer, with what it leaves out (a name, pictures, a rating) taken from the next ones that have it:
-        // an add-on can answer with only a plot and a cast, and the page would show no name and no picture
+        metas.get(key)?.let { return Details(it, null) }
+        val series = type == "series"
+        // the answers in the add-ons' order; one still out or failed is stood in for by its last answer kept on the TV
+        val answers = mutableListOf<JSONObject>()
+        val asked = mutableListOf<Pair<Asking, JSONObject?>>()
+        var missing = false
         var got: JSONObject? = null
         for (a in ensureAddons().filter { it.supports("meta", type, id) }) {
             val url = a.url("meta", type, id)
-            var m = try { Api.read(url, 10_000) { it.optJSONObject("meta") } } catch (err: Exception) { LogFile.failed("Session.meta", err); null } ?: continue // why: an unreadable value reads as the default
-            // a show's answer with no episodes may be a partial one kept on the TV for a day: ask that add-on again, past the kept copy
-            if (type == "series" && !episodes(m)) m = try { Api.read(url, 10_000, fresh = true) { it.optJSONObject("meta") } } catch (err: Exception) { LogFile.failed("Session.meta", err); null } ?: m // why: an unreadable value reads as the default
-            val base = got ?: m.also { got = it }
-            if (base !== m) {
-                for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
-                // a show needs its episodes from some add-on: the first answer without them takes them from the next that has them
-                if (type == "series" && !episodes(base) && episodes(m)) base.put("videos", m.opt("videos"))
-            }
+            val ask = ask(url, series)
+            // the wait counts from when the add-on was asked, so a second caller never waits for it all over again
+            val left = META_WAIT - (android.os.SystemClock.elapsedRealtime() - ask.since)
+            val answer = if (ask.answer.isCompleted) ask.answer.await() else withTimeoutOrNull(left.coerceAtLeast(1)) { ask.answer.await() }
+            val kept = if (answer == null || answer.failed) { missing = true; keptMeta(url) } else null
+            asked += ask to kept
+            (answer?.meta ?: kept)?.let { answers += it }
+            got = combine(answers, series)
             // only a missing name, picture or (a show's) episodes asks further: a title no add-on rates never waits on every add-on
-            if (has(base, "name") && has(base, "background") && (type != "series" || episodes(base))) break
+            if (got?.let { has(it, "name") && has(it, "background") && (!series || episodes(it)) } == true) break
         }
-        got?.let {
-            Timber.tag("MarqueeMeta").i("$type $id: ${it.optJSONArray("videos")?.length() ?: 0} episodes")
-            metas.put(key, it); return it
+        // an answer without some add-on's part is never kept: that add-on is asked again next time
+        if (!missing) got?.let { keep(key, it) }
+        val out = asked.filter { !it.first.answer.isCompleted }
+        val later = if (out.isEmpty()) null else askScope.async {
+            out.forEach { it.first.answer.await() }
+            if (out.all { it.first.answer.await().meta == null }) return@async null
+            val all = asked.map { (ask, kept) -> ask.answer.await() to kept }
+            combine(all.mapNotNull { (answer, kept) -> answer.meta ?: kept }, series)?.also { if (all.none { it.first.failed }) keep(key, it) }
         }
+        if (got != null) return Details(got, later)
         // the emulator walk (debug build, signed out, or "testTmdbSample" on a signed-in emulator): a sample film's details
         // come from the debug assets when no add-on has them (cast-profile.sh)
-        if (Api.preview || Tmdb.sampleOnly) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.previewAsset("meta.json")?.optJSONObject(id) }?.let { metas.put(key, it); return it }
-        return null
+        if (Api.preview || Tmdb.sampleOnly) withContext(Dispatchers.IO) { Api.previewAsset("meta.json")?.optJSONObject(id) }?.let { metas.put(key, it); return Details(it, null) }
+        return Details(null, later)
     }
+
+    /** One add-on's answer: [meta] is null when it doesn't have the title, or when it [failed] to say */
+    private class Answer(val meta: JSONObject?, val failed: Boolean = false)
+    private class Asking(val answer: Deferred<Answer>, val since: Long)
+    /** The add-ons being asked right now, by address: callers share one request, and a slow one runs on after they give up */
+    private val asks = java.util.concurrent.ConcurrentHashMap<String, Asking>()
+    private val askScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun ask(url: String, series: Boolean): Asking {
+        val ask = asks.computeIfAbsent(url) { Asking(askScope.async { answerOf(url, series) }, android.os.SystemClock.elapsedRealtime()) }
+        ask.answer.invokeOnCompletion { asks.remove(url, ask) }
+        return ask
+    }
+
+    private suspend fun answerOf(url: String, series: Boolean): Answer = try {
+        var m = Api.read(url, META_TIMEOUT) { it.optJSONObject("meta") }
+        // a show's answer with no episodes may be a partial one kept on the TV for a day: ask that add-on again, past the kept copy
+        if (series && m != null && !episodes(m)) m = try { Api.read(url, META_TIMEOUT, fresh = true) { it.optJSONObject("meta") } ?: m } catch (err: Exception) { LogFile.failed("Session.meta", err); m } // why: the first answer still reads
+        Answer(m)
+    } catch (err: Exception) { LogFile.failed("Session.meta", err); Answer(null, failed = (err as? ApiError)?.code !in 400..499) } // why: "not found" is an answer; a timeout or a server error leaves the add-on to be asked again
+
+    private suspend fun keptMeta(url: String): JSONObject? = try { Api.read(url, kept = true) { it.optJSONObject("meta") } } catch (err: Exception) { null } // why: nothing kept from this add-on is the usual case
+
+    /** The first answer, with what it leaves out (a name, pictures, a rating, a show's episodes) taken from the next ones that have it:
+     * an add-on can answer with only a plot and a cast, and the page would show no name and no picture */
+    private fun combine(answers: List<JSONObject>, series: Boolean): JSONObject? {
+        val first = answers.firstOrNull() ?: return null
+        if (answers.size == 1) return first
+        // a copy: an answer is shared by every caller waiting on it
+        val base = JSONObject().apply { first.keys().forEach { put(it, first.opt(it)) } }
+        for (m in answers.drop(1)) {
+            for (k in META_KEYS) if (!has(base, k) && has(m, k)) base.put(k, m.opt(k))
+            if (series && !episodes(base) && episodes(m)) base.put("videos", m.opt("videos"))
+        }
+        return base
+    }
+
+    private fun keep(key: String, m: JSONObject) {
+        Timber.tag("MarqueeMeta").i("$key: ${m.optJSONArray("videos")?.length() ?: 0} episodes")
+        metas.put(key, m)
+    }
+
+    /** How long a page waits for an add-on's details before going on without it, and how long the request itself may run */
+    private const val META_WAIT = 10_000L
+    private const val META_TIMEOUT = 30_000L
 
     /** What a title's details need from some add-on before the page can show it whole */
     private val META_KEYS = listOf("name", "background", "poster", "logo", "imdbRating", "releaseInfo")
