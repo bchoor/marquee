@@ -1799,7 +1799,7 @@ open class TitleActivity : PageActivity() {
     private fun matineeZones() {
         val buttons = zone("buttons", icons)
         iconsZone = buttons
-        val play = zone("play", mResumeRow.view) { entry = { mResume } }
+        val play = zone("play", mResumeRow.view) { entry = { noFilms?.second ?: mResume } }
         playZone = play
         val drawerBack = Exit.Do { closeDrawer() }
         // the tabs: the drawer's strip (the bar under the hero only shows which one is open)
@@ -2261,6 +2261,7 @@ open class TitleActivity : PageActivity() {
         headNote.text = ""
         films = Collections.films(item.id)
         if (films.isEmpty()) { filmsFailed(); return }
+        filmsArrived()
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
         paintFilmsNow()
@@ -2291,13 +2292,40 @@ open class TitleActivity : PageActivity() {
     }
 
     /** Nothing to list: say so where the remote is, with a way to ask again */
+    /** The page's "couldn't load" line and its Try again, where the skin's buttons sit: kept up until films arrive */
+    private var noFilms: Pair<TextView, View>? = null
+
     private fun filmsFailed() {
-        val words = "Couldn't load this collection's films"
-        headNote.text = words
-        if (isFinishing || isDestroyed) return
-        android.app.AlertDialog.Builder(this).setTitle(words)
-            .setPositiveButton("Try again") { _, _ -> lifecycleScope.launch { loadFilms() } }
-            .setNegativeButton("Close", null).show()
+        noFilms?.let { it.first.text = FILMS_FAILED; return }
+        val words = label(FILMS_FAILED, 14f, Ui.TEXT)
+        val retry = pillButton(Icons.RESTART, "Try again", primary = true).apply {
+            isFocusable = true
+            setOnClickListener { words.text = "Loading…"; lifecycleScope.launch { loadFilms() } }
+        }
+        if (matinee) {
+            // in the Resume button's place under the hero; the message above it
+            for (i in 0 until mResumeRow.view.childCount) mResumeRow.view.getChildAt(i).visibility = View.GONE
+            mResumeRow.view.addView(retry)
+            mHeroButtons.addView(words, mHeroButtons.indexOfChild(mResumeRow.view), column(top = 12))
+        } else {
+            // the collection's own head: the message under its name, the button first among the head's buttons
+            headText.addView(words, column(top = 8))
+            collIcons.addView(retry, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        noFilms = words to retry
+        retry.post { retry.requestFocus() }
+    }
+
+    private fun filmsArrived() {
+        val (words, retry) = noFilms ?: return
+        noFilms = null
+        val had = retry.hasFocus()
+        (words.parent as ViewGroup).removeView(words)
+        (retry.parent as ViewGroup).removeView(retry)
+        if (matinee) {
+            for (i in 0 until mResumeRow.view.childCount) mResumeRow.view.getChildAt(i).visibility = View.VISIBLE
+            if (had) mResume.requestFocus()
+        }
     }
 
     private var filmsPending = false
@@ -3643,7 +3671,8 @@ open class TitleActivity : PageActivity() {
         private const val TAB_BAR_H = 72
         private const val SEASONS_W = 230
         /** How far the drawer slides left to light the sources: the seasons keep a sliver */
-        private const val SLIDE = SEASONS_W - 48
+        private const val FILMS_FAILED = "Couldn't load this collection's films"
+        const val SLIDE = SEASONS_W - 48
         /** How much of a collection's sources shows at the right edge before ▶ slides them in */
         private const val COLL_PEEK = 260
         private const val GHOST = 0.35f
