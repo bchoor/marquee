@@ -373,9 +373,12 @@ open class TitleActivity : PageActivity() {
             }
             if (mode == Mode.COLLECTION) { loadFilms(); return@launch }
             if (Trakt.loadThumbs()) paintThumbs()
-            val m = Session.meta(item.type, item.id)
-            if (m != null) fill(m) else if (mode == Mode.SHOW) rows.set(emptyList())
-            if (m == null && mode == Mode.SHOW && videoId.isEmpty()) headNote.text = "Couldn't load the episodes"
+            val d = Session.details(item.type, item.id)
+            var m = d.meta
+            m?.let { fill(it) }
+            // an add-on ahead is still working: what it brings replaces what is shown
+            if (d.later != null) d.later.await()?.let { m = it; fill(it) }
+            if (m == null && mode == Mode.SHOW) { rows.set(emptyList()); if (videoId.isEmpty()) headNote.text = "Couldn't load the episodes" }
         }
     }
 
@@ -2091,12 +2094,22 @@ open class TitleActivity : PageActivity() {
     // ================================================================ the list: a show's episodes
 
     private fun loadEpisodes(m: JSONObject) {
+        // a second, fuller list (a late add-on) goes in under the remote: the season shown and the chosen episode stay
+        val again = episodes.isNotEmpty()
         val all = m.optJSONArray("videos").objects()
         // Specials (season 0) go last
         episodes = all.sortedWith(compareBy<JSONObject>({ if (it.optInt("season") == 0) Int.MAX_VALUE else it.optInt("season") }, { it.optInt("episode") }))
-        if (episodes.isEmpty()) { rows.set(emptyList()); return }
+        if (episodes.isEmpty()) { if (!again) rows.set(emptyList()); return }
         // the tabs a skin adds (More like this, Cast) stay; Trailers comes back below once found again
         seasons = episodes.map { it.optInt("season") }.distinct() + seasons.filter { it < 0 && it != TRAILERS }
+        if (again && (season < 0 || episodes.any { it.optInt("season") == season })) {
+            val onPills = !matinee && pills.view.hasFocus()
+            paintPills()
+            if (onPills) pills.chosenView()?.requestFocus()
+            if (season >= 0) showSeason(season, full = true, keepPlace = true)
+            loadSeasonTrailers()
+            return
+        }
         val current = upNextEpisode()
         val start = episodes.firstOrNull { it.optString("id") == videoId } ?: current ?: episodes.first()
         season = start.optInt("season")
@@ -2193,9 +2206,9 @@ open class TitleActivity : PageActivity() {
     /**
      * Lists season [s]. Only the rows around the one you're on (or UP NEXT) are built at once; the others keep their
      * rows from before (coming back from the player), or show as grey skeletons until all are built off the main thread
-     *. [full] rebuilds every row (marks changed)
+     *. [full] rebuilds every row (marks changed); [keepPlace] leaves the list where it is
      */
-    private fun showSeason(s: Int, full: Boolean = false) {
+    private fun showSeason(s: Int, full: Boolean = false, keepPlace: Boolean = false) {
         season = s
         if (single) paintPills() else pills.choose(seasons.indexOf(s))
         // another tab (Cast, More like this) owns the list: coming back to the page, or a watch-state refresh, never swaps in episodes
@@ -2224,7 +2237,8 @@ open class TitleActivity : PageActivity() {
         val at = list.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: list.indexOfFirst { it.id == next }.coerceAtLeast(0)
         val lz = listZone
         val playing = list.indexOfFirst { it.id == videoId }
-        if (matinee && lz != null) restart(lz, at) else if (playing > 0) rowsList.scrollToPosition(playing)
+        // why: the skin branch was already here; only a late list's keepPlace is new
+        if (!keepPlace) { if (matinee && lz != null) restart(lz, at) else if (playing > 0) rowsList.scrollToPosition(playing) }
         if (!full && list.none { it.skeleton }) { seasonScores(s); return }
         // the rest, built off the main thread; a newer listing meanwhile wins
         lifecycleScope.launch {
