@@ -17,7 +17,7 @@ Ask: "What is the general rule, and would this fix still hold for the next file,
 ## Also blocking
 
 - **No proven cause.** The PR does not name the file and line where the problem starts. A screen fix needs an emulator recording of the problem first.
-- **Main thread work.** Fetching or parsing on the main thread; `notifyDataSetChanged()` or a whole-range change; slow work in a focus listener; `Api.get` instead of `Api.read`.
+- **Main thread work.** Fetching, parsing or per-item work (matching, sorting, regular expressions) on the main thread; `notifyDataSetChanged()` or a whole-range change; slow work in a focus listener; `Api.get` instead of `Api.read`.
 - **UI bypasses.** Raw views or scrollers instead of the `Ui.kt` kit; a colour typed outside `Ui.kt` or a skin's `Tokens.kt`; a skin that reaches outside its own folder or a skin part copied instead of shared; text that changes on focus without `reserve = true`.
 - **Size.** New code where deleting or reusing would do; a new dependency without a stated reason.
 - **Secrets and logs.** A key or token in the diff; a stream URL in a log line.

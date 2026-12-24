@@ -24,7 +24,12 @@ description: Prove a change or bug fix in the running app on a TV emulator, endi
    PASS.
 7. **A claim about every moment** ("never", "at any time") needs a screen recording or a tight screenshot
    loop through that whole time. Step screenshots cannot show it.
-8. **Report:** one overall verdict for what you were asked, worst first: FAIL, then NOT VERIFIED, then PASS.
+8. **The screen thread only draws and animates.** Everything else runs off it: parsing, matching, sorting,
+   regular expressions, files, network, and any work done once per item. Check both:
+   - **Read the diff.** New work of that kind that can run on the screen thread is a FAIL, however fast it looks here.
+   - **Time it with large data** (hundreds or thousands of items), base against change. A longer stall is a FAIL.
+     A few items on a fast machine show nothing.
+9. **Report:** one overall verdict for what you were asked, worst first: FAIL, then NOT VERIFIED, then PASS.
    A claim that names its forced condition can PASS: head it `PASS (forced); real complaint NOT VERIFIED`.
    Asked about the complaint itself, a forced run is NOT VERIFIED. A broken screen elsewhere makes it FAIL.
    Under the headline: the claim's verdict, each other difference, the check, before and after screenshots,
@@ -71,5 +76,16 @@ It saves a screenshot and a view tree per step. Then run your own check as a sec
   the steps run, then `adb pull` it and look through the frames.
 - **Log:** `adb shell cat /sdcard/Android/data/dev.icaruslab.marquee/files/logs/marquee.log` (`docs/logs.md`).
   Look for `search "<words>": <source> gave <n> in <ms> ms`. Not every build writes it, whatever its version.
+
+**Screen thread** (rule 8), for every change to app code, on a blank emulator (it uninstalls the app):
+
+```
+BASE_APK=<base.apk> APK=<change.apk> ADB_SERIAL=<serial> tools/screens/mainthread.sh
+```
+
+It opens a film with 1,000 stand-in sources three times per build and compares the longest screen-thread stall
+and the total busy time. Exit 0 PASS, 1 FAIL (the log lines name the code), 2 NOT VERIFIED. `SOURCES=` changes
+the count. It times only the title page: a change to another screen needs its own large-data run, or say that
+screen was not timed.
 
 How criteria are written and judged: `REVIEW.md`, "How a change is proven".
