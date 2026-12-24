@@ -2361,8 +2361,6 @@ open class TitleActivity : PageActivity() {
         // an episode page asks for sources before its episodes are filled in, so the show's meta (cached) is read then
         val eps = episodes.ifEmpty { Session.meta(item.type, item.id)?.optJSONArray("videos").objects() }
         val airDay = eps.firstOrNull { it.optString("id") == videoId }?.optString("released").orEmpty().let { r ->
-            // midnight UTC is a bare date, not a moment: moving it to Pacific would give the day before
-            if (Regex("""T00:00(:00(\.0+)?)?Z$""").containsMatchIn(r)) r.take(10) else
             try { java.time.Instant.parse(r).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() } catch (err: Exception) { LogFile.failed("TitleActivity.thisEpisode", err); "" } // why: an unreadable value reads as the default
         }
         return list.filterNot { it.otherEpisode(s, e, airDay) }
@@ -2908,10 +2906,8 @@ open class TitleActivity : PageActivity() {
                     if (got == null && http == "ok") http = "timed out"
                     suspend fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
                         // add-ons that search by words may list another film that merely ends in this title: drop it
-                        // (one that carries this episode's own number is kept: a network's name often leads it)
-                        .filterNot { s -> s.otherFilm(t.name) && seasonEpisode(id).let { (a, b) -> !s.names(a.toIntOrNull() ?: 0, b.toIntOrNull() ?: 0) } }
+                        .filterNot { it.otherFilm(t.name) }
                         .let { thisEpisode(it) }
-                        .let { Source.placed(it, t, id) }
                     val playable = playableOf(got)
                     asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
@@ -3203,9 +3199,7 @@ open class TitleActivity : PageActivity() {
         // the source you used last for this film or episode, whenever it's still offered, else the best
         // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
         val size = Prefs.text("last_source_size:$videoId").toLongOrNull() ?: -1L
-        // another version of the show is not taken over one that matches, however it was picked
-        val offered = sources.filter { !it.aside || best?.aside != false }
-        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() && !DeadSources.isDead(it) }?.let { Source.copyOf(offered, it, size) } ?: best
+        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() && !DeadSources.isDead(it) }?.let { Source.copyOf(sources, it, size) } ?: best
     }
 
     /**
@@ -3215,8 +3209,6 @@ open class TitleActivity : PageActivity() {
     private fun playFirstAnswer() {
         if (!autoplay || sources.isEmpty()) return
         val p = pick() ?: return
-        // another version of the show waits for the other add-ons: theirs may be the one
-        if (p.aside && asking > 0) return
         if (LogFile.debugLogging) Timber.tag("MarqueeOrder").d("autoplay ${p.key} of ${sources.size}")
         play(p)
     }
