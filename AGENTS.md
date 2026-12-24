@@ -19,7 +19,7 @@ How any coding agent (or person) works in this repository. For the server, also 
 ## Working rules
 
 - **Keep it small.** Prefer deleting code to adding it. The app and the server stay lean. No new dependency unless the standard library cannot do the job; say why in the PR.
-- **The main thread only draws.**
+- **The main thread only draws and animates.** All other work runs off it, per-item work included (`tools/screens/mainthread.sh` fails a change that stalls it).
   - Fetching and parsing run off the main thread: `Api.read(url) { json -> parse }`, never `Api.get`; a suspend function that turns answers into cards runs in `offMain { }`.
   - A focus change paints only what is already in memory; anything slower is launched and drawn when it arrives.
   - Lists change through `swapIn(old, new, key)` in `Ui.kt`, never `notifyDataSetChanged()`. Items are data classes holding everything the card shows, so an equal item is left alone.
