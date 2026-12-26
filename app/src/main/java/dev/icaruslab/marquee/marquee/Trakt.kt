@@ -513,7 +513,7 @@ object Trakt {
                             o.optJSONObject("episode")?.let { "$tt:${it.optInt("season")}:${it.optInt("number")}" }
                         }
                     if (id == null || !id.startsWith("tt")) continue
-                    val at = try { java.time.Instant.parse(o.optString("paused_at")).toEpochMilli() } catch (err: Exception) { LogFile.failed("Trakt.progress", err); 0L } // why: an unreadable value reads as the default
+                    val at = LogFile.field("Trakt.progress", o.optString("paused_at")) { java.time.Instant.parse(it).toEpochMilli() } ?: 0L
                     spots += Triple(id, (o.optDouble("progress") / 100).toFloat(), at)
                     val pct = (o.optDouble("progress") / 100).toFloat().coerceIn(0f, 1f)
                     val isEp = kind == "episodes"

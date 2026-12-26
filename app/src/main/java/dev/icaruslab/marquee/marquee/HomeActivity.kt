@@ -730,9 +730,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!episode) return item to false
         val video = m.optJSONObject("behaviorHints")?.optString("defaultVideoId").orEmpty()
         val label = Regex("""^S\d+ E\d+""").find(item.description)?.value.orEmpty()
-        val day = try {
-            java.time.LocalDate.parse(item.year.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
-        } catch (err: Exception) { LogFile.failed("HomeActivity.extensionCard", err); "" } // why: an unreadable value reads as the default
+        val day = LogFile.field("HomeActivity.extensionCard", item.year) {
+            java.time.LocalDate.parse(it.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
+        }.orEmpty()
         return item.copy(videoId = video, subtitle = label, year = day) to true
     }
 

@@ -8,6 +8,8 @@ import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.text.SimpleDateFormat
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
@@ -66,7 +68,7 @@ object Epg {
     /** Reads the guide kept on the TV, refreshes it when older than 8 h (or now, [force]), then calls done on the main thread */
     fun load(ctx: Context, force: Boolean = false, done: () -> Unit) {
         val file = cache(ctx)
-        work.launch {
+        work.launch { reading.withLock {
             val before = file.lastModified()
             try {
                 val stale = force || !file.exists() || System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
@@ -86,9 +88,11 @@ object Epg {
                 try { parse(file) } catch (err: Exception) { LogFile.failed("Epg.load", err) } // why: an unreadable guide leaves the last good one
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post { done() }
-        }
+        } }
     }
 
+    /** One load at a time: two would write the same download, and [fmt] can't be shared between threads */
+    private val reading = Mutex()
     private val fmt = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
 
     private fun time(s: String?): Long = if (s == null) 0 else try { fmt.parse(s.trim())?.time ?: 0 } catch (err: Exception) { LogFile.failed("Epg.time", err); 0 } // why: an unreadable value reads as the default
