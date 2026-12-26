@@ -1139,7 +1139,7 @@ class ScrubMaker(
         private var own = 0L
         private var gl: GlOut? = null
         /** The open decoder has given a picture: one keyframe it cannot read is then only that keyframe's fault */
-        private var works = false
+        private var works = false // why: not a step of the flow, only what this decoder has shown so far; a new decoder starts again
 
         init {
             // Dolby Vision profile 5: only the decoders that read it (the TV may have only one, held by playback)
