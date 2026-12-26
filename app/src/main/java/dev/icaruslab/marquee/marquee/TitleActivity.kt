@@ -2592,11 +2592,14 @@ open class TitleActivity : PageActivity() {
     private fun markFilmWatched(f: Collections.Film) {
         val film = f.item()
         val entry = Api.libraryItem(Play.library[film.id], film)
-        entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)
+        // its spot goes, as every mark by hand: a later finish is then a new play, not this one counted twice
+        entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)?.put("timeOffset", 0)
+        WatchState.markedWatched(film.id)
         Play.library[film.id] = entry
         lifecycleScope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
         Play.markedByHand(film, listOf(film.id), true)
         paintFilms()
+        paintPlay()
     }
 
     private fun markWatched(r: TitleRow) {
