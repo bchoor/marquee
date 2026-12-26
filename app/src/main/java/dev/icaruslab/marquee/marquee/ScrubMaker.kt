@@ -83,7 +83,9 @@ class ScrubMaker(
                         /** The fine pass's spacing in seconds (10, 15 or 30), for its stats row; 0 before the passes are known */
                         val stepS: Int = 0,
                         /** Making waits for playback's buffer to fill (pictures from the server may already be shown) */
-                        val waiting: Boolean = false) {
+                        val waiting: Boolean = false,
+                        /** Why pictures are made in software, one a minute; null on the TV's video decoder */
+                        val software: String? = null) {
         val percent get() = if (total > 0) (done * 100 / total).coerceIn(0, 99) else 0
     }
 
@@ -132,7 +134,7 @@ class ScrubMaker(
     fun start() {
         worker = thread(name = "ScrubMaker") {
             // below playback's threads: on a slow TV the maker only gets CPU that playback leaves
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST)
             try { run() } catch (_: Stop) {} catch (_: InterruptedException) {} catch (e: Cannot) {
                 log("cannot: ${e.message}")
                 if (!stopped) Diagnostics.problem(Diagnostics.Kind.THUMBNAILS)
@@ -147,6 +149,16 @@ class ScrubMaker(
         stopped = true
         worker?.interrupt()
     }
+
+    /** It holds the TV's video decoder */
+    @Volatile var onChip = false
+        private set
+
+    /** Why the film's pictures are made in software (null on the TV's video decoder, and before a decoder is open) */
+    @Volatile private var softWhy: String? = null
+
+    /** After [stop], off the main thread: returns once the decoder is given back */
+    fun join() { worker?.join(3_000) }
 
     /**
      * One keyframe, read while the maker has the line; [aimedAt] is the hold count the order was aimed at. Playback
@@ -432,6 +444,12 @@ class ScrubMaker(
         // so neither the minute row nor the total stands still on spots that cannot be made
         fun passes(): Progress {
             val minutes = (n + each - 1) / each
+            softWhy?.let { why ->
+                var done = 0; var skipped = 0
+                for (i in 0 until n step each) if (tried[i] || failed[i]) { done++; if (pics[i] == null) skipped++ }
+                return Progress(done, minutes, coarse = done == minutes, minutesDone = done, minutes = minutes, skippedMinutes = skipped,
+                    stepS = (COARSE_MS / 1000).toInt(), software = why)
+            }
             var minutesDone = 0; var settled = 0; var skippedMinutes = 0; var skippedFine = 0
             for (i in 0 until n) {
                 if (!tried[i] && !failed[i]) continue
@@ -443,6 +461,8 @@ class ScrubMaker(
             return Progress(settled, n, coarse = minutesDone == minutes, minutesDone = minutesDone, minutes = minutes, stepS = (unitMs / 1000).toInt(),
                 skippedMinutes = skippedMinutes, skippedFine = skippedFine)
         }
+        // made already, or left out: in software only one a minute is made, whatever spacing was chosen
+        fun skip(spot: Int) = tried[spot] || (softWhy != null && spot % each != 0)
         progress = passes()
         var finished = false
         try {
@@ -462,10 +482,10 @@ class ScrubMaker(
                     order = aim((pos / unitMs).toInt().coerceIn(0, n - 1)); at = 0
                     log("aim: ${pos / 1000} s" + if (firstMs.isNotEmpty()) ", ${firstMs.size} chapter starts first" else "")
                 }
-                while (at < order.size && tried[order[at]]) at++
+                while (at < order.size && skip(order[at])) at++
                 if (at >= order.size) {
                     // the spots that failed once are read again, once, after the rest
-                    val again = (0 until n).filter { failed[it] && !tried[it] }
+                    val again = (0 until n).filter { failed[it] && !skip(it) }
                     if (again.isEmpty()) break
                     order = again; at = 0; log("again: ${again.size} spots")
                     continue
@@ -482,7 +502,7 @@ class ScrubMaker(
                     var k = at + 1
                     while (next.size < BATCH - 1 && k < order.size) {
                         val spot = order[k++]
-                        if (tried[spot]) continue
+                        if (skip(spot)) continue
                         val id = keys.id(spot * unitMs)
                         if (id >= 0 && (made.containsKey(id) || !ids.add(id))) continue
                         next += spot * unitMs
@@ -526,7 +546,8 @@ class ScrubMaker(
             }
             finished = true
         } finally {
-            // closed or failed part way: what was made is kept on the server for the next play
+            // closed or failed part way: the decoder goes back first, then what was made is kept on the server
+            decoder.close()
             if (!finished) sendPart("close")
         }
         publish(true)
@@ -1145,6 +1166,9 @@ class ScrubMaker(
         private var works = false // why: not a step of the flow, only what this decoder has shown so far; a new decoder starts again
         /** The decoder being tried or in use, for the log */
         private var opened = ""
+        /** The names in [left] that are the TV's video decoders */
+        private val hardware: Set<String>
+        private var note = ""
 
         init {
             // Dolby Vision profile 5: only the decoders that read it (the TV may have only one, held by playback)
@@ -1153,9 +1177,25 @@ class ScrubMaker(
             }
             fun software(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")
             val ours = (mime == MediaFormat.MIMETYPE_VIDEO_AVC || mime == MediaFormat.MIMETYPE_VIDEO_HEVC) && SoftVideo.available
-            val names = all.map { it.name }.sortedBy { software(it) } + listOfNotNull(OWN.takeIf { ours })
+            val (soft, chip) = all.partition { software(it.name) }
+            // the TV's video decoder is taken beside playback's only where the TV says it has room for both, and never
+            // again after that proved wrong once ([NO_CHIP]); otherwise every picture is made in software
+            val failedOnce = Prefs.on(NO_CHIP, false)
+            val said = chip.map { room(it) }
+            val room = if (failedOnce) emptyList() else chip.filterIndexed { i, _ -> said[i] == true }
+            // the reason the stats give when the pictures end up in software; it claims no more than is known
+            note = when {
+                failedOnce -> "decoder failed in playback"
+                room.isNotEmpty() -> "video decoder failed"
+                chip.isEmpty() -> "no decoder for this format"
+                said.all { it == null } -> "TV does not say it has two"
+                else -> "no second video decoder"
+            }
+            val rest = soft.map { it.name }.let { if (ours) listOf(OWN) + it else it }
             // (debug builds: `setprop log.tag.ScrubOwn DEBUG` goes straight to ours, for the emulator check)
-            left = ArrayDeque(if (ours && dev.icaruslab.marquee.BuildConfig.DEBUG && Log.isLoggable("ScrubOwn", Log.DEBUG)) listOf(OWN) else names)
+            val forced = ours && dev.icaruslab.marquee.BuildConfig.DEBUG && Log.isLoggable("ScrubOwn", Log.DEBUG)
+            left = ArrayDeque(if (forced) listOf(OWN) else room.map { it.name } + rest)
+            hardware = room.map { it.name }.toSet()
             format.setInteger(MediaFormat.KEY_PRIORITY, 1)
             fun int(key: String) = if (format.containsKey(key)) format.getInteger(key) else -1
             log("video: $mime profile ${int(MediaFormat.KEY_PROFILE)} level ${int(MediaFormat.KEY_LEVEL)} ${int(MediaFormat.KEY_WIDTH)}x${int(MediaFormat.KEY_HEIGHT)} transfer $transfer, decoders ${left.joinToString()}")
@@ -1163,6 +1203,20 @@ class ScrubMaker(
         }
 
         private fun none() = if (mime == DV) "Dolby Vision profile 5, the TV's decoder is busy with playback" else "no decoder for $mime"
+
+        /** The TV says [info] can run twice over at this film's size and rate (Android 10 and later say; older ones don't) */
+        private fun room(info: android.media.MediaCodecInfo): Boolean? {
+            if (android.os.Build.VERSION.SDK_INT < 29) return null
+            return try {
+                val caps = info.getCapabilitiesForType(mime)
+                // (a number: some readers give the rate as a float)
+                val rate = if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) format.getNumber(MediaFormat.KEY_FRAME_RATE)?.toInt() ?: 30 else 30
+                val both = android.media.MediaCodecInfo.VideoCapabilities.PerformancePoint(
+                    format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT), rate * 2)
+                val points = caps.videoCapabilities?.supportedPerformancePoints
+                if (caps.maxSupportedInstances < 2) false else points?.any { it.covers(both) }
+            } catch (e: Exception) { LogFile.failed("ScrubMaker.room", e); null } // why: a TV that cannot say has no room
+        }
 
         private fun open(): Boolean {
             while (true) {
@@ -1185,6 +1239,9 @@ class ScrubMaker(
                         codec = c
                     }
                     works = false
+                    onChip = name in hardware
+                    softWhy = note.takeIf { !onChip }
+                    softWhy?.let { log("pictures in software, one a minute: $it") }
                     log("${if (mime == DV) "dv decoder: opened" else "decoder:"} $name")
                     return true
                 } catch (e: Throwable) {
@@ -1234,6 +1291,7 @@ class ScrubMaker(
 
         /** Gives back the open decoder and its surface */
         fun close() {
+            onChip = false
             try { codec?.stop() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
             try { codec?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
             codec = null
@@ -1335,7 +1393,7 @@ class ScrubMaker(
             toned = try { link(TONED) } catch (e: IllegalStateException) { Timber.tag(SourceReads.TAG).i("no HDR shader: ${e.message}"); 0 }
             hlg = try { link(HLG) } catch (e: IllegalStateException) { Timber.tag(SourceReads.TAG).i("no HLG shader: ${e.message}"); 0 }
             pick("container")
-            frames = HandlerThread("ScrubMakerFrames").apply { start() }
+            frames = HandlerThread("ScrubMakerFrames", android.os.Process.THREAD_PRIORITY_LOWEST).apply { start() }
             st = SurfaceTexture(texture)
             st.setOnFrameAvailableListener({ synchronized(lock) { ready = true; lock.notifyAll() } }, Handler(frames.looper))
             surface = Surface(st)
@@ -1477,6 +1535,8 @@ class ScrubMaker(
         val off get() = Prefs.choice("scrub_pics", 0) == SPACINGS.size
         private const val COARSE_MS = 60_000L
         private const val DV = "video/dolby-vision"
+        /** Set once a film's decoder failed while the maker held the TV's: software only on this TV from then on */
+        const val NO_CHIP = "scrub_no_chip"
         /** Our own software decoder, in the list of decoders to try ([Pictures]) */
         private const val OWN = "ffmpeg"
         /** Keyframes read at once while the maker has the line (paused, or playback's buffer full); one decoder takes them */
