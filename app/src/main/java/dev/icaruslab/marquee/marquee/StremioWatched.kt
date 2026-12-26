@@ -19,22 +19,30 @@ object StremioWatched {
             { if (it.has("episode")) it.optInt("episode") else Int.MIN_VALUE }, { it.optString("released") }))
         .map { it.optString("id") }
 
-    /** [field] ("" = nothing watched) with [videos] on or off; null when it can't be read against [ids] */
-    fun set(field: String, ids: List<String>, videos: List<String>, on: Boolean): String? {
+    /** The videos [field] ("" = nothing watched) marks, as bits over [ids]; null when it can't be read against them */
+    private fun bits(field: String, ids: List<String>): BooleanArray? {
         if (ids.isEmpty()) return null
         val bits = BooleanArray(ids.size)
-        if (field.isNotEmpty()) {
-            val packed = field.substringAfterLast(':')
-            val head = field.substringBeforeLast(':')
-            val length = head.substringAfterLast(':').toIntOrNull() ?: return null
-            val old = try { InflaterInputStream(Base64.decode(packed, Base64.DEFAULT).inputStream()).readBytes() }
-            catch (err: Exception) { LogFile.failed("StremioWatched.set", err); return null } // why: an unreadable field is left as it is, never overwritten
-            fun bit(i: Int) = i >= 0 && i / 8 < old.size && old[i / 8].toInt() shr (i % 8) and 1 == 1
-            val anchor = ids.indexOf(head.substringBeforeLast(':'))
-            // an empty field points at no episode; one that marks some must find its anchor
-            if (anchor < 0) { if (old.any { it.toInt() != 0 }) return null }
-            else for (i in ids.indices) bits[i] = bit(i + length - anchor - 1)
-        }
+        if (field.isEmpty()) return bits
+        val packed = field.substringAfterLast(':')
+        val head = field.substringBeforeLast(':')
+        val length = head.substringAfterLast(':').toIntOrNull() ?: return null
+        val old = try { InflaterInputStream(Base64.decode(packed, Base64.DEFAULT).inputStream()).readBytes() }
+        catch (err: Exception) { LogFile.failed("StremioWatched.bits", err); return null } // why: an unreadable field is left as it is, never overwritten
+        fun bit(i: Int) = i >= 0 && i / 8 < old.size && old[i / 8].toInt() shr (i % 8) and 1 == 1
+        val anchor = ids.indexOf(head.substringBeforeLast(':'))
+        // an empty field points at no episode; one that marks some must find its anchor
+        if (anchor < 0) return bits.takeIf { old.all { it.toInt() == 0 } }
+        for (i in ids.indices) bits[i] = bit(i + length - anchor - 1)
+        return bits
+    }
+
+    /** The watched video ids of [field]; null when it can't be read against [ids] */
+    fun watched(field: String, ids: List<String>): List<String>? = bits(field, ids)?.let { b -> ids.filterIndexed { i, _ -> b[i] } }
+
+    /** [field] with [videos] on or off; null when it can't be read against [ids] */
+    fun set(field: String, ids: List<String>, videos: List<String>, on: Boolean): String? {
+        val bits = bits(field, ids) ?: return null
         videos.forEach { v -> ids.indexOf(v).takeIf { it >= 0 }?.let { bits[it] = on } }
         val bytes = ByteArray((ids.size + 7) / 8)
         bits.forEachIndexed { i, b -> if (b) bytes[i / 8] = (bytes[i / 8].toInt() or (1 shl (i % 8))).toByte() }

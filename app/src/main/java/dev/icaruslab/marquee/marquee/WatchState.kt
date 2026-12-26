@@ -11,7 +11,11 @@ import kotlinx.coroutines.withContext
  * - on this TV, written about every 90 s while it plays and at once on a pause or a stop (as Nuvio's app does);
  * - on Trakt, for the profile signed in on this TV (start, pause and stop only; Trakt keeps a percent, no cut).
  * Another TV resumes from the profile's account (Stremio library or Nuvio progress, sent on a pause and a stop;
- * the maintainer, 2026-12-04: "let Nuvio track progress for us"). The newest wins. Watched marks come from Trakt plus this TV's.
+ * the maintainer, 2026-12-04: "let Nuvio track progress for us"). The newest wins.
+ *
+ * Watched marks come from Trakt, the profile's account ([AccountWatched]) and this TV. The last change seen wins:
+ * what a source gains since it was last read is watched, what it loses is not ("off", so a source still holding the
+ * old mark can't bring it back). Reading never writes to a source.
  */
 object WatchState {
     /** [pct] 0..1; [ms] and [durationMs] are 0 when only Trakt knows it (Trakt keeps a percent) */
@@ -23,6 +27,8 @@ object WatchState {
     private val mineWatched get() = Store.marks(profile, "mine")
     /** Debug test hook: [id] counts as marked watched on this TV */
     fun markHere(id: String) = Store.addMark(profile, "mine", id)
+    /** Unmarked here or in a source, and not marked again anywhere since */
+    private val off get() = Store.marks(profile, "off")
     /** What Trakt and the server said, for the profile it was read for; another profile starts empty */
     private class Seen(val profile: String) {
         @Volatile var remote: Map<String, Spot> = emptyMap()
@@ -43,9 +49,9 @@ object WatchState {
     /** Trakt's paused titles for Continue watching; none when the profile isn't signed in to Trakt */
     fun traktCards(): List<Pair<Item, Long>> = if (Trakt.signedIn) seen.remoteCards else emptyList()
     /** Kept across restarts, so a mark that is new on Trakt (the other TV finished it) is told apart */
-    private var remoteWatched: Set<String>
-        get() = Store.marks(profile, "trakt")
-        set(v) = Store.setMarks(profile, "trakt", v)
+    private val remoteWatched: Set<String> get() = Store.marks(profile, "trakt")
+    /** The account's list as last read */
+    private val accountWatched: Set<String> get() = Store.marks(profile, "account")
 
     /** This TV's spots for the current profile, by "id" or "id#CUT" (memory: no disk read) */
     private fun local(): Map<String, Spot> = Store.spots(profile)
@@ -90,7 +96,32 @@ object WatchState {
         return if (s.ms > 0) s.ms else (s.pct * runtimeMs).toLong()
     }
 
-    fun watched(id: String) = id in remoteWatched || id in mineWatched
+    fun watched(id: String) = !unmarked(id) && (id in remoteWatched || id in accountWatched || id in mineWatched)
+    /** Overrides an older mark kept elsewhere (a library entry's flags) */
+    fun unmarked(id: String) = id in off
+
+    /**
+     * A source's watched list as read now ([kind] "trakt" or "account", [who] its sign-in). [complete] false: only part
+     * of it could be read, so nothing counts as lost. Another sign-in's list is never compared with this one's.
+     * Returns the ids gained and lost since the last read.
+     */
+    fun read(profile: String, kind: String, who: String, now: Set<String>, complete: Boolean): Pair<Set<String>, Set<String>> {
+        val same = Store.marks(profile, "$kind-who") == setOf(who)
+        val was = if (same) Store.marks(profile, kind) else emptySet()
+        val gained = now - was
+        val lost = if (same && complete) was - now else emptySet()
+        // the differences are worked out above, off the lock: a mark by hand never waits for a long list
+        synchronized(this) {
+            if (gained.isNotEmpty() || lost.isNotEmpty()) {
+                val gone = Store.marks(profile, "off")
+                Store.setMarks(profile, "off", gone - gained + lost)
+                if (lost.isNotEmpty()) Store.setMarks(profile, "mine", Store.marks(profile, "mine") - lost)
+            }
+            Store.setMarks(profile, kind, if (complete) now else was + now)
+            Store.setMarks(profile, "$kind-who", setOf(who))
+        }
+        return gained to lost
+    }
 
     /** The episode of [showId] you stopped in most recently, if any */
     fun latestEpisode(showId: String): Pair<String, Long>? {
@@ -113,6 +144,7 @@ object WatchState {
         if (done) WatchNext.remove(videoId) else WatchNext.progress(item, videoId, ms, durationMs)
         if (done) {
             Store.addMark(profile, "mine", videoId)
+            Store.removeMark(profile, "off", videoId)
             remote = remote - videoId
         } else if (report != null) Trakt.playing(item, videoId, ms, durationMs, report)
     }
@@ -123,6 +155,7 @@ object WatchState {
         Store.removeSpots(profile, localCuts(local(), videoId))
         remote = remote - videoId
         Store.addMark(profile, "mine", videoId)
+        Store.removeMark(profile, "off", videoId)
         WatchNext.remove(videoId)
     }
 
@@ -148,8 +181,9 @@ object WatchState {
     }
 
     /** Marked watched by mistake: no longer watched */
+    @Synchronized
     fun unmarkedWatched(videoId: String) {
-        remoteWatched = remoteWatched - videoId
+        Store.addMark(profile, "off", videoId)
         Store.removeMark(profile, "mine", videoId)
     }
 
@@ -166,11 +200,11 @@ object WatchState {
             val all = Store.spots(mine.profile)
             Store.removeSpots(mine.profile, fresh.filter { it !in spots }.flatMap { localCuts(all, it) })
         }
-        val changed = fresh.isNotEmpty() || w != remoteWatched || spots.mapValues { it.value.pct } != mine.remote.mapValues { it.value.pct }
+        val moved = spots.mapValues { it.value.pct } != mine.remote.mapValues { it.value.pct }
         mine.remote = spots
         mine.remoteIds = p.playbackIds
         mine.remoteCards = p.cards
-        remoteWatched = w
-        changed
+        val (gained, lost) = read(mine.profile, "trakt", Trakt.nameOf(mine.profile), w, p.complete)
+        moved || gained.isNotEmpty() || lost.isNotEmpty()
     }
 }
