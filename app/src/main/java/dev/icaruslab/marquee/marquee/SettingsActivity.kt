@@ -211,7 +211,11 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Debug logging", "Adds debug and verbose lines to the log kept on this TV (for a bug hunt; info, warnings and errors are always kept). Off by default", "debug_logging", BuildConfig.DEBUG) {
                 LogFile.debugLogging = Prefs.on("debug_logging", BuildConfig.DEBUG)
             },
-            Row.Soon("Send log", "For a bug report: coming in a later release"),
+            if (Diagnostics.available) Row.Sw("Send diagnostics", "When something fails, sends a report to Marquee's developer: this TV's model and video decoders and the app's log lines, without titles, searches, accounts or addresses", Diagnostics.ON, false) {
+                // turning it on shows what a report holds
+                if (Prefs.on(Diagnostics.ON, false)) LogReportView.show(this, "Close")
+            } else null,
+            if (Diagnostics.available) Row.Action("Send now", "For a problem the app didn't notice. You see the report first", "View") { LogReportView.show(this, "Cancel", { Diagnostics.send(Diagnostics.Kind.MANUAL) }) } else null,
             Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },
             // the full build only: checks the newest release and installs it (Updater.kt; the Play build's stub is off)
             if (Updater.available) Row.Action("Updates", Updater.desc(), Updater.button()) { Updater.press(this) } else null,

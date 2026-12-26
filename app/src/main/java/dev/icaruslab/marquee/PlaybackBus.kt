@@ -42,7 +42,10 @@ object PlaybackBus {
         val stream = runCatching { JSONObject(activePlayback ?: "{}") }.getOrElse { JSONObject() }
         // the persistent log (LogFile.kt), release builds too; an error can carry a link, so only its host is kept
         Timber.tag("MarqueeLog").i("playback stop at ${positionMs / 1000}s of ${durationMs / 1000}s" + if (ended) " ended" else "")
-        error?.let { e -> Timber.tag("MarqueeLog").w("player error: " + e.replace(LINK) { it.groupValues[1] }.take(200)) }
+        error?.let { e ->
+            Timber.tag("MarqueeLog").w("player error: " + e.replace(LINK) { it.groupValues[1] }.take(200))
+            dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER)
+        }
         closing = JSONObject().apply {
             put("timeMs", positionMs); put("durationMs", durationMs)
             put("ended", ended); put("next", next); put("auto", auto); put("dead", dead); put("switch", switch)

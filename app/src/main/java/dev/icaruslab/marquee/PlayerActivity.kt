@@ -917,7 +917,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException && now != null && now.mimeType == null) {
                         LiveCushion.hlsLinks += now.uri.toString().substringBefore('?'); l.retrying(); exo.setMediaItem(LiveCushion.item(now.uri.toString())); exo.prepare(); return
                     }
-                    if (!l.failed()) exo.stop()
+                    if (!l.failed()) { exo.stop(); dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER) }
                     return
                 }
                 lastError = troubleWords(error)

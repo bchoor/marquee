@@ -30,6 +30,7 @@ class MarqueeApp : Application() {
         super.onCreate()
         Prefs.init(this) // first: the log reads its Debug logging switch from it
         LogFile.init(this)
+        Diagnostics.init(this)
         Api.init(this)
         RowPlan.init(this)
         Play.init(this)

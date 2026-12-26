@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Marquee: privacy</title>
-<meta name="description" content="Marquee collects nothing: no analytics, ads or crash reporting.">
+<meta name="description" content="No analytics or ads. Nothing is sent to the developer unless you choose to send diagnostics.">
 <link rel="canonical" href="https://marquee.icaruslab.dev/privacy">
 <meta property="og:title" content="Marquee: privacy">
-<meta property="og:description" content="Marquee collects nothing: no analytics, ads or crash reporting.">
+<meta property="og:description" content="No analytics or ads. Nothing is sent to the developer unless you choose to send diagnostics.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://marquee.icaruslab.dev/privacy">
 <meta name="twitter:card" content="summary">
@@ -19,8 +19,11 @@
   <nav><a class="brand" href="/"><img src="/icon.svg" alt=""><b>MARQUEE</b></a><div class="links"><a href="/">Home</a><a href="https://github.com/bchoor/marquee">Source</a></div></nav>
   <article class="doc">
     <h1>Privacy</h1>
-    <p class="date">Updated 11 December 2026</p>
-    <p><b>Marquee collects nothing.</b> It has no analytics, no ads and no crash reporting, and the developer runs no server for it. The developer never receives any information about you or what you watch.</p>
+    <p class="date">Updated 26 December 2026</p>
+    <p><b>Marquee sends the developer nothing unless you say so.</b> It has no analytics and no ads. The one thing the developer can receive is a diagnostics report, and only if you allow it.</p>
+    <h2>Diagnostics, only if you allow them</h2>
+    <p>This applies to the builds downloaded from GitHub. The Google Play build has no diagnostics. Sending is off until you turn it on in Settings, or answer Yes when Marquee asks after something fails. After that a report is sent when playback or preview pictures fail, or after a crash. You can also send one yourself with "Send now". Turn "Send diagnostics" off in Settings at any time.</p>
+    <p>A report holds the TV's maker and model, its Android version, memory, time zone and video decoders, the app version, and lines from the app's log about playback, preview pictures and errors. Marquee removes titles, searches, account names, links and network addresses from it. You can read the report on the TV before you allow it. Reports are stored on Cloudflare, only the developer can read them, and each is deleted after 7 days. As with any web request, Cloudflare sees the address the report comes from; it is used to limit how often reports are accepted and is not stored with them.</p>
     <h2>What stays on your TV</h2>
     <p>Your settings, profiles, watch progress, search history, and the sign-in sessions for services you connect (for example a Stremio, Nuvio, Jellyfin or Trakt session). They are kept in Marquee's private storage on the TV and are deleted when you uninstall Marquee or clear its data. Passwords are sent only to the service you sign in to; Marquee keeps the session that service gives back, never the password.</p>
     <h2>What goes to services you connect</h2>
@@ -36,9 +39,9 @@
     <h2>This website</h2>
     <p>This site sets no cookies. It counts page views with Cloudflare Web Analytics, which works without cookies and does not follow you across sites; that is the one script it loads from another site. Its host, Cloudflare, handles the network requests needed to serve the pages.</p>
     <h2>Deleting your data</h2>
-    <p>The developer holds none of your data, so there is no Marquee account to close. To delete what Marquee keeps on your TV, clear its data in the TV's app settings or uninstall it. To delete what a connected service holds, such as your watch history or a sign-in saved to your Nuvio account, use that service's own settings or account page, or sign out in Marquee's Settings. Data on your own marquee-server stays on that machine; delete it there. If you cannot reach a service, open an issue (see Contact) and we will point you to its steps.</p>
+    <p>There is no Marquee account to close. The developer holds none of your data apart from diagnostics reports you allowed, and those are deleted after 7 days. To delete what Marquee keeps on your TV, clear its data in the TV's app settings or uninstall it. To delete what a connected service holds, such as your watch history or a sign-in saved to your Nuvio account, use that service's own settings or account page, or sign out in Marquee's Settings. Data on your own marquee-server stays on that machine; delete it there. If you cannot reach a service, open an issue (see Contact) and we will point you to its steps.</p>
     <h2>Children</h2>
-    <p>Marquee is not directed at children and collects no data from anyone.</p>
+    <p>Marquee is not directed at children.</p>
     <h2>Changes</h2>
     <p>Any change to this page is posted here with a new date.</p>
     <h2>Contact</h2>

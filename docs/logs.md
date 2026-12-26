@@ -13,3 +13,7 @@ Marquee keeps its own log on the device (`LogFile.kt`, started in `MarqueeApp.on
 - Pull it: `tools/logs/pull.sh <adb serial> [package]` copies the folder to `./logs/<serial>-<time>/` and lists the files.
 - Debug-only test hooks (HomeActivity intent extras): `testLogFill` (MB of lines), `testCrash` (true), `testDebugLogging` (true or false: sets the switch) and `testDebugLine` (true: logs one debug line, `debug probe`).
 - Tests that read logcat filter on `Tag:D` (not `:I`), since the lines that used to be gated by `BuildConfig.DEBUG` are debug level now.
+
+## Diagnostics reports (full build only)
+
+`Diagnostics.kt` posts a report (`LogReport.kt`) to the drop box in `reports/`. "Send diagnostics" (Settings, App) is off until the viewer turns it on or answers Yes at the first failure; the question never shows over a video. Triggers: a player error, a preview picture failure, a crash (sent on the next start) and "Send now". One report per kind of failure per run of the app. The report keeps only the tags listed in `LogReport.kt`, at info level or above, with titles and addresses removed, so a line that should reach the developer logs under one of those tags.
