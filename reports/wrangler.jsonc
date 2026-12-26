@@ -1,0 +1,14 @@
+// Deploy from this folder: npx wrangler deploy. The KV namespace is created once: npx wrangler kv namespace create marquee-reports
+{
+  "name": "marquee-reports",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "marquee-reports.icaruslab.dev", "custom_domain": true }],
+  "kv_namespaces": [{ "binding": "REPORTS", "id": "51b20c41586e44fbae2f25e99f088ab1" }],
+  "ratelimits": [
+    { "name": "PER_CALLER", "namespace_id": "7101", "simple": { "limit": 6, "period": 60 } },
+    { "name": "ALL", "namespace_id": "7102", "simple": { "limit": 60, "period": 60 } }
+  ]
+}

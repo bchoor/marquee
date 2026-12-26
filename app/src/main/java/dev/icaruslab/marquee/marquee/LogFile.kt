@@ -61,7 +61,7 @@ object LogFile {
         synchronized(lock) { dir = folder }
         Timber.plant(LogcatTree(), FileTree())
         Thread({ writer() }, "LogFile").apply { isDaemon = true }.start()
-        installCrashHandler()
+        installCrashHandler(app)
         Timber.tag(TAG).i("start v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${Build.MODEL} sdk ${Build.VERSION.SDK_INT}")
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) { Timber.tag(TAG).i("screen ${a.javaClass.simpleName} open") }
@@ -152,10 +152,11 @@ object LogFile {
         size = 0
     }
 
-    private fun installCrashHandler() {
+    private fun installCrashHandler(app: Application) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
+                if (Diagnostics.available) Diagnostics.crashMark(app).createNewFile()
                 synchronized(lock) {
                     // lines still waiting go first, so the file reads in order
                     val waiting = ArrayList<Entry>()
