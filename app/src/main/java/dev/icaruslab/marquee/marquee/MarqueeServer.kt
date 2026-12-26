@@ -138,7 +138,7 @@ object MarqueeServer {
         var wait = 2_000L
         while (true) {
             if (!connected) return@launch
-            var open = false
+            var open = false // why: whether this attempt got a stream, which the error alone can't say
             try {
                 val call = stream.newCall(Request.Builder().url(normal(address) + "/events").build())
                 // a blocked read ignores cancellation, so cancelling the job closes the connection

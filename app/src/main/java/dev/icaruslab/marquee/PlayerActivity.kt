@@ -330,6 +330,7 @@ class PlayerActivity : AppCompatActivity() {
     @Volatile private var roomNow = false
     @Volatile private var positionNow = 0L
     private var lastError: String? = null
+    // why: the only record that the next resume must prepare again: the player's own state is idle after any error
     private var decoderTaken = false
     private var subsPicked = false
     private var currentStream: JSONObject? = null
