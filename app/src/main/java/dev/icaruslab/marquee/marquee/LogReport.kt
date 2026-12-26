@@ -86,10 +86,11 @@ object LogReport {
         val kind = all[at].same.replace(DIGITS, "#")
         val before = (0 until at).filter { all[it].same.replace(DIGITS, "#") == kind }
         if (before.isEmpty()) return null
-        val times = before.takeLast(HISTORY).joinToString("; ") { i ->
+        // a burst within one minute reads as one time
+        val times = before.map { i ->
             val stop = all.subList(maxOf(0, i - 4), i).lastOrNull { it.stop }
             all[i].time.dropLast(3) + (stop?.let { " at " + it.text.removePrefix("playback stop at ") } ?: "")
-        }
+        }.distinct().takeLast(HISTORY).joinToString("; ")
         return "Same failure ${before.size} time${if (before.size > 1) "s" else ""} before: $times"
     }
 
