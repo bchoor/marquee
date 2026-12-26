@@ -305,7 +305,7 @@ class PlayerActivity : AppCompatActivity() {
     private var maker: dev.icaruslab.marquee.marquee.ScrubMaker? = null
     /** Starts a new maker for this film; and whether a decode error has had its one retry */
     private var remake: (() -> Unit)? = null
-    private var decodeRetried = false
+    private var decodeRetried = false // why: one retry per screen, a single yes or no, not a step in a flow
     /** A film on Fast start: played from the front at once, its index read on its own (FastIndex); null when it is off, for live TV and for a peer stream */
     private var easy: FastIndex? = null
     /** A Fast start resume before the first picture: where it goes (ms), -1 when none (R7) */
@@ -626,7 +626,7 @@ class PlayerActivity : AppCompatActivity() {
         else {
             // its own calls, so cutting them never touches playback's; one connection kept open between its reads
             // its reads run on threads of the lowest priority, as everything the maker does
-            val lowest = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST); r.run() }, "ScrubRead") }
+            val lowest = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST); r.run() }, "ScrubRead") } // why: OkHttp needs an executor to set its threads' priority; idle threads end on their own and the maker cancels its calls
             val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher(lowest)).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
                 .setUserAgent(if (ownAgent) null else "Marquee/${BuildConfigVersion.name(this)}")
