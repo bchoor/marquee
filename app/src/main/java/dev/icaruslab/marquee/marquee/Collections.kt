@@ -202,6 +202,7 @@ object Collections {
     }
 
     // ---- What you've watched, from the Stremio library ----
+    // why: a library entry's own flags, under the model's unmarked
     fun watched(tt: String) = WatchState.watched(tt) || !WatchState.unmarked(tt) && Play.library[tt]?.optJSONObject("state")?.let { it.optInt("timesWatched") > 0 || it.optInt("flaggedWatched") > 0 } == true
 
     fun progress(tt: String): Float = Play.library[tt]?.optJSONObject("state")?.let { s ->

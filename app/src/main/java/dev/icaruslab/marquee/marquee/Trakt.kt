@@ -540,6 +540,7 @@ object Trakt {
             if (m.code != 200) return@withContext null
             JSONArray(m.body).let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.optJSONObject("movie")?.optJSONObject("ids")?.optString("imdb")?.takeIf { it.startsWith("tt") }?.let(watched::add) }
             // episodes from the history, page by page
+            // why: set by the one loop below, not the state of a flow
             var complete = false
             for (page in 1..40) {
                 val a = user("GET", "/sync/history/episodes?limit=500&page=$page") ?: return@withContext null

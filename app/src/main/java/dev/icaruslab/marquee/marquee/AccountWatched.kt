@@ -97,6 +97,7 @@ object AccountWatched {
 
     fun marks(library: List<JSONObject>): List<Entry> = library.mapNotNull { e ->
         val id = e.optString("_id").takeIf { it.startsWith("tt") } ?: return@mapNotNull null
+        // why: the account's own format is turned into the model here, before any screen sees it
         val state = e.optJSONObject("state") ?: return@mapNotNull null
         Entry(id, e.optString("type") == "movie", state.optInt("flaggedWatched") > 0 || state.optInt("timesWatched") > 0,
             state.optString("watched").takeIf { it != "null" }.orEmpty())
@@ -134,6 +135,7 @@ object AccountWatched {
             if (field.isEmpty()) continue
             if ("$id $field" in read) { watched += before[id].orEmpty(); fields += "$id $field" } else shows += id to field
         }
+        // why: a loop's own result, not the state of a flow
         var changed = false
         shows.chunked(3).forEachIndexed { n, some ->
             coroutineScope {
