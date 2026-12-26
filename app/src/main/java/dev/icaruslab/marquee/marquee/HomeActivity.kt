@@ -469,6 +469,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Continue watching and My List: the library, Trakt's progress and the profile's list, read at once and placed together */
     private suspend fun fillOwn() = kotlinx.coroutines.coroutineScope {
+        AccountWatched.retry() // why: watched marks an account didn't take yet go again
         val library = async { try { Play.readLibrary() } catch (err: Exception) { LogFile.failed("HomeActivity.fillOwn", err); null } }
         val progress = async { if (Trakt.signedIn || MarqueeServer.connected) WatchState.refresh() }
         val list = async { if (Play.listSource != "stremio") withTimeoutOrNull(20_000) { Play.refreshList() } }

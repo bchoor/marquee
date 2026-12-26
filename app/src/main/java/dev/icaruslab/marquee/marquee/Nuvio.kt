@@ -109,7 +109,7 @@ object Nuvio {
         if (stale == null && access.isNotEmpty() && System.currentTimeMillis() < expires - 60_000) return@withLock access
         val (code, text) = withContext(Dispatchers.IO) { call("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refresh), null) }
         if (code in 400..499) { forget(); throw ApiError("Nuvio session ended: sign in again") }
-        if (code !in 200..299) throw ApiError("Nuvio answered $code")
+        if (code !in 200..299) throw ApiError("Nuvio answered $code", code)
         keep(JSONObject(text))
         access
     }
@@ -119,7 +119,7 @@ object Nuvio {
         val used = token()
         var (code, text) = call(path, body, used, method)
         if (code == 401) { val r = call(path, body, token(stale = used), method); code = r.first; text = r.second }
-        if (code !in 200..299) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" })
+        if (code !in 200..299) throw ApiError(message(text).ifEmpty { "Nuvio answered $code" }, code)
         text
     }
 
@@ -342,6 +342,29 @@ object Nuvio {
             .put("imdb_rating", item.rating.toDoubleOrNull() ?: JSONObject.NULL)
             .put("genres", JSONArray()).put("addon_base_url", JSONObject.NULL).put("added_at", System.currentTimeMillis()))))
         else rpc("sync_delete_library_items", params.put("p_keys", JSONArray().put(JSONObject().put("content_id", item.id).put("content_type", type))))
+    }
+
+    // ---- Watched marks (sync_*_watched_items, as Nuvio's own apps keep them) ----
+    /** One queued change of [AccountWatched]: films or episodes of a title watched or not */
+    suspend fun setWatched(job: JSONObject) {
+        val id = job.getString("id")
+        val movie = job.optString("type") == "movie"
+        val videos = job.getJSONArray("videos").let { a -> (0 until a.length()).map { a.getString(it) } }
+        val spots = videos.map { v ->
+            val parts = v.split(':')
+            if (movie || parts.size < 3) null else parts[parts.size - 2].toIntOrNull()?.let { s -> parts.last().toIntOrNull()?.let { s to it } }
+        }.filter { movie || it != null }
+        if (spots.isEmpty()) return
+        fun params() = JSONObject().put("p_profile_id", profileId(job.optString("profile"))).put("p_origin_client_id", clientId)
+        if (job.getBoolean("on")) rpc("sync_push_watched_items", params().put("p_items", JSONArray(spots.map {
+            JSONObject().put("content_id", id).put("content_type", if (movie) "movie" else "series").put("title", job.optString("name"))
+                .put("season", it?.first ?: JSONObject.NULL).put("episode", it?.second ?: JSONObject.NULL).put("watched_at", job.optLong("at"))
+        }))) else rpc("sync_delete_watched_items", params().put("p_keys", JSONArray(spots.map {
+            JSONObject().put("content_id", id).apply { it?.let { (s, e) -> put("season", s).put("episode", e) } }
+        })))
+        // marked by hand: no paused spot is left to come back in Continue watching
+        if (job.getBoolean("on") && job.optBoolean("byHand")) rpc("sync_delete_watch_progress",
+            params().put("p_keys", JSONArray(spots.map { it?.let { (s, e) -> "${id}_s${s}e$e" } ?: id })))
     }
 
     /**

@@ -2,6 +2,7 @@ package dev.icaruslab.marquee.marquee
 
 import android.content.Context
 import dev.icaruslab.marquee.BuildConfig
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -305,7 +306,7 @@ object Api {
             val json = JSONObject(r.body?.string() ?: "{}")
             json.optJSONObject("error")?.let { e ->
                 if (e.optInt("code") == 1) authKey = null // the session is gone: sign in again
-                throw ApiError(e.optString("message", "Stremio refused"))
+                throw ApiError(e.optString("message", "Stremio refused"), 400)
             }
             json.opt("result") ?: throw ApiError("no answer from Stremio")
         }
@@ -432,11 +433,22 @@ object Api {
         return (result as? JSONArray).objects()
     }
 
-    suspend fun libraryPut(item: JSONObject) {
-        val key = libraryKey() ?: return
+    /** One title's entry in the account's library, or null */
+    suspend fun libraryEntry(id: String): JSONObject? {
+        val key = libraryKey() ?: return null
+        val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray().put(id)).put("all", false))
+        return (result as? JSONArray).objects().firstOrNull { it.optString("_id") == id }
+    }
+
+    // one write at a time, in the order asked: each puts a whole entry, so a late older one would undo a newer
+    private val libraryWrites = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun libraryPut(item: JSONObject) = libraryWrites.withLock {
+        val key = libraryKey() ?: return@withLock
         // a Marquee server extension's title never goes to the Stremio account
-        if (Extensions.ownsId(item.optString("_id"))) return
+        if (Extensions.ownsId(item.optString("_id"))) return@withLock
         post("datastorePut", JSONObject().put("authKey", key).put("collection", "libraryItem").put("changes", JSONArray().put(item)))
+        Unit
     }
 
     fun now(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())

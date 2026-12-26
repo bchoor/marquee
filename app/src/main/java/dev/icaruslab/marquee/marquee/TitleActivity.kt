@@ -2590,13 +2590,9 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun markFilmWatched(f: Collections.Film) {
-        val film = f.item()
-        val entry = Api.libraryItem(Play.library[film.id], film)
-        entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)
-        Play.library[film.id] = entry
-        lifecycleScope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
-        Trakt.watched(film, film.id)
+        Play.markedFilm(f.item())
         paintFilms()
+        paintPlay()
     }
 
     private fun markWatched(r: TitleRow) {
@@ -2604,7 +2600,7 @@ open class TitleActivity : PageActivity() {
             films.firstOrNull { it.id == r.id }?.let { markFilmWatched(it) }
         } else {
             WatchState.markedWatched(r.id)
-            Trakt.watched(item, r.id)
+            Play.markedByHand(item, listOf(r.id), true)
             // the library's one spot, when it is this episode, goes too: it kept the bar and kept
             // the episode as the one you're on, so it never showed as watched
             Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") == r.id }?.let { e ->
@@ -2638,8 +2634,8 @@ open class TitleActivity : PageActivity() {
         val ids = episodes.filter { it.optInt("season") == s }.map { it.optString("id") }
         for (id in ids) {
             if (on) WatchState.markedWatched(id) else WatchState.unmarkedWatched(id)
-            Trakt.watched(item, id, on)
         }
+        Play.markedByHand(item, ids, on)
         // the library's one spot, when it is in this season, loses its place (as one episode's mark does)
         if (on) Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") in ids }?.let { e ->
             val entry = Api.libraryItem(e, item)
@@ -2661,7 +2657,7 @@ open class TitleActivity : PageActivity() {
     /** Marked watched by mistake: no longer watched, here and on Trakt */
     private fun markUnwatched(r: TitleRow) {
         WatchState.unmarkedWatched(r.id)
-        Trakt.watched(item, r.id, on = false)
+        Play.markedByHand(item, listOf(r.id), false)
         if (LogFile.debugLogging) Timber.tag("Marquee").d("show: ${r.id} unwatched, trakt on=false")
         showSeason(season, full = true)
         paintPlay()
