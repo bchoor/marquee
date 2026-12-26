@@ -197,7 +197,12 @@ object Session {
         // a show's answer with no episodes may be a partial one kept on the TV for a day: ask that add-on again, past the kept copy
         if (series && m != null && !episodes(m)) m = try { Api.read(url, META_TIMEOUT, fresh = true) { it.optJSONObject("meta") } ?: m } catch (err: Exception) { LogFile.failed("Session.meta", err); m } // why: the first answer still reads
         Answer(m)
-    } catch (err: Exception) { LogFile.failed("Session.meta", err); Answer(null, failed = (err as? ApiError)?.code !in 400..499) } // why: "not found" is an answer; a timeout or a server error leaves the add-on to be asked again
+    } catch (err: Exception) {
+        // why: "not found" is an answer, not a failure; a timeout or a server error leaves the add-on to be asked again
+        val failed = (err as? ApiError)?.code !in 400..499
+        if (failed) LogFile.failed("Session.meta", err)
+        Answer(null, failed)
+    }
 
     private suspend fun keptMeta(url: String): JSONObject? = try { Api.read(url, kept = true) { it.optJSONObject("meta") } } catch (err: Exception) { null } // why: nothing kept from this add-on is the usual case
 
@@ -293,7 +298,7 @@ object Session {
      */
     const val UP_NEXT = "Up next"
     fun continueWatching(library: Collection<JSONObject>, trakt: List<Pair<Item, Long>> = emptyList()): List<Item> {
-        fun ms(t: String) = try { java.time.Instant.parse(t).toEpochMilli() } catch (err: Exception) { LogFile.failed("Session.ms", err); 0L } // why: an unreadable value reads as the default
+        fun ms(t: String) = LogFile.field("Session.ms", t) { java.time.Instant.parse(it).toEpochMilli() } ?: 0L
         val mine = library
             .filter { !it.optBoolean("removed") && ((it.optJSONObject("state")?.optLong("timeOffset") ?: 0) > 0 || it.optBoolean("upNext")) }
             .map { e ->

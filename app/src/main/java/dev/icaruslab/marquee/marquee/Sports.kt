@@ -158,7 +158,7 @@ object Sports {
             read += page.size
             out += page.filter { it.optString("releaseInfo") != "24/7" }.map { m ->
                 val item = Item.from(m)
-                val start = try { Instant.parse(m.optString("released")) } catch (err: Exception) { LogFile.failed("Sports.liveCatalog", err); null } // why: an unreadable value reads as the default
+                val start = LogFile.field("Sports.liveCatalog", m.optString("released")) { Instant.parse(it) }
                 val sport = m.optJSONArray("genres")?.optString(0).orEmpty().trim().lowercase().split(' ')
                     .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }.ifEmpty { OTHER }
                 LiveEvent(item.copy(type = item.type.ifEmpty { "tv" }, name = liveName(item.name), background = item.background.ifEmpty { item.poster }), start, sport)
@@ -194,7 +194,7 @@ object Sports {
         return out
     }
 
-    private fun dayOf(s: String): LocalDate? = try { LocalDate.parse(s.take(10)) } catch (err: Exception) { LogFile.failed("Sports.dayOf", err); null } // why: an unreadable value reads as the default
+    private fun dayOf(s: String): LocalDate? = LogFile.field("Sports.dayOf", s) { LocalDate.parse(it.take(10)) }
 
     private val SHORT = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
 

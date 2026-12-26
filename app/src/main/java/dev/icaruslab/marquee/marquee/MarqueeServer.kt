@@ -1,5 +1,6 @@
 package dev.icaruslab.marquee.marquee
 
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -137,6 +138,7 @@ object MarqueeServer {
         var wait = 2_000L
         while (true) {
             if (!connected) return@launch
+            var open = false // why: whether this attempt got a stream, which the error alone can't say
             try {
                 val call = stream.newCall(Request.Builder().url(normal(address) + "/events").build())
                 // a blocked read ignores cancellation, so cancelling the job closes the connection
@@ -145,6 +147,7 @@ object MarqueeServer {
                     if (!r.isSuccessful) throw java.io.IOException("events ${r.code}")
                     val src = r.body?.source() ?: throw java.io.IOException("no body")
                     wait = 2_000L
+                    open = true
                     withContext(Dispatchers.Main) { onEvent("connected") }
                     while (true) {
                         val line = src.readUtf8Line() ?: break
@@ -154,7 +157,12 @@ object MarqueeServer {
                         }
                     }
                 } } finally { stop?.dispose() }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (err: Exception) { LogFile.failed("MarqueeServer.events", err) } // why: the event stream dropped: it reconnects after a growing wait
+            } catch (err: Exception) {
+                // cancelling closes the connection under the read, and an open stream drops when the TV sleeps or the
+                // server restarts: both are normal (it reconnects after a growing wait). Failing to open one is not
+                ensureActive()
+                if (!open) LogFile.failed("MarqueeServer.events", err)
+            }
             delay(wait)
             wait = (wait * 2).coerceAtMost(60_000L)
         }

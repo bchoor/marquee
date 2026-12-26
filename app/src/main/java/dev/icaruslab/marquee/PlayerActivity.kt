@@ -330,6 +330,8 @@ class PlayerActivity : AppCompatActivity() {
     @Volatile private var roomNow = false
     @Volatile private var positionNow = 0L
     private var lastError: String? = null
+    // why: the only record that the next resume must prepare again: the player's own state is idle after any error
+    private var decoderTaken = false
     private var subsPicked = false
     private var currentStream: JSONObject? = null
     /** Which source is playing (the page's sourceKey), for the audio track picked last time */
@@ -926,6 +928,10 @@ class PlayerActivity : AppCompatActivity() {
                     if (!l.failed()) { exo.stop(); dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER) }
                     return
                 }
+                // Android takes the decoder back from an app that isn't on screen (the TV asleep, another app in front):
+                // the spot is kept and the video is prepared again on coming back
+                if (error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED &&
+                    !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) { decoderTaken = true; return }
                 lastError = troubleWords(error)
                 // the next report explains itself: what was playing, and whether the maker was at work
                 if (error.errorCode / 1000 == 4) (error as? androidx.media3.exoplayer.ExoPlaybackException)?.let { x ->
@@ -1611,6 +1617,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (liveReleased) { recreate(); return }
         val exo = player ?: return
+        if (decoderTaken) { decoderTaken = false; exo.prepare() }
         if (live == null) return
         if (liveLeft) {
             liveLeft = false
