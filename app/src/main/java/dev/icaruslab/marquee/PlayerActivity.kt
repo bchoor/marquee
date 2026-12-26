@@ -604,7 +604,9 @@ class PlayerActivity : AppCompatActivity() {
         // pictures); a stream that is not one file cannot be read that way. Each film not made says why in the log.
         val film = Uri.parse(url)
         val path = film.path.orEmpty().lowercase()
+        val picsOff = dev.icaruslab.marquee.marquee.ScrubMaker.off
         val noMaker = when {
+            picsOff -> "turned off in Settings"
             isLive -> "live TV"
             stream.optJSONObject("scrub") != null -> "the stream says how to get its pictures"
             dev.icaruslab.marquee.marquee.ScrubThumbs.isLibrary(url) -> "a library film, it has its own pictures"
@@ -714,7 +716,10 @@ class PlayerActivity : AppCompatActivity() {
             val scrubKey = stream.optString("scrubKey")
             val r = reads
             val hint = stream.optJSONObject("scrub")
-            if (r != null) {
+            if (picsOff) {
+                c.makerStatus = "Off in Settings"
+                Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}")
+            } else if (r != null) {
                 val make = { fresh: Boolean -> maker = dev.icaruslab.marquee.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
@@ -916,6 +921,13 @@ class PlayerActivity : AppCompatActivity() {
                     return
                 }
                 lastError = troubleWords(error)
+                // the next report explains itself: what was playing, and whether the maker was at work
+                if (error.errorCode / 1000 == 4) (error as? androidx.media3.exoplayer.ExoPlaybackException)?.let { x ->
+                    val f = if (x.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER) x.rendererFormat else null
+                    val decoder = (x.cause as? androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException)?.codecInfo?.name
+                        ?: (x.cause as? androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException)?.codecInfo?.name
+                    Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).w("player ${error.errorCodeName}: ${f?.sampleMimeType} ${f?.codecs} ${f?.width}x${f?.height}, decoder $decoder, maker ${if (maker == null) "not started" else "started"}")
+                }
                 // a dead source: no other app, no waiting; Play marks it and tries the next one
                 // (a film or episode that already showed a picture is not dead: an error then keeps its retries and says why it stopped)
                 if (!judged() || !firstFrameSeen) deadReason(error, in503)?.let { sourceDead(it); return }
@@ -1449,6 +1461,8 @@ class PlayerActivity : AppCompatActivity() {
         val tick = object : Runnable {
             override fun run() {
                 if (closed) return
+                // turned Off while this film plays: the maker stops and gives its decoder back
+                if (dev.icaruslab.marquee.marquee.ScrubMaker.off) { maker?.stop(); maker = null; c.rebuildThumbs = null; c.thumbs = null; c.makerProgress = null; c.makerNote = null; c.barNote = null; c.makerStatus = "Off in Settings"; return }
                 positionNow = exo.currentPosition
                 val ahead = exo.totalBufferedDuration
                 val target = StreamBuffer.maxMs
