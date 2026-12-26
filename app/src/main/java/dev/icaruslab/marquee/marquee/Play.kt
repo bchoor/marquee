@@ -563,6 +563,16 @@ object Play : PlaybackBus.Listener {
         AccountWatched.mark(item, videos, on, byHand = true)
     }
 
+    /** A collection's film marked by hand. Its spot goes, so a later finish is a new play, not this one counted twice */
+    fun markedFilm(item: Item) {
+        val entry = Api.libraryItem(library[item.id], item)
+        entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)?.put("timeOffset", 0)
+        WatchState.markedWatched(item.id)
+        library[item.id] = entry
+        scope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
+        markedByHand(item, listOf(item.id), true)
+    }
+
     /** Hold OK → Remove from Continue: forgets where it stopped, nothing else (not marked as seen) */
     fun dropProgress(item: Item, done: (Boolean) -> Unit) {
         // Trakt's paused list and this TV's spots would put the card straight back
