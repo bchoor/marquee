@@ -17,7 +17,7 @@ import timber.log.Timber
 
 /**
  * What playing leaves behind, in a SQLite database on the TV:
- * watch spots, watched marks, the Trakt send queue, the TV's Continue watching cards and dead sources.
+ * watch spots, watched marks, the send queue (Trakt, and watched marks for the account), the TV's Continue watching cards and dead sources.
  *
  * Each change is one row written (insert, update or delete by its key, a film or episode's "tt…" id), never the whole
  * list rewritten. The rows are read once into memory when the app starts, off the main thread, so a page asks memory
@@ -228,8 +228,8 @@ object Store {
         }
     }
 
-    /** The oldest send waiting, with its row number, or null */
-    fun queueFirst(): Pair<Long, JSONObject>? { loaded(); return synchronized(queue) { queue.firstOrNull() } }
+    /** The oldest send waiting that [which] takes, with its row number, or null */
+    fun queueFirst(which: (JSONObject) -> Boolean): Pair<Long, JSONObject>? { loaded(); return synchronized(queue) { queue.firstOrNull { which(it.second) } } }
 
     /**
      * That send is done with. Called by the sender (never the main thread), it waits until the row is gone from the

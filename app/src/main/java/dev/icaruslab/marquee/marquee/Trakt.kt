@@ -348,11 +348,12 @@ object Trakt {
     /** Sends what is waiting, oldest first; stops at the first that fails for now (no network, Trakt busy) */
     suspend fun flush() = sending.withLock {
         while (true) {
-            val (n, job) = Store.queueFirst() ?: return@withLock
+            val (n, job) = Store.queueFirst { !it.has("account") } ?: return@withLock
             val profile = job.optString("profile")
             val ok = try {
                 val a = if (token(profile) == null) null else user(job.optString("method"), job.optString("path"), job.optJSONObject("body"), profile)
                 // taken, or refused for good (a title Trakt doesn't know): either way it is done with
+                if (a != null && a.code >= 400) Timber.tag("MarqueeTrakt").w("${job.optString("path")} answered ${a.code}")
                 a == null || a.code < 300 || (a.code in 400..499 && a.code != 401 && a.code != 408 && a.code != 429)
             } catch (err: Exception) { LogFile.failed("Trakt.flush", err); false } // why: an unsent job stays queued and goes on the next run
             if (!ok) return@withLock
@@ -387,7 +388,7 @@ object Trakt {
         body(item, null)?.let { queue("POST", if (on) "/sync/watchlist" else "/sync/watchlist/remove", it) }
     }
 
-    /** A finished film, or an episode ("tt…:season:episode"), marked watched; [on] false takes the mark off */
+    /** A film, or an episode ("tt…:season:episode"), marked watched by hand; [on] false takes the mark off */
     fun watched(item: Item, videoId: String, on: Boolean = true) {
         if (!item.id.startsWith("tt")) return
         val b = body(item, if (item.type == "movie") null else videoId) ?: return
@@ -395,6 +396,10 @@ object Trakt {
         // a watched title has no paused spot left on Trakt
         if (on) WatchState.playbackId(if (item.type == "movie") item.id.substringBefore(':') else videoId)?.let { queue("DELETE", "/sync/playback/$it", JSONObject()) }
     }
+
+    /** Played to the end: a scrobble stop past 80% records the watch and takes the paused spot with it, in one call */
+    fun finished(item: Item, videoId: String, ms: Long, durationMs: Long) =
+        playing(item, videoId, maxOf(ms, durationMs * 9 / 10), durationMs, "stopped")
 
     /** Removed from Continue watching: the title's paused spots (their Trakt ids) go from Trakt too */
     fun dropPaused(playbackIds: Collection<Long>) { for (id in playbackIds) queue("DELETE", "/sync/playback/$id", JSONObject()) }

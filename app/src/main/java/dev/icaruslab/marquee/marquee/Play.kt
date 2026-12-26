@@ -544,7 +544,7 @@ object Play : PlaybackBus.Listener {
         // its own spot and bar go too (WatchState also keeps it in the watched set)
         WatchState.markedWatched(video)
         save(entry, done)
-        Trakt.watched(item, video)
+        markedByHand(item, listOf(video), true)
         scope.launch { Emby.markPlayed(item, video) }
     }
 
@@ -554,7 +554,13 @@ object Play : PlaybackBus.Listener {
         entry.getJSONObject("state").put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0)
         WatchState.unmarkedWatched(item.id)
         save(entry, done)
-        Trakt.watched(item, item.id, on = false)
+        markedByHand(item, listOf(item.id), false)
+    }
+
+    /** A mark set or taken off by hand goes to Trakt and to the profile's account, each on its own */
+    fun markedByHand(item: Item, videos: List<String>, on: Boolean) {
+        videos.forEach { Trakt.watched(item, it, on) }
+        AccountWatched.mark(item, videos, on, byHand = true)
     }
 
     /** Hold OK → Remove from Continue: forgets where it stopped, nothing else (not marked as seen) */
@@ -749,7 +755,10 @@ object Play : PlaybackBus.Listener {
         toNuvio(entry, finished = done && item.type == "series")
         keep("progress") {
             if (done && item.type == "movie") offList(item)
-            if (done) Trakt.watched(item, video)
+            if (done) {
+                Trakt.finished(item, video, time, duration)
+                AccountWatched.mark(item, listOf(video), true, byHand = false)
+            }
             // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
             WatchState.stopped(item, video, time, duration, done, cut = cut)
             // an episode finished: the home screen's card moves on to the next one
