@@ -16,9 +16,9 @@ import kotlin.concurrent.thread
  * end the remote moves to the buttons.
  */
 object LogReportView {
-    fun show(a: Activity, close: String, send: (() -> Unit)? = null, after: () -> Unit = {}) {
+    fun show(a: Activity, close: String, send: (() -> Unit)? = null, failure: Diagnostics.Failure? = null, after: () -> Unit = {}) {
         thread(name = "LogReport") {
-            val lines = LogReport.build(a.applicationContext)
+            val lines = LogReport.build(a.applicationContext, failure?.kind ?: Diagnostics.Kind.MANUAL, failure?.what ?: "")
             Handler(Looper.getMainLooper()).post { if (!a.isFinishing && !a.isDestroyed) dialog(a, lines, close, send, after) }
         }
     }

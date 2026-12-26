@@ -137,10 +137,10 @@ class ScrubMaker(
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST)
             try { run() } catch (_: Stop) {} catch (_: InterruptedException) {} catch (e: Cannot) {
                 log("cannot: ${e.message}")
-                if (!stopped) Diagnostics.problem(Diagnostics.Kind.THUMBNAILS)
+                if (!stopped) Diagnostics.problem(Diagnostics.Kind.THUMBNAILS, "cannot: ${e.message}")
                 if (!stopped) onCannot(e.message.orEmpty())
             } catch (t: Throwable) {
-                if (!stopped) { log("failed: ${t.javaClass.simpleName}"); Diagnostics.problem(Diagnostics.Kind.THUMBNAILS); onCannot(t.javaClass.simpleName) }
+                if (!stopped) { log("failed: ${t.javaClass.simpleName}"); Diagnostics.problem(Diagnostics.Kind.THUMBNAILS, "failed: ${t.javaClass.simpleName}"); onCannot(t.javaClass.simpleName) }
             }
         }
     }
@@ -555,7 +555,7 @@ class ScrubMaker(
         progress = passes().copy(final = true)
         passes().let { if (it.skippedMinutes + it.skippedFine > 0) log("skipped: ${it.skippedMinutes} of ${it.minutes} minute spots, ${it.skippedFine} of ${it.total - it.minutes} others") }
         // most of the film got no picture: the viewer sees that as thumbnails failing
-        if (passes().let { (it.skippedMinutes + it.skippedFine) * 2 > it.total }) Diagnostics.problem(Diagnostics.Kind.THUMBNAILS)
+        if (passes().let { (it.skippedMinutes + it.skippedFine) * 2 > it.total }) Diagnostics.problem(Diagnostics.Kind.THUMBNAILS, "skipped")
         // a set with holes (reads or pictures that failed) stays on this TV: the server would hand it to every TV as the full set
         val real = pics.count { it != null }
         if (real * 100 < n * 95) { log("upload skipped: $real of $n pictures made"); sendPart("holes") }
