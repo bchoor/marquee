@@ -303,6 +303,9 @@ class PlayerActivity : AppCompatActivity() {
     /** A film played from a link: the one reader every read of it goes through, and the scrub pictures made on this TV */
     private var reads: dev.icaruslab.marquee.marquee.SourceReads? = null
     private var maker: dev.icaruslab.marquee.marquee.ScrubMaker? = null
+    /** Starts a new maker for this film; and whether a decode error has had its one retry */
+    private var remake: (() -> Unit)? = null
+    private var decodeRetried = false // why: one retry per screen, a single yes or no, not a step in a flow
     /** A film on Fast start: played from the front at once, its index read on its own (FastIndex); null when it is off, for live TV and for a peer stream */
     private var easy: FastIndex? = null
     /** A Fast start resume before the first picture: where it goes (ms), -1 when none (R7) */
@@ -622,7 +625,9 @@ class PlayerActivity : AppCompatActivity() {
         if (noMaker != null) Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("skipped: $noMaker")
         else {
             // its own calls, so cutting them never touches playback's; one connection kept open between its reads
-            val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
+            // its reads run on threads of the lowest priority, as everything the maker does
+            val lowest = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST); r.run() }, "ScrubRead") } // why: OkHttp needs an executor to set its threads' priority; idle threads end on their own and the maker cancels its calls
+            val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher(lowest)).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
                 .setUserAgent(if (ownAgent) null else "Marquee/${BuildConfigVersion.name(this)}")
                 .setDefaultRequestProperties(headers)
@@ -726,6 +731,7 @@ class PlayerActivity : AppCompatActivity() {
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: dev.icaruslab.marquee.marquee.ScrubMaker.PART_EVERY_MS, fresh)
                     .also { m -> c.makerProgress = { m.shown }; m.firstMs = c.chapters.map { it.startMs }; m.start() } }
                 // Settings > Rebuild thumbnails: this film's pictures are dropped and made again
+                remake = { make(false) }
                 c.rebuildThumbs = { maker?.stop(); c.thumbs = null; c.makerNote = null; make(true) }
                 // Fast start: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
                 val e = easy
@@ -933,6 +939,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (!judged() || !firstFrameSeen) deadReason(error, in503)?.let { sourceDead(it); return }
                 // anything that fails before the first picture (an HTTP error, a reset, bytes the decoder can't use) is dead
                 if (early()) { sourceDead(lastError ?: "failed before the picture"); return }
+                if (retryDecode(error, exo)) return
                 finishWith(error = lastError)
             }
 
@@ -1385,6 +1392,29 @@ class PlayerActivity : AppCompatActivity() {
         ticks.removeCallbacks(deadWatchdog)
         // PROPOSED (change 4): a Fast start file is not judged dead by the clock; a cold spot can take minutes (R7)
         if (early() && easy == null) ticks.postDelayed(deadWatchdog, deadAfterMs)
+    }
+
+    /** A decoder failed during the film: the maker gives its own back, and the film goes on from the same spot, once */
+    private fun retryDecode(error: PlaybackException, exo: ExoPlayer): Boolean {
+        val decoding = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        if (!decoding || decodeRetried || closed) return false
+        decodeRetried = true
+        val old = maker
+        val format = (error as? androidx.media3.exoplayer.ExoPlaybackException)?.takeIf { it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER }?.rendererFormat
+        if (old?.onChip == true && format?.sampleMimeType?.startsWith("audio/") != true)
+            dev.icaruslab.marquee.marquee.Prefs.setOnQuiet(dev.icaruslab.marquee.marquee.ScrubMaker.NO_CHIP, true)
+        old?.stop()
+        maker = null
+        Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).w("player: trying again from ${exo.currentPosition} ms, the maker ${if (old?.onChip == true) "held the video decoder" else "did not hold the video decoder"}")
+        lifecycleScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { old?.join() }
+            if (closed) return@launch
+            exo.prepare()
+            if (old != null) remake?.invoke()
+        }
+        return true
     }
 
     private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("MarqueeFallback").d(text) }
