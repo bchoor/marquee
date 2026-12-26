@@ -88,7 +88,7 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
     }
 
     /** [real] as if the file ended at byte [end] */
-    private class Limited(private val real: ExtractorInput, private val end: Long) : ExtractorInput by real {
+    internal class Limited(private val real: ExtractorInput, private val end: Long) : ExtractorInput by real {
         private fun left() = end - real.position
         private fun peekLeft() = end - real.peekPosition
 
@@ -124,6 +124,41 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
             override fun createExtractors(): Array<Extractor> = f.createExtractors().map { MkvFrontFirst(it) }.toTypedArray()
             override fun createExtractors(uri: android.net.Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
                 f.createExtractors(uri, responseHeaders).map { MkvFrontFirst(it) }.toTypedArray()
+        }
+    }
+}
+
+/**
+ * A Matroska file ends where its Segment says it does. Some carry bytes after that (padding, a poster's stamp): Media3's
+ * reader goes on into them and fails the play near the end ("No valid varint length mask found"). Here the reader is
+ * shown the file up to the Segment's end only. A Segment of unknown size, or a file that is not Matroska, passes through.
+ */
+internal class MkvSegmentEnd(private val inner: Extractor) : Extractor by inner {
+    private var end = -1L
+    private var looked = false
+
+    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+        // the loader's first read is at the front; later seeks keep what it found
+        if (!looked && input.position == 0L) { looked = true; end = segmentEnd(input) }
+        return inner.read(if (end < 0) input else MkvFrontFirst.Limited(input, end), seekPosition)
+    }
+
+    private fun segmentEnd(input: ExtractorInput): Long {
+        val b = ByteArray(1024)
+        var got = 0
+        while (got < b.size) { val r = input.peek(b, got, b.size - got); if (r == C.RESULT_END_OF_INPUT) break; got += r }
+        input.resetPeekPosition()
+        val e = Ebml(b.copyOf(got))
+        if (!e.head(0) || e.id != 0x1A45_DFA3 || e.size < 0) return -1
+        if (!e.head((e.data + e.size).toInt()) || e.id != 0x1853_8067 || e.size < 0) return -1
+        return e.data + e.size
+    }
+
+    companion object {
+        fun wrap(f: ExtractorsFactory): ExtractorsFactory = object : ExtractorsFactory by f {
+            override fun createExtractors(): Array<Extractor> = f.createExtractors().map { MkvSegmentEnd(it) }.toTypedArray()
+            override fun createExtractors(uri: android.net.Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
+                f.createExtractors(uri, responseHeaders).map { MkvSegmentEnd(it) }.toTypedArray()
         }
     }
 }
