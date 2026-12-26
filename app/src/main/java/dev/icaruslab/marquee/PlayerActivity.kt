@@ -917,6 +917,8 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // the friendly words on screen do not say why; this line does, for the report
+                Timber.tag("MarqueeLog").w(PlayerCause.line(error, exo, cards.upNextShowing))
                 live?.let { l ->
                     if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { exo.seekToDefaultPosition(); exo.prepare(); return }
                     Timber.tag("MarqueeLive").w("live player error ${error.errorCodeName}: ${error.cause?.javaClass?.simpleName}")
@@ -925,7 +927,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException && now != null && now.mimeType == null) {
                         LiveCushion.hlsLinks += now.uri.toString().substringBefore('?'); l.retrying(); exo.setMediaItem(LiveCushion.item(now.uri.toString())); exo.prepare(); return
                     }
-                    if (!l.failed()) { exo.stop(); dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER) }
+                    if (!l.failed()) { exo.stop(); dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER, "live ${error.errorCodeName}") }
                     return
                 }
                 // Android takes the decoder back from an app that isn't on screen (the TV asleep, another app in front):

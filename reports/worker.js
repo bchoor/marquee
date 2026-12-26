@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const MAX_BYTES = 262144;
 const KEEP_SECONDS = 7 * 24 * 3600;
-const KINDS = ["player", "thumbnails", "crash", "manual"];
+const KINDS = ["player", "thumbnails", "crash", "error", "manual"];
 // reports taken in a minute, from one address and from everyone together
 const PER_CALLER = 6;
 const ALL = 60;

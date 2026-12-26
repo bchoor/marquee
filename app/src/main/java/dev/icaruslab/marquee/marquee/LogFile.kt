@@ -156,7 +156,7 @@ object LogFile {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
-                if (Diagnostics.available) Diagnostics.crashMark(app).createNewFile()
+                if (Diagnostics.available) Diagnostics.crashMark(app).writeText("${e.javaClass.simpleName} ${e.stackTrace.firstOrNull()}")
                 synchronized(lock) {
                     // lines still waiting go first, so the file reads in order
                     val waiting = ArrayList<Entry>()
@@ -183,7 +183,10 @@ object LogFile {
     fun failed(what: String, e: Throwable) {
         // a cancelled job (the screen closed, the remote moved on) is not a failure, and it must go on cancelling
         if (e is kotlin.coroutines.cancellation.CancellationException) throw e
-        Timber.tag("MarqueeFail").w("$what failed: ${e.javaClass.simpleName}")
+        val line = "$what failed: ${e.javaClass.simpleName}"
+        Timber.tag("MarqueeFail").w(line)
+        // sending a report must not report itself
+        if (!what.startsWith("Diagnostics.") && !what.startsWith("LogReport.")) Diagnostics.problem(Diagnostics.Kind.ERROR, line)
     }
 
     /**

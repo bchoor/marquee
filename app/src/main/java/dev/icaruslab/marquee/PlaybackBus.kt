@@ -44,7 +44,7 @@ object PlaybackBus {
         Timber.tag("MarqueeLog").i("playback stop at ${positionMs / 1000}s of ${durationMs / 1000}s" + if (ended) " ended" else "")
         error?.let { e ->
             Timber.tag("MarqueeLog").w("player error: " + e.replace(LINK) { it.groupValues[1] }.take(200))
-            dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER)
+            dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER, e)
         }
         closing = JSONObject().apply {
             put("timeMs", positionMs); put("durationMs", durationMs)
