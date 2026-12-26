@@ -43,7 +43,8 @@ import timber.log.Timber
  * Scrub pictures made on the TV itself, for a film played from a link. It reads the film
  * through the player's one reader ([SourceReads]), so playback always goes first: only the film's index and
  * then one keyframe per picture are read, each read is cut the moment playback needs the line, and none starts
- * until the buffer is full again. The TV's own decoder turns each keyframe into a small JPEG, kept in memory.
+ * until the buffer is full again. A video decoder ([Pictures]: the TV's own, else one in software) turns each keyframe
+ * into a small JPEG, kept in memory.
  * One picture a minute comes first (nearest the spot being watched), then one every 10, 15 or 30 s as set.
  *
  * With a Marquee server: it is asked first, and a set it already has for this title and length is used as it
@@ -52,7 +53,7 @@ import timber.log.Timber
  * lost: the next play of the film, on any TV, starts from them and makes only the spots they lack.
  *
  * MKV: the Cues say where each keyframe's block is, down to the byte. Any other file (MP4, TS, ...): Media3's own
- * readers (an MP4's index knows every keyframe; a TS has none, so its reader searches). A TV with no decoder to spare:
+ * readers (an MP4's index knows every keyframe; a TS has none, so its reader searches). No decoder can read the film:
  * [onCannot]: the film has no scrub pictures. The server is never asked to make them. The film's address is never logged.
  */
 @OptIn(UnstableApi::class)
@@ -356,21 +357,16 @@ class ScrubMaker(
         }
         val indexBytes = reads.scrubBytes.get()
         log("index: $indexBytes bytes in ${reads.scrubOpens.get()} opens")
-        var gl: GlOut? = null
-        var codec: MediaCodec? = null
+        var decoder: Pictures? = null
         try {
             val w = keys.format.getInteger(MediaFormat.KEY_WIDTH)
             val h = keys.format.getInteger(MediaFormat.KEY_HEIGHT)
             if (w <= 0 || h <= 0) throw Cannot("no picture size")
-            gl = GlOut(WIDTH, (((WIDTH.toLong() * h / w).toInt() + 1) and 1.inv()).coerceAtLeast(2), keys.transfer)
-            codec = decoder(keys.format, gl.surface) ?: throw Cannot(
-                if (keys.format.getString(MediaFormat.KEY_MIME) == DV) "Dolby Vision profile 5, the TV's decoder is busy with playback"
-                else "no decoder to spare for ${keys.format.getString(MediaFormat.KEY_MIME)}")
-            make(keys, codec, gl, length, indexBytes, start, startReal)
+            val height = (((WIDTH.toLong() * h / w).toInt() + 1) and 1.inv()).coerceAtLeast(2)
+            decoder = Pictures(keys.format, height, keys.transfer)
+            make(keys, decoder, length, indexBytes, start, startReal)
         } finally {
-            try { codec?.stop() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
-            try { codec?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
-            gl?.release()
+            decoder?.close()
             keys.close()
         }
     }
@@ -385,7 +381,7 @@ class ScrubMaker(
         onPictures(ScrubThumbs.live(pics, real, unitMs, "This TV"))
     }
 
-    private fun make(keys: Keys, codec: MediaCodec, gl: GlOut, length: Long, indexBytes: Long, start: Array<ByteArray?>?, startReal: LongArray?) {
+    private fun make(keys: Keys, decoder: Pictures, length: Long, indexBytes: Long, start: Array<ByteArray?>?, startReal: LongArray?) {
         val n = (length / unitMs).toInt() + 1
         val pics = arrayOfNulls<ByteArray>(n)
         start?.let { for (i in 0 until minOf(n, it.size)) pics[i] = it[i] }
@@ -504,7 +500,7 @@ class ScrubMaker(
                             keyBytes += frame.size
                             frame.bytes.position(0).limit(frame.size)
                             decodes++
-                            val bitmap = decodeOne(codec, frame, gl)
+                            val bitmap = decoder.decode(frame)
                             if (bitmap == null) log("picture $i skipped: the decoder gave no frame (${frame.size} bytes)")
                             else if (blank(bitmap)) log("picture $i skipped: the decoder's frame is black (${frame.size} bytes)")
                             else {
@@ -1129,33 +1125,106 @@ class ScrubMaker(
 
     // ---- decoding ----
 
-    /** A decoder for [format] drawing into [surface]: the TV's hardware ones first, each tried in turn (the film itself holds one) */
-    private fun decoder(format: MediaFormat, surface: Surface): MediaCodec? {
-        val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-        // Dolby Vision profile 5: one try of the decoders that read it (the TV may have only one, held by playback)
-        val all = if (mime == DV) dvDecoders() else MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
-            !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+    /**
+     * The film's keyframes to pictures, by the first decoder that can: the TV's hardware ones (the film itself holds
+     * one, so a TV with no other has none to give), then Android's software ones, then our own (FFmpeg, H.264 and HEVC,
+     * any bit depth). A decoder that fails, or gives nothing for its first keyframe, is left and the next one takes the
+     * same keyframe. With none left there are no pictures ([Cannot]).
+     */
+    private inner class Pictures(private val format: MediaFormat, private val height: Int, private val transfer: Int) {
+        private val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+        /** The decoders not yet tried, by name; [OWN] is ours */
+        private val left: ArrayDeque<String>
+        private var codec: MediaCodec? = null
+        private var own = 0L
+        private var gl: GlOut? = null
+        /** The open decoder has given a picture: one keyframe it cannot read is then only that keyframe's fault */
+        private var works = false // why: not a step of the flow, only what this decoder has shown so far; a new decoder starts again
+
+        init {
+            // Dolby Vision profile 5: only the decoders that read it (the TV may have only one, held by playback)
+            val all = if (mime == DV) dvDecoders() else MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+                !info.isEncoder && !info.name.endsWith(".secure") && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+            }
+            fun software(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")
+            val ours = (mime == MediaFormat.MIMETYPE_VIDEO_AVC || mime == MediaFormat.MIMETYPE_VIDEO_HEVC) && SoftVideo.available
+            val names = all.map { it.name }.sortedBy { software(it) } + listOfNotNull(OWN.takeIf { ours })
+            // (debug builds: `setprop log.tag.ScrubOwn DEBUG` goes straight to ours, for the emulator check)
+            left = ArrayDeque(if (ours && dev.icaruslab.marquee.BuildConfig.DEBUG && Log.isLoggable("ScrubOwn", Log.DEBUG)) listOf(OWN) else names)
+            format.setInteger(MediaFormat.KEY_PRIORITY, 1)
+            if (!open()) throw Cannot(none())
         }
-        fun software(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.")
-        // hardware only: a software decoder would take this TV's CPU from playback. Debug builds (the emulator
-        // tests, which have no hardware decoder to spare) may fall back to software after the hardware ones
-        format.setInteger(MediaFormat.KEY_PRIORITY, 1)
-        val allowed = if (dev.icaruslab.marquee.BuildConfig.DEBUG) all.sortedBy { software(it.name) } else all.filterNot { software(it.name) }
-        for (info in allowed) {
-            var c: MediaCodec? = null
-            try {
-                c = MediaCodec.createByCodecName(info.name)
-                c.configure(format, surface, null, 0)
-                c.start()
-                log(if (mime == DV) "dv decoder: opened ${info.name}" else "decoder: ${info.name}")
-                return c
-            } catch (e: Throwable) {
-                log(if (mime == DV) "dv decoder: refused ${info.name} ${e.javaClass.simpleName}${(e as? MediaCodec.CodecException)?.let { " ${it.errorCode}" } ?: ""}"
-                    else "decoder ${info.name} refused: ${e.javaClass.simpleName}")
-                try { c?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
+
+        private fun none() = if (mime == DV) "Dolby Vision profile 5, the TV's decoder is busy with playback" else "no decoder for $mime"
+
+        private fun open(): Boolean {
+            while (true) {
+                val name = left.removeFirstOrNull() ?: return false
+                var c: MediaCodec? = null
+                try {
+                    val out = GlOut(WIDTH, height, transfer).also { gl = it }
+                    if (name == OWN) {
+                        own = SoftVideo.open(mime == MediaFormat.MIMETYPE_VIDEO_HEVC)
+                        check(own != 0L) { "no software decoder" }
+                    } else {
+                        c = MediaCodec.createByCodecName(name)
+                        c.configure(format, out.surface, null, 0)
+                        c.start()
+                        codec = c
+                    }
+                    works = false
+                    log("${if (mime == DV) "dv decoder: opened" else "decoder:"} $name")
+                    return true
+                } catch (e: Throwable) {
+                    log("decoder $name refused: ${e.javaClass.simpleName}${(e as? MediaCodec.CodecException)?.let { " ${it.errorCode}" } ?: ""}")
+                    try { c?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
+                    close()
+                }
             }
         }
-        return null
+
+        /** The picture of [frame]; null when no decoder makes one of it */
+        fun decode(frame: Frame): Bitmap? {
+            while (true) {
+                if (stopped) throw Stop()
+                var failed: String? = null
+                val got = try {
+                    codec?.let { decodeOne(it, frame, gl!!) } ?: if (own != 0L) decodeOwn(frame, gl!!) else null
+                } catch (e: Stop) { throw e } catch (e: InterruptedException) { throw e } catch (e: Exception) {
+                    failed = e.javaClass.simpleName
+                    null
+                }
+                if (got != null) { works = true; return got }
+                if (failed == null && works) return null
+                log("decoder failed: ${failed ?: "no picture"}")
+                close()
+                if (!open()) throw Cannot(none())
+            }
+        }
+
+        /** Our own decoder: it takes the parameter sets with the keyframe, and draws into the same surface */
+        private fun decodeOwn(frame: Frame, gl: GlOut): Bitmap? {
+            val sets = listOfNotNull(format.getByteBuffer("csd-0"), format.getByteBuffer("csd-1")).map { it.duplicate().apply { position(0) } }
+            val data = ByteBuffer.allocateDirect(sets.sumOf { it.remaining() } + frame.size)
+            sets.forEach { data.put(it) }
+            data.put(frame.bytes.duplicate().apply { position(0).limit(frame.size) })
+            gl.expect()
+            val trc = SoftVideo.decode(own, data, data.position(), gl.surface, WIDTH, height)
+            if (trc < 0) return null
+            // the stream's own transfer (FFmpeg's numbers: 16 is PQ, 18 HLG), as for the TV's decoders
+            gl.follow(if (trc == 16) MediaFormat.COLOR_TRANSFER_ST2084 else if (trc == 18) MediaFormat.COLOR_TRANSFER_HLG else 0)
+            return if (gl.await(2_000)) gl.grab() else null
+        }
+
+        /** Gives back the open decoder and its surface */
+        fun close() {
+            try { codec?.stop() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
+            try { codec?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
+            codec = null
+            if (own != 0L) { SoftVideo.close(own); own = 0L }
+            gl?.release()
+            gl = null
+        }
     }
 
     /** True when every sampled pixel is black to within 4 levels a channel (the colour conversion leaves a cast of 1): a decoder that hands back an empty buffer, not a dark scene (a scene has noise) */
@@ -1184,7 +1253,7 @@ class ScrubMaker(
         while (SystemClock.elapsedRealtime() < until) {
             if (stopped) throw Stop() // the film is ending: the decoder goes back at once, the next film may need it
             val out = c.dequeueOutputBuffer(info, 100_000)
-            if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { gl.follow(c.outputFormat); continue }
+            if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { c.outputFormat.let { if (it.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) gl.follow(it.getInteger(MediaFormat.KEY_COLOR_TRANSFER)) }; continue }
             if (out < 0) continue
             val show = info.size > 0 && got == null
             if (show) gl.expect()
@@ -1288,10 +1357,8 @@ class ScrubMaker(
             Timber.tag(SourceReads.TAG).i("colour: transfer $transfer from the $from, shader ${when (program) { toned -> "pq"; hlg -> "hlg"; else -> "plain" }}")
         }
 
-        /** The decoder's own output format: its transfer (read from the stream itself) wins over the container's */
-        fun follow(format: MediaFormat) {
-            if (!format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) return
-            val t = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER)
+        /** The transfer the decoder read from the stream itself ([t]; 0 when it says none): it wins over the container's */
+        fun follow(t: Int) {
             if (t == transfer || t == 0) return
             transfer = t
             pick("decoder")
@@ -1392,6 +1459,8 @@ class ScrubMaker(
         val SPACINGS = longArrayOf(10_000L, 15_000L, 30_000L)
         private const val COARSE_MS = 60_000L
         private const val DV = "video/dolby-vision"
+        /** Our own software decoder, in the list of decoders to try ([Pictures]) */
+        private const val OWN = "ffmpeg"
         /** Keyframes read at once while the maker has the line (paused, or playback's buffer full); one decoder takes them */
         /** Keyframes asked for in one request: several pictures a request, few requests */
         private const val BATCH = 4

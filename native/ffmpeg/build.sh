@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds libffmpegJNI.so into app/src/main/jniLibs: one small FFmpeg holding only what Marquee uses.
 #   - decoders: dca (DTS, DTS-HD) and truehd (TrueHD, Atmos), read by Media3's FFmpeg extension (ffmpeg_jni.cc)
+#   - video decoders: h264 and hevc, one keyframe at a time for the scrub pictures (vdec_jni.c), used only when the
+#     TV's own video decoders cannot make them
 #   - encoder: ac3 (the live Dolby Digital 5.1 encoder, ac3enc_jni.c)
 #   - swresample (the extension converts the decoded sound to 16-bit with it)
 # Every other format plays on the TV's own decoders, so nothing else is built in.
@@ -40,16 +42,17 @@ for ABI in $ABIS; do
       --extra-cflags="$SIZE_FLAGS" \
       --disable-everything --disable-programs --disable-doc --disable-network \
       --disable-avdevice --disable-avformat --disable-swscale --disable-postproc --disable-avfilter \
-      --enable-swresample --enable-decoder=dca,truehd --enable-encoder=ac3 \
+      --enable-swresample --enable-decoder=dca,truehd,h264,hevc --enable-encoder=ac3 \
       && make -j"$(nproc)" && make install) > "build-$ABI.log" 2>&1 || { tail -40 "build-$ABI.log"; exit 1; }
   fi
   mkdir -p "$APP/src/main/jniLibs/$ABI"
+  "$CC" -c -O2 -fPIC $SIZE_FLAGS -I"$OUT/include" "$HERE/vdec_jni.c" -o "$WORK/vdec_jni-$ABI.o"
   SO="$APP/src/main/jniLibs/$ABI/libffmpegJNI.so"
   "$CC++" -c -Os -fPIC $SIZE_FLAGS -fno-exceptions -fno-rtti -I"$OUT/include" "$HERE/ffmpeg_jni.cc" -o "$WORK/ffmpeg_jni-$ABI.o"
   "$CC" -c -Os -fPIC $SIZE_FLAGS -I"$OUT/include" "$HERE/ac3enc_jni.c" -o "$WORK/ac3enc_jni-$ABI.o"
   # only the JNI entry points stay visible; everything FFmpeg brings that they don't reach is dropped
-  "$CC" -shared -fPIC -o "$SO" "$WORK/ffmpeg_jni-$ABI.o" "$WORK/ac3enc_jni-$ABI.o" \
-    "$OUT/lib/libswresample.a" "$OUT/lib/libavcodec.a" "$OUT/lib/libavutil.a" -llog -lm \
+  "$CC" -shared -fPIC -o "$SO" "$WORK/ffmpeg_jni-$ABI.o" "$WORK/ac3enc_jni-$ABI.o" "$WORK/vdec_jni-$ABI.o" \
+    "$OUT/lib/libswresample.a" "$OUT/lib/libavcodec.a" "$OUT/lib/libavutil.a" -llog -lm -landroid \
     -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--version-script="$HERE/exports.map" \
     -Wl,-Bsymbolic -Wl,-z,max-page-size=16384
   "$TC/bin/llvm-strip" --strip-unneeded "$SO"

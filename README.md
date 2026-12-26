@@ -136,7 +136,7 @@ Profiles for everyone in the house with QR sign-in from your phone, My List and 
 | Part | What it is |
 |---|---|
 | `app/` | The TV app, in Kotlin: screens, player, sources, settings |
-| `native/ffmpeg/` | A custom FFmpeg build with only what the sound converter needs: the DTS and TrueHD decoders and the Dolby Digital encoder |
+| `native/ffmpeg/` | A custom FFmpeg build with only what Marquee needs: the DTS and TrueHD decoders and the Dolby Digital encoder for sound, and H.264 and HEVC decoders for scrub pictures on TVs that cannot make them themselves |
 | `server/` | The optional sidecar (marquee-server), in Go, shipped as a Docker container |
 | `tools/` | Scripts for building, releasing and checking screens on the emulator |
 
