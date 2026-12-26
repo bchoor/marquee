@@ -180,7 +180,20 @@ object LogFile {
 
     /** "host" of a stream address, for the log: never the path or query (they can carry keys) */
     /** A failure nobody sees on screen, logged with what failed and the error's kind (never its message, which can hold an address) */
-    fun failed(what: String, e: Throwable) { Timber.tag("MarqueeFail").w("$what failed: ${e.javaClass.simpleName}") }
+    fun failed(what: String, e: Throwable) {
+        // a cancelled job (the screen closed, the remote moved on) is not a failure, and it must go on cancelling
+        if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        Timber.tag("MarqueeFail").w("$what failed: ${e.javaClass.simpleName}")
+    }
+
+    /**
+     * A field a source may leave out, read with [read]: absent ("" or a JSON null) is normal and reads as null;
+     * a value that is there and can't be read is logged
+     */
+    fun <T> field(what: String, value: String?, read: (String) -> T): T? {
+        if (value.isNullOrEmpty() || value == "null") return null
+        return try { read(value) } catch (err: Exception) { failed(what, err); null } // why: an unreadable value reads as absent
+    }
 
     fun host(url: String): String = try { java.net.URI(url).host ?: "?" } catch (err: Exception) { LogFile.failed("LogFile.host", err); "?" } // why: an unreadable value reads as the default
 }

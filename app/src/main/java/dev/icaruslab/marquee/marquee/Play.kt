@@ -122,7 +122,7 @@ object Play : PlaybackBus.Listener {
     suspend fun info(type: String, id: String, videoId: String, poster: String, name: String): dev.icaruslab.marquee.PlayerControls.Info? = offMain {
         val m = Session.meta(type, id) ?: return@offMain null
         val ep = if (type == "series") m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId } else null
-        fun day(v: String) = try { java.time.LocalDate.parse(v.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) } catch (err: Exception) { LogFile.failed("Play.day", err); "" } // why: an unreadable value reads as the default
+        fun day(v: String) = LogFile.field("Play.day", v) { java.time.LocalDate.parse(it.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) }.orEmpty()
         fun cast(o: JSONObject?) = o?.optJSONArray("cast").strings().take(3).joinToString(", ")
         fun rating(v: String) = v.takeIf { it.isNotEmpty() && it != "null" && it != "0" }?.let { "★ $it" }.orEmpty()
         val show = m.optString("name").ifEmpty { name }

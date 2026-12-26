@@ -2129,7 +2129,7 @@ open class TitleActivity : PageActivity() {
     private fun upNextEpisode(): JSONObject? {
         val state = Play.library[item.id]?.optJSONObject("state")
         val lib = state?.optString("video_id")?.takeIf { it.isNotEmpty() && it != "null" }
-        val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (err: Exception) { LogFile.failed("TitleActivity.upNextEpisode", err); 0L } // why: an unreadable value reads as the default
+        val libAt = LogFile.field("TitleActivity.upNextEpisode", state?.optString("lastWatched")) { java.time.Instant.parse(it).toEpochMilli() } ?: 0L
         val spot = WatchState.latestEpisode(item.id)
         val last = if (spot != null && spot.second > libAt) spot.first else lib
         var at = episodes.indexOfFirst { it.optString("id") == last }
@@ -2259,7 +2259,7 @@ open class TitleActivity : PageActivity() {
         val left = minutesLeft(id)
         val day = ep.optString("released").take(10)
         // the air date, when the add-on has one
-        val aired = try { java.time.LocalDate.parse(day) } catch (err: Exception) { LogFile.failed("TitleActivity.episodeRow", err); null } // why: an unreadable value reads as the default
+        val aired = LogFile.field("TitleActivity.episodeRow", day) { java.time.LocalDate.parse(it) }
         val shown = aired?.format(DAY).orEmpty()
         val sub = when {
             aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
@@ -2361,7 +2361,7 @@ open class TitleActivity : PageActivity() {
         // an episode page asks for sources before its episodes are filled in, so the show's meta (cached) is read then
         val eps = episodes.ifEmpty { Session.meta(item.type, item.id)?.optJSONArray("videos").objects() }
         val airDay = eps.firstOrNull { it.optString("id") == videoId }?.optString("released").orEmpty().let { r ->
-            try { java.time.Instant.parse(r).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() } catch (err: Exception) { LogFile.failed("TitleActivity.thisEpisode", err); "" } // why: an unreadable value reads as the default
+            LogFile.field("TitleActivity.thisEpisode", r) { java.time.Instant.parse(it).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() }.orEmpty()
         }
         return list.filterNot { it.otherEpisode(s, e, airDay) }
     }
