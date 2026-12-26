@@ -7,8 +7,6 @@
   "preview_urls": false,
   "routes": [{ "pattern": "marquee-reports.icaruslab.dev", "custom_domain": true }],
   "kv_namespaces": [{ "binding": "REPORTS", "id": "51b20c41586e44fbae2f25e99f088ab1" }],
-  "ratelimits": [
-    { "name": "PER_CALLER", "namespace_id": "7101", "simple": { "limit": 6, "period": 60 } },
-    { "name": "ALL", "namespace_id": "7102", "simple": { "limit": 60, "period": 60 } }
-  ]
+  "durable_objects": { "bindings": [{ "name": "GATE", "class_name": "Gate" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gate"] }]
 }

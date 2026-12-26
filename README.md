@@ -154,7 +154,7 @@ New builds install over the old one. To build it yourself, run **Actions → Bui
 
 ## What Marquee is not
 
-Marquee hosts no content and ships with no add-ons. What you watch comes from the add-ons, libraries and playlists you choose to add. The app collects nothing: no analytics, ads or crash reporting (see the [privacy page](site/privacy.html)).
+Marquee hosts no content and ships with no add-ons. What you watch comes from the add-ons, libraries and playlists you choose to add. No analytics or ads, and nothing is sent to the developer unless you choose to send diagnostics (see the [privacy page](site/privacy.html)).
 
 ## Feedback and contributing
 

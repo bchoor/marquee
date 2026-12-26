@@ -47,7 +47,7 @@ object Diagnostics {
     private val sent = HashSet<Kind>()
     /** A failure the viewer has not been asked about yet */
     private var waiting: Kind? = null
-    private var asking = false
+    private var asking = false // why: one fact, the question is on screen; the flow's other state is `waiting`
     private val client by lazy { OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build() }
 
     fun init(application: Application) {
@@ -74,6 +74,7 @@ object Diagnostics {
         main.post {
             if (!available || kind in sent) return@post
             when {
+                // why: a time-out, not an order: the lines a failure sets off have no event that ends them
                 Prefs.on(ON, false) -> { sent += kind; main.postDelayed({ send(kind) }, SETTLE_MS) }
                 !Prefs.on(ASKED, false) -> { waiting = kind; askSoon() }
             }
@@ -84,6 +85,7 @@ object Diagnostics {
         if (waiting == null) return
         main.removeCallbacks(ask)
         // a moment's wait: a failed source is often followed by the next player at once
+        // why: a debounce: the next player's opening, if there is one, has no event to wait for
         main.postDelayed(ask, ASK_AFTER_MS)
     }
 
@@ -92,7 +94,7 @@ object Diagnostics {
         val a = front.get()
         if (asking || a == null || a is PlayerActivity || PlaybackBus.activePlayback != null || a.isFinishing) return@Runnable
         asking = true
-        var looking = false
+        var looking = false // why: local to one dialog: its dismissal opens the report and is no answer
         fun answer(yes: Boolean) {
             waiting = null
             Prefs.setOn(ASKED, true)

@@ -51,7 +51,7 @@ chk "Stream list" "Resolution|Must have|Sources per resolution|Largest 4K file|L
 chk Home "Pages|Continue watching first|Rows on Home|Hide what I've watched|Play the trailer in the banner"
 chk "Local library" "Media server|Media server account|Show Jellyfin rows on Home|Prefer my copy|Server address"
 chk "Live TV" "Channel playlist|Channel guide"
-chk App "Screensaver|Stream stats overlay|Send log|Version"
+chk App "Screensaver|Stream stats overlay|Send diagnostics|Version"
 res C10 $ok "rows as v0.2.49 minus Trakt app, TMDB key, Arrange rows$detail"
 
 # C7: Add-ons (5 up from App), first add-on, OK: the list; Move, Down, OK
