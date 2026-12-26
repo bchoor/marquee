@@ -134,13 +134,14 @@ internal class MkvFrontFirst(private val inner: Extractor) : Extractor by inner 
  * shown the file up to the Segment's end only. A Segment of unknown size, or a file that is not Matroska, passes through.
  */
 internal class MkvSegmentEnd(private val inner: Extractor) : Extractor by inner {
-    private var end = -1L
-    private var looked = false
+    /** Where the Segment ends (-1: no limit); null until the front has been looked at */
+    private var end: Long? = null
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
         // the loader's first read is at the front; later seeks keep what it found
-        if (!looked && input.position == 0L) { looked = true; end = segmentEnd(input) }
-        return inner.read(if (end < 0) input else MkvFrontFirst.Limited(input, end), seekPosition)
+        if (end == null && input.position == 0L) end = segmentEnd(input)
+        val e = end ?: -1L
+        return inner.read(if (e < 0) input else MkvFrontFirst.Limited(input, e), seekPosition)
     }
 
     private fun segmentEnd(input: ExtractorInput): Long {
