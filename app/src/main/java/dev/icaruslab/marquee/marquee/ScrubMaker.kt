@@ -1140,6 +1140,8 @@ class ScrubMaker(
         private var gl: GlOut? = null
         /** The open decoder has given a picture: one keyframe it cannot read is then only that keyframe's fault */
         private var works = false // why: not a step of the flow, only what this decoder has shown so far; a new decoder starts again
+        /** The decoder being tried or in use, for the log */
+        private var opened = ""
 
         init {
             // Dolby Vision profile 5: only the decoders that read it (the TV may have only one, held by playback)
@@ -1152,6 +1154,8 @@ class ScrubMaker(
             // (debug builds: `setprop log.tag.ScrubOwn DEBUG` goes straight to ours, for the emulator check)
             left = ArrayDeque(if (ours && dev.icaruslab.marquee.BuildConfig.DEBUG && Log.isLoggable("ScrubOwn", Log.DEBUG)) listOf(OWN) else names)
             format.setInteger(MediaFormat.KEY_PRIORITY, 1)
+            fun int(key: String) = if (format.containsKey(key)) format.getInteger(key) else -1
+            log("video: $mime profile ${int(MediaFormat.KEY_PROFILE)} level ${int(MediaFormat.KEY_LEVEL)} ${int(MediaFormat.KEY_WIDTH)}x${int(MediaFormat.KEY_HEIGHT)} transfer $transfer, decoders ${left.joinToString()}")
             if (!open()) throw Cannot(none())
         }
 
@@ -1161,14 +1165,19 @@ class ScrubMaker(
             while (true) {
                 val name = left.removeFirstOrNull() ?: return false
                 var c: MediaCodec? = null
+                opened = name
+                var stage = "GL"
                 try {
                     val out = GlOut(WIDTH, height, transfer).also { gl = it }
+                    stage = "open"
                     if (name == OWN) {
                         own = SoftVideo.open(mime == MediaFormat.MIMETYPE_VIDEO_HEVC)
                         check(own != 0L) { "no software decoder" }
                     } else {
                         c = MediaCodec.createByCodecName(name)
+                        stage = "configure"
                         c.configure(format, out.surface, null, 0)
+                        stage = "start"
                         c.start()
                         codec = c
                     }
@@ -1176,7 +1185,7 @@ class ScrubMaker(
                     log("${if (mime == DV) "dv decoder: opened" else "decoder:"} $name")
                     return true
                 } catch (e: Throwable) {
-                    log("decoder $name refused: ${e.javaClass.simpleName}${(e as? MediaCodec.CodecException)?.let { " ${it.errorCode}" } ?: ""}")
+                    log("decoder $name refused at $stage: ${why(e)}")
                     try { c?.release() } catch (_: Throwable) {} // why: cleanup: a failure to close changes nothing
                     close()
                 }
@@ -1191,12 +1200,12 @@ class ScrubMaker(
                 val got = try {
                     codec?.let { decodeOne(it, frame, gl!!) } ?: if (own != 0L) decodeOwn(frame, gl!!) else null
                 } catch (e: Stop) { throw e } catch (e: InterruptedException) { throw e } catch (e: Exception) {
-                    failed = e.javaClass.simpleName
+                    failed = why(e)
                     null
                 }
-                if (got != null) { works = true; return got }
+                if (got != null) { if (!works) log("first picture from $opened"); works = true; return got }
                 if (failed == null && works) return null
-                log("decoder failed: ${failed ?: "no picture"}")
+                log("decoder $opened failed to decode: ${failed ?: "no picture in time"}, handing over")
                 close()
                 if (!open()) throw Cannot(none())
             }
@@ -1215,6 +1224,10 @@ class ScrubMaker(
             gl.follow(if (trc == 16) MediaFormat.COLOR_TRANSFER_ST2084 else if (trc == 18) MediaFormat.COLOR_TRANSFER_HLG else 0)
             return if (gl.await(2_000)) gl.grab() else null
         }
+
+        /** An error in a few words, with the decoder's own code and note where it has them */
+        private fun why(e: Throwable) = e.javaClass.simpleName +
+            ((e as? MediaCodec.CodecException)?.let { " ${it.errorCode} ${it.diagnosticInfo}" } ?: "")
 
         /** Gives back the open decoder and its surface */
         fun close() {
@@ -1457,6 +1470,8 @@ class ScrubMaker(
         private const val WIDTH = 320
         /** The spacings the Preview pictures setting offers (ms); the first is the default */
         val SPACINGS = longArrayOf(10_000L, 15_000L, 30_000L)
+        /** Settings > Preview pictures is Off (the choice after the spacings): no picture is made, fetched or shown */
+        val off get() = Prefs.choice("scrub_pics", 0) == SPACINGS.size
         private const val COARSE_MS = 60_000L
         private const val DV = "video/dolby-vision"
         /** Our own software decoder, in the list of decoders to try ([Pictures]) */
