@@ -2363,7 +2363,7 @@ open class TitleActivity : PageActivity() {
         val airDay = eps.firstOrNull { it.optString("id") == videoId }?.optString("released").orEmpty().let { r ->
             LogFile.field("TitleActivity.thisEpisode", r) { java.time.Instant.parse(it).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() }.orEmpty()
         }
-        return list.filterNot { it.otherEpisode(s, e, airDay) }
+        return withContext(Dispatchers.Default) { list.filterNot { it.otherEpisode(s, e, airDay) } }
     }
 
     /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
@@ -2701,6 +2701,7 @@ open class TitleActivity : PageActivity() {
         } else if (load) loadSources() else {
             loadJob?.cancel()
             sources.clear(); counts.clear(); failed.clear()
+            forgetOrders()
             asking = 0
             pendingLoad = true
             render()
@@ -2739,6 +2740,7 @@ open class TitleActivity : PageActivity() {
         loadJob?.cancel()
         pendingLoad = false
         sources.clear(); counts.clear(); failed.clear()
+        forgetOrders()
         givenWay = false
         // another title (a collection's next film) brings its own filter; a title filtered before never gives way
         picked.clear()
@@ -2772,10 +2774,12 @@ open class TitleActivity : PageActivity() {
                 .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
             fun twin(gb: Int, file: String) = Source(addon("c", "Add-on C"), JSONObject().put("url", "http://10.0.2.2:8197/$file").put("name", "Add-on C\n1080p")
                 .put("title", "Film.1080p.WEB.mkv\n💾 $gb GB").put("behaviorHints", JSONObject().put("filename", "Film.1080p.WEB.mkv")))
-            merge(when (Prefs.text("test_providers")) { "download" -> listOf(slowOne); "twins" -> listOf(twin(9, "big.mp4"), twin(5, "small.mp4")); else -> list }) // why: debug builds only (BuildConfig.DEBUG gate), stand-ins for tools/screens/tests
-            Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
-            paintPlay()
-            if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+            loadJob = lifecycleScope.launch {
+                merge(when (Prefs.text("test_providers")) { "download" -> listOf(slowOne); "twins" -> listOf(twin(9, "big.mp4"), twin(5, "small.mp4")); else -> list }) // why: debug builds only (BuildConfig.DEBUG gate), stand-ins for tools/screens/tests
+                Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
+                paintPlay()
+                if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+            }
             return
         }
         // debug builds only: tools/screens/tests/daily-show.sh's stand-in add-on, its rows through the same episode filter.
@@ -2824,28 +2828,30 @@ open class TitleActivity : PageActivity() {
         // debug builds only: tools/screens/tests/file-runs.sh's cards, shaped as an add-on's streams with no running time
         if (BuildConfig.DEBUG) Prefs.text("test_no_runtime").takeIf { it.isNotEmpty() }?.let { base ->
             val a = Addon("$base/manifest.json", JSONObject().put("id", "test.noruntime").put("name", "marquee-server"))
-            // two cards with no running time (the second's release name says FRENCH) and a card whose title carries flags and a running time
-            merge(listOf("long.mkv" to "Test.Event.long.mkv", "short.mkv" to "Test.Event.FRENCH.short.mkv").map { (f, n) -> Source(a, JSONObject().put("url", "$base/$f").put("name", "Stand-in\nno runtime").put("title", "$n\n💾 14 MB")) } +
-                Source(Addon("$base/t/manifest.json", JSONObject().put("id", "test.flags").put("name", "Flags")), JSONObject().put("url", "$base/flags.mkv").put("name", "Flags\n1080p").put("title", "Test.Event.Flags.1080p.mkv\n⏱ 1h 30m 👤 5 💾 1 GB\n🇬🇧 / 🇮🇹")))
-            paintPlay()
+            loadJob = lifecycleScope.launch {
+                // two cards with no running time (the second's release name says FRENCH) and a card whose title carries flags and a running time
+                merge(listOf("long.mkv" to "Test.Event.long.mkv", "short.mkv" to "Test.Event.FRENCH.short.mkv").map { (f, n) -> Source(a, JSONObject().put("url", "$base/$f").put("name", "Stand-in\nno runtime").put("title", "$n\n💾 14 MB")) } +
+                    Source(Addon("$base/t/manifest.json", JSONObject().put("id", "test.flags").put("name", "Flags")), JSONObject().put("url", "$base/flags.mkv").put("name", "Flags\n1080p").put("title", "Test.Event.Flags.1080p.mkv\n⏱ 1h 30m 👤 5 💾 1 GB\n🇬🇧 / 🇮🇹")))
+                paintPlay()
+            }
             return
         }
         // debug builds only (R8 drops it from the release): tools/playback/playback.sh's two test sources
         if (BuildConfig.DEBUG) Prefs.text("test_sources").takeIf { it.isNotEmpty() }?.let { base ->
             // "testOrder" (fallback.sh): one stand-in per letter, all alike so the list keeps this order; each its own add-on name for the log
             val order = Prefs.text("test_order").split(',').filter { it.isNotEmpty() }
-            if (order.isNotEmpty()) {
-                merge(order.map { n -> Source(Addon("$base/manifest.json", JSONObject().put("id", "test-$n").put("name", "Stand-in $n")),
-                    JSONObject().put("url", "$base/s/$n").put("name", "Stand-in $n").put("title", "standin.$n.1080p.mp4")) })
+            loadJob = lifecycleScope.launch {
+                if (order.isNotEmpty()) {
+                    merge(order.map { n -> Source(Addon("$base/manifest.json", JSONObject().put("id", "test-$n").put("name", "Stand-in $n")),
+                        JSONObject().put("url", "$base/s/$n").put("name", "Stand-in $n").put("title", "standin.$n.1080p.mp4")) })
+                } else {
+                    val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
+                    merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
+                }
                 paintPlay()
+                // opened by a home-screen card (tools/screens/tests/watch-next.sh): it plays, as with real sources
                 if (autoplay) { autoplay = false; pick()?.let { play(it) } }
-                return
             }
-            val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
-            merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
-            paintPlay()
-            // opened by a home-screen card (tools/screens/tests/watch-next.sh): it plays, as with real sources
-            if (autoplay) { autoplay = false; pick()?.let { play(it) } }
             return
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
@@ -2865,9 +2871,7 @@ open class TitleActivity : PageActivity() {
                 }
                 if (got == null && "Replays" !in failed) failed["Replays"] = "timed out"
                 if (got != null) SourceCache.put(altKey, got)
-                asking--
-                if (!got.isNullOrEmpty()) counts["Replays"] = got.size
-                merge(got.orEmpty())
+                merge(got.orEmpty()) { asking--; if (!got.isNullOrEmpty()) counts["Replays"] = got.size }
                 playFirstAnswer()
             }
             // the maintainer's own Emby copies, matched by IMDb id, listed with the add-ons' sources
@@ -2878,9 +2882,7 @@ open class TitleActivity : PageActivity() {
                 }
                 if (got == null && EMBY !in failed) failed[EMBY] = "timed out"
                 if (got != null) SourceCache.put(embyKey, got)
-                asking--
-                if (!got.isNullOrEmpty()) counts[EMBY] = got.size
-                merge(got.orEmpty())
+                merge(got.orEmpty()) { asking--; if (!got.isNullOrEmpty()) counts[EMBY] = got.size }
                 playFirstAnswer()
             }
             val jobs = listOfNotNull(embyJob, altJob) + askers.map { a ->
@@ -2888,9 +2890,7 @@ open class TitleActivity : PageActivity() {
                     var http = "ok"
                     val cacheKey = "${a.id}|${t.type}|$id"
                     SourceCache.get(cacheKey)?.let { hit ->
-                        asking--
-                        if (hit.isNotEmpty()) counts[a.name] = hit.size
-                        merge(hit)
+                        merge(hit) { asking--; if (hit.isNotEmpty()) counts[a.name] = hit.size }
                         playFirstAnswer()
                         return@launch
                     }
@@ -2900,18 +2900,14 @@ open class TitleActivity : PageActivity() {
                     // the film after the chosen one was asked for already, in the background: its answer
                     val got = ahead.remove(cacheKey)?.let { try { it.await() } catch (err: Exception) { LogFile.failed("TitleActivity.ask", err); null } } ?: ask() // why: a failed early ask is asked again (ask())
                     if (got == null && http == "ok") http = "timed out"
-                    suspend fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
-                        // add-ons that search by words may list another film that merely ends in this title: drop it
-                        .filterNot { it.otherFilm(t.name) }
-                        .let { thisEpisode(it) }
+                    // add-ons that search by words may list another film that merely ends in this title: drop it
+                    suspend fun playableOf(list: List<Source>?) = thisEpisode(withContext(Dispatchers.Default) { list.orEmpty().filter { it.url.isNotEmpty() && !it.otherFilm(t.name) } })
                     val playable = playableOf(got)
-                    asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
                     val local = android.net.Uri.parse(a.base).host.let { it == "127.0.0.1" || it == "localhost" }
                     if (got == null && !local) failed[a.name] = http
-                    if (playable.isNotEmpty()) counts[a.name] = playable.size
                     if (playable.isNotEmpty()) SourceCache.put(cacheKey, playable)
-                    merge(playable)
+                    merge(playable) { asking--; if (playable.isNotEmpty()) counts[a.name] = playable.size }
                     playFirstAnswer()
                     // SerioussportSync answers in a few seconds with what it has ready, and asked again at once it searches
                     // live before answering: its later rows join this list as they come, no reopening
@@ -2919,13 +2915,9 @@ open class TitleActivity : PageActivity() {
                         asking++
                         paintHeading()
                         val more = playableOf(ask())
-                        asking--
-                        if (more.isNotEmpty()) {
-                            val all = (playable + more).distinctBy { it.same }
-                            counts[a.name] = all.size
-                            SourceCache.put(cacheKey, all)
-                        }
-                        merge(more)
+                        val all = if (more.isEmpty()) emptyList() else (playable + more).distinctBy { it.same }
+                        if (all.isNotEmpty()) SourceCache.put(cacheKey, all)
+                        merge(more) { asking--; if (all.isNotEmpty()) counts[a.name] = all.size }
                         paintPlay()
                         playFirstAnswer()
                     }
@@ -2948,19 +2940,53 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    private fun merge(got: List<Source>) = traced("mq.merge ${got.size}") {
-        val best = LinkedHashMap<String, Source>()
-        // one card per file, whichever add-on found it: a copy that plays beats one marked DOWN, then the better score
-        fun better(a: Source, b: Source): Boolean {
-            val da = DeadSources.isDead(a.key); val db = DeadSources.isDead(b.key)
-            return if (da != db) !da else a.score > b.score
+    /**
+     * Adds an answer to the list. Matching copies and ranking them run off the screen thread; only the result is
+     * painted there. Answers take turns, so none is lost when several arrive at once. [landed] runs on the screen
+     * thread just before the paint.
+     */
+    private suspend fun merge(got: List<Source>, landed: () -> Unit = {}) = merging.withLock {
+        val had = sources.toList()
+        val runtime = adapter.runtimeMin
+        val keeps = listOf("", Prefs.text("last_source:$videoId")).distinct()
+        val (list, ranks) = withContext(Dispatchers.Default) {
+            val best = LinkedHashMap<String, Source>()
+            // one card per file, whichever add-on found it: a copy that plays beats one marked DOWN, then the better score
+            fun better(a: Source, b: Source): Boolean {
+                val da = DeadSources.isDead(a.key); val db = DeadSources.isDead(b.key)
+                return if (da != db) !da else a.score > b.score
+            }
+            for (s in had + got) { val old = best[s.same]; if (old == null || better(s, old)) best[s.same] = s }
+            val list = best.values.sortedByDescending { it.score }
+            list to keeps.associateWith { Source.limited(list, runtime, it) }
         }
-        for (s in sources + got) { val old = best[s.same]; if (old == null || better(s, old)) best[s.same] = s }
-        sources.clear()
-        sources.addAll(best.values.sortedByDescending { it.score })
-        render()
-        if (sheetOpen) buildSheet()
+        // debug builds: says the answer reached the page, however fast (tools/screens/mainthread.sh)
+        if (BuildConfig.DEBUG) Timber.tag("Marquee").i("mq.merge ${got.size}: ${list.size} listed")
+        traced("mq.merge ${got.size}") {
+            sources.clear()
+            sources.addAll(list)
+            forgetOrders()
+            ranks.forEach { (keep, order) -> order(keep, runtime) { order } }
+            landed()
+            render()
+            if (sheetOpen) buildSheet()
+        }
     }
+
+    private val merging = kotlinx.coroutines.sync.Mutex()
+
+    /** [Source.limited] of [sources], worked out once: a paint asks for it many times over */
+    private val orders = HashMap<Pair<Int, String>, List<Source>>()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun forgetOrders() = orders.clear()
+
+    /** Kept until the screen thread's current work ends: settings and DOWN marks may differ after that */
+    private fun order(keep: String = "", runtime: Int = adapter.runtimeMin, make: () -> List<Source> = { Source.limited(sources, runtime, keep) }): List<Source> =
+        orders.getOrPut(runtime to keep) {
+            if (orders.isEmpty()) handler.postAtFrontOfQueue { forgetOrders() }
+            make()
+        }
 
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
@@ -2969,12 +2995,11 @@ open class TitleActivity : PageActivity() {
     private fun playingSource(): Source? =
         if (asOverlay && !downloading && dev.icaruslab.marquee.PlaybackBus.player != null) Play.playingSource?.let { Source.copyOf(sources, it.key, it.sizeBytes.toLong()) } else null
 
-    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingSource()?.key ?: Prefs.text("last_source:$videoId")).let { l ->
-        if (!downloading) l
+    private fun ranked(): List<Source> =
+        if (!downloading) order(playingSource()?.key ?: Prefs.text("last_source:$videoId"))
         // Download: the usual order, DTS last
-        else l.sortedWith(compareByDescending<Source> { it.resTier }
+        else Source.limited(releases).sortedWith(compareByDescending<Source> { it.resTier }
             .thenBy { it.audio.startsWith("DTS") })
-    }
 
     private fun render() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
@@ -3094,7 +3119,7 @@ open class TitleActivity : PageActivity() {
             return
         }
         statusLine.visibility = View.GONE
-        val total = Source.limited(listed()).size
+        val total = order().size
         val note = when {
             sources.isEmpty() && (asking > 0 || pendingLoad) -> "Finding sources…"
             sources.isEmpty() && failed.isNotEmpty() -> "None found  ·  " + failed.entries.joinToString("  ·  ") { "${short(it.key)} failed" }
@@ -3190,7 +3215,7 @@ open class TitleActivity : PageActivity() {
 
     /** What Play plays: when resuming, the source you were watching last (if it's still offered), else the best one */
     private fun pick(): Source? {
-        val order = Source.limited(sources, adapter.runtimeMin)
+        val order = order()
         val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
         // the source you used last for this film or episode, whenever it's still offered, else the best
         // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
@@ -3224,7 +3249,7 @@ open class TitleActivity : PageActivity() {
         val next = nextEpisode()
         val t = target
         // the sources a dead one falls back on, in the order Play would take them (pick's own order)
-        val order = Source.limited(sources, adapter.runtimeMin).let { l -> l.filter { matches(it) }.ifEmpty { l } }
+        val order = order().let { l -> l.filter { matches(it) }.ifEmpty { l } }
         fun go(from: Long) = lifecycleScope.launch {
             Play.candidates = order
             Play.titleMs = adapter.runtimeMin * 60_000L

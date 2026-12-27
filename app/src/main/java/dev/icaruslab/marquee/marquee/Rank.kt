@@ -224,10 +224,10 @@ class Source(val addon: Addon, val json: JSONObject) {
      * (after any [tags] or "www.site.org -"); a file that doesn't carry the title at all is kept (alt titles).
      */
     fun otherFilm(title: String): Boolean {
-        fun norm(s: String) = " " + s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() + " "
+        fun norm(s: String) = " " + s.lowercase().replace(NOT_WORDS, " ").trim() + " "
         val t = norm(title)
         if (t.isBlank()) return false
-        val f = norm(fileName.replace(Regex("""^\s*(\[[^\]]*\]\s*|www\.\S+\s*-?\s*)+""", RegexOption.IGNORE_CASE), ""))
+        val f = norm(fileName.replace(SITE_TAGS, ""))
         val at = f.indexOf(t)
         return at > 0
     }
@@ -281,6 +281,8 @@ class Source(val addon: Addon, val json: JSONObject) {
     init { if (dev.icaruslab.marquee.BuildConfig.DEBUG) MainWatch.note("mq.parse", System.nanoTime() - readStart) }
 
     companion object {
+        private val NOT_WORDS = Regex("""[^\p{L}\p{N}]+""")
+        private val SITE_TAGS = Regex("""^\s*(\[[^\]]*\]\s*|www\.\S+\s*-?\s*)+""", RegexOption.IGNORE_CASE)
         /**
          * The source a saved or playing pick means. Same-named files of different sizes share a [key], so the size tells
          * them apart; with no size kept (an older pick) or none matching, the first with the key.
