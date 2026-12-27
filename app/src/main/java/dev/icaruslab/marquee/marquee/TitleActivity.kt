@@ -1677,7 +1677,7 @@ open class TitleActivity : PageActivity() {
             if (s == season) chosen = list.size
             // the remote on a season shows it, as on a tab
             list += dev.icaruslab.marquee.marquee.skin.Anchors.Anchor(if (s == 0) "Specials" else "Season $s", n,
-                focus = { if (s != season) { showSeason(s); paintSeasonList() } }, pick = { if (s != season) { showSeason(s); paintSeasonList() } })
+                focus = { if (s != season) { showSeason(s); paintSeasonList() } }, pick = { if (s != season) { showSeason(s); paintSeasonList() } }, hold = { v -> seasonHeld(seasons.indexOf(s), v) })
             // a long season: its blocks of 100 under it, each a jump in the one list
             if (s == season && n > BLOCK) for (start in 0 until n step BLOCK) {
                 list += dev.icaruslab.marquee.marquee.skin.Anchors.Anchor("${start + 1}–${minOf(start + BLOCK, n)}", small = true,
@@ -2621,7 +2621,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Hold OK on a season chip: the whole season watched or not, in one go */
+    /** Hold OK on a season (its chip, or its line in the drawer): the whole season watched or not, in one go */
     private fun seasonHeld(i: Int, v: View) {
         val s = seasons.getOrNull(i)?.takeIf { it >= 0 } ?: return
         QuickMenu.menu(this, v, listOf(
@@ -2629,7 +2629,8 @@ open class TitleActivity : PageActivity() {
             QuickMenu.Entry(Icons.watched(true), "Mark season unwatched") { markSeason(s, false) }))
     }
 
-    /** Every episode of season [s] watched or not, here and on Trakt; UP NEXT then moves to the first one not watched */
+    /** Every episode of season [s] watched or not, here and on Trakt; UP NEXT then moves to the first one not watched.
+     *  In the drawer the remote and the list stay on the season that was held. */
     private fun markSeason(s: Int, on: Boolean) {
         val ids = episodes.filter { it.optInt("season") == s }.map { it.optString("id") }
         for (id in ids) {
@@ -2646,10 +2647,10 @@ open class TitleActivity : PageActivity() {
         if (LogFile.debugLogging) Timber.tag("Marquee").d("show: season $s ${if (on) "watched" else "unwatched"}, ${ids.size} episodes")
         val next = upNextEpisode()
         if (next != null) {
-            season = next.optInt("season")
+            season = if (matinee) s else next.optInt("season")
             showSeason(season, full = true)
             select(next.optString("id"))
-            rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) }
+            if (!matinee) rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) }
         } else showSeason(season, full = true)
         paintPlay()
     }
