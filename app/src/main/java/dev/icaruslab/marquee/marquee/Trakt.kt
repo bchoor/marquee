@@ -74,6 +74,9 @@ object Trakt {
     /** The current profile's Trakt name; "" when it isn't signed in here */
     val userName get() = if (available) token(Extensions.profile)?.user.orEmpty() else ""
 
+    /** [profile]'s Trakt name; "" when it isn't signed in here */
+    fun nameOf(profile: String) = token(profile)?.user.orEmpty()
+
     /** A profile's Trakt picture ("" = the main profile); "" when none is known */
     fun avatar(profile: String) = Prefs.text("trakt_avatar:$profile")
 
@@ -491,7 +494,8 @@ object Trakt {
     // ---- Watch state (WatchState.refresh) ----
 
     /** [cards]: the paused spots as Continue watching cards (newest first), with when each was paused, so a title only Trakt knows still shows */
-    class Progress(val playback: List<Triple<String, Float, Long>>, val playbackIds: Map<String, Long>, val watched: Set<String>, val cards: List<Pair<Item, Long>> = emptyList())
+    /** [complete]: false when the history is longer than was read, so a title missing from [watched] says nothing */
+    class Progress(val playback: List<Triple<String, Float, Long>>, val playbackIds: Map<String, Long>, val watched: Set<String>, val cards: List<Pair<Item, Long>> = emptyList(), val complete: Boolean = true)
 
     /** The profile's paused spots (id, 0..1, when) and watched films and episodes; null when Trakt didn't answer */
     suspend fun progress(): Progress? = withContext(Dispatchers.IO) {
@@ -536,6 +540,8 @@ object Trakt {
             if (m.code != 200) return@withContext null
             JSONArray(m.body).let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.optJSONObject("movie")?.optJSONObject("ids")?.optString("imdb")?.takeIf { it.startsWith("tt") }?.let(watched::add) }
             // episodes from the history, page by page
+            // why: set by the one loop below, not the state of a flow
+            var complete = false
             for (page in 1..40) {
                 val a = user("GET", "/sync/history/episodes?limit=500&page=$page") ?: return@withContext null
                 if (a.code != 200) return@withContext null
@@ -546,9 +552,9 @@ object Trakt {
                     val e = o.optJSONObject("episode") ?: continue
                     if (tt.startsWith("tt")) watched += "$tt:${e.optInt("season")}:${e.optInt("number")}"
                 }
-                if (arr.length() < 500) break
+                if (arr.length() < 500) { complete = true; break }
             }
-            Progress(spots.sortedByDescending { it.third }, pids, watched, cards.sortedByDescending { it.second })
+            Progress(spots.sortedByDescending { it.third }, pids, watched, cards.sortedByDescending { it.second }, complete)
         } catch (err: Exception) { LogFile.failed("Trakt.progress", err); null } // why: no answer leaves this part out; the screen shows what it has
     }
 }

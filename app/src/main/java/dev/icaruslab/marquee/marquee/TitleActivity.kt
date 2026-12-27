@@ -3654,6 +3654,12 @@ open class TitleActivity : PageActivity() {
         }
     }
 
+    /** Watched marks changed elsewhere: the page's ticks again */
+    private fun paintMarks() {
+        if (mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season, full = true)
+        if (mode == Mode.COLLECTION && films.isNotEmpty()) paintFilms()
+    }
+
     override fun onResume() {
         super.onResume()
         if (!::playButton.isInitialized || asOverlay) return
@@ -3663,7 +3669,8 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
         // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
-        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season, full = true) }
+        lifecycleScope.launch { if (WatchState.refresh()) paintMarks() }
+        lifecycleScope.launch { if (AccountWatched.read()) paintMarks() }
         // back from the player: the rows' progress and ticks, rebuilt only around the episode played (the page is kept)
         when (mode) {
             Mode.SHOW -> if (episodes.isNotEmpty()) showSeason(season)

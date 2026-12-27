@@ -345,6 +345,26 @@ object Nuvio {
     }
 
     // ---- Watched marks (sync_*_watched_items, as Nuvio's own apps keep them) ----
+    /** The profile's watched films ("tt…") and episodes ("tt…:season:episode"), every page of them */
+    suspend fun watched(key: String): Set<String> = withContext(Dispatchers.IO) {
+        val out = HashSet<String>()
+        var page = 1
+        while (true) {
+            val rows = JSONArray(rpc("sync_pull_watched_items", JSONObject().put("p_profile_id", profileId(key)).put("p_page", page).put("p_page_size", WATCHED_PAGE)))
+            for (i in 0 until rows.length()) {
+                val o = rows.optJSONObject(i) ?: continue
+                val id = o.optString("content_id").takeIf { it.startsWith("tt") } ?: continue
+                if (!o.isNull("season") && !o.isNull("episode")) out += "$id:${o.optInt("season")}:${o.optInt("episode")}"
+                else if (o.optString("content_type") == "movie") out += id
+            }
+            if (rows.length() < WATCHED_PAGE) break
+            page++
+        }
+        out
+    }
+    /** As Nuvio's own app asks: under the server's row limit, so a short page is the last */
+    private const val WATCHED_PAGE = 900
+
     /** One queued change of [AccountWatched]: films or episodes of a title watched or not */
     suspend fun setWatched(job: JSONObject) {
         val id = job.getString("id")

@@ -473,7 +473,13 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         val library = async { try { Play.readLibrary() } catch (err: Exception) { LogFile.failed("HomeActivity.fillOwn", err); null } }
         val progress = async { if (Trakt.signedIn || MarqueeServer.connected) WatchState.refresh() }
         val list = async { if (Play.listSource != "stremio") withTimeoutOrNull(20_000) { Play.refreshList() } }
-        library.await()?.let { lib -> Play.library = lib.associateBy { it.optString("_id") }.toMutableMap() }
+        val lib = library.await()
+        // marks made in the account's other apps: read on its own, so the rows never wait for a long history.
+        // A Stremio library's are taken off it now, before its entries become the screens' to change
+        val stremio = lib?.takeUnless { Nuvio.signedIn && !Extensions.isStremio(Extensions.profile) }
+            ?.let { offMain { AccountWatched.marks(it) } }
+        lifecycleScope.launch { if (AccountWatched.read(stremio)) placeOwn() }
+        lib?.let { Play.library = it.associateBy { e -> e.optString("_id") }.toMutableMap() }
         progress.await(); list.await()
         placeOwn()
     }
