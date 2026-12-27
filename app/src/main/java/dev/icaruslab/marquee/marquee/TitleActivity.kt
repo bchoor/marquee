@@ -2647,10 +2647,10 @@ open class TitleActivity : PageActivity() {
         if (LogFile.debugLogging) Timber.tag("Marquee").d("show: season $s ${if (on) "watched" else "unwatched"}, ${ids.size} episodes")
         val next = upNextEpisode()
         if (next != null) {
-            season = if (matinee) s else next.optInt("season")
+            season = if (matinee) s else next.optInt("season") // why: the drawer's season menu leaves the remote on its season
             showSeason(season, full = true)
             select(next.optString("id"))
-            if (!matinee) rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) }
+            if (!matinee) rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) } // why: the drawer's season menu leaves the remote on its season
         } else showSeason(season, full = true)
         paintPlay()
     }
