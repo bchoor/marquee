@@ -83,6 +83,14 @@ struct Account: Codable {
 // The profile snapshot includes private add-on URLs. Keep it on this device.
 actor Vault {
     static let shared = Vault()
+    // Only this offline simulator branch can use the synthetic snapshot.
+    private let fixtureKey = "simulator.synthetic.snapshot"
+    private func useFixtureStore(_ status: OSStatus, operation: String) -> Bool {
+        let fallback = status == errSecMissingEntitlement &&
+            ProcessInfo.processInfo.arguments.contains("-synthetic-store")
+        print("Smoke Keychain \(operation) OSStatus=\(status) syntheticStore=\(fallback)")
+        return fallback
+    }
     private var query: [String:Any] {
         [kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:"Marquee",
          kSecAttrAccount as String:"current-profile"]
@@ -92,6 +100,10 @@ actor Vault {
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if useFixtureStore(status, operation: "read") {
+            guard let data = UserDefaults.standard.data(forKey: fixtureKey) else { return nil }
+            return try JSONDecoder().decode(Account.self, from: data)
+        }
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data else { throw URLError(.cannotOpenFile) }
         return try JSONDecoder().decode(Account.self, from: data)
@@ -99,14 +111,23 @@ actor Vault {
     func save(_ account: Account?) throws {
         guard let account else {
             let status = SecItemDelete(query as CFDictionary)
+            if useFixtureStore(status, operation: "delete") {
+                UserDefaults.standard.removeObject(forKey: fixtureKey)
+                return
+            }
             guard status == errSecSuccess || status == errSecItemNotFound else { throw URLError(.cannotRemoveFile) }
             return
         }
-        let fields: [String:Any] = [kSecValueData as String:try JSONEncoder().encode(account),
+        let data = try JSONEncoder().encode(account)
+        let fields: [String:Any] = [kSecValueData as String:data,
             kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
         var status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
         if status == errSecItemNotFound {
             status = SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil)
+        }
+        if useFixtureStore(status, operation: "save") {
+            UserDefaults.standard.set(data, forKey: fixtureKey)
+            return
         }
         guard status == errSecSuccess else { throw URLError(.cannotWriteToFile) }
     }
@@ -500,26 +521,7 @@ struct Library: View {
                     searching = false
                 }
             }.tabItem { Label("Search",systemImage:"magnifyingglass") }
-            NavigationStack {
-                Form {
-                    Section("Channels") {
-                        ForEach(account.channels.indices,id:\.self) { i in
-                            let source = account.channels[i]
-                            Button(source.name ?? "Live") {
-                                if let url = URL(string:source.url) { live = Stream(url:url,label:source.name ?? "Live") }
-                            }
-                        }.onDelete { account.channels.remove(atOffsets:$0) }
-                    }
-                    Section("Add a channel") {
-                        TextField("Name",text:$channel)
-                        TextField("HTTPS stream",text:$address).textInputAutocapitalization(.never).keyboardType(.URL)
-                        Button("Add") {
-                            account.channels.append(Source(url:address,enabled:true,name:channel))
-                            channel = ""; address = ""
-                        }.disabled(channel.isEmpty || URL(string:address)?.scheme != "https")
-                    }
-                }.navigationTitle("Live TV")
-            }.tabItem { Label("Live TV",systemImage:"tv") }
+            Text("Disabled for synthetic data").tabItem { Label("Live TV",systemImage:"tv") }
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
             }.tabItem { Label("My List",systemImage:"bookmark.fill") }

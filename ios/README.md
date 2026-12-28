@@ -11,12 +11,12 @@ conditions. It cannot establish real service compatibility or device readiness.
 
 Run from the checkout root on a Mac with Xcode. Use the exact identifiers
 for an installed iPhone model and available iOS runtime from the first two
-commands. The example assumes iPhone 16 and iOS 27.3 are installed.
+commands. The example assumes iPhone 18 Pro and iOS 27.3 are installed.
 
 ```sh
 xcrun simctl list devicetypes
 xcrun simctl list runtimes
-TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-16
+TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro
 RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-27-3
 DIR=$(mktemp -d)
 UDID=$(xcrun simctl create MarqueeSmoke "$TYPE" "$RUNTIME")
@@ -30,13 +30,32 @@ xcodebuild -project ios/Marquee.xcodeproj -scheme Marquee -configuration Debug \
   test -s "$PRODUCT/signal.mp4" &&
   xcrun simctl bootstatus "$UDID" -b &&
   xcrun simctl install "$UDID" "$PRODUCT" &&
-  xcrun simctl launch "$UDID" "$APP"
+  xcrun simctl launch --console "$UDID" "$APP"
 ```
 
 Stop if the command fails. Inspect the build log and preserve the first error.
 Open Simulator and select the new MarqueeSmoke device for manual checks.
 Capture each stage with `xcrun simctl io "$UDID" screenshot "$DIR/stage.png"`,
 changing the filename each time. Record the runtime, git revision and launch PID.
+
+## Keychain diagnosis
+
+Keep the console open. Use another terminal with the printed UDID and DIR
+and the same APP variable for captures and relaunches. Record only the
+Smoke Keychain lines. A fresh empty Keychain should return -25300. If read
+returns -34018 (missing entitlement), record the alert and terminate the
+app. For this case only, add the following argument on every launch
+
+```sh
+xcrun simctl terminate "$UDID" "$APP"
+xcrun simctl launch --console "$UDID" "$APP" -synthetic-store
+```
+
+Confirm syntheticStore=true on the affected operations. This permits only
+fixture data in simulator preferences when Keychain reports missing entitlement.
+Live channel input is disabled. Report such a run as simulated persistence.
+It does not verify Keychain. Other errors remain visible and require diagnosis.
+Never change signing or add an entitlement to reproduce this check.
 
 ## Checks
 
@@ -57,7 +76,7 @@ changing the filename each time. Record the runtime, git revision and launch PID
 8. Disconnect in Profile and confirm. Relaunch again and expect onboarding.
 
 ```sh
-xcrun simctl terminate "$UDID" "$APP" && xcrun simctl launch "$UDID" "$APP"
+xcrun simctl terminate "$UDID" "$APP" && xcrun simctl launch --console "$UDID" "$APP"
 ```
 
 When finished, run `xcrun simctl shutdown "$UDID"`. Report skipped steps separately.
