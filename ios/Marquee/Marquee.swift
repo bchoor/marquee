@@ -141,6 +141,7 @@ actor API {
     private var nonce = ""
     private let rpc = "/rest/v1/rpc/"
     private var polls = 0
+    private struct Attempt: Decodable { let p_profile_id: Int; let p_pin: String }
     private func read<T: Decodable>(_ request: URLRequest) async throws -> T {
         guard let url = request.url, url.scheme == "https" else { throw URLError(.badURL) }
         // Stop at the transport boundary. Unknown requests never reach the network.
@@ -161,7 +162,6 @@ actor API {
         case rpc+"sync_pull_profile_locks":
             json = #"[{"profile_index":2,"pin_enabled":true}]"#
         case rpc+"verify_profile_pin":
-            struct Attempt: Decodable { let p_profile_id: Int; let p_pin: String }
             let attempt = try JSONDecoder().decode(Attempt.self, from: request.httpBody ?? Data())
             let ok = attempt.p_profile_id == 2 && attempt.p_pin == "1234"
             json = ok ? #"[{"unlocked":true}]"# : #"[{"unlocked":false}]"#
