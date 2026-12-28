@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#if !targetEnvironment(simulator)
+#error("Simulator fixture only")
+#endif
 import Foundation
 import SwiftUI
 import AVKit
@@ -111,19 +114,57 @@ actor Vault {
 
 actor API {
     static let shared = API()
-    private let host = "https://api.nuvio.tv"
-    private let session = URLSession(configuration: .ephemeral)
+    private let host = "https://fixture.invalid"
     private var key = ""
     private var access = ""
     private var nonce = ""
     private let rpc = "/rest/v1/rpc/"
+    private var polls = 0
     private func read<T: Decodable>(_ request: URLRequest) async throws -> T {
-        guard request.url?.scheme == "https" else { throw URLError(.badURL) }
-        let (data,response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+        guard let url = request.url, url.scheme == "https" else { throw URLError(.badURL) }
+        // Stop at the transport boundary. Unknown requests never reach the network.
+        let json: String
+        switch url.path {
+        case "/.well-known/nuvio":
+            json = #"{"backend_url":"https://fixture.invalid","publishable_key":"sample"}"#
+        case rpc+"start_device_login_session":
+            polls = 0
+            json = #"[{"device_code":"sample","user_code":"TEST-1234","poll_interval_seconds":4}]"#
+        case rpc+"poll_tv_login_session":
+            polls += 1
+            json = polls < 2 ? #"[{"status":"pending"}]"# : #"[{"status":"approved"}]"#
+        case "/functions/v1/tv-logins-exchange":
+            json = #"{"access_token":"sample"}"#
+        case rpc+"sync_pull_profiles":
+            json = #"[{"profile_index":1,"name":"Guest"},{"profile_index":2,"name":"Studio","uses_primary_addons":true}]"#
+        case rpc+"sync_pull_profile_locks":
+            json = #"[{"profile_index":2,"pin_enabled":true}]"#
+        case rpc+"verify_profile_pin":
+            struct Attempt: Decodable { let p_profile_id: Int; let p_pin: String }
+            let attempt = try JSONDecoder().decode(Attempt.self, from: request.httpBody ?? Data())
+            let ok = attempt.p_profile_id == 2 && attempt.p_pin == "1234"
+            json = ok ? #"[{"unlocked":true}]"# : #"[{"unlocked":false}]"#
+        case rpc+"get_sync_owner":
+            json = #""00000000-0000-4000-8000-000000000001""#
+        case "/rest/v1/addons":
+            guard url.query?.contains("profile_id=eq.1") == true else { throw URLError(.badURL) }
+            json = #"[{"name":"Lab","url":"https://fixture.invalid/manifest.json","enabled":true},{"name":"Off","url":"https://off.invalid/manifest.json","enabled":false}]"#
+        case rpc+"sync_pull_library":
+            json = #"[{"content_id":"signal","content_type":"movie","name":"Signal"}]"#
+        case rpc+"sync_pull_watch_progress":
+            json = #"[{"content_id":"signal","position":60000,"duration":100000}]"#
+        case "/manifest.json":
+            json = #"{"name":"Lab","catalogs":[{"id":"demo","name":"Samples","type":"movie"}]}"#
+        case "/catalog/movie/demo.json", "/catalog/movie/top.json", "/catalog/movie/top/search=Signal.json":
+            json = #"{"metas":[{"id":"signal","type":"movie","name":"Signal"}]}"#
+        case "/catalog/series/top.json", "/catalog/series/top/search=Signal.json":
+            json = #"{"metas":[]}"#
+        case "/stream/movie/signal.json":
+            json = #"{"streams":[{"url":"https://fixture.invalid/signal.mp4","name":"Pattern"}]}"#
+        default:
+            throw URLError(.unsupportedURL)
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        return try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
     private func call<T: Decodable>(_ path: String, _ body: [String:Any]? = [:]) async throws -> T {
         guard let url = URL(string: host + path) else { throw URLError(.badURL) }
@@ -145,7 +186,7 @@ actor API {
         access = ""
         nonce = UUID().uuidString
         let tickets: [Ticket] = try await call(rpc+"start_device_login_session",
-            ["p_device_nonce":nonce, "p_redirect_base_url":"https://nuvio.tv/link",
+            ["p_device_nonce":nonce, "p_redirect_base_url":"https://fixture.invalid/link",
              "p_device_type":"tv", "p_device_name":"Marquee iPhone"])
         guard let ticket = tickets.first else { throw URLError(.badServerResponse) }
         return ticket
@@ -199,7 +240,7 @@ actor API {
         return Account(profile:profile, sources:rows.filter { $0.enabled != false }, saved:library,
                        progress:latest, recent:[])
     }
-    private let metadata = Source(url:"https://v3-cinemeta.strem.io",enabled:true,name:"Cinemeta")
+    private let metadata = Source(url:"https://metadata.invalid",enabled:true,name:"Cinemeta")
     private func fetch<T:Decodable>(_ source:Source, _ parts:[String]) async throws -> T {
         guard var u = URLComponents(string:source.url), u.scheme == "https", u.host != nil,
               u.user == nil, u.password == nil else { throw URLError(.badURL) }
@@ -332,14 +373,12 @@ struct Connect: View {
                             .foregroundStyle(.secondary)
                         if busy { ProgressView() }
                     } else if let ticket {
-                        Text("Enter this code at nuvio.tv/link").foregroundStyle(.secondary)
+                        Text("Synthetic activation code").foregroundStyle(.secondary)
                         Text(ticket.user_code).font(.system(.largeTitle,design:.monospaced).bold()).textSelection(.enabled)
-                        Link("Approve on Nuvio", destination:approvalLink(ticket))
-                            .buttonStyle(.borderedProminent)
-                        Text("Return to Marquee after approving.").foregroundStyle(.secondary)
+                        Text("Simulation • auto-approval")
                     } else if busy { ProgressView() }
                     else {
-                        Text("Bring your Nuvio add-ons to your iPhone.").foregroundStyle(.secondary)
+                        Text("Simulator • synthetic data only").foregroundStyle(.secondary)
                         Button("Connect Nuvio") { attempt += 1 }.buttonStyle(.borderedProminent)
                     }
                     if !message.isEmpty { Text(message) }
@@ -376,10 +415,6 @@ struct Connect: View {
             Button("Unlock") { if let selected { choose(selected,pin) }; pin = "" }
             Button("Cancel",role:.cancel) { pin = "" }
         }
-    }
-    func approvalLink(_ code:Ticket) -> URL {
-        if let url = code.verification_uri_complete, url.scheme == "https", url.host == "nuvio.tv" { return url }
-        return URL(string:"https://nuvio.tv/link")!
     }
     func choose(_ profile:Profile,_ pin:String?) {
         busy = true
@@ -664,7 +699,11 @@ struct Player: View {
             let audio = AVAudioSession.sharedInstance()
             try? audio.setCategory(.playback,mode:.moviePlayback)
             try? audio.setActive(true)
-            let item = AVPlayerItem(url:url)
+            guard let media = Bundle.main.url(forResource:"signal",withExtension:"mp4") else {
+                failed = true
+                return
+            }
+            let item = AVPlayerItem(url:media)
             player.replaceCurrentItem(with:item)
             if start > 0 { await player.seek(to:CMTime(seconds:start,preferredTimescale:600)) }
             guard !Task.isCancelled else { return }
