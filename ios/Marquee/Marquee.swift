@@ -7,6 +7,31 @@ import SwiftUI
 import AVKit
 import Security
 
+// Exercise view tasks and the native player without host input permissions.
+private enum Smoke {
+    #if DEBUG && targetEnvironment(simulator)
+    static let enabled = ProcessInfo.processInfo.arguments.contains("-run-smoke")
+    #else
+    static let enabled = false
+    #endif
+    static let restore = enabled && ProcessInfo.processInfo.arguments.contains("-check-resume")
+    private static let writer = DispatchQueue(label: "fixture.events")
+    static func log(_ event: String) {
+        guard enabled else { return }
+        writer.async {
+            let name = restore ? "restore.log" : "smoke.log"
+            let file = URL.documentsDirectory.appendingPathComponent(name)
+            let previous = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            do { try (previous + event + "\n").write(to: file, atomically: true, encoding: .utf8) }
+            catch { NSLog("Fixture report unavailable") }
+        }
+    }
+    static func stage(_ name: String) async throws {
+        log("STAGE " + name)
+        try await Task.sleep(for: .seconds(2))
+    }
+}
+
 struct Profile: Codable, Identifiable {
     let profile_index: Int
     let name: String
@@ -88,6 +113,7 @@ actor Vault {
     private func useFixtureStore(_ status: OSStatus, operation: String) -> Bool {
         let fallback = status == errSecMissingEntitlement &&
             ProcessInfo.processInfo.arguments.contains("-synthetic-store")
+        Smoke.log("KEYCHAIN \(operation) OSStatus=\(status) syntheticStore=\(fallback)")
         print("Smoke Keychain \(operation) OSStatus=\(status) syntheticStore=\(fallback)")
         return fallback
     }
@@ -343,7 +369,10 @@ struct MarqueeApp: App {
             .task {
                 guard restoring else { return }
                 do { account = try await Vault.shared.load() }
-                catch { storageError = true }
+                catch { Smoke.log("FAIL storage-read"); storageError = true }
+                if Smoke.enabled && (account != nil) != Smoke.restore {
+                    Smoke.log("FAIL unexpected-snapshot")
+                }
                 restoring = false
             }
             .alert("Could not access the saved profile",isPresented:$storageError) {
@@ -354,8 +383,12 @@ struct MarqueeApp: App {
     private func update(_ value:Account?) {
         account = value
         Task {
-            do { try await Vault.shared.save(value) }
-            catch { storageError = true }
+            do {
+                try await Vault.shared.save(value)
+                if Smoke.enabled, let position = value?.progress["signal"]?.position, position >= 65000 {
+                    Smoke.log("SAVED " + String(position))
+                }
+            } catch { Smoke.log("FAIL storage-write"); storageError = true }
         }
     }
 }
@@ -411,6 +444,11 @@ struct Connect: View {
         }
         .multilineTextAlignment(.center)
         .task(id:attempt) {
+            if Smoke.enabled && attempt == 0 && !Smoke.restore {
+                do { try await Smoke.stage("onboarding") } catch { return }
+                attempt += 1
+                return
+            }
             guard attempt > 0 else { return }
             busy = true
             message = ""
@@ -418,13 +456,33 @@ struct Connect: View {
                 let code = try await API.shared.begin()
                 try Task.checkCancellation()
                 ticket = code
+                if Smoke.enabled {
+                    guard code.user_code == "TEST-1234" else { Smoke.log("FAIL ticket"); return }
+                    Smoke.log("STAGE activation")
+                }
                 busy = false
                 let result = try await API.shared.waitForApproval(code)
                 try Task.checkCancellation()
                 profiles = result.0
                 locked = result.1
                 ticket = nil
+                if Smoke.enabled {
+                    guard profiles.map({ $0.name }) == ["Guest", "Studio"],
+                          let studio = profiles.last, locked == Set([studio.id]) else {
+                        Smoke.log("FAIL profiles"); return
+                    }
+                    try await Smoke.stage("profiles")
+                    do {
+                        _ = try await API.shared.load(studio, pin: "0000")
+                        Smoke.log("FAIL wrong-pin-accepted")
+                        return
+                    } catch let error as URLError where error.code == .userAuthenticationRequired {
+                        Smoke.log("PASS wrong-pin-rejected")
+                    }
+                    choose(studio, "1234")
+                }
             } catch {
+                Smoke.log("FAIL activation-or-pin")
                 guard !Task.isCancelled else { return }
                 ticket = nil
                 busy = false
@@ -443,7 +501,7 @@ struct Connect: View {
         Task {
             defer { busy = false }
             do { connected(try await API.shared.load(profile,pin:pin)) }
-            catch { message = "Could not open this profile. Check your PIN and connection." }
+            catch { Smoke.log("FAIL profile-load"); message = "Could not open this profile. Check your PIN and connection." }
         }
     }
 }
@@ -542,7 +600,28 @@ struct Library: View {
                 }
             }.tabItem { Label("Profile",systemImage:"person.crop.circle") }
         }
-        .task { await load() }
+        .task {
+            await load()
+            guard Smoke.enabled else { return }
+            guard account.profile.name == "Studio", account.sources.compactMap({ $0.name }) == ["Lab"],
+                  account.sources.count == 1, account.saved.first?.id == "signal",
+                  recent.first?.id == "signal", let position = account.progress["signal"]?.position,
+                  shelves.first?.name == "Popular Movies",
+                  let movie = shelves.first(where: { $0.name == "Samples" })?.movies.first,
+                  movie.id == "signal" else { Smoke.log("FAIL profile-or-catalog"); return }
+            if Smoke.restore {
+                Smoke.log("RESTORED " + String(position))
+                guard position >= 65000 else { Smoke.log("FAIL stale-progress"); return }
+            } else if position != 60000 { Smoke.log("FAIL initial-progress"); return }
+            Smoke.log("PASS profile-library-catalog")
+            do {
+                try await Smoke.stage("home")
+                let matches = try await API.shared.catalog("movie", search: "Signal")
+                guard matches.first?.id == movie.id else { Smoke.log("FAIL search"); return }
+                Smoke.log("PASS search-response")
+                detail = movie
+            } catch { Smoke.log("FAIL catalog-navigation") }
+        }
         .sheet(item:$detail,onDismiss:{ recent = account.recent }) { movie in
             Details(movie:movie,account:$account).presentationDragIndicator(.visible)
         }
@@ -661,6 +740,14 @@ struct Details: View {
             let found = await API.shared.streams(account.sources,type:movie.type,id:videoID)
             guard !Task.isCancelled else { return }
             sources = found
+            if Smoke.enabled {
+                guard found.count == 1, let stream = found.first,
+                      stream.url.absoluteString == "https://fixture.invalid/signal.mp4" else {
+                    Smoke.log("FAIL streams"); return
+                }
+                do { try await Smoke.stage("details") } catch { return }
+                playback = Playback(stream: stream, videoID: videoID)
+            }
             notice = found.isEmpty ? "No direct HTTPS streams available from this profile." : ""
         }
         .fullScreenCover(item:$playback) { item in
@@ -702,6 +789,7 @@ struct Player: View {
             try? audio.setCategory(.playback,mode:.moviePlayback)
             try? audio.setActive(true)
             guard let media = Bundle.main.url(forResource:"signal",withExtension:"mp4") else {
+                Smoke.log("FAIL missing-media")
                 failed = true
                 return
             }
@@ -710,8 +798,30 @@ struct Player: View {
             if start > 0 { await player.seek(to:CMTime(seconds:start,preferredTimescale:600)) }
             guard !Task.isCancelled else { return }
             player.play()
+            var first: Double?
+            var ticks = 0
             while !Task.isCancelled {
-                if item.status == .failed { failed = true; return }
+                if item.status == .failed { Smoke.log("FAIL player"); failed = true; return }
+                if Smoke.enabled {
+                    ticks += 1
+                    let t = player.currentTime().seconds
+                    if ticks > 25 { Smoke.log("FAIL playback-timeout"); return }
+                    if item.status == .readyToPlay && player.timeControlStatus == .playing && t.isFinite {
+                        if first == nil {
+                            guard abs(t - start) < 4, abs(item.duration.seconds - 100) < 1 else {
+                                Smoke.log("FAIL resume-or-duration"); return
+                            }
+                            first = t
+                            Smoke.log("STAGE playing")
+                        }
+                        Smoke.log("TIME " + String(t))
+                        if let initial = first, t - initial >= 5 {
+                            Smoke.log("PASS playback")
+                            if !Smoke.restore { dismiss() }
+                            return
+                        }
+                    }
+                }
                 do { try await Task.sleep(for:.seconds(1)) } catch { return }
             }
         }

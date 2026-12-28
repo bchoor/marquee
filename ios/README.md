@@ -7,7 +7,28 @@ silent pattern. No account, website, external stream or server is needed.
 This checks the UI, decoding, local storage and playback under simulated
 conditions. It cannot establish real service compatibility or device readiness.
 
-## Build and launch
+## Automated native run
+
+From the repo root run `bash ios/smoke.sh`. Override TYPE and RUNTIME as
+environment variables if needed (see below). The runner creates a fresh
+simulator, builds Debug with DEBUG defined and launches with -run-smoke
+and -synthetic-store. The latter only takes effect on missing entitlement.
+It prints the evidence directory containing the revision, device, build log,
+PIDs, stage screenshots, smoke.log and restore.log. A failed run leaves the
+device available for inspection. A successful run shuts it down.
+
+The driver advances SwiftUI state directly. It checks the activation response,
+profile lock, incorrect PIN rejection through the API, correct PIN import,
+enabled source, library, catalog, search response, detail presentation and
+stream resolution. AVPlayer must start near the expected offset and advance
+at least five seconds. Dismissal must save progress. A second process with
+-check-resume must restore the same position and play again. A failure or
+90-second phase timeout exits nonzero. Inspect the screenshots separately
+for rendering and visible motion. Controls, keyboard input, actual taps,
+manual seeking and disconnect still require manual checks. A log containing
+syntheticStore=true cannot establish working Keychain persistence.
+
+## Manual build and launch
 
 Run from the checkout root on a Mac with Xcode. Use the exact identifiers
 for an installed iPhone model and available iOS runtime from the first two
