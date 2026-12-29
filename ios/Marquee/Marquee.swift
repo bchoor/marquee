@@ -29,15 +29,18 @@ struct Catalog: Decodable {
 }
 struct Manifest: Decodable {
     struct Resource: Decodable {
+        let shortForm:Bool
         let name:String
         let types,idPrefixes:[String]?
         private enum Field:String,CodingKey { case name,types,idPrefixes }
         init(from decoder:Decoder) throws {
             if let short = try? decoder.singleValueContainer().decode(String.self) {
+                shortForm = true
                 name = short
                 types = nil
                 idPrefixes = nil
             } else {
+                shortForm = false
                 let fields = try decoder.container(keyedBy:Field.self)
                 name = try fields.decode(String.self,forKey:.name)
                 types = try fields.decodeIfPresent([String].self,forKey:.types)
@@ -64,14 +67,13 @@ struct Manifest: Decodable {
         if resource == "catalog" {
             return catalogs?.contains { $0.type == type && $0.id == id } == true
         }
-        return resources.contains { rule in
-            guard rule.name == resource else { return false }
-            if let allowed = rule.types ?? types, !allowed.contains(type) { return false }
-            if let prefixes = rule.idPrefixes ?? idPrefixes, !prefixes.isEmpty {
-                return prefixes.contains { id.hasPrefix($0) }
-            }
-            return true
-        }
+        // As in stremio-core, only a short resource uses manifest-wide constraints.
+        guard let rule = resources.first(where:{ $0.name == resource }) else { return false }
+        let allowed = rule.shortForm ? types : rule.types
+        guard allowed?.contains(type) == true else { return false }
+        let prefixes = rule.shortForm ? idPrefixes : rule.idPrefixes
+        guard let prefixes, !prefixes.isEmpty else { return true }
+        return prefixes.contains { id.hasPrefix($0) }
     }
 }
 struct Episode: Decodable, Identifiable {
@@ -537,6 +539,7 @@ actor API {
                                 "This type or ID isn’t supported." : "No stream resource."
                             return (i,[],"Not applicable. " + reason + " " + manifest.capabilities)
                         }
+                        try Task.checkCancellation()
                         let response: StreamResponse = try await self.fetch(source,["stream",type,id])
                         let (items,issue) = response.choices(from:source,index:i)
                         return (i,items,issue)
@@ -1495,8 +1498,10 @@ struct Details: View {
                 if videoID.isEmpty { notice = "Episodes unavailable." }
             } else { videoID = movie.id }
         }
-        .task(id:"\(refresh)/\(videoID)") {
-            guard !videoID.isEmpty else { return }
+        // The initial empty-ID task may start after the selection task assigns a movie.
+        // Bind the lookup to the same value SwiftUI used to schedule this task.
+        .task(id:"\(refresh)/\(videoID)") { [videoID] in
+            guard !videoID.isEmpty, !Task.isCancelled else { return }
             sources = []
             report = []
             notice = "Checking add-ons…"
