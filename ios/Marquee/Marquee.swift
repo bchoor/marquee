@@ -875,19 +875,103 @@ struct Details: View {
     }
 }
 
+private struct VideoTouch: UIViewRepresentable {
+    let toggle: () -> Void
+    let skip: (Double) -> Void
+    let hold: (UIGestureRecognizer.State) -> Void
+
+    final class Coordinator: NSObject {
+        var input: VideoTouch
+        init(_ input: VideoTouch) { self.input = input }
+        @objc func tap() { input.toggle() }
+        @objc func jump(_ tap: UITapGestureRecognizer) {
+            guard let view = tap.view else { return }
+            input.doubleTap(tap.location(in:view).x, width:view.bounds.width)
+        }
+        @objc func press(_ press: UILongPressGestureRecognizer) { input.hold(press.state) }
+    }
+
+    func doubleTap(_ x: CGFloat, width: CGFloat) { skip(x < width / 2 ? -10 : 10) }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let single = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap))
+        let double = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.jump(_:)))
+        let press = UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.press(_:)))
+        press.minimumPressDuration = 0.4
+        single.require(toFail:double)
+        single.require(toFail:press)
+        double.require(toFail:press)
+        for gesture in [single,double,press] { view.addGestureRecognizer(gesture) }
+        return view
+    }
+    func updateUIView(_ view:UIView,context:Context) { context.coordinator.input = self }
+}
+
+private struct PictureInfo {
+    var codec = "Unknown"
+    var fps = "Unknown"
+    var bitrate = "Unknown"
+
+    static func fourCC(_ value:UInt32) -> String {
+        let bytes = [24,16,8,0].map { UInt8(truncatingIfNeeded:value >> $0) }
+        guard bytes.allSatisfy({ (32...126).contains($0) }) else { return "Unknown" }
+        return String(bytes:bytes,encoding:.ascii) ?? "Unknown"
+    }
+
+    static func read(_ track:AVAssetTrack) async -> PictureInfo {
+        var result = PictureInfo()
+        if let descriptions = try? await track.load(.formatDescriptions), descriptions.count == 1 {
+            result.codec = fourCC(CMFormatDescriptionGetMediaSubType(descriptions[0]))
+        }
+        if let fps = try? await track.load(.nominalFrameRate), fps.isFinite, fps > 0 {
+            result.fps = String(format:"%.2f fps",fps)
+        }
+        if let rate = try? await track.load(.estimatedDataRate), rate.isFinite, rate > 0 {
+            result.bitrate = String(format:"%.2f Mb/s",rate / 1_000_000)
+        }
+        return result
+    }
+}
+
+private enum PlayerPanel: String, Identifiable {
+    case stats = "Stats for Nerds"
+    case tracks = "Audio & Subtitles"
+    var id: String { rawValue }
+}
+
+private extension AVMediaSelectionOption {
+    var languageKey: String {
+        let tag = extendedLanguageTag ?? locale?.identifier ?? ""
+        return tag.lowercased().split(whereSeparator:{ $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+    }
+    var english: Bool { languageKey == "en" || languageKey == "eng" }
+    var forced: Bool { hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+    var trackLabel: String {
+        let suffix = forced ? " · Forced" : (hasMediaCharacteristic(.describesVideoForAccessibility) ? " · Audio description" : "")
+        return displayName + suffix
+    }
+    var codecLabel: String {
+        let codes = mediaSubTypes.map { PictureInfo.fourCC($0.uint32Value) }
+        return codes.isEmpty ? "Unknown" : codes.joined(separator:", ")
+    }
+}
+
 private struct CinemaSurface: UIViewControllerRepresentable {
     let player: AVPlayer
     let fill: Bool
+    let native: Bool
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        controller.showsPlaybackControls = false
+        controller.showsPlaybackControls = native
+        controller.allowsPictureInPicturePlayback = native
         controller.player = player
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        controller.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+        if !native { controller.videoGravity = fill ? .resizeAspectFill : .resizeAspect }
     }
 }
 
@@ -949,20 +1033,46 @@ struct Player: View {
     @State private var audioChoice: AVMediaSelectionOption?
     @State private var subtitleChoice: AVMediaSelectionOption?
 
+    @AppStorage("player.useAVKit") private var native = true
+    @AppStorage("player.audio") private var audioPreference = ""
+    @AppStorage("player.captions") private var subtitlePreference = ""
+    @Environment(\.scenePhase) private var scene
+    @State private var previousRate: Float?
+    @State private var feedback = ""
+    @State private var feedbackID = 0
+    @State private var panel: PlayerPanel?
+    @State private var picture = PictureInfo()
+    @State private var applied = false
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            CinemaSurface(player:player,fill:fill).ignoresSafeArea().allowsHitTesting(false)
-            Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture {
-                if visible && playing { visible = false } else { reveal() }
+            if native {
+                VStack(spacing:0) {
+                    if failure == nil { toolbar }
+                    CinemaSurface(player:player,fill:false,native:true)
+                }
+            } else {
+                CinemaSurface(player:player,fill:fill,native:false).ignoresSafeArea().allowsHitTesting(false)
+                touch.ignoresSafeArea().accessibilityHidden(true)
+                if failure == nil {
+                    if visible || voiceOver { controls }
+                    else if waiting { ProgressView().tint(.white).allowsHitTesting(false) }
+                    if previousRate != nil || !feedback.isEmpty {
+                        Text(previousRate == nil ? feedback : "▶▶  2×").font(.headline.monospacedDigit())
+                            .padding(.horizontal,18).padding(.vertical,9).background(.regularMaterial,in:Capsule())
+                            .offset(y:-76).allowsHitTesting(false)
+                    }
+                }
             }
-            if let failure {
-                errorPanel(failure)
-            } else if visible || voiceOver {
-                controls
-            } else if waiting {
-                ProgressView().tint(.white).allowsHitTesting(false)
-            }
+            if let failure { errorPanel(failure) }
+        }
+        .sheet(item:$panel,onDismiss:reveal) { panelView($0) }
+        .onChange(of:panel) { _ in hold(.cancelled) }
+        .onChange(of:scene) { phase in if phase != .active { hold(.cancelled) } }
+        .task(id:feedbackID) {
+            do { try await Task.sleep(for:.milliseconds(800)) } catch { return }
+            feedback = ""
         }
         .foregroundStyle(.white)
         .tint(.red)
@@ -983,6 +1093,7 @@ struct Player: View {
             fail(item,note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
         }
         .onDisappear {
+            hold(.cancelled)
             player.pause()
             let time = player.currentTime().seconds
             if failure == nil, let duration = player.currentItem?.duration.seconds, time.isFinite, duration.isFinite, time > 0, duration > 0 {
@@ -993,36 +1104,55 @@ struct Player: View {
         }
     }
 
+    private func changeMode() {
+        hold(.cancelled)
+        native.toggle()
+        reveal()
+    }
+
+    private var toolbar: some View {
+        HStack(spacing:2) {
+            control("Close","chevron.down") { dismiss() }
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                .frame(maxWidth:.infinity,alignment:.leading).layoutPriority(-1)
+            Button { panel = .tracks } label: {
+                Label("Audio",systemImage:"waveform").font(.subheadline.bold())
+                    .frame(minHeight:46).padding(.horizontal,8)
+            }.accessibilityLabel("Audio and subtitles")
+            control("Stats for Nerds","chart.bar.fill") { panel = .stats }
+            if !native {
+                control(fill ? "Fit" : "Fill",fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                    fill.toggle()
+                }
+            }
+            Menu {
+                Section("Player") {
+                    Button { if !native { changeMode() } } label: { option("Apple",checked:native) }
+                    Button { if native { changeMode() } } label: { option("Marquee",checked:!native) }
+                }
+                if !native {
+                    Section("Playback speed") {
+                        ForEach([Float(0.5),1,1.25,1.5,2],id:\.self) { speed in
+                            Button {
+                                hold(.cancelled)
+                                player.defaultRate = speed
+                                if player.rate > 0 { player.rate = speed }
+                            } label: {
+                                option(String(format:"%g×",speed),checked:player.defaultRate == speed)
+                            }
+                        }
+                    }
+                }
+            } label: { icon("ellipsis.circle") }.accessibilityLabel("Player and speed")
+        }.buttonStyle(.plain)
+    }
+
     private var controls: some View {
         ZStack {
             LinearGradient(colors:[.black.opacity(0.8),.clear,.black.opacity(0.85)],
                            startPoint:.top,endPoint:.bottom).ignoresSafeArea().allowsHitTesting(false)
             VStack(spacing:0) {
-                HStack(spacing:6) {
-                    control("Close","chevron.down") { dismiss() }
-                    Text(title).font(.headline).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
-                    if audioGroup != nil || subtitleGroup != nil {
-                        Menu {
-                            if let group = audioGroup {
-                                Section("Audio") { tracks(group,audio:true) }
-                            }
-                            if let group = subtitleGroup {
-                                Section("Subtitles") {
-                                    if group.allowsEmptySelection {
-                                        Button { select(nil,in:group,audio:false) } label: {
-                                            option("Off",checked:subtitleChoice == nil)
-                                        }
-                                    }
-                                    tracks(group,audio:false)
-                                }
-                            }
-                        } label: { icon("captions.bubble") }
-                        .accessibilityLabel("Audio and subtitles")
-                    }
-                    control(fill ? "Fit" : "Fill",fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
-                        fill.toggle()
-                    }
-                }
+                toolbar
                 Spacer()
                 if duration > 0 {
                     HStack(spacing:12) {
@@ -1036,7 +1166,7 @@ struct Player: View {
                 }
             }.padding(.horizontal,16).padding(.vertical,8)
             HStack(spacing:28) {
-                if duration > 0 { control("Back 10 seconds","gobackward.10") { seek(position-10) } }
+                if duration > 0 { control("Back 10 seconds","gobackward.10") { jump(-10) } }
                 if waiting {
                     ProgressView().tint(.white).frame(width:64,height:64)
                 } else {
@@ -1052,7 +1182,7 @@ struct Player: View {
                             .font(.title).frame(width:64,height:64).background(.black.opacity(0.58),in:Circle())
                     }.accessibilityLabel(playing ? "Pause" : "Play")
                 }
-                if duration > 0 { control("Forward 10 seconds","goforward.10") { seek(position+10) } }
+                if duration > 0 { control("Forward 10 seconds","goforward.10") { jump(10) } }
             }
         }.buttonStyle(.plain)
     }
@@ -1066,23 +1196,182 @@ struct Player: View {
         Button { reveal(); action() } label: { icon(image) }.accessibilityLabel(label)
     }
 
+    private var touch: VideoTouch {
+        VideoTouch(toggle:{
+            if visible && playing { visible = false } else { reveal() }
+        },skip:jump,hold:hold)
+    }
+
+    private func jump(_ delta:Double) {
+        guard duration > 0, !dragging, failure == nil else { return }
+        seek(position + delta)
+        feedback = delta < 0 ? "−10 s" : "+10 s"
+        feedbackID += 1
+    }
+
+    private func hold(_ state:UIGestureRecognizer.State) {
+        switch state {
+        case .began:
+            guard previousRate == nil, player.rate > 0, !dragging, failure == nil else { return }
+            previousRate = player.rate
+            player.rate = 2
+        case .ended,.cancelled,.failed:
+            guard let rate = previousRate else { return }
+            previousRate = nil
+            if player.rate == 2 { player.rate = rate }
+        default: break
+        }
+    }
+
+    private func panelView(_ panel:PlayerPanel) -> some View {
+        NavigationStack {
+            List {
+                if panel == .stats {
+                    TimelineView(.periodic(from:.now,by:1)) { _ in
+                        statsRows
+                    }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                } else {
+                    Section("Audio") {
+                        if let group = audioGroup {
+                            Button { audioPreference = ""; applyPreferences() } label: {
+                                option("Prefer English",checked:audioPreference.isEmpty)
+                            }
+                            tracks(group,audio:true)
+                        } else { Text("No alternate audio available").foregroundStyle(.secondary) }
+                    }
+                    Section("Subtitles") {
+                        if let group = subtitleGroup {
+                            Button { subtitlePreference = ""; applyPreferences() } label: {
+                                option("Automatic",checked:subtitlePreference.isEmpty)
+                            }
+                            if group.allowsEmptySelection {
+                                Button { select(nil,in:group,audio:false) } label: {
+                                    option("Off",checked:subtitleChoice == nil)
+                                }
+                            }
+                            tracks(group,audio:false)
+                        } else { Text("No embedded subtitles available").foregroundStyle(.secondary) }
+                    }
+                }
+            }
+            .navigationTitle(panel.rawValue).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { self.panel = nil } } }
+        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+    }
+
+    private var statsRows: some View {
+        let item = player.currentItem
+        let size = item?.presentationSize ?? .zero
+        let event = item?.accessLog()?.events.last
+        let now = item?.currentTime() ?? .invalid
+        let range = item?.loadedTimeRanges.map { $0.timeRangeValue }.first { CMTimeRangeContainsTime($0,time:now) }
+        let ahead = range.map { CMTimeRangeGetEnd($0).seconds - now.seconds }
+        return VStack(alignment:.leading,spacing:12) {
+            if let failure {
+                Label(failure,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            GroupBox {
+                metric("Presentation",size.width > 0 && size.height > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Unknown")
+                metric("Video codec",picture.codec)
+                metric("Frame rate",picture.fps)
+                metric("Video estimate",picture.bitrate)
+                metric("Format hint",stream.format.isEmpty ? "Unknown" : stream.format)
+            } label: { Label("Picture",systemImage:"film") }
+            GroupBox {
+                metric("Audio",audioChoice?.trackLabel ?? "Unknown")
+                metric("Audio codec",audioChoice?.codecLabel ?? "Unknown")
+                metric("Subtitles",subtitleChoice?.trackLabel ?? (subtitleGroup == nil ? "Unavailable" : "Off"))
+                metric("Speed",String(format:"%.2f×",player.rate))
+            } label: { Label("Tracks",systemImage:"waveform") }
+            GroupBox {
+                metric("Buffered ahead",ahead.flatMap { $0.isFinite ? String(format:"%.1f s",max(0,$0)) : nil } ?? "Unknown")
+                metric("Stalls",countText(event?.numberOfStalls))
+                metric("Dropped frames",countText(event?.numberOfDroppedVideoFrames))
+                if stream.extraHeaders { Text("Some requested headers aren’t supported.") }
+            } label: { Label("Delivery",systemImage:"chart.bar") }
+            Text("Format is a filename hint. Counts cover the latest player log event.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }.padding(.vertical,12)
+    }
+
+    private func countText(_ count:Int?) -> String {
+        guard let count, count >= 0 else { return "Unknown" }
+        return String(count)
+    }
+
+    private func metric(_ name:String,_ value:String) -> some View {
+        LabeledContent(name) { Text(value).font(.subheadline.monospacedDigit()).multilineTextAlignment(.trailing) }
+            .padding(.vertical,3).accessibilityElement(children:.combine)
+    }
+
     @ViewBuilder private func option(_ text:String,checked:Bool) -> some View {
-        if checked { Label(text,systemImage:"checkmark") } else { Text(text) }
+        HStack {
+            Text(text).foregroundStyle(.primary)
+            Spacer()
+            if checked { Image(systemName:"checkmark").accessibilityHidden(true) }
+        }.accessibilityAddTraits(checked ? .isSelected : [])
     }
 
     private func tracks(_ group:AVMediaSelectionGroup,audio:Bool) -> some View {
         ForEach(group.options.indices,id:\.self) { i in
             let track = group.options[i]
             Button { select(track,in:group,audio:audio) } label: {
-                option(track.displayName,checked:track == (audio ? audioChoice : subtitleChoice))
-            }
+                option("\(i+1) · \(track.trackLabel)",checked:track == (audio ? audioChoice : subtitleChoice))
+            }.disabled(!track.isPlayable)
         }
     }
 
     private func select(_ track:AVMediaSelectionOption?,in group:AVMediaSelectionGroup,audio:Bool) {
-        player.currentItem?.select(track,in:group)
-        if audio { audioChoice = track } else { subtitleChoice = track }
+        guard let item = player.currentItem else { return }
+        let key = track.map { preferenceKey($0,group) } ?? "off"
+        if audio { audioPreference = key } else { subtitlePreference = key }
+        item.select(track,in:group)
+        if audio {
+            audioChoice = track
+            if subtitlePreference.isEmpty { applyCaptions(item) }
+        } else { subtitleChoice = track }
         reveal()
+    }
+
+    // Store language, role and ordinal only. Never persist a source URL or track title.
+    private func preferenceKey(_ track:AVMediaSelectionOption,_ group:AVMediaSelectionGroup) -> String {
+        let role = track.forced ? "forced" : (track.hasMediaCharacteristic(.describesVideoForAccessibility) ? "described" : "main")
+        let index = group.options.firstIndex(of:track) ?? 0
+        return "\(track.languageKey):\(role):\(index)"
+    }
+
+    private func preferred(_ key:String,_ group:AVMediaSelectionGroup) -> AVMediaSelectionOption? {
+        let tracks = group.options.filter { $0.isPlayable }
+        if let exact = tracks.first(where:{ preferenceKey($0,group) == key }) { return exact }
+        let fields = key.components(separatedBy:":")
+        guard fields.count == 3, !fields[0].isEmpty else { return nil }
+        return tracks.first { preferenceKey($0,group).hasPrefix(fields[0]+":"+fields[1]+":") }
+    }
+
+    private func applyPreferences() {
+        guard let item = player.currentItem else { return }
+        if let group = audioGroup {
+            let english = group.options.filter { $0.isPlayable && $0.english }
+            let choice = preferred(audioPreference,group)
+                ?? english.first(where:{ !$0.hasMediaCharacteristic(.describesVideoForAccessibility) })
+                ?? english.first ?? item.currentMediaSelection.selectedMediaOption(in:group) ?? group.defaultOption
+            if let choice { item.select(choice,in:group) }
+            audioChoice = choice
+        }
+        applyCaptions(item)
+    }
+
+    private func applyCaptions(_ item:AVPlayerItem) {
+        guard let group = subtitleGroup else { return }
+        let english = group.options.filter { $0.isPlayable && $0.english }
+        var choice = preferred(subtitlePreference,group)
+        if choice == nil && subtitlePreference != "off" {
+            let full = UIAccessibility.isClosedCaptioningEnabled || audioChoice?.english == false
+            choice = english.first(where:{ $0.forced != full }) ?? english.first(where:{ $0.forced })
+        }
+        if choice == nil && !group.allowsEmptySelection { choice = group.defaultOption ?? group.options.first }
+        item.select(choice,in:group)
+        subtitleChoice = choice
     }
 
     private func errorPanel(_ message:String) -> some View {
@@ -1091,6 +1380,10 @@ struct Player: View {
                 Image(systemName:"exclamationmark.triangle").font(.largeTitle)
                 Text("Can’t play this source").font(.title2.bold())
                 Text(message)
+                if stream.format == "MKV" {
+                    Text("Try another container. For a file you own, remux compatible tracks to MP4.")
+                }
+                Button("Stats for Nerds") { panel = .stats }
                 if !stream.hint.isEmpty { Text(stream.hint).foregroundStyle(.secondary) }
                 HStack {
                     Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
@@ -1121,28 +1414,140 @@ struct Player: View {
         let status = item.errorLog()?.events.last?.errorStatusCode
         failure = playbackIssue(error ?? item.error,status:status)
         Smoke.log("FAIL " + (failure ?? "playback"))
+        hold(.cancelled)
         player.pause()
     }
 
     private func loadTracks() async {
         guard let item = trackItem else { return }
+        while item.status == .unknown {
+            do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
+        }
+        guard item.status == .readyToPlay else { return }
         let audio = try? await item.asset.loadMediaSelectionGroup(for:.audible)
         let captions = try? await item.asset.loadMediaSelectionGroup(for:.legible)
         guard !Task.isCancelled, item === player.currentItem else { return }
-        if let audio, audio.options.count > 1 {
-            audioGroup = audio
-            audioChoice = item.currentMediaSelection.selectedMediaOption(in:audio)
+        audioGroup = audio
+        subtitleGroup = captions
+        applyPreferences()
+        applied = true
+    }
+
+    private func observeTracks(_ item:AVPlayerItem) {
+        guard applied, item.status == .readyToPlay else { return }
+        if let group = audioGroup, let selected = item.currentMediaSelection.selectedMediaOption(in:group),
+           selected != audioChoice {
+            audioChoice = selected
+            if native {
+                audioPreference = preferenceKey(selected,group)
+                if subtitlePreference.isEmpty && subtitleGroup?.options.isEmpty == false,
+                   let subtitles = subtitleGroup, item.currentMediaSelection.selectedMediaOption(in:subtitles) == subtitleChoice {
+                    applyCaptions(item)
+                }
+            }
         }
-        if let captions, !captions.options.isEmpty {
-            subtitleGroup = captions
-            subtitleChoice = item.currentMediaSelection.selectedMediaOption(in:captions)
+        if let group = subtitleGroup {
+            let selected = item.currentMediaSelection.selectedMediaOption(in:group)
+            if selected != subtitleChoice {
+                subtitleChoice = selected
+                if native { subtitlePreference = selected.map { preferenceKey($0,group) } ?? "off" }
+            }
         }
     }
 
+    private func testControls(_ item: AVPlayerItem) async throws -> Bool {
+        guard let sounds = audioGroup, let captions = subtitleGroup,
+              let french = sounds.options.first(where:{ ["fr","fra","fre"].contains($0.languageKey) }),
+              let english = captions.options.first(where:{ $0.english && !$0.forced }) else { return false }
+        if Smoke.restore {
+            guard !native, audioChoice == french, subtitleChoice == english else { return false }
+            Smoke.log("PASS preference-restore")
+            changeMode()
+            try await Smoke.stage("apple-resumed")
+            return native && player.currentItem === item
+        }
+        guard native, audioChoice?.english == true, sounds.options.count >= 2 else { return false }
+        Smoke.log("PASS english-default")
+        panel = .tracks
+        try await Smoke.stage("languages")
+        select(french,in:sounds,audio:true)
+        select(nil,in:captions,audio:false)
+        try await Task.sleep(for:.milliseconds(500))
+        guard item.currentMediaSelection.selectedMediaOption(in:captions) == nil else { return false }
+        select(english,in:captions,audio:false)
+        panel = nil
+        try await Task.sleep(for:.seconds(1))
+        panel = .stats
+        try await Smoke.stage("stats")
+        panel = nil
+        try await Task.sleep(for:.seconds(1))
+        guard item.presentationSize.width > 0, picture.codec != "Unknown" else { return false }
+        Smoke.log("PASS stats " + picture.codec + " " + picture.fps)
+        changeMode()
+        try await Smoke.stage("marquee")
+        guard !native, player.currentItem === item else { return false }
+        let base = player.currentTime().seconds
+        position = base
+        touch.doubleTap(10,width:100)
+        try await Task.sleep(for:.milliseconds(600))
+        guard abs(player.currentTime().seconds - (base-10)) < 3 else { return false }
+        touch.doubleTap(90,width:100)
+        try await Task.sleep(for:.milliseconds(600))
+        guard abs(player.currentTime().seconds - base) < 3 else { return false }
+        player.rate = 1.25
+        for end in [UIGestureRecognizer.State.ended,.cancelled] {
+            touch.hold(.began)
+            try await Task.sleep(for:.milliseconds(300))
+            guard player.rate == 2 else { return false }
+            touch.hold(end)
+            guard player.rate == 1.25 else { return false }
+        }
+        player.rate = 1
+        Smoke.log("PASS gesture-handlers")
+        return true
+    }
+
+    private func probeContainer() async {
+        guard let url = Bundle.main.url(forResource:"signal",withExtension:"mkv") else {
+            Smoke.log("FAIL missing-mkv"); return
+        }
+        let probe = AVPlayerItem(url:url)
+        let local = AVPlayer(playerItem:probe)
+        local.isMuted = true
+        local.play()
+        defer { local.pause(); local.replaceCurrentItem(with:nil) }
+        for _ in 0..<50 {
+            if probe.status == .failed {
+                Smoke.log("MKV " + playbackIssue(probe.error,status:nil))
+                return
+            }
+            if local.currentTime().seconds > 0.5 && probe.presentationSize.width > 0 {
+                Smoke.log("MKV local video clock advanced")
+                return
+            }
+            do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
+        }
+        Smoke.log("MKV inconclusive")
+    }
+
     private func play() async {
+        if Smoke.enabled && !Smoke.restore {
+            let underlying = NSError(domain:"CoreMediaErrorDomain",code:-12847)
+            let error = NSError(domain:AVFoundationErrorDomain,code:-11828,userInfo:[NSUnderlyingErrorKey:underlying])
+            let report = playbackIssue(error,status:nil)
+            guard report.contains("-11828"), report.contains("-12847") else {
+                Smoke.log("FAIL error-codes"); return
+            }
+            Smoke.log("PASS error-codes")
+            await probeContainer()
+        }
         failure = nil
         waiting = true
         playing = false
+        applied = false
+        picture = PictureInfo()
+        audioChoice = nil
+        subtitleChoice = nil
         audioGroup = nil
         subtitleGroup = nil
         let audio = AVAudioSession.sharedInstance()
@@ -1165,8 +1570,18 @@ struct Player: View {
         var first: Double?
         var selectedTracks = false
         var jumped = false
+        var measured: AVAssetTrack?
         while !Task.isCancelled && failure == nil {
             if item.status == .failed { fail(item,item.error); return }
+            observeTracks(item)
+            if item.status == .readyToPlay, let video = item.tracks.first(where: {
+                $0.isEnabled && $0.assetTrack?.mediaType == .video
+            })?.assetTrack, measured !== video {
+                measured = video
+                let info = await PictureInfo.read(video)
+                guard !Task.isCancelled, player.currentItem === item else { return }
+                picture = info
+            }
             let time = player.currentTime().seconds
             let length = item.duration.seconds
             if !dragging {
@@ -1184,16 +1599,16 @@ struct Player: View {
                     first = time
                     Smoke.log("STAGE playing")
                 }
-                if !selectedTracks, let sounds = audioGroup, let captions = subtitleGroup,
-                   let sound = sounds.options.last, let caption = captions.options.first {
-                    select(sound,in:sounds,audio:true)
-                    select(caption,in:captions,audio:false)
-                    selectedTracks = true
+                if !selectedTracks && applied && time - (first ?? time) >= 1 {
+                    do { selectedTracks = try await testControls(item) }
+                    catch { Smoke.log("FAIL controls-cancelled"); return }
+                    if !selectedTracks { Smoke.log("FAIL controls"); return }
+                    continue
                 }
                 Smoke.log("TIME " + String(time))
                 if let first, time-first >= 5 {
                     guard selectedTracks, let sounds = audioGroup, let captions = subtitleGroup,
-                          item.currentMediaSelection.selectedMediaOption(in:sounds) == sounds.options.last,
+                          item.currentMediaSelection.selectedMediaOption(in:sounds)?.english == false,
                           item.currentMediaSelection.selectedMediaOption(in:captions) == captions.options.first else {
                         Smoke.log("FAIL media-selection"); return
                     }
@@ -1202,9 +1617,9 @@ struct Player: View {
                         Smoke.log("PASS playback")
                         if Smoke.restore { return }
                         jumped = true
-                        seek(76)
+                        seek(83)
                         Smoke.log("STAGE seek")
-                    } else if time >= 76 && time < 80 {
+                    } else if time >= 83 && time < 88 {
                         Smoke.log("PASS seek")
                         dismiss()
                         return

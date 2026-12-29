@@ -17,6 +17,7 @@ xcodebuild -project ios/Marquee.xcodeproj -scheme Marquee -configuration Debug \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build \
   >"$out/build.log" 2>&1 || { tail -40 "$out/build.log"; exit 1; }
 test -s "$product/signal.mp4"
+test -s "$product/signal.mkv"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$product"
 docs="$(xcrun simctl get_app_container "$device" "$app" data)/Documents"
@@ -56,11 +57,15 @@ run_phase() {
 }
 
 run_phase smoke 'SAVED '
+for result in "PASS english-default" "PASS stats " "PASS gesture-handlers" "PASS error-codes" "MKV "; do
+    grep -q "^$result" "$out/smoke.log"
+done
 grep -qx 'PASS seek' "$out/smoke.log"
 grep -qx 'PASS wrong-pin-rejected' "$out/smoke.log"
 sleep 3
 xcrun simctl terminate "$device" "$app"
 run_phase restore 'PASS playback' -check-resume
+grep -qx 'PASS preference-restore' "$out/restore.log"
 xcrun simctl io "$device" screenshot "$out/restore-advanced.png"
 awk '/^SAVED /{s=$2} /^RESTORED /{r=$2} END{exit !(s>=65000 && s==r)}' \
     "$out/smoke.log" "$out/restore.log" || { echo 'FAIL persisted position'; exit 1; }

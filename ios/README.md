@@ -25,7 +25,7 @@ at least five seconds. Dismissal must save progress. A second process with
 -check-resume must restore the same position and play again. A failure or
 90-second phase timeout exits nonzero. Inspect the screenshots separately
 for rendering and visible motion. The driver also checks mixed valid and invalid rows, header hints, error
-classification, alternate audio and subtitle selection, and seeking to 76 seconds.
+classification, alternate audio and subtitle selection, and seeking to 83 seconds.
 Keyboard, gestures, rotation, track menus and disconnect require manual checks. A log containing
 syntheticStore=true cannot establish working Keychain persistence.
 
@@ -116,3 +116,23 @@ ffmpeg -i pattern.mp4 -f lavfi -t 100 -i anullsrc=r=44100:cl=stereo -i tracks.sr
   -metadata:s:a:1 language=fra -metadata:s:s:0 language=eng -c:v copy \
   -c:a aac -c:s mov_text -movflags +faststart signal.mp4
 ```
+
+## Apple player and gesture pass
+
+The fixture now uses a Matroska copy of the generated pattern and plays
+the local remux. After the generation commands above, run in the same folder
+
+```sh
+ffmpeg -i signal.mp4 -map 0:v -map 0:a:1 -map 0:a:0 -map 0:s -c copy -c:s srt \
+  -disposition:a:0 default -disposition:a:1 0 signal.mkv
+ffmpeg -i signal.mkv -map 0 -c copy -c:s mov_text -movflags +faststart remux.mp4
+```
+
+Bundle remux.mp4 as signal.mp4 and signal.mkv alongside it. The MKV line
+records a local playback probe, which may fail even on an overall pass.
+The numeric error check separately injects a known error chain. Look for
+English audio despite a French default, manual French and English captions,
+Off, track persistence, stats, Apple to Marquee and back, and the 83 second
+seek. Inspect the captured stages. The driver calls gesture handlers directly.
+Check actual finger input, native scrubbing, VoiceOver, rotation and Picture
+in Picture manually on a supported device.
