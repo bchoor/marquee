@@ -9,7 +9,7 @@ A00000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (A0
 A00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Marquee/EngineProbe.swift; sourceTree = "<group>";};
 A00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Marquee/Assets.xcassets; sourceTree = "<group>";};
 A00000000000000000000012 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Marquee.app; sourceTree = BUILT_PRODUCTS_DIR;};
-A00000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000018,); runOnlyForDeploymentPostprocessing = 0;};
+A00000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000018,A00000000000000000000037,); runOnlyForDeploymentPostprocessing = 0;};
 A00000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000033,); runOnlyForDeploymentPostprocessing = 0;};
 A00000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000019,A00000000000000000000021,A00000000000000000000023,A00000000000000000000035,); runOnlyForDeploymentPostprocessing = 0;};
 A00000000000000000000018 = {isa = PBXBuildFile; fileRef = A00000000000000000000010;};
@@ -27,4 +27,6 @@ A00000000000000000000032 = {isa = XCSwiftPackageProductDependency; package = A00
 A00000000000000000000033 = {isa = PBXBuildFile; productRef = A00000000000000000000032;};
 A00000000000000000000034 = {isa = PBXFileReference; lastKnownFileType = folder; path = SampleHLS; sourceTree = "<group>";};
 A00000000000000000000035 = {isa = PBXBuildFile; fileRef = A00000000000000000000034;};
+A00000000000000000000036 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Marquee/Marquee.swift; sourceTree = "<group>";};
+A00000000000000000000037 = {isa = PBXBuildFile; fileRef = A00000000000000000000036;};
 }; rootObject = A00000000000000000000001;}

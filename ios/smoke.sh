@@ -1,5 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
+echo "Run bash ios/engine.sh for this branch." >&2
+exit 1
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)

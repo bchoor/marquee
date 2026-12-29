@@ -1,3 +1,5 @@
+**Engine experiment only. Follow [ENGINE.md](ENGINE.md). The following notes describe the base app.**
+
 # Marquee simulator fixture
 
 This branch is disposable. Do not merge it or use it for device builds.

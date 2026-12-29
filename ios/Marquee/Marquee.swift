@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#if !targetEnvironment(simulator)
-#error("Simulator fixture only")
-#endif
+#if targetEnvironment(simulator)
 import Foundation
 import SwiftUI
 import AVKit
@@ -57,7 +55,53 @@ struct Catalog: Decodable {
     let name: String?
     let extra: [Extra]?
 }
-struct Manifest: Decodable { let name: String; let catalogs: [Catalog]? }
+struct Manifest: Decodable {
+    struct Resource: Decodable {
+        let name:String
+        let types,idPrefixes:[String]?
+        private enum Field:String,CodingKey { case name,types,idPrefixes }
+        init(from decoder:Decoder) throws {
+            if let short = try? decoder.singleValueContainer().decode(String.self) {
+                name = short
+                types = nil
+                idPrefixes = nil
+            } else {
+                let fields = try decoder.container(keyedBy:Field.self)
+                name = try fields.decode(String.self,forKey:.name)
+                types = try fields.decodeIfPresent([String].self,forKey:.types)
+                idPrefixes = try fields.decodeIfPresent([String].self,forKey:.idPrefixes)
+            }
+        }
+    }
+    let name:String?
+    let catalogs:[Catalog]?
+    let resources:[Resource]
+    let types,idPrefixes:[String]?
+
+    var capabilities:String {
+        let names = Set(resources.map { $0.name })
+        var labels = [String]()
+        if names.contains("catalog") || catalogs?.isEmpty == false { labels.append("Catalogs") }
+        if names.contains("meta") { labels.append("Metadata") }
+        if names.contains("subtitles") { labels.append("Subtitles") }
+        if names.contains("stream") { labels.append("Streams") }
+        return labels.isEmpty ? "No recognized resources" : labels.joined(separator:" · ")
+    }
+
+    func supports(_ resource:String,type:String,id:String) -> Bool {
+        if resource == "catalog" {
+            return catalogs?.contains { $0.type == type && $0.id == id } == true
+        }
+        return resources.contains { rule in
+            guard rule.name == resource else { return false }
+            if let allowed = rule.types ?? types, !allowed.contains(type) { return false }
+            if let prefixes = rule.idPrefixes ?? idPrefixes, !prefixes.isEmpty {
+                return prefixes.contains { id.hasPrefix($0) }
+            }
+            return true
+        }
+    }
+}
 struct Episode: Decodable, Identifiable {
     let id: String
     let season, episode: Int?
@@ -396,11 +440,14 @@ actor API {
     private var nonce = ""
     private let rpc = "/rest/v1/rpc/"
     private var polls = 0
+    private var streamCalls = [String:Int]()
+    func requestCounts() -> [String:Int] { streamCalls }
     private struct Attempt: Decodable { let p_profile_id: Int; let p_pin: String }
     private func read<T: Decodable>(_ request: URLRequest) async throws -> T {
         guard let url = request.url, url.scheme == "https" else { throw URLError(.badURL) }
         // Stop at the transport boundary. Unknown requests never reach the network.
         let json: String
+        if url.path.contains("/stream/") { streamCalls[url.path,default:0] += 1 }
         switch url.path {
         case "/.well-known/nuvio":
             json = #"{"backend_url":"https://fixture.invalid","publishable_key":"sample"}"#
@@ -430,11 +477,20 @@ actor API {
         case rpc+"sync_pull_watch_progress":
             json = #"[{"content_id":"signal","position":60000,"duration":100000}]"#
         case "/manifest.json":
-            json = #"{"name":"Lab","catalogs":[{"id":"demo","name":"Samples","type":"movie"}]}"#
+            json = #"{"name":"Lab","resources":["catalog",{"name":"stream","types":["movie"],"idPrefixes":["sig"]}],"types":["series"],"idPrefixes":["other"],"catalogs":[{"id":"demo","name":"Samples","type":"movie"}]}"#
         case "/catalog/movie/demo.json", "/catalog/movie/top.json", "/catalog/movie/top/search=Signal.json":
             json = #"{"metas":[{"id":"signal","type":"movie","name":"Signal"}]}"#
         case "/catalog/series/top.json", "/catalog/series/top/search=Signal.json":
             json = #"{"metas":[]}"#
+        case "/missing/manifest.json","/broken/manifest.json","/empty/manifest.json","/timeout/manifest.json","/mixed/manifest.json":
+            json = #"{"resources":["stream"],"types":["movie"],"idPrefixes":[]}"#
+        case "/catalogonly/manifest.json": json = #"{"resources":["catalog"]}"#
+        case "/metaonly/manifest.json": json = #"{"resources":["meta"]}"#
+        case "/captiononly/manifest.json": json = #"{"resources":["subtitles"]}"#
+        case "/wrongtype/manifest.json": json = #"{"resources":["stream"],"types":["series"]}"#
+        case "/wrongid/manifest.json": json = #"{"resources":[{"name":"stream","idPrefixes":["xyz"]}]}"#
+        case "/inherited/manifest.json": json = #"{"resources":[{"name":"stream"}],"idPrefixes":["xyz"]}"#
+        case "/badmanifest/manifest.json": json = #"{"resources":1}"#
         case "/missing/stream/movie/signal.json": throw LookupFailure(status:404)
         case "/broken/stream/movie/signal.json": json = "{}"
         case "/empty/stream/movie/signal.json": json = #"{"streams":[]}"#
@@ -550,16 +606,16 @@ actor API {
         let result: Results = try await fetch(metadata,parts)
         return result.metas
     }
-    func shelves(_ source:Source) async throws -> [Shelf] {
+    func shelves(_ source:Source) async throws -> ([Shelf],String) {
         struct Results: Decodable { let metas: [Movie] }
         let manifest: Manifest = try await fetch(source,["manifest"])
         var rows: [Shelf] = []
         for c in (manifest.catalogs ?? []).prefix(8) where c.extra?.contains(where:{$0.isRequired == true}) != true {
             if let result: Results = try? await fetch(source,["catalog",c.type,c.id]), !result.metas.isEmpty {
-                rows.append(Shelf(name:c.name ?? manifest.name,movies:result.metas))
+                rows.append(Shelf(name:c.name ?? manifest.name ?? "Catalog",movies:result.metas))
             }
         }
-        return rows
+        return (rows,manifest.capabilities)
     }
     func info(_ type:String,_ id:String) async throws -> Movie {
         struct Result: Decodable { let meta: Movie }
@@ -577,6 +633,17 @@ actor API {
             for (i,source) in sources.enumerated() {
                 group.addTask {
                     do {
+                        let manifest:Manifest
+                        do { manifest = try await self.fetch(source,["manifest"]) }
+                        catch {
+                            let detail = error is DecodingError ? "Invalid resource declaration." : lookupMessage(error)
+                            return (i,[],"Manifest unavailable. " + detail)
+                        }
+                        guard manifest.supports("stream",type:type,id:id) else {
+                            let reason = manifest.resources.contains { $0.name == "stream" } ?
+                                "This type or ID isn’t supported." : "No stream resource."
+                            return (i,[],"Not applicable. " + reason + " " + manifest.capabilities)
+                        }
                         let response: StreamResponse = try await self.fetch(source,["stream",type,id])
                         let (items,issue) = response.choices(from:source,index:i)
                         return (i,items,issue)
@@ -740,8 +807,7 @@ private actor AccountLink {
     }
 }
 
-@main
-struct MarqueeApp: App {
+struct SampleLibrary: View {
     @AppStorage("activeProvider") private var active = Provider.nuvio.rawValue
     @State private var accounts: [Provider:Account] = [:]
     @State private var choosing = false
@@ -752,8 +818,8 @@ struct MarqueeApp: App {
     @State private var pending: Task<Void,Never>?
     private var provider: Provider { Provider(rawValue:active) ?? .nuvio }
 
-    var body: some Scene {
-        WindowGroup {
+    var body: some View {
+        Group {
             Group {
                 if restoring { ProgressView() }
                 else if unavailable {
@@ -1047,20 +1113,13 @@ struct Artwork: View {
 }
 
 private struct PlayerSettings: View {
-    @AppStorage("player.useAVKit") private var native = true
     @AppStorage("player.audio") private var audio = ""
     @AppStorage("player.captions") private var captions = ""
 
     var body: some View {
         Form {
             Section("Player") {
-                Picker("Controls",selection:$native) {
-                    Text("Apple").tag(true)
-                    Text("Marquee").tag(false)
-                }.pickerStyle(.segmented)
-                Text(native ? "Use the system timeline and Picture in Picture where available." :
-                        "Double tap either side to skip ten seconds. Hold while playing for 2× speed.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text("Double tap either side to skip ten seconds. Hold while playing for 2× speed.")
             }
             Section("Languages") {
                 LabeledContent("Audio",value:audio.isEmpty ? "Prefer English" : "Manual choice")
@@ -1076,6 +1135,7 @@ private struct PlayerSettings: View {
 
 private struct LibrarySettings: View {
     let account: Account
+    let capabilities: [Int:String]
     let health: [String]
     let provider: Provider
     let switchAccount: () -> Void
@@ -1111,7 +1171,8 @@ private struct LibrarySettings: View {
                             ForEach(account.sources.indices,id:\.self) { i in
                                 VStack(alignment:.leading,spacing:5) {
                                     Text(account.sources[i].safeName ?? "Add-on \(i+1)")
-                                    Text(health.indices.contains(i) ? health[i] : "Not checked this session")
+                                    Text(capabilities[i] ?? "Reading capabilities…").font(.caption.weight(.medium))
+                                    Text(health.indices.contains(i) ? health[i] : "No title checked yet")
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
                             }
@@ -1159,6 +1220,7 @@ struct Library: View {
     @State private var address = ""
     @State private var live: Stream?
     @State private var selectedTab = 0
+    @State private var capabilities = [Int:String]()
     @State private var health: [String] = []
     @State private var searching = false
 
@@ -1210,7 +1272,7 @@ struct Library: View {
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
             }.tabItem { Label("My List",systemImage:"bookmark.fill") }.tag(3)
-            LibrarySettings(account:account,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
+            LibrarySettings(account:account,capabilities:capabilities,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
                 .tabItem { Label("Settings",systemImage:"gearshape") }.tag(4)
         }
         .task {
@@ -1317,9 +1379,20 @@ struct Library: View {
         }
         notice = account.sources.isEmpty ? "No enabled add-ons on this profile." : ""
         let sources = account.sources
-        await withTaskGroup(of:[Shelf].self) { group in
-            for source in sources { group.addTask { (try? await API.shared.shelves(source)) ?? [] } }
-            for await extra in group { rows += extra; shelves = rows }
+        await withTaskGroup(of:(Int,[Shelf],String).self) { group in
+            for (i,source) in sources.enumerated() {
+                group.addTask {
+                    do {
+                        let (extra,labels) = try await API.shared.shelves(source)
+                        return (i,extra,labels)
+                    } catch { return (i,[],"Couldn’t read capabilities") }
+                }
+            }
+            for await (i,extra,labels) in group {
+                capabilities[i] = labels
+                rows += extra
+                shelves = rows
+            }
         }
         if rows.isEmpty { notice = "No catalogs available. Pull down to retry." }
         let entries = account.progress.values.sorted { ($0.last_watched ?? 0) > ($1.last_watched ?? 0) }
@@ -1670,7 +1743,8 @@ struct Details: View {
                 }
                 if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
                 if !report.isEmpty {
-                    DisclosureGroup("\(sources.count) links · \(report.count) add-ons checked",isExpanded:$showReport) {
+                    let skipped = report.filter { $0.hasPrefix("Not applicable.") }.count
+                    DisclosureGroup("\(sources.count) links · \(report.count) add-ons · \(skipped) skipped",isExpanded:$showReport) {
                         ForEach(report.indices,id:\.self) { i in
                             VStack(alignment:.leading,spacing:4) {
                                 Text(account.sources[i].safeName ?? "Add-on \(i+1)").font(.subheadline.bold())
@@ -1735,6 +1809,17 @@ struct Details: View {
                       allowed.first?.label == "Add-on 5", stream.quality == "1080p", stream.sound == "AAC" else {
                     Smoke.log("FAIL lookup-redaction"); return
                 }
+                let skipPaths = ["catalogonly","metaonly","captiononly","wrongtype","wrongid","inherited","badmanifest"]
+                let excluded = skipPaths.map { Source(url:"https://fixture.invalid/"+$0,enabled:true,name:"Fixture") }
+                let (none,reasons) = await API.shared.streams(excluded,type:"movie",id:"signal")
+                let counts = await API.shared.requestCounts()
+                guard none.isEmpty, reasons.count == 7,
+                      reasons.prefix(6).allSatisfy({ $0.hasPrefix("Not applicable.") }),
+                      reasons.last?.contains("Manifest unavailable") == true,
+                      skipPaths.allSatisfy({ counts["/"+$0+"/stream/movie/signal.json"] == nil }),
+                      counts["/stream/movie/signal.json"] == 1, counts["/empty/stream/movie/signal.json"] == 1
+                else { Smoke.log("FAIL dispatch"); return }
+                Smoke.log("PASS dispatch 0 excluded requests")
                 Smoke.log("PASS lookup-redaction")
                 Smoke.log("PASS mixed-sources-and-errors")
                 do {
@@ -1748,6 +1833,7 @@ struct Details: View {
                 playback = Playback(stream: stream, videoID: videoID)
             }
             notice = found.isEmpty ? (issues.isEmpty ? "No enabled add-ons. Check Settings." :
+                issues.allSatisfy { $0.hasPrefix("Not applicable.") } ? "None of these add-ons provides streams for this title." :
                 "No eligible HTTPS links. Refresh or expand the results below.") : ""
         }
         .fullScreenCover(item:$playback) { item in
@@ -1766,106 +1852,6 @@ struct Details: View {
                 account = updated
             }
         }
-    }
-}
-
-private struct VideoTouch: UIViewRepresentable {
-    let toggle: () -> Void
-    let skip: (Double) -> Void
-    let hold: (UIGestureRecognizer.State) -> Void
-
-    final class Coordinator: NSObject {
-        var input: VideoTouch
-        init(_ input: VideoTouch) { self.input = input }
-        @objc func tap() { input.toggle() }
-        @objc func jump(_ tap: UITapGestureRecognizer) {
-            guard let view = tap.view else { return }
-            input.doubleTap(tap.location(in:view).x, width:view.bounds.width)
-        }
-        @objc func press(_ press: UILongPressGestureRecognizer) { input.hold(press.state) }
-    }
-
-    func doubleTap(_ x: CGFloat, width: CGFloat) { skip(x < width / 2 ? -10 : 10) }
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        let single = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap))
-        let double = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.jump(_:)))
-        let press = UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.press(_:)))
-        press.minimumPressDuration = 0.4
-        single.require(toFail:double)
-        single.require(toFail:press)
-        double.require(toFail:press)
-        for gesture in [single,double,press] { view.addGestureRecognizer(gesture) }
-        return view
-    }
-    func updateUIView(_ view:UIView,context:Context) { context.coordinator.input = self }
-}
-
-private struct PictureInfo {
-    var codec = "Unknown"
-    var fps = "Unknown"
-    var bitrate = "Unknown"
-
-    static func fourCC(_ value:UInt32) -> String {
-        let bytes = [24,16,8,0].map { UInt8(truncatingIfNeeded:value >> $0) }
-        guard bytes.allSatisfy({ (32...126).contains($0) }) else { return "Unknown" }
-        return String(bytes:bytes,encoding:.ascii) ?? "Unknown"
-    }
-
-    static func read(_ track:AVAssetTrack) async -> PictureInfo {
-        var result = PictureInfo()
-        if let descriptions = try? await track.load(.formatDescriptions), descriptions.count == 1 {
-            result.codec = fourCC(CMFormatDescriptionGetMediaSubType(descriptions[0]))
-        }
-        if let fps = try? await track.load(.nominalFrameRate), fps.isFinite, fps > 0 {
-            result.fps = String(format:"%.2f fps",fps)
-        }
-        if let rate = try? await track.load(.estimatedDataRate), rate.isFinite, rate > 0 {
-            result.bitrate = String(format:"%.2f Mb/s",rate / 1_000_000)
-        }
-        return result
-    }
-}
-
-private enum PlayerPanel: String, Identifiable {
-    case stats = "Stats for Nerds"
-    case tracks = "Audio & Subtitles"
-    var id: String { rawValue }
-}
-
-private extension AVMediaSelectionOption {
-    var languageKey: String {
-        let tag = extendedLanguageTag ?? locale?.identifier ?? ""
-        return tag.lowercased().split(whereSeparator:{ $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
-    }
-    var english: Bool { languageKey == "en" || languageKey == "eng" }
-    var forced: Bool { hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
-    var trackLabel: String {
-        let suffix = forced ? " · Forced" : (hasMediaCharacteristic(.describesVideoForAccessibility) ? " · Audio description" : "")
-        return displayName + suffix
-    }
-    var codecLabel: String {
-        let codes = mediaSubTypes.map { PictureInfo.fourCC($0.uint32Value) }
-        return codes.isEmpty ? "Unknown" : codes.joined(separator:", ")
-    }
-}
-
-private struct CinemaSurface: UIViewControllerRepresentable {
-    let player: AVPlayer
-    let fill: Bool
-    let native: Bool
-
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
-        controller.showsPlaybackControls = native
-        controller.allowsPictureInPicturePlayback = native
-        controller.player = player
-        return controller
-    }
-
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        if !native { controller.videoGravity = fill ? .resizeAspectFill : .resizeAspect }
     }
 }
 
@@ -1903,658 +1889,15 @@ private func playbackIssue(_ error: Error?, status: Int?) -> String {
     return ([reason] + codes).joined(separator:" · ")
 }
 
-struct Player: View {
-    let stream: Stream
-    let title: String
-    let start: Double
-    let remember: (Double,Double) -> Void
-    @Environment(\.dismiss) var dismiss
-    @Environment(\.accessibilityVoiceOverEnabled) var voiceOver
-    @State private var player = AVPlayer()
-    @State private var failure: String?
-    @State private var retry = 0
-    @State private var fill = false
-    @State private var visible = true
-    @State private var playing = false
-    @State private var waiting = true
-    @State private var position = 0.0
-    @State private var duration = 0.0
-    @State private var dragging = false
-    @State private var hideAt = Date.distantFuture
-    @State private var trackItem: AVPlayerItem?
-    @State private var audioGroup: AVMediaSelectionGroup?
-    @State private var subtitleGroup: AVMediaSelectionGroup?
-    @State private var audioChoice: AVMediaSelectionOption?
-    @State private var subtitleChoice: AVMediaSelectionOption?
 
-    @AppStorage("player.useAVKit") private var native = true
-    @AppStorage("player.audio") private var audioPreference = ""
-    @AppStorage("player.captions") private var subtitlePreference = ""
-    @Environment(\.scenePhase) private var scene
-    @State private var previousRate: Float?
-    @State private var feedback = ""
-    @State private var feedbackID = 0
-    @State private var panel: PlayerPanel?
-    @State private var picture = PictureInfo()
-    @State private var applied = false
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if native {
-                VStack(spacing:0) {
-                    if failure == nil { toolbar }
-                    CinemaSurface(player:player,fill:false,native:true)
-                }
-            } else {
-                CinemaSurface(player:player,fill:fill,native:false).ignoresSafeArea().allowsHitTesting(false)
-                touch.ignoresSafeArea().accessibilityHidden(true)
-                if failure == nil {
-                    if visible || voiceOver { controls }
-                    else if waiting { ProgressView().tint(.white).allowsHitTesting(false) }
-                    if previousRate != nil || !feedback.isEmpty {
-                        Text(previousRate == nil ? feedback : "▶▶  2×").font(.headline.monospacedDigit())
-                            .padding(.horizontal,18).padding(.vertical,9).background(.regularMaterial,in:Capsule())
-                            .offset(y:-76).allowsHitTesting(false)
-                    }
-                }
-            }
-            if let failure { errorPanel(failure) }
-        }
-        .sheet(item:$panel,onDismiss:reveal) { panelView($0) }
-        .onChange(of:panel) { _ in hold(.cancelled) }
-        .onChange(of:scene) { phase in if phase != .active { hold(.cancelled) } }
-        .task(id:feedbackID) {
-            do { try await Task.sleep(for:.milliseconds(800)) } catch { return }
-            feedback = ""
-        }
-        .foregroundStyle(.white)
-        .tint(.red)
-        .statusBarHidden()
-        .animation(.easeInOut(duration:0.2),value:visible)
-        .task(id:retry) { await play() }
-        .task(id:"\(retry)-\(waiting)") {
-            guard waiting else { return }
-            do { try await Task.sleep(for:.seconds(45)) } catch { return }
-            if waiting && failure == nil {
-                failure = "Playback stalled. Retry or refresh the link in Sources."
-                player.pause()
-            }
-        }
-        .task(id:trackItem) { await loadTracks() }
-        .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemFailedToPlayToEndTime)) { note in
-            guard let item = note.object as? AVPlayerItem, item === player.currentItem else { return }
-            fail(item,note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
-        }
-        .onDisappear {
-            hold(.cancelled)
-            player.pause()
-            let time = player.currentTime().seconds
-            if failure == nil, let duration = player.currentItem?.duration.seconds, time.isFinite, duration.isFinite, time > 0, duration > 0 {
-                remember(time,duration)
-            }
-            player.replaceCurrentItem(with:nil)
-            try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
-        }
-    }
-
-    private func changeMode() {
-        hold(.cancelled)
-        native.toggle()
-        reveal()
-    }
-
-    private var toolbar: some View {
-        HStack(spacing:2) {
-            control("Close","chevron.down") { dismiss() }
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                .frame(maxWidth:.infinity,alignment:.leading).layoutPriority(-1)
-            Button { panel = .tracks } label: {
-                Label("Audio",systemImage:"waveform").font(.subheadline.bold())
-                    .frame(minHeight:46).padding(.horizontal,8)
-            }.accessibilityLabel("Audio and subtitles")
-            control("Stats for Nerds","chart.bar.fill") { panel = .stats }
-            if !native {
-                control(fill ? "Fit" : "Fill",fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
-                    fill.toggle()
-                }
-            }
-            Menu {
-                Section("Player") {
-                    Button { if !native { changeMode() } } label: { option("Apple",checked:native) }
-                    Button { if native { changeMode() } } label: { option("Marquee",checked:!native) }
-                }
-                if !native {
-                    Section("Playback speed") {
-                        ForEach([Float(0.5),1,1.25,1.5,2],id:\.self) { speed in
-                            Button {
-                                hold(.cancelled)
-                                player.defaultRate = speed
-                                if player.rate > 0 { player.rate = speed }
-                            } label: {
-                                option(String(format:"%g×",speed),checked:player.defaultRate == speed)
-                            }
-                        }
-                    }
-                }
-            } label: { icon("ellipsis.circle") }.accessibilityLabel("Player and speed")
-        }.buttonStyle(.plain)
-    }
-
-    private var controls: some View {
-        ZStack {
-            LinearGradient(colors:[.black.opacity(0.8),.clear,.black.opacity(0.85)],
-                           startPoint:.top,endPoint:.bottom).ignoresSafeArea().allowsHitTesting(false)
-            VStack(spacing:0) {
-                toolbar
-                Spacer()
-                if duration > 0 {
-                    HStack(spacing:12) {
-                        Text(clock(position))
-                        Slider(value:$position,in:0...duration,onEditingChanged:{ editing in
-                            dragging = editing
-                            if !editing { seek(position) }
-                        }).accessibilityLabel("Playback position").accessibilityValue(clock(position))
-                        Text("−" + clock(max(0,duration-position)))
-                    }.font(.caption.monospacedDigit()).shadow(radius:3)
-                }
-            }.padding(.horizontal,16).padding(.vertical,8)
-            HStack(spacing:28) {
-                if duration > 0 { control("Back 10 seconds","gobackward.10") { jump(-10) } }
-                if waiting {
-                    ProgressView().tint(.white).frame(width:64,height:64)
-                } else {
-                    Button {
-                        reveal()
-                        if playing { player.pause() }
-                        else {
-                            if duration > 0 && position >= duration-0.25 { seek(0) }
-                            player.play()
-                        }
-                    } label: {
-                        Image(systemName:playing ? "pause.fill" : "play.fill")
-                            .font(.title).frame(width:64,height:64).background(.black.opacity(0.58),in:Circle())
-                    }.accessibilityLabel(playing ? "Pause" : "Play")
-                }
-                if duration > 0 { control("Forward 10 seconds","goforward.10") { jump(10) } }
-            }
-        }.buttonStyle(.plain)
-    }
-
-    private func icon(_ name:String) -> some View {
-        Image(systemName:name).font(.title3.weight(.semibold)).frame(width:46,height:46)
-            .background(.black.opacity(0.48),in:Circle())
-    }
-
-    private func control(_ label:String,_ image:String,action:@escaping () -> Void) -> some View {
-        Button { reveal(); action() } label: { icon(image) }.accessibilityLabel(label)
-    }
-
-    private var touch: VideoTouch {
-        VideoTouch(toggle:{
-            if visible && playing { visible = false } else { reveal() }
-        },skip:jump,hold:hold)
-    }
-
-    private func jump(_ delta:Double) {
-        guard duration > 0, !dragging, failure == nil else { return }
-        seek(position + delta)
-        feedback = delta < 0 ? "−10 s" : "+10 s"
-        feedbackID += 1
-    }
-
-    private func hold(_ state:UIGestureRecognizer.State) {
-        switch state {
-        case .began:
-            guard previousRate == nil, player.rate > 0, !dragging, failure == nil else { return }
-            previousRate = player.rate
-            player.rate = 2
-        case .ended,.cancelled,.failed:
-            guard let rate = previousRate else { return }
-            previousRate = nil
-            if player.rate == 2 { player.rate = rate }
-        default: break
-        }
-    }
-
-    private func panelView(_ panel:PlayerPanel) -> some View {
-        NavigationStack {
-            List {
-                if panel == .stats {
-                    TimelineView(.periodic(from:.now,by:1)) { _ in
-                        statsRows
-                    }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                } else {
-                    Section("Audio") {
-                        if let group = audioGroup {
-                            Button { audioPreference = ""; applyPreferences() } label: {
-                                option("Prefer English",checked:audioPreference.isEmpty)
-                            }
-                            tracks(group,audio:true)
-                        } else { Text("No alternate audio available").foregroundStyle(.secondary) }
-                    }
-                    Section("Subtitles") {
-                        if let group = subtitleGroup {
-                            Button { subtitlePreference = ""; applyPreferences() } label: {
-                                option("Automatic",checked:subtitlePreference.isEmpty)
-                            }
-                            if group.allowsEmptySelection {
-                                Button { select(nil,in:group,audio:false) } label: {
-                                    option("Off",checked:subtitleChoice == nil)
-                                }
-                            }
-                            tracks(group,audio:false)
-                        } else { Text("No embedded subtitles available").foregroundStyle(.secondary) }
-                    }
-                }
-            }
-            .navigationTitle(panel.rawValue).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { self.panel = nil } } }
-        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
-    }
-
-    private var statsRows: some View {
-        let item = player.currentItem
-        let size = item?.presentationSize ?? .zero
-        let event = item?.accessLog()?.events.last
-        let now = item?.currentTime() ?? .invalid
-        let range = item?.loadedTimeRanges.map { $0.timeRangeValue }.first { CMTimeRangeContainsTime($0,time:now) }
-        let ahead = range.map { CMTimeRangeGetEnd($0).seconds - now.seconds }
-        return VStack(alignment:.leading,spacing:12) {
-            if let failure {
-                Label(failure,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
-            }
-            GroupBox {
-                metric("Presentation",size.width > 0 && size.height > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Unknown")
-                metric("Video codec",picture.codec)
-                metric("Frame rate",picture.fps)
-                metric("Video estimate",picture.bitrate)
-                metric("Format hint",stream.format.isEmpty ? "Unknown" : stream.format)
-            } label: { Label("Picture",systemImage:"film") }
-            GroupBox {
-                metric("Audio",audioChoice?.trackLabel ?? "Unknown")
-                metric("Audio codec",audioChoice?.codecLabel ?? "Unknown")
-                metric("Subtitles",subtitleChoice?.trackLabel ?? (subtitleGroup == nil ? "Unavailable" : "Off"))
-                metric("Speed",String(format:"%.2f×",player.rate))
-            } label: { Label("Tracks",systemImage:"waveform") }
-            GroupBox {
-                metric("Buffered ahead",ahead.flatMap { $0.isFinite ? String(format:"%.1f s",max(0,$0)) : nil } ?? "Unknown")
-                metric("Stalls",countText(event?.numberOfStalls))
-                metric("Dropped frames",countText(event?.numberOfDroppedVideoFrames))
-                if stream.extraHeaders { Text("Some requested headers aren’t supported.") }
-            } label: { Label("Delivery",systemImage:"chart.bar") }
-            Text("Format is a filename hint. Counts cover the latest player log event.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }.padding(.vertical,12)
-    }
-
-    private func countText(_ count:Int?) -> String {
-        guard let count, count >= 0 else { return "Unknown" }
-        return String(count)
-    }
-
-    private func metric(_ name:String,_ value:String) -> some View {
-        LabeledContent(name) { Text(value).font(.subheadline.monospacedDigit()).multilineTextAlignment(.trailing) }
-            .padding(.vertical,3).accessibilityElement(children:.combine)
-    }
-
-    @ViewBuilder private func option(_ text:String,checked:Bool) -> some View {
-        HStack {
-            Text(text).foregroundStyle(.primary)
-            Spacer()
-            if checked { Image(systemName:"checkmark").accessibilityHidden(true) }
-        }.accessibilityAddTraits(checked ? .isSelected : [])
-    }
-
-    private func tracks(_ group:AVMediaSelectionGroup,audio:Bool) -> some View {
-        ForEach(group.options.indices,id:\.self) { i in
-            let track = group.options[i]
-            Button { select(track,in:group,audio:audio) } label: {
-                option("\(i+1) · \(track.trackLabel)",checked:track == (audio ? audioChoice : subtitleChoice))
-            }.disabled(!track.isPlayable)
-        }
-    }
-
-    private func select(_ track:AVMediaSelectionOption?,in group:AVMediaSelectionGroup,audio:Bool) {
-        guard let item = player.currentItem else { return }
-        let key = track.map { preferenceKey($0,group) } ?? "off"
-        if audio { audioPreference = key } else { subtitlePreference = key }
-        item.select(track,in:group)
-        if audio {
-            audioChoice = track
-            if subtitlePreference.isEmpty { applyCaptions(item) }
-        } else { subtitleChoice = track }
-        reveal()
-    }
-
-    // Store language, role and ordinal only. Never persist a source URL or track title.
-    private func preferenceKey(_ track:AVMediaSelectionOption,_ group:AVMediaSelectionGroup) -> String {
-        let role = track.forced ? "forced" : (track.hasMediaCharacteristic(.describesVideoForAccessibility) ? "described" : "main")
-        let index = group.options.firstIndex(of:track) ?? 0
-        return "\(track.languageKey):\(role):\(index)"
-    }
-
-    private func preferred(_ key:String,_ group:AVMediaSelectionGroup) -> AVMediaSelectionOption? {
-        let tracks = group.options.filter { $0.isPlayable }
-        if let exact = tracks.first(where:{ preferenceKey($0,group) == key }) { return exact }
-        let fields = key.components(separatedBy:":")
-        guard fields.count == 3, !fields[0].isEmpty else { return nil }
-        return tracks.first { preferenceKey($0,group).hasPrefix(fields[0]+":"+fields[1]+":") }
-    }
-
-    private func applyPreferences() {
-        guard let item = player.currentItem else { return }
-        if let group = audioGroup {
-            let english = group.options.filter { $0.isPlayable && $0.english }
-            let choice = preferred(audioPreference,group)
-                ?? english.first(where:{ !$0.hasMediaCharacteristic(.describesVideoForAccessibility) })
-                ?? english.first ?? item.currentMediaSelection.selectedMediaOption(in:group) ?? group.defaultOption
-            if let choice { item.select(choice,in:group) }
-            audioChoice = choice
-        }
-        applyCaptions(item)
-    }
-
-    private func applyCaptions(_ item:AVPlayerItem) {
-        guard let group = subtitleGroup else { return }
-        let english = group.options.filter { $0.isPlayable && $0.english }
-        var choice = preferred(subtitlePreference,group)
-        if choice == nil && subtitlePreference != "off" {
-            let full = UIAccessibility.isClosedCaptioningEnabled || audioChoice?.english == false
-            choice = english.first(where:{ $0.forced != full }) ?? english.first(where:{ $0.forced })
-        }
-        if choice == nil && !group.allowsEmptySelection { choice = group.defaultOption ?? group.options.first }
-        item.select(choice,in:group)
-        subtitleChoice = choice
-    }
-
-    private func errorPanel(_ message:String) -> some View {
-        ScrollView {
-            VStack(spacing:14) {
-                Image(systemName:"exclamationmark.triangle").font(.largeTitle)
-                Text("Can’t play this source").font(.title2.bold())
-                Text(message)
-                if stream.format == "MKV" {
-                    Text("Try another container. For a file you own, remux compatible tracks to MP4.")
-                }
-                Button("Stats for Nerds") { panel = .stats }
-                if !stream.hint.isEmpty { Text(stream.hint).foregroundStyle(.secondary) }
-                HStack {
-                    Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
-                    Button("Go back") { dismiss() }.buttonStyle(.bordered)
-                }
-            }.padding(24).frame(maxWidth:480)
-        }.multilineTextAlignment(.center).background(.black.opacity(0.88))
-    }
-
-    private func clock(_ seconds:Double) -> String {
-        let t = Int(seconds)
-        return t >= 3600 ? String(format:"%d:%02d:%02d",t/3600,t/60%60,t%60)
-                         : String(format:"%d:%02d",t/60,t%60)
-    }
-
-    private func reveal() {
-        visible = true
-        hideAt = Date().addingTimeInterval(4)
-    }
-
-    private func seek(_ seconds:Double) {
-        reveal()
-        position = min(max(0,seconds),duration)
-        player.seek(to:CMTime(seconds:position,preferredTimescale:600))
-    }
-
-    private func fail(_ item:AVPlayerItem,_ error:Error?) {
-        let status = item.errorLog()?.events.last?.errorStatusCode
-        failure = playbackIssue(error ?? item.error,status:status)
-        if retry > 0 || Smoke.restore { Smoke.log("FAIL " + (failure ?? "playback")) }
-        hold(.cancelled)
-        player.pause()
-    }
-
-    private func loadTracks() async {
-        guard let item = trackItem else { return }
-        while item.status == .unknown {
-            do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
-        }
-        guard item.status == .readyToPlay else { return }
-        let audio = try? await item.asset.loadMediaSelectionGroup(for:.audible)
-        let captions = try? await item.asset.loadMediaSelectionGroup(for:.legible)
-        guard !Task.isCancelled, item === player.currentItem else { return }
-        audioGroup = audio
-        subtitleGroup = captions
-        applyPreferences()
-        applied = true
-    }
-
-    private func observeTracks(_ item:AVPlayerItem) {
-        guard applied, item.status == .readyToPlay else { return }
-        if let group = audioGroup, let selected = item.currentMediaSelection.selectedMediaOption(in:group),
-           selected != audioChoice {
-            audioChoice = selected
-            if native {
-                audioPreference = preferenceKey(selected,group)
-                if subtitlePreference.isEmpty && subtitleGroup?.options.isEmpty == false,
-                   let subtitles = subtitleGroup, item.currentMediaSelection.selectedMediaOption(in:subtitles) == subtitleChoice {
-                    applyCaptions(item)
-                }
-            }
-        }
-        if let group = subtitleGroup {
-            let selected = item.currentMediaSelection.selectedMediaOption(in:group)
-            if selected != subtitleChoice {
-                subtitleChoice = selected
-                if native { subtitlePreference = selected.map { preferenceKey($0,group) } ?? "off" }
-            }
-        }
-    }
-
-    private func testControls(_ item: AVPlayerItem) async throws -> Bool {
-        guard let sounds = audioGroup, let captions = subtitleGroup,
-              let french = sounds.options.first(where:{ ["fr","fra","fre"].contains($0.languageKey) }),
-              let english = captions.options.first(where:{ $0.english && !$0.forced }) else { return false }
-        if Smoke.restore {
-            guard !native, audioChoice == french, subtitleChoice == english else { return false }
-            Smoke.log("PASS preference-restore")
-            changeMode()
-            try await Smoke.stage("apple-resumed")
-            return native && player.currentItem === item
-        }
-        guard native, audioChoice?.english == true, sounds.options.count >= 2 else { return false }
-        Smoke.log("PASS english-default")
-        panel = .tracks
-        try await Smoke.stage("languages")
-        select(french,in:sounds,audio:true)
-        select(nil,in:captions,audio:false)
-        try await Task.sleep(for:.milliseconds(500))
-        guard item.currentMediaSelection.selectedMediaOption(in:captions) == nil else { return false }
-        select(english,in:captions,audio:false)
-        panel = nil
-        try await Task.sleep(for:.seconds(1))
-        panel = .stats
-        try await Smoke.stage("stats")
-        panel = nil
-        try await Task.sleep(for:.seconds(1))
-        guard item.presentationSize.width == 480, picture.codec == "avc1", picture.fps.hasPrefix("15."), countText(nil) == "Unknown" else { return false }
-        Smoke.log("PASS stats " + picture.codec + " " + picture.fps)
-        changeMode()
-        try await Smoke.stage("marquee")
-        guard !native, player.currentItem === item else { return false }
-        let base = player.currentTime().seconds
-        position = base
-        touch.doubleTap(10,width:100)
-        try await Task.sleep(for:.milliseconds(600))
-        guard abs(player.currentTime().seconds - (base-10)) < 3 else { return false }
-        touch.doubleTap(90,width:100)
-        try await Task.sleep(for:.milliseconds(600))
-        guard abs(player.currentTime().seconds - base) < 3 else { return false }
-        player.rate = 1.25
-        for end in [UIGestureRecognizer.State.ended,.cancelled] {
-            touch.hold(.began)
-            try await Task.sleep(for:.milliseconds(300))
-            guard player.rate == 2 else { return false }
-            touch.hold(end)
-            guard player.rate == 1.25 else { return false }
-        }
-        player.rate = 1
-        Smoke.log("PASS gesture-handlers")
-        return true
-    }
-
-    private func probeContainer() async {
-        guard let url = Bundle.main.url(forResource:"signal",withExtension:"mkv") else {
-            Smoke.log("FAIL missing-mkv"); return
-        }
-        let probe = AVPlayerItem(url:url)
-        let local = AVPlayer(playerItem:probe)
-        local.isMuted = true
-        local.play()
-        defer { local.pause(); local.replaceCurrentItem(with:nil) }
-        for _ in 0..<50 {
-            if probe.status == .failed {
-                Smoke.log("MKV " + playbackIssue(probe.error,status:nil))
-                return
-            }
-            if local.currentTime().seconds > 0.5 && probe.presentationSize.width > 0 {
-                Smoke.log("MKV local video clock advanced")
-                return
-            }
-            do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
-        }
-        Smoke.log("MKV inconclusive")
-    }
-
-    private func play() async {
-        if Smoke.enabled && !Smoke.restore && retry == 0 {
-            let underlying = NSError(domain:"CoreMediaErrorDomain",code:-12847)
-            let error = NSError(domain:AVFoundationErrorDomain,code:-11828,userInfo:[NSUnderlyingErrorKey:underlying])
-            let report = playbackIssue(error,status:nil)
-            guard report.contains("-11828"), report.contains("-12847") else {
-                Smoke.log("FAIL error-codes"); return
-            }
-            Smoke.log("PASS error-codes")
-            guard playbackIssue(NSError(domain:"CoreMediaErrorDomain",code:-12646),status:nil).contains("Media -12646") else {
-                Smoke.log("FAIL media-code"); return
-            }
-            await probeContainer()
-            guard let port = ProcessInfo.processInfo.environment["SMOKE_PORT"].flatMap(UInt16.init),
-                  let address = URL(string:"http://127.0.0.1:\(port)/index.m3u8") else {
-                Smoke.log("FAIL fixture-port"); return
-            }
-            let hls = AVPlayerItem(url:address)
-            player.replaceCurrentItem(with:hls)
-            player.play()
-            for _ in 0..<80 {
-                if hls.status == .failed || (player.currentTime().seconds > 1 && hls.presentationSize.width > 0) { break }
-                do { try await Task.sleep(for:.milliseconds(200)) } catch { return }
-            }
-            guard player.currentTime().seconds > 1, hls.presentationSize.width > 0 else {
-                Smoke.log("FAIL hls " + playbackIssue(hls.error,status:nil)); return
-            }
-            Smoke.log("PASS hls")
-            do { try await Smoke.stage("hls") } catch { return }
-            player.pause()
-            let missing = AVPlayerItem(url:address.deletingLastPathComponent().appendingPathComponent("missing.mp4"))
-            player.replaceCurrentItem(with:missing)
-            player.play()
-            for _ in 0..<50 {
-                if missing.status == .failed { break }
-                do { try await Task.sleep(for:.milliseconds(200)) } catch { return }
-            }
-            guard missing.status == .failed else { Smoke.log("FAIL missing-http-error"); return }
-            fail(missing,missing.error)
-            do { try await Smoke.stage("retry") } catch { return }
-            Smoke.log("PASS retry-error")
-            retry += 1
-            return
-        }
-        failure = nil
-        waiting = true
-        playing = false
-        applied = false
-        picture = PictureInfo()
-        audioChoice = nil
-        subtitleChoice = nil
-        audioGroup = nil
-        subtitleGroup = nil
-        let audio = AVAudioSession.sharedInstance()
-        try? audio.setCategory(.playback,mode:.moviePlayback)
-        try? audio.setActive(true)
-        var options: [String:Any] = [:]
-        if let agent = stream.userAgent { options[AVURLAssetHTTPUserAgentKey] = agent }
-        guard let media = Bundle.main.url(forResource:"signal",withExtension:"mp4") else {
-            Smoke.log("FAIL missing-media")
-            return
-        }
-        let item = AVPlayerItem(asset:AVURLAsset(url:media,options:options))
-        player.replaceCurrentItem(with:item)
-        trackItem = item
-        let offset = position > 0 ? position : start
-        if offset > 0 { await player.seek(to:CMTime(seconds:offset,preferredTimescale:600)) }
-        guard !Task.isCancelled, failure == nil else { return }
-        player.play()
-        reveal()
-        var first: Double?
-        var selectedTracks = false
-        var jumped = false
-        var measured: AVAssetTrack?
-        while !Task.isCancelled && failure == nil {
-            if item.status == .failed { fail(item,item.error); return }
-            observeTracks(item)
-            if item.status == .readyToPlay, let video = item.tracks.first(where: {
-                $0.isEnabled && $0.assetTrack?.mediaType == .video
-            })?.assetTrack, measured !== video {
-                measured = video
-                let info = await PictureInfo.read(video)
-                guard !Task.isCancelled, player.currentItem === item else { return }
-                picture = info
-            }
-            let time = player.currentTime().seconds
-            let length = item.duration.seconds
-            if !dragging {
-                duration = length.isFinite && length > 0 ? length : 0
-                if time.isFinite { position = max(0,time) }
-            }
-            let active = player.timeControlStatus == .playing
-            waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-            if playing != active { playing = active; reveal() }
-            if Smoke.enabled && active && time.isFinite {
-                if first == nil {
-                    guard abs(time-offset) < 4, abs(length-100) < 1 else {
-                        Smoke.log("FAIL resume-or-duration"); return
-                    }
-                    first = time
-                    Smoke.log("STAGE playing")
-                }
-                if !selectedTracks && applied && time - (first ?? time) >= 1 {
-                    do { selectedTracks = try await testControls(item) }
-                    catch { Smoke.log("FAIL controls-cancelled"); return }
-                    if !selectedTracks { Smoke.log("FAIL controls"); return }
-                    continue
-                }
-                Smoke.log("TIME " + String(time))
-                if let first, time-first >= 5 {
-                    guard selectedTracks, let sounds = audioGroup, let captions = subtitleGroup,
-                          item.currentMediaSelection.selectedMediaOption(in:sounds)?.english == false,
-                          item.currentMediaSelection.selectedMediaOption(in:captions) == captions.options.first else {
-                        Smoke.log("FAIL media-selection"); return
-                    }
-                    if !jumped {
-                        Smoke.log("PASS media-selection")
-                        Smoke.log("PASS playback")
-                        if Smoke.restore { return }
-                        jumped = true
-                        seek(83)
-                        Smoke.log("STAGE seek")
-                    } else if time >= 83 && time < 88 {
-                        Smoke.log("PASS seek")
-                        dismiss()
-                        return
-                    }
-                }
-            }
-            if visible && playing && !dragging && Date() >= hideAt { visible = false }
-            do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
-        }
+struct Player:View {
+    let stream:Stream
+    let title:String
+    let start:Double
+    let remember:(Double,Double)->Void
+    var body:some View {
+        // No network input. The two sample rows map only to bundled test files.
+        SamplePlayer(ext:stream.format == "MKV" ? "mkv" : "mp4",start:start,automated:false,remember:remember)
     }
 }
+#endif

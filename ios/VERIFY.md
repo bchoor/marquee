@@ -1,3 +1,5 @@
+**Use [ENGINE.md](ENGINE.md) on this branch. The matrix below applies to the separate simulator smoke branch.**
+
 # iPhone candidate release check
 
 Keep the current installation until both builds and the native simulator gate pass.
