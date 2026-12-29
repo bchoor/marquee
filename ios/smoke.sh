@@ -27,10 +27,22 @@ run_phase() {
     finish=$2
     shift 2
     log="$out/$phase.log"
-    xcrun simctl launch "$device" "$app" -synthetic-store -run-smoke "$@" | tee "$out/$phase.pid"
+    if [[ "${LANDSCAPE:-0}" != 1 ]]; then
+        xcrun simctl launch "$device" "$app" -synthetic-store -run-smoke "$@" | tee "$out/$phase.pid"
+    fi
     deadline=$((SECONDS + 140))
     while (( SECONDS < deadline )); do
         sleep 0.4
+        if [[ -n "${runner:-}" ]]; then
+            if ! kill -0 "$runner" 2>/dev/null; then
+                tail -50 "$out/rotation.log"
+                break
+            fi
+            if [[ ! -f "$docs/$phase.log" ]]; then
+                # Xcode may reinstall the fixture before the first test launch.
+                docs="$(xcrun simctl get_app_container "$device" "$app" data 2>/dev/null || true)/Documents"
+            fi
+        fi
         test -f "$docs/$phase.log" || continue
         cp "$docs/$phase.log" "$log"
         if grep -q '^FAIL ' "$log"; then break; fi
@@ -42,6 +54,14 @@ run_phase() {
         if grep -q "^$finish" "$log"; then
             cat "$log"
             grep -q '^KEYCHAIN read OSStatus=' "$log"
+            if [[ "${LANDSCAPE:-0}" == 1 ]]; then
+                grep -q '^WIDE launch ' "$log" || { echo "FAIL missing landscape evidence"; exit 1; }
+                if [[ "$phase" == smoke ]]; then
+                    for screen in onboarding home search settings details filters stats; do
+                        grep -q "^WIDE $screen " "$log" || { echo "FAIL missing landscape $screen"; exit 1; }
+                    done
+                fi
+            fi
             if [[ "$phase" == link || "$phase" == reopen ]]; then return 0; fi
             grep -qx 'PASS profile-library-catalog' "$log"
             grep -qx 'PASS search-response' "$log"
@@ -69,6 +89,16 @@ done
 test -s "$out/port"
 export SIMCTL_CHILD_SMOKE_PORT="$(cat "$out/port")"
 export SIMCTL_CHILD_SMOKE_LANDSCAPE="${LANDSCAPE:-0}"
+if [[ "${LANDSCAPE:-0}" == 1 ]]; then
+    TEST_RUNNER_SMOKE_PORT="$SIMCTL_CHILD_SMOKE_PORT" xcodebuild test \
+      -project ios/Marquee.xcodeproj -scheme Landscape -configuration Debug \
+      -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+      -derivedDataPath "$out" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG \
+      CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+      >"$out/rotation.log" 2>&1 &
+    runner=$!
+    trap 'kill "$runner" "$service" 2>/dev/null || true' EXIT
+fi
 run_phase smoke 'SAVED '
 for result in "PASS dispatch 0 excluded requests" "PASS hls" 'PASS retry-error' 'PASS lookup-redaction'; do
     grep -qx "$result" "$out/smoke.log"
@@ -99,6 +129,11 @@ run_phase reopen 'PASS isolated-disconnect' -reopen-provider
 grep -qx 'PASS provider-restored' "$out/reopen.log"
 if grep -Eqi 'sample-session-only|authKey|://|[?]code=' "$out/link.log" "$out/reopen.log" 2>/dev/null; then
     echo "FAIL sensitive output"; exit 1
+fi
+if [[ -n "${runner:-}" ]]; then
+    xcrun simctl terminate "$device" "$app"
+    wait "$runner" || { tail -50 "$out/rotation.log"; exit 1; }
+    trap 'kill "$service" 2>/dev/null || true' EXIT
 fi
 echo "PASS synthetic flow and restored playback. Inspect screenshots in $out"
 xcrun simctl shutdown "$device"

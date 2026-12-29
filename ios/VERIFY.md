@@ -80,3 +80,13 @@ Only short resource declarations use global type and prefix constraints.
 An object needs its own matching type. Omitted or empty object prefixes
 allow any ID. Keep DISPATCH lines on failure to distinguish duplicate calls
 from an incorrect predicate or missing response.
+
+For landscape use LANDSCAPE=1 and the exact installed TYPE from simctl.
+The Landscape scheme uses XCUIDevice to rotate the fresh simulator after
+each launch. No host UI automation is needed. The app independently waits
+for an active key window and three stable samples with landscape interface
+orientation and width greater than height. WIDE lines include point sizes.
+The shell requires landscape evidence across all four launches and the
+main screens. Retain rotation.log, phase logs, images and the test result
+bundle under Logs/Test. On failure report the first XCTest error and last
+GEOMETRY line. A portrait app in a wide display cannot satisfy this gate.

@@ -28,7 +28,40 @@ private enum Smoke {
             catch { NSLog("Fixture report unavailable") }
         }
     }
+    private static let landscape = enabled && ProcessInfo.processInfo.environment["SMOKE_LANDSCAPE"] == "1"
+    @MainActor static func checkLayout(_ name:String) async throws {
+        guard landscape else { return }
+        var previous = ""
+        var consecutive = 0
+        for _ in 0..<100 {
+            try Task.checkCancellation()
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            if let scene = scenes.first(where:{ $0.activationState == .foregroundActive && $0.keyWindow != nil }),
+               let window = scene.keyWindow {
+                let size = window.bounds.size
+                let orientation = scene.interfaceOrientation
+                let observation = "orientation=\(orientation.rawValue) points=\(Int(size.width))x\(Int(size.height))"
+                if observation != previous {
+                    log("GEOMETRY " + name + " " + observation)
+                    previous = observation
+                    consecutive = 0
+                }
+                if orientation.isLandscape && size.width > size.height && size.height > 0 {
+                    consecutive += 1
+                    if consecutive >= 3 {
+                        log("WIDE " + name + " " + observation)
+                        return
+                    }
+                } else { consecutive = 0 }
+            } else { consecutive = 0 }
+            try await Task.sleep(for:.milliseconds(200))
+        }
+        log("FAIL landscape " + name + " " + (previous.isEmpty ? "no active key window" : previous))
+        throw URLError(.timedOut)
+    }
+
     static func stage(_ name: String) async throws {
+        try await checkLayout(name)
         log("STAGE " + name)
         try await Task.sleep(for: .seconds(2))
     }
@@ -855,6 +888,7 @@ struct MarqueeApp: App {
             .tint(.red)
             .task(id:restoring) {
                 guard restoring else { return }
+                do { try await Smoke.checkLayout("launch") } catch { return }
                 do {
                     for source in Provider.allCases {
                         accounts[source] = try await Vault.shared.load(source)
@@ -1044,14 +1078,6 @@ struct Connect: View {
             }
             if Smoke.enabled && attempt == 0 && !Smoke.restore {
                 do {
-                    if ProcessInfo.processInfo.environment["SMOKE_LANDSCAPE"] == "1",
-                       let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                        scene.requestGeometryUpdate(.iOS(interfaceOrientations:.landscapeRight)) { _ in
-                            Smoke.log("FAIL landscape-request")
-                        }
-                        try await Task.sleep(for:.seconds(2))
-                        guard scene.interfaceOrientation.isLandscape else { Smoke.log("FAIL landscape"); return }
-                    }
                     try await Smoke.stage("onboarding")
                 } catch { return }
                 chooseProvider(.nuvio)
