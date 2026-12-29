@@ -30,7 +30,7 @@ private struct CanvasView:UIViewRepresentable {
     @Published var manual = false
     private var previous: String?
     private var log = ""
-    enum Failure: Error { case setup, open, stalled, tracks, seek, speed }
+    enum Failure: Error { case setup, open, stalled, tracks, seek, speed, screenshot }
     func record(_ message:String) {
         report = message
         log += message + "\n"
@@ -113,9 +113,24 @@ private struct CanvasView:UIViewRepresentable {
             set("speed","1")
         }
         let start = position
-        record("STAGE " + ext)
         for _ in 0..<10 { try await tick() }
         guard position > start + 0.8 else { throw Failure.stalled }
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-await-screenshot") {
+            // Let the shell finish capturing this frame before loading the next file.
+            let ack = URL.documentsDirectory.appendingPathComponent(ext + ".captured")
+            set("pause","yes")
+            defer { set("pause","no") }
+            guard value("pause") == "yes" else { throw Failure.screenshot }
+            record("STAGE " + ext)
+            for _ in 0..<150 {
+                if FileManager.default.fileExists(atPath:ack.path) { break }
+                try await Task.sleep(for:.milliseconds(200))
+            }
+            guard FileManager.default.fileExists(atPath:ack.path) else { throw Failure.screenshot }
+            record("CAPTURED " + ext)
+        }
+        #endif
         record("PASS \(ext) \(start) -> \(position) " + stats)
     }
     @Published var tracks = [Track]()

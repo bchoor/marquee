@@ -37,3 +37,9 @@ The pinned package has no built-in player timeline. A separate inspection
 of KSPlayer at ab4c4fc5c1a40e11079de42d0b889dc936014dff found a full-track
 zero-distance drag in KSPlayerUI PlayerSlider. Its bundled core lacks an
 iOS device slice. Neither that package nor a custom slider is included.
+
+The simulator runner passes -await-screenshot. After playback advances
+the probe pauses each sample until the runner saves a nonempty screenshot
+and acknowledges it. Missing acknowledgement fails the phase after 30 seconds.
+Verify all three CAPTURED lines and visually inspect all three images.
+Manual launches and device experiments have no screenshot dependency.

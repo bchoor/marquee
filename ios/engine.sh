@@ -20,8 +20,8 @@ app=dev.icaruslab.MarqueeEngineProbe
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$out/Build/Products/Debug-iphonesimulator/Marquee.app"
 docs="$(xcrun simctl get_app_container "$device" "$app" data)/Documents"
-xcrun simctl launch "$device" "$app" -engine-smoke
-deadline=$((SECONDS + 115))
+xcrun simctl launch "$device" "$app" -engine-smoke -await-screenshot
+deadline=$((SECONDS + 210))
 while ((SECONDS < deadline)); do
   sleep 0.4
   test -s "$docs/engine.log" || continue
@@ -29,11 +29,16 @@ while ((SECONDS < deadline)); do
   if grep -q '^FAIL' "$out/engine.log"; then break; fi
   stage=$(awk '/^STAGE /{s=$2} END{print s}' "$out/engine.log")
   if [[ -n "$stage" && ! -f "$out/$stage.png" ]]; then
+    case "$stage" in mp4|m3u8|mkv) ;; *) echo "FAIL unknown stage"; exit 1;; esac
+    sleep 0.3
     xcrun simctl io "$device" screenshot "$out/$stage.png"
+    test -s "$out/$stage.png" || { echo "FAIL empty screenshot $stage"; exit 1; }
+    touch "$docs/$stage.captured"
   fi
   if grep -qx 'PASS engine' "$out/engine.log"; then
     cat "$out/engine.log"
     for format in mp4 m3u8 mkv; do
+      grep -qx "CAPTURED $format" "$out/engine.log"
       grep -q "^PASS $format " "$out/engine.log"
       test -s "$out/$format.png"
     done
