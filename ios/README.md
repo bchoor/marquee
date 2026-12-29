@@ -62,3 +62,10 @@ language choices and Off are device preferences across titles. Stats for
 Nerds is the bar chart in the player toolbar and is also on the error screen.
 The resolution is presentation size. The frame rate and estimated bitrate
 describe the video track. Missing measurements remain unknown.
+
+## Lookup results
+
+Settings contains Profile, Add-ons and Playback. Add-ons shows only the last
+lookup in this session. Expand the lookup summary in Sources for individual
+results. The card shows technical tags when supplied. The disclosure button
+reveals compatibility hints without showing filenames or private links.
