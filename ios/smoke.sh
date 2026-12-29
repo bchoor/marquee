@@ -46,6 +46,8 @@ run_phase() {
             grep -qx 'PASS profile-library-catalog' "$log"
             grep -qx 'PASS search-response' "$log"
             grep -qx 'PASS mixed-sources-and-errors' "$log"
+            grep -qx "DISPATCH total=9/9" "$log"
+            grep -qx "PASS dispatch 0 excluded requests" "$log"
             grep -qx 'PASS media-selection' "$log"
             grep -qx 'PASS playback' "$log"
             return 0

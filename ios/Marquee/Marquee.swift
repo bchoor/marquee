@@ -59,15 +59,18 @@ struct Catalog: Decodable {
 }
 struct Manifest: Decodable {
     struct Resource: Decodable {
+        let shortForm:Bool
         let name:String
         let types,idPrefixes:[String]?
         private enum Field:String,CodingKey { case name,types,idPrefixes }
         init(from decoder:Decoder) throws {
             if let short = try? decoder.singleValueContainer().decode(String.self) {
+                shortForm = true
                 name = short
                 types = nil
                 idPrefixes = nil
             } else {
+                shortForm = false
                 let fields = try decoder.container(keyedBy:Field.self)
                 name = try fields.decode(String.self,forKey:.name)
                 types = try fields.decodeIfPresent([String].self,forKey:.types)
@@ -94,14 +97,13 @@ struct Manifest: Decodable {
         if resource == "catalog" {
             return catalogs?.contains { $0.type == type && $0.id == id } == true
         }
-        return resources.contains { rule in
-            guard rule.name == resource else { return false }
-            if let allowed = rule.types ?? types, !allowed.contains(type) { return false }
-            if let prefixes = rule.idPrefixes ?? idPrefixes, !prefixes.isEmpty {
-                return prefixes.contains { id.hasPrefix($0) }
-            }
-            return true
-        }
+        // As in stremio-core, only a short resource uses manifest-wide constraints.
+        guard let rule = resources.first(where:{ $0.name == resource }) else { return false }
+        let allowed = rule.shortForm ? types : rule.types
+        guard allowed?.contains(type) == true else { return false }
+        let prefixes = rule.shortForm ? idPrefixes : rule.idPrefixes
+        guard let prefixes, !prefixes.isEmpty else { return true }
+        return prefixes.contains { id.hasPrefix($0) }
     }
 }
 struct Episode: Decodable, Identifiable {
@@ -490,8 +492,18 @@ actor API {
         case "/metaonly/manifest.json": json = #"{"resources":["meta"]}"#
         case "/captiononly/manifest.json": json = #"{"resources":["subtitles"]}"#
         case "/wrongtype/manifest.json": json = #"{"resources":["stream"],"types":["series"]}"#
-        case "/wrongid/manifest.json": json = #"{"resources":[{"name":"stream","idPrefixes":["xyz"]}]}"#
-        case "/inherited/manifest.json": json = #"{"resources":[{"name":"stream"}],"idPrefixes":["xyz"]}"#
+        case "/wrongid/manifest.json": json = #"{"resources":[{"name":"stream","types":["movie"],"idPrefixes":["xyz"]}],"types":["movie"],"idPrefixes":["sig"]}"#
+        case "/inherited/manifest.json": json = #"{"resources":["stream"],"types":["movie"],"idPrefixes":["xyz"]}"#
+        case "/missingtypes/manifest.json": json = #"{"resources":[{"name":"stream"}],"types":["movie"],"idPrefixes":["sig"]}"#
+        case "/shortmissing/manifest.json": json = #"{"resources":["stream"]}"#
+        case "/emptytypes/manifest.json": json = #"{"resources":[{"name":"stream","types":[]}],"types":["movie"]}"#
+        case "/objecttype/manifest.json": json = #"{"resources":[{"name":"stream","types":["series"]}],"types":["movie"]}"#
+        case "/firstonly/manifest.json": json = #"{"resources":[{"name":"stream","types":["series"]},"stream"],"types":["movie"]}"#
+        case "/objectopen/manifest.json": json = #"{"resources":[{"name":"stream","types":["movie"]}],"types":["series"],"idPrefixes":["xyz"]}"#
+        case "/objectempty/manifest.json": json = #"{"resources":[{"name":"stream","types":["movie"],"idPrefixes":[]}],"idPrefixes":["xyz"]}"#
+        case "/shortmatch/manifest.json": json = #"{"resources":["stream"],"types":["movie"],"idPrefixes":["xyz","sig"]}"#
+        case "/objectopen/stream/movie/signal.json","/objectempty/stream/movie/signal.json","/shortmatch/stream/movie/signal.json":
+            json = #"{"streams":[]}"#
         case "/badmanifest/manifest.json": json = #"{"resources":1}"#
         case "/missing/stream/movie/signal.json": throw LookupFailure(status:404)
         case "/broken/stream/movie/signal.json": json = "{}"
@@ -646,6 +658,7 @@ actor API {
                                 "This type or ID isn’t supported." : "No stream resource."
                             return (i,[],"Not applicable. " + reason + " " + manifest.capabilities)
                         }
+                        try Task.checkCancellation()
                         let response: StreamResponse = try await self.fetch(source,["stream",type,id])
                         let (items,issue) = response.choices(from:source,index:i)
                         return (i,items,issue)
@@ -1710,6 +1723,40 @@ private struct SourceList:View {
     }
 }
 
+// Compare the entire process lifetime. Never reset counts between task launches.
+private func verifyDispatch(_ counts:[String:Int],_ excluded:[String],_ reasons:[String],_ rows:Int,
+                            _ controls:[String],_ outcomes:[String],_ controlRows:Int) -> Bool {
+    let expected = ["","missing","broken","empty","timeout","mixed"] + controls
+    var valid = rows == 0 && reasons.count == 12 && excluded.count == 12 &&
+        controls.count == 3 && outcomes.count == 3 && controlRows == 0
+    Smoke.log("DISPATCH excluded rows=\(rows)/0 outcomes=\(reasons.count)/12")
+    Smoke.log("DISPATCH control rows=\(controlRows)/0 outcomes=\(outcomes.count)/3")
+    for (index,name) in controls.enumerated() {
+        let empty = outcomes.indices.contains(index) && outcomes[index].hasPrefix("No matches")
+        Smoke.log("DISPATCH \(name) empty=\(empty)/true")
+        if !empty { valid = false }
+    }
+    for (index,name) in excluded.enumerated() {
+        let reason = reasons.indices.contains(index) ? reasons[index] : ""
+        let actual = reason.hasPrefix("Not applicable.") ? "skip" :
+            (reason.hasPrefix("Manifest unavailable.") ? "manifest-error" : "unexpected")
+        let wanted = name == "badmanifest" ? "manifest-error" : "skip"
+        let calls = counts["/"+name+"/stream/movie/signal.json",default:0]
+        Smoke.log("DISPATCH \(name) outcome=\(actual)/\(wanted) delta=\(calls)/0")
+        if actual != wanted || calls != 0 { valid = false }
+    }
+    for name in expected {
+        let path = (name.isEmpty ? "" : "/"+name) + "/stream/movie/signal.json"
+        let calls = counts[path,default:0]
+        let label = name.isEmpty ? "selected" : name
+        Smoke.log("DISPATCH \(label) delta=\(calls)/1")
+        if calls != 1 { valid = false }
+    }
+    let total = counts.values.reduce(0,+)
+    Smoke.log("DISPATCH total=\(total)/\(expected.count)")
+    return valid && total == expected.count
+}
+
 struct Details: View {
     let movie: Movie
     @Binding var account: Account
@@ -1786,8 +1833,10 @@ struct Details: View {
                 if videoID.isEmpty { notice = "Episodes unavailable." }
             } else { videoID = movie.id }
         }
-        .task(id:"\(refresh)/\(videoID)") {
-            guard !videoID.isEmpty else { return }
+        // The initial empty-ID task may start after the selection task assigns a movie.
+        // Bind the lookup to the same value SwiftUI used to schedule this task.
+        .task(id:"\(refresh)/\(videoID)") { [videoID] in
+            guard !videoID.isEmpty, !Task.isCancelled else { return }
             sources = []
             report = []
             notice = "Checking add-ons…"
@@ -1819,16 +1868,17 @@ struct Details: View {
                       allowed.first?.label == "Add-on 5", stream.quality == "1080p", stream.sound == "AAC" else {
                     Smoke.log("FAIL lookup-redaction"); return
                 }
-                let skipPaths = ["catalogonly","metaonly","captiononly","wrongtype","wrongid","inherited","badmanifest"]
+                let skipPaths = ["catalogonly","metaonly","captiononly","wrongtype","wrongid","inherited","badmanifest",
+                                 "missingtypes","shortmissing","emptytypes","objecttype","firstonly"]
                 let excluded = skipPaths.map { Source(url:"https://fixture.invalid/"+$0,enabled:true,name:"Fixture") }
                 let (none,reasons) = await API.shared.streams(excluded,type:"movie",id:"signal")
+                let positive = ["objectopen","objectempty","shortmatch"]
+                let eligible = positive.map { Source(url:"https://fixture.invalid/"+$0,enabled:true,name:"Control") }
+                let (emptyRows,positiveReasons) = await API.shared.streams(eligible,type:"movie",id:"signal")
                 let counts = await API.shared.requestCounts()
-                guard none.isEmpty, reasons.count == 7,
-                      reasons.prefix(6).allSatisfy({ $0.hasPrefix("Not applicable.") }),
-                      reasons.last?.contains("Manifest unavailable") == true,
-                      skipPaths.allSatisfy({ counts["/"+$0+"/stream/movie/signal.json"] == nil }),
-                      counts["/stream/movie/signal.json"] == 1, counts["/empty/stream/movie/signal.json"] == 1
-                else { Smoke.log("FAIL dispatch"); return }
+                guard verifyDispatch(counts,skipPaths,reasons,none.count,positive,positiveReasons,emptyRows.count) else {
+                    Smoke.log("FAIL dispatch"); return
+                }
                 Smoke.log("PASS dispatch 0 excluded requests")
                 Smoke.log("PASS lookup-redaction")
                 Smoke.log("PASS mixed-sources-and-errors")

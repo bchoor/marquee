@@ -70,3 +70,13 @@ subtitles, mismatched type, mismatched ID, inherited prefix and malformed
 manifest fixtures must receive zero stream calls. Eligible short and object
 declarations must issue one call each. Check that skipped, empty and failed
 responses remain distinct. The test reports PASS dispatch 0 excluded requests.
+
+Dispatch logs show actual/expected counts from a fresh process, including
+the original selection. Counters are never reset between tasks. Each smoke
+and restore log must have 12 excluded routes at zero, nine permitted routes
+at one each and DISPATCH total=9/9. Eleven exclusions are inapplicable and
+one has a malformed manifest. The three positive controls return empty lists.
+Only short resource declarations use global type and prefix constraints.
+An object needs its own matching type. Omitted or empty object prefixes
+allow any ID. Keep DISPATCH lines on failure to distinguish duplicate calls
+from an incorrect predicate or missing response.
