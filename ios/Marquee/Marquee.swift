@@ -55,32 +55,99 @@ struct Stream: Identifiable {
     var size: String?
     var sound: String?
     var codec: String?
-    var tags: [String] { [size,format.isEmpty ? nil : format,sound].compactMap { $0 } }
-    var summary: String { ([label] + [quality,picture].compactMap { $0 } + tags).joined(separator:", ") }
-    var more: String {
-        let info = [codec,hint.isEmpty ? nil : hint].compactMap { $0 }
-        return (info + ["Direct HTTPS link. Media details are supplied by the add-on and aren’t verified until playback."]).joined(separator:" · ")
+    var file = ""
+    var byteCount: Int64?
+    var badges = [String]()
+    var runtime: String?
+    var rate: String?
+    var languages = ""
+    var instant = false
+    var facets = [String:String]()
+    var summary: String {
+        var terms = [label,file] + badges
+        terms += [quality,picture,sound,size,codec,runtime,rate].compactMap { $0 }
+        return (terms + [languages,format,hint]).filter { !$0.isEmpty }.joined(separator:", ")
+    }
+    var more: String { hint }
+
+    static func display(_ value:String?) -> String {
+        guard let line = value?.components(separatedBy:.newlines).first?.trimmingCharacters(in:.whitespaces),
+              !line.isEmpty, line.utf8.count <= 512,
+              line.range(of:#"^[\p{L}\p{M}\p{N} ._+()\[\]',!&–-]+$"#,options:.regularExpression) != nil,
+              line.range(of:#"(?i)(https?|bearer|password|secret|token|api[ _-]?key|auth|cookie|signature|session|[a-z0-9]{20,}|\.(com|net|org|io|invalid|dev)\b)"#,options:.regularExpression) == nil
+        else { return "" }
+        return line
     }
 
-    // Extract only bounded technical terms. Never render raw filenames or provider payloads.
     mutating func describe(_ metadata:String, bytes:Int64?) {
-        let text = String(metadata.prefix(4096)).uppercased()
+        let text = String(metadata.prefix(4096)).uppercased().replacingOccurrences(of:"_",with:" ")
         func match(_ pattern:String) -> String? {
             guard let range = text.range(of:pattern,options:.regularExpression) else { return nil }
             return String(text[range])
         }
-        quality = match(#"(?<![A-Z0-9])(2160P|1080P|720P|480P|4K)(?![A-Z0-9])"#)?.replacingOccurrences(of:"P",with:"p")
-        picture = match(#"\b(HDR10|HDR|SDR|DOLBY VISION)\b"#)
-        sound = match(#"\b(TRUEHD|E-?AC-?3|AC-?3|AAC|DTS-HD|DTS|ATMOS|FLAC|OPUS)\b"#)
-        codec = match(#"\b(H\.?26[45]|HEVC|AVC|AV1|VP9)\b"#)
-        if let bytes, bytes > 0 {
-            size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
-        } else {
-            size = match(#"\b[0-9]{1,4}([.,][0-9]{1,2})? ?(GIB|MIB|GB|MB)\b"#)
+        func has(_ pattern:String) -> Bool { match(pattern) != nil }
+        let resolution = match(#"\b(4320P|2160P|1440P|1080P|720P|576P|480P|4K|8K)\b"#)
+        quality = resolution == "2160P" ? "4K" : resolution?.replacingOccurrences(of:"P",with:"p")
+        facets["Resolution"] = ["4K","8K","4320p"].contains(quality ?? "") ? "4K" :
+            (["1080p","1440p"].contains(quality ?? "") ? "1080p" : (quality == "720p" ? "720p" : "Other / Unknown"))
+        facets["From"] = label
+        picture = has(#"\b(DV|DOVI|DOLBY[ .-]?VISION)\b"#) ? "DV" : match(#"\b(HDR10\+|HDR10|HDR|SDR)\b\+?"#)
+        if let picture { facets["Picture"] = picture == "DV" ? "Dolby Vision" : (picture == "SDR" ? "SDR" : "HDR") }
+        let audio = match(#"\b(TRUEHD|E-?AC-?3|DDP|DD\+|DD|AC-?3|AAC|DTS[ .-]?HD|DTS|FLAC|OPUS)(?=\d|\W|$)"#)
+        switch audio {
+        case "TRUEHD": sound = "TrueHD"
+        case "AC3","AC-3","DD": sound = "DD"
+        case "DDP","DD+","EAC3","E-AC3","EAC-3","E-AC-3": sound = "DD+"
+        default: sound = audio
         }
+        if has(#"\bATMOS\b"#) {
+            sound = [sound,"Atmos"].compactMap { $0 }.joined(separator:" · ")
+            facets["Sound"] = "Atmos"
+        } else if let sound {
+            facets["Sound"] = sound.hasPrefix("DTS") ? "DTS" : (["TrueHD","DD+","DD"].contains(sound) ? sound : "Other")
+        }
+        codec = match(#"\b(H\.?26[45]|HEVC|AVC|AV1|VP9|X26[45])\b"#)
+        let editions = [(#"\bEXTENDED\b"#,"Extended"),(#"\bDIRECTOR['’]?S[ .-]CUT\b"#,"Director's Cut"),
+                        (#"\bTHEATRICAL\b"#,"Theatrical"),(#"\bFINAL[ .-]CUT\b"#,"Final Cut"),(#"\bUNRATED\b"#,"Unrated")]
+        if let edition = editions.first(where:{ has($0.0) })?.1 {
+            badges.append(edition.uppercased())
+            facets["Edition"] = ["Final Cut","Unrated"].contains(edition) ? "Other" : edition
+        }
+        if has(#"\bREMASTERED\b"#) { badges.append("REMASTERED") }
+        if has(#"\bIMAX\b"#) {
+            badges.append("IMAX")
+            if !["Extended","Director's Cut"].contains(facets["Edition"] ?? "") { facets["Edition"] = "IMAX" }
+        }
+        let origins = [(#"\bREMUX\b"#,"Remux"),(#"\b(BLU[ .-]?RAY|BDRIP)\b"#,"Blu-ray"),
+                       (#"\bWEB[ .-]?RIP\b"#,"WEBRip"),(#"\bWEB([ .-]?DL)?\b"#,"WEB-DL"),(#"\bHDTV\b"#,"HDTV")]
+        if let origin = origins.first(where:{ has($0.0) })?.1 {
+            facets["Source"] = origin
+            badges.append(origin.hasPrefix("WEB") ? "WEB" : origin.uppercased())
+        }
+        instant = text.contains("⚡")
+        if let bytes, bytes > 0 {
+            byteCount = bytes
+            size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
+        } else if let value = match(#"(?<![\d.,-])\d{1,6}([.,]\d{1,3})? ?[KMGT]I?B\b"#) {
+            let unit = value.filter { $0.isLetter }
+            let units:[String:Double] = ["KB":1e3,"MB":1e6,"GB":1e9,"TB":1e12,"KIB":1024,"MIB":1048576,"GIB":1073741824,"TIB":1099511627776]
+            if let factor = units[unit], let n = Double(value.prefix { $0.isNumber || $0 == "." || $0 == "," }.replacingOccurrences(of:",",with:".")), n > 0 {
+                byteCount = Int64((n * factor).rounded())
+                size = value
+            }
+        }
+        runtime = match(#"\b(\d{1,2}H( ?\d{1,2}M(IN)?)?|\d{1,3} ?MIN|\d{1,3}M\b)\b"#)?.lowercased()
+        rate = match(#"\b\d{1,4}([.,]\d{1,2})? ?MBPS\b"#)?.replacingOccurrences(of:"MBPS",with:"Mbps")
+        if rate == nil, let runtime, let byteCount {
+            let parts = runtime.split(separator:"h",omittingEmptySubsequences:false)
+            let hours = parts.count == 2 ? Int(parts[0]) ?? 0 : 0
+            let minutes = hours * 60 + (Int(parts.last?.filter { $0.isNumber } ?? "") ?? 0)
+            if minutes > 0 { rate = String(format:"≈ %.1f Mbps",Double(byteCount) / Double(minutes) / 7500000) }
+        }
+        let flags = text.filter { $0.unicodeScalars.count == 2 && $0.unicodeScalars.allSatisfy { (127462...127487).contains($0.value) } }
+        languages = flags.prefix(12).map { String($0) }.joined(separator:" ")
+        if languages.isEmpty { languages = match(#"\b(ENGLISH|FRENCH|SPANISH|GERMAN|HINDI|JAPANESE|MULTI)\b"#)?.capitalized ?? "" }
     }
-
-
     var hint: String {
         var messages: [String] = []
         if extraHeaders { messages.append("Some requested headers aren’t supported") }
@@ -181,6 +248,7 @@ struct StreamResponse: Decodable {
             let label = source.safeName ?? "Add-on \(index+1)"
             var choice = Stream(url:url,label:label)
             let metadata = [row.name,row.title,row.description,row.behaviorHints?.filename].compactMap { $0 }.joined(separator:" ")
+            choice.file = Stream.display(row.behaviorHints?.filename ?? row.title ?? row.description ?? row.name)
             choice.describe(metadata,bytes:row.behaviorHints?.videoSize)
             for (field,value) in row.behaviorHints?.proxyHeaders?.request ?? [:] {
                 if field.lowercased() == "user-agent", !value.isEmpty, value.utf8.count <= 512,
@@ -230,6 +298,7 @@ struct Account: Codable {
     var saved: [Movie]
     var progress: [String:ProgressEntry]
     var recent: [Movie]
+    fileprivate var titleFilters: [String:SourceFilter]? = nil
     var channels: [Source] = []
 }
 
@@ -303,7 +372,7 @@ actor API {
         nonce = UUID().uuidString
         let tickets: [Ticket] = try await call(rpc+"start_device_login_session",
             ["p_device_nonce":nonce, "p_redirect_base_url":"https://nuvio.tv/link",
-             "p_device_type":"tv", "p_device_name":"Marquee iPhone"])
+             "p_device_type":"tv", "p_device_name":"Marquee iOS"])
         guard let ticket = tickets.first else { throw URLError(.badServerResponse) }
         return ticket
     }
@@ -728,7 +797,7 @@ struct Connect: View {
                                     .frame(maxWidth:.infinity)
                             }.buttonStyle(.bordered).disabled(busy)
                         }
-                        Text("Your add-ons, list and progress will be copied to this iPhone. Changes stay on this device.")
+                        Text("Your add-ons, list and progress will be copied to this device. Changes stay on this device.")
                             .foregroundStyle(.secondary)
                         if busy { ProgressView() }
                     } else if let ticket {
@@ -885,6 +954,7 @@ private struct LibrarySettings: View {
                 } label: {
                     LabeledContent { Text("\(account.sources.count) enabled") } label: { Label("Add-ons",systemImage:"puzzlepiece.extension") }
                 }
+                NavigationLink { SourceDefaults() } label: { Label("Sources",systemImage:"line.3.horizontal.decrease.circle") }
                 NavigationLink { PlayerSettings() } label: { Label("Playback",systemImage:"play.rectangle") }
             }.navigationTitle("Settings")
         }
@@ -1039,61 +1109,242 @@ struct Library: View {
     }
 }
 
+private enum SourceOrder:String,CaseIterable {
+    case smallest = "Smallest first", largest = "Largest first", original = "Original order"
+}
+
+fileprivate struct SourceFilter: Codable, Equatable {
+    static let groups = ["From","Edition","Source","Resolution","Picture","Sound"]
+    var tokens = [String:Set<String>]()
+    var active: [String] { Self.groups.filter { tokens[$0]?.isEmpty == false } }
+    mutating func toggle(_ group:String,_ value:String) {
+        if tokens[group,default:[]].remove(value) == nil { tokens[group,default:[]].insert(value) }
+    }
+    func apply(_ rows:[Stream],_ order:SourceOrder) -> [Stream] {
+        let groups = active
+        let filtered = rows.filter { row in
+            groups.allSatisfy { group in
+                guard let value = row.facets[group] else { return false }
+                return tokens[group]?.contains(value) == true
+            }
+        }
+        if order == .original { return filtered }
+        return filtered.sorted { a,b in
+            guard let x = a.byteCount else { return false }
+            guard let y = b.byteCount else { return true }
+            return order == .smallest ? x < y : x > y
+        }
+    }
+}
+
+private struct SourceDefaults:View {
+    @AppStorage("sourceResolution") var resolution = "All"
+    @AppStorage("sourceDV") var dv = false
+    @AppStorage("sourceAtmos") var atmos = false
+    @AppStorage("sourceOrder") var order = SourceOrder.smallest
+    var body: some View {
+        Form {
+            Picker("Order",selection:$order) {
+                ForEach(SourceOrder.allCases,id:\.self) { Text($0.rawValue) }
+            }
+            Section("Starting filters for new titles") {
+                Picker("Resolution",selection:$resolution) {
+                    ForEach(["All","4K","1080p","720p"],id:\.self) { Text($0) }
+                }
+                Toggle("Dolby Vision",isOn:$dv)
+                Toggle("Atmos",isOn:$atmos)
+                Text("Each film or series remembers its own changes. If the starting filters match nothing, all sources appear.").font(.footnote)
+            }
+        }.navigationTitle("Sources")
+    }
+}
+
 private struct SourceCard: View {
     let stream: Stream
     let play: () -> Void
-    @State private var expanded = false
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var tile: some View {
+    private var tile:some View {
         VStack(spacing:4) {
-            if let quality = stream.quality {
-                Text(quality).font(.subheadline.bold().monospacedDigit())
-            } else { Image(systemName:"play.fill").foregroundStyle(.red) }
-            if let picture = stream.picture { Text(picture).font(.caption2.bold()) }
-        }.padding(7).frame(minWidth:64,minHeight:48)
-            .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:8))
+            Text(stream.quality ?? "Unknown").font(.subheadline.bold().monospacedDigit())
+            if let picture = stream.picture {
+                Text(picture).font(.caption2.bold()).foregroundStyle(.black)
+                    .padding(.horizontal,6).padding(.vertical,2)
+                    .background(picture == "DV" ? Color.yellow : (picture == "SDR" ? Color.gray : Color.mint),in:Capsule())
+            }
+            if let audio = stream.sound { Text(audio).font(.caption2).foregroundStyle(.secondary) }
+        }.multilineTextAlignment(.center).padding(6).frame(width:textSize.isAccessibilitySize ? nil : 88)
+            .background(.black.opacity(0.48),in:RoundedRectangle(cornerRadius:6))
     }
 
-    private var badges: some View {
-        let tags = stream.tags
-        return ViewThatFits(in:.horizontal) {
-            HStack(spacing:4) {
-                ForEach(tags,id:\.self) { value in
-                    Text(value).font(.caption2.weight(.semibold)).fixedSize()
-                        .padding(.horizontal,5).padding(.vertical,3)
-                        .background(.white.opacity(0.1),in:RoundedRectangle(cornerRadius:4))
-                }
-            }.fixedSize()
-            Text(tags.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+    private var header:some View {
+        HStack(alignment:.top,spacing:5) {
+            if stream.instant { Image(systemName:"bolt.fill").foregroundStyle(.yellow) }
+            let tags = stream.badges + [stream.codec,stream.format.isEmpty ? nil : stream.format].compactMap { $0 }
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:4) {
+                    ForEach(tags,id:\.self) { tag in
+                        Text(tag).padding(.horizontal,4).padding(.vertical,2)
+                            .background(.white.opacity(0.12),in:RoundedRectangle(cornerRadius:4))
+                    }
+                }.fixedSize()
+                Text(tags.joined(separator:" · "))
+            }.font(.caption2.bold())
+            Spacer(minLength:0)
+            Text(stream.size ?? "Size unknown").font(.caption.weight(.medium)).layoutPriority(1)
         }
     }
 
+    private var footer: some View {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:5))
+        return layout {
+            if let time = stream.runtime {
+                Label(time,systemImage:"timer").foregroundStyle(Color(red:1,green:0.78,blue:0.62))
+            }
+            Text([stream.languages,stream.rate ?? ""].filter { !$0.isEmpty }.joined(separator:" · "))
+                .foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+            Text(stream.label.uppercased()).font(.caption2.bold()).padding(.horizontal,6).padding(.vertical,3)
+                .background(Color.indigo.opacity(0.65),in:RoundedRectangle(cornerRadius:4))
+        }.font(.caption)
+    }
+
     var body: some View {
-        VStack(alignment:.leading,spacing:8) {
+        Button(action:play) {
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:10))
+            layout {
+                tile
+                VStack(alignment:.leading,spacing:5) {
+                    header
+                    Text(verbatim:stream.file.isEmpty ? "Unnamed media" : stream.file).font(.subheadline)
+                        .fixedSize(horizontal:false,vertical:true)
+                    footer
+                    if stream.extraHeaders { Text("Some requested headers aren’t supported").font(.caption).foregroundStyle(.orange) }
+                }
+            }.frame(maxWidth:.infinity,minHeight:48,alignment:.leading).padding(8)
+                .background(Color(red:0.07,green:0.10,blue:0.17),in:RoundedRectangle(cornerRadius:10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).multilineTextAlignment(.leading).accessibilityLabel("Play " + stream.summary)
+    }
+}
+
+private struct SourceList:View {
+    let rows:[Stream]
+    @Binding var saved:SourceFilter?
+    let play:(Stream)->Void
+    @AppStorage("sourceResolution") private var resolution = "All"
+    @AppStorage("sourceDV") private var dv = false
+    @AppStorage("sourceAtmos") private var atmos = false
+    @AppStorage("sourceOrder") private var order = SourceOrder.smallest
+    @State private var selection = SourceFilter()
+    @State private var options = [String:[String]]()
+    @State private var results = [Stream]()
+    @State private var editing = false
+    @State private var ready = false
+
+    private struct Query:Equatable {
+        let filter:SourceFilter
+        let order:SourceOrder
+        let ready:Bool
+    }
+    private func chip(_ group:String,_ value:String,removable:Bool = false) -> some View {
+        let checked = selection.tokens[group]?.contains(value) == true
+        return Button {
+            selection.toggle(group,value)
+            saved = selection
+        } label: {
             HStack(spacing:4) {
-                Button(action:play) {
-                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:10))
-                    layout {
-                        tile
-                        VStack(alignment:.leading,spacing:5) {
-                            Text(stream.label).font(.subheadline.bold())
-                            if !stream.tags.isEmpty { badges }
+                if checked { Image(systemName:removable ? "xmark" : "checkmark") }
+                Text(verbatim:value)
+            }.font(.subheadline.weight(.medium)).padding(.horizontal,12).padding(.vertical,7)
+                .background(checked ? Color.indigo : Color.secondary.opacity(0.18),in:Capsule())
+                .frame(minHeight:44)
+        }.buttonStyle(.plain).accessibilityAddTraits(checked ? .isSelected : [])
+            .accessibilityHint(removable ? "Remove filter" : "Toggle filter")
+    }
+
+    private func clear() { selection = SourceFilter(); saved = selection }
+
+    private var sheet:some View {
+        NavigationStack {
+            List {
+                ForEach(SourceFilter.groups,id:\.self) { group in
+                    let values = options[group,default:[]]
+                    if !values.isEmpty {
+                        Section(group) {
+                            LazyVGrid(columns:[GridItem(.adaptive(minimum:128),alignment:.leading)],alignment:.leading,spacing:3) {
+                                ForEach(values,id:\.self) { value in chip(group,value) }
+                            }
                         }
-                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                }.accessibilityLabel("Play " + stream.summary)
-                Button { expanded.toggle() } label: {
-                    Image(systemName:expanded ? "chevron.up" : "chevron.down")
-                        .font(.footnote.bold()).frame(width:44,height:44).contentShape(Rectangle())
-                }.accessibilityLabel(expanded ? "Hide source details" : "Show source details")
+                    }
+                }
+            }.navigationTitle("Filter sources").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) { Button("Clear",action:clear) }
+                    ToolbarItem(placement:.confirmationAction) { Button("Show \(results.count)") { editing = false } }
+                }
+        }
+    }
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack {
+                Button { editing = true } label: { Label("Filters",systemImage:"line.3.horizontal.decrease.circle") }
+                Spacer()
+                Menu {
+                    Picker("Sort by",selection:$order) {
+                        ForEach(SourceOrder.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: { Label(order.rawValue,systemImage:"arrow.up.arrow.down") }
+            }.frame(minHeight:44)
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack {
+                    Button("All",action:clear).frame(minWidth:44,minHeight:44)
+                    ForEach(options["Resolution",default:[]],id:\.self) { value in chip("Resolution",value) }
+                    ForEach(selection.active.filter { $0 != "Resolution" },id:\.self) { group in
+                        ForEach(selection.tokens[group,default:[]].sorted(),id:\.self) { value in
+                            chip(group,value,removable:true)
+                        }
+                    }
+                }
             }
-            if expanded {
-                Divider()
-                Text(stream.more).font(.footnote).foregroundStyle(.secondary)
+            if ready && results.isEmpty {
+                Button("No matches · Clear filters",action:clear).frame(minHeight:44)
             }
-        }.multilineTextAlignment(.leading).buttonStyle(.plain)
-            .padding(.leading,9).padding(.vertical,8)
-            .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+            LazyVStack(spacing:8) {
+                ForEach(results) { source in SourceCard(stream:source) { play(source) } }
+            }
+        }
+        .sheet(isPresented:$editing) { sheet }
+        .task {
+            var start = saved ?? SourceFilter()
+            if saved == nil {
+                if resolution != "All" { start.toggle("Resolution",resolution) }
+                if dv { start.toggle("Picture","Dolby Vision") }
+                if atmos { start.toggle("Sound","Atmos") }
+            }
+            let initial = start
+            let input = rows
+            let setup = await Task.detached { () -> (SourceFilter,[String:[String]]) in
+                var available = [String:[String]]()
+                let filter = initial.apply(input,.original).isEmpty ? SourceFilter() : initial
+                for group in SourceFilter.groups {
+                    var values = Set(input.compactMap { $0.facets[group] })
+                    values.formUnion(filter.tokens[group,default:[]])
+                    available[group] = group == "Resolution" ? ["4K","1080p","720p","Other / Unknown"].filter { values.contains($0) } : values.sorted()
+                }
+                return (filter,available)
+            }.value
+            guard !Task.isCancelled else { return }
+            selection = setup.0
+            options = setup.1
+            ready = true
+        }
+        .task(id:Query(filter:selection,order:order,ready:ready)) {
+            guard ready else { return }
+            let input = rows, filter = selection, sort = order
+            let output = await Task.detached { filter.apply(input,sort) }.value
+            if !Task.isCancelled { results = output }
+        }
     }
 }
 
@@ -1149,10 +1400,14 @@ struct Details: View {
                         }
                     }
                 }
-                LazyVStack(spacing:8) {
-                    ForEach(sources) { source in
-                        SourceCard(stream:source) { playback = Playback(stream:source,videoID:videoID) }
-                    }
+                if let first = sources.first {
+                    SourceList(rows:sources,saved:Binding(get:{ account.titleFilters?[movie.id] },set:{ value in
+                        var filters = account.titleFilters ?? [:]
+                        filters[movie.id] = value
+                        account.titleFilters = filters
+                    })) { source in
+                        playback = Playback(stream:source,videoID:videoID)
+                    }.id(first.id)
                 }
             }.padding().frame(maxWidth:680).frame(maxWidth:.infinity)
         }

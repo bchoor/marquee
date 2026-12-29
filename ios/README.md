@@ -83,7 +83,13 @@ describe the video track. Missing measurements remain unknown.
 
 ## Lookup results
 
-Settings contains Profile, Add-ons and Playback. Add-ons shows only the last
-lookup in this session. Expand the lookup summary in Sources for individual
-results. The card shows technical tags when supplied. The disclosure button
-reveals compatibility hints without showing filenames or private links.
+Settings includes Profile, Add-ons, Sources and Playback. Expand the lookup
+summary for diagnostics. Cards show the supplied filename or display name
+when safe, declared media attributes and estimated bitrate when calculable.
+
+Use Sources in Settings for starting filters and sort order. Tap Filters
+on a title for provider, edition, source, resolution, picture and sound.
+Within each group any selected value matches. Each active group must match.
+Tap a token again to remove it. All clears the title filters. Episodes share
+the series selection within one profile. When a saved selection matches
+nothing on opening a title, all its sources appear. Unknown sizes sort last.
