@@ -365,8 +365,14 @@ actor API {
               u.user == nil, u.password == nil else { throw URLError(.badURL) }
         let base = u.percentEncodedPath.hasSuffix("/manifest.json") ? String(u.percentEncodedPath.dropLast(14)) : u.percentEncodedPath
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn:"-_:="))
-        u.percentEncodedPath = "/" + (base.split(separator:"/").map(String.init) +
-            parts.map { $0.addingPercentEncoding(withAllowedCharacters:allowed) ?? "" }).joined(separator:"/") + ".json"
+        var segments: [String] = base.split(separator:"/").map { String($0) }
+        for part in parts {
+            guard let segment = part.addingPercentEncoding(withAllowedCharacters:allowed) else {
+                throw URLError(.badURL)
+            }
+            segments.append(segment)
+        }
+        u.percentEncodedPath = "/" + segments.joined(separator:"/") + ".json"
         guard let url = u.url else { throw URLError(.badURL) }
         var request = URLRequest(url:url,timeoutInterval:16)
         if parts.first == "stream" { request.cachePolicy = .reloadIgnoringLocalCacheData }
