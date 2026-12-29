@@ -64,3 +64,9 @@ empty results, switch account and cancel. The harness drives view state.
 
 Keep all four logs. No live account is involved. Real account verification
 requires a separate production build with working Keychain and user approval.
+
+The dispatch assertion counts actual mock transport calls. Catalog, metadata,
+subtitles, mismatched type, mismatched ID, inherited prefix and malformed
+manifest fixtures must receive zero stream calls. Eligible short and object
+declarations must issue one call each. Check that skipped, empty and failed
+responses remain distinct. The test reports PASS dispatch 0 excluded requests.

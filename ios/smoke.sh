@@ -68,7 +68,7 @@ test -s "$out/port"
 export SIMCTL_CHILD_SMOKE_PORT="$(cat "$out/port")"
 export SIMCTL_CHILD_SMOKE_LANDSCAPE="${LANDSCAPE:-0}"
 run_phase smoke 'SAVED '
-for result in 'PASS hls' 'PASS retry-error' 'PASS lookup-redaction'; do
+for result in "PASS dispatch 0 excluded requests" "PASS hls" 'PASS retry-error' 'PASS lookup-redaction'; do
     grep -qx "$result" "$out/smoke.log"
 done
 for stage in filters settings profile addons details diagnostics stats languages; do
