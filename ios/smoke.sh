@@ -28,7 +28,7 @@ run_phase() {
     shift 2
     log="$out/$phase.log"
     xcrun simctl launch "$device" "$app" -synthetic-store -run-smoke "$@" | tee "$out/$phase.pid"
-    deadline=$((SECONDS + 90))
+    deadline=$((SECONDS + 140))
     while (( SECONDS < deadline )); do
         sleep 0.4
         test -f "$docs/$phase.log" || continue
@@ -42,6 +42,7 @@ run_phase() {
         if grep -q "^$finish" "$log"; then
             cat "$log"
             grep -q '^KEYCHAIN read OSStatus=' "$log"
+            if [[ "$phase" == link || "$phase" == reopen ]]; then return 0; fi
             grep -qx 'PASS profile-library-catalog' "$log"
             grep -qx 'PASS search-response' "$log"
             grep -qx 'PASS mixed-sources-and-errors' "$log"
@@ -65,11 +66,12 @@ for attempt in {1..50}; do
 done
 test -s "$out/port"
 export SIMCTL_CHILD_SMOKE_PORT="$(cat "$out/port")"
+export SIMCTL_CHILD_SMOKE_LANDSCAPE="${LANDSCAPE:-0}"
 run_phase smoke 'SAVED '
 for result in 'PASS hls' 'PASS retry-error' 'PASS lookup-redaction'; do
     grep -qx "$result" "$out/smoke.log"
 done
-for stage in settings profile addons details diagnostics stats languages; do
+for stage in filters settings profile addons details diagnostics stats languages; do
     test -s "$out/smoke-$stage.png" || { echo "FAIL missing screenshot $stage"; exit 1; }
 done
 for result in "PASS english-default" "PASS stats " "PASS gesture-handlers" "PASS error-codes" "MKV "; do
@@ -80,9 +82,21 @@ grep -qx 'PASS wrong-pin-rejected' "$out/smoke.log"
 sleep 3
 xcrun simctl terminate "$device" "$app"
 run_phase restore 'PASS playback' -check-resume
+grep -qx "PASS source-filters" "$out/smoke.log"
+grep -qx "PASS filter-restore" "$out/restore.log"
 grep -qx 'PASS preference-restore' "$out/restore.log"
 xcrun simctl io "$device" screenshot "$out/restore-advanced.png"
 awk '/^SAVED /{s=$2} /^RESTORED /{r=$2} END{exit !(s>=65000 && s==r)}' \
     "$out/smoke.log" "$out/restore.log" || { echo 'FAIL persisted position'; exit 1; }
+xcrun simctl terminate "$device" "$app"
+run_phase link 'PASS provider-import' -check-provider
+grep -qx 'PASS rejected-link' "$out/link.log"
+sleep 2
+xcrun simctl terminate "$device" "$app"
+run_phase reopen 'PASS isolated-disconnect' -reopen-provider
+grep -qx 'PASS provider-restored' "$out/reopen.log"
+if grep -Eqi 'sample-session-only|authKey|://|[?]code=' "$out/link.log" "$out/reopen.log" 2>/dev/null; then
+    echo "FAIL sensitive output"; exit 1
+fi
 echo "PASS synthetic flow and restored playback. Inspect screenshots in $out"
 xcrun simctl shutdown "$device"

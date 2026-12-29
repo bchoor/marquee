@@ -14,12 +14,14 @@ private enum Smoke {
     #else
     static let enabled = false
     #endif
+    static let importing = enabled && ProcessInfo.processInfo.arguments.contains("-check-provider")
+    static let reopening = enabled && ProcessInfo.processInfo.arguments.contains("-reopen-provider")
     static let restore = enabled && ProcessInfo.processInfo.arguments.contains("-check-resume")
     private static let writer = DispatchQueue(label: "fixture.events")
     static func log(_ event: String) {
         guard enabled else { return }
         writer.async {
-            let name = restore ? "restore.log" : "smoke.log"
+            let name = importing ? "link.log" : reopening ? "reopen.log" : restore ? "restore.log" : "smoke.log"
             let file = URL.documentsDirectory.appendingPathComponent(name)
             let previous = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
             do { try (previous + event + "\n").write(to: file, atomically: true, encoding: .utf8) }
@@ -83,32 +85,99 @@ struct Stream: Identifiable {
     var size: String?
     var sound: String?
     var codec: String?
-    var tags: [String] { [size,format.isEmpty ? nil : format,sound].compactMap { $0 } }
-    var summary: String { ([label] + [quality,picture].compactMap { $0 } + tags).joined(separator:", ") }
-    var more: String {
-        let info = [codec,hint.isEmpty ? nil : hint].compactMap { $0 }
-        return (info + ["Direct HTTPS link. Media details are supplied by the add-on and aren’t verified until playback."]).joined(separator:" · ")
+    var file = ""
+    var byteCount: Int64?
+    var badges = [String]()
+    var runtime: String?
+    var rate: String?
+    var languages = ""
+    var instant = false
+    var facets = [String:String]()
+    var summary: String {
+        var terms = [label,file] + badges
+        terms += [quality,picture,sound,size,codec,runtime,rate].compactMap { $0 }
+        return (terms + [languages,format,hint]).filter { !$0.isEmpty }.joined(separator:", ")
+    }
+    var more: String { hint }
+
+    static func display(_ value:String?) -> String {
+        guard let line = value?.components(separatedBy:.newlines).first?.trimmingCharacters(in:.whitespaces),
+              !line.isEmpty, line.utf8.count <= 512,
+              line.range(of:#"^[\p{L}\p{M}\p{N} ._+()\[\]',!&–-]+$"#,options:.regularExpression) != nil,
+              line.range(of:#"(?i)(https?|bearer|password|secret|token|api[ _-]?key|auth|cookie|signature|session|[a-z0-9]{20,}|\.(com|net|org|io|invalid|dev)\b)"#,options:.regularExpression) == nil
+        else { return "" }
+        return line
     }
 
-    // Extract only bounded technical terms. Never render raw filenames or provider payloads.
     mutating func describe(_ metadata:String, bytes:Int64?) {
-        let text = String(metadata.prefix(4096)).uppercased()
+        let text = String(metadata.prefix(4096)).uppercased().replacingOccurrences(of:"_",with:" ")
         func match(_ pattern:String) -> String? {
             guard let range = text.range(of:pattern,options:.regularExpression) else { return nil }
             return String(text[range])
         }
-        quality = match(#"(?<![A-Z0-9])(2160P|1080P|720P|480P|4K)(?![A-Z0-9])"#)?.replacingOccurrences(of:"P",with:"p")
-        picture = match(#"\b(HDR10|HDR|SDR|DOLBY VISION)\b"#)
-        sound = match(#"\b(TRUEHD|E-?AC-?3|AC-?3|AAC|DTS-HD|DTS|ATMOS|FLAC|OPUS)\b"#)
-        codec = match(#"\b(H\.?26[45]|HEVC|AVC|AV1|VP9)\b"#)
-        if let bytes, bytes > 0 {
-            size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
-        } else {
-            size = match(#"\b[0-9]{1,4}([.,][0-9]{1,2})? ?(GIB|MIB|GB|MB)\b"#)
+        func has(_ pattern:String) -> Bool { match(pattern) != nil }
+        let resolution = match(#"\b(4320P|2160P|1440P|1080P|720P|576P|480P|4K|8K)\b"#)
+        quality = resolution == "2160P" ? "4K" : resolution?.replacingOccurrences(of:"P",with:"p")
+        facets["Resolution"] = ["4K","8K","4320p"].contains(quality ?? "") ? "4K" :
+            (["1080p","1440p"].contains(quality ?? "") ? "1080p" : (quality == "720p" ? "720p" : "Other / Unknown"))
+        facets["From"] = label
+        picture = has(#"\b(DV|DOVI|DOLBY[ .-]?VISION)\b"#) ? "DV" : match(#"\b(HDR10\+|HDR10|HDR|SDR)\b\+?"#)
+        if let picture { facets["Picture"] = picture == "DV" ? "Dolby Vision" : (picture == "SDR" ? "SDR" : "HDR") }
+        let audio = match(#"\b(TRUEHD|E-?AC-?3|DDP|DD\+|DD|AC-?3|AAC|DTS[ .-]?HD|DTS|FLAC|OPUS)(?=\d|\W|$)"#)
+        switch audio {
+        case "TRUEHD": sound = "TrueHD"
+        case "AC3","AC-3","DD": sound = "DD"
+        case "DDP","DD+","EAC3","E-AC3","EAC-3","E-AC-3": sound = "DD+"
+        default: sound = audio
         }
+        if has(#"\bATMOS\b"#) {
+            sound = [sound,"Atmos"].compactMap { $0 }.joined(separator:" · ")
+            facets["Sound"] = "Atmos"
+        } else if let sound {
+            facets["Sound"] = sound.hasPrefix("DTS") ? "DTS" : (["TrueHD","DD+","DD"].contains(sound) ? sound : "Other")
+        }
+        codec = match(#"\b(H\.?26[45]|HEVC|AVC|AV1|VP9|X26[45])\b"#)
+        let editions = [(#"\bEXTENDED\b"#,"Extended"),(#"\bDIRECTOR['’]?S[ .-]CUT\b"#,"Director's Cut"),
+                        (#"\bTHEATRICAL\b"#,"Theatrical"),(#"\bFINAL[ .-]CUT\b"#,"Final Cut"),(#"\bUNRATED\b"#,"Unrated")]
+        if let edition = editions.first(where:{ has($0.0) })?.1 {
+            badges.append(edition.uppercased())
+            facets["Edition"] = ["Final Cut","Unrated"].contains(edition) ? "Other" : edition
+        }
+        if has(#"\bREMASTERED\b"#) { badges.append("REMASTERED") }
+        if has(#"\bIMAX\b"#) {
+            badges.append("IMAX")
+            if !["Extended","Director's Cut"].contains(facets["Edition"] ?? "") { facets["Edition"] = "IMAX" }
+        }
+        let origins = [(#"\bREMUX\b"#,"Remux"),(#"\b(BLU[ .-]?RAY|BDRIP)\b"#,"Blu-ray"),
+                       (#"\bWEB[ .-]?RIP\b"#,"WEBRip"),(#"\bWEB([ .-]?DL)?\b"#,"WEB-DL"),(#"\bHDTV\b"#,"HDTV")]
+        if let origin = origins.first(where:{ has($0.0) })?.1 {
+            facets["Source"] = origin
+            badges.append(origin.hasPrefix("WEB") ? "WEB" : origin.uppercased())
+        }
+        instant = text.contains("⚡")
+        if let bytes, bytes > 0 {
+            byteCount = bytes
+            size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
+        } else if let value = match(#"(?<![\d.,-])\d{1,6}([.,]\d{1,3})? ?[KMGT]I?B\b"#) {
+            let unit = value.filter { $0.isLetter }
+            let units:[String:Double] = ["KB":1e3,"MB":1e6,"GB":1e9,"TB":1e12,"KIB":1024,"MIB":1048576,"GIB":1073741824,"TIB":1099511627776]
+            if let factor = units[unit], let n = Double(value.prefix { $0.isNumber || $0 == "." || $0 == "," }.replacingOccurrences(of:",",with:".")), n > 0 {
+                byteCount = Int64((n * factor).rounded())
+                size = value
+            }
+        }
+        runtime = match(#"\b(\d{1,2}H( ?\d{1,2}M(IN)?)?|\d{1,3} ?MIN|\d{1,3}M\b)\b"#)?.lowercased()
+        rate = match(#"\b\d{1,4}([.,]\d{1,2})? ?MBPS\b"#)?.replacingOccurrences(of:"MBPS",with:"Mbps")
+        if rate == nil, let runtime, let byteCount {
+            let parts = runtime.split(separator:"h",omittingEmptySubsequences:false)
+            let hours = parts.count == 2 ? Int(parts[0]) ?? 0 : 0
+            let minutes = hours * 60 + (Int(parts.last?.filter { $0.isNumber } ?? "") ?? 0)
+            if minutes > 0 { rate = String(format:"≈ %.1f Mbps",Double(byteCount) / Double(minutes) / 7500000) }
+        }
+        let flags = text.filter { $0.unicodeScalars.count == 2 && $0.unicodeScalars.allSatisfy { (127462...127487).contains($0.value) } }
+        languages = flags.prefix(12).map { String($0) }.joined(separator:" ")
+        if languages.isEmpty { languages = match(#"\b(ENGLISH|FRENCH|SPANISH|GERMAN|HINDI|JAPANESE|MULTI)\b"#)?.capitalized ?? "" }
     }
-
-
     var hint: String {
         var messages: [String] = []
         if extraHeaders { messages.append("Some requested headers aren’t supported") }
@@ -209,6 +278,7 @@ struct StreamResponse: Decodable {
             let label = source.safeName ?? "Add-on \(index+1)"
             var choice = Stream(url:url,label:label)
             let metadata = [row.name,row.title,row.description,row.behaviorHints?.filename].compactMap { $0 }.joined(separator:" ")
+            choice.file = Stream.display(row.behaviorHints?.filename ?? row.title ?? row.description ?? row.name)
             choice.describe(metadata,bytes:row.behaviorHints?.videoSize)
             for (field,value) in row.behaviorHints?.proxyHeaders?.request ?? [:] {
                 if field.lowercased() == "user-agent", !value.isEmpty, value.utf8.count <= 512,
@@ -258,6 +328,7 @@ struct Account: Codable {
     var saved: [Movie]
     var progress: [String:ProgressEntry]
     var recent: [Movie]
+    fileprivate var titleFilters: [String:SourceFilter]? = nil
     var channels: [Source] = []
 }
 
@@ -273,28 +344,30 @@ actor Vault {
         print("Smoke Keychain \(operation) OSStatus=\(status) syntheticStore=\(fallback)")
         return fallback
     }
-    private var query: [String:Any] {
+    private func keychainQuery(_ source:Provider) -> [String:Any] {
         [kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:"Marquee",
-         kSecAttrAccount as String:"current-profile"]
+         kSecAttrAccount as String:source.slot]
     }
-    func load() throws -> Account? {
+    func load(_ source:Provider) throws -> Account? {
+        let query = keychainQuery(source)
         var request = query
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if useFixtureStore(status, operation: "read") {
-            guard let data = UserDefaults.standard.data(forKey: fixtureKey) else { return nil }
+            guard let data = UserDefaults.standard.data(forKey: fixtureKey + source.slot) else { return nil }
             return try JSONDecoder().decode(Account.self, from: data)
         }
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data else { throw URLError(.cannotOpenFile) }
         return try JSONDecoder().decode(Account.self, from: data)
     }
-    func save(_ account: Account?) throws {
+    func save(_ account: Account?,_ source:Provider) throws {
+        let query = keychainQuery(source)
         guard let account else {
             let status = SecItemDelete(query as CFDictionary)
             if useFixtureStore(status, operation: "delete") {
-                UserDefaults.standard.removeObject(forKey: fixtureKey)
+                UserDefaults.standard.removeObject(forKey: fixtureKey + source.slot)
                 return
             }
             guard status == errSecSuccess || status == errSecItemNotFound else { throw URLError(.cannotRemoveFile) }
@@ -308,7 +381,7 @@ actor Vault {
             status = SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil)
         }
         if useFixtureStore(status, operation: "save") {
-            UserDefaults.standard.set(data, forKey: fixtureKey)
+            UserDefaults.standard.set(data, forKey: fixtureKey + source.slot)
             return
         }
         guard status == errSecSuccess else { throw URLError(.cannotWriteToFile) }
@@ -369,7 +442,7 @@ actor API {
         case "/mixed/stream/movie/signal.json":
             json = #"{"streams":[{"url":"http://fixture.invalid/private"},{"url":"https://fixture.invalid/media?sig=private","title":"https://invalid.example/private","description":"private"}]}"#
         case "/stream/movie/signal.json":
-            json = #"{"streams":[{"url":42},{"externalUrl":"https://fixture.invalid/"},{"url":"https://fixture.invalid/signal.mp4","name":"Pattern 1080p HDR AAC","behaviorHints":{"videoSize":1800000000,"proxyHeaders":{"request":{"User-Agent":"Smoke/1"}}}},{"url":"https://fixture.invalid/opaque","name":"Container check 4K DTS","behaviorHints":{"videoSize":2400000000,"filename":"sample.mkv","proxyHeaders":{"request":{"X-Example":"sample"}}}}]}"#
+            json = #"{"streams":[{"url":42},{"externalUrl":"https://fixture.invalid/"},{"url":"https://fixture.invalid/signal.mp4","name":"Pattern 1080p HDR AAC 1h 22min English ⚡","behaviorHints":{"filename":"Signal.Theatrical.1080p.WEB-DL.H264.mp4","videoSize":1800000000,"proxyHeaders":{"request":{"User-Agent":"Smoke/1"}}}},{"url":"https://fixture.invalid/opaque","name":"Container check 4K DV TrueHD Atmos 1h 30min 🇺🇸 🇫🇷","behaviorHints":{"videoSize":2400000000,"filename":"Signal.Extended.2160p.BluRay.HEVC.mkv","proxyHeaders":{"request":{"X-Example":"sample"}}}}]}"#
         default:
             throw URLError(.unsupportedURL)
         }
@@ -396,7 +469,7 @@ actor API {
         nonce = UUID().uuidString
         let tickets: [Ticket] = try await call(rpc+"start_device_login_session",
             ["p_device_nonce":nonce, "p_redirect_base_url":"https://fixture.invalid/link",
-             "p_device_type":"tv", "p_device_name":"Marquee iPhone"])
+             "p_device_type":"tv", "p_device_name":"Marquee iOS"])
         guard let ticket = tickets.first else { throw URLError(.badServerResponse) }
         return ticket
     }
@@ -518,52 +591,244 @@ actor API {
     }
 }
 
+enum Provider: String, CaseIterable {
+    case nuvio = "Nuvio"
+    case stremio = "Stremio"
+    var slot: String { self == .nuvio ? "current-profile" : "linked-profile" }
+}
+
+// Service keys are confined to one import. Never send credentials on redirects.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session:URLSession, task:URLSessionTask,
+                    willPerformHTTPRedirection response:HTTPURLResponse,
+                    newRequest request:URLRequest,
+                    completionHandler:@escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+private actor AccountLink {
+    struct Challenge: Decodable {
+        let code: String
+        let link: String
+        var approval: URL {
+            if let url = URL(string:link), url.scheme == "https",
+               let host = url.host?.lowercased(),
+               ["link.stremio.com","stremio.com","www.stremio.com"].contains(host),
+               url.port == nil, url.user == nil, url.password == nil { return url }
+            return URL(string:"https://link.stremio.com")!
+        }
+    }
+    private struct Reply<T:Decodable>: Decodable { let result: T? }
+    private struct Approval: Decodable { let authKey: String? }
+    private struct Collection: Decodable {
+        struct Addon: Decodable {
+            struct Manifest: Decodable { let name: String? }
+            let transportUrl: String?
+            let manifest: Manifest?
+        }
+        let addons: [Addon]
+    }
+    private struct Entry: Decodable {
+        struct State: Decodable {
+            let video_id: String?
+            let timeOffset, duration: Double?
+            let lastWatched: String?
+        }
+        let _id, type, name, poster: String?
+        let removed, temp: Bool?
+        let state: State?
+    }
+    enum Failure: Error { case invalid, expired, incomplete }
+    private let base = "https://link.stremio.com/api/v2/"
+    private let service = "https://api.strem.io/api/"
+    private var checks = 0
+    private var rejected = false
+    func reject() { rejected = true }
+    private func data(_ request:URLRequest) async throws -> Data {
+        let json: String
+        switch request.url?.path {
+        case "/api/v2/create":
+            json = #"{"result":{"code":"SAMPLE","link":"https://example.invalid/"}}"#
+        case "/api/v2/read":
+            if rejected { throw Failure.invalid }
+            guard request.url?.query == "type=Read&code=SAMPLE" else { throw Failure.invalid }
+            checks += 1
+            json = checks == 1 ? #"{"result":null}"# : #"{"result":{"authKey":"sample-session-only"}}"#
+        case "/api/addonCollectionGet", "/api/datastoreGet":
+            guard let bytes = request.httpBody, request.httpMethod == "POST",
+                  let body = try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+                  body["authKey"] as? String == "sample-session-only" else { throw Failure.incomplete }
+            if request.url?.path == "/api/addonCollectionGet" {
+                json = #"{"result":{"addons":[{"transportUrl":"https://fixture.invalid/manifest.json","manifest":{"name":"Studio Sample"}},{"transportUrl":"http://invalid.invalid"}]}}"#
+            } else {
+                json = #"{"result":[{"_id":"signal","type":"movie","name":"Signal","state":{"timeOffset":15000,"duration":100000}},{"_id":"old","type":"movie","name":"Old","removed":true}]}"#
+            }
+        default: throw Failure.invalid
+        }
+        return Data(json.utf8)
+    }
+
+    private func result<T:Decodable>(_ endpoint:String, body:[String:Any]? = nil) async throws -> T? {
+        try Task.checkCancellation()
+        guard let url = URL(string:endpoint) else { throw Failure.invalid }
+        var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData)
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject:body)
+        }
+        let bytes = try await data(request)
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(Reply<T>.self,from:bytes).result
+    }
+
+    func begin() async throws -> Challenge {
+        guard let challenge: Challenge = try await result(base+"create?type=Create"),
+              !challenge.code.isEmpty, challenge.code.count <= 64 else { throw Failure.invalid }
+        return challenge
+    }
+
+    func finish(_ challenge:Challenge) async throws -> Account {
+        guard let code = challenge.code.addingPercentEncoding(withAllowedCharacters:.alphanumerics) else {
+            throw Failure.invalid
+        }
+        let deadline = Date().addingTimeInterval(300)
+        while Date() < deadline {
+            try await Task.sleep(for:.seconds(3))
+            let poll: Approval? = try await result(base+"read?type=Read&code="+code)
+            guard let key = poll?.authKey, !key.isEmpty else { continue }
+            guard let collection: Collection = try await result(service+"addonCollectionGet",
+                body:["type":"AddonCollectionGet","authKey":key,"update":true]),
+                  let entries: [Entry] = try await result(service+"datastoreGet",
+                body:["authKey":key,"collection":"libraryItem","ids":[String](),"all":true])
+            else { throw Failure.incomplete }
+            return snapshot(collection,entries)
+        }
+        throw Failure.expired
+    }
+
+    private func snapshot(_ collection:Collection,_ entries:[Entry]) -> Account {
+        let sources: [Source] = collection.addons.compactMap { addon in
+            guard let address = addon.transportUrl, let url = URL(string:address),
+                  url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+                  url.user == nil, url.password == nil else { return nil }
+            return Source(url:address,enabled:true,name:addon.manifest?.name)
+        }
+        let date = ISO8601DateFormatter()
+        date.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        let seconds = ISO8601DateFormatter()
+        var saved: [Movie] = []
+        var progress: [String:ProgressEntry] = [:]
+        var recent: [Movie] = []
+        for entry in entries {
+            guard entry.removed != true, let id = entry._id, !id.isEmpty,
+                  let type = entry.type, ["movie","series"].contains(type),
+                  let name = entry.name else { continue }
+            let movie = Movie(id:id,type:type,name:name,poster:entry.poster,background:nil,description:nil,releaseInfo:nil)
+            if entry.temp != true { saved.append(movie) }
+            if let state = entry.state, let offset = state.timeOffset, let duration = state.duration,
+               offset > 0, offset < duration * 0.9 {
+                let stamp = state.lastWatched.flatMap { date.date(from:$0) ?? seconds.date(from:$0) }
+                progress[id] = ProgressEntry(content_id:id,video_id:state.video_id,position:offset,duration:duration,
+                    last_watched:(stamp?.timeIntervalSince1970 ?? 0)*1000,content_type:type)
+                recent.append(movie)
+            }
+        }
+        return Account(profile:Profile(profile_index:1,name:"Stremio",uses_primary_addons:nil),
+                       sources:sources,saved:saved,progress:progress,recent:recent)
+    }
+}
+
 @main
 struct MarqueeApp: App {
-    @State private var account: Account?
+    @AppStorage("activeProvider") private var active = Provider.nuvio.rawValue
+    @State private var accounts: [Provider:Account] = [:]
+    @State private var choosing = false
     @State private var restoring = true
     @State private var storageError = false
+    @State private var unavailable = false
+    @State private var committing = false
+    @State private var pending: Task<Void,Never>?
+    private var provider: Provider { Provider(rawValue:active) ?? .nuvio }
+
     var body: some Scene {
         WindowGroup {
             Group {
                 if restoring { ProgressView() }
-                else if let current = account {
-                    Library(account: Binding(get: { account ?? current }, set: { update($0) })) { update(nil) }
+                else if unavailable {
+                    VStack(spacing:16) {
+                        Text("Keychain unavailable. Unlock this device and try again.")
+                        Button("Retry") { restoring = true }
+                    }
+                }
+                else if !choosing, let current = accounts[provider] {
+                    library(current,provider)
                 } else {
-                    Connect { update($0) }
+                    Connect(accounts:accounts,connected:activate)
                 }
             }
+            .disabled(committing)
             .preferredColorScheme(.dark)
             .tint(.red)
-            .task {
+            .task(id:restoring) {
                 guard restoring else { return }
-                do { account = try await Vault.shared.load() }
-                catch { Smoke.log("FAIL storage-read"); storageError = true }
-                if Smoke.enabled && (account != nil) != Smoke.restore {
-                    Smoke.log("FAIL unexpected-snapshot")
-                }
+                do {
+                    for source in Provider.allCases {
+                        accounts[source] = try await Vault.shared.load(source)
+                    }
+                    unavailable = false
+                } catch { unavailable = true; storageError = true }
                 restoring = false
             }
             .alert("Could not access the saved profile",isPresented:$storageError) {
                 Button("OK",role:.cancel) {}
-            }
+            } message: { Text("Check that this device is unlocked and the app can use Keychain. No account was switched.") }
         }
     }
-    private func update(_ value:Account?) {
-        account = value
-        Task {
+
+    @MainActor private func library(_ current:Account,_ source:Provider) -> some View {
+        Library(account:Binding(get:{ accounts[source] ?? current },set:{ value in
+            guard source == provider, !choosing, !committing else { return }
+            accounts[source] = value
+            persist(value,source,transition:false)
+        }),provider:source,switchAccount:{ choosing = true },disconnect:{
+            persist(nil,source,transition:true)
+        }).id(source)
+    }
+
+    private func activate(_ source:Provider,_ value:Account) {
+        guard !committing else { return }
+        if accounts[source] != nil {
+            active = source.rawValue
+            choosing = false
+        } else { persist(value,source,transition:true) }
+    }
+
+    private func persist(_ value:Account?,_ source:Provider,transition:Bool) {
+        if transition { committing = true }
+        let previous = pending
+        pending = Task { @MainActor in
+            await previous?.value
+            defer { if transition { committing = false } }
             do {
-                try await Vault.shared.save(value)
+                try await Vault.shared.save(value,source)
                 if Smoke.enabled, let position = value?.progress["signal"]?.position, position >= 65000 {
                     Smoke.log("SAVED " + String(position))
                 }
-            } catch { Smoke.log("FAIL storage-write"); storageError = true }
+                if transition {
+                    accounts[source] = value
+                    active = source.rawValue
+                    choosing = value == nil
+                }
+            } catch { storageError = true }
         }
     }
 }
 
 struct Connect: View {
-    var connected: (Account) -> Void
+    let accounts: [Provider:Account]
+    var connected: (Provider,Account) -> Void
     @State private var ticket: Ticket?
     @State private var profiles: [Profile] = []
     @State private var locked = Set<Int>()
@@ -572,6 +837,65 @@ struct Connect: View {
     @State private var busy = false
     @State private var message = ""
     @State private var attempt = 0
+    @State private var challenge: AccountLink.Challenge?
+    @State private var linking = false
+
+    private func chooseProvider(_ source:Provider) {
+        message = ""
+        if let saved = accounts[source] { connected(source,saved) }
+        else if source == .stremio { linking = true }
+        else { attempt += 1 }
+    }
+
+    private var providers: some View {
+        VStack(spacing:14) {
+            Text("Choose an account").font(.title2.bold())
+            ForEach(Provider.allCases,id:\.self) { source in
+                Button { chooseProvider(source) } label: {
+                    HStack {
+                        Image(systemName:accounts[source] == nil ? "plus.circle" : "person.crop.circle.fill")
+                        Text(accounts[source] == nil ? "Connect " + source.rawValue : "Open " + source.rawValue)
+                        Spacer()
+                        Image(systemName:"chevron.right")
+                    }.frame(minHeight:42)
+                }.buttonStyle(.bordered)
+            }
+            Text("Each service keeps a separate local copy of its add-ons, list and progress. Changes stay on this device. Saved profiles open without a PIN.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @State private var didReject = false
+    private func linkAccount() async {
+        let client = AccountLink()
+        if Smoke.importing && !didReject { await client.reject() }
+        do {
+            let code = try await client.begin()
+            try Task.checkCancellation()
+            guard linking else { return }
+            challenge = code
+            if Smoke.importing {
+                guard code.approval.host == "link.stremio.com" else { Smoke.log("FAIL approval-origin"); return }
+                Smoke.log("STAGE provider-code")
+            }
+            let snapshot = try await client.finish(code)
+            try Task.checkCancellation()
+            guard linking else { return }
+            challenge = nil
+            linking = false
+            connected(.stremio,snapshot)
+        } catch {
+            guard !Task.isCancelled else { return }
+            challenge = nil
+            linking = false
+            if Smoke.importing {
+                if didReject { Smoke.log("FAIL second-link") }
+                didReject = true
+            }
+            message = "Couldn’t link Stremio. Start again with a new code. Your saved accounts are unchanged."
+        }
+    }
+
 
     var body: some View {
         ZStack {
@@ -592,30 +916,63 @@ struct Connect: View {
                                     .frame(maxWidth:.infinity)
                             }.buttonStyle(.bordered).disabled(busy)
                         }
-                        Text("Your add-ons, list and progress will be copied to this iPhone. Changes stay on this device.")
+                        Text("Your add-ons, list and progress will be copied to this device. Changes stay on this device.")
                             .foregroundStyle(.secondary)
                         if busy { ProgressView() }
                     } else if let ticket {
                         Text("Synthetic activation code").foregroundStyle(.secondary)
                         Text(ticket.user_code).font(.system(.largeTitle,design:.monospaced).bold()).textSelection(.enabled)
                         Text("Simulation • auto-approval")
+                    } else if linking {
+                        if let challenge {
+                            Text("Synthetic provider code")
+                            Text(challenge.code).font(.system(.largeTitle,design:.monospaced).bold()).privacySensitive()
+                            Text("Simulation only • no external approval")
+                            Text("Approve only your own code. Return here to import the main profile.").foregroundStyle(.secondary)
+                        } else { ProgressView() }
+                        Button("Cancel") { linking = false; challenge = nil }
                     } else if busy { ProgressView() }
-                    else {
-                        Text("Simulator • synthetic data only").foregroundStyle(.secondary)
-                        Button("Connect Nuvio") { attempt += 1 }.buttonStyle(.borderedProminent)
-                    }
+                    else { providers }
                     if !message.isEmpty { Text(message) }
                     if ticket != nil || !profiles.isEmpty {
-                        Button("Start over") { profiles = []; ticket = nil; attempt += 1 }.disabled(busy)
+                        Button("Back to accounts") { profiles = []; ticket = nil; attempt = 0; message = "" }.disabled(busy)
                     }
-                }.padding(.horizontal,28).padding(.top,90)
+                }.padding(.horizontal,28).padding(.top,70).frame(maxWidth:520).frame(maxWidth:.infinity)
             }
         }
         .multilineTextAlignment(.center)
+        .task(id:linking) { if linking { await linkAccount() } }
+        .task(id:didReject) {
+            guard didReject && Smoke.importing else { return }
+            do {
+                guard try await Vault.shared.load(.stremio) == nil, accounts[.nuvio] != nil else {
+                    Smoke.log("FAIL partial-import"); return
+                }
+                try await Smoke.stage("provider-rejected")
+                Smoke.log("PASS rejected-link")
+                chooseProvider(.stremio)
+            } catch { Smoke.log("FAIL rejected-link") }
+        }
         .task(id:attempt) {
+            if Smoke.importing || Smoke.reopening {
+                guard accounts[.nuvio] != nil else { Smoke.log("FAIL lost-original"); return }
+                do { try await Smoke.stage("chooser") } catch { return }
+                chooseProvider(Smoke.importing ? .stremio : .nuvio)
+                return
+            }
             if Smoke.enabled && attempt == 0 && !Smoke.restore {
-                do { try await Smoke.stage("onboarding") } catch { return }
-                attempt += 1
+                do {
+                    if ProcessInfo.processInfo.environment["SMOKE_LANDSCAPE"] == "1",
+                       let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                        scene.requestGeometryUpdate(.iOS(interfaceOrientations:.landscapeRight)) { _ in
+                            Smoke.log("FAIL landscape-request")
+                        }
+                        try await Task.sleep(for:.seconds(2))
+                        guard scene.interfaceOrientation.isLandscape else { Smoke.log("FAIL landscape"); return }
+                    }
+                    try await Smoke.stage("onboarding")
+                } catch { return }
+                chooseProvider(.nuvio)
                 return
             }
             guard attempt > 0 else { return }
@@ -669,7 +1026,7 @@ struct Connect: View {
         message = ""
         Task {
             defer { busy = false }
-            do { connected(try await API.shared.load(profile,pin:pin)) }
+            do { connected(.nuvio,try await API.shared.load(profile,pin:pin)) }
             catch { Smoke.log("FAIL profile-load"); message = "Could not open this profile. Check your PIN and connection." }
         }
     }
@@ -720,6 +1077,8 @@ private struct PlayerSettings: View {
 private struct LibrarySettings: View {
     let account: Account
     let health: [String]
+    let provider: Provider
+    let switchAccount: () -> Void
     let disconnect: () -> Void
     @State private var confirm = false
     @State private var navigated = false
@@ -731,12 +1090,15 @@ private struct LibrarySettings: View {
             Form {
                 NavigationLink(isActive:$profileOpen) {
                     Form {
-                        Section("Nuvio") {
+                        Section(provider.rawValue) {
                             Text(account.profile.name)
-                            Button("Disconnect or switch profile",role:.destructive) { confirm = true }
+                            Button("Switch or add account",action:switchAccount)
+                            Text("Switching keeps the current profile on this device. To replace it with a different profile from this service, disconnect first.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            Button("Disconnect " + provider.rawValue,role:.destructive) { confirm = true }
                         }
                     }.navigationTitle("Profile")
-                    .confirmationDialog("Remove this iPhone’s profile, including local list, channels and progress?",isPresented:$confirm,titleVisibility:.visible) {
+                    .confirmationDialog("Remove only the saved \(provider.rawValue) profile, including its local list, channels and progress?",isPresented:$confirm,titleVisibility:.visible) {
                         Button("Disconnect",role:.destructive,action:disconnect)
                     }
                 } label: {
@@ -760,6 +1122,7 @@ private struct LibrarySettings: View {
                 } label: {
                     LabeledContent { Text("\(account.sources.count) enabled") } label: { Label("Add-ons",systemImage:"puzzlepiece.extension") }
                 }
+                NavigationLink { SourceDefaults() } label: { Label("Sources",systemImage:"line.3.horizontal.decrease.circle") }
                 NavigationLink { PlayerSettings() } label: { Label("Playback",systemImage:"play.rectangle") }
             }.navigationTitle("Settings")
             .task {
@@ -781,7 +1144,10 @@ private struct LibrarySettings: View {
 }
 
 struct Library: View {
+    @Environment(\.horizontalSizeClass) private var widthClass
     @Binding var account: Account
+    let provider: Provider
+    let switchAccount: () -> Void
     let disconnect: () -> Void
     @State private var shelves: [Shelf] = []
     @State private var recent: [Movie] = []
@@ -810,7 +1176,7 @@ struct Library: View {
                                     Label("Play",systemImage:"play.fill").padding(.horizontal,28)
                                         .padding(.vertical,10).background(.red,in:Capsule())
                                 }.padding()
-                            }.frame(height:335)
+                            }.frame(height:widthClass == .regular ? 420 : 335).frame(maxWidth:1060)
                         }.buttonStyle(.plain)
                     }
                     if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).padding() }
@@ -844,12 +1210,16 @@ struct Library: View {
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
             }.tabItem { Label("My List",systemImage:"bookmark.fill") }.tag(3)
-            LibrarySettings(account:account,health:health,disconnect:disconnect)
+            LibrarySettings(account:account,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
                 .tabItem { Label("Settings",systemImage:"gearshape") }.tag(4)
         }
         .task {
             await load()
             guard Smoke.enabled else { return }
+            if Smoke.importing || Smoke.reopening {
+                await providerCheck()
+                return
+            }
             guard account.profile.name == "Studio", account.sources.compactMap({ $0.name }) == ["Lab"],
                   account.sources.count == 1, account.saved.first?.id == "signal",
                   recent.first?.id == "signal", let position = account.progress["signal"]?.position,
@@ -869,6 +1239,14 @@ struct Library: View {
                     selectedTab = 0
                     try await Task.sleep(for:.seconds(1))
                 }
+                if !Smoke.restore {
+                    selectedTab = 1
+                    search = "Signal"
+                    try await Task.sleep(for:.seconds(1))
+                    try await Smoke.stage("search")
+                    selectedTab = 0
+                    try await Task.sleep(for:.milliseconds(500))
+                }
                 let matches = try await API.shared.catalog("movie", search: "Signal")
                 guard matches.first?.id == movie.id else { Smoke.log("FAIL search"); return }
                 Smoke.log("PASS search-response")
@@ -882,18 +1260,43 @@ struct Library: View {
             Player(stream:stream,title:stream.label,start:0) { _,_ in }
         }
     }
+    private func providerCheck() async {
+        do {
+            guard let original = try await Vault.shared.load(.nuvio),
+                  original.profile.name == "Studio", (original.progress["signal"]?.position ?? 0) >= 65000 else {
+                Smoke.log("FAIL original-profile"); return
+            }
+            if provider == .nuvio {
+                if Smoke.importing { switchAccount(); return }
+                guard try await Vault.shared.load(.stremio) == nil else { Smoke.log("FAIL disconnect"); return }
+                Smoke.log("PASS isolated-disconnect")
+                return
+            }
+            guard let second = try await Vault.shared.load(.stremio),
+                  second.sources.count == 1, second.sources.first?.name == "Studio Sample",
+                  account.saved.map({ $0.id }) == ["signal"], account.progress["signal"]?.position == 15000,
+                  !String(decoding:try JSONEncoder().encode(second),as:UTF8.self).contains("sample-session-only")
+            else { Smoke.log("FAIL provider-snapshot"); return }
+            try await Smoke.stage("linked-home")
+            if Smoke.reopening {
+                Smoke.log("PASS provider-restored")
+                disconnect()
+            } else { Smoke.log("PASS provider-import") }
+        } catch { Smoke.log("FAIL provider-storage") }
+    }
+
     func rail(_ name:String,_ items:[Movie]) -> some View {
         VStack(alignment:.leading) {
             Text(name).font(.title2.bold()).padding(.horizontal)
             ScrollView(.horizontal,showsIndicators:false) {
                 LazyHStack(spacing:12) {
-                    ForEach(items) { movie in card(movie).frame(width:122) }
+                    ForEach(items) { movie in card(movie).frame(width:widthClass == .regular ? 156 : 122) }
                 }.padding(.horizontal)
             }
         }.padding(.vertical,8)
     }
     func grid(_ items:[Movie]) -> some View {
-        LazyVGrid(columns:[GridItem(.adaptive(minimum:100))]) {
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:widthClass == .regular ? 145 : 100,maximum:210))]) {
             ForEach(items) { movie in card(movie) }
         }.padding()
     }
@@ -934,61 +1337,293 @@ struct Library: View {
     }
 }
 
+private enum SourceOrder:String,CaseIterable {
+    case smallest = "Smallest first", largest = "Largest first", original = "Original order"
+}
+
+fileprivate struct SourceFilter: Codable, Equatable {
+    static let groups = ["From","Edition","Source","Resolution","Picture","Sound"]
+    var tokens = [String:Set<String>]()
+    var active: [String] { Self.groups.filter { tokens[$0]?.isEmpty == false } }
+    mutating func toggle(_ group:String,_ value:String) {
+        if tokens[group,default:[]].remove(value) == nil { tokens[group,default:[]].insert(value) }
+    }
+    func apply(_ rows:[Stream],_ order:SourceOrder) -> [Stream] {
+        let groups = active
+        let filtered = rows.filter { row in
+            groups.allSatisfy { group in
+                guard let value = row.facets[group] else { return false }
+                return tokens[group]?.contains(value) == true
+            }
+        }
+        if order == .original { return filtered }
+        return filtered.sorted { a,b in
+            guard let x = a.byteCount else { return false }
+            guard let y = b.byteCount else { return true }
+            return order == .smallest ? x < y : x > y
+        }
+    }
+}
+
+private struct SourceDefaults:View {
+    @AppStorage("sourceResolution") var resolution = "All"
+    @AppStorage("sourceDV") var dv = false
+    @AppStorage("sourceAtmos") var atmos = false
+    @AppStorage("sourceOrder") var order = SourceOrder.smallest
+    var body: some View {
+        Form {
+            Picker("Order",selection:$order) {
+                ForEach(SourceOrder.allCases,id:\.self) { Text($0.rawValue) }
+            }
+            Section("Starting filters for new titles") {
+                Picker("Resolution",selection:$resolution) {
+                    ForEach(["All","4K","1080p","720p"],id:\.self) { Text($0) }
+                }
+                Toggle("Dolby Vision",isOn:$dv)
+                Toggle("Atmos",isOn:$atmos)
+                Text("Each film or series remembers its own changes. If the starting filters match nothing, all sources appear.").font(.footnote)
+            }
+        }.navigationTitle("Sources")
+    }
+}
+
 private struct SourceCard: View {
     let stream: Stream
     let play: () -> Void
-    @State private var expanded = false
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var tile: some View {
+    private var tile:some View {
         VStack(spacing:4) {
-            if let quality = stream.quality {
-                Text(quality).font(.subheadline.bold().monospacedDigit())
-            } else { Image(systemName:"play.fill").foregroundStyle(.red) }
-            if let picture = stream.picture { Text(picture).font(.caption2.bold()) }
-        }.padding(7).frame(minWidth:64,minHeight:48)
-            .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:8))
+            Text(stream.quality ?? "Unknown").font(.subheadline.bold().monospacedDigit())
+            if let picture = stream.picture {
+                Text(picture).font(.caption2.bold()).foregroundStyle(.black)
+                    .padding(.horizontal,6).padding(.vertical,2)
+                    .background(picture == "DV" ? Color.yellow : (picture == "SDR" ? Color.gray : Color.mint),in:Capsule())
+            }
+            if let audio = stream.sound { Text(audio).font(.caption2).foregroundStyle(.secondary) }
+        }.multilineTextAlignment(.center).padding(6).frame(width:textSize.isAccessibilitySize ? nil : 88)
+            .background(.black.opacity(0.48),in:RoundedRectangle(cornerRadius:6))
     }
 
-    private var badges: some View {
-        let tags = stream.tags
-        return ViewThatFits(in:.horizontal) {
-            HStack(spacing:4) {
-                ForEach(tags,id:\.self) { value in
-                    Text(value).font(.caption2.weight(.semibold)).fixedSize()
-                        .padding(.horizontal,5).padding(.vertical,3)
-                        .background(.white.opacity(0.1),in:RoundedRectangle(cornerRadius:4))
-                }
-            }.fixedSize()
-            Text(tags.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+    private var header:some View {
+        HStack(alignment:.top,spacing:5) {
+            if stream.instant { Image(systemName:"bolt.fill").foregroundStyle(.yellow) }
+            let tags = stream.badges + [stream.codec,stream.format.isEmpty ? nil : stream.format].compactMap { $0 }
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:4) {
+                    ForEach(tags,id:\.self) { tag in
+                        Text(tag).padding(.horizontal,4).padding(.vertical,2)
+                            .background(.white.opacity(0.12),in:RoundedRectangle(cornerRadius:4))
+                    }
+                }.fixedSize()
+                Text(tags.joined(separator:" · "))
+            }.font(.caption2.bold())
+            Spacer(minLength:0)
+            Text(stream.size ?? "Size unknown").font(.caption.weight(.medium)).layoutPriority(1)
         }
     }
 
+    private var footer: some View {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:5))
+        return layout {
+            if let time = stream.runtime {
+                Label(time,systemImage:"timer").foregroundStyle(Color(red:1,green:0.78,blue:0.62))
+            }
+            Text([stream.languages,stream.rate ?? ""].filter { !$0.isEmpty }.joined(separator:" · "))
+                .foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+            Text(stream.label.uppercased()).font(.caption2.bold()).padding(.horizontal,6).padding(.vertical,3)
+                .background(Color.indigo.opacity(0.65),in:RoundedRectangle(cornerRadius:4))
+        }.font(.caption)
+    }
+
     var body: some View {
-        VStack(alignment:.leading,spacing:8) {
+        Button(action:play) {
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:10))
+            layout {
+                tile
+                VStack(alignment:.leading,spacing:5) {
+                    header
+                    Text(verbatim:stream.file.isEmpty ? "Unnamed media" : stream.file).font(.subheadline)
+                        .fixedSize(horizontal:false,vertical:true)
+                    footer
+                    if stream.extraHeaders { Text("Some requested headers aren’t supported").font(.caption).foregroundStyle(.orange) }
+                }
+            }.frame(maxWidth:.infinity,minHeight:48,alignment:.leading).padding(8)
+                .background(Color(red:0.07,green:0.10,blue:0.17),in:RoundedRectangle(cornerRadius:10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).multilineTextAlignment(.leading).accessibilityLabel("Play " + stream.summary)
+    }
+}
+
+private struct SourceList:View {
+    let rows:[Stream]
+    @Binding var saved:SourceFilter?
+    let play:(Stream)->Void
+    @AppStorage("sourceResolution") private var resolution = "All"
+    @AppStorage("sourceDV") private var dv = false
+    @AppStorage("sourceAtmos") private var atmos = false
+    @AppStorage("sourceOrder") private var order = SourceOrder.smallest
+    @State private var selection = SourceFilter()
+    @State private var options = [String:[String]]()
+    @State private var results = [Stream]()
+    @State private var editing = false
+    @State private var ready = false
+
+    private struct Query:Equatable {
+        let filter:SourceFilter
+        let order:SourceOrder
+        let ready:Bool
+    }
+    private func chip(_ group:String,_ value:String,removable:Bool = false) -> some View {
+        let checked = selection.tokens[group]?.contains(value) == true
+        return Button {
+            selection.toggle(group,value)
+            saved = selection
+        } label: {
             HStack(spacing:4) {
-                Button(action:play) {
-                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:10))
-                    layout {
-                        tile
-                        VStack(alignment:.leading,spacing:5) {
-                            Text(stream.label).font(.subheadline.bold())
-                            if !stream.tags.isEmpty { badges }
+                if checked { Image(systemName:removable ? "xmark" : "checkmark") }
+                Text(verbatim:value)
+            }.font(.subheadline.weight(.medium)).padding(.horizontal,12).padding(.vertical,7)
+                .background(checked ? Color.indigo : Color.secondary.opacity(0.18),in:Capsule())
+                .frame(minHeight:44)
+        }.buttonStyle(.plain).accessibilityAddTraits(checked ? .isSelected : [])
+            .accessibilityHint(removable ? "Remove filter" : "Toggle filter")
+    }
+
+    private func clear() { selection = SourceFilter(); saved = selection }
+
+    private func checkFilters() async {
+        guard Smoke.enabled, rows.count == 2 else { return }
+        do {
+            if Smoke.restore {
+                guard selection.tokens["Resolution"] == Set(["1080p"]), order == .largest else {
+                    Smoke.log("FAIL filter-restore"); return
+                }
+                Smoke.log("PASS filter-restore")
+                return
+            }
+            var tiny = Stream(url:rows[0].url,label:"Lab B")
+            tiny.describe("720p WEBRip 256 MiB SDR DTS-HD",bytes:nil)
+            var bigger = Stream(url:rows[0].url,label:"Lab B")
+            bigger.describe("1.5 GB",bytes:nil)
+            let unknown = Stream(url:rows[0].url,label:"Lab C")
+            let sample = [unknown,bigger,tiny,rows[1],rows[0],tiny]
+            let blank = SourceFilter()
+            guard tiny.byteCount == 268435456, bigger.byteCount == 1500000000,
+                  blank.apply(sample,.smallest).map({$0.id}) == [tiny.id,tiny.id,bigger.id,rows[0].id,rows[1].id,unknown.id],
+                  blank.apply(sample,.largest).last?.id == unknown.id,
+                  blank.apply(sample,.original).map({$0.id}) == sample.map({$0.id}),
+                  rows[0].file.hasPrefix("Signal.Theatrical"), rows[0].rate != nil,
+                  Stream.display("x%3Ftoken%3Dprivate").isEmpty, Stream.display("Bearer private").isEmpty,
+                  Stream.display("https://fixture.invalid/private").isEmpty else { Smoke.log("FAIL sizes-or-card"); return }
+            var test = SourceFilter()
+            for (group,value) in [("From","Lab"),("Edition","Extended"),("Source","Blu-ray"),("Resolution","4K"),("Picture","Dolby Vision"),("Sound","Atmos")] {
+                test.toggle(group,value)
+            }
+            guard test.apply(sample,.original).map({$0.id}) == [rows[1].id] else { Smoke.log("FAIL tokens"); return }
+            test.toggle("From","Lab")
+            test.toggle("From","Lab B")
+            guard test.apply(sample,.original).isEmpty else { Smoke.log("FAIL empty"); return }
+            test = SourceFilter()
+            test.toggle("Resolution","4K")
+            test.toggle("Resolution","1080p")
+            guard test.apply(sample,.original).count == 2 else { Smoke.log("FAIL multiple"); return }
+            try await Task.sleep(for:.seconds(5))
+            editing = true
+            try await Smoke.stage("filters")
+            editing = false
+            order = .largest
+            test.toggle("Resolution","4K")
+            selection = test
+            saved = test
+            try await Task.sleep(for:.milliseconds(500))
+            guard results.map({$0.id}) == [rows[0].id] else { Smoke.log("FAIL visible-filter"); return }
+            Smoke.log("PASS source-filters")
+        } catch { Smoke.log("FAIL filter-cancelled") }
+    }
+
+    private var sheet:some View {
+        NavigationStack {
+            List {
+                ForEach(SourceFilter.groups,id:\.self) { group in
+                    let values = options[group,default:[]]
+                    if !values.isEmpty {
+                        Section(group) {
+                            LazyVGrid(columns:[GridItem(.adaptive(minimum:128),alignment:.leading)],alignment:.leading,spacing:3) {
+                                ForEach(values,id:\.self) { value in chip(group,value) }
+                            }
                         }
-                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                }.accessibilityLabel("Play " + stream.summary)
-                Button { expanded.toggle() } label: {
-                    Image(systemName:expanded ? "chevron.up" : "chevron.down")
-                        .font(.footnote.bold()).frame(width:44,height:44).contentShape(Rectangle())
-                }.accessibilityLabel(expanded ? "Hide source details" : "Show source details")
+                    }
+                }
+            }.navigationTitle("Filter sources").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) { Button("Clear",action:clear) }
+                    ToolbarItem(placement:.confirmationAction) { Button("Show \(results.count)") { editing = false } }
+                }
+        }
+    }
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack {
+                Button { editing = true } label: { Label("Filters",systemImage:"line.3.horizontal.decrease.circle") }
+                Spacer()
+                Menu {
+                    Picker("Sort by",selection:$order) {
+                        ForEach(SourceOrder.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: { Label(order.rawValue,systemImage:"arrow.up.arrow.down") }
+            }.frame(minHeight:44)
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack {
+                    Button("All",action:clear).frame(minWidth:44,minHeight:44)
+                    ForEach(options["Resolution",default:[]],id:\.self) { value in chip("Resolution",value) }
+                    ForEach(selection.active.filter { $0 != "Resolution" },id:\.self) { group in
+                        ForEach(selection.tokens[group,default:[]].sorted(),id:\.self) { value in
+                            chip(group,value,removable:true)
+                        }
+                    }
+                }
             }
-            if expanded {
-                Divider()
-                Text(stream.more).font(.footnote).foregroundStyle(.secondary)
+            if ready && results.isEmpty {
+                Button("No matches · Clear filters",action:clear).frame(minHeight:44)
             }
-        }.multilineTextAlignment(.leading).buttonStyle(.plain)
-            .padding(.leading,9).padding(.vertical,8)
-            .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+            LazyVStack(spacing:8) {
+                ForEach(results) { source in SourceCard(stream:source) { play(source) } }
+            }
+        }
+        .sheet(isPresented:$editing) { sheet }
+        .task {
+            var start = saved ?? SourceFilter()
+            if saved == nil {
+                if resolution != "All" { start.toggle("Resolution",resolution) }
+                if dv { start.toggle("Picture","Dolby Vision") }
+                if atmos { start.toggle("Sound","Atmos") }
+            }
+            let initial = start
+            let input = rows
+            let setup = await Task.detached { () -> (SourceFilter,[String:[String]]) in
+                var available = [String:[String]]()
+                let filter = initial.apply(input,.original).isEmpty ? SourceFilter() : initial
+                for group in SourceFilter.groups {
+                    var values = Set(input.compactMap { $0.facets[group] })
+                    values.formUnion(filter.tokens[group,default:[]])
+                    available[group] = group == "Resolution" ? ["4K","1080p","720p","Other / Unknown"].filter { values.contains($0) } : values.sorted()
+                }
+                return (filter,available)
+            }.value
+            guard !Task.isCancelled else { return }
+            selection = setup.0
+            options = setup.1
+            ready = true
+            await checkFilters()
+        }
+        .task(id:Query(filter:selection,order:order,ready:ready)) {
+            guard ready else { return }
+            let input = rows, filter = selection, sort = order
+            let output = await Task.detached { filter.apply(input,sort) }.value
+            if !Task.isCancelled { results = output }
+        }
     }
 }
 
@@ -1044,12 +1679,16 @@ struct Details: View {
                         }
                     }
                 }
-                LazyVStack(spacing:8) {
-                    ForEach(sources) { source in
-                        SourceCard(stream:source) { playback = Playback(stream:source,videoID:videoID) }
-                    }
+                if let first = sources.first {
+                    SourceList(rows:sources,saved:Binding(get:{ account.titleFilters?[movie.id] },set:{ value in
+                        var filters = account.titleFilters ?? [:]
+                        filters[movie.id] = value
+                        account.titleFilters = filters
+                    })) { source in
+                        playback = Playback(stream:source,videoID:videoID)
+                    }.id(first.id)
                 }
-            }.padding()
+            }.padding().frame(maxWidth:680).frame(maxWidth:.infinity)
         }
         .overlay(alignment:.topTrailing) {
             Button { dismiss() } label: { Image(systemName:"xmark.circle.fill").font(.title) }
@@ -1099,10 +1738,12 @@ struct Details: View {
                 Smoke.log("PASS lookup-redaction")
                 Smoke.log("PASS mixed-sources-and-errors")
                 do {
+                    notice = ""
                     try await Smoke.stage("details")
                     showReport = true
                     try await Smoke.stage("diagnostics")
                     showReport = false
+                    if !Smoke.restore { try await Task.sleep(for:.seconds(5)) }
                 } catch { return }
                 playback = Playback(stream: stream, videoID: videoID)
             }

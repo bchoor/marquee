@@ -37,3 +37,30 @@ To regenerate the HLS sample from the final synthetic signal.mp4 use
 ```sh
 ffmpeg -i signal.mp4 -t 8 -map 0:v -map 0:a:0 -c copy -f hls -hls_time 4 -hls_playlist_type vod index.m3u8
 ```
+
+## Universal build and account isolation
+
+Run the following independently on fresh devices. Use device identifiers
+from xcrun simctl list devicetypes, never the persistent account simulator.
+
+    bash ios/smoke.sh
+    TYPE=com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5 bash ios/smoke.sh
+    LANDSCAPE=1 TYPE=com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro bash ios/smoke.sh
+
+Each phase allows 140 seconds. Inspect home, search, settings, details,
+filters, diagnostics, playing, languages, stats and link screenshots. Compare
+the tile, badge line, filename and footer to the Android reference in
+site/media/sources-filter.mp4 at 8.5 seconds. Check portrait and landscape,
+with no clipped names, tab overlap, sideways text or phone letterboxing.
+Verify actual taps manually including clear, multiple tokens in one group,
+empty results, switch account and cancel. The harness drives view state.
+
+| Check | Expected evidence |
+| --- | --- |
+| Source presentation | PASS source-filters, size units, missing size, six groups, safe names and multiple resolution tokens |
+| Restart | PASS filter-restore, retained sort and per-series selection |
+| Linking | PASS rejected-link and PASS provider-import after simulated retry |
+| Relaunch and removal | PASS provider-restored and PASS isolated-disconnect with original progress intact |
+
+Keep all four logs. No live account is involved. Real account verification
+requires a separate production build with working Keychain and user approval.
