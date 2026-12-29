@@ -236,11 +236,12 @@ struct Account: Codable {
 // The profile snapshot includes private add-on URLs. Keep it on this device.
 actor Vault {
     static let shared = Vault()
-    private var query: [String:Any] {
+    private func keychainQuery(_ source:Provider) -> [String:Any] {
         [kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:"Marquee",
-         kSecAttrAccount as String:"current-profile"]
+         kSecAttrAccount as String:source.slot]
     }
-    func load() throws -> Account? {
+    func load(_ source:Provider) throws -> Account? {
+        let query = keychainQuery(source)
         var request = query
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
@@ -249,7 +250,8 @@ actor Vault {
         guard status == errSecSuccess, let data = result as? Data else { throw URLError(.cannotOpenFile) }
         return try JSONDecoder().decode(Account.self, from: data)
     }
-    func save(_ account: Account?) throws {
+    func save(_ account: Account?,_ source:Provider) throws {
+        let query = keychainQuery(source)
         guard let account else {
             let status = SecItemDelete(query as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else { throw URLError(.cannotRemoveFile) }
@@ -423,45 +425,232 @@ actor API {
     }
 }
 
+enum Provider: String, CaseIterable {
+    case nuvio = "Nuvio"
+    case stremio = "Stremio"
+    var slot: String { self == .nuvio ? "current-profile" : "linked-profile" }
+}
+
+// Service keys are confined to one import. Never send credentials on redirects.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session:URLSession, task:URLSessionTask,
+                    willPerformHTTPRedirection response:HTTPURLResponse,
+                    newRequest request:URLRequest,
+                    completionHandler:@escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+private actor AccountLink {
+    struct Challenge: Decodable {
+        let code: String
+        let link: String
+        var approval: URL {
+            if let url = URL(string:link), url.scheme == "https",
+               let host = url.host?.lowercased(),
+               ["link.stremio.com","stremio.com","www.stremio.com"].contains(host),
+               url.port == nil, url.user == nil, url.password == nil { return url }
+            return URL(string:"https://link.stremio.com")!
+        }
+    }
+    private struct Reply<T:Decodable>: Decodable { let result: T? }
+    private struct Approval: Decodable { let authKey: String? }
+    private struct Collection: Decodable {
+        struct Addon: Decodable {
+            struct Manifest: Decodable { let name: String? }
+            let transportUrl: String?
+            let manifest: Manifest?
+        }
+        let addons: [Addon]
+    }
+    private struct Entry: Decodable {
+        struct State: Decodable {
+            let video_id: String?
+            let timeOffset, duration: Double?
+            let lastWatched: String?
+        }
+        let _id, type, name, poster: String?
+        let removed, temp: Bool?
+        let state: State?
+    }
+    enum Failure: Error { case invalid, expired, incomplete }
+    private let base = "https://link.stremio.com/api/v2/"
+    private let service = "https://api.strem.io/api/"
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 20
+        return URLSession(configuration:configuration,delegate:NoRedirects(),delegateQueue:nil)
+    }()
+    deinit { session.invalidateAndCancel() }
+
+    private func data(_ request:URLRequest) async throws -> Data {
+        let (bytes,response) = try await session.data(for:request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw Failure.invalid
+        }
+        return bytes
+    }
+
+    private func result<T:Decodable>(_ endpoint:String, body:[String:Any]? = nil) async throws -> T? {
+        try Task.checkCancellation()
+        guard let url = URL(string:endpoint) else { throw Failure.invalid }
+        var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData)
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject:body)
+        }
+        let bytes = try await data(request)
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(Reply<T>.self,from:bytes).result
+    }
+
+    func begin() async throws -> Challenge {
+        guard let challenge: Challenge = try await result(base+"create?type=Create"),
+              !challenge.code.isEmpty, challenge.code.count <= 64 else { throw Failure.invalid }
+        return challenge
+    }
+
+    func finish(_ challenge:Challenge) async throws -> Account {
+        guard let code = challenge.code.addingPercentEncoding(withAllowedCharacters:.alphanumerics) else {
+            throw Failure.invalid
+        }
+        let deadline = Date().addingTimeInterval(300)
+        while Date() < deadline {
+            try await Task.sleep(for:.seconds(3))
+            let poll: Approval? = try await result(base+"read?type=Read&code="+code)
+            guard let key = poll?.authKey, !key.isEmpty else { continue }
+            guard let collection: Collection = try await result(service+"addonCollectionGet",
+                body:["type":"AddonCollectionGet","authKey":key,"update":true]),
+                  let entries: [Entry] = try await result(service+"datastoreGet",
+                body:["authKey":key,"collection":"libraryItem","ids":[String](),"all":true])
+            else { throw Failure.incomplete }
+            return snapshot(collection,entries)
+        }
+        throw Failure.expired
+    }
+
+    private func snapshot(_ collection:Collection,_ entries:[Entry]) -> Account {
+        let sources: [Source] = collection.addons.compactMap { addon in
+            guard let address = addon.transportUrl, let url = URL(string:address),
+                  url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+                  url.user == nil, url.password == nil else { return nil }
+            return Source(url:address,enabled:true,name:addon.manifest?.name)
+        }
+        let date = ISO8601DateFormatter()
+        date.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        let seconds = ISO8601DateFormatter()
+        var saved: [Movie] = []
+        var progress: [String:ProgressEntry] = [:]
+        var recent: [Movie] = []
+        for entry in entries {
+            guard entry.removed != true, let id = entry._id, !id.isEmpty,
+                  let type = entry.type, ["movie","series"].contains(type),
+                  let name = entry.name else { continue }
+            let movie = Movie(id:id,type:type,name:name,poster:entry.poster,background:nil,description:nil,releaseInfo:nil)
+            if entry.temp != true { saved.append(movie) }
+            if let state = entry.state, let offset = state.timeOffset, let duration = state.duration,
+               offset > 0, offset < duration * 0.9 {
+                let stamp = state.lastWatched.flatMap { date.date(from:$0) ?? seconds.date(from:$0) }
+                progress[id] = ProgressEntry(content_id:id,video_id:state.video_id,position:offset,duration:duration,
+                    last_watched:(stamp?.timeIntervalSince1970 ?? 0)*1000,content_type:type)
+                recent.append(movie)
+            }
+        }
+        return Account(profile:Profile(profile_index:1,name:"Stremio",uses_primary_addons:nil),
+                       sources:sources,saved:saved,progress:progress,recent:recent)
+    }
+}
+
 @main
 struct MarqueeApp: App {
-    @State private var account: Account?
+    @AppStorage("activeProvider") private var active = Provider.nuvio.rawValue
+    @State private var accounts: [Provider:Account] = [:]
+    @State private var choosing = false
     @State private var restoring = true
     @State private var storageError = false
+    @State private var unavailable = false
+    @State private var committing = false
+    @State private var pending: Task<Void,Never>?
+    private var provider: Provider { Provider(rawValue:active) ?? .nuvio }
+
     var body: some Scene {
         WindowGroup {
             Group {
                 if restoring { ProgressView() }
-                else if let current = account {
-                    Library(account: Binding(get: { account ?? current }, set: { update($0) })) { update(nil) }
+                else if unavailable {
+                    VStack(spacing:16) {
+                        Text("Keychain unavailable. Unlock this device and try again.")
+                        Button("Retry") { restoring = true }
+                    }
+                }
+                else if !choosing, let current = accounts[provider] {
+                    library(current,provider)
                 } else {
-                    Connect { update($0) }
+                    Connect(accounts:accounts,connected:activate)
                 }
             }
+            .disabled(committing)
             .preferredColorScheme(.dark)
             .tint(.red)
-            .task {
+            .task(id:restoring) {
                 guard restoring else { return }
-                do { account = try await Vault.shared.load() }
-                catch { storageError = true }
+                do {
+                    for source in Provider.allCases {
+                        accounts[source] = try await Vault.shared.load(source)
+                    }
+                    unavailable = false
+                } catch { unavailable = true; storageError = true }
                 restoring = false
             }
             .alert("Could not access the saved profile",isPresented:$storageError) {
                 Button("OK",role:.cancel) {}
-            }
+            } message: { Text("Check that this device is unlocked and the app can use Keychain. No account was switched.") }
         }
     }
-    private func update(_ value:Account?) {
-        account = value
-        Task {
-            do { try await Vault.shared.save(value) }
-            catch { storageError = true }
+
+    @MainActor private func library(_ current:Account,_ source:Provider) -> some View {
+        Library(account:Binding(get:{ accounts[source] ?? current },set:{ value in
+            guard source == provider, !choosing, !committing else { return }
+            accounts[source] = value
+            persist(value,source,transition:false)
+        }),provider:source,switchAccount:{ choosing = true },disconnect:{
+            persist(nil,source,transition:true)
+        }).id(source)
+    }
+
+    private func activate(_ source:Provider,_ value:Account) {
+        guard !committing else { return }
+        if accounts[source] != nil {
+            active = source.rawValue
+            choosing = false
+        } else { persist(value,source,transition:true) }
+    }
+
+    private func persist(_ value:Account?,_ source:Provider,transition:Bool) {
+        if transition { committing = true }
+        let previous = pending
+        pending = Task { @MainActor in
+            await previous?.value
+            defer { if transition { committing = false } }
+            do {
+                try await Vault.shared.save(value,source)
+                if transition {
+                    accounts[source] = value
+                    active = source.rawValue
+                    choosing = value == nil
+                }
+            } catch { storageError = true }
         }
     }
 }
 
 struct Connect: View {
-    var connected: (Account) -> Void
+    let accounts: [Provider:Account]
+    var connected: (Provider,Account) -> Void
     @State private var ticket: Ticket?
     @State private var profiles: [Profile] = []
     @State private var locked = Set<Int>()
@@ -470,6 +659,55 @@ struct Connect: View {
     @State private var busy = false
     @State private var message = ""
     @State private var attempt = 0
+    @State private var challenge: AccountLink.Challenge?
+    @State private var linking = false
+
+    private func chooseProvider(_ source:Provider) {
+        message = ""
+        if let saved = accounts[source] { connected(source,saved) }
+        else if source == .stremio { linking = true }
+        else { attempt += 1 }
+    }
+
+    private var providers: some View {
+        VStack(spacing:14) {
+            Text("Choose an account").font(.title2.bold())
+            ForEach(Provider.allCases,id:\.self) { source in
+                Button { chooseProvider(source) } label: {
+                    HStack {
+                        Image(systemName:accounts[source] == nil ? "plus.circle" : "person.crop.circle.fill")
+                        Text(accounts[source] == nil ? "Connect " + source.rawValue : "Open " + source.rawValue)
+                        Spacer()
+                        Image(systemName:"chevron.right")
+                    }.frame(minHeight:42)
+                }.buttonStyle(.bordered)
+            }
+            Text("Each service keeps a separate local copy of its add-ons, list and progress. Changes stay on this device. Saved profiles open without a PIN.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func linkAccount() async {
+        let client = AccountLink()
+        do {
+            let code = try await client.begin()
+            try Task.checkCancellation()
+            guard linking else { return }
+            challenge = code
+            let snapshot = try await client.finish(code)
+            try Task.checkCancellation()
+            guard linking else { return }
+            challenge = nil
+            linking = false
+            connected(.stremio,snapshot)
+        } catch {
+            guard !Task.isCancelled else { return }
+            challenge = nil
+            linking = false
+            message = "Couldn’t link Stremio. Start again with a new code. Your saved accounts are unchanged."
+        }
+    }
+
 
     var body: some View {
         ZStack {
@@ -499,19 +737,25 @@ struct Connect: View {
                         Link("Approve on Nuvio", destination:approvalLink(ticket))
                             .buttonStyle(.borderedProminent)
                         Text("Return to Marquee after approving.").foregroundStyle(.secondary)
+                    } else if linking {
+                        if let challenge {
+                            Text("Enter this code at link.stremio.com")
+                            Text(challenge.code).font(.system(.largeTitle,design:.monospaced).bold()).privacySensitive()
+                            Link("Approve on Stremio",destination:challenge.approval).buttonStyle(.borderedProminent)
+                            Text("Approve only your own code. Return here to import the main profile.").foregroundStyle(.secondary)
+                        } else { ProgressView() }
+                        Button("Cancel") { linking = false; challenge = nil }
                     } else if busy { ProgressView() }
-                    else {
-                        Text("Bring your Nuvio add-ons to your iPhone.").foregroundStyle(.secondary)
-                        Button("Connect Nuvio") { attempt += 1 }.buttonStyle(.borderedProminent)
-                    }
+                    else { providers }
                     if !message.isEmpty { Text(message) }
                     if ticket != nil || !profiles.isEmpty {
-                        Button("Start over") { profiles = []; ticket = nil; attempt += 1 }.disabled(busy)
+                        Button("Back to accounts") { profiles = []; ticket = nil; attempt = 0; message = "" }.disabled(busy)
                     }
-                }.padding(.horizontal,28).padding(.top,90)
+                }.padding(.horizontal,28).padding(.top,70).frame(maxWidth:520).frame(maxWidth:.infinity)
             }
         }
         .multilineTextAlignment(.center)
+        .task(id:linking) { if linking { await linkAccount() } }
         .task(id:attempt) {
             guard attempt > 0 else { return }
             busy = true
@@ -548,7 +792,7 @@ struct Connect: View {
         message = ""
         Task {
             defer { busy = false }
-            do { connected(try await API.shared.load(profile,pin:pin)) }
+            do { connected(.nuvio,try await API.shared.load(profile,pin:pin)) }
             catch { message = "Could not open this profile. Check your PIN and connection." }
         }
     }
@@ -599,6 +843,8 @@ private struct PlayerSettings: View {
 private struct LibrarySettings: View {
     let account: Account
     let health: [String]
+    let provider: Provider
+    let switchAccount: () -> Void
     let disconnect: () -> Void
     @State private var confirm = false
 
@@ -607,12 +853,15 @@ private struct LibrarySettings: View {
             Form {
                 NavigationLink {
                     Form {
-                        Section("Nuvio") {
+                        Section(provider.rawValue) {
                             Text(account.profile.name)
-                            Button("Disconnect or switch profile",role:.destructive) { confirm = true }
+                            Button("Switch or add account",action:switchAccount)
+                            Text("Switching keeps the current profile on this device. To replace it with a different profile from this service, disconnect first.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            Button("Disconnect " + provider.rawValue,role:.destructive) { confirm = true }
                         }
                     }.navigationTitle("Profile")
-                    .confirmationDialog("Remove this iPhone’s profile, including local list, channels and progress?",isPresented:$confirm,titleVisibility:.visible) {
+                    .confirmationDialog("Remove only the saved \(provider.rawValue) profile, including its local list, channels and progress?",isPresented:$confirm,titleVisibility:.visible) {
                         Button("Disconnect",role:.destructive,action:disconnect)
                     }
                 } label: {
@@ -643,7 +892,10 @@ private struct LibrarySettings: View {
 }
 
 struct Library: View {
+    @Environment(\.horizontalSizeClass) private var widthClass
     @Binding var account: Account
+    let provider: Provider
+    let switchAccount: () -> Void
     let disconnect: () -> Void
     @State private var shelves: [Shelf] = []
     @State private var recent: [Movie] = []
@@ -671,7 +923,7 @@ struct Library: View {
                                     Label("Play",systemImage:"play.fill").padding(.horizontal,28)
                                         .padding(.vertical,10).background(.red,in:Capsule())
                                 }.padding()
-                            }.frame(height:335)
+                            }.frame(height:widthClass == .regular ? 420 : 335).frame(maxWidth:1060)
                         }.buttonStyle(.plain)
                     }
                     if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).padding() }
@@ -724,7 +976,7 @@ struct Library: View {
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
             }.tabItem { Label("My List",systemImage:"bookmark.fill") }
-            LibrarySettings(account:account,health:health,disconnect:disconnect)
+            LibrarySettings(account:account,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
                 .tabItem { Label("Settings",systemImage:"gearshape") }
         }
         .task { await load() }
@@ -740,13 +992,13 @@ struct Library: View {
             Text(name).font(.title2.bold()).padding(.horizontal)
             ScrollView(.horizontal,showsIndicators:false) {
                 LazyHStack(spacing:12) {
-                    ForEach(items) { movie in card(movie).frame(width:122) }
+                    ForEach(items) { movie in card(movie).frame(width:widthClass == .regular ? 156 : 122) }
                 }.padding(.horizontal)
             }
         }.padding(.vertical,8)
     }
     func grid(_ items:[Movie]) -> some View {
-        LazyVGrid(columns:[GridItem(.adaptive(minimum:100))]) {
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:widthClass == .regular ? 145 : 100,maximum:210))]) {
             ForEach(items) { movie in card(movie) }
         }.padding()
     }
@@ -902,7 +1154,7 @@ struct Details: View {
                         SourceCard(stream:source) { playback = Playback(stream:source,videoID:videoID) }
                     }
                 }
-            }.padding()
+            }.padding().frame(maxWidth:680).frame(maxWidth:.infinity)
         }
         .overlay(alignment:.topTrailing) {
             Button { dismiss() } label: { Image(systemName:"xmark.circle.fill").font(.title) }

@@ -1,4 +1,4 @@
-# Marquee for iPhone
+# Marquee for iPhone and iPad
 
 A SwiftUI and AVPlayer client for iOS 16 and later. The Android TV app remains in `../app/`. The two projects build independently.
 
@@ -11,6 +11,24 @@ A SwiftUI and AVPlayer client for iOS 16 and later. The Android TV app remains i
 A personal team installs a temporary development build. TestFlight distribution requires Apple Developer Program membership, an App Store Connect record and a signed archive. The iOS workflow compiles for the simulator without credentials. It does not distribute an app.
 
 ## Connect
+
+Choose either service on first launch. In Settings → Profile, Switch or add
+account opens the same chooser. Each service has one separate local Keychain
+snapshot. Open a saved profile without reauthorizing. Disconnect removes only
+the selected service’s snapshot including local edits. It leaves the remote
+account and the other service intact. The active service name and playback
+preferences are device settings shared across profiles.
+
+### Stremio
+
+Tap Connect Stremio. Approve the displayed code yourself at link.stremio.com,
+then return to Marquee. Never send the code, password or session key to anyone.
+The app imports the main profile’s HTTPS add-ons, movie/series list and watch
+positions. It does not retain the account session key, write changes back or
+switch premium subprofiles. To revoke a linked session use the service’s account
+controls. Linking an account does not validate media compatibility or access.
+
+### Nuvio
 
 Tap **Connect Nuvio**, open the approval link and confirm the code on the account website. Return to Marquee and choose a profile. Locked profiles require their PIN. The app imports the profile's enabled add-ons, library and watch positions. Only connect profiles you want to keep on this phone. A profile PIN is checked at import. It does not lock the saved copy on subsequent launches.
 
