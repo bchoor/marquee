@@ -1,0 +1,39 @@
+# iPhone candidate release check
+
+Keep the current installation until both builds and the native simulator gate pass.
+Use a clean checkout of each branch. Record git rev-parse HEAD, Xcode version,
+runtime and evidence directory. Run bash ios/smoke.sh on the simulator branch.
+Python 3 serves only three generated HLS assets on a temporary loopback port.
+No credentials, remote streams, account setup or signing changes are needed.
+
+Use PASS only with the requested evidence. Use FAIL for an observed mismatch,
+NOT VERIFIED for missing evidence. The initial status for this new candidate
+is NOT VERIFIED on every row. An older passing fixture does not carry over.
+
+| Check | Required evidence |
+|---|---|
+| Production build | Build the actual ios/marquee scheme for simulator and generic iOS. Both exit zero. |
+| Navigation | Review settings, profile and addons captures for profile actions, last lookup status and Playback. No disconnect. |
+| Activation and catalog | Confirm activation, profiles, wrong PIN rejected, correct PIN import, Home and search response. |
+| Lookup | PASS lookup-redaction covers HTTP 404, malformed JSON shape, empty result, timeout, unsupported scheme, invalid address and concealed sample link. Inspect details and diagnostics captures. |
+| Delivery | PASS hls and a moving local pattern. Review retry screenshot after a real local missing-file response. The harness substitutes valid MP4 on retry. |
+| Apple | Native controls by default. Verify the scrubber by finger on synthetic media at 20 and 60 seconds. Check full screen, rotation and PiP on a capable device. |
+| Marquee | PASS gesture-handlers checks handler inputs, both directions, 2×, release and cancellation at prior rate 1.25×. Check actual double taps, single taps, hold interruption, buttons and slider separately. |
+| Audio and captions | English over a French default, manual French, Off and English captions. Confirm selected tracks after relaunch and inspect languages screenshot. Verify forced-only behavior separately on a track with that flag. |
+| Stats | Inspect stats image. Expect 480 × 270, avc1 and 15 fps. Check missing counters show Unknown. Compare audio and captions against manual selection. |
+| Recovery | PASS media-selection, seek and playback plus equal SAVED and RESTORED positions. Inspect both player modes and restored playback. |
+| Matroska | Record MKV log verbatim. Playback of the remux cannot establish MKV playback. Injected numeric errors only check formatting. |
+| Accessibility | Repeat on synthetic data with VoiceOver and accessibility text sizes. Confirm read order, no clipped controls, understandable names and usable explicit speed/skip actions. |
+| Live service | Separate and optional. User signs in personally to an isolated test profile only if approved. Use a known authorized test source. Record login and media outcomes separately. Never send access links or credentials. |
+
+The automated run exits nonzero on missing checks or required screenshots.
+A screenshot file alone cannot certify its contents. For manual checks on a
+fresh test simulator launch the installed fixture with -synthetic-store only.
+Report stage, expected and actual result, numeric codes and redacted screenshots.
+Do not publish screenshots containing private data.
+
+To regenerate the HLS sample from the final synthetic signal.mp4 use
+
+```sh
+ffmpeg -i signal.mp4 -t 8 -map 0:v -map 0:a:0 -c copy -f hls -hls_time 4 -hls_playlist_type vod index.m3u8
+```

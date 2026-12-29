@@ -78,6 +78,36 @@ struct Stream: Identifiable {
     var userAgent: String? = nil
     var extraHeaders = false
     var format = ""
+    var quality: String?
+    var picture: String?
+    var size: String?
+    var sound: String?
+    var codec: String?
+    var tags: [String] { [size,format.isEmpty ? nil : format,sound].compactMap { $0 } }
+    var summary: String { ([label] + [quality,picture].compactMap { $0 } + tags).joined(separator:", ") }
+    var more: String {
+        let info = [codec,hint.isEmpty ? nil : hint].compactMap { $0 }
+        return (info + ["Direct HTTPS link. Media details are supplied by the add-on and aren’t verified until playback."]).joined(separator:" · ")
+    }
+
+    // Extract only bounded technical terms. Never render raw filenames or provider payloads.
+    mutating func describe(_ metadata:String, bytes:Int64?) {
+        let text = String(metadata.prefix(4096)).uppercased()
+        func match(_ pattern:String) -> String? {
+            guard let range = text.range(of:pattern,options:.regularExpression) else { return nil }
+            return String(text[range])
+        }
+        quality = match(#"(?<![A-Z0-9])(2160P|1080P|720P|480P|4K)(?![A-Z0-9])"#)?.replacingOccurrences(of:"P",with:"p")
+        picture = match(#"\b(HDR10|HDR|SDR|DOLBY VISION)\b"#)
+        sound = match(#"\b(TRUEHD|E-?AC-?3|AC-?3|AAC|DTS-HD|DTS|ATMOS|FLAC|OPUS)\b"#)
+        codec = match(#"\b(H\.?26[45]|HEVC|AVC|AV1|VP9)\b"#)
+        if let bytes, bytes > 0 {
+            size = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
+        } else {
+            size = match(#"\b[0-9]{1,4}([.,][0-9]{1,2})? ?(GIB|MIB|GB|MB)\b"#)
+        }
+    }
+
 
     var hint: String {
         var messages: [String] = []
@@ -91,12 +121,58 @@ struct Stream: Identifiable {
 
 struct LookupFailure: Error { let status: Int }
 
+private extension Source {
+    var safeName: String? {
+        guard let text = name?.trimmingCharacters(in:.whitespacesAndNewlines),
+              !text.isEmpty, text.count <= 42,
+              text.range(of:"^[\\p{L}\\p{N} +&()'-]+$",options:.regularExpression) != nil,
+              text.range(of:"(?i)(token|password|bearer|secret|api ?key|auth|[a-z0-9]{18,})",options:.regularExpression) == nil
+        else { return nil }
+        return text
+    }
+}
+
+private func lookupMessage(_ error: Error) -> String {
+    if let http = error as? LookupFailure {
+        let advice: String
+        switch http.status {
+        case 404: advice = "No resource at this address. Check whether the add-on supports this title."
+        case 401,403: advice = "Access denied. Check the add-on account."
+        case 429: advice = "Request limit reached. Try again later."
+        case 500...599: advice = "Service unavailable. Try again later."
+        default: advice = "The add-on rejected the request."
+        }
+        return "\(advice) (HTTP \(http.status))"
+    }
+    if error is DecodingError { return "Unexpected response. The add-on didn’t return a stream list." }
+    if let e = error as? URLError {
+        let advice: String
+        switch e.code {
+        case .badURL: advice = "Invalid add-on address. Check the configuration."
+        case .unsupportedURL: advice = "Unsupported address. Use an HTTPS add-on."
+        case .notConnectedToInternet,.networkConnectionLost,.timedOut: advice = "Connection interrupted. Check your network and refresh."
+        case .secureConnectionFailed,.serverCertificateUntrusted: advice = "Secure connection failed. Check with the add-on operator."
+        default: advice = "Couldn’t reach the add-on. Try again later."
+        }
+        return "\(advice) (\(e.errorCode))"
+    }
+    return "Lookup failed. Try refreshing."
+}
+
 struct StreamResponse: Decodable {
     struct Row: Decodable {
         struct Hints: Decodable {
             struct Headers: Decodable { let request: [String:String]? }
             let filename: String?
             let proxyHeaders: Headers?
+            let videoSize: Int64?
+            private enum Field: String,CodingKey { case filename, proxyHeaders, videoSize }
+            init(from decoder:Decoder) throws {
+                let values = try decoder.container(keyedBy:Field.self)
+                filename = try? values.decode(String.self,forKey:.filename)
+                proxyHeaders = try? values.decode(Headers.self,forKey:.proxyHeaders)
+                videoSize = try? values.decode(Int64.self,forKey:.videoSize)
+            }
         }
         let url, name, title, description: String?
         let behaviorHints: Hints?
@@ -117,18 +193,23 @@ struct StreamResponse: Decodable {
     }
     let streams: [Entry]
 
-    func choices(from source: Source) -> ([Stream], String) {
+    func choices(from source: Source,index:Int) -> ([Stream], String) {
         var choices: [Stream] = []
         var invalid = 0
+        var unsupported = 0
         var indirect = 0
         for entry in streams {
             guard let row = entry.row else { invalid += 1; continue }
             guard let address = row.url, !address.isEmpty else { indirect += 1; continue }
             guard let url = URL(string:address.trimmingCharacters(in:.whitespacesAndNewlines)),
-                  url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+                  let scheme = url.scheme else { invalid += 1; continue }
+            guard scheme.lowercased() == "https" else { unsupported += 1; continue }
+            guard let host = url.host, !host.isEmpty,
                   url.user == nil, url.password == nil else { invalid += 1; continue }
-            let label = [source.name,row.name,row.title ?? row.description].compactMap { $0 }.joined(separator:" · ")
-            var choice = Stream(url:url,label:label.isEmpty ? "Play" : label)
+            let label = source.safeName ?? "Add-on \(index+1)"
+            var choice = Stream(url:url,label:label)
+            let metadata = [row.name,row.title,row.description,row.behaviorHints?.filename].compactMap { $0 }.joined(separator:" ")
+            choice.describe(metadata,bytes:row.behaviorHints?.videoSize)
             for (field,value) in row.behaviorHints?.proxyHeaders?.request ?? [:] {
                 if field.lowercased() == "user-agent", !value.isEmpty, value.utf8.count <= 512,
                    value.unicodeScalars.allSatisfy({ (32...126).contains($0.value) }) {
@@ -143,9 +224,12 @@ struct StreamResponse: Decodable {
             choices.append(choice)
         }
         var issues: [String] = []
-        if invalid > 0 { issues.append("\(invalid) invalid or non-HTTPS") }
+        if invalid > 0 { issues.append("\(invalid) malformed entries") }
+        if unsupported > 0 { issues.append("\(unsupported) skipped because only HTTPS is supported") }
         if indirect > 0 { issues.append("\(indirect) without a direct link") }
-        return (choices, issues.joined(separator:", "))
+        if streams.isEmpty { issues.append("No matches for this title or episode.") }
+        if !choices.isEmpty { issues.insert("Direct links returned · \(choices.count)",at:0) }
+        return (choices, issues.joined(separator:" · "))
     }
 }
 struct Playback: Identifiable {
@@ -278,8 +362,14 @@ actor API {
             json = #"{"metas":[{"id":"signal","type":"movie","name":"Signal"}]}"#
         case "/catalog/series/top.json", "/catalog/series/top/search=Signal.json":
             json = #"{"metas":[]}"#
+        case "/missing/stream/movie/signal.json": throw LookupFailure(status:404)
+        case "/broken/stream/movie/signal.json": json = "{}"
+        case "/empty/stream/movie/signal.json": json = #"{"streams":[]}"#
+        case "/timeout/stream/movie/signal.json": throw URLError(.timedOut)
+        case "/mixed/stream/movie/signal.json":
+            json = #"{"streams":[{"url":"http://fixture.invalid/private"},{"url":"https://fixture.invalid/media?sig=private","title":"https://invalid.example/private","description":"private"}]}"#
         case "/stream/movie/signal.json":
-            json = #"{"streams":[{"url":42},{"externalUrl":"https://fixture.invalid/"},{"url":"https://fixture.invalid/signal.mp4","name":"Pattern","behaviorHints":{"proxyHeaders":{"request":{"User-Agent":"Smoke/1"}}}},{"url":"https://fixture.invalid/opaque","name":"Container check","behaviorHints":{"filename":"sample.mkv","proxyHeaders":{"request":{"X-Example":"sample"}}}}]}"#
+            json = #"{"streams":[{"url":42},{"externalUrl":"https://fixture.invalid/"},{"url":"https://fixture.invalid/signal.mp4","name":"Pattern 1080p HDR AAC","behaviorHints":{"videoSize":1800000000,"proxyHeaders":{"request":{"User-Agent":"Smoke/1"}}}},{"url":"https://fixture.invalid/opaque","name":"Container check 4K DTS","behaviorHints":{"videoSize":2400000000,"filename":"sample.mkv","proxyHeaders":{"request":{"X-Example":"sample"}}}}]}"#
         default:
             throw URLError(.unsupportedURL)
         }
@@ -361,7 +451,9 @@ actor API {
     }
     private let metadata = Source(url:"https://metadata.invalid",enabled:true,name:"Cinemeta")
     private func fetch<T:Decodable>(_ source:Source, _ parts:[String]) async throws -> T {
-        guard var u = URLComponents(string:source.url), u.scheme == "https", u.host != nil,
+        guard var u = URLComponents(string:source.url), let scheme = u.scheme else { throw URLError(.badURL) }
+        guard scheme.lowercased() == "https" else { throw URLError(.unsupportedURL) }
+        guard let host = u.host, !host.isEmpty,
               u.user == nil, u.password == nil else { throw URLError(.badURL) }
         let base = u.percentEncodedPath.hasSuffix("/manifest.json") ? String(u.percentEncodedPath.dropLast(14)) : u.percentEncodedPath
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn:"-_:="))
@@ -407,30 +499,21 @@ actor API {
         let result: Result = try await fetch(metadata,["meta","series",id])
         return result.meta.videos.sorted { ($0.season ?? 0,$0.episode ?? 0) < ($1.season ?? 0,$1.episode ?? 0) }
     }
-    func streams(_ sources:[Source], type:String, id:String) async -> ([Stream],String) {
+    func streams(_ sources:[Source], type:String, id:String) async -> ([Stream],[String]) {
         await withTaskGroup(of:(Int,[Stream],String).self) { group in
             for (i,source) in sources.enumerated() {
                 group.addTask {
                     do {
                         let response: StreamResponse = try await self.fetch(source,["stream",type,id])
-                        let (items,issue) = response.choices(from:source)
+                        let (items,issue) = response.choices(from:source,index:i)
                         return (i,items,issue)
-                    } catch let error as LookupFailure {
-                        return (i,[],"lookup HTTP \(error.status)")
-                    } catch is DecodingError {
-                        return (i,[],"unexpected add-on response")
-                    } catch let error as URLError {
-                        return (i,[],"lookup failed (network \(error.errorCode))")
-                    } catch { return (i,[],"lookup failed") }
+                    } catch { return (i,[],lookupMessage(error)) }
                 }
             }
             var all: [(Int,[Stream],String)] = []
             for await row in group { all.append(row) }
             all.sort { $0.0 < $1.0 }
-            let issues: [String] = all.compactMap { index,_,issue in
-                issue.isEmpty ? nil : "Add-on \(index+1) · \(issue)"
-            }
-            return (all.flatMap { $0.1 },issues.joined(separator:"\n"))
+            return (all.flatMap { $0.1 },all.map { $0.2 })
         }
     }
 }
@@ -606,6 +689,97 @@ struct Artwork: View {
     }
 }
 
+private struct PlayerSettings: View {
+    @AppStorage("player.useAVKit") private var native = true
+    @AppStorage("player.audio") private var audio = ""
+    @AppStorage("player.captions") private var captions = ""
+
+    var body: some View {
+        Form {
+            Section("Player") {
+                Picker("Controls",selection:$native) {
+                    Text("Apple").tag(true)
+                    Text("Marquee").tag(false)
+                }.pickerStyle(.segmented)
+                Text(native ? "Use the system timeline and Picture in Picture where available." :
+                        "Double tap either side to skip ten seconds. Hold while playing for 2× speed.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Languages") {
+                LabeledContent("Audio",value:audio.isEmpty ? "Prefer English" : "Manual choice")
+                LabeledContent("Subtitles",value:captions.isEmpty ? "Automatic" : captions == "off" ? "Off" : "Manual choice")
+                Button("Reset language choices") { audio = ""; captions = "" }
+                    .disabled(audio.isEmpty && captions.isEmpty)
+                Text("Use Audio in the player to choose a track. Automatic subtitles prefer English for other languages and forced captions for English audio.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }.navigationTitle("Playback")
+    }
+}
+
+private struct LibrarySettings: View {
+    let account: Account
+    let health: [String]
+    let disconnect: () -> Void
+    @State private var confirm = false
+    @State private var navigated = false
+    @State private var profileOpen = false
+    @State private var addonsOpen = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                NavigationLink(isActive:$profileOpen) {
+                    Form {
+                        Section("Nuvio") {
+                            Text(account.profile.name)
+                            Button("Disconnect or switch profile",role:.destructive) { confirm = true }
+                        }
+                    }.navigationTitle("Profile")
+                    .confirmationDialog("Remove this iPhone’s profile, including local list, channels and progress?",isPresented:$confirm,titleVisibility:.visible) {
+                        Button("Disconnect",role:.destructive,action:disconnect)
+                    }
+                } label: {
+                    LabeledContent { Text(account.profile.name) } label: { Label("Profile",systemImage:"person.crop.circle") }
+                }
+                NavigationLink(isActive:$addonsOpen) {
+                    Form {
+                        Section("Enabled add-ons") {
+                            if account.sources.isEmpty { Text("No enabled add-ons") }
+                            ForEach(account.sources.indices,id:\.self) { i in
+                                VStack(alignment:.leading,spacing:5) {
+                                    Text(account.sources[i].safeName ?? "Add-on \(i+1)")
+                                    Text(health.indices.contains(i) ? health[i] : "Not checked this session")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        Text("Only the latest title or episode lookup is shown. A returned link may still fail during playback.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }.navigationTitle("Add-ons")
+                } label: {
+                    LabeledContent { Text("\(account.sources.count) enabled") } label: { Label("Add-ons",systemImage:"puzzlepiece.extension") }
+                }
+                NavigationLink { PlayerSettings() } label: { Label("Playback",systemImage:"play.rectangle") }
+            }.navigationTitle("Settings")
+            .task {
+                guard Smoke.enabled, !Smoke.restore, !navigated else { return }
+                navigated = true
+                Task { @MainActor in
+                    try await Smoke.stage("settings")
+                    profileOpen = true
+                    try await Smoke.stage("profile")
+                    profileOpen = false
+                    try await Task.sleep(for:.seconds(1))
+                    addonsOpen = true
+                    try await Smoke.stage("addons")
+                    addonsOpen = false
+                }
+            }
+        }
+    }
+}
+
 struct Library: View {
     @Binding var account: Account
     let disconnect: () -> Void
@@ -618,11 +792,12 @@ struct Library: View {
     @State private var channel = ""
     @State private var address = ""
     @State private var live: Stream?
-    @State private var reset = false
+    @State private var selectedTab = 0
+    @State private var health: [String] = []
     @State private var searching = false
 
     var body: some View {
-        TabView {
+        TabView(selection:$selectedTab) {
             NavigationStack {
                 ScrollView {
                     if let hero = shelves.first?.movies.first {
@@ -642,7 +817,7 @@ struct Library: View {
                     if !recent.isEmpty { rail("Continue Watching",recent) }
                     ForEach(shelves) { row in rail(row.name,row.movies) }
                 }.navigationTitle("Marquee").refreshable { await load() }
-            }.tabItem { Label("Home",systemImage:"house.fill") }
+            }.tabItem { Label("Home",systemImage:"house.fill") }.tag(0)
             NavigationStack {
                 ScrollView {
                     if searching { ProgressView() }
@@ -664,27 +839,13 @@ struct Library: View {
                     } catch { return }
                     searching = false
                 }
-            }.tabItem { Label("Search",systemImage:"magnifyingglass") }
-            Text("Disabled for synthetic data").tabItem { Label("Live TV",systemImage:"tv") }
+            }.tabItem { Label("Search",systemImage:"magnifyingglass") }.tag(1)
+            Text("Disabled for synthetic data").tabItem { Label("Live TV",systemImage:"tv") }.tag(2)
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
-            }.tabItem { Label("My List",systemImage:"bookmark.fill") }
-            NavigationStack {
-                Form {
-                    Section("Nuvio") {
-                        Text(account.profile.name)
-                        Button("Disconnect or switch profile",role:.destructive) { reset = true }
-                    }
-                    Section("Enabled add-ons") {
-                        ForEach(account.sources.indices,id:\.self) { i in
-                            Text(account.sources[i].name ?? "Add-on \(i+1)")
-                        }
-                    }
-                }.navigationTitle("Profile")
-                .confirmationDialog("Remove this iPhone’s profile, including local list, channels and progress?",isPresented:$reset,titleVisibility:.visible) {
-                    Button("Disconnect",role:.destructive,action:disconnect)
-                }
-            }.tabItem { Label("Profile",systemImage:"person.crop.circle") }
+            }.tabItem { Label("My List",systemImage:"bookmark.fill") }.tag(3)
+            LibrarySettings(account:account,health:health,disconnect:disconnect)
+                .tabItem { Label("Settings",systemImage:"gearshape") }.tag(4)
         }
         .task {
             await load()
@@ -702,6 +863,12 @@ struct Library: View {
             Smoke.log("PASS profile-library-catalog")
             do {
                 try await Smoke.stage("home")
+                if !Smoke.restore {
+                    selectedTab = 4
+                    try await Task.sleep(for:.seconds(9))
+                    selectedTab = 0
+                    try await Task.sleep(for:.seconds(1))
+                }
                 let matches = try await API.shared.catalog("movie", search: "Signal")
                 guard matches.first?.id == movie.id else { Smoke.log("FAIL search"); return }
                 Smoke.log("PASS search-response")
@@ -709,7 +876,7 @@ struct Library: View {
             } catch { Smoke.log("FAIL catalog-navigation") }
         }
         .sheet(item:$detail,onDismiss:{ recent = account.recent }) { movie in
-            Details(movie:movie,account:$account).presentationDragIndicator(.visible)
+            Details(movie:movie,account:$account,health:$health).presentationDragIndicator(.visible)
         }
         .fullScreenCover(item:$live) { stream in
             Player(stream:stream,title:stream.label,start:0) { _,_ in }
@@ -767,9 +934,70 @@ struct Library: View {
     }
 }
 
+private struct SourceCard: View {
+    let stream: Stream
+    let play: () -> Void
+    @State private var expanded = false
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var tile: some View {
+        VStack(spacing:4) {
+            if let quality = stream.quality {
+                Text(quality).font(.subheadline.bold().monospacedDigit())
+            } else { Image(systemName:"play.fill").foregroundStyle(.red) }
+            if let picture = stream.picture { Text(picture).font(.caption2.bold()) }
+        }.padding(7).frame(minWidth:64,minHeight:48)
+            .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:8))
+    }
+
+    private var badges: some View {
+        let tags = stream.tags
+        return ViewThatFits(in:.horizontal) {
+            HStack(spacing:4) {
+                ForEach(tags,id:\.self) { value in
+                    Text(value).font(.caption2.weight(.semibold)).fixedSize()
+                        .padding(.horizontal,5).padding(.vertical,3)
+                        .background(.white.opacity(0.1),in:RoundedRectangle(cornerRadius:4))
+                }
+            }.fixedSize()
+            Text(tags.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack(spacing:4) {
+                Button(action:play) {
+                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:10))
+                    layout {
+                        tile
+                        VStack(alignment:.leading,spacing:5) {
+                            Text(stream.label).font(.subheadline.bold())
+                            if !stream.tags.isEmpty { badges }
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }.accessibilityLabel("Play " + stream.summary)
+                Button { expanded.toggle() } label: {
+                    Image(systemName:expanded ? "chevron.up" : "chevron.down")
+                        .font(.footnote.bold()).frame(width:44,height:44).contentShape(Rectangle())
+                }.accessibilityLabel(expanded ? "Hide source details" : "Show source details")
+            }
+            if expanded {
+                Divider()
+                Text(stream.more).font(.footnote).foregroundStyle(.secondary)
+            }
+        }.multilineTextAlignment(.leading).buttonStyle(.plain)
+            .padding(.leading,9).padding(.vertical,8)
+            .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+    }
+}
+
 struct Details: View {
     let movie: Movie
     @Binding var account: Account
+    @Binding var health: [String]
+    @State private var showReport = false
+    @State private var report: [String] = []
     @State private var videoID = ""
     @State private var episodes: [Episode] = []
     @State private var sources: [Stream] = []
@@ -806,17 +1034,20 @@ struct Details: View {
                         .disabled(videoID.isEmpty)
                 }
                 if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
-                ForEach(sources) { source in
-                    Button { playback = Playback(stream:source,videoID:videoID) } label: {
-                        HStack(spacing:12) {
-                            Image(systemName:"play.circle.fill").font(.title).foregroundStyle(.red)
-                            VStack(alignment:.leading,spacing:5) {
-                                Text(source.label).font(.subheadline.weight(.medium))
-                                if !source.hint.isEmpty { Text(source.hint).font(.caption).foregroundStyle(.secondary) }
-                            }.multilineTextAlignment(.leading)
-                            Spacer()
-                        }.padding(12).background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
-                    }.buttonStyle(.plain)
+                if !report.isEmpty {
+                    DisclosureGroup("\(sources.count) links · \(report.count) add-ons checked",isExpanded:$showReport) {
+                        ForEach(report.indices,id:\.self) { i in
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(account.sources[i].safeName ?? "Add-on \(i+1)").font(.subheadline.bold())
+                                Text(report[i]).font(.footnote).foregroundStyle(.secondary)
+                            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5)
+                        }
+                    }
+                }
+                LazyVStack(spacing:8) {
+                    ForEach(sources) { source in
+                        SourceCard(stream:source) { playback = Playback(stream:source,videoID:videoID) }
+                    }
                 }
             }.padding()
         }
@@ -835,26 +1066,48 @@ struct Details: View {
         .task(id:"\(refresh)/\(videoID)") {
             guard !videoID.isEmpty else { return }
             sources = []
+            report = []
             notice = "Checking add-ons…"
             let (found,issues) = await API.shared.streams(account.sources,type:movie.type,id:videoID)
             guard !Task.isCancelled else { return }
             sources = found
+            report = issues
+            health = issues
+            showReport = false
             if Smoke.enabled {
                 guard found.count == 2, let stream = found.first,
                       stream.userAgent == "Smoke/1", !stream.extraHeaders,
                       found.last?.extraHeaders == true, found.last?.format == "MKV",
-                      issues.contains("1 invalid"), issues.contains("1 without"),
+                      issues.first?.contains("1 malformed") == true, issues.first?.contains("1 without") == true,
                       playbackIssue(nil,status:403).contains("HTTP 403"),
                       playbackIssue(NSError(domain:AVFoundationErrorDomain,code:-11828),status:nil).contains("codec"),
                       stream.url.absoluteString == "https://fixture.invalid/signal.mp4" else {
                     Smoke.log("FAIL streams"); return
                 }
+                let probes = ["missing","broken","empty","timeout","mixed"].map {
+                    Source(url:"https://fixture.invalid/" + $0,enabled:true,name:"https://invalid.example/?token=private")
+                } + [Source(url:"invalid",enabled:true,name:nil)]
+                let (allowed,results) = await API.shared.streams(probes,type:"movie",id:"signal")
+                let details = results.joined() + allowed.map { $0.summary + $0.more }.joined()
+                guard results.count == 6, results[0].contains("404"), results[1].contains("Unexpected"),
+                      results[2].contains("No matches"), results[3].contains("interrupted"),
+                      results[4].contains("only HTTPS"), results[5].contains("-1000"),
+                      allowed.count == 1, !details.contains("private"), !details.contains("://"),
+                      allowed.first?.label == "Add-on 5", stream.quality == "1080p", stream.sound == "AAC" else {
+                    Smoke.log("FAIL lookup-redaction"); return
+                }
+                Smoke.log("PASS lookup-redaction")
                 Smoke.log("PASS mixed-sources-and-errors")
-                do { try await Smoke.stage("details") } catch { return }
+                do {
+                    try await Smoke.stage("details")
+                    showReport = true
+                    try await Smoke.stage("diagnostics")
+                    showReport = false
+                } catch { return }
                 playback = Playback(stream: stream, videoID: videoID)
             }
-            notice = [found.isEmpty ? "No direct HTTPS streams available. Refresh or try another episode." : "", issues]
-                .filter { !$0.isEmpty }.joined(separator:"\n")
+            notice = found.isEmpty ? (issues.isEmpty ? "No enabled add-ons. Check Settings." :
+                "No eligible HTTPS links. Refresh or expand the results below.") : ""
         }
         .fullScreenCover(item:$playback) { item in
             let entry = account.progress[movie.id]
@@ -1413,7 +1666,7 @@ struct Player: View {
     private func fail(_ item:AVPlayerItem,_ error:Error?) {
         let status = item.errorLog()?.events.last?.errorStatusCode
         failure = playbackIssue(error ?? item.error,status:status)
-        Smoke.log("FAIL " + (failure ?? "playback"))
+        if retry > 0 || Smoke.restore { Smoke.log("FAIL " + (failure ?? "playback")) }
         hold(.cancelled)
         player.pause()
     }
@@ -1481,7 +1734,7 @@ struct Player: View {
         try await Smoke.stage("stats")
         panel = nil
         try await Task.sleep(for:.seconds(1))
-        guard item.presentationSize.width > 0, picture.codec != "Unknown" else { return false }
+        guard item.presentationSize.width == 480, picture.codec == "avc1", picture.fps.hasPrefix("15."), countText(nil) == "Unknown" else { return false }
         Smoke.log("PASS stats " + picture.codec + " " + picture.fps)
         changeMode()
         try await Smoke.stage("marquee")
@@ -1531,7 +1784,7 @@ struct Player: View {
     }
 
     private func play() async {
-        if Smoke.enabled && !Smoke.restore {
+        if Smoke.enabled && !Smoke.restore && retry == 0 {
             let underlying = NSError(domain:"CoreMediaErrorDomain",code:-12847)
             let error = NSError(domain:AVFoundationErrorDomain,code:-11828,userInfo:[NSUnderlyingErrorKey:underlying])
             let report = playbackIssue(error,status:nil)
@@ -1539,7 +1792,40 @@ struct Player: View {
                 Smoke.log("FAIL error-codes"); return
             }
             Smoke.log("PASS error-codes")
+            guard playbackIssue(NSError(domain:"CoreMediaErrorDomain",code:-12646),status:nil).contains("Media -12646") else {
+                Smoke.log("FAIL media-code"); return
+            }
             await probeContainer()
+            guard let port = ProcessInfo.processInfo.environment["SMOKE_PORT"].flatMap(UInt16.init),
+                  let address = URL(string:"http://127.0.0.1:\(port)/index.m3u8") else {
+                Smoke.log("FAIL fixture-port"); return
+            }
+            let hls = AVPlayerItem(url:address)
+            player.replaceCurrentItem(with:hls)
+            player.play()
+            for _ in 0..<80 {
+                if hls.status == .failed || (player.currentTime().seconds > 1 && hls.presentationSize.width > 0) { break }
+                do { try await Task.sleep(for:.milliseconds(200)) } catch { return }
+            }
+            guard player.currentTime().seconds > 1, hls.presentationSize.width > 0 else {
+                Smoke.log("FAIL hls " + playbackIssue(hls.error,status:nil)); return
+            }
+            Smoke.log("PASS hls")
+            do { try await Smoke.stage("hls") } catch { return }
+            player.pause()
+            let missing = AVPlayerItem(url:address.deletingLastPathComponent().appendingPathComponent("missing.mp4"))
+            player.replaceCurrentItem(with:missing)
+            player.play()
+            for _ in 0..<50 {
+                if missing.status == .failed { break }
+                do { try await Task.sleep(for:.milliseconds(200)) } catch { return }
+            }
+            guard missing.status == .failed else { Smoke.log("FAIL missing-http-error"); return }
+            fail(missing,missing.error)
+            do { try await Smoke.stage("retry") } catch { return }
+            Smoke.log("PASS retry-error")
+            retry += 1
+            return
         }
         failure = nil
         waiting = true

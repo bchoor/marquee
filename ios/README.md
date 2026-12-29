@@ -3,7 +3,7 @@
 This branch is disposable. Do not merge it or use it for device builds.
 It starts at 5d85c741e72f25fe15838deaf688e08ddcd58e34. API requests receive
 in-memory JSON, approval is automatic and the native player opens a bundled
-silent pattern. No account, website, external stream or server is needed.
+silent pattern. No account or external stream is needed. See VERIFY.md for the loopback fixture.
 This checks the UI, decoding, local storage and playback under simulated
 conditions. It cannot establish real service compatibility or device readiness.
 

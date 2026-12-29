@@ -56,7 +56,22 @@ run_phase() {
     exit 1
 }
 
+(cd ios/SampleHLS && exec python3 serve.py "$out/port") &
+service=$!
+trap 'kill "$service" 2>/dev/null || true' EXIT
+for attempt in {1..50}; do
+    test -s "$out/port" && break
+    sleep 0.1
+done
+test -s "$out/port"
+export SIMCTL_CHILD_SMOKE_PORT="$(cat "$out/port")"
 run_phase smoke 'SAVED '
+for result in 'PASS hls' 'PASS retry-error' 'PASS lookup-redaction'; do
+    grep -qx "$result" "$out/smoke.log"
+done
+for stage in settings profile addons details diagnostics stats languages; do
+    test -s "$out/smoke-$stage.png" || { echo "FAIL missing screenshot $stage"; exit 1; }
+done
 for result in "PASS english-default" "PASS stats " "PASS gesture-handlers" "PASS error-codes" "MKV "; do
     grep -q "^$result" "$out/smoke.log"
 done
