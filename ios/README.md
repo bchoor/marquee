@@ -27,3 +27,22 @@ xcodebuild -project Marquee.xcodeproj -scheme Marquee \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=NO build
 ```
+
+## Playback
+
+Tap a source to play full screen. Rotate the phone for landscape, tap the
+video to reveal controls and use the corner arrows to switch between fit
+and fill. On finite media drag the timeline or jump ten seconds. The track
+menu appears when the asset offers alternate audio or embedded subtitles.
+External subtitle URLs and general custom HTTP headers are unsupported.
+
+Refresh in Sources requests new links, while Retry opens the same link again.
+Lookup HTTP errors apply to the add-on request. Playback HTTP errors apply
+to the media request when the player reports a status. For access errors
+refresh the list and check the account. For format or decoder errors try a
+different encode such as H.264 with AAC in MP4. Filename hints are estimates.
+An HTTPS address alone does not establish container or codec compatibility.
+
+For troubleshooting record the stage, numeric error, format hint, header
+warning and whether another source works. Keep private addresses, stream
+links, header values and account information out of reports.
