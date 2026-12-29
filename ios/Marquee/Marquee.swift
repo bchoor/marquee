@@ -27,7 +27,53 @@ struct Catalog: Decodable {
     let name: String?
     let extra: [Extra]?
 }
-struct Manifest: Decodable { let name: String; let catalogs: [Catalog]? }
+struct Manifest: Decodable {
+    struct Resource: Decodable {
+        let name:String
+        let types,idPrefixes:[String]?
+        private enum Field:String,CodingKey { case name,types,idPrefixes }
+        init(from decoder:Decoder) throws {
+            if let short = try? decoder.singleValueContainer().decode(String.self) {
+                name = short
+                types = nil
+                idPrefixes = nil
+            } else {
+                let fields = try decoder.container(keyedBy:Field.self)
+                name = try fields.decode(String.self,forKey:.name)
+                types = try fields.decodeIfPresent([String].self,forKey:.types)
+                idPrefixes = try fields.decodeIfPresent([String].self,forKey:.idPrefixes)
+            }
+        }
+    }
+    let name:String?
+    let catalogs:[Catalog]?
+    let resources:[Resource]
+    let types,idPrefixes:[String]?
+
+    var capabilities:String {
+        let names = Set(resources.map { $0.name })
+        var labels = [String]()
+        if names.contains("catalog") || catalogs?.isEmpty == false { labels.append("Catalogs") }
+        if names.contains("meta") { labels.append("Metadata") }
+        if names.contains("subtitles") { labels.append("Subtitles") }
+        if names.contains("stream") { labels.append("Streams") }
+        return labels.isEmpty ? "No recognized resources" : labels.joined(separator:" · ")
+    }
+
+    func supports(_ resource:String,type:String,id:String) -> Bool {
+        if resource == "catalog" {
+            return catalogs?.contains { $0.type == type && $0.id == id } == true
+        }
+        return resources.contains { rule in
+            guard rule.name == resource else { return false }
+            if let allowed = rule.types ?? types, !allowed.contains(type) { return false }
+            if let prefixes = rule.idPrefixes ?? idPrefixes, !prefixes.isEmpty {
+                return prefixes.contains { id.hasPrefix($0) }
+            }
+            return true
+        }
+    }
+}
 struct Episode: Decodable, Identifiable {
     let id: String
     let season, episode: Int?
@@ -453,16 +499,16 @@ actor API {
         let result: Results = try await fetch(metadata,parts)
         return result.metas
     }
-    func shelves(_ source:Source) async throws -> [Shelf] {
+    func shelves(_ source:Source) async throws -> ([Shelf],String) {
         struct Results: Decodable { let metas: [Movie] }
         let manifest: Manifest = try await fetch(source,["manifest"])
         var rows: [Shelf] = []
         for c in (manifest.catalogs ?? []).prefix(8) where c.extra?.contains(where:{$0.isRequired == true}) != true {
             if let result: Results = try? await fetch(source,["catalog",c.type,c.id]), !result.metas.isEmpty {
-                rows.append(Shelf(name:c.name ?? manifest.name,movies:result.metas))
+                rows.append(Shelf(name:c.name ?? manifest.name ?? "Catalog",movies:result.metas))
             }
         }
-        return rows
+        return (rows,manifest.capabilities)
     }
     func info(_ type:String,_ id:String) async throws -> Movie {
         struct Result: Decodable { let meta: Movie }
@@ -480,6 +526,17 @@ actor API {
             for (i,source) in sources.enumerated() {
                 group.addTask {
                     do {
+                        let manifest:Manifest
+                        do { manifest = try await self.fetch(source,["manifest"]) }
+                        catch {
+                            let detail = error is DecodingError ? "Invalid resource declaration." : lookupMessage(error)
+                            return (i,[],"Manifest unavailable. " + detail)
+                        }
+                        guard manifest.supports("stream",type:type,id:id) else {
+                            let reason = manifest.resources.contains { $0.name == "stream" } ?
+                                "This type or ID isn’t supported." : "No stream resource."
+                            return (i,[],"Not applicable. " + reason + " " + manifest.capabilities)
+                        }
                         let response: StreamResponse = try await self.fetch(source,["stream",type,id])
                         let (items,issue) = response.choices(from:source,index:i)
                         return (i,items,issue)
@@ -911,6 +968,7 @@ private struct PlayerSettings: View {
 
 private struct LibrarySettings: View {
     let account: Account
+    let capabilities: [Int:String]
     let health: [String]
     let provider: Provider
     let switchAccount: () -> Void
@@ -943,7 +1001,8 @@ private struct LibrarySettings: View {
                             ForEach(account.sources.indices,id:\.self) { i in
                                 VStack(alignment:.leading,spacing:5) {
                                     Text(account.sources[i].safeName ?? "Add-on \(i+1)")
-                                    Text(health.indices.contains(i) ? health[i] : "Not checked this session")
+                                    Text(capabilities[i] ?? "Reading capabilities…").font(.caption.weight(.medium))
+                                    Text(health.indices.contains(i) ? health[i] : "No title checked yet")
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
                             }
@@ -976,6 +1035,7 @@ struct Library: View {
     @State private var channel = ""
     @State private var address = ""
     @State private var live: Stream?
+    @State private var capabilities = [Int:String]()
     @State private var health: [String] = []
     @State private var searching = false
 
@@ -1046,7 +1106,7 @@ struct Library: View {
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
             }.tabItem { Label("My List",systemImage:"bookmark.fill") }
-            LibrarySettings(account:account,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
+            LibrarySettings(account:account,capabilities:capabilities,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
                 .tabItem { Label("Settings",systemImage:"gearshape") }
         }
         .task { await load() }
@@ -1089,9 +1149,20 @@ struct Library: View {
         }
         notice = account.sources.isEmpty ? "No enabled add-ons on this profile." : ""
         let sources = account.sources
-        await withTaskGroup(of:[Shelf].self) { group in
-            for source in sources { group.addTask { (try? await API.shared.shelves(source)) ?? [] } }
-            for await extra in group { rows += extra; shelves = rows }
+        await withTaskGroup(of:(Int,[Shelf],String).self) { group in
+            for (i,source) in sources.enumerated() {
+                group.addTask {
+                    do {
+                        let (extra,labels) = try await API.shared.shelves(source)
+                        return (i,extra,labels)
+                    } catch { return (i,[],"Couldn’t read capabilities") }
+                }
+            }
+            for await (i,extra,labels) in group {
+                capabilities[i] = labels
+                rows += extra
+                shelves = rows
+            }
         }
         if rows.isEmpty { notice = "No catalogs available. Pull down to retry." }
         let entries = account.progress.values.sorted { ($0.last_watched ?? 0) > ($1.last_watched ?? 0) }
@@ -1391,7 +1462,8 @@ struct Details: View {
                 }
                 if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
                 if !report.isEmpty {
-                    DisclosureGroup("\(sources.count) links · \(report.count) add-ons checked",isExpanded:$showReport) {
+                    let skipped = report.filter { $0.hasPrefix("Not applicable.") }.count
+                    DisclosureGroup("\(sources.count) links · \(report.count) add-ons · \(skipped) skipped",isExpanded:$showReport) {
                         ForEach(report.indices,id:\.self) { i in
                             VStack(alignment:.leading,spacing:4) {
                                 Text(account.sources[i].safeName ?? "Add-on \(i+1)").font(.subheadline.bold())
@@ -1435,6 +1507,7 @@ struct Details: View {
             health = issues
             showReport = false
             notice = found.isEmpty ? (issues.isEmpty ? "No enabled add-ons. Check Settings." :
+                issues.allSatisfy { $0.hasPrefix("Not applicable.") } ? "None of these add-ons provides streams for this title." :
                 "No eligible HTTPS links. Refresh or expand the results below.") : ""
         }
         .fullScreenCover(item:$playback) { item in

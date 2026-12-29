@@ -93,3 +93,8 @@ Within each group any selected value matches. Each active group must match.
 Tap a token again to remove it. All clears the title filters. Episodes share
 the series selection within one profile. When a saved selection matches
 nothing on opening a title, all its sources appear. Unknown sizes sort last.
+
+Settings → Add-ons lists declared resources separately from the latest title
+result. Stream lookup checks the resource, type and ID prefix first. Skipped
+means not applicable. No matches means a supported request returned no rows.
+Manifest failures and failed stream requests have separate diagnostics.
