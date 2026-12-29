@@ -47,7 +47,7 @@ from xcrun simctl list devicetypes, never the persistent account simulator.
     TYPE=com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5 bash ios/smoke.sh
     LANDSCAPE=1 TYPE=com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro bash ios/smoke.sh
 
-Each phase allows 140 seconds. Inspect home, search, settings, details,
+Each phase allows 420 seconds. Inspect home, search, settings, details,
 filters, diagnostics, playing, languages, stats and link screenshots. Compare
 the tile, badge line, filename and footer to the Android reference in
 site/media/sources-filter.mp4 at 8.5 seconds. Check portrait and landscape,
@@ -90,3 +90,18 @@ The shell requires landscape evidence across all four launches and the
 main screens. Retain rotation.log, phase logs, images and the test result
 bundle under Logs/Test. On failure report the first XCTest error and last
 GEOMETRY line. A portrait app in a wide display cannot satisfy this gate.
+
+## Capture checks
+
+The runner uses -await-screenshot in portrait and landscape. Every stage
+waits up to 30 seconds for a phase-specific receipt in the fixture's
+Documents folder. The runner writes it only after simctl succeeds and
+saves a nonempty PNG. Every required stage needs both a CAPTURED line and
+its corresponding image, including restore, link rejection, retry and
+reopening. Profile and Add-ons signal their appearance before capture.
+Detail rows, diagnostics and filters advance in sequence. Playback pauses
+for evidence so a slow capture cannot run past the seek window.
+
+Review the PNG contents separately. An acknowledged file establishes
+capture and ordering only. On failure return the last STAGE, CAPTURED,
+GEOMETRY and FAIL lines plus the associated screenshot.

@@ -17,11 +17,12 @@ private enum Smoke {
     static let importing = enabled && ProcessInfo.processInfo.arguments.contains("-check-provider")
     static let reopening = enabled && ProcessInfo.processInfo.arguments.contains("-reopen-provider")
     static let restore = enabled && ProcessInfo.processInfo.arguments.contains("-check-resume")
+    private static let phase = importing ? "link" : reopening ? "reopen" : restore ? "restore" : "smoke"
     private static let writer = DispatchQueue(label: "fixture.events")
     static func log(_ event: String) {
         guard enabled else { return }
         writer.async {
-            let name = importing ? "link.log" : reopening ? "reopen.log" : restore ? "restore.log" : "smoke.log"
+            let name = phase + ".log"
             let file = URL.documentsDirectory.appendingPathComponent(name)
             let previous = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
             do { try (previous + event + "\n").write(to: file, atomically: true, encoding: .utf8) }
@@ -60,10 +61,36 @@ private enum Smoke {
         throw URLError(.timedOut)
     }
 
-    static func stage(_ name: String) async throws {
+    @MainActor private static var milestones = Set<String>()
+    @MainActor static func mark(_ name:String) { milestones.insert(name) }
+    @MainActor static func wait(_ name:String,seconds:Int = 90) async throws {
+        for _ in 0..<(seconds * 10) {
+            if milestones.contains(name) { return }
+            try await Task.sleep(for:.milliseconds(100))
+        }
+        log("FAIL waiting-for " + name)
+        throw URLError(.timedOut)
+    }
+
+    @MainActor static func stage(_ name: String) async throws {
         try await checkLayout(name)
+        try Task.checkCancellation()
         log("STAGE " + name)
-        try await Task.sleep(for: .seconds(2))
+        if ProcessInfo.processInfo.arguments.contains("-await-screenshot") {
+            let receipt = URL.documentsDirectory.appendingPathComponent(phase + "-" + name + ".captured")
+            for _ in 0..<300 {
+                if FileManager.default.fileExists(atPath:receipt.path) {
+                    log("CAPTURED " + name)
+                    mark(name)
+                    return
+                }
+                try await Task.sleep(for:.milliseconds(100))
+            }
+            log("FAIL screenshot-timeout " + name)
+            throw URLError(.timedOut)
+        }
+        try await Task.sleep(for:.seconds(2))
+        mark(name)
     }
 }
 
@@ -992,7 +1019,7 @@ struct Connect: View {
             challenge = code
             if Smoke.importing {
                 guard code.approval.host == "link.stremio.com" else { Smoke.log("FAIL approval-origin"); return }
-                Smoke.log("STAGE provider-code")
+                try await Smoke.stage(didReject ? "provider-retry" : "provider-code")
             }
             let snapshot = try await client.finish(code)
             try Task.checkCancellation()
@@ -1092,7 +1119,7 @@ struct Connect: View {
                 ticket = code
                 if Smoke.enabled {
                     guard code.user_code == "TEST-1234" else { Smoke.log("FAIL ticket"); return }
-                    Smoke.log("STAGE activation")
+                    try await Smoke.stage("activation")
                 }
                 busy = false
                 let result = try await API.shared.waitForApproval(code)
@@ -1207,6 +1234,7 @@ private struct LibrarySettings: View {
                             Button("Disconnect " + provider.rawValue,role:.destructive) { confirm = true }
                         }
                     }.navigationTitle("Profile")
+                    .onAppear { Smoke.mark("profile-visible") }
                     .confirmationDialog("Remove only the saved \(provider.rawValue) profile, including its local list, channels and progress?",isPresented:$confirm,titleVisibility:.visible) {
                         Button("Disconnect",role:.destructive,action:disconnect)
                     }
@@ -1229,6 +1257,7 @@ private struct LibrarySettings: View {
                         Text("Only the latest title or episode lookup is shown. A returned link may still fail during playback.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }.navigationTitle("Add-ons")
+                    .onAppear { Smoke.mark("addons-visible") }
                 } label: {
                     LabeledContent { Text("\(account.sources.count) enabled") } label: { Label("Add-ons",systemImage:"puzzlepiece.extension") }
                 }
@@ -1236,15 +1265,18 @@ private struct LibrarySettings: View {
                 NavigationLink { PlayerSettings() } label: { Label("Playback",systemImage:"play.rectangle") }
             }.navigationTitle("Settings")
             .task {
-                guard Smoke.enabled, !Smoke.restore, !navigated else { return }
+                guard Smoke.enabled, !Smoke.restore, !Smoke.importing, !Smoke.reopening, !navigated else { return }
                 navigated = true
                 Task { @MainActor in
+                    try await Smoke.wait("settings-selected")
                     try await Smoke.stage("settings")
                     profileOpen = true
+                    try await Smoke.wait("profile-visible",seconds:10)
                     try await Smoke.stage("profile")
                     profileOpen = false
                     try await Task.sleep(for:.seconds(1))
                     addonsOpen = true
+                    try await Smoke.wait("addons-visible",seconds:10)
                     try await Smoke.stage("addons")
                     addonsOpen = false
                 }
@@ -1346,14 +1378,19 @@ struct Library: View {
                 try await Smoke.stage("home")
                 if !Smoke.restore {
                     selectedTab = 4
-                    try await Task.sleep(for:.seconds(9))
+                    Smoke.mark("settings-selected")
+                    try await Smoke.wait("addons",seconds:125)
                     selectedTab = 0
                     try await Task.sleep(for:.seconds(1))
                 }
                 if !Smoke.restore {
                     selectedTab = 1
                     search = "Signal"
-                    try await Task.sleep(for:.seconds(1))
+                    for _ in 0..<100 {
+                        if !searching && results.first?.id == movie.id { break }
+                        try await Task.sleep(for:.milliseconds(100))
+                    }
+                    guard !searching, results.first?.id == movie.id else { Smoke.log("FAIL search-ui"); return }
                     try await Smoke.stage("search")
                     selectedTab = 0
                     try await Task.sleep(for:.milliseconds(500))
@@ -1650,8 +1687,9 @@ private struct SourceList:View {
             test.toggle("Resolution","4K")
             test.toggle("Resolution","1080p")
             guard test.apply(sample,.original).count == 2 else { Smoke.log("FAIL multiple"); return }
-            try await Task.sleep(for:.seconds(5))
+            try await Smoke.wait("diagnostics-closed")
             editing = true
+            try await Smoke.wait("filters-visible",seconds:10)
             try await Smoke.stage("filters")
             editing = false
             order = .largest
@@ -1660,7 +1698,9 @@ private struct SourceList:View {
             saved = test
             try await Task.sleep(for:.milliseconds(500))
             guard results.map({$0.id}) == [rows[0].id] else { Smoke.log("FAIL visible-filter"); return }
+            try await Smoke.wait("filters-closed",seconds:10)
             Smoke.log("PASS source-filters")
+            Smoke.mark("filters-done")
         } catch { Smoke.log("FAIL filter-cancelled") }
     }
 
@@ -1714,7 +1754,9 @@ private struct SourceList:View {
                 ForEach(results) { source in SourceCard(stream:source) { play(source) } }
             }
         }
-        .sheet(isPresented:$editing) { sheet }
+        .sheet(isPresented:$editing,onDismiss:{ Smoke.mark("filters-closed") }) {
+            sheet.onAppear { Smoke.mark("filters-visible") }
+        }
         .task {
             var start = saved ?? SourceFilter()
             if saved == nil {
@@ -1744,7 +1786,10 @@ private struct SourceList:View {
             guard ready else { return }
             let input = rows, filter = selection, sort = order
             let output = await Task.detached { filter.apply(input,sort) }.value
-            if !Task.isCancelled { results = output }
+            if !Task.isCancelled {
+                results = output
+                if Smoke.enabled && !output.isEmpty { Smoke.mark("rows-ready") }
+            }
         }
     }
 }
@@ -1910,11 +1955,13 @@ struct Details: View {
                 Smoke.log("PASS mixed-sources-and-errors")
                 do {
                     notice = ""
+                    try await Smoke.wait("rows-ready",seconds:10)
                     try await Smoke.stage("details")
                     showReport = true
                     try await Smoke.stage("diagnostics")
                     showReport = false
-                    if !Smoke.restore { try await Task.sleep(for:.seconds(5)) }
+                    Smoke.mark("diagnostics-closed")
+                    if !Smoke.restore { try await Smoke.wait("filters-done") }
                 } catch { return }
                 playback = Playback(stream: stream, videoID: videoID)
             }
@@ -2529,10 +2576,13 @@ struct Player: View {
             guard !native, audioChoice == french, subtitleChoice == english else { return false }
             Smoke.log("PASS preference-restore")
             changeMode()
+            player.pause()
             try await Smoke.stage("apple-resumed")
+            player.play()
             return native && player.currentItem === item
         }
         guard native, audioChoice?.english == true, sounds.options.count >= 2 else { return false }
+        player.pause()
         Smoke.log("PASS english-default")
         panel = .tracks
         try await Smoke.stage("languages")
@@ -2551,6 +2601,7 @@ struct Player: View {
         Smoke.log("PASS stats " + picture.codec + " " + picture.fps)
         changeMode()
         try await Smoke.stage("marquee")
+        player.play()
         guard !native, player.currentItem === item else { return false }
         let base = player.currentTime().seconds
         position = base
@@ -2623,9 +2674,9 @@ struct Player: View {
             guard player.currentTime().seconds > 1, hls.presentationSize.width > 0 else {
                 Smoke.log("FAIL hls " + playbackIssue(hls.error,status:nil)); return
             }
+            player.pause()
             Smoke.log("PASS hls")
             do { try await Smoke.stage("hls") } catch { return }
-            player.pause()
             let missing = AVPlayerItem(url:address.deletingLastPathComponent().appendingPathComponent("missing.mp4"))
             player.replaceCurrentItem(with:missing)
             player.play()
@@ -2696,7 +2747,10 @@ struct Player: View {
                         Smoke.log("FAIL resume-or-duration"); return
                     }
                     first = time
-                    Smoke.log("STAGE playing")
+                    player.pause()
+                    do { try await Smoke.stage("playing") } catch { return }
+                    player.play()
+                    continue
                 }
                 if !selectedTracks && applied && time - (first ?? time) >= 1 {
                     do { selectedTracks = try await testControls(item) }
@@ -2717,8 +2771,9 @@ struct Player: View {
                         if Smoke.restore { return }
                         jumped = true
                         seek(83)
-                        Smoke.log("STAGE seek")
                     } else if time >= 83 && time < 88 {
+                        player.pause()
+                        do { try await Smoke.stage("seek") } catch { return }
                         Smoke.log("PASS seek")
                         dismiss()
                         return

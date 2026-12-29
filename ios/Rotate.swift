@@ -12,7 +12,7 @@ final class Rotate: XCTestCase {
         XCTAssertNotNil(UInt16(port))
         app.launchEnvironment = ["SMOKE_LANDSCAPE":"1","SMOKE_PORT":port]
         for mode in ["","-check-resume","-check-provider","-reopen-provider"] {
-            app.launchArguments = ["-synthetic-store","-run-smoke"] + (mode.isEmpty ? [] : [mode])
+            app.launchArguments = ["-synthetic-store","-run-smoke","-await-screenshot"] + (mode.isEmpty ? [] : [mode])
             app.launch()
             XCTAssertTrue(app.wait(for:.runningForeground,timeout:15))
             XCUIDevice.shared.orientation = .landscapeRight
@@ -24,7 +24,7 @@ final class Rotate: XCTestCase {
             let rotated = XCTNSPredicateExpectation(predicate:wide,object:app)
             XCTAssertEqual(XCTWaiter.wait(for:[rotated],timeout:15),.completed)
             // The shell captures stage images and terminates each phase after its checks.
-            XCTAssertTrue(app.wait(for:.notRunning,timeout:180))
+            XCTAssertTrue(app.wait(for:.notRunning,timeout:480))
         }
     }
 }

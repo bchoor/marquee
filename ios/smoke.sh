@@ -28,9 +28,9 @@ run_phase() {
     shift 2
     log="$out/$phase.log"
     if [[ "${LANDSCAPE:-0}" != 1 ]]; then
-        xcrun simctl launch "$device" "$app" -synthetic-store -run-smoke "$@" | tee "$out/$phase.pid"
+        xcrun simctl launch "$device" "$app" -synthetic-store -run-smoke -await-screenshot "$@" | tee "$out/$phase.pid"
     fi
-    deadline=$((SECONDS + 140))
+    deadline=$((SECONDS + 420))
     while (( SECONDS < deadline )); do
         sleep 0.4
         if [[ -n "${runner:-}" ]]; then
@@ -47,12 +47,27 @@ run_phase() {
         cp "$docs/$phase.log" "$log"
         if grep -q '^FAIL ' "$log"; then break; fi
         stage=$(awk '/^STAGE /{s=$2} END{print s}' "$log")
-        if [[ -n "$stage" && ! -f "$out/$phase-$stage.png" ]]; then
-            sleep 0.5
-            xcrun simctl io "$device" screenshot "$out/$phase-$stage.png"
+        if [[ -n "$stage" && ! -f "$docs/$phase-$stage.captured" ]]; then
+            [[ "$stage" =~ ^[a-z-]+$ ]] || { echo "FAIL invalid stage"; exit 1; }
+            sleep 0.65
+            image="$out/$phase-$stage.png"
+            xcrun simctl io "$device" screenshot "$image"
+            test -s "$image" || { echo "FAIL empty screenshot $phase-$stage"; exit 1; }
+            touch "$docs/$phase-$stage.captured"
         fi
         if grep -q "^$finish" "$log"; then
             cat "$log"
+            case "$phase" in
+                smoke) required="onboarding activation profiles home settings profile addons search details diagnostics filters hls retry playing languages stats marquee seek" ;;
+                restore) required="home details diagnostics playing apple-resumed" ;;
+                link) required="chooser provider-code provider-rejected provider-retry linked-home" ;;
+                reopen) required="linked-home chooser" ;;
+            esac
+            for screen in $required; do
+                if ! grep -qx "CAPTURED $screen" "$log" || [[ ! -s "$out/$phase-$screen.png" ]]; then
+                    echo "FAIL missing receipt $phase-$screen"; exit 1
+                fi
+            done
             grep -q '^KEYCHAIN read OSStatus=' "$log"
             if [[ "${LANDSCAPE:-0}" == 1 ]]; then
                 grep -q '^WIDE launch ' "$log" || { echo "FAIL missing landscape evidence"; exit 1; }
