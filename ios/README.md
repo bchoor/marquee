@@ -24,8 +24,9 @@ stream resolution. AVPlayer must start near the expected offset and advance
 at least five seconds. Dismissal must save progress. A second process with
 -check-resume must restore the same position and play again. A failure or
 90-second phase timeout exits nonzero. Inspect the screenshots separately
-for rendering and visible motion. Controls, keyboard input, actual taps,
-manual seeking and disconnect still require manual checks. A log containing
+for rendering and visible motion. The driver also checks mixed valid and invalid rows, header hints, error
+classification, alternate audio and subtitle selection, and seeking to 76 seconds.
+Keyboard, gestures, rotation, track menus and disconnect require manual checks. A log containing
 syntheticStore=true cannot establish working Keychain persistence.
 
 ## Manual build and launch
@@ -104,10 +105,14 @@ When finished, run `xcrun simctl shutdown "$UDID"`. Report skipped steps separat
 
 ## Media provenance
 
-The only media added is a generated moving test pattern. No input files
-or audio were used. To reproduce it in a temporary directory with FFmpeg run
+Generated test pattern with two silent audio tracks and a caption. To recreate it run
 
 ```sh
+printf '1\n00:00:00,000 --> 00:01:40,000\nSignal • Caption check\n' > tracks.srt
 ffmpeg -f lavfi -i testsrc=size=480x270:rate=15 -t 100 -c:v libx264 \
-  -threads 3 -preset ultrafast -crf 26 -g 15 -pix_fmt yuv420p -movflags +faststart signal.mp4
+  -threads 3 -preset ultrafast -crf 26 -g 15 -pix_fmt yuv420p pattern.mp4
+ffmpeg -i pattern.mp4 -f lavfi -t 100 -i anullsrc=r=44100:cl=stereo -i tracks.srt \
+  -map 0:v -map 1:a -map 1:a -map 2:s -metadata:s:a:0 language=eng \
+  -metadata:s:a:1 language=fra -metadata:s:s:0 language=eng -c:v copy \
+  -c:a aac -c:s mov_text -movflags +faststart signal.mp4
 ```

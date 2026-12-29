@@ -75,6 +75,78 @@ struct Stream: Identifiable {
     let id = UUID()
     let url: URL
     let label: String
+    var userAgent: String? = nil
+    var extraHeaders = false
+    var format = ""
+
+    var hint: String {
+        var messages: [String] = []
+        if extraHeaders { messages.append("Some requested headers aren’t supported") }
+        if ["MKV", "AVI", "WEBM", "MPD", "M2TS"].contains(format) {
+            messages.append("\(format) may need conversion")
+        } else if !format.isEmpty { messages.append(format) }
+        return messages.joined(separator: " · ")
+    }
+}
+
+struct LookupFailure: Error { let status: Int }
+
+struct StreamResponse: Decodable {
+    struct Row: Decodable {
+        struct Hints: Decodable {
+            struct Headers: Decodable { let request: [String:String]? }
+            let filename: String?
+            let proxyHeaders: Headers?
+        }
+        let url, name, title, description: String?
+        let behaviorHints: Hints?
+        private enum Field: String, CodingKey { case url, name, title, description, behaviorHints }
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy:Field.self)
+            url = try fields.decodeIfPresent(String.self,forKey:.url)
+            name = try? fields.decode(String.self,forKey:.name)
+            title = try? fields.decode(String.self,forKey:.title)
+            description = try? fields.decode(String.self,forKey:.description)
+            behaviorHints = try? fields.decode(Hints.self,forKey:.behaviorHints)
+        }
+    }
+    // An invalid row must not discard the other choices.
+    struct Entry: Decodable {
+        let row: Row?
+        init(from decoder: Decoder) throws { row = try? Row(from: decoder) }
+    }
+    let streams: [Entry]
+
+    func choices(from source: Source) -> ([Stream], String) {
+        var choices: [Stream] = []
+        var invalid = 0
+        var indirect = 0
+        for entry in streams {
+            guard let row = entry.row else { invalid += 1; continue }
+            guard let address = row.url, !address.isEmpty else { indirect += 1; continue }
+            guard let url = URL(string:address.trimmingCharacters(in:.whitespacesAndNewlines)),
+                  url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+                  url.user == nil, url.password == nil else { invalid += 1; continue }
+            let label = [source.name,row.name,row.title ?? row.description].compactMap { $0 }.joined(separator:" · ")
+            var choice = Stream(url:url,label:label.isEmpty ? "Play" : label)
+            for (field,value) in row.behaviorHints?.proxyHeaders?.request ?? [:] {
+                if field.lowercased() == "user-agent", !value.isEmpty, value.utf8.count <= 512,
+                   value.unicodeScalars.allSatisfy({ (32...126).contains($0.value) }) {
+                    choice.userAgent = value
+                } else { choice.extraHeaders = true }
+            }
+            let suffix = ((row.behaviorHints?.filename ?? "") as NSString).pathExtension
+            let format = (suffix.isEmpty ? url.pathExtension : suffix).uppercased()
+            if ["MKV","AVI","WEBM","MPD","M2TS","MP4","M4V","MOV","M3U8"].contains(format) {
+                choice.format = format == "M3U8" ? "HLS" : format
+            }
+            choices.append(choice)
+        }
+        var issues: [String] = []
+        if invalid > 0 { issues.append("\(invalid) invalid or non-HTTPS") }
+        if indirect > 0 { issues.append("\(indirect) without a direct link") }
+        return (choices, issues.joined(separator:", "))
+    }
 }
 struct Playback: Identifiable {
     let id = UUID()
@@ -207,7 +279,7 @@ actor API {
         case "/catalog/series/top.json", "/catalog/series/top/search=Signal.json":
             json = #"{"metas":[]}"#
         case "/stream/movie/signal.json":
-            json = #"{"streams":[{"url":"https://fixture.invalid/signal.mp4","name":"Pattern"}]}"#
+            json = #"{"streams":[{"url":42},{"externalUrl":"https://fixture.invalid/"},{"url":"https://fixture.invalid/signal.mp4","name":"Pattern","behaviorHints":{"proxyHeaders":{"request":{"User-Agent":"Smoke/1"}}}},{"url":"https://fixture.invalid/opaque","name":"Container check","behaviorHints":{"filename":"sample.mkv","proxyHeaders":{"request":{"X-Example":"sample"}}}}]}"#
         default:
             throw URLError(.unsupportedURL)
         }
@@ -296,7 +368,9 @@ actor API {
         u.percentEncodedPath = "/" + (base.split(separator:"/").map(String.init) +
             parts.map { $0.addingPercentEncoding(withAllowedCharacters:allowed) ?? "" }).joined(separator:"/") + ".json"
         guard let url = u.url else { throw URLError(.badURL) }
-        return try await read(URLRequest(url:url,timeoutInterval:16))
+        var request = URLRequest(url:url,timeoutInterval:16)
+        if parts.first == "stream" { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        return try await read(request)
     }
     func catalog(_ type:String, search:String = "") async throws -> [Movie] {
         struct Results: Decodable { let metas: [Movie] }
@@ -327,24 +401,30 @@ actor API {
         let result: Result = try await fetch(metadata,["meta","series",id])
         return result.meta.videos.sorted { ($0.season ?? 0,$0.episode ?? 0) < ($1.season ?? 0,$1.episode ?? 0) }
     }
-    func streams(_ sources:[Source], type:String, id:String) async -> [Stream] {
-        struct Row: Decodable { let url,name,title,description: String? }
-        struct Response: Decodable { let streams: [Row] }
-        return await withTaskGroup(of:(Int,[Stream]).self) { group in
-            for (i,s) in sources.enumerated() {
+    func streams(_ sources:[Source], type:String, id:String) async -> ([Stream],String) {
+        await withTaskGroup(of:(Int,[Stream],String).self) { group in
+            for (i,source) in sources.enumerated() {
                 group.addTask {
-                    guard let response: Response = try? await self.fetch(s,["stream",type,id]) else { return (i,[]) }
-                    let streams: [Stream] = response.streams.compactMap { item in
-                        guard let url = URL(string:item.url ?? ""), url.scheme == "https" else { return nil }
-                        let text = [s.name,item.name,item.title ?? item.description].compactMap{$0}.joined(separator:" · ")
-                        return Stream(url:url,label:text.isEmpty ? "Play" : text)
-                    }
-                    return (i,streams)
+                    do {
+                        let response: StreamResponse = try await self.fetch(source,["stream",type,id])
+                        let (items,issue) = response.choices(from:source)
+                        return (i,items,issue)
+                    } catch let error as LookupFailure {
+                        return (i,[],"lookup HTTP \(error.status)")
+                    } catch is DecodingError {
+                        return (i,[],"unexpected add-on response")
+                    } catch let error as URLError {
+                        return (i,[],"lookup failed (network \(error.errorCode))")
+                    } catch { return (i,[],"lookup failed") }
                 }
             }
-            var all: [(Int,[Stream])] = []
+            var all: [(Int,[Stream],String)] = []
             for await row in group { all.append(row) }
-            return all.sorted { $0.0 < $1.0 }.flatMap { $0.1 }
+            all.sort { $0.0 < $1.0 }
+            let issues: [String] = all.compactMap { index,_,issue in
+                issue.isEmpty ? nil : "Add-on \(index+1) · \(issue)"
+            }
+            return (all.flatMap { $0.1 },issues.joined(separator:"\n"))
         }
     }
 }
@@ -626,7 +706,7 @@ struct Library: View {
             Details(movie:movie,account:$account).presentationDragIndicator(.visible)
         }
         .fullScreenCover(item:$live) { stream in
-            Player(url:stream.url,start:0) { _,_ in }
+            Player(stream:stream,title:stream.label,start:0) { _,_ in }
         }
     }
     func rail(_ name:String,_ items:[Movie]) -> some View {
@@ -687,6 +767,7 @@ struct Details: View {
     @State private var videoID = ""
     @State private var episodes: [Episode] = []
     @State private var sources: [Stream] = []
+    @State private var refresh = 0
     @State private var notice = "Loading…"
     @State private var playback: Playback?
     @Environment(\.dismiss) var dismiss
@@ -712,12 +793,24 @@ struct Details: View {
                     ProgressView(value:progress.position,total:progress.duration)
                     Text("Resume at \(Int(progress.position/60000)) min")
                 }
-                Text("Sources").font(.title2.bold())
+                HStack {
+                    Text("Sources").font(.title2.bold())
+                    Spacer()
+                    Button { refresh += 1 } label: { Label("Refresh",systemImage:"arrow.clockwise") }
+                        .disabled(videoID.isEmpty)
+                }
                 if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
                 ForEach(sources) { source in
                     Button { playback = Playback(stream:source,videoID:videoID) } label: {
-                        Label(source.label,systemImage:"play.fill").frame(maxWidth:.infinity,alignment:.leading)
-                    }.buttonStyle(.borderedProminent)
+                        HStack(spacing:12) {
+                            Image(systemName:"play.circle.fill").font(.title).foregroundStyle(.red)
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(source.label).font(.subheadline.weight(.medium))
+                                if !source.hint.isEmpty { Text(source.hint).font(.caption).foregroundStyle(.secondary) }
+                            }.multilineTextAlignment(.leading)
+                            Spacer()
+                        }.padding(12).background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
+                    }.buttonStyle(.plain)
                 }
             }.padding()
         }
@@ -733,27 +826,34 @@ struct Details: View {
                 if videoID.isEmpty { notice = "Episodes unavailable." }
             } else { videoID = movie.id }
         }
-        .task(id:videoID) {
+        .task(id:"\(refresh)/\(videoID)") {
             guard !videoID.isEmpty else { return }
             sources = []
             notice = "Checking add-ons…"
-            let found = await API.shared.streams(account.sources,type:movie.type,id:videoID)
+            let (found,issues) = await API.shared.streams(account.sources,type:movie.type,id:videoID)
             guard !Task.isCancelled else { return }
             sources = found
             if Smoke.enabled {
-                guard found.count == 1, let stream = found.first,
+                guard found.count == 2, let stream = found.first,
+                      stream.userAgent == "Smoke/1", !stream.extraHeaders,
+                      found.last?.extraHeaders == true, found.last?.format == "MKV",
+                      issues.contains("1 invalid"), issues.contains("1 without"),
+                      playbackIssue(nil,status:403).contains("HTTP 403"),
+                      playbackIssue(NSError(domain:AVFoundationErrorDomain,code:-11828),status:nil).contains("codec"),
                       stream.url.absoluteString == "https://fixture.invalid/signal.mp4" else {
                     Smoke.log("FAIL streams"); return
                 }
+                Smoke.log("PASS mixed-sources-and-errors")
                 do { try await Smoke.stage("details") } catch { return }
                 playback = Playback(stream: stream, videoID: videoID)
             }
-            notice = found.isEmpty ? "No direct HTTPS streams available from this profile." : ""
+            notice = [found.isEmpty ? "No direct HTTPS streams available. Refresh or try another episode." : "", issues]
+                .filter { !$0.isEmpty }.joined(separator:"\n")
         }
         .fullScreenCover(item:$playback) { item in
             let entry = account.progress[movie.id]
             let start = (entry?.video_id ?? movie.id) == item.videoID ? (entry?.position ?? 0)/1000 : 0
-            Player(url:item.stream.url,start:start) { time,duration in
+            Player(stream:item.stream,title:movie.name,start:start) { time,duration in
                 var updated = account
                 updated.recent.removeAll { $0.id == movie.id }
                 if time >= duration * 0.98 { updated.progress[movie.id] = nil }
@@ -769,70 +869,344 @@ struct Details: View {
     }
 }
 
+private struct CinemaSurface: UIViewControllerRepresentable {
+    let player: AVPlayer
+    let fill: Bool
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.showsPlaybackControls = false
+        controller.player = player
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        controller.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+    }
+}
+
+// Only fixed messages and numeric codes leave the player. An NSError can contain a signed URL.
+private func playbackIssue(_ error: Error?, status: Int?) -> String {
+    var current = error as NSError?
+    var codes: [String] = []
+    var reason = "Try another source or refresh the links."
+    for _ in 0..<5 {
+        guard let cause = current else { break }
+        if cause.domain == NSURLErrorDomain {
+            codes.append("Network \(cause.code)")
+            reason = "Check the connection and retry."
+        } else if cause.domain == AVFoundationErrorDomain {
+            codes.append("AVFoundation \(cause.code)")
+            switch cause.code {
+            case AVError.Code.fileFormatNotRecognized.rawValue, AVError.Code.fileFailedToParse.rawValue, AVError.Code.decoderNotFound.rawValue:
+                reason = "The format or codec may be unsupported. Try HLS or an H.264/AAC MP4."
+            default: break
+            }
+        } else if cause.domain == NSOSStatusErrorDomain || cause.domain == "CoreMediaErrorDomain" {
+            codes.append("Media \(cause.code)")
+        }
+        current = cause.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
+    if let status, (400...599).contains(status) {
+        codes.insert("HTTP \(status)",at:0)
+        switch status {
+        case 401,403: reason = "Access denied. Refresh links or check the add-on account."
+        case 404,410: reason = "This link is unavailable. Refresh sources."
+        case 429: reason = "Too many requests. Try again later."
+        default: reason = "The server rejected playback. Retry later or choose another source."
+        }
+    }
+    return ([reason] + codes).joined(separator:" · ")
+}
+
 struct Player: View {
-    let url: URL
+    let stream: Stream
+    let title: String
     let start: Double
     let remember: (Double,Double) -> Void
     @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) var voiceOver
     @State private var player = AVPlayer()
-    @State private var failed = false
+    @State private var failure: String?
+    @State private var retry = 0
+    @State private var fill = false
+    @State private var visible = true
+    @State private var playing = false
+    @State private var waiting = true
+    @State private var position = 0.0
+    @State private var duration = 0.0
+    @State private var dragging = false
+    @State private var hideAt = Date.distantFuture
+    @State private var trackItem: AVPlayerItem?
+    @State private var audioGroup: AVMediaSelectionGroup?
+    @State private var subtitleGroup: AVMediaSelectionGroup?
+    @State private var audioChoice: AVMediaSelectionOption?
+    @State private var subtitleChoice: AVMediaSelectionOption?
+
     var body: some View {
-        ZStack(alignment:.topTrailing) {
+        ZStack {
             Color.black.ignoresSafeArea()
-            VideoPlayer(player:player)
-            Button { dismiss() } label: { Image(systemName:"xmark.circle.fill").font(.title) }
-                .padding().foregroundStyle(.white)
-            if failed { Text("Cannot play this source. Try another stream.").frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false) }
+            CinemaSurface(player:player,fill:fill).ignoresSafeArea().allowsHitTesting(false)
+            Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture {
+                if visible && playing { visible = false } else { reveal() }
+            }
+            if let failure {
+                errorPanel(failure)
+            } else if visible || voiceOver {
+                controls
+            } else if waiting {
+                ProgressView().tint(.white).allowsHitTesting(false)
+            }
         }
-        .task {
-            let audio = AVAudioSession.sharedInstance()
-            try? audio.setCategory(.playback,mode:.moviePlayback)
-            try? audio.setActive(true)
-            guard let media = Bundle.main.url(forResource:"signal",withExtension:"mp4") else {
-                Smoke.log("FAIL missing-media")
-                failed = true
-                return
+        .foregroundStyle(.white)
+        .tint(.red)
+        .statusBarHidden()
+        .animation(.easeInOut(duration:0.2),value:visible)
+        .task(id:retry) { await play() }
+        .task(id:"\(retry)-\(waiting)") {
+            guard waiting else { return }
+            do { try await Task.sleep(for:.seconds(45)) } catch { return }
+            if waiting && failure == nil {
+                failure = "Playback stalled. Retry or refresh the link in Sources."
+                player.pause()
             }
-            let item = AVPlayerItem(url:media)
-            player.replaceCurrentItem(with:item)
-            if start > 0 { await player.seek(to:CMTime(seconds:start,preferredTimescale:600)) }
-            guard !Task.isCancelled else { return }
-            player.play()
-            var first: Double?
-            var ticks = 0
-            while !Task.isCancelled {
-                if item.status == .failed { Smoke.log("FAIL player"); failed = true; return }
-                if Smoke.enabled {
-                    ticks += 1
-                    let t = player.currentTime().seconds
-                    if ticks > 25 { Smoke.log("FAIL playback-timeout"); return }
-                    if item.status == .readyToPlay && player.timeControlStatus == .playing && t.isFinite {
-                        if first == nil {
-                            guard abs(t - start) < 4, abs(item.duration.seconds - 100) < 1 else {
-                                Smoke.log("FAIL resume-or-duration"); return
-                            }
-                            first = t
-                            Smoke.log("STAGE playing")
-                        }
-                        Smoke.log("TIME " + String(t))
-                        if let initial = first, t - initial >= 5 {
-                            Smoke.log("PASS playback")
-                            if !Smoke.restore { dismiss() }
-                            return
-                        }
-                    }
-                }
-                do { try await Task.sleep(for:.seconds(1)) } catch { return }
-            }
+        }
+        .task(id:trackItem) { await loadTracks() }
+        .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemFailedToPlayToEndTime)) { note in
+            guard let item = note.object as? AVPlayerItem, item === player.currentItem else { return }
+            fail(item,note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
         }
         .onDisappear {
             player.pause()
             let time = player.currentTime().seconds
-            if let duration = player.currentItem?.duration.seconds, time.isFinite, duration.isFinite, time > 0, duration > 0 {
+            if failure == nil, let duration = player.currentItem?.duration.seconds, time.isFinite, duration.isFinite, time > 0, duration > 0 {
                 remember(time,duration)
             }
             player.replaceCurrentItem(with:nil)
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+        }
+    }
+
+    private var controls: some View {
+        ZStack {
+            LinearGradient(colors:[.black.opacity(0.8),.clear,.black.opacity(0.85)],
+                           startPoint:.top,endPoint:.bottom).ignoresSafeArea().allowsHitTesting(false)
+            VStack(spacing:0) {
+                HStack(spacing:6) {
+                    control("Close","chevron.down") { dismiss() }
+                    Text(title).font(.headline).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+                    if audioGroup != nil || subtitleGroup != nil {
+                        Menu {
+                            if let group = audioGroup {
+                                Section("Audio") { tracks(group,audio:true) }
+                            }
+                            if let group = subtitleGroup {
+                                Section("Subtitles") {
+                                    if group.allowsEmptySelection {
+                                        Button { select(nil,in:group,audio:false) } label: {
+                                            option("Off",checked:subtitleChoice == nil)
+                                        }
+                                    }
+                                    tracks(group,audio:false)
+                                }
+                            }
+                        } label: { icon("captions.bubble") }
+                        .accessibilityLabel("Audio and subtitles")
+                    }
+                    control(fill ? "Fit" : "Fill",fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                        fill.toggle()
+                    }
+                }
+                Spacer()
+                if duration > 0 {
+                    HStack(spacing:12) {
+                        Text(clock(position))
+                        Slider(value:$position,in:0...duration,onEditingChanged:{ editing in
+                            dragging = editing
+                            if !editing { seek(position) }
+                        }).accessibilityLabel("Playback position").accessibilityValue(clock(position))
+                        Text("−" + clock(max(0,duration-position)))
+                    }.font(.caption.monospacedDigit()).shadow(radius:3)
+                }
+            }.padding(.horizontal,16).padding(.vertical,8)
+            HStack(spacing:28) {
+                if duration > 0 { control("Back 10 seconds","gobackward.10") { seek(position-10) } }
+                if waiting {
+                    ProgressView().tint(.white).frame(width:64,height:64)
+                } else {
+                    Button {
+                        reveal()
+                        if playing { player.pause() }
+                        else {
+                            if duration > 0 && position >= duration-0.25 { seek(0) }
+                            player.play()
+                        }
+                    } label: {
+                        Image(systemName:playing ? "pause.fill" : "play.fill")
+                            .font(.title).frame(width:64,height:64).background(.black.opacity(0.58),in:Circle())
+                    }.accessibilityLabel(playing ? "Pause" : "Play")
+                }
+                if duration > 0 { control("Forward 10 seconds","goforward.10") { seek(position+10) } }
+            }
+        }.buttonStyle(.plain)
+    }
+
+    private func icon(_ name:String) -> some View {
+        Image(systemName:name).font(.title3.weight(.semibold)).frame(width:46,height:46)
+            .background(.black.opacity(0.48),in:Circle())
+    }
+
+    private func control(_ label:String,_ image:String,action:@escaping () -> Void) -> some View {
+        Button { reveal(); action() } label: { icon(image) }.accessibilityLabel(label)
+    }
+
+    @ViewBuilder private func option(_ text:String,checked:Bool) -> some View {
+        if checked { Label(text,systemImage:"checkmark") } else { Text(text) }
+    }
+
+    private func tracks(_ group:AVMediaSelectionGroup,audio:Bool) -> some View {
+        ForEach(group.options.indices,id:\.self) { i in
+            let track = group.options[i]
+            Button { select(track,in:group,audio:audio) } label: {
+                option(track.displayName,checked:track == (audio ? audioChoice : subtitleChoice))
+            }
+        }
+    }
+
+    private func select(_ track:AVMediaSelectionOption?,in group:AVMediaSelectionGroup,audio:Bool) {
+        player.currentItem?.select(track,in:group)
+        if audio { audioChoice = track } else { subtitleChoice = track }
+        reveal()
+    }
+
+    private func errorPanel(_ message:String) -> some View {
+        ScrollView {
+            VStack(spacing:14) {
+                Image(systemName:"exclamationmark.triangle").font(.largeTitle)
+                Text("Can’t play this source").font(.title2.bold())
+                Text(message)
+                if !stream.hint.isEmpty { Text(stream.hint).foregroundStyle(.secondary) }
+                HStack {
+                    Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
+                    Button("Go back") { dismiss() }.buttonStyle(.bordered)
+                }
+            }.padding(24).frame(maxWidth:480)
+        }.multilineTextAlignment(.center).background(.black.opacity(0.88))
+    }
+
+    private func clock(_ seconds:Double) -> String {
+        let t = Int(seconds)
+        return t >= 3600 ? String(format:"%d:%02d:%02d",t/3600,t/60%60,t%60)
+                         : String(format:"%d:%02d",t/60,t%60)
+    }
+
+    private func reveal() {
+        visible = true
+        hideAt = Date().addingTimeInterval(4)
+    }
+
+    private func seek(_ seconds:Double) {
+        reveal()
+        position = min(max(0,seconds),duration)
+        player.seek(to:CMTime(seconds:position,preferredTimescale:600))
+    }
+
+    private func fail(_ item:AVPlayerItem,_ error:Error?) {
+        let status = item.errorLog()?.events.last?.errorStatusCode
+        failure = playbackIssue(error ?? item.error,status:status)
+        Smoke.log("FAIL " + (failure ?? "playback"))
+        player.pause()
+    }
+
+    private func loadTracks() async {
+        guard let item = trackItem else { return }
+        let audio = try? await item.asset.loadMediaSelectionGroup(for:.audible)
+        let captions = try? await item.asset.loadMediaSelectionGroup(for:.legible)
+        guard !Task.isCancelled, item === player.currentItem else { return }
+        if let audio, audio.options.count > 1 {
+            audioGroup = audio
+            audioChoice = item.currentMediaSelection.selectedMediaOption(in:audio)
+        }
+        if let captions, !captions.options.isEmpty {
+            subtitleGroup = captions
+            subtitleChoice = item.currentMediaSelection.selectedMediaOption(in:captions)
+        }
+    }
+
+    private func play() async {
+        failure = nil
+        waiting = true
+        playing = false
+        audioGroup = nil
+        subtitleGroup = nil
+        let audio = AVAudioSession.sharedInstance()
+        try? audio.setCategory(.playback,mode:.moviePlayback)
+        try? audio.setActive(true)
+        var options: [String:Any] = [:]
+        if let agent = stream.userAgent { options[AVURLAssetHTTPUserAgentKey] = agent }
+        guard let media = Bundle.main.url(forResource:"signal",withExtension:"mp4") else {
+            Smoke.log("FAIL missing-media")
+            return
+        }
+        let item = AVPlayerItem(asset:AVURLAsset(url:media,options:options))
+        player.replaceCurrentItem(with:item)
+        trackItem = item
+        let offset = position > 0 ? position : start
+        if offset > 0 { await player.seek(to:CMTime(seconds:offset,preferredTimescale:600)) }
+        guard !Task.isCancelled, failure == nil else { return }
+        player.play()
+        reveal()
+        var first: Double?
+        var selectedTracks = false
+        var jumped = false
+        while !Task.isCancelled && failure == nil {
+            if item.status == .failed { fail(item,item.error); return }
+            let time = player.currentTime().seconds
+            let length = item.duration.seconds
+            if !dragging {
+                duration = length.isFinite && length > 0 ? length : 0
+                if time.isFinite { position = max(0,time) }
+            }
+            let active = player.timeControlStatus == .playing
+            waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            if playing != active { playing = active; reveal() }
+            if Smoke.enabled && active && time.isFinite {
+                if first == nil {
+                    guard abs(time-offset) < 4, abs(length-100) < 1 else {
+                        Smoke.log("FAIL resume-or-duration"); return
+                    }
+                    first = time
+                    Smoke.log("STAGE playing")
+                }
+                if !selectedTracks, let sounds = audioGroup, let captions = subtitleGroup,
+                   let sound = sounds.options.last, let caption = captions.options.first {
+                    select(sound,in:sounds,audio:true)
+                    select(caption,in:captions,audio:false)
+                    selectedTracks = true
+                }
+                Smoke.log("TIME " + String(time))
+                if let first, time-first >= 5 {
+                    guard selectedTracks, let sounds = audioGroup, let captions = subtitleGroup,
+                          item.currentMediaSelection.selectedMediaOption(in:sounds) == sounds.options.last,
+                          item.currentMediaSelection.selectedMediaOption(in:captions) == captions.options.first else {
+                        Smoke.log("FAIL media-selection"); return
+                    }
+                    if !jumped {
+                        Smoke.log("PASS media-selection")
+                        Smoke.log("PASS playback")
+                        if Smoke.restore { return }
+                        jumped = true
+                        seek(76)
+                        Smoke.log("STAGE seek")
+                    } else if time >= 76 && time < 80 {
+                        Smoke.log("PASS seek")
+                        dismiss()
+                        return
+                    }
+                }
+            }
+            if visible && playing && !dragging && Date() >= hideAt { visible = false }
+            do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
         }
     }
 }

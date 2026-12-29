@@ -43,6 +43,8 @@ run_phase() {
             grep -q '^KEYCHAIN read OSStatus=' "$log"
             grep -qx 'PASS profile-library-catalog' "$log"
             grep -qx 'PASS search-response' "$log"
+            grep -qx 'PASS mixed-sources-and-errors' "$log"
+            grep -qx 'PASS media-selection' "$log"
             grep -qx 'PASS playback' "$log"
             return 0
         fi
@@ -54,6 +56,7 @@ run_phase() {
 }
 
 run_phase smoke 'SAVED '
+grep -qx 'PASS seek' "$out/smoke.log"
 grep -qx 'PASS wrong-pin-rejected' "$out/smoke.log"
 sleep 3
 xcrun simctl terminate "$device" "$app"
