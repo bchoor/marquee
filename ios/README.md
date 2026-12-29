@@ -46,3 +46,19 @@ An HTTPS address alone does not establish container or codec compatibility.
 For troubleshooting record the stage, numeric error, format hint, header
 warning and whether another source works. Keep private addresses, stream
 links, header values and account information out of reports.
+
+## Player options
+
+Apple controls are the default. Use the ellipsis to switch to Marquee without
+reopening the source. In Marquee mode, double tap either half to skip ten
+seconds, or hold while playing for temporary double speed. The buttons and
+speed menu are also accessible without gestures. In Apple mode, use the
+system timeline and Picture in Picture button where available.
+
+Use Audio to select a track or return to automatic language selection. The
+app prefers English audio. Automatic captions prefer forced English on
+English audio and full English for other audio or closed captioning. Manual
+language choices and Off are device preferences across titles. Stats for
+Nerds is the bar chart in the player toolbar and is also on the error screen.
+The resolution is presentation size. The frame rate and estimated bitrate
+describe the video track. Missing measurements remain unknown.
