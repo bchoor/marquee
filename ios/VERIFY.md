@@ -139,3 +139,45 @@ Keep the revision, test.log, summary.json, Scrub.xcresult and exported
 attachments. Inspect prepared, released and resumed images for both arms.
 The runner leaves the fresh simulator available on failure. No persistent
 simulator, real account, signing configuration or extra media library is used.
+
+## Apple timeline travel experiment
+
+The original test at e28198a failed both absolute endpoint assertions on
+the iPhone simulator. The sample was paused at 20.003 s of 100.023 s.
+Dragging from 35% to 65% yielded 43.434 s on the track and 43.146 s
+ending 72 points above it. Both resumed. The elevation difference was
+0.288 s. That pair supports continued engagement in the observed gesture.
+It cannot establish a general position mapping. Keep its result separate.
+
+Run `bash ios/travel.sh` from the repository root for the independent
+comparison. Use the same Mac, simulator type and runtime as the baseline.
+The script creates a fresh simulator and runs only testTravelVersusEndpoint.
+For the original absolute gate use `bash ios/scrub.sh` separately.
+
+Each row runs from a fresh launch paused at 20%. Repeat the four rows
+with a 120 ms and an 800 ms initial press. Horizontal speed stays at
+25 percentage points of the track per second. Release follows 150 ms
+at the endpoint. The native player receives one continuous touch.
+
+| Motion | Start | End | Travel | End height |
+|---|---:|---:|---:|---|
+| Base | 35% | 65% | 30 points | On track |
+| Shifted | 50% | 80% | 30 points | On track |
+| Short | 50% | 65% | 15 points | On track |
+| Above | 35% | 65% | 30 points | At least 72 screen points above center |
+
+Classification uses percentage points of clip duration. Relative-like
+requires base and shifted within four points, base at least 7.5 points
+ahead of short, and short beyond 23%. Absolute-like requires base and
+short within four points, shifted at least 7.5 ahead of base, and all
+three within six points of their respective endpoints. Other outcomes
+fail as inconclusive. A relative-like result does not imply unit gain.
+Above must exceed 30% and land within four points of base in each group.
+Each trial must be paused at measurement and resume with two advancing
+clock observations. Review failures and individual measurements even if
+only one group is conclusive.
+
+Return both SCRUB model lines, individual release and resume times,
+test.log and Travel.xcresult. The experiment measures endpoint behavior
+under automation. It cannot establish the physical feel, intervening
+touch history, or the internal implementation of Apple's recognizer.

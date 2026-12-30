@@ -153,3 +153,114 @@ final class AppleTimeline: XCTestCase {
         XCTAssertEqual(above,on,accuracy:0.04,"Vertical drift changed the destination")
     }
 }
+
+// Independent experiment. The original testContinuousDrag and its absolute gates remain intact.
+extension AppleTimeline {
+    private struct Motion {
+        let label:String
+        let from:CGFloat
+        let to:CGFloat
+        let above:Bool
+        let dwell:TimeInterval
+        init(_ label:String,_ from:CGFloat,_ to:CGFloat,above:Bool = false,dwell:TimeInterval = 0.12) {
+            self.label = label
+            self.from = from
+            self.to = to
+            self.above = above
+            self.dwell = dwell
+        }
+    }
+
+    @MainActor private func measure(_ motion:Motion) throws -> Double {
+        let app = XCUIApplication()
+        app.launchArguments = ["-apple-scrub","-AppleLanguages","(en)","-AppleLocale","en_US"]
+        app.launch()
+        defer { app.terminate() }
+        XCUIDevice.shared.orientation = .portrait
+        let clock = app.staticTexts["sample-clock"]
+        let prepared = try XCTUnwrap(sample(clock,seconds:15) {
+            $0.state == "paused" && abs($0.fraction - 0.20) <= 0.005
+        })
+        let slider = try track(app)
+        let frame = slider.frame
+        let start = slider.coordinate(withNormalizedOffset:CGVector(dx:motion.from,dy:0.5))
+        let end = slider.coordinate(withNormalizedOffset:CGVector(dx:motion.to,dy:0.5))
+            .withOffset(CGVector(dx:0,dy:motion.above ? -max(72,frame.height/2+30) : 0))
+        let a = start.screenPoint
+        let b = end.screenPoint
+        XCTAssertTrue(frame.contains(a))
+        XCTAssertTrue(app.frame.contains(b))
+        XCTAssertEqual(frame.contains(b),!motion.above)
+        if motion.above { XCTAssertLessThan(b.y,frame.minY) }
+        let before = try XCTUnwrap(Reading(clock.label))
+        XCTAssertEqual(before.state,"paused")
+        XCTAssertEqual(before.time,prepared.time,accuracy:0.25)
+        evidence(motion.label+"-prepared",app)
+        // Hold horizontal velocity at 25% of the track per second, including the diagonal.
+        let seconds = (motion.to-motion.from)/0.25
+        let speed = XCUIGestureVelocity(rawValue:hypot(b.x-a.x,b.y-a.y)/seconds)
+        start.press(forDuration:motion.dwell,thenDragTo:end,withVelocity:speed,thenHoldForDuration:0.15)
+        Thread.sleep(forTimeInterval:0.75)
+        let released = try XCTUnwrap(Reading(clock.label))
+        evidence(motion.label+"-released",app)
+        let detail = "SCRUB \(motion.label) from=\(a) to=\(b) frame=\(frame) dwell=\(motion.dwell) initial=\(before.time) release=\(released.time) duration=\(released.duration) state=\(released.state)"
+        print(detail)
+        // A moving clock would bias comparisons by the delay after release.
+        XCTAssertEqual(released.state,"paused","Release measurement was not stationary")
+        if released.state == "paused" { app.buttons["sample-resume"].tap() }
+        let first = try XCTUnwrap(sample(clock,seconds:8) {
+            $0.state == "playing" && $0.time >= released.time+1
+        })
+        let last = try XCTUnwrap(sample(clock,seconds:5) {
+            $0.state == "playing" && $0.time >= first.time+0.75
+        })
+        evidence(motion.label+"-resumed",app)
+        let result = detail+" resumed=\(first.time)->\(last.time)"
+        print(result)
+        let receipt = XCTAttachment(string:result)
+        receipt.name = motion.label+"-measurements"
+        receipt.lifetime = .keepAlways
+        add(receipt)
+        return released.fraction
+    }
+
+    private func classify(long:Double,shifted:Double,short:Double) -> String {
+        // long and shifted have equal travel. long and short end at the same coordinate.
+        let followsTravel = abs(long-shifted) <= 0.04 && long-short >= 0.075 && short > 0.23
+        let followsEndpoint = abs(long-short) <= 0.04 && shifted-long >= 0.075 &&
+            abs(long-0.65) <= 0.06 && abs(shifted-0.80) <= 0.06 && abs(short-0.65) <= 0.06
+        if followsTravel { return "relative-like" }
+        if followsEndpoint { return "absolute-like" }
+        return "inconclusive"
+    }
+
+    @MainActor func testTravelVersusEndpoint() throws {
+        let motions = [
+            Motion("base",0.35,0.65), Motion("shifted",0.50,0.80), Motion("short",0.50,0.65),
+            Motion("above",0.35,0.65,above:true),
+            Motion("held",0.35,0.65,dwell:0.80), Motion("held-shifted",0.50,0.80,dwell:0.80),
+            Motion("held-short",0.50,0.65,dwell:0.80), Motion("held-above",0.35,0.65,above:true,dwell:0.80)
+        ]
+        var readings = [String:Double]()
+        for motion in motions {
+            do { readings[motion.label] = try measure(motion) }
+            catch { XCTFail("Missing \(motion.label) measurement: \(error)") }
+        }
+        for names in [["base","shifted","short","above"],["held","held-shifted","held-short","held-above"]] {
+            guard let base = readings[names[0]], let shifted = readings[names[1]],
+                  let short = readings[names[2]], let above = readings[names[3]] else {
+                XCTFail("Incomplete \(names[0]) group"); continue
+            }
+            let model = classify(long:base,shifted:shifted,short:short)
+            let summary = "SCRUB model \(names[0]) \(model) base=\(base) shifted=\(shifted) short=\(short) above=\(above) elevationDelta=\(above-base)"
+            print(summary)
+            let receipt = XCTAttachment(string:summary)
+            receipt.name = names[0]+"-comparison"
+            receipt.lifetime = .keepAlways
+            add(receipt)
+            XCTAssertNotEqual(model,"inconclusive","No clear travel or endpoint pattern")
+            XCTAssertGreaterThan(above,0.30,"Elevated drag did not move far enough")
+            XCTAssertEqual(above,base,accuracy:0.04,"Elevation changed the release position")
+        }
+    }
+}
