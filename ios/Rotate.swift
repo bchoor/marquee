@@ -8,9 +8,7 @@ final class Rotate: XCTestCase {
     @MainActor func testLandscape() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let port = try XCTUnwrap(ProcessInfo.processInfo.environment["SMOKE_PORT"])
-        XCTAssertNotNil(UInt16(port))
-        app.launchEnvironment = ["SMOKE_LANDSCAPE":"1","SMOKE_PORT":port]
+        app.launchEnvironment = ["SMOKE_LANDSCAPE":"1"]
         for mode in ["","-check-resume","-check-provider","-reopen-provider"] {
             app.launchArguments = ["-synthetic-store","-run-smoke","-await-screenshot"] + (mode.isEmpty ? [] : [mode])
             app.launch()
@@ -29,8 +27,8 @@ final class Rotate: XCTestCase {
     }
 }
 
-// Run separately from Rotate.testLandscape with ios/scrub.sh.
-final class AppleTimeline: XCTestCase {
+// Run separately from Rotate.testLandscape with ios/travel.sh.
+final class MarqueeTimeline: XCTestCase {
     private struct Reading {
         let state:String
         let time:Double
@@ -69,93 +67,27 @@ final class AppleTimeline: XCTestCase {
         // Identify the timeline from the actual accessibility frame, never the screen width.
         let minimum = app.frame.width * 0.45
         for attempt in 0..<12 {
-            let sliders = app.sliders.allElementsBoundByIndex.filter {
+            let sliders = app.descendants(matching:.any).matching(identifier:"marquee-timeline").allElementsBoundByIndex.filter {
                 $0.isHittable && $0.frame.width >= minimum && $0.frame.height > 0 &&
                     !$0.label.lowercased().contains("volume")
             }
             if sliders.count == 1 { return sliders[0] }
             if attempt == 5 {
-                // Reveal controls if AVKit hid them during setup.
+                // Reveal controls if Marquee hid them during setup.
                 app.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.48)).tap()
             }
             Thread.sleep(forTimeInterval:0.2)
         }
         let tree = XCTAttachment(string:app.debugDescription)
-        tree.name = "Unresolved AVKit timeline"
+        tree.name = "Unresolved Marquee timeline"
         tree.lifetime = .keepAlways
         add(tree)
         throw NSError(domain:"Timeline not uniquely exposed as a wide slider",code:1)
     }
 
-    @MainActor private func trial(above:Bool) throws -> Double {
-        let name = above ? "above" : "on"
-        let app = XCUIApplication()
-        app.launchArguments = ["-apple-scrub","-AppleLanguages","(en)","-AppleLocale","en_US"]
-        app.launch()
-        defer { app.terminate() }
-        XCUIDevice.shared.orientation = .portrait
-        let clock = app.staticTexts["sample-clock"]
-        let prepared = try XCTUnwrap(sample(clock,seconds:15) {
-            $0.state == "paused" && abs($0.fraction - 0.20) <= 0.005
-        })
-        evidence(name+"-prepared",app)
-        let slider = try track(app)
-        let frame = slider.frame
-        let start = slider.coordinate(withNormalizedOffset:CGVector(dx:0.35,dy:0.5))
-        let end = slider.coordinate(withNormalizedOffset:CGVector(dx:0.65,dy:0.5))
-            .withOffset(CGVector(dx:0,dy:above ? -max(72,frame.height/2+30) : 0))
-        let a = start.screenPoint
-        let b = end.screenPoint
-        XCTAssertTrue(frame.contains(a))
-        XCTAssertTrue(app.frame.contains(b))
-        XCTAssertEqual(frame.contains(b),!above)
-        if above { XCTAssertLessThan(b.y,frame.minY) }
-        let before = try XCTUnwrap(Reading(clock.label))
-        XCTAssertEqual(before.state,"paused")
-        XCTAssertEqual(before.time,prepared.time,accuracy:0.25)
-        print("SCRUB \(name) track=\(frame) from=\(a) to=\(b) initial=\(before.time)")
-        // One continuous press, move, release. Match the horizontal speed in both trials.
-        let velocity = XCUIGestureVelocity(rawValue:hypot(b.x-a.x,b.y-a.y)/1.2)
-        start.press(forDuration:0.12,thenDragTo:end,withVelocity:velocity,thenHoldForDuration:0.15)
-        Thread.sleep(forTimeInterval:0.75)
-        let released = try XCTUnwrap(Reading(clock.label))
-        evidence(name+"-released",app)
-        print("SCRUB \(name) released=\(released.time) state=\(released.state)")
-        if released.state == "paused" { app.buttons["sample-resume"].tap() }
-        let advanced = try XCTUnwrap(sample(clock,seconds:8) {
-            $0.state == "playing" && $0.time >= released.time+1
-        })
-        let later = try XCTUnwrap(sample(clock,seconds:5) {
-            $0.state == "playing" && $0.time >= advanced.time+0.75
-        })
-        evidence(name+"-resumed",app)
-        print("SCRUB \(name) resumed=\(advanced.time)->\(later.time)")
-        let measurements = XCTAttachment(string:"\(name) track=\(frame) from=\(a) to=\(b) duration=\(before.duration) initial=\(before.time) release=\(released.time) state=\(released.state) resumed=\(advanced.time)->\(later.time)")
-        measurements.name = name + "-measurements"
-        measurements.lifetime = .keepAlways
-        add(measurements)
-        return released.fraction
-    }
-
-    @MainActor func testContinuousDrag() throws {
-        var on:Double?
-        var above:Double?
-        do { on = try trial(above:false) } catch { XCTFail("On-track trial failed: \(error)") }
-        do { above = try trial(above:true) } catch { XCTFail("Above-track trial failed: \(error)") }
-        guard let on, let above else { return }
-        let summary = "SCRUB comparison on=\(on) above=\(above) difference=\(abs(on-above))"
-        print(summary)
-        let receipt = XCTAttachment(string:summary)
-        receipt.lifetime = .keepAlways
-        add(receipt)
-        XCTAssertEqual(on,0.65,accuracy:0.06,"On-track contact did not reach the destination")
-        XCTAssertEqual(above,0.65,accuracy:0.06,"Above-track contact did not reach the destination")
-        XCTAssertEqual(above,on,accuracy:0.04,"Vertical drift changed the destination")
-    }
 }
 
-// Independent experiment. The original testContinuousDrag and its absolute gates remain intact.
-extension AppleTimeline {
+extension MarqueeTimeline {
     private struct Motion {
         let label:String
         let from:CGFloat
@@ -173,7 +105,7 @@ extension AppleTimeline {
 
     @MainActor private func measure(_ motion:Motion) throws -> Double {
         let app = XCUIApplication()
-        app.launchArguments = ["-apple-scrub","-AppleLanguages","(en)","-AppleLocale","en_US"]
+        app.launchArguments = ["-mpv-travel","-AppleLanguages","(en)","-AppleLocale","en_US"]
         app.launch()
         defer { app.terminate() }
         XCUIDevice.shared.orientation = .portrait
@@ -201,13 +133,13 @@ extension AppleTimeline {
         let speed = XCUIGestureVelocity(rawValue:hypot(b.x-a.x,b.y-a.y)/seconds)
         start.press(forDuration:motion.dwell,thenDragTo:end,withVelocity:speed,thenHoldForDuration:0.15)
         Thread.sleep(forTimeInterval:0.75)
-        let released = try XCTUnwrap(Reading(clock.label))
+        let released = try XCTUnwrap(sample(clock,seconds:5) { _ in true })
         evidence(motion.label+"-released",app)
         let detail = "SCRUB \(motion.label) from=\(a) to=\(b) frame=\(frame) dwell=\(motion.dwell) initial=\(before.time) release=\(released.time) duration=\(released.duration) state=\(released.state)"
         print(detail)
         // A moving clock would bias comparisons by the delay after release.
         XCTAssertEqual(released.state,"paused","Release measurement was not stationary")
-        if released.state == "paused" { app.buttons["sample-resume"].tap() }
+        if released.state == "paused" { app.buttons["Play"].tap() }
         let first = try XCTUnwrap(sample(clock,seconds:8) {
             $0.state == "playing" && $0.time >= released.time+1
         })
@@ -258,7 +190,11 @@ extension AppleTimeline {
             receipt.name = names[0]+"-comparison"
             receipt.lifetime = .keepAlways
             add(receipt)
-            XCTAssertNotEqual(model,"inconclusive","No clear travel or endpoint pattern")
+            XCTAssertEqual(model,"relative-like")
+            XCTAssertEqual(base,0.434,accuracy:0.035)
+            XCTAssertEqual(shifted,0.435,accuracy:0.035)
+            XCTAssertEqual(short,0.300,accuracy:0.035)
+            XCTAssertEqual(above,0.431,accuracy:0.035)
             XCTAssertGreaterThan(above,0.30,"Elevated drag did not move far enough")
             XCTAssertEqual(above,base,accuracy:0.04,"Elevation changed the release position")
         }

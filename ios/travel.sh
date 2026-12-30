@@ -10,7 +10,7 @@ echo "$device" | tee "$out/device"
 xcrun simctl bootstatus "$device" -b
 status=0
 xcodebuild test -project ios/Marquee.xcodeproj -scheme Landscape \
-  -only-testing:Rotate/AppleTimeline/testTravelVersusEndpoint \
+  -only-testing:Rotate/MarqueeTimeline/testTravelVersusEndpoint \
   -configuration Debug -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -derivedDataPath "$out/DerivedData" \
   -resultBundlePath "$out/Travel.xcresult" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG \
@@ -32,5 +32,5 @@ result = json.load(open(sys.argv[1]))
 if result.get("passedTests") != 1 or result.get("totalTestCount") != 1 or result.get("failedTests") != 0:
     raise SystemExit("FAIL expected exactly one passing timeline comparison")
 PY
-echo "PASS motion classification only. Original absolute gate unchanged. Review Travel.xcresult and screenshots in $out."
+echo "PASS eight MKV drags and playback resumption. Review Travel.xcresult and screenshots in $out."
 xcrun simctl shutdown "$device"

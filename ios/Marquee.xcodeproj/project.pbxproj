@@ -1,17 +1,17 @@
 // !$*UTF8*$!
 {archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
-A00000000000000000000001 = {isa = PBXProject; buildConfigurationList = A00000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000005,B00000000000000000000001,);};
+A00000000000000000000001 = {isa = PBXProject; packageReferences = (A00000000000000000000031,); buildConfigurationList = A00000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000005,B00000000000000000000001,);};
 A00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000006,A00000000000000000000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
-A00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000002,A00000000000000000000010,A00000000000000000000011,A00000000000000000000020,A00000000000000000000022,A00000000000000000000004,); sourceTree = "<group>";};
+A00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000002,A00000000000000000000036,A00000000000000000000034,A00000000000000000000010,A00000000000000000000011,A00000000000000000000020,A00000000000000000000022,A00000000000000000000004,); sourceTree = "<group>";};
 A00000000000000000000004 = {isa = PBXGroup; children = (B00000000000000000000003,A00000000000000000000012,); name = Products; sourceTree = "<group>";};
-A00000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000008; buildPhases = (A00000000000000000000013,A00000000000000000000014,A00000000000000000000015,); buildRules = (); dependencies = (); name = Marquee; productName = Marquee; productReference = A00000000000000000000012; productType = "com.apple.product-type.application";};
+A00000000000000000000005 = {isa = PBXNativeTarget; packageProductDependencies = (A00000000000000000000032,); buildConfigurationList = A00000000000000000000008; buildPhases = (A00000000000000000000013,A00000000000000000000014,A00000000000000000000015,); buildRules = (); dependencies = (); name = Marquee; productName = Marquee; productReference = A00000000000000000000012; productType = "com.apple.product-type.application";};
 A00000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000016,A00000000000000000000017,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
 A00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Marquee/Marquee.swift; sourceTree = "<group>";};
 A00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Marquee/Assets.xcassets; sourceTree = "<group>";};
 A00000000000000000000012 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Marquee.app; sourceTree = BUILT_PRODUCTS_DIR;};
-A00000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000018,); runOnlyForDeploymentPostprocessing = 0;};
-A00000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
-A00000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000019,A00000000000000000000021,A00000000000000000000023,); runOnlyForDeploymentPostprocessing = 0;};
+A00000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000018,A00000000000000000000037,); runOnlyForDeploymentPostprocessing = 0;};
+A00000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000033,); runOnlyForDeploymentPostprocessing = 0;};
+A00000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000019,A00000000000000000000021,A00000000000000000000023,A00000000000000000000035,); runOnlyForDeploymentPostprocessing = 0;};
 A00000000000000000000018 = {isa = PBXBuildFile; fileRef = A00000000000000000000010;};
 A00000000000000000000019 = {isa = PBXBuildFile; fileRef = A00000000000000000000011;};
 A00000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = file; path = Marquee/signal.mkv; sourceTree = "<group>";};
@@ -32,4 +32,11 @@ B00000000000000000000007 = {isa = PBXTargetDependency; target = A000000000000000
 B00000000000000000000010 = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000005; remoteInfo = Marquee;};
 B00000000000000000000008 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = dev.icaruslab.MarqueeRotate; PRODUCT_NAME = Rotate; TEST_TARGET_NAME = Marquee; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Debug;};
 B00000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = dev.icaruslab.MarqueeRotate; PRODUCT_NAME = Rotate; TEST_TARGET_NAME = Marquee; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Release;};
+A00000000000000000000031 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/mpvkit/MPVKit.git"; requirement = {kind = revision; revision = a92e5605ec66108cb9d11ec8e5d9165feba0b255;};};
+A00000000000000000000032 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000031; productName = MPVKit;};
+A00000000000000000000033 = {isa = PBXBuildFile; productRef = A00000000000000000000032;};
+A00000000000000000000034 = {isa = PBXFileReference; lastKnownFileType = folder; path = SampleHLS; sourceTree = "<group>";};
+A00000000000000000000035 = {isa = PBXBuildFile; fileRef = A00000000000000000000034;};
+A00000000000000000000036 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Marquee/Playback.swift; sourceTree = "<group>";};
+A00000000000000000000037 = {isa = PBXBuildFile; fileRef = A00000000000000000000036;};
 }; rootObject = A00000000000000000000001;}

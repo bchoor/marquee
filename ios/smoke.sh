@@ -18,6 +18,7 @@ xcodebuild -project ios/Marquee.xcodeproj -scheme Marquee -configuration Debug \
   >"$out/build.log" 2>&1 || { tail -40 "$out/build.log"; exit 1; }
 test -s "$product/signal.mp4"
 test -s "$product/signal.mkv"
+test -s "$product/SampleHLS/index.m3u8"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$product"
 docs="$(xcrun simctl get_app_container "$device" "$app" data)/Documents"
@@ -58,8 +59,8 @@ run_phase() {
         if grep -q "^$finish" "$log"; then
             cat "$log"
             case "$phase" in
-                smoke) required="onboarding activation profiles home settings profile addons search details diagnostics filters hls retry playing languages stats marquee seek" ;;
-                restore) required="home details diagnostics playing apple-resumed" ;;
+                smoke) required="onboarding activation profiles home settings profile addons search details diagnostics filters hls retry mpfour playing languages stats marquee seek" ;;
+                restore) required="home details diagnostics playing mpv-resumed" ;;
                 link) required="chooser provider-code provider-rejected provider-retry linked-home" ;;
                 reopen) required="linked-home chooser" ;;
             esac
@@ -94,28 +95,19 @@ run_phase() {
     exit 1
 }
 
-(cd ios/SampleHLS && exec python3 serve.py "$out/port") &
-service=$!
-trap 'kill "$service" 2>/dev/null || true' EXIT
-for attempt in {1..50}; do
-    test -s "$out/port" && break
-    sleep 0.1
-done
-test -s "$out/port"
-export SIMCTL_CHILD_SMOKE_PORT="$(cat "$out/port")"
 export SIMCTL_CHILD_SMOKE_LANDSCAPE="${LANDSCAPE:-0}"
 if [[ "${LANDSCAPE:-0}" == 1 ]]; then
-    TEST_RUNNER_SMOKE_PORT="$SIMCTL_CHILD_SMOKE_PORT" xcodebuild test \
+    xcodebuild test \
       -project ios/Marquee.xcodeproj -scheme Landscape -only-testing:Rotate/Rotate/testLandscape -configuration Debug \
       -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
       -derivedDataPath "$out" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG \
       CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
       >"$out/rotation.log" 2>&1 &
     runner=$!
-    trap 'kill "$runner" "$service" 2>/dev/null || true' EXIT
+    trap 'kill "$runner" 2>/dev/null || true' EXIT
 fi
 run_phase smoke 'SAVED '
-for result in "PASS dispatch 0 excluded requests" "PASS hls" 'PASS retry-error' 'PASS lookup-redaction'; do
+for result in "PASS dispatch 0 excluded requests" "PASS hls" "PASS mp4" 'PASS retry-error' 'PASS lookup-redaction'; do
     grep -qx "$result" "$out/smoke.log"
 done
 for stage in filters settings profile addons details diagnostics stats languages; do
@@ -148,7 +140,7 @@ fi
 if [[ -n "${runner:-}" ]]; then
     xcrun simctl terminate "$device" "$app"
     wait "$runner" || { tail -50 "$out/rotation.log"; exit 1; }
-    trap 'kill "$service" 2>/dev/null || true' EXIT
+    trap - EXIT
 fi
 echo "PASS synthetic flow and restored playback. Inspect screenshots in $out"
 xcrun simctl shutdown "$device"
