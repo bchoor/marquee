@@ -1,0 +1,15 @@
+{archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+A1 = {isa = PBXProject; buildConfigurationList = A2; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A3; productRefGroup = A4; projectDirPath = ""; projectRoot = ""; targets = (A5,);};
+A2 = {isa = XCConfigurationList; buildConfigurations = (A6,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug;};
+A3 = {isa = PBXGroup; children = (A10,A4,); sourceTree = "<group>";};
+A4 = {isa = PBXGroup; children = (A12,); name = Products; sourceTree = "<group>";};
+A5 = {isa = PBXNativeTarget; buildConfigurationList = A8; buildPhases = (A13,A14,); buildRules = (); dependencies = (); name = Touch; productName = Touch; productReference = A12; productType = "com.apple.product-type.bundle.ui-testing";};
+A8 = {isa = XCConfigurationList; buildConfigurations = (A16,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug;};
+A10 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Touch.swift; sourceTree = "<group>";};
+A12 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = Touch.xctest; sourceTree = BUILT_PRODUCTS_DIR;};
+A13 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A18,); runOnlyForDeploymentPostprocessing = 0;};
+A14 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+A18 = {isa = PBXBuildFile; fileRef = A10;};
+A6 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; CLANG_ENABLE_MODULES = YES;}; name = Debug;};
+A16 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = dev.local.TouchQA; PRODUCT_NAME = Touch; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Debug;};
+}; rootObject = A1;}

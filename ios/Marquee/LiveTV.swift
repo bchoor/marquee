@@ -188,7 +188,7 @@ struct LiveGuide:View {
         let direct:[Source]
     }
     private func open(_ channel:TVChannel) {
-        var source = Stream(url:Bundle.main.bundleURL.appendingPathComponent("SampleHLS/index.m3u8"),label:channel.name)
+        var source = Stream(url:Bundle.main.bundleURL.appendingPathComponent("SampleHLS/continuous.m3u8"),label:channel.name)
         source.confirmedLiveHTTP = channel.url.scheme?.lowercased() == "http"
         play(source)
     }

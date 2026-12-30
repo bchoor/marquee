@@ -18,6 +18,14 @@ final class TouchTests:XCTestCase {
             XCTAssertTrue(el.isHittable)
             el.tap()
         }
+        func edge(_ el:XCUIElement) {
+            XCTAssertTrue(el.waitForExistence(timeout:4))
+            print("TOUCH frame",el.label,el.frame)
+            XCTAssertGreaterThanOrEqual(el.frame.width,44)
+            XCTAssertGreaterThanOrEqual(el.frame.height,44)
+            el.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+                .withOffset(CGVector(dx:17,dy:12)).tap()
+        }
         let close = button("player-close")
         func state() -> [String] {
             let value = close.value as? String ?? ""
@@ -26,7 +34,7 @@ final class TouchTests:XCTestCase {
         }
         func number(_ index:Int) -> Double { Double(state()[index]) ?? -999 }
         func shot(_ tag:String) {
-            let a = XCTAttachment(screenshot:app.screenshot())
+            let a = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
             a.name = (live ? "live-" : "movie-")+tag
             a.lifetime = .keepAlways
             self.add(a)
@@ -53,8 +61,9 @@ final class TouchTests:XCTestCase {
             let time = number(1)
             Thread.sleep(forTimeInterval:0.65)
             XCTAssertGreaterThan(number(1),time+0.25)
-            if !pause.exists { clear.tap() }
-            tap(pause)
+            XCTAssertTrue(pause.waitForNonExistence(timeout:6))
+            clear.tap()
+            edge(pause)
             XCTAssertTrue(play.waitForExistence(timeout:3))
             shot(tag+"-paused")
             XCTAssertEqual(state()[0],live ? "hls" : "mkv")
@@ -62,26 +71,37 @@ final class TouchTests:XCTestCase {
             XCTAssertGreaterThanOrEqual(seeks,0)
             let boosts = number(3)
             let initial = number(1)
-            for x in [0.10,0.90] as [CGFloat] {
-                for y in [0.055,0.945] as [CGFloat] {
+            for x in [CGFloat(12)/app.frame.width, 1-CGFloat(12)/app.frame.width] {
+                for y in [0.035,0.98] as [CGFloat] {
                     let corner = point(x,y)
-                    // Keep the portrait bottom taps outside the timeline.
-                    if !wide && y > 0.9 { point(x,0.975).tap() } else { corner.tap() }
+                    corner.tap()
                 }
             }
             XCTAssertEqual(number(2),seeks)
             if !play.exists { clear.tap() }
             tap(button("Audio and subtitles"))
             if !live {
-                tap(button("Off"))
-                tap(app.buttons.matching(NSPredicate(format:"label CONTAINS 'English' AND label CONTAINS '#'")).firstMatch)
+                func select(_ label:String) {
+                    let row = button(label)
+                    for _ in 0..<3 {
+                        if row.exists && row.isHittable { break }
+                        point(0.50,0.78).press(forDuration:0.08,thenDragTo:point(0.50,0.28))
+                        Thread.sleep(forTimeInterval:0.5)
+                    }
+                    tap(row)
+                }
+                select("French · aac · #1")
+                select("English · aac · #2")
+                select("Off")
+                select("English · subrip · #1")
             }
             shot(tag+"-tracks")
             tap(button("Done"))
-            tap(button("Stats for Nerds"))
+            edge(button("Stats for Nerds"))
             shot(tag+"-stats")
             tap(button("Done"))
             tap(button("Fill"))
+            shot(tag+"-fill")
             tap(button("Fit"))
             if !live {
                 tap(button("Playback speed"))
@@ -139,8 +159,11 @@ final class TouchTests:XCTestCase {
             XCTAssertEqual(number(3),boosts+(live ? 0 : 1))
             XCTAssertEqual(number(4),live ? 1 : 1.25,accuracy:0.01)
             XCTAssertTrue(pause.waitForNonExistence(timeout:6))
+            point(0.47,wide ? 0.06 : 0.095).press(forDuration:0.75)
+            XCTAssertEqual(number(3),boosts+(live ? 0 : 1))
+            XCTAssertFalse(pause.exists)
             shot(tag+"-playing")
-            tap(close)
+            edge(close)
             XCTAssertTrue(close.waitForNonExistence(timeout:4))
             XCTAssertTrue(entry.waitForExistence(timeout:4))
             shot(tag+"-returned")
