@@ -332,8 +332,12 @@ actor LiveFiles {
         var settings = URLResourceValues()
         settings.isExcludedFromBackup = true
         try folder.setResourceValues(settings)
+        let options:Data.WritingOptions = [.atomic,.completeFileProtection]
+        #else
+        // Standalone host checks use a disposable directory without iOS data protection.
+        let options:Data.WritingOptions = [.atomic]
         #endif
-        try JSONEncoder().encode(feeds).write(to:file(id),options:[.atomic,.completeFileProtection])
+        try JSONEncoder().encode(feeds).write(to:file(id),options:options)
     }
     enum Change {
         case save(TVFeed), delete(UUID), favorite(UUID)
