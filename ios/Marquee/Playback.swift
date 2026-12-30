@@ -112,9 +112,11 @@ struct Track:Identifiable,Equatable {
     func set(_ key:String,_ value:String) {
         if let handle { mpv_set_property_string(handle,key,value) }
     }
+    var boosts = 0, seeks = 0
     func hold(_ down:Bool) {
         if down && previous == nil && value("pause") == "no" {
             previous = value("speed")
+            if value("speed") != "2" { boosts += 1 }
             boosted = true
             set("speed","2")
         } else if !down, let previous {
@@ -187,6 +189,7 @@ struct Track:Identifiable,Equatable {
         lastProgress = Date()
     }
     func seek(_ target:Double,resume:Bool? = nil) {
+        seeks += 1
         guard target.isFinite, seekable, duration > 0 else { return }
         hold(false)
         let time = min(max(0,duration-0.10),max(0,target))
@@ -599,6 +602,7 @@ struct PlaybackView:View {
             control("Close","xmark") { engine.hold(false); dismiss() }
                 .background(.regularMaterial,in:Circle())
                 .accessibilityIdentifier("player-close")
+                .accessibilityValue("\(engine.metrics["file-format"] ?? "loading") \(engine.position) \(engine.seeks) \(engine.boosts) \(engine.value("speed")) \(engine.metrics["video-params/aspect"] ?? "?")")
             if showing && engine.ready && engine.failure == nil {
                 Text(title).font(.subheadline.bold()).lineLimit(1).layoutPriority(-1)
                     .allowsHitTesting(false)

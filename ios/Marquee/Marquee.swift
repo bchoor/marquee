@@ -525,7 +525,10 @@ actor API {
         return result.meta.videos.sorted { ($0.season ?? 0,$0.episode ?? 0) < ($1.season ?? 0,$1.episode ?? 0) }
     }
     func streams(_ sources:[Source], type:String, id:String) async -> ([Stream],[String]) {
-        await withTaskGroup(of:(Int,[Stream],String).self) { group in
+        if ProcessInfo.processInfo.arguments.contains("-touch-test") {
+            return ([Stream(url:Bundle.main.bundleURL.appendingPathComponent("signal.mkv"),label:"Signal")],[])
+        }
+        return await withTaskGroup(of:(Int,[Stream],String).self) { group in
             for (i,source) in sources.enumerated() {
                 group.addTask {
                     do {
@@ -710,7 +713,7 @@ struct MarqueeApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if restoring { ProgressView() }
+                if ProcessInfo.processInfo.arguments.contains("-touch-test") { SyntheticLibrary() } else if restoring { ProgressView() }
                 else if unavailable {
                     VStack(spacing:16) {
                         Text("Keychain unavailable. Unlock this device and try again.")
@@ -727,7 +730,7 @@ struct MarqueeApp: App {
             .preferredColorScheme(.dark)
             .tint(.red)
             .task(id:restoring) {
-                guard restoring else { return }
+                guard restoring, !ProcessInfo.processInfo.arguments.contains("-touch-test") else { return }
                 do {
                     for source in Provider.allCases {
                         accounts[source] = try await Vault.shared.load(source)
@@ -1098,7 +1101,7 @@ struct Library: View {
             if account.liveID == nil { account.liveID = id }
             await tv.load(id)
         }
-        .task { await load() }
+        .task { if !ProcessInfo.processInfo.arguments.contains("-touch-test") { await load() } }
         .sheet(item:$detail,onDismiss:{ recent = account.recent }) { movie in
             Details(movie:movie,account:$account,health:$health).presentationDragIndicator(.visible)
         }
@@ -1283,7 +1286,7 @@ private struct SourceCard: View {
             }.frame(maxWidth:.infinity,minHeight:48,alignment:.leading).padding(8)
                 .background(Color(red:0.07,green:0.10,blue:0.17),in:RoundedRectangle(cornerRadius:10))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).multilineTextAlignment(.leading).accessibilityLabel("Play " + stream.summary)
+        }.buttonStyle(.plain).multilineTextAlignment(.leading).accessibilityLabel("Play " + stream.summary).accessibilityIdentifier("source-play")
     }
 }
 
@@ -1517,5 +1520,18 @@ struct Details: View {
                 account = updated
             }
         }
+    }
+}
+
+private struct SyntheticLibrary:View {
+
+    @State private var account = Account(
+        profile:Profile(profile_index:1,name:"Fixture",uses_primary_addons:false),
+        sources:[],saved:[Movie(id:"signal",type:"movie",name:"Signal",poster:nil,background:nil,description:nil,releaseInfo:nil)],progress:[:],recent:[],
+        channels:true
+            ? [Source(url:"https://fixture.invalid/direct.m3u8",enabled:true,name:"Legacy")] : [],
+        liveID:UUID(uuidString:"CC261690-236E-4F20-AFD7-C1D7E2016446"))
+    var body:some View {
+        Library(account:$account,provider:.nuvio,switchAccount:{},disconnect:{})
     }
 }
