@@ -5,10 +5,19 @@ cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 echo "Evidence $out"
 git rev-parse HEAD | tee "$out/revision"
-xcrun --sdk macosx swiftc ios/Marquee/LiveData.swift ios/LiveChecks/LiveChecks.swift -lz -o "$out/LiveChecks"
+swiftc_host() { xcrun --sdk macosx swiftc "$@"; }
+if [[ $(uname -s) == Linux ]]; then
+    printf 'module zlib [system] { header "/usr/include/zlib.h" link "z" export * }\n' >"$out/module.modulemap"
+    swiftc_host() { swiftc -module-cache-path "$out/ModuleCache" -I "$out" "$@"; }
+fi
+swiftc_host ios/Marquee/LiveData.swift ios/LiveChecks/LiveChecks.swift -lz -o "$out/LiveChecks"
 "$out/LiveChecks" | tee "$out/checks.log"
-xcrun --sdk macosx swiftc ios/Marquee/LiveData.swift ios/LiveChecks/Transport.swift -lz -o "$out/Transport"
+swiftc_host ios/Marquee/LiveData.swift ios/LiveChecks/Transport.swift -lz -o "$out/Transport"
 python3 ios/LiveChecks/loopback.py "$out/Transport" | tee "$out/transport.log"
+if [[ "${HOST_ONLY:-0}" == 1 ]]; then
+    echo "PASS host checks only. Simulator checks skipped."
+    exit 0
+fi
 device=$(xcrun simctl create MarqueeLive "${TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" "${RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-3}")
 echo "$device" | tee "$out/device"
 xcrun simctl bootstatus "$device" -b
