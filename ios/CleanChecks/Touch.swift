@@ -28,7 +28,8 @@ final class Touch:XCTestCase {
         shot("Verified error exit")
         tap(close)
         tap(row)
-        XCTAssertTrue(app.staticTexts["Opening video…"].waitForExistence(timeout:3))
+        let opening = app.staticTexts["Opening video…"]
+        XCTAssertTrue(opening.exists || opening.waitForExistence(timeout:3))
         close.tap()
         XCTAssertTrue(row.waitForExistence(timeout:5))
         for wide in [false,true] {

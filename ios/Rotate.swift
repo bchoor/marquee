@@ -165,7 +165,12 @@ final class TouchTests:XCTestCase {
             shot(tag+"-playing")
             edge(close)
             XCTAssertTrue(close.waitForNonExistence(timeout:4))
-            XCTAssertTrue(entry.waitForExistence(timeout:4))
+            if wide && !live {
+                XCTAssertTrue(button("Remove from My List").waitForExistence(timeout:5))
+                shot("returned-landscape-details")
+                XCUIDevice.shared.orientation = .portrait
+            }
+            XCTAssertTrue(entry.waitForExistence(timeout:6))
             shot(tag+"-returned")
         }
         tap(entry)
