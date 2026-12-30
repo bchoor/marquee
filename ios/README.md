@@ -1,6 +1,6 @@
 # Marquee for iPhone and iPad
 
-A SwiftUI and AVPlayer client for iOS 16 and later. The Android TV app remains in `../app/`. The two projects build independently.
+A SwiftUI and MPVKit client for iOS 16 and later. The Android TV app remains in `../app/`. The two projects build independently.
 
 ## Run on a phone
 
@@ -34,7 +34,7 @@ Tap **Connect Nuvio**, open the approval link and confirm the code on the accoun
 
 The copy lives in the device Keychain. Changes to My List, channels and playback position stay local. Disconnecting removes the copy. Reconnecting imports a new snapshot. The app has no dependency on a private network unless an add-on or stream requires one.
 
-Home loads movie and series metadata and catalogs without required filters. Search and episode information use public metadata. Playback accepts direct HTTPS URLs supported by AVPlayer. Live TV accepts individual channel URLs. The TV audio converter, advanced playback features, automatic failover, account write-back and companion server integration are not included.
+Home loads movie and series metadata and catalogs without required filters. Search and episode information use public metadata. Playback accepts direct HTTPS URLs for libmpv. Live TV accepts individual channel URLs. The TV audio converter, advanced playback features, automatic failover, account write-back and companion server integration are not included.
 
 ## Build check
 
@@ -55,8 +55,7 @@ menu appears when the asset offers alternate audio or embedded subtitles.
 External subtitle URLs and general custom HTTP headers are unsupported.
 
 Refresh in Sources requests new links, while Retry opens the same link again.
-Lookup HTTP errors apply to the add-on request. Playback HTTP errors apply
-to the media request when the player reports a status. For access errors
+Lookup HTTP errors apply to the add-on request. Playback errors report libmpv codes when available. For access errors
 refresh the list and check the account. For format or decoder errors try a
 different encode such as H.264 with AAC in MP4. Filename hints are estimates.
 An HTTPS address alone does not establish container or codec compatibility.
@@ -67,18 +66,21 @@ links, header values and account information out of reports.
 
 ## Player options
 
-Apple controls are the default. Use the ellipsis to switch to Marquee without
-reopening the source. In Marquee mode, double tap either half to skip ten
-seconds, or hold while playing for temporary double speed. The buttons and
-speed menu are also accessible without gestures. In Apple mode, use the
-system timeline and Picture in Picture button where available.
+MPVKit 1.1.1 is pinned by revision. Swift Package Manager downloads compiled
+libmpv, FFmpeg and renderer dependencies during the build. Review the package
+licenses and redistribution obligations before distribution. The app uses one
+engine for direct playback, including Matroska. There is no conversion or PiP.
+Drag anywhere along the timeline to move relative to the current time. Moving
+above the track keeps the drag active. Double tap either half to skip ten
+seconds, or hold while playing for temporary double speed. Buttons and the
+speed menu are accessible without gestures.
 
 Use Audio to select a track or return to automatic language selection. The
 app prefers English audio. Automatic captions prefer forced English on
 English audio and full English for other audio or closed captioning. Manual
 language choices and Off are device preferences across titles. Stats for
 Nerds is the bar chart in the player toolbar and is also on the error screen.
-The resolution is presentation size. The frame rate and estimated bitrate
+The resolution is decoded frame size. The frame rate and estimated bitrate
 describe the video track. Missing measurements remain unknown.
 
 ## Lookup results
