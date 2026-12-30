@@ -105,3 +105,37 @@ for evidence so a slow capture cannot run past the seek window.
 Review the PNG contents separately. An acknowledged file establishes
 capture and ordering only. On failure return the last STAGE, CAPTURED,
 GEOMETRY and FAIL lines plus the associated screenshot.
+
+## Apple timeline baseline
+
+From the repository root run `bash ios/scrub.sh` on a Mac with Xcode 27.3.
+The default is a fresh iPhone 18 Pro simulator on iOS 27.3. Override TYPE
+and RUNTIME using installed simctl identifiers. The existing Landscape
+scheme hosts the test target. Only AppleTimeline/testContinuousDrag
+runs, in portrait. The account flow and landscape test are excluded.
+
+The app loads only the bundled signal.mp4 through the same native
+CinemaSurface used by the Apple player. Each arm starts a new process,
+seeks once during setup and verifies a paused position of 20% ±0.5 points.
+The first drag stays on the track. The second moves diagonally to at least
+72 points above its center and outside its bounds. Each is a single press
+at 35% of the accessible slider width, ending at 65% after approximately
+1.2 seconds of motion. No slider adjustment API or simulated seek is used
+for either drag. The test samples the actual player clock 750 ms after
+release. If still paused, a separate test button calls play on that player.
+The clock must advance at least one second and then another 750 ms while
+playing. The test compares both release positions after running both arms.
+
+Acceptance requires each release within six percentage points of 65% and
+a difference of at most four percentage points between arms. Those are
+test tolerances for track geometry and timing. Report the measured values
+even if a requirement fails. Missing or ambiguous native slider accessibility
+is an instrumentation failure. Inspect the attached hierarchy before
+drawing conclusions about scrubbing. A different endpoint may also reflect
+fine scrubbing. This comparison cannot prove subjective feel on hardware
+or continuous engagement at every intermediate point.
+
+Keep the revision, test.log, summary.json, Scrub.xcresult and exported
+attachments. Inspect prepared, released and resumed images for both arms.
+The runner leaves the fresh simulator available on failure. No persistent
+simulator, real account, signing configuration or extra media library is used.

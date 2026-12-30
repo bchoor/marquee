@@ -28,3 +28,128 @@ final class Rotate: XCTestCase {
         }
     }
 }
+
+// Run separately from Rotate.testLandscape with ios/scrub.sh.
+final class AppleTimeline: XCTestCase {
+    private struct Reading {
+        let state:String
+        let time:Double
+        let duration:Double
+        var fraction:Double { time / duration }
+        init?(_ label:String) {
+            let values = label.split(separator:" ")
+            guard values.count == 3, let milliseconds = Double(values[1]),
+                  let total = Double(values[2]), (99000...101000).contains(total),
+                  (0...total).contains(milliseconds) else { return nil }
+            state = String(values[0])
+            time = milliseconds / 1000
+            duration = total / 1000
+        }
+    }
+
+    @MainActor private func evidence(_ name:String,_ app:XCUIApplication) {
+        let shot = XCTAttachment(screenshot:app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor private func sample(_ clock:XCUIElement,seconds:Double,
+                                   until condition:(Reading)->Bool) -> Reading? {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if clock.exists, let current = Reading(clock.label), condition(current) { return current }
+            Thread.sleep(forTimeInterval:0.15)
+        } while Date() < deadline
+        print("SCRUB clock timeout " + (clock.exists ? clock.label : "missing"))
+        return nil
+    }
+
+    @MainActor private func track(_ app:XCUIApplication) throws -> XCUIElement {
+        // Identify the timeline from the actual accessibility frame, never the screen width.
+        let minimum = app.frame.width * 0.45
+        for attempt in 0..<12 {
+            let sliders = app.sliders.allElementsBoundByIndex.filter {
+                $0.isHittable && $0.frame.width >= minimum && $0.frame.height > 0 &&
+                    !$0.label.lowercased().contains("volume")
+            }
+            if sliders.count == 1 { return sliders[0] }
+            if attempt == 5 {
+                // Reveal controls if AVKit hid them during setup.
+                app.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.48)).tap()
+            }
+            Thread.sleep(forTimeInterval:0.2)
+        }
+        let tree = XCTAttachment(string:app.debugDescription)
+        tree.name = "Unresolved AVKit timeline"
+        tree.lifetime = .keepAlways
+        add(tree)
+        throw NSError(domain:"Timeline not uniquely exposed as a wide slider",code:1)
+    }
+
+    @MainActor private func trial(above:Bool) throws -> Double {
+        let name = above ? "above" : "on"
+        let app = XCUIApplication()
+        app.launchArguments = ["-apple-scrub","-AppleLanguages","(en)","-AppleLocale","en_US"]
+        app.launch()
+        defer { app.terminate() }
+        XCUIDevice.shared.orientation = .portrait
+        let clock = app.staticTexts["sample-clock"]
+        let prepared = try XCTUnwrap(sample(clock,seconds:15) {
+            $0.state == "paused" && abs($0.fraction - 0.20) <= 0.005
+        })
+        evidence(name+"-prepared",app)
+        let slider = try track(app)
+        let frame = slider.frame
+        let start = slider.coordinate(withNormalizedOffset:CGVector(dx:0.35,dy:0.5))
+        let end = slider.coordinate(withNormalizedOffset:CGVector(dx:0.65,dy:0.5))
+            .withOffset(CGVector(dx:0,dy:above ? -max(72,frame.height/2+30) : 0))
+        let a = start.screenPoint
+        let b = end.screenPoint
+        XCTAssertTrue(frame.contains(a))
+        XCTAssertTrue(app.frame.contains(b))
+        XCTAssertEqual(frame.contains(b),!above)
+        if above { XCTAssertLessThan(b.y,frame.minY) }
+        let before = try XCTUnwrap(Reading(clock.label))
+        XCTAssertEqual(before.state,"paused")
+        XCTAssertEqual(before.time,prepared.time,accuracy:0.25)
+        print("SCRUB \(name) track=\(frame) from=\(a) to=\(b) initial=\(before.time)")
+        // One continuous press, move, release. Match the horizontal speed in both trials.
+        let velocity = XCUIGestureVelocity(rawValue:hypot(b.x-a.x,b.y-a.y)/1.2)
+        start.press(forDuration:0.12,thenDragTo:end,withVelocity:velocity,thenHoldForDuration:0.15)
+        Thread.sleep(forTimeInterval:0.75)
+        let released = try XCTUnwrap(Reading(clock.label))
+        evidence(name+"-released",app)
+        print("SCRUB \(name) released=\(released.time) state=\(released.state)")
+        if released.state == "paused" { app.buttons["sample-resume"].tap() }
+        let advanced = try XCTUnwrap(sample(clock,seconds:8) {
+            $0.state == "playing" && $0.time >= released.time+1
+        })
+        let later = try XCTUnwrap(sample(clock,seconds:5) {
+            $0.state == "playing" && $0.time >= advanced.time+0.75
+        })
+        evidence(name+"-resumed",app)
+        print("SCRUB \(name) resumed=\(advanced.time)->\(later.time)")
+        let measurements = XCTAttachment(string:"\(name) track=\(frame) from=\(a) to=\(b) duration=\(before.duration) initial=\(before.time) release=\(released.time) state=\(released.state) resumed=\(advanced.time)->\(later.time)")
+        measurements.name = name + "-measurements"
+        measurements.lifetime = .keepAlways
+        add(measurements)
+        return released.fraction
+    }
+
+    @MainActor func testContinuousDrag() throws {
+        var on:Double?
+        var above:Double?
+        do { on = try trial(above:false) } catch { XCTFail("On-track trial failed: \(error)") }
+        do { above = try trial(above:true) } catch { XCTFail("Above-track trial failed: \(error)") }
+        guard let on, let above else { return }
+        let summary = "SCRUB comparison on=\(on) above=\(above) difference=\(abs(on-above))"
+        print(summary)
+        let receipt = XCTAttachment(string:summary)
+        receipt.lifetime = .keepAlways
+        add(receipt)
+        XCTAssertEqual(on,0.65,accuracy:0.06,"On-track contact did not reach the destination")
+        XCTAssertEqual(above,0.65,accuracy:0.06,"Above-track contact did not reach the destination")
+        XCTAssertEqual(above,on,accuracy:0.04,"Vertical drift changed the destination")
+    }
+}

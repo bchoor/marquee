@@ -106,7 +106,7 @@ export SIMCTL_CHILD_SMOKE_PORT="$(cat "$out/port")"
 export SIMCTL_CHILD_SMOKE_LANDSCAPE="${LANDSCAPE:-0}"
 if [[ "${LANDSCAPE:-0}" == 1 ]]; then
     TEST_RUNNER_SMOKE_PORT="$SIMCTL_CHILD_SMOKE_PORT" xcodebuild test \
-      -project ios/Marquee.xcodeproj -scheme Landscape -configuration Debug \
+      -project ios/Marquee.xcodeproj -scheme Landscape -only-testing:Rotate/Rotate/testLandscape -configuration Debug \
       -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
       -derivedDataPath "$out" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG \
       CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \

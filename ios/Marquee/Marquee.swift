@@ -897,7 +897,9 @@ struct MarqueeApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if restoring { ProgressView() }
+                if ProcessInfo.processInfo.arguments.contains("-apple-scrub") {
+                    AppleScrubSample()
+                } else if restoring { ProgressView() }
                 else if unavailable {
                     VStack(spacing:16) {
                         Text("Keychain unavailable. Unlock this device and try again.")
@@ -914,7 +916,7 @@ struct MarqueeApp: App {
             .preferredColorScheme(.dark)
             .tint(.red)
             .task(id:restoring) {
-                guard restoring else { return }
+                guard restoring, !ProcessInfo.processInfo.arguments.contains("-apple-scrub") else { return }
                 do { try await Smoke.checkLayout("launch") } catch { return }
                 do {
                     for source in Provider.allCases {
@@ -2783,5 +2785,58 @@ struct Player: View {
             if visible && playing && !dragging && Date() >= hideAt { visible = false }
             do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
         }
+    }
+}
+
+// Only the bundled sample enters this path. All timeline touches go to AVKit.
+private struct AppleScrubSample: View {
+    @State private var player = AVPlayer()
+    @State private var reading = "loading"
+
+    var body:some View {
+        VStack(spacing:0) {
+            HStack {
+                Text(verbatim:reading).font(.caption.monospacedDigit())
+                    .accessibilityIdentifier("sample-clock")
+                Spacer()
+                Button("Resume sample") { player.play() }
+                    .accessibilityIdentifier("sample-resume")
+                    .frame(minHeight:48)
+            }.padding(.horizontal)
+            CinemaSurface(player:player,fill:false,native:true)
+        }
+        .task {
+            guard let file = Bundle.main.url(forResource:"signal",withExtension:"mp4") else {
+                reading = "missing clip"; return
+            }
+            let item = AVPlayerItem(url:file)
+            player.replaceCurrentItem(with:item)
+            player.pause()
+            do {
+                for _ in 0..<100 {
+                    if item.status != .unknown { break }
+                    try await Task.sleep(for:.milliseconds(100))
+                }
+                let duration = item.duration.seconds
+                guard item.status == .readyToPlay, duration.isFinite, abs(duration-100) < 1 else {
+                    reading = "invalid sample"; return
+                }
+                // This is the only programmatic seek in a trial.
+                let start = CMTime(seconds:duration*0.20,preferredTimescale:600)
+                guard await player.seek(to:start,toleranceBefore:.zero,toleranceAfter:.zero) else {
+                    reading = "setup seek failed"; return
+                }
+                while !Task.isCancelled {
+                    let time = player.currentTime().seconds
+                    if time.isFinite {
+                        let state = player.timeControlStatus == .playing ? "playing" :
+                            (player.timeControlStatus == .paused ? "paused" : "waiting")
+                        reading = "\(state) \(Int((time*1000).rounded())) \(Int((duration*1000).rounded()))"
+                    }
+                    try await Task.sleep(for:.milliseconds(150))
+                }
+            } catch { return }
+        }
+        .onDisappear { player.pause(); player.replaceCurrentItem(with:nil) }
     }
 }
