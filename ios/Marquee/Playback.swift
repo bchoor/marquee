@@ -392,13 +392,22 @@ struct Track:Identifiable,Equatable {
         }
     }
 }
+private enum PlayerChrome {
+    static let button: CGFloat = 48
+    // With the status bar hidden, landscape can have zero top safe inset.
+    // Keep the *entire* button below the system edge gesture strip.
+    static func top(_ compact: Bool) -> CGFloat { compact ? 28 : 4 }
+}
+
 private struct VideoTouch: UIViewRepresentable {
+    let top: CGFloat
     // Bound hit testing to the picture, leaving the toolbar and timeline reserved
     // even when they fade out. Missing aspect data permits only a single tap.
     let aspect: CGFloat
     let fill: Bool
     let shieldCenter: Bool
     final class PictureView: UIView {
+        var top: CGFloat = 0
         var aspect: CGFloat = 0
         var fill = false
         var shieldCenter = false
@@ -411,7 +420,7 @@ private struct VideoTouch: UIViewRepresentable {
         }
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             let safe = bounds.inset(by:safeAreaInsets)
-            guard point.y >= safe.minY+56, point.y <= safe.maxY-70,
+            guard point.y >= safe.minY + top + PlayerChrome.button + 4, point.y <= safe.maxY-70,
                   point.x >= safe.minX+8, point.x <= safe.maxX-8 else { return false }
             if shieldCenter && abs(point.x-safe.midX) < 118 && abs(point.y-safe.midY) < 36 { return false }
             return bounds.contains(point)
@@ -458,6 +467,7 @@ private struct VideoTouch: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view:PictureView,context:Context) {
+        view.top = top
         view.aspect = aspect
         view.fill = fill
         view.shieldCenter = shieldCenter
@@ -583,6 +593,8 @@ struct PlaybackView:View {
     var live = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var toolbarInset: CGFloat { PlayerChrome.top(verticalSizeClass == .compact) }
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var panel:Panel?
     @State private var visible = true
@@ -617,12 +629,12 @@ struct PlaybackView:View {
         feedbackID += 1
     }
     private func control(_ label:String,_ icon:String,_ action:@escaping ()->Void) -> some View {
-        Button { reveal(); action() } label: { Image(systemName:icon).font(.title2).frame(width:48,height:48).contentShape(Rectangle()) }
+        Button { reveal(); action() } label: { Image(systemName:icon).font(.title2).frame(width:PlayerChrome.button,height:PlayerChrome.button).contentShape(.interaction,Rectangle()) }
             .accessibilityLabel(label)
     }
     private var touch:VideoTouch {
         let ratio = Double(engine.metrics["video-params/aspect"] ?? "") ?? 0
-        return VideoTouch(aspect:CGFloat(ratio),fill:fill,shieldCenter:showing,toggle:{
+        return VideoTouch(top:toolbarInset,aspect:CGFloat(ratio),fill:fill,shieldCenter:showing,toggle:{
             if visible { visible = false } else { reveal() }
         },skip:skip,hold:{ state in
             if state == .began && !live { engine.hold(true) }
@@ -649,7 +661,7 @@ struct PlaybackView:View {
                     }
                 }.background(.regularMaterial,in:Capsule())
             } else { Spacer() }
-        }.buttonStyle(.plain).padding(.horizontal,16).padding(.top,4)
+        }.buttonStyle(.plain).padding(.horizontal,16).padding(.top,toolbarInset)
     }
     private var controls:some View {
         ZStack {
