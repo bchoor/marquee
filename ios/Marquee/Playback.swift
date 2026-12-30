@@ -6,18 +6,51 @@ import Libmpv
 import CryptoKit
 
 private final class Surface: UIView {
-    override class var layerClass: AnyClass { CAMetalLayer.self }
+    // libmpv owns the Vulkan swapchain and can retain the initial drawable
+    // dimensions across rotation. Keep that drawable stable and scale its
+    // presentation layer around the center, including while playback is paused.
+    let metal = CAMetalLayer()
+    var aspect:CGFloat = 0
+    var fill = false
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 1, bounds.height > 1, let metal = layer as? CAMetalLayer else { return }
-        metal.drawableSize = CGSize(width:bounds.width * contentScaleFactor,height:bounds.height * contentScaleFactor)
+        guard let window, bounds.width > 1, bounds.height > 1 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if metal.superlayer == nil {
+            clipsToBounds = true
+            guard let screen = window.windowScene?.screen else { return }
+            let pixels = screen.nativeBounds.size
+            let width = min(3840,max(pixels.width,pixels.height)).rounded(.up)
+            let height = (width * 9/16).rounded(.up)
+            metal.contentsScale = screen.scale
+            metal.bounds = CGRect(x:0,y:0,width:width/screen.scale,height:height/screen.scale)
+            metal.drawableSize = CGSize(width:width,height:height)
+            layer.addSublayer(metal)
+        }
+        let ratio = aspect.isFinite && aspect > 0 ? aspect : 16.0/9.0
+        let pictureWidth = min(metal.bounds.width,metal.bounds.height*ratio)
+        let x = bounds.width / pictureWidth
+        let y = bounds.height * ratio / pictureWidth
+        let scale = fill ? max(x,y) : min(x,y)
+        metal.position = CGPoint(x:bounds.midX,y:bounds.midY)
+        metal.transform = CATransform3DMakeScale(scale,scale,1)
     }
 }
 
 private struct CanvasView:UIViewRepresentable {
     let surface:Surface
+    let aspect:CGFloat
+    let fill:Bool
     func makeUIView(context:Context) -> Surface { surface }
-    func updateUIView(_ view:Surface,context:Context) {}
+    func updateUIView(_ view:Surface,context:Context) {
+        if view.aspect != aspect || view.fill != fill {
+            view.aspect = aspect
+            view.fill = fill
+            view.setNeedsLayout()
+        }
+    }
 }
 
 struct Track:Identifiable,Equatable {
@@ -218,7 +251,9 @@ struct Track:Identifiable,Equatable {
         try Task.checkCancellation()
         guard surface.bounds.width > 1, surface.window != nil, let mpv = mpv_create() else { throw Failure.setup }
         handle = mpv
-        var wid = Int64(Int(bitPattern:Unmanaged.passUnretained(surface.layer).toOpaque()))
+        surface.layoutIfNeeded()
+        guard surface.metal.superlayer != nil else { throw Failure.setup }
+        var wid = Int64(Int(bitPattern:Unmanaged.passUnretained(surface.metal).toOpaque()))
         guard mpv_set_option(mpv,"wid",MPV_FORMAT_INT64,&wid) >= 0 else { throw Failure.setup }
         let protocols = local ? "file,crypto" : (plain ? "http,https,tls,tcp,crypto" : "https,tls,tcp,crypto")
         let restrictions = "protocol_whitelist=[" + protocols + "]"
@@ -608,7 +643,6 @@ struct PlaybackView:View {
                     control("Stats for Nerds","chart.bar.fill") { panel = .stats }
                     control(fill ? "Fit" : "Fill","arrow.up.left.and.arrow.down.right") {
                         fill.toggle()
-                        engine.set("panscan",fill ? "1" : "0")
                     }
                     if !live {
                         control("Playback speed","speedometer") { panel = .speed }
@@ -678,7 +712,7 @@ struct PlaybackView:View {
     var body:some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            CanvasView(surface:engine.surface).id(retry).ignoresSafeArea().allowsHitTesting(false)
+            CanvasView(surface:engine.surface,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill).id(retry).ignoresSafeArea().allowsHitTesting(false)
             if let failure = engine.failure {
                 VStack(spacing:18) {
                     Text(failure)
