@@ -215,7 +215,7 @@ final class LiveTests:XCTestCase {
             let image = XCTAttachment(screenshot:app.screenshot())
             image.name = name
             image.lifetime = .keepAlways
-            add(image)
+            self.add(image)
         }
         func enter(_ field:String,_ value:String) {
             let input = app.textFields[field]
@@ -229,7 +229,7 @@ final class LiveTests:XCTestCase {
             }
             XCTAssertTrue(app.buttons["Add playlist"].waitForExistence(timeout:8))
         }
-        func add(_ url:String,_ guide:Bool) {
+        func addPlaylist(_ url:String,_ guide:Bool) {
             tap(app.buttons["Add playlist"])
             let toggle = app.switches["Show addresses"].firstMatch
             XCTAssertTrue(toggle.waitForExistence(timeout:8))
@@ -245,11 +245,11 @@ final class LiveTests:XCTestCase {
         XCTAssertFalse(app.buttons["Add direct channel"].exists)
         shot("Empty guide")
         settings()
-        add("https://fixture.invalid/hls",false)
+        addPlaylist("https://fixture.invalid/hls",false)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format:"label CONTAINS 'single HLS'")).firstMatch.waitForExistence(timeout:8))
         shot("HLS rejected")
         tap(app.buttons["Cancel"])
-        add("https://fixture.invalid/lab",true)
+        addPlaylist("https://fixture.invalid/lab",true)
         XCTAssertTrue(app.buttons["Refresh"].waitForExistence(timeout:10))
         tap(app.buttons["Refresh"])
         shot("Settings")
