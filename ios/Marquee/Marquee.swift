@@ -1103,7 +1103,7 @@ struct Library: View {
             Details(movie:movie,account:$account,health:$health).presentationDragIndicator(.visible)
         }
         .fullScreenCover(item:$live) { stream in
-            Player(stream:stream,title:stream.label,start:0) { _,_ in }
+            Player(stream:stream,title:stream.label,start:0,remember:{ _,_ in },live:true)
         }
     }
     func rail(_ name:String,_ items:[Movie]) -> some View {

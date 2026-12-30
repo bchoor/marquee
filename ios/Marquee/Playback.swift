@@ -100,7 +100,7 @@ struct Track:Identifiable,Equatable {
     private var lastProgress = Date()
     private var trackCount = -1
     private let preferences = UserDefaults.standard
-    private let keys = ["file-format","video-codec","width","height","container-fps","video-bitrate",
+    private let keys = ["file-format","video-codec","width","height","video-params/aspect","container-fps","video-bitrate",
                         "hwdec-current","audio-codec","aid","sid","speed","frame-drop-count","demuxer-cache-duration"]
     enum Failure:Error { case trust,setup,unsupported,stalled,decode,seek }
 
@@ -358,13 +358,47 @@ struct Track:Identifiable,Equatable {
     }
 }
 private struct VideoTouch: UIViewRepresentable {
+    // Bound hit testing to the picture, leaving the toolbar and timeline reserved
+    // even when they fade out. Missing aspect data permits only a single tap.
+    let aspect: CGFloat
+    let fill: Bool
+    let shieldCenter: Bool
+    final class PictureView: UIView {
+        var aspect: CGFloat = 0
+        var fill = false
+        var shieldCenter = false
+        var picture: CGRect {
+            guard aspect > 0 else { return .zero }
+            if fill { return bounds }
+            let w = min(bounds.width,bounds.height * aspect)
+            let h = w / aspect
+            return CGRect(x:bounds.midX-w/2,y:bounds.midY-h/2,width:w,height:h)
+        }
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let safe = bounds.inset(by:safeAreaInsets)
+            guard point.y >= safe.minY+56, point.y <= safe.maxY-70,
+                  point.x >= safe.minX+8, point.x <= safe.maxX-8 else { return false }
+            if shieldCenter && abs(point.x-safe.midX) < 118 && abs(point.y-safe.midY) < 36 { return false }
+            return bounds.contains(point)
+        }
+    }
     let toggle: () -> Void
     let skip: (Double) -> Void
     let hold: (UIGestureRecognizer.State) -> Void
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var input: VideoTouch
         init(_ input: VideoTouch) { self.input = input }
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let view = gesture.view as? PictureView else { return false }
+            let point = touch.location(in:view)
+            if let tap = gesture as? UITapGestureRecognizer, tap.numberOfTapsRequired == 1 { return true }
+            guard view.picture.contains(point) else { return false }
+            if gesture is UITapGestureRecognizer {
+                return abs(point.x-view.picture.midX) > view.picture.width*0.12
+            }
+            return true
+        }
         @objc func tap() { input.toggle() }
         @objc func jump(_ tap: UITapGestureRecognizer) {
             guard let view = tap.view else { return }
@@ -375,19 +409,25 @@ private struct VideoTouch: UIViewRepresentable {
 
     func doubleTap(_ x: CGFloat, width: CGFloat) { skip(x < width / 2 ? -10 : 10) }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    func makeUIView(context: Context) -> PictureView {
+        let view = PictureView()
         let single = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap))
         let double = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.jump(_:)))
         let press = UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.press(_:)))
+        double.numberOfTapsRequired = 2
         press.minimumPressDuration = 0.4
         single.require(toFail:double)
         single.require(toFail:press)
         double.require(toFail:press)
-        for gesture in [single,double,press] { view.addGestureRecognizer(gesture) }
+        for gesture in [single,double,press] { gesture.delegate = context.coordinator; view.addGestureRecognizer(gesture) }
         return view
     }
-    func updateUIView(_ view:UIView,context:Context) { context.coordinator.input = self }
+    func updateUIView(_ view:PictureView,context:Context) {
+        view.aspect = aspect
+        view.fill = fill
+        view.shieldCenter = shieldCenter
+        context.coordinator.input = self
+    }
 }
 
 
@@ -486,14 +526,15 @@ struct Player:View {
     let title:String
     let start:Double
     let remember:(Double,Double)->Void
+    var live = false
     @StateObject private var engine = PlaybackSession()
     var body:some View {
-        PlaybackView(engine:engine,stream:stream,title:title,start:start,startPaused:false,remember:remember)
+        PlaybackView(engine:engine,stream:stream,title:title,start:start,startPaused:false,remember:remember,live:live)
     }
 }
 
 private enum Panel:String,Identifiable {
-    case tracks = "Audio & Subtitles", stats = "Stats for Nerds"
+    case tracks = "Audio & Subtitles", stats = "Stats for Nerds", speed = "Playback speed"
     var id:String { rawValue }
 }
 
@@ -504,6 +545,7 @@ struct PlaybackView:View {
     let start:Double
     let startPaused:Bool
     let remember:(Double,Double)->Void
+    var live = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -531,57 +573,66 @@ struct PlaybackView:View {
         visible = true
         hideAfter = Date().addingTimeInterval(4)
     }
+    private var showing:Bool { visible || voiceOver || dragging }
     private func skip(_ seconds:Double) {
-        guard engine.seekable && !dragging else { return }
-        reveal()
+        guard engine.seekable && !dragging && !live else { return }
+        if showing { reveal() }
         engine.seek(engine.position + seconds)
         feedback = seconds > 0 ? "+10 s" : "−10 s"
         feedbackID += 1
     }
     private func control(_ label:String,_ icon:String,_ action:@escaping ()->Void) -> some View {
-        Button { reveal(); action() } label: { Image(systemName:icon).font(.title2).frame(width:48,height:48) }
+        Button { reveal(); action() } label: { Image(systemName:icon).font(.title2).frame(width:48,height:48).contentShape(Rectangle()) }
             .accessibilityLabel(label)
     }
     private var touch:VideoTouch {
-        VideoTouch(toggle:{ if visible && engine.playing { visible = false } else { reveal() } },skip:skip,hold:{ state in
-            if state == .began { engine.hold(true) }
+        let ratio = Double(engine.metrics["video-params/aspect"] ?? "") ?? 0
+        return VideoTouch(aspect:CGFloat(ratio),fill:fill,shieldCenter:showing,toggle:{
+            if visible { visible = false } else { reveal() }
+        },skip:skip,hold:{ state in
+            if state == .began && !live { engine.hold(true) }
             if [.ended,.cancelled,.failed].contains(state) { engine.hold(false) }
         })
     }
     private var toolbar:some View {
-        HStack(spacing:4) {
-            control("Close","chevron.down") { dismiss() }
-            Text(title).font(.subheadline.bold()).lineLimit(1).layoutPriority(-1)
-            Spacer()
-            Button { panel = .tracks } label: { Label("Audio",systemImage:"waveform").frame(minHeight:48) }
-                .accessibilityLabel("Audio and subtitles")
-            control("Stats for Nerds","chart.bar.fill") { panel = .stats }
-            control(fill ? "Fit" : "Fill","arrow.up.left.and.arrow.down.right") {
-                fill.toggle()
-                engine.set("panscan",fill ? "1" : "0")
-            }
-            Menu {
-                ForEach(["0.5","1","1.25","1.5","2"],id:\.self) { speed in
-                    Button(speed+"×") { engine.hold(false); engine.set("speed",speed) }
-                }
-            } label: { Image(systemName:"speedometer").frame(width:46,height:48) }
-                .accessibilityLabel("Playback speed")
-        }
+        HStack(spacing:8) {
+            control("Close","xmark") { engine.hold(false); dismiss() }
+                .background(.regularMaterial,in:Circle())
+                .accessibilityIdentifier("player-close")
+            if showing && engine.ready && engine.failure == nil {
+                Text(title).font(.subheadline.bold()).lineLimit(1).layoutPriority(-1)
+                    .allowsHitTesting(false)
+                Spacer(minLength:0)
+                HStack(spacing:0) {
+                    control("Audio and subtitles","waveform") { panel = .tracks }
+                    control("Stats for Nerds","chart.bar.fill") { panel = .stats }
+                    control(fill ? "Fit" : "Fill","arrow.up.left.and.arrow.down.right") {
+                        fill.toggle()
+                        engine.set("panscan",fill ? "1" : "0")
+                    }
+                    if !live {
+                        control("Playback speed","speedometer") { panel = .speed }
+                    }
+                }.background(.regularMaterial,in:Capsule())
+            } else { Spacer() }
+        }.buttonStyle(.plain).padding(.horizontal,16).padding(.top,4)
     }
     private var controls:some View {
         ZStack {
             LinearGradient(colors:[.black.opacity(0.8),.clear,.black.opacity(0.8)],startPoint:.top,endPoint:.bottom)
                 .ignoresSafeArea().allowsHitTesting(false)
             VStack {
-                toolbar
                 Spacer()
-                if engine.seekable { TravelBar(engine:engine,dragging:$dragging) }
+                if live {
+                    Label("LIVE",systemImage:"circle.fill").font(.caption.bold()).foregroundStyle(.red)
+                        .padding(10).background(.regularMaterial,in:Capsule()).frame(height:64)
+                } else if engine.seekable { TravelBar(engine:engine,dragging:$dragging) }
                 else { Text("Seeking unavailable").font(.caption).frame(height:50) }
             }.padding(.horizontal,16)
             HStack(spacing:32) {
-                control("Back 10 seconds","gobackward.10") { skip(-10) }.disabled(!engine.seekable)
+                if !live { control("Back 10 seconds","gobackward.10") { skip(-10) }.disabled(!engine.seekable) }
                 control(engine.playing ? "Pause" : "Play",engine.playing ? "pause.fill" : "play.fill") { engine.toggle() }
-                control("Forward 10 seconds","goforward.10") { skip(10) }.disabled(!engine.seekable)
+                if !live { control("Forward 10 seconds","goforward.10") { skip(10) }.disabled(!engine.seekable) }
             }.padding(6).background(.ultraThinMaterial,in:Capsule()).opacity(dragging ? 0 : 1)
         }.buttonStyle(.plain)
     }
@@ -593,7 +644,11 @@ struct PlaybackView:View {
     private func inspector(_ page:Panel) -> some View {
         NavigationStack {
             List {
-                if page == .tracks {
+                if page == .speed {
+                    ForEach(["0.5","1","1.25","1.5","2"],id: \.self) { speed in
+                        Button(speed+"×") { engine.hold(false); engine.set("speed",speed); panel = nil }
+                    }
+                } else if page == .tracks {
                     ForEach(["audio","sub"],id:\.self) { kind in
                         Section(kind == "audio" ? "Audio" : "Subtitles") {
                             Text("Selected · " + engine.trackName(kind)).foregroundStyle(.secondary)
@@ -630,12 +685,12 @@ struct PlaybackView:View {
                     if let code = engine.errorCode { Text("libmpv error \(code)").font(.caption) }
                     Button("Retry",action:restart).buttonStyle(.borderedProminent).tint(.red)
                     Button("Stats for Nerds") { panel = .stats }
-                    Button("Close") { dismiss() }
+
                 }
                 .padding().multilineTextAlignment(.center)
             } else if engine.ready {
                 touch.ignoresSafeArea().accessibilityHidden(true)
-                if visible || voiceOver || dragging || !engine.playing { controls }
+                if showing { controls }
                 if engine.buffering { ProgressView().offset(y:60).allowsHitTesting(false) }
                 if engine.boosted || !feedback.isEmpty {
                     Text(engine.boosted ? "2×" : feedback).font(.headline).padding()
@@ -643,15 +698,16 @@ struct PlaybackView:View {
                 }
             } else {
                 ProgressView("Opening video…")
-                VStack { HStack { control("Close","chevron.down") { dismiss() }; Spacer() }; Spacer() }
+
             }
-        }.preferredColorScheme(.dark).statusBarHidden().tint(.white)
+        }.overlay(alignment:.top) { toolbar }
+            .preferredColorScheme(.dark).statusBarHidden().tint(.white)
             .sheet(item:$panel) { inspector($0) }
             .task(id:retry) { await engine.start(stream,at:checkpoint ?? start,paused:startPaused) }
             .task {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for:.milliseconds(300)) } catch { return }
-                    if visible && !dragging && panel == nil && engine.playing && Date() > hideAfter { visible = false }
+                    if visible && !dragging && !engine.boosted && panel == nil && engine.playing && Date() > hideAfter { visible = false }
                 }
             }
             .onChange(of:engine.ready) { _ in reveal() }
