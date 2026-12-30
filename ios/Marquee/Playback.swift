@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import AVFAudio
 import Libmpv
+import CryptoKit
 
 private final class Surface: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
@@ -62,6 +63,34 @@ struct Track:Identifiable,Equatable {
     @Published var seekable = false
     @Published var buffering = false
     @Published var errorCode:Int32?
+    // Keep only fixed classifications. Never log raw libmpv messages, addresses or headers.
+    private var certificateRejected = false
+    private var httpStatus:Int?
+    private func observeFailure(_ message:mpv_event_log_message) {
+        let line = String(cString:message.text)
+        if line.hasPrefix("tls: Peer certificate failed verification") { certificateRejected = true }
+        for prefix in ["http: HTTP error ","https: HTTP error ","HTTP error "] where line.hasPrefix(prefix) {
+            let digits = line.dropFirst(prefix.count).prefix(while:{ $0.isNumber })
+            if digits.count == 3, let code = Int(digits), (400...599).contains(code) { httpStatus = code }
+        }
+    }
+    private var openFailure:String {
+        if certificateRejected { return "The server certificate could not be verified. Check the device clock and the server certificate." }
+        if let code = httpStatus {
+            let reason = code == 403 || code == 401 ? "The server denied access." :
+                (code >= 500 || code == 429 ? "Server unavailable. Try again later." : "Request failed. Check the stream link.")
+            return reason + " (HTTP \(code))"
+        }
+        return errorCode == -13 ? "Couldn’t open the stream. Check the network and refresh the link." :
+            "The media could not be opened or decoded. Check access and try again."
+    }
+    private static let verifiedRoots:URL? = {
+        guard let url = Bundle.main.url(forResource:"MediaRoots",withExtension:"pem"),
+              let data = try? Data(contentsOf:url),
+              SHA256.hash(data:data).map({ String(format:"%02x",$0) }).joined() ==
+                "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12" else { return nil }
+        return url
+    }()
     private var handle:OpaquePointer?
     private var previous:String?
     var seeking:Bool { pendingSeek != nil }
@@ -73,7 +102,7 @@ struct Track:Identifiable,Equatable {
     private let preferences = UserDefaults.standard
     private let keys = ["file-format","video-codec","width","height","container-fps","video-bitrate",
                         "hwdec-current","audio-codec","aid","sid","speed","frame-drop-count","demuxer-cache-duration"]
-    enum Failure:Error { case setup,unsupported,stalled,decode,seek }
+    enum Failure:Error { case trust,setup,unsupported,stalled,decode,seek }
 
     func value(_ key:String) -> String {
         guard let handle, let ptr = mpv_get_property_string(handle,key) else { return "unknown" }
@@ -197,24 +226,35 @@ struct Track:Identifiable,Equatable {
                         ("hwdec","videotoolbox"),("keep-open","yes"),("pause","yes"),("msg-level","all=no"),
                         ("sub-auto","no"),("audio-file-auto","no"),("tls-verify","yes"),("network-timeout","20"),
                         ("stream-lavf-o",restrictions),("demuxer-lavf-o",restrictions)]
+        if !local {
+            guard let roots = Self.verifiedRoots else { throw Failure.trust }
+            settings.append(("tls-ca-file",roots.path))
+        }
         if !local, let agent = stream.userAgent { settings.append(("user-agent",agent)) }
         for (key,value) in settings {
             let status = mpv_set_option_string(mpv,key,value)
             guard status >= 0 else { errorCode = status; throw Failure.setup }
         }
         guard mpv_initialize(mpv) >= 0 else { throw Failure.setup }
+        mpv_request_log_messages(mpv,"warn")
         try open(local ? url.path : url.absoluteString)
     }
 
     private func poll() throws {
         guard let handle else { throw CancellationError() }
+        // libmpv delivers queued diagnostics after END_FILE. Drain before classifying.
+        var failureCode:Int32?
         while let event = mpv_wait_event(handle,0), event.pointee.event_id != MPV_EVENT_NONE {
+            if event.pointee.event_id == MPV_EVENT_LOG_MESSAGE, let data = event.pointee.data {
+                observeFailure(data.assumingMemoryBound(to:mpv_event_log_message.self).pointee)
+            }
             if event.pointee.event_id == MPV_EVENT_END_FILE, let data = event.pointee.data {
                 let end = data.assumingMemoryBound(to:mpv_event_end_file.self).pointee
-                if end.error < 0 { errorCode = end.error; throw Failure.decode }
+                if end.error < 0 { failureCode = end.error }
             }
-            if event.pointee.error < 0 { errorCode = event.pointee.error; throw Failure.decode }
+            if event.pointee.error < 0 && failureCode == nil { failureCode = event.pointee.error }
         }
+        if let failureCode { errorCode = failureCode; throw Failure.decode }
         guard (Int(value("playlist-count")) ?? 1) <= 1 else { throw Failure.unsupported }
         if let length = Double(value("duration")), length.isFinite && length > 0 { duration = length }
         seekable = duration > 0 && value("seekable") == "yes"
@@ -242,6 +282,8 @@ struct Track:Identifiable,Equatable {
 
     func start(_ stream:Stream,at offset:Double,paused:Bool) async {
         failure = nil
+        httpStatus = nil
+        certificateRejected = false
         errorCode = nil
         let audio = AVAudioSession.sharedInstance()
         do {
@@ -278,7 +320,8 @@ struct Track:Identifiable,Equatable {
                 switch reason {
                 case .unsupported: failure = "Choose a direct HTTPS video or HLS stream."
                 case .setup: failure = "The video renderer could not start."
-                case .decode: failure = "The media could not be opened or decoded. Check access and try refreshing Sources."
+                case .decode: failure = openFailure
+                case .trust: failure = "The app’s trusted certificates are missing or damaged. Reinstall a verified build."
                 case .stalled: failure = "Playback stalled. Check the connection and retry."
                 case .seek: failure = "The source did not respond to seeking."
                 }

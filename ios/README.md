@@ -125,3 +125,21 @@ same guide fails to refresh, prior listings are retained with a warning.
 The account holds a random reference to a protected, backup-excluded local
 file. Disconnecting removes that profile's file. No video is downloaded
 for offline viewing.
+
+## Media certificate verification
+
+The bundled libmpv TLS backend uses an explicit public trust file for network
+playback, including HLS child requests. The playlist importer still uses system
+URLSession trust. No device certificates are installed. Local playback needs
+no trust file. A missing or altered bundle stops network playback.
+
+MediaRoots.pem is the unmodified 2026-12-03 Mozilla server CA extract (113 roots)
+from https://curl.se/ca/cacert.pem under MPL 2.0. The published digest at
+https://curl.se/ca/cacert.pem.sha256 matched
+e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12.
+The header inside the PEM identifies the upstream certdata digest separately.
+Review the upstream extract monthly, before releases and on emergency distrust
+notices. Verify the downloaded file with shasum -a 256, review root changes,
+then update the file, digest in Playback.swift, NOTICE and this note together.
+Rerun the trusted and unrelated root checks. Certificate decisions may differ
+from iOS system trust, especially for private authorities.
