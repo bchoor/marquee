@@ -106,7 +106,8 @@ struct Ticket: Decodable {
     let verification_uri_complete: URL?
     let poll_interval_seconds: Int?
 }
-struct Source: Codable {
+struct Source: Codable, Equatable {
+    var liveFavorite:Bool? = nil
     let url: String
     let enabled: Bool?
     let name: String?
@@ -182,6 +183,7 @@ struct Shelf: Identifiable {
     let movies: [Movie]
 }
 struct Stream: Identifiable {
+    var confirmedLiveHTTP = false
     let id = UUID()
     let url: URL
     let label: String
@@ -436,6 +438,7 @@ struct Account: Codable {
     var recent: [Movie]
     fileprivate var titleFilters: [String:SourceFilter]? = nil
     var channels: [Source] = []
+    var liveID:UUID? = UUID()
 }
 
 // The profile snapshot includes private add-on URLs. Keep it on this device.
@@ -895,7 +898,8 @@ struct MarqueeApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if ProcessInfo.processInfo.arguments.contains("-mpv-travel") {
+                if ProcessInfo.processInfo.arguments.contains("-live-check") { SyntheticLibrary() }
+                else if ProcessInfo.processInfo.arguments.contains("-mpv-travel") {
                     MotionSample()
                 } else if restoring { ProgressView() }
                 else if unavailable {
@@ -914,7 +918,7 @@ struct MarqueeApp: App {
             .preferredColorScheme(.dark)
             .tint(.red)
             .task(id:restoring) {
-                guard restoring, !ProcessInfo.processInfo.arguments.contains("-mpv-travel") else { return }
+                guard restoring, !ProcessInfo.processInfo.arguments.contains("-live-check"), !ProcessInfo.processInfo.arguments.contains("-mpv-travel") else { return }
                 do { try await Smoke.checkLayout("launch") } catch { return }
                 do {
                     for source in Provider.allCases {
@@ -956,6 +960,9 @@ struct MarqueeApp: App {
             defer { if transition { committing = false } }
             do {
                 try await Vault.shared.save(value,source)
+                if value == nil, let id = accounts[source]?.liveID {
+                    try? await LiveFiles.shared.removeProfile(id)
+                }
                 if Smoke.enabled, let position = value?.progress["signal"]?.position, position >= 65000 {
                     Smoke.log("SAVED " + String(position))
                 }
@@ -1204,7 +1211,8 @@ private struct PlayerSettings: View {
 }
 
 private struct LibrarySettings: View {
-    let account: Account
+    @Binding var account: Account
+    @ObservedObject var tv:LiveModel
     let capabilities: [Int:String]
     let health: [String]
     let provider: Provider
@@ -1256,6 +1264,8 @@ private struct LibrarySettings: View {
                     LabeledContent { Text("\(account.sources.count) enabled") } label: { Label("Add-ons",systemImage:"puzzlepiece.extension") }
                 }
                 NavigationLink { SourceDefaults() } label: { Label("Sources",systemImage:"line.3.horizontal.decrease.circle") }
+                NavigationLink { LiveSettings(model:tv,account:$account) } label: { Label("Live TV",systemImage:"tv") }
+                    .accessibilityIdentifier("settings-live")
                 NavigationLink { PlayerSettings() } label: { Label("Playback",systemImage:"play.rectangle") }
             }.navigationTitle("Settings")
             .task {
@@ -1291,8 +1301,7 @@ struct Library: View {
     @State private var search = ""
     @State private var results: [Movie] = []
     @State private var notice = ""
-    @State private var channel = ""
-    @State private var address = ""
+    @StateObject private var tv = LiveModel()
     @State private var live: Stream?
     @State private var selectedTab = 0
     @State private var capabilities = [Int:String]()
@@ -1343,14 +1352,20 @@ struct Library: View {
                     searching = false
                 }
             }.tabItem { Label("Search",systemImage:"magnifyingglass") }.tag(1)
-            Text("Disabled for synthetic data").tabItem { Label("Live TV",systemImage:"tv") }.tag(2)
+            LiveGuide(model:tv,account:$account) { live = $0 }.tabItem { Label("Live TV",systemImage:"tv") }.tag(2)
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
             }.tabItem { Label("My List",systemImage:"bookmark.fill") }.tag(3)
-            LibrarySettings(account:account,capabilities:capabilities,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
+            LibrarySettings(account:$account,tv:tv,capabilities:capabilities,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
                 .tabItem { Label("Settings",systemImage:"gearshape") }.tag(4)
         }
         .task {
+            let id = account.liveID ?? UUID()
+            if account.liveID == nil { account.liveID = id }
+            await tv.load(id)
+        }
+        .task {
+            if ProcessInfo.processInfo.arguments.contains("-live-check") { return }
             await load()
             guard Smoke.enabled else { return }
             if Smoke.importing || Smoke.reopening {
@@ -1977,5 +1992,17 @@ struct Details: View {
                 account = updated
             }
         }
+    }
+}
+
+private struct SyntheticLibrary:View {
+    @State private var account = Account(
+        profile:Profile(profile_index:1,name:"Fixture",uses_primary_addons:false),
+        sources:[],saved:[],progress:[:],recent:[],
+        channels:ProcessInfo.processInfo.arguments.contains("-legacy-channel")
+            ? [Source(url:"https://fixture.invalid/direct.m3u8",enabled:true,name:"Legacy")] : [],
+        liveID:UUID(uuidString:"CC261690-236E-4F20-AFD7-C1D7E2016446"))
+    var body:some View {
+        Library(account:$account,provider:.nuvio,switchAccount:{},disconnect:{})
     }
 }

@@ -179,7 +179,8 @@ struct Track:Identifiable,Equatable {
     private func configure(_ stream:Stream) async throws {
         let url = stream.url
         let local = url.isFileURL && url.standardizedFileURL.path.hasPrefix(Bundle.main.bundleURL.path + "/")
-        guard local || (url.scheme?.lowercased() == "https" && url.host?.isEmpty == false &&
+        let plain = stream.confirmedLiveHTTP && url.scheme?.lowercased() == "http"
+        guard local || ((plain || url.scheme?.lowercased() == "https") && url.host?.isEmpty == false &&
                         url.user == nil && url.password == nil) else { throw Failure.unsupported }
         for _ in 0..<50 {
             if surface.bounds.width > 1 && surface.bounds.height > 1 && surface.window != nil { break }
@@ -190,7 +191,7 @@ struct Track:Identifiable,Equatable {
         handle = mpv
         var wid = Int64(Int(bitPattern:Unmanaged.passUnretained(surface.layer).toOpaque()))
         guard mpv_set_option(mpv,"wid",MPV_FORMAT_INT64,&wid) >= 0 else { throw Failure.setup }
-        let protocols = local ? "file,crypto" : "https,tls,tcp,crypto"
+        let protocols = local ? "file,crypto" : (plain ? "http,https,tls,tcp,crypto" : "https,tls,tcp,crypto")
         let restrictions = "protocol_whitelist=[" + protocols + "]"
         var settings = [("config","no"),("vo","gpu-next"),("gpu-api","vulkan"),("gpu-context","moltenvk"),
                         ("hwdec","videotoolbox"),("keep-open","yes"),("pause","yes"),("msg-level","all=no"),
@@ -602,6 +603,12 @@ struct PlaybackView:View {
                 VStack { HStack { control("Close","chevron.down") { dismiss() }; Spacer() }; Spacer() }
             }
         }.preferredColorScheme(.dark).statusBarHidden().tint(.white)
+            .overlay(alignment:.top) {
+                if ProcessInfo.processInfo.arguments.contains("-live-check"), engine.ready {
+                    Text(verbatim:engine.value("file-format")+" "+String(engine.position))
+                        .accessibilityIdentifier("fixture-time").allowsHitTesting(false)
+                }
+            }
             .sheet(item:$panel) { inspector($0) }
             .task(id:retry) {
                 let offset = Smoke.enabled && !Smoke.restore && retry < 3 ? 0 : start
@@ -652,7 +659,9 @@ struct MotionSample:View {
 private extension PlaybackView {
     var sample:Stream {
         let path:String
-        if Smoke.enabled && !Smoke.restore && retry < 3 {
+        if ProcessInfo.processInfo.arguments.contains("-live-check") {
+            path = stream.url.path == "/stream.m3u8" ? "SampleHLS/index.m3u8" : "absent.mp4"
+        } else if Smoke.enabled && !Smoke.restore && retry < 3 {
             path = ["SampleHLS/index.m3u8","absent.mp4","signal.mp4"][retry]
         } else {
             path = stream.format == "MKV" || stream.url.pathExtension == "mkv" ? "signal.mkv" : "signal.mp4"

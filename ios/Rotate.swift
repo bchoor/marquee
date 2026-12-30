@@ -200,3 +200,116 @@ extension MarqueeTimeline {
         }
     }
 }
+
+final class LiveTests:XCTestCase {
+    @MainActor func testGuide() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-live-check","-AppleLanguages","(en)","-AppleLocale","en_US"]
+        app.launch()
+        func tap(_ element:XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout:12))
+            element.tap()
+        }
+        func shot(_ name:String) {
+            let image = XCTAttachment(screenshot:app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        func enter(_ field:String,_ value:String) {
+            let input = app.textFields[field]
+            tap(input)
+            input.typeText(value)
+        }
+        func settings() {
+            tap(app.tabBars.buttons["Settings"])
+            if !app.navigationBars["Live TV"].exists {
+                tap(app.buttons["settings-live"])
+            }
+            XCTAssertTrue(app.buttons["Add playlist"].waitForExistence(timeout:8))
+        }
+        func add(_ url:String,_ guide:Bool) {
+            tap(app.buttons["Add playlist"])
+            let toggle = app.switches["Show addresses"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout:8))
+            toggle.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap()
+            enter("live-name","Lab")
+            enter("Playlist URL",url)
+            if guide { enter("XMLTV URL (optional)","https://fixture.invalid/guide") }
+            tap(app.buttons["Save"])
+        }
+        let live = app.tabBars.buttons["Live TV"]
+        tap(live)
+        XCTAssertTrue(app.staticTexts["Your guide is empty"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["Add direct channel"].exists)
+        shot("Empty guide")
+        settings()
+        add("https://fixture.invalid/hls",false)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format:"label CONTAINS 'single HLS'")).firstMatch.waitForExistence(timeout:8))
+        shot("HLS rejected")
+        tap(app.buttons["Cancel"])
+        add("https://fixture.invalid/lab",true)
+        XCTAssertTrue(app.buttons["Refresh"].waitForExistence(timeout:10))
+        tap(app.buttons["Refresh"])
+        shot("Settings")
+        tap(live)
+        let row = app.buttons["live-play-Signal"]
+        XCTAssertTrue(row.waitForExistence(timeout:8))
+        XCTAssertTrue(row.label.contains("Moving Shapes"))
+        shot("Programs")
+        tap(app.buttons["live-groups"])
+        tap(app.buttons["Science"])
+        Thread.sleep(forTimeInterval:0.6)
+        XCTAssertFalse(app.buttons["live-play-Still Life"].exists)
+        tap(app.buttons["live-groups"])
+        tap(app.buttons["All groups"])
+        let search = app.searchFields.firstMatch
+        tap(search)
+        search.typeText("Moving")
+        Thread.sleep(forTimeInterval:0.6)
+        XCTAssertTrue(row.exists)
+        XCTAssertFalse(app.buttons["live-play-Still Life"].exists)
+        shot("Program search")
+        tap(app.buttons["Cancel"])
+        XCTAssertTrue(app.buttons["live-play-Still Life"].waitForExistence(timeout:8))
+        tap(app.buttons["Favorite Signal"])
+        XCTAssertTrue(app.buttons["Unfavorite Signal"].waitForExistence(timeout:8))
+        tap(app.buttons["Favorites"])
+        Thread.sleep(forTimeInterval:0.6)
+        XCTAssertFalse(app.buttons["live-play-Still Life"].exists)
+        tap(row)
+        let clock = app.staticTexts["fixture-time"]
+        XCTAssertTrue(clock.waitForExistence(timeout:30))
+        func time() throws -> Double {
+            let fields = clock.label.split(separator:" ")
+            XCTAssertEqual(fields.first,"hls")
+            return try XCTUnwrap(fields.last.flatMap { Double($0) })
+        }
+        let start = try time()
+        Thread.sleep(forTimeInterval:1.6)
+        let end = try time()
+        XCTAssertGreaterThan(end,start+0.6)
+        shot("Bundled live playback")
+        print("LIVE HLS \(start) -> \(end)")
+        app.terminate()
+        app.launchArguments.append("-legacy-channel")
+        app.launch()
+        tap(live)
+        XCTAssertTrue(app.buttons["Unfavorite Signal"].waitForExistence(timeout:10))
+        settings()
+        tap(app.buttons["Edit"])
+        let name = app.textFields["live-name"]
+        tap(name)
+        name.typeText(" Plus")
+        tap(app.buttons["Save"])
+        XCTAssertTrue(app.staticTexts["Lab Plus"].waitForExistence(timeout:8))
+        tap(app.buttons["Remove"])
+        tap(app.alerts.buttons["Remove"])
+        Thread.sleep(forTimeInterval:0.7)
+        tap(live)
+        XCTAssertTrue(app.buttons["live-play-Legacy"].waitForExistence(timeout:8))
+        XCTAssertFalse(row.exists)
+        shot("Direct channel retained")
+    }
+}

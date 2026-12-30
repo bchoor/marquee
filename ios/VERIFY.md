@@ -37,3 +37,24 @@ HLS advanced 0.023 → 1.423 s. The missing file returned −13, recovered MP4
 advanced 0.023 → 1.423 s, direct MKV advanced 60.023 → 61.29 s and reopened at
 74.823 → 76.223 s. Track IDs, speed restoration, skip and seek assertions passed.
 This run does not exercise SwiftUI, Xcode, hardware, transport or app storage.
+
+## Live TV release check
+
+Run bash ios/live.sh on a Mac with Xcode 27.3. The host checks use generated
+Swift fixtures plus a temporary Python loopback server with a redirect, relative
+channel address, compressed XMLTV and a failed refresh. No channel URL is opened
+by these checks. The UI run creates a new iPhone simulator, launches a synthetic
+library without touching Keychain, and replaces playlist transport with local
+responses. Playback maps the selected sample channel to bundled HLS.
+
+Inspect Live.xcresult and the exported screenshots. The guide should initially
+direct to Settings. Settings → Live TV should reject a single HLS manifest as a
+playlist and accept the synthetic list. Verify current programming, group and
+search results, favorites, an advancing HLS clock and visible frames. Relaunch
+must retain the favorite. Editing and removing the playlist must leave the
+legacy channel visible. Check the original MKV flow separately with bash
+ios/smoke.sh. These runs do not verify real feeds or device TLS.
+
+For manual inspection on the new disposable simulator only, launch with
+-live-check. Use https://fixture.invalid/lab as the list and
+https://fixture.invalid/guide as the XMLTV URL. All other feed addresses fail.
