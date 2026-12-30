@@ -271,8 +271,14 @@ final class LiveTests:XCTestCase {
         XCTAssertTrue(row.exists)
         XCTAssertFalse(app.buttons["live-play-Still Life"].exists)
         shot("Program search")
-        tap(app.buttons["Cancel"])
+        // iOS 27 exposes Close for the search overlay. The editor still uses Cancel.
+        let clear = app.buttons["Clear text"].firstMatch
+        if clear.exists && clear.isHittable { tap(clear) }
+        let close = app.buttons["Close"].firstMatch
+        tap(close.waitForExistence(timeout:2) ? close : app.buttons["Cancel"].firstMatch)
         XCTAssertTrue(app.buttons["live-play-Still Life"].waitForExistence(timeout:8))
+        XCTAssertTrue(row.waitForExistence(timeout:8))
+        shot("Both channels restored")
         tap(app.buttons["Favorite Signal"])
         XCTAssertTrue(app.buttons["Unfavorite Signal"].waitForExistence(timeout:8))
         tap(app.buttons["Favorites"])
@@ -300,7 +306,8 @@ final class LiveTests:XCTestCase {
         settings()
         tap(app.buttons["Edit"])
         let name = app.textFields["live-name"]
-        tap(name)
+        XCTAssertTrue(name.waitForExistence(timeout:8))
+        name.coordinate(withNormalizedOffset:CGVector(dx:0.80,dy:0.5)).tap()
         name.typeText(" Plus")
         tap(app.buttons["Save"])
         XCTAssertTrue(app.staticTexts["Lab Plus"].waitForExistence(timeout:8))
