@@ -16,7 +16,8 @@ struct Ticket: Decodable {
     let verification_uri_complete: URL?
     let poll_interval_seconds: Int?
 }
-struct Source: Codable {
+struct Source: Codable, Equatable {
+    var liveFavorite:Bool? = nil
     let url: String
     let enabled: Bool?
     let name: String?
@@ -92,6 +93,7 @@ struct Shelf: Identifiable {
     let movies: [Movie]
 }
 struct Stream: Identifiable {
+    var confirmedLiveHTTP = false
     let id = UUID()
     let url: URL
     let label: String
@@ -346,6 +348,7 @@ struct Account: Codable {
     var recent: [Movie]
     fileprivate var titleFilters: [String:SourceFilter]? = nil
     var channels: [Source] = []
+    var liveID:UUID? = UUID()
 }
 
 // The profile snapshot includes private add-on URLs. Keep it on this device.
@@ -765,6 +768,9 @@ struct MarqueeApp: App {
             defer { if transition { committing = false } }
             do {
                 try await Vault.shared.save(value,source)
+                if value == nil, let id = accounts[source]?.liveID {
+                    try? await LiveFiles.shared.removeProfile(id)
+                }
                 if transition {
                     accounts[source] = value
                     active = source.rawValue
@@ -962,7 +968,8 @@ private struct PlayerSettings: View {
 }
 
 private struct LibrarySettings: View {
-    let account: Account
+    @Binding var account: Account
+    @ObservedObject var tv:LiveModel
     let capabilities: [Int:String]
     let health: [String]
     let provider: Provider
@@ -1009,6 +1016,8 @@ private struct LibrarySettings: View {
                     LabeledContent { Text("\(account.sources.count) enabled") } label: { Label("Add-ons",systemImage:"puzzlepiece.extension") }
                 }
                 NavigationLink { SourceDefaults() } label: { Label("Sources",systemImage:"line.3.horizontal.decrease.circle") }
+                NavigationLink { LiveSettings(model:tv,account:$account) } label: { Label("Live TV",systemImage:"tv") }
+                    .accessibilityIdentifier("settings-live")
                 NavigationLink { PlayerSettings() } label: { Label("Playback",systemImage:"play.rectangle") }
             }.navigationTitle("Settings")
         }
@@ -1027,8 +1036,7 @@ struct Library: View {
     @State private var search = ""
     @State private var results: [Movie] = []
     @State private var notice = ""
-    @State private var channel = ""
-    @State private var address = ""
+    @StateObject private var tv = LiveModel()
     @State private var live: Stream?
     @State private var capabilities = [Int:String]()
     @State private var health: [String] = []
@@ -1078,31 +1086,17 @@ struct Library: View {
                     searching = false
                 }
             }.tabItem { Label("Search",systemImage:"magnifyingglass") }
-            NavigationStack {
-                Form {
-                    Section("Channels") {
-                        ForEach(account.channels.indices,id:\.self) { i in
-                            let source = account.channels[i]
-                            Button(source.name ?? "Live") {
-                                if let url = URL(string:source.url) { live = Stream(url:url,label:source.name ?? "Live") }
-                            }
-                        }.onDelete { account.channels.remove(atOffsets:$0) }
-                    }
-                    Section("Add a channel") {
-                        TextField("Name",text:$channel)
-                        TextField("HTTPS stream",text:$address).textInputAutocapitalization(.never).keyboardType(.URL)
-                        Button("Add") {
-                            account.channels.append(Source(url:address,enabled:true,name:channel))
-                            channel = ""; address = ""
-                        }.disabled(channel.isEmpty || URL(string:address)?.scheme != "https")
-                    }
-                }.navigationTitle("Live TV")
-            }.tabItem { Label("Live TV",systemImage:"tv") }
+            LiveGuide(model:tv,account:$account) { live = $0 }.tabItem { Label("Live TV",systemImage:"tv") }
             NavigationStack {
                 ScrollView { grid(account.saved) }.navigationTitle("My List")
             }.tabItem { Label("My List",systemImage:"bookmark.fill") }
-            LibrarySettings(account:account,capabilities:capabilities,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
+            LibrarySettings(account:$account,tv:tv,capabilities:capabilities,health:health,provider:provider,switchAccount:switchAccount,disconnect:disconnect)
                 .tabItem { Label("Settings",systemImage:"gearshape") }
+        }
+        .task {
+            let id = account.liveID ?? UUID()
+            if account.liveID == nil { account.liveID = id }
+            await tv.load(id)
         }
         .task { await load() }
         .sheet(item:$detail,onDismiss:{ recent = account.recent }) { movie in

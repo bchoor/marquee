@@ -34,7 +34,7 @@ Tap **Connect Nuvio**, open the approval link and confirm the code on the accoun
 
 The copy lives in the device Keychain. Changes to My List, channels and playback position stay local. Disconnecting removes the copy. Reconnecting imports a new snapshot. The app has no dependency on a private network unless an add-on or stream requires one.
 
-Home loads movie and series metadata and catalogs without required filters. Search and episode information use public metadata. Playback accepts direct HTTPS URLs for libmpv. Live TV accepts individual channel URLs. The TV audio converter, advanced playback features, automatic failover, account write-back and companion server integration are not included.
+Home loads movie and series metadata and catalogs without required filters. Search and episode information use public metadata. Playback accepts direct HTTPS URLs for libmpv. Live TV supports M3U playlists and direct channels. The TV audio converter, advanced playback features, automatic failover, account write-back and companion server integration are not included.
 
 ## Build check
 
@@ -100,3 +100,28 @@ Settings → Add-ons lists declared resources separately from the latest title
 result. Stream lookup checks the resource, type and ID prefix first. Skipped
 means not applicable. No matches means a supported request returned no rows.
 Manifest failures and failed stream requests have separate diagnostics.
+
+## Live TV
+
+Open Settings → Live TV to add, edit, refresh or remove a named M3U or M3U8
+playlist URL. An optional XMLTV URL accepts plain XML or gzip. Use Add direct
+channel for a single HLS manifest. Previously saved manual channels stay in
+the profile and can be removed by swiping left in Settings.
+
+Open Live TV to filter by group, search channels and programs, star favorites
+or play a channel. Current and next listings match tvg-id to XMLTV channel IDs.
+Refresh in Settings to update the rolling 24-hour guide. Logo addresses are
+parsed without automatically contacting third-party image hosts.
+
+Use authorized feeds over HTTPS. The app uses the system network policy for
+playlist and guide imports and refuses HTTPS downgrades. Unencrypted HTTP
+channel playback requires a one-time confirmation for each opening. This
+does not change add-on source eligibility. Certificate validation stays on.
+
+Imports are URL-based. The app accepts UTF-8 playlists up to 16 MiB and
+30,000 channels and guides up to 96 MiB expanded and 100,000 matching
+programs. A failed playlist import leaves the previous list intact. If the
+same guide fails to refresh, prior listings are retained with a warning.
+The account holds a random reference to a protected, backup-excluded local
+file. Disconnecting removes that profile's file. No video is downloaded
+for offline viewing.
