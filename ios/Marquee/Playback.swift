@@ -117,7 +117,7 @@ struct Track:Identifiable,Equatable {
         return errorCode == -13 ? "Couldn’t open the stream. Check the network and refresh the link." :
             "The media could not be opened or decoded. Check access and try again."
     }
-    private static let verifiedRoots:URL? = {
+    private nonisolated static let verifiedRoots:URL? = {
         guard let url = Bundle.main.url(forResource:"MediaRoots",withExtension:"pem"),
               let data = try? Data(contentsOf:url),
               SHA256.hash(data:data).map({ String(format:"%02x",$0) }).joined() ==
@@ -238,12 +238,26 @@ struct Track:Identifiable,Equatable {
         else { pause(playing) }
     }
 
-    private func configure(_ stream:Stream) async throws {
+    /// What may be opened, and how: the same rules for the player and the timeline pictures
+    nonisolated static func reading(_ stream:Stream) throws -> (path:String,settings:[(String,String)]) {
         let url = stream.url
         let local = url.isFileURL && url.standardizedFileURL.path.hasPrefix(Transfers.folder.standardizedFileURL.path + "/")
         let plain = stream.confirmedLiveHTTP && url.scheme?.lowercased() == "http"
         guard local || ((plain || url.scheme?.lowercased() == "https") && url.host?.isEmpty == false &&
                         url.user == nil && url.password == nil) else { throw Failure.unsupported }
+        let protocols = local ? "file,crypto" : (plain ? "http,https,tls,tcp,crypto" : "https,tls,tcp,crypto")
+        let restrictions = "protocol_whitelist=[" + protocols + "]"
+        var settings = [("config","no"),("msg-level","all=no"),("sub-auto","no"),("audio-file-auto","no"),("tls-verify","yes"),
+                        ("network-timeout","20"),("stream-lavf-o",restrictions),("demuxer-lavf-o",restrictions)]
+        if !local {
+            guard let roots = verifiedRoots else { throw Failure.trust }
+            settings.append(("tls-ca-file",roots.path))
+        }
+        if !local, let agent = stream.userAgent { settings.append(("user-agent",agent)) }
+        return (local ? url.path : url.absoluteString,settings)
+    }
+    private func configure(_ stream:Stream) async throws {
+        let shared = try Self.reading(stream)
         for _ in 0..<50 {
             if surface.bounds.width > 1 && surface.bounds.height > 1 && surface.window != nil { break }
             try await Task.sleep(for:.milliseconds(100))
@@ -255,24 +269,14 @@ struct Track:Identifiable,Equatable {
         guard surface.metal.superlayer != nil else { throw Failure.setup }
         var wid = Int64(Int(bitPattern:Unmanaged.passUnretained(surface.metal).toOpaque()))
         guard mpv_set_option(mpv,"wid",MPV_FORMAT_INT64,&wid) >= 0 else { throw Failure.setup }
-        let protocols = local ? "file,crypto" : (plain ? "http,https,tls,tcp,crypto" : "https,tls,tcp,crypto")
-        let restrictions = "protocol_whitelist=[" + protocols + "]"
-        var settings = [("config","no"),("vo","gpu-next"),("gpu-api","vulkan"),("gpu-context","moltenvk"),
-                        ("hwdec","videotoolbox"),("keep-open","yes"),("pause","yes"),("msg-level","all=no"),
-                        ("sub-auto","no"),("audio-file-auto","no"),("tls-verify","yes"),("network-timeout","20"),
-                        ("stream-lavf-o",restrictions),("demuxer-lavf-o",restrictions)]
-        if !local {
-            guard let roots = Self.verifiedRoots else { throw Failure.trust }
-            settings.append(("tls-ca-file",roots.path))
-        }
-        if !local, let agent = stream.userAgent { settings.append(("user-agent",agent)) }
-        for (key,value) in settings {
+        let own = [("vo","gpu-next"),("gpu-api","vulkan"),("gpu-context","moltenvk"),("hwdec","videotoolbox"),("keep-open","yes"),("pause","yes")]
+        for (key,value) in shared.settings + own {
             let status = mpv_set_option_string(mpv,key,value)
             guard status >= 0 else { errorCode = status; throw Failure.setup }
         }
         guard mpv_initialize(mpv) >= 0 else { throw Failure.setup }
         mpv_request_log_messages(mpv,"warn")
-        try open(local ? url.path : url.absoluteString)
+        try open(shared.path)
     }
 
     private func poll() throws {
@@ -495,6 +499,7 @@ enum TimelineTravel {
 struct TravelBar:View {
     @ObservedObject var engine:PlaybackSession
     @Binding var dragging:Bool
+    let peek:Peek
     @State private var anchor:Double?
     @State private var preview = 0.0
     @State private var resume = false
@@ -506,6 +511,7 @@ struct TravelBar:View {
         guard anchor != nil else { return }
         anchor = nil
         dragging = false
+        peek.rest()
         if let destination { engine.seek(destination,resume:resume && allowPlay) }
         else { engine.pause(!resume || !allowPlay) }
     }
@@ -529,9 +535,17 @@ struct TravelBar:View {
             .frame(maxWidth:.infinity,maxHeight:.infinity)
             .overlay(alignment:.topLeading) {
                 if dragging {
-                    Text(timestamp(shown)).font(.headline.monospacedDigit()).frame(width:96,height:40)
-                        .background(.regularMaterial,in:Capsule())
-                        .offset(x:min(max(0,x-48),max(0,width-96)),y:-35).allowsHitTesting(false)
+                    let card = peek.picture == nil ? 96.0 : 200.0
+                    VStack(spacing:6) {
+                        if let picture = peek.picture {
+                            Image(decorative:picture,scale:1).resizable().scaledToFit().frame(width:card)
+                                .clipShape(RoundedRectangle(cornerRadius:12))
+                                .overlay { RoundedRectangle(cornerRadius:12).stroke(.white.opacity(0.3)) }
+                        }
+                        Text(timestamp(shown)).font(.headline.monospacedDigit()).frame(width:96,height:40).background(.regularMaterial,in:Capsule())
+                    }
+                    .fixedSize().frame(width:card,height:0,alignment:.bottom)
+                    .offset(x:min(max(0,x-card/2),max(0,width-card)),y:4).allowsHitTesting(false)
                 }
             }
             .contentShape(Rectangle())
@@ -546,6 +560,7 @@ struct TravelBar:View {
                     }
                     preview = TimelineTravel.destination(start:anchor ?? engine.position,dx:motion.translation.width,
                                                          width:width,duration:engine.duration)
+                    peek.show(preview)
                 }
                 .onEnded { motion in
                     guard let anchor else { return }

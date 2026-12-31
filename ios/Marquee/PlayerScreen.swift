@@ -26,6 +26,7 @@ struct PlayerScreen:View {
     @State private var feedback = ""
     @State private var feedbackID = 0
     @State private var fill = false
+    @State private var peek = Peek()
     @State private var hideAfter = Date.distantFuture
 
     init(first:PlayItem) {
@@ -63,7 +64,12 @@ struct PlayerScreen:View {
         .sheet(item:$panel) { sheet($0) }
         .task(id:attempt) { await begin() }
         .task { await watch() }
-        .onChange(of:engine.ready) { reveal() }
+        .onChange(of:engine.ready) {
+            reveal()
+            // A second reader costs data, so on cellular only a kept copy has pictures
+            let shows = engine.ready && !item.live && (stream?.url.isFileURL == true || !store.cellular)
+            peek.ready(shows ? stream : nil,engine.duration)
+        }
         .onChange(of:engine.playing) { reveal(); UIApplication.shared.isIdleTimerDisabled = engine.playing }
         .onChange(of:dragging) { reveal() }
         .onChange(of:panel) { engine.hold(false); reveal() }
@@ -76,6 +82,7 @@ struct PlayerScreen:View {
             UIApplication.shared.isIdleTimerDisabled = false
             store.downloads.playing = nil
             engine.close()
+            peek.close()
             turn(.portrait)
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
             if !item.live { Task { await store.loadResumes() } }
@@ -208,7 +215,7 @@ struct PlayerScreen:View {
             VStack {
                 Spacer()
                 if item.live { Label("Live",systemImage:"circle.fill").font(.footnote.bold()).foregroundStyle(Look.down).frame(height:64) }
-                else if engine.seekable { TravelBar(engine:engine,dragging:$dragging) }
+                else if engine.seekable { TravelBar(engine:engine,dragging:$dragging,peek:peek) }
                 else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted).frame(height:50) }
             }.padding(.horizontal,20)
             HStack(spacing:36) {

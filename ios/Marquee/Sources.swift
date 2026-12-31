@@ -47,7 +47,7 @@ struct SourceList:View {
                 if !ranked.best.isEmpty {
                     Text("Sharp enough for this screen, light enough to start fast.").font(.footnote).foregroundStyle(Look.muted)
                 } else if !finder.busy {
-                    Text(ranked.count == 0 ? "None of your add-ons has this one." : "Nothing here suits this \(name) well. The rest are below.").font(.subheadline).foregroundStyle(Look.muted)
+                    Text(ranked.count == 0 ? "No add-on gave a source. What each one said is below." : "Nothing here suits this \(name) well. The rest are below.").font(.subheadline).foregroundStyle(Look.muted)
                 }
                 rows(ranked.best,ranked)
                 let rest = ranked.count - ranked.best.count

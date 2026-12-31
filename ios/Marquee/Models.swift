@@ -433,6 +433,8 @@ struct ProgressEntry: Codable {
     let position, duration: Double
     let last_watched: Double?
     let content_type: String?
+    /// "8 min left", said the same way everywhere
+    var left:String { spell(max(1,Int(((duration-position)/60000).rounded()))) + " left" }
 }
 struct LibraryEntry: Decodable {
     let content_id, content_type, name: String

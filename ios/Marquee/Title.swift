@@ -51,7 +51,7 @@ struct TitleScreen:View {
             ToolbarItem(placement:.topBarTrailing) { ShareLink(item:movie.name).tint(Look.text) }
             ToolbarItem(placement:.topBarTrailing) {
                 Menu("More",systemImage:"ellipsis") {
-                    Button(store.seen(video) ? "Mark as not watched" : "Mark as watched",systemImage:"eye") { store.setSeen(video,!store.seen(video)) }.disabled(waits)
+                    Button(store.seen(video) ? "Mark as not watched" : "Mark as watched",systemImage:"eye") { store.setSeen(movie,picked,!store.seen(video)) }.disabled(waits)
                     if show {
                         let on = store.account.following?.contains(movie.id) == true
                         Button(on ? "Stop keeping next episodes" : "Keep next episodes ready",systemImage:on ? "xmark" : "arrow.down.to.line") { store.follow(movie,!on) }
@@ -184,12 +184,12 @@ struct EpisodeRow:View {
         .padding(10).background(on ? Look.raised : .clear,in:RoundedRectangle(cornerRadius:16))
         .opacity(episode.aired ? 1 : 0.5)
         .contextMenu {
-            Button(store.seen(episode.id) ? "Mark as not watched" : "Mark as watched",systemImage:"eye") { store.setSeen(episode.id,!store.seen(episode.id)) }
+            Button(store.seen(episode.id) ? "Mark as not watched" : "Mark as watched",systemImage:"eye") { store.setSeen(movie,episode,!store.seen(episode.id)) }
         }
     }
     private func detail(_ spot:ProgressEntry?) -> String {
         if !episode.aired, let day = episode.released?.prefix(10) { return "Airs \(day)" }
-        let state = spot.flatMap { $0.position > 0 ? "\(spell(max(1,Int(($0.duration-$0.position)/60000)))) left" : nil } ?? (store.seen(episode.id) ? "Watched" : nil)
+        let state = spot.flatMap { $0.position > 0 ? $0.left : nil } ?? (store.seen(episode.id) ? "Watched" : nil)
         return [state,episode.overview].compactMap { $0 }.joined(separator:". ")
     }
 }

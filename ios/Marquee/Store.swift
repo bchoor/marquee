@@ -19,8 +19,7 @@ struct Resume:Identifiable {
     var id:String { movie.id }
     var part:Double { entry.duration > 0 ? entry.position/entry.duration : 0 }
     var note:String {
-        let left = Int(((entry.duration-entry.position)/60000).rounded())
-        let time = entry.position > 0 && left > 0 ? spell(left) + " left" : nil
+        let time = entry.position > 0 && entry.duration > entry.position ? entry.left : nil
         return [episode?.code,time ?? (entry.position > 0 ? nil : "Up next")].compactMap { $0 }.joined(separator:" · ")
     }
 }
@@ -196,14 +195,23 @@ struct Resume:Identifiable {
         if saved(movie) { account.saved.removeAll { $0.id == movie.id } } else { account.saved.insert(slim,at:0) }
     }
     func seen(_ video:String) -> Bool { account.watched?.contains(video) == true }
-    func setSeen(_ video:String,_ on:Bool) {
-        var all = account.watched ?? []
-        if on { all.insert(video) } else { all.remove(video) }
-        // A finished title has no spot to go back to, so the next episode comes up
-        if on, let (title,_) = account.progress.first(where:{ ($0.value.video_id ?? $0.key) == video }) { account.progress[title] = nil }
-        account.watched = all
+    func setSeen(_ movie:Movie,_ episode:Episode?,_ on:Bool) {
+        let video = episode?.id ?? movie.id
+        var next = account
+        if on { finish(&next,movie,episode) } else { next.watched?.remove(video) }
+        account = next
         downloads.seen(video,on)
         Task { await loadResumes() }
+    }
+    /// Watched to the end: the next episode comes up, or the title leaves Continue watching
+    private func finish(_ to:inout Account,_ movie:Movie,_ episode:Episode?) {
+        to.watched = (to.watched ?? []).union([episode?.id ?? movie.id])
+        // An older episode ticked off later doesn't move the place in the show
+        if let spot = to.progress[movie.id]?.video_id, let episode, spot != episode.id, to.watched?.contains(spot) != true { return }
+        if let up = after(movie,episode) {
+            to.progress[movie.id] = ProgressEntry(content_id:movie.id,video_id:up.id,position:0,duration:0,
+                                                  last_watched:Date().timeIntervalSince1970*1000,content_type:movie.type)
+        } else { to.progress[movie.id] = nil }
     }
     func spot(_ movie:Movie,_ video:String) -> ProgressEntry? {
         account.progress[movie.id].flatMap { ($0.video_id ?? movie.id) == video ? $0 : nil }
@@ -230,10 +238,7 @@ struct Resume:Identifiable {
         let now = Date().timeIntervalSince1970*1000
         // The credits count as the end
         if time >= length*0.95 {
-            next.watched = (next.watched ?? []).union([item.video])
-            if let up = after(item.movie,item.episode) {
-                next.progress[slim.id] = ProgressEntry(content_id:slim.id,video_id:up.id,position:0,duration:0,last_watched:now,content_type:slim.type)
-            } else { next.progress[slim.id] = nil }
+            finish(&next,item.movie,item.episode)
         } else if time > 30 {
             next.progress[slim.id] = ProgressEntry(content_id:slim.id,video_id:item.video,position:time*1000,duration:length*1000,last_watched:now,content_type:slim.type)
         }

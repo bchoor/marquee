@@ -10,18 +10,24 @@ struct Hero<Words:View>:View {
         let wide = width == .regular
         VStack(alignment:.leading,spacing:14) { words }
             .frame(maxWidth:wide ? 460 : .infinity,alignment:.leading)
-            .padding(.horizontal,Look.edge).padding(.top,wide ? 90 : 300)
+            .padding(.horizontal,Look.edge).padding(.top,wide ? 90 : 312)
             .frame(maxWidth:.infinity,alignment:.leading)
             .background(alignment:.top) {
                 Art(address:movie.background ?? movie.poster,pixels:wide ? 2200 : 1400)
-                    .frame(height:wide ? 560 : 520)
+                    .frame(height:wide ? 560 : 440)
+                    // Artwork often carries the title's own lettering, so it is gone where the words begin
                     .overlay {
-                        LinearGradient(stops:[.init(color:Look.page.opacity(0.55),location:0),.init(color:.clear,location:0.28),
-                                              .init(color:Look.page.opacity(0.15),location:0.5),.init(color:Look.page.opacity(0.85),location:0.78),
-                                              .init(color:Look.page,location:1)],startPoint:.top,endPoint:.bottom)
+                        LinearGradient(stops:wide ? [.init(color:Look.page.opacity(0.45),location:0),.init(color:.clear,location:0.3),
+                                                     .init(color:Look.page.opacity(0.6),location:0.75),.init(color:Look.page,location:1)]
+                                                  : [.init(color:Look.page.opacity(0.55),location:0),.init(color:.clear,location:0.25),
+                                                     .init(color:.clear,location:0.45),.init(color:Look.page.opacity(0.94),location:0.72),
+                                                     .init(color:Look.page,location:0.85)],startPoint:.top,endPoint:.bottom)
                     }
                     .overlay {
-                        if wide { LinearGradient(colors:[Look.page.opacity(0.95),Look.page.opacity(0.5),.clear],startPoint:.leading,endPoint:.trailing) }
+                        if wide {
+                            LinearGradient(stops:[.init(color:Look.page.opacity(0.97),location:0),.init(color:Look.page.opacity(0.9),location:0.4),
+                                                  .init(color:.clear,location:0.85)],startPoint:.leading,endPoint:.trailing)
+                        }
                     }
                     .ignoresSafeArea(edges:.top)
             }
@@ -79,7 +85,7 @@ struct HomeScreen:View {
                 NavigationLink(value:up.movie) { Name(movie:up.movie) }.buttonStyle(.plain)
                 Facts(movie:up.movie)
                 if width == .regular, let text = up.movie.description { Text(text).lineLimit(3) }
-                actions(up.movie,up.episode,label:up.entry.position > 0 ? "Resume · " + left(up.entry) : "Play " + (up.episode?.code ?? ""))
+                actions(up.movie,up.episode,label:up.entry.position > 0 ? "Resume · " + up.entry.left : "Play " + (up.episode?.code ?? ""))
             }
         } else if let top = store.shelves.first?.movies.first {
             Hero(movie:top) {
@@ -97,7 +103,6 @@ struct HomeScreen:View {
             Notice(icon:"puzzlepiece.extension",title:"Nothing to show yet",text:"None of this account’s add-ons answered. Pull down to try again.").padding(.top,220)
         }
     }
-    private func left(_ entry:ProgressEntry) -> String { spell(max(1,Int((entry.duration-entry.position)/60000))) + " left" }
     private func actions(_ movie:Movie,_ episode:Episode?,label:String) -> some View {
         HStack(spacing:10) {
             Button { store.play(movie,episode) } label: { Label(label,systemImage:"play.fill") }

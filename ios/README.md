@@ -60,7 +60,8 @@ MPVKit 1.1.1 is pinned by revision. Swift Package Manager downloads libmpv, FFmp
 
 - Drag the timeline, double tap a side to skip ten seconds, or hold for double speed.
 - Automatic language picks English audio, forced English subtitles with it, and full English subtitles otherwise. A pick in the player is kept.
-- Picture in Picture, AirPlay video and pictures while scrubbing are not in yet.
+- Dragging shows a picture of that moment. A second, silent player makes it from key frames, opened at the first drag. On cellular only a downloaded copy has pictures.
+- Picture in Picture and AirPlay video are not in yet.
 
 ## Live TV
 

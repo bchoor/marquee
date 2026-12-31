@@ -9,15 +9,15 @@ struct Screen:Sendable {
     let pad:Bool
     /// Lines of picture a 16:9 video can use here
     let lines:Double
-    let hdr,av1:Bool
+    // Asking the system takes a while, so it happens at the first ranking, off the screen thread
+    static let hdr = AVPlayer.eligibleForHDRPlayback
+    static let av1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
 
     @MainActor static let here:Screen = {
         let size = UIScreen.main.nativeBounds.size
         let long = max(size.width,size.height), short = min(size.width,size.height)
         let pad = UIDevice.current.userInterfaceIdiom == .pad
-        return Screen(name:pad ? "iPad" : "iPhone",pad:pad,lines:min(short,long*9/16),
-                      hdr:AVPlayer.eligibleForHDRPlayback,
-                      av1:VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1))
+        return Screen(name:pad ? "iPad" : "iPhone",pad:pad,lines:min(short,long*9/16))
     }()
 }
 
@@ -99,7 +99,7 @@ enum Ranking {
         let codec = row.codec?.replacingOccurrences(of:".",with:"") ?? ""
         let av1 = codec == "AV1", hevc = ["HEVC","H265","X265"].contains(codec)
         // Every device that runs this app decodes HEVC and H.264 in hardware; AV1 depends on the chip
-        if row.extraHeaders || (av1 && !screen.av1) { return .other(.hard) }
+        if row.extraHeaders || (av1 && !Screen.av1) { return .other(.hard) }
         var keeping = false
         if case .keep = purpose { keeping = true }
         // A live-style playlist can't be stored as one file
@@ -122,7 +122,7 @@ enum Ranking {
         let needed = 8*pow(min(lines,screen.lines)/1080,1.5)
         let look = sharp*(1-exp(-2*worth/needed))
         var score = 100*look - (keeping ? 15 : 90)*rate/cap
-        if screen.hdr, let picture = row.picture, picture != "SDR" { score += picture == "DV" ? 3.5 : 3 }
+        if Screen.hdr, let picture = row.picture, picture != "SDR" { score += picture == "DV" ? 3.5 : 3 }
         if row.instant { score += 6 }
         return .fits(score)
     }
