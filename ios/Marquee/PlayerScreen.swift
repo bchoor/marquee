@@ -71,6 +71,7 @@ struct PlayerScreen:View {
         .task { await watch() }
         .onChange(of:engine.ready) {
             reveal()
+            if engine.ready { store.started(item,engine.position,engine.duration) }
             // A second reader costs data, so on cellular only a kept copy has pictures
             let shows = engine.ready && !item.live && (stream?.url.isFileURL == true || !store.cellular)
             peek.ready(shows ? stream : nil,engine.duration)
@@ -80,14 +81,14 @@ struct PlayerScreen:View {
         .onChange(of:panel) { engine.hold(false); reveal() }
         .onChange(of:phase) {
             if phase == .active { floating.wake() }
-            else { engine.hold(false); if floating.step == .off { engine.pause(true) }; remember() }
+            else { engine.hold(false); if floating.step == .off { engine.pause(true) }; remember(leaving:true) }
         }
         .onChange(of:engine.position) { floating.follow() }
         .onChange(of:engine.failure) { floating.close(); tryNext() }
         .task(id:feedbackID) { do { try await Task.sleep(for:.milliseconds(800)); feedback = "" } catch {} }
         .onAppear { turn(.landscape) }
         .onDisappear {
-            remember()
+            remember(leaving:true)
             UIApplication.shared.isIdleTimerDisabled = false
             store.downloads.playing = nil
             floating.close()
@@ -95,7 +96,7 @@ struct PlayerScreen:View {
             peek.close()
             turn(.portrait)
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
-            if !item.live { Task { await store.loadResumes() } }
+            if !item.live { Task { await store.loadResumes(); await store.refresh() } }
         }
     }
 
@@ -125,7 +126,7 @@ struct PlayerScreen:View {
         attempt = Try(video:item.video,index:attempt.index,again:attempt.again+1,start:spot)
     }
     private func open(_ episode:Episode) {
-        remember()
+        remember(leaving:true)
         panel = nil
         floating.close()
         engine.reset()
@@ -133,9 +134,9 @@ struct PlayerScreen:View {
         item = PlayItem(movie:item.movie,episode:episode,streams:store.local(episode.id).map { [$0] } ?? [])
         attempt = Try(video:episode.id)
     }
-    private func remember() {
+    private func remember(leaving:Bool = false) {
         guard engine.duration > 1, engine.position > 0 else { return }
-        store.remember(item,engine.position,engine.duration)
+        store.remember(item,engine.position,engine.duration,leaving:leaving)
     }
     private func watch() async {
         var ticks = 0

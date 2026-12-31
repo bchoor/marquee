@@ -75,6 +75,17 @@ struct Resume:Identifiable {
     let downloads = Shelfkeeper()
     private var whole = [String:Movie]()
     private var saving:Task<Void,Never>?
+    /// The account's service still takes changes from this device
+    private(set) var signedIn = true
+    private(set) var traktName:String?
+    /// Set when an account has to be signed in to again
+    var renewing:Provider?
+    private var telling:Task<Void,Never>?
+    private var edits = 0
+    private var turn = 0
+    private var lastRead = Date.distantPast
+    private var finished:UUID?
+    private var lastSpot = ""
     private let network = NWPathMonitor()
 
     var account:Account {
@@ -108,20 +119,38 @@ struct Resume:Identifiable {
         } catch { phase = .locked }
     }
     func use(_ one:Provider,_ value:Account? = nil) {
-        if let value { accounts[one] = value; keep(value,one) }
+        if var value {
+            // What only this device knows about the profile outlives a new sign-in
+            if let old = accounts[one], old.profile.id == value.profile.id {
+                value.channels = old.channels; value.liveID = old.liveID; value.following = old.following
+            }
+            accounts[one] = value
+            keep(value,one)
+        }
+        // Changes made since the sign-in ended belong to this account only when it is the same one again
+        let again = value != nil && renewing == one
+        let fresh = value != nil && !again
         guard accounts[one] != nil else { return }
         provider = one
         UserDefaults.standard.set(one.rawValue,forKey:"activeProvider")
         shelves = []; resumes = []; whole = [:]
         phase = .open
         page = .home
+        renewing = nil
+        lastRead = fresh ? .now : .distantPast
+        Task { if fresh { await Outbox.shared.forget(one) }; await refresh() }
     }
-    func choose() { phase = .choosing }
-    func cancelChoosing() { if !accounts.isEmpty { phase = .open } }
+    func choose(again:Bool = false) { renewing = again ? provider : nil; phase = .choosing }
+    func cancelChoosing() { renewing = nil; if !accounts.isEmpty { phase = .open } }
     func disconnect() {
         let one = provider, live = account.liveID
         accounts[one] = nil
         keep(nil,one)
+        Task {
+            await Outbox.shared.forget(one)
+            for slot in one.slots { try? await Vault.shared.keep(nil,slot) }
+            await Trakt.shared.leave(one)
+        }
         Task { if let live { try? await LiveFiles.shared.removeProfile(live) }; try? FileManager.default.removeItem(at:Self.homeFile(one)) }
         if let other = accounts.keys.first { use(other) } else { shelves = []; resumes = []; phase = .choosing }
     }
@@ -170,21 +199,97 @@ struct Resume:Identifiable {
         let entries = account.progress.values.sorted { ($0.last_watched ?? 0) > ($1.last_watched ?? 0) }.prefix(20)
         let known = account.recent + account.saved, sources = account.sources, one = provider
         var out = [Resume]()
+        turn += 1
+        let mine = turn
         for entry in entries {
             let basic = known.first { $0.id == entry.content_id }
             let full = await details(basic?.type ?? entry.content_type ?? "movie",entry.content_id,sources)
             guard let movie = full ?? basic, !movie.name.isEmpty else { continue }
-            out.append(Resume(movie:movie,entry:entry,episode:movie.videos?.first { $0.id == entry.video_id }))
-            guard provider == one, !Task.isCancelled else { return }
+            let episode = movie.videos?.first { $0.id == entry.video_id }
+            if entry.done {
+                // Finished elsewhere: the next one is up
+                guard let up = after(movie,episode) else { continue }
+                out.append(Resume(movie:movie,entry:entry.next(up.id),episode:up))
+            } else { out.append(Resume(movie:movie,entry:entry,episode:episode)) }
+            guard provider == one, turn == mine, !Task.isCancelled else { return }
         }
+        guard provider == one, turn == mine else { return }
         resumes = out
     }
     func details(_ type:String,_ id:String,_ sources:[Source]? = nil) async -> Movie? {
         let key = type + "/" + id
-        if let kept = whole[key] { return kept }
+        if let kept = whole[key] { await unpack(kept); return kept }
         guard let found = await API.shared.info(type,id,sources ?? account.sources) else { return nil }
         whole[key] = found
+        await unpack(found)
         return found
+    }
+    /// A show's packed marks can only be read against its episode list
+    private func unpack(_ movie:Movie) async {
+        let one = provider
+        guard let field = account.fields?[movie.id], account.unpacked?[movie.id] != field, let videos = movie.videos, !videos.isEmpty else { return }
+        guard let marks = await Task.detached(operation:{ Marks.watched(field,Marks.order(videos)) }).value,
+              provider == one, account.fields?[movie.id] == field else { return }
+        var next = account
+        next.watched = (next.watched ?? []).subtracting(videos.map(\.id)).union(marks)
+        next.unpacked = (next.unpacked ?? [:]).merging([movie.id:field]) { $1 }
+        account = next
+    }
+
+    // MARK: Sync
+    /// Notes a change for the account and for Trakt, and sends it as soon as they can be reached
+    private func tell(_ what:Change.What,_ movie:Movie,_ episode:Episode? = nil,_ time:Double = 0,_ length:Double = 0) {
+        edits += 1
+        var slim = movie
+        slim.videos = nil
+        let targets:[Change.Target] = what == .started ? [.trakt] : [.account,.trakt]
+        let some = targets.map { Change(to:$0,provider:provider,profile:account.profile.id,what:what,movie:slim,video:episode?.id ?? movie.id,
+                                        season:episode?.season,number:episode?.number,time:time*1000,length:length*1000) }
+        let before = telling
+        // Leaving the app right after a change still sends it
+        var pass = UIBackgroundTaskIdentifier.invalid
+        let end = { if pass != .invalid { UIApplication.shared.endBackgroundTask(pass); pass = .invalid } }
+        pass = UIApplication.shared.beginBackgroundTask { end() }
+        telling = Task {
+            await before?.value
+            await Outbox.shared.add(some)
+            Task { await flush(); end() }
+        }
+    }
+    private func flush() async { await Outbox.shared.flush(accounts.mapValues(\.sources)) }
+    /// Sends what waits, then takes over what changed on other devices
+    func refresh(now:Bool = false) async {
+        guard phase == .open else { return }
+        await telling?.value
+        await flush()
+        let one = provider
+        signedIn = await one.hasPass()
+        traktName = await Trakt.shared.name(one)
+        guard now || Date().timeIntervalSince(lastRead) > 60, playing == nil, provider == one, let held = accounts[one] else { return }
+        lastRead = .now
+        let before = edits
+        // A service that hasn't taken every change yet would bring the old state back
+        var reading:Reading?, trakt:Trakt.Held?
+        if signedIn, await !Outbox.shared.holds(one,.account) {
+            do { reading = one == .nuvio ? try await Nuvio.shared.read(held.profile.id) : try await Stremio.shared.read() }
+            catch { signedIn = await one.hasPass() }
+        }
+        if traktName != nil, await !Outbox.shared.holds(one,.trakt) { trakt = try? await Trakt.shared.read(one,since:held.traktStamp) }
+        guard reading != nil || trakt != nil, before == edits, playing == nil, provider == one, let current = accounts[one] else { return }
+        let next = await Task.detached { [reading,trakt] in current.taking(reading,trakt) }.value
+        guard before == edits, playing == nil, provider == one else { return }
+        account = next
+        await loadResumes()
+    }
+    func leaveTrakt() async {
+        let one = provider
+        await Outbox.shared.forget(one,.trakt)
+        await Trakt.shared.leave(one)
+        guard provider == one else { return }
+        var next = account
+        next.traktSeen = nil; next.traktList = nil; next.traktStamp = nil
+        account = next
+        await refresh(now:true)
     }
 
     // MARK: My List and progress
@@ -192,20 +297,31 @@ struct Resume:Identifiable {
     func toggleSaved(_ movie:Movie) {
         var slim = movie
         slim.videos = nil
-        if saved(movie) { account.saved.removeAll { $0.id == movie.id } } else { account.saved.insert(slim,at:0) }
+        var next = account
+        if saved(movie) { next.unlist(movie.id); tell(.unlisted,movie) } else { next.saved.insert(slim,at:0); tell(.listed,movie) }
+        account = next
     }
-    func seen(_ video:String) -> Bool { account.watched?.contains(video) == true }
+    /// Takes the title off Continue watching, everywhere
+    func drop(_ movie:Movie) {
+        account.progress[movie.id] = nil
+        tell(.dropped,movie)
+        Task { await loadResumes() }
+    }
+    func seen(_ video:String) -> Bool { account.watched?.contains(video) == true || account.traktSeen?.contains(video) == true }
     func setSeen(_ movie:Movie,_ episode:Episode?,_ on:Bool) {
         let video = episode?.id ?? movie.id
         var next = account
-        if on { finish(&next,movie,episode) } else { next.watched?.remove(video) }
+        if on { finish(&next,movie,episode) } else { next.watched?.remove(video); next.traktSeen?.remove(video) }
         account = next
+        tell(on ? .seen : .unseen,movie,episode)
         downloads.seen(video,on)
         Task { await loadResumes() }
     }
     /// Watched to the end: the next episode comes up, or the title leaves Continue watching
     private func finish(_ to:inout Account,_ movie:Movie,_ episode:Episode?) {
         to.watched = (to.watched ?? []).union([episode?.id ?? movie.id])
+        // A watched film leaves My List, as on the TV
+        if movie.type == "movie" { to.unlist(movie.id) }
         // An older episode ticked off later doesn't move the place in the show
         if let spot = to.progress[movie.id]?.video_id, let episode, spot != episode.id, to.watched?.contains(spot) != true { return }
         if let up = after(movie,episode) {
@@ -214,12 +330,15 @@ struct Resume:Identifiable {
         } else { to.progress[movie.id] = nil }
     }
     func spot(_ movie:Movie,_ video:String) -> ProgressEntry? {
-        account.progress[movie.id].flatMap { ($0.video_id ?? movie.id) == video ? $0 : nil }
+        account.progress[movie.id].flatMap { ($0.video_id ?? movie.id) == video && !$0.done ? $0 : nil }
     }
     /// The episode to go on with: the one in progress, else the first unseen one
     func current(_ movie:Movie) -> Episode? {
         let all = movie.videos ?? []
-        if let id = account.progress[movie.id]?.video_id, let match = all.first(where:{ $0.id == id }) { return match }
+        if let entry = account.progress[movie.id], let match = all.first(where:{ $0.id == entry.video_id }) {
+            if !entry.done { return match }
+            if let up = after(movie,match) { return up }
+        }
         let proper = all.filter { ($0.season ?? 0) > 0 && $0.aired }
         return proper.first { !seen($0.id) } ?? proper.first ?? all.first
     }
@@ -227,8 +346,13 @@ struct Resume:Identifiable {
         guard let episode, let all = movie.videos, let i = all.firstIndex(where:{ $0.id == episode.id }), i+1 < all.count, all[i+1].aired else { return nil }
         return all[i+1]
     }
-    func remember(_ item:PlayItem,_ time:Double,_ length:Double) {
+    func started(_ item:PlayItem,_ time:Double,_ length:Double) {
+        if !item.live, length > 60 { tell(.started,item.movie,item.episode,time,length) }
+    }
+    /// The place is kept here as the film plays, and sent on when the player is left
+    func remember(_ item:PlayItem,_ time:Double,_ length:Double,leaving:Bool = false) {
         guard !item.live, length > 60, time.isFinite else { return }
+        let done = time >= length*ProgressEntry.end
         var next = account
         var slim = item.movie
         slim.videos = nil
@@ -237,13 +361,20 @@ struct Resume:Identifiable {
         next.recent = Array(next.recent.prefix(40))
         let now = Date().timeIntervalSince1970*1000
         // The credits count as the end
-        if time >= length*0.95 {
+        if done {
             finish(&next,item.movie,item.episode)
         } else if time > 30 {
             next.progress[slim.id] = ProgressEntry(content_id:slim.id,video_id:item.video,position:time*1000,duration:length*1000,last_watched:now,content_type:slim.type)
         }
         account = next
-        if time >= length*0.95 {
+        if done, finished != item.id {
+            finished = item.id
+            tell(.finished,item.movie,item.episode,time,length)
+        } else if !done, leaving, time > 30, lastSpot != "\(item.id) \(Int(time))" {
+            lastSpot = "\(item.id) \(Int(time))"
+            tell(.spot,item.movie,item.episode,time,length)
+        }
+        if done {
             downloads.seen(item.video,true)
             if next.following?.contains(slim.id) == true { Task { await keepNext(item.movie,after:item.episode) } }
         }

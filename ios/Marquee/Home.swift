@@ -147,8 +147,7 @@ struct ResumeCard:View {
         .contextMenu {
             NavigationLink(value:item.movie) { Label("Go to title",systemImage:"info.circle") }
             Button("Remove from this row",systemImage:"xmark",role:.destructive) {
-                store.account.progress[item.movie.id] = nil
-                Task { await store.loadResumes() }
+                store.drop(item.movie)
             }
         }
     }

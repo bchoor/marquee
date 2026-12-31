@@ -24,9 +24,12 @@ Debug builds open on a stand-in add-on when launched with `-standIn https://loca
 
 ## Accounts
 
-Connect Stremio or Nuvio on first launch and approve the code shown on the service's own site. Settings, Switch or add an account opens the same screen. The app imports the add-ons, list and watch positions once and keeps them in the device keychain.
+Connect Stremio or Nuvio on first launch and approve the code shown on the service's own site. Settings, Switch or add an account opens the same screen. The app imports the add-ons once, and keeps them, the list and the watch positions in the device keychain.
 
-- Changes stay on the device. My List, watched marks and positions are not sent back.
+- My List, watched marks and the place in each title go back to the account, and to Trakt when it is connected in Settings.
+- Changes made offline wait on the device and are sent when the app next opens or returns to the front.
+- Changes made on another device show up when the app opens or comes back after a minute or more.
+- Trakt needs the client ID of your own Trakt app: typed in Settings, or built in with the `MARQUEE_TRAKT_ID` build setting.
 - Disconnect removes the copy on this device and leaves the account alone.
 - A profile PIN is checked when the profile is imported, not on every launch.
 

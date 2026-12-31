@@ -7,6 +7,7 @@ import Foundation
 enum Sample {
     @MainActor static func account() -> Account? {
         let words = CommandLine.arguments
+        if words.contains("-services") { return nil }
         guard let i = words.firstIndex(of:"-standIn"), i+1 < words.count else { return nil }
         let address = words[i+1]
         let sources = address.split(separator:",").enumerated().map { Source(url:String($1),enabled:true,name:"Add-on \($0+1)") }

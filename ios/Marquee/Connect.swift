@@ -12,12 +12,12 @@ struct Connect: View {
     @State private var busy = false
     @State private var message = ""
     @State private var attempt = 0
-    @State private var challenge: AccountLink.Challenge?
+    @State private var challenge: Stremio.Challenge?
     @State private var linking = false
 
     private func chooseProvider(_ source:Provider) {
         message = ""
-        if let saved = accounts[source] { store.use(source,saved) }
+        if accounts[source] != nil, store.renewing != source { store.use(source) }
         else if source == .stremio { linking = true }
         else { attempt += 1 }
     }
@@ -35,14 +35,14 @@ struct Connect: View {
                     }
                 }.buttonStyle(QuietStyle())
             }
-            Text("Your add-ons, list and progress are copied to this device. Changes stay on this device.")
+            Text("Your add-ons, list and progress are copied to this device. What you watch and add here goes back to the account.")
                 .font(.footnote).foregroundStyle(Look.muted)
             if !accounts.isEmpty { Button("Cancel") { store.cancelChoosing() }.font(.headline).foregroundStyle(Look.peach).frame(minHeight:48) }
         }
     }
 
     private func linkAccount() async {
-        let client = AccountLink()
+        let client = Stremio.shared
         do {
             let code = try await client.begin()
             try Task.checkCancellation()
@@ -81,7 +81,7 @@ struct Connect: View {
                                     .frame(maxWidth:.infinity)
                             }.buttonStyle(QuietStyle()).disabled(busy)
                         }
-                        Text("Your add-ons, list and progress will be copied to this device. Changes stay on this device.")
+                        Text("Your add-ons, list and progress will be copied to this device. What you watch and add here goes back to this profile.")
                             .foregroundStyle(Look.muted)
                         if busy { ProgressView() }
                     } else if let ticket {
@@ -108,17 +108,18 @@ struct Connect: View {
             }
         }
         .multilineTextAlignment(.center)
+        .task { if let one = store.renewing { chooseProvider(one) } }
         .task(id:linking) { if linking { await linkAccount() } }
         .task(id:attempt) {
             guard attempt > 0 else { return }
             busy = true
             message = ""
             do {
-                let code = try await API.shared.begin()
+                let code = try await Nuvio.shared.begin()
                 try Task.checkCancellation()
                 ticket = code
                 busy = false
-                let result = try await API.shared.waitForApproval(code)
+                let result = try await Nuvio.shared.waitForApproval(code)
                 try Task.checkCancellation()
                 profiles = result.0
                 locked = result.1
@@ -145,7 +146,7 @@ struct Connect: View {
         message = ""
         Task {
             defer { busy = false }
-            do { store.use(.nuvio,try await API.shared.load(profile,pin:pin)) }
+            do { store.use(.nuvio,try await Nuvio.shared.load(profile,pin:pin)) }
             catch { message = "Could not open this profile. Check your PIN and connection." }
         }
     }

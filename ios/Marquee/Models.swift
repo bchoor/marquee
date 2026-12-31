@@ -433,12 +433,20 @@ struct ProgressEntry: Codable {
     let position, duration: Double
     let last_watched: Double?
     let content_type: String?
+    /// Past the point where the credits count as the end
+    var done:Bool { duration > 0 && position >= duration*ProgressEntry.end }
+    static let end = 0.9
+    /// The place moved on to an episode that hasn't been started
+    func next(_ video:String) -> ProgressEntry {
+        ProgressEntry(content_id:content_id,video_id:video,position:0,duration:0,last_watched:last_watched,content_type:content_type)
+    }
     /// "8 min left", said the same way everywhere
     var left:String { spell(max(1,Int(((duration-position)/60000).rounded()))) + " left" }
 }
 struct LibraryEntry: Decodable {
     let content_id, content_type, name: String
     let poster, background, description, release_info: String?
+    let added_at: Double?
     var movie: Movie {
         Movie(id:content_id,type:content_type,name:name,poster:poster,
               background:background,description:description,releaseInfo:release_info)
@@ -454,6 +462,13 @@ struct Account: Codable {
     var watched: Set<String>? = nil
     /// Shows whose next episodes stay on the device
     var following: Set<String>? = nil
+    /// A Stremio show's packed marks, and the ones already turned into episodes (`Marks`)
+    var fields: [String:String]? = nil
+    var unpacked: [String:String]? = nil
+    /// What Trakt holds, kept apart so one service's answer never wipes the other's
+    var traktSeen: Set<String>? = nil
+    var traktList: [Movie]? = nil
+    var traktStamp: String? = nil
     var channels: [Source] = []
     var liveID:UUID? = UUID()
 }
