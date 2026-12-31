@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import AVFoundation
+import UIKit
+import VideoToolbox
+
+/// What this iPhone or iPad can show and decode, read from the device itself
+struct Screen:Sendable {
+    let name:String
+    let pad:Bool
+    /// Lines of picture a 16:9 video can use here
+    let lines:Double
+    let hdr,av1:Bool
+
+    @MainActor static let here:Screen = {
+        let size = UIScreen.main.nativeBounds.size
+        let long = max(size.width,size.height), short = min(size.width,size.height)
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        return Screen(name:pad ? "iPad" : "iPhone",pad:pad,lines:min(short,long*9/16),
+                      hdr:AVPlayer.eligibleForHDRPlayback,
+                      av1:VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1))
+    }()
+}
+
+enum CopySize:String,CaseIterable,Codable,Sendable {
+    case smaller = "Smaller", balanced = "Balanced", sharper = "Sharper"
+    /// Gigabytes an hour a copy may take
+    func cap(_ screen:Screen) -> Double {
+        switch self {
+        case .smaller: return screen.pad ? 0.8 : 0.65
+        case .balanced: return screen.pad ? 1.6 : 1.2
+        case .sharper: return screen.pad ? 2.8 : 2.0
+        }
+    }
+}
+enum Purpose:Equatable,Sendable {
+    case watch(cellular:Bool)
+    case keep(CopySize)
+    func cap(_ screen:Screen) -> Double {
+        switch self {
+        case .watch(let cellular): return cellular ? 5 : 12
+        case .keep(let size): return size.cap(screen)*8000/3600
+        }
+    }
+}
+
+struct Ranked:Sendable {
+    enum Group:String,CaseIterable,Sendable {
+        case more = "Also a good fit", big = "Bigger than you need", low = "Lower quality", hard = "Harder to play here"
+        var note:String {
+            switch self {
+            case .more: return "Close to the ones above"
+            case .big: return "Made for a TV"
+            case .low: return "Would look soft on this screen, or doesn’t say what it is"
+            case .hard: return "Heavy to decode, or a missing format"
+            }
+        }
+    }
+    var best = [Stream]()
+    var others = [Group:[Stream]]()
+    var all = [Stream]()
+    /// What to play when nothing fits: the lightest file that still decodes here
+    var closest:Stream?
+    var pick:Stream? { best.first ?? closest }
+    var count:Int { all.count }
+}
+
+/// Bang for the buck: how good it looks on this screen, less what it costs in data.
+/// Only measured facts count. Never a title, an add-on or a file name.
+enum Ranking {
+    static func make(_ rows:[Stream],_ purpose:Purpose,_ screen:Screen,minutes:Int?) -> Ranked {
+        var out = Ranked()
+        let cap = purpose.cap(screen)
+        var good = [(Double,Stream)]()
+        for row in rows {
+            switch place(row,purpose,cap,screen,minutes) {
+            case .fits(let score): good.append((score,row))
+            case .other(let group): out.others[group,default:[]].append(row)
+            }
+        }
+        let sorted = good.enumerated().sorted { $0.element.0 == $1.element.0 ? $0.offset < $1.offset : $0.element.0 > $1.element.0 }.map(\.element.1)
+        // Two files of the same size and picture are the same choice twice
+        var seen = Set<String>(), spare = [Stream]()
+        for row in sorted {
+            let same = [row.quality ?? "",row.picture ?? "",row.size ?? row.id.uuidString].joined(separator:"|")
+            if out.best.count < 5 && seen.insert(same).inserted { out.best.append(row) } else { spare.append(row) }
+        }
+        if !spare.isEmpty { out.others[.more] = spare }
+        for group in Ranked.Group.allCases where group != .more {
+            out.others[group]?.sort { ($0.byteCount ?? .max) < ($1.byteCount ?? .max) }
+        }
+        // Nothing fits: the smallest that is only too big, then the largest that is only too soft
+        out.closest = out.others[.big]?.first ?? out.others[.low]?.last { $0.byteCount != nil } ?? out.others[.low]?.last ?? out.others[.hard]?.first
+        out.all = out.best + Ranked.Group.allCases.flatMap { out.others[$0] ?? [] }
+        return out
+    }
+
+    private enum Place { case fits(Double), other(Ranked.Group) }
+    private static func place(_ row:Stream,_ purpose:Purpose,_ cap:Double,_ screen:Screen,_ minutes:Int?) -> Place {
+        let codec = row.codec?.replacingOccurrences(of:".",with:"") ?? ""
+        let av1 = codec == "AV1", hevc = ["HEVC","H265","X265"].contains(codec)
+        // Every device that runs this app decodes HEVC and H.264 in hardware; AV1 depends on the chip
+        if row.extraHeaders || (av1 && !screen.av1) { return .other(.hard) }
+        var keeping = false
+        if case .keep = purpose { keeping = true }
+        // A live-style playlist can't be stored as one file
+        if keeping && row.format == "HLS" { return .other(.hard) }
+        guard let lines = row.lines.map(Double.init) else { return .other(row.remux ? .big : .low) }
+        // A phone or tablet decodes up to 4K
+        if lines > 2160 { return .other(.big) }
+        let sharp = min(1,lines/screen.lines)
+        guard let rate = row.mbps(minutes) else {
+            if row.remux || (keeping && row.byteCount == nil) { return .other(row.remux ? .big : .low) }
+            // Size unknown: usable, but behind every file that says what it costs
+            return sharp >= 0.6 && lines <= 1080 ? .fits(sharp*10) : .other(sharp >= 0.6 ? .big : .low)
+        }
+        if rate > cap { return .other(.big) }
+        // Newer formats carry the same picture in fewer bits
+        let worth = rate*(av1 ? 2 : hevc ? 1.6 : 1)
+        var floor = 0.6
+        if case .keep(let size) = purpose { floor = size == .smaller ? 0.4 : 0.5 }
+        if sharp < floor || worth < 1.6*pow(min(lines,1080)/1080,1.5) { return .other(.low) }
+        let needed = 8*pow(min(lines,screen.lines)/1080,1.5)
+        let look = sharp*(1-exp(-2*worth/needed))
+        var score = 100*look - (keeping ? 15 : 90)*rate/cap
+        if screen.hdr, let picture = row.picture, picture != "SDR" { score += picture == "DV" ? 3.5 : 3 }
+        if row.instant { score += 6 }
+        return .fits(score)
+    }
+}

@@ -38,3 +38,4 @@ even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [Inter](https://github.com/rsms/inter) web fonts for the website (`site/fonts/`, Latin subset from fontsource): SIL Open Font License 1.1.
 - marquee-server's container image (`server/Dockerfile`): Debian bookworm base packages, under their own licences.
 - marquee-server's admin page (`server/ui/`) bundles React, TanStack Query, TanStack Router and @columenlabs/lumen-ui: MIT.
+- iOS MediaRoots.pem is the unmodified [curl Mozilla CA extract](https://curl.se/docs/caextract.html) of December 3, 2026. Mozilla contributors, [MPL 2.0](LICENSES/MPL-2.0.txt). The PEM is distributed in source form with the app.

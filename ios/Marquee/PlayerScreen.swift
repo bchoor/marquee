@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import AVFAudio
+import SwiftUI
+
+struct PlayerScreen:View {
+    let first:PlayItem
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @StateObject private var engine = PlaybackSession()
+    enum Panel:String,Identifiable {
+        case tracks = "Audio and subtitles", episodes = "Episodes", stats = "Stats", speed = "Speed"
+        var id:String { rawValue }
+    }
+    /// One opening of one source. A new value starts the engine again.
+    struct Try:Hashable { var video:String; var index = 0; var again = 0; var start:Double? }
+    @State private var item:PlayItem
+    @State private var attempt:Try
+    @State private var finder = Finder()
+    @State private var nothing = false
+    @State private var panel:Panel?
+    @State private var visible = true
+    @State private var dragging = false
+    @State private var feedback = ""
+    @State private var feedbackID = 0
+    @State private var fill = false
+    @State private var hideAfter = Date.distantFuture
+
+    init(first:PlayItem) {
+        self.first = first
+        _item = State(initialValue:first)
+        _attempt = State(initialValue:Try(video:first.video))
+    }
+    private var stream:Stream? { item.streams.indices.contains(attempt.index) ? item.streams[attempt.index] : nil }
+    private var next:Episode? { store.after(item.movie,item.episode) }
+    private var ending:Bool { engine.ready && engine.duration > 300 && engine.position > engine.duration*0.96 }
+    private var showing:Bool { visible || voiceOver || dragging }
+    private var inset:CGFloat { PlayerChrome.top(height == .compact) }
+
+    var body:some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            CanvasView(surface:engine.surface,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill)
+                .id(attempt).ignoresSafeArea().allowsHitTesting(false)
+            if nothing { trouble("No source found",item.live ? "" : "None of your add-ons has this one right now.") }
+            else if let failure = engine.failure { trouble("This one won’t play",failure) }
+            else if engine.ready {
+                touch.ignoresSafeArea().accessibilityHidden(true)
+                if showing { controls.transition(.opacity) }
+                if engine.buffering { ProgressView().controlSize(.large).offset(y:70).allowsHitTesting(false) }
+                if engine.boosted || !feedback.isEmpty {
+                    Text(engine.boosted ? "2×" : feedback).font(.headline).padding(.horizontal,16).padding(.vertical,10)
+                        .background(Look.surface.opacity(0.9),in:Capsule()).offset(y:-90).allowsHitTesting(false)
+                }
+            } else { opening }
+        }
+        .animation(.easeOut(duration:0.18),value:showing)
+        .overlay(alignment:.top) { toolbar }
+        .overlay(alignment:.bottomTrailing) { if ending, let next { nextButton(next) } }
+        .foregroundStyle(Look.text).tint(Look.accent).preferredColorScheme(.dark).statusBarHidden(!showing || height == .compact).persistentSystemOverlays(showing ? .automatic : .hidden)
+        .sheet(item:$panel) { sheet($0) }
+        .task(id:attempt) { await begin() }
+        .task { await watch() }
+        .onChange(of:engine.ready) { reveal() }
+        .onChange(of:engine.playing) { reveal(); UIApplication.shared.isIdleTimerDisabled = engine.playing }
+        .onChange(of:dragging) { reveal() }
+        .onChange(of:panel) { engine.hold(false); reveal() }
+        .onChange(of:phase) { if phase != .active { engine.hold(false); engine.pause(true); remember() } }
+        .onChange(of:engine.failure) { tryNext() }
+        .task(id:feedbackID) { do { try await Task.sleep(for:.milliseconds(800)); feedback = "" } catch {} }
+        .onAppear { turn(.landscape) }
+        .onDisappear {
+            remember()
+            UIApplication.shared.isIdleTimerDisabled = false
+            store.downloads.playing = nil
+            engine.close()
+            turn(.portrait)
+            try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+            if !item.live { Task { await store.loadResumes() } }
+        }
+    }
+
+    // MARK: Flow
+    private func begin() async {
+        nothing = false
+        if item.streams.isEmpty {
+            await finder.find(item.movie,item.episode,store.account.sources,store.purpose)
+            guard !Task.isCancelled else { return }
+            let ranked = finder.ranked
+            item.streams = ranked.best.isEmpty ? [ranked.closest].compactMap { $0 } : ranked.best
+        }
+        guard let stream else { nothing = true; return }
+        store.downloads.playing = item.video
+        let spot = store.spot(item.movie,item.video)
+        await engine.start(stream,at:attempt.start ?? (spot?.position ?? 0)/1000,paused:false)
+    }
+    /// A source that never showed a picture gives way to the next best one
+    private func tryNext() {
+        guard engine.failure != nil, engine.duration == 0, attempt.index+1 < min(3,item.streams.count) else { return }
+        engine.reset()
+        attempt = Try(video:item.video,index:attempt.index+1)
+    }
+    private func again() {
+        let spot = engine.position > 0 ? engine.position : nil
+        engine.reset()
+        attempt = Try(video:item.video,index:attempt.index,again:attempt.again+1,start:spot)
+    }
+    private func open(_ episode:Episode) {
+        remember()
+        panel = nil
+        engine.reset()
+        fill = false
+        item = PlayItem(movie:item.movie,episode:episode,streams:store.local(episode.id).map { [$0] } ?? [])
+        attempt = Try(video:episode.id)
+    }
+    private func remember() {
+        guard engine.duration > 1, engine.position > 0 else { return }
+        store.remember(item,engine.position,engine.duration)
+    }
+    private func watch() async {
+        var ticks = 0
+        while !Task.isCancelled {
+            do { try await Task.sleep(for:.milliseconds(300)) } catch { return }
+            if visible && !dragging && !engine.boosted && panel == nil && engine.playing && Date() > hideAfter { visible = false }
+            ticks += 1
+            // The spot survives a crash or a dead battery
+            if ticks % 50 == 0 && engine.playing && !ending { remember() }
+        }
+    }
+    private func reveal() { visible = true; hideAfter = Date().addingTimeInterval(4) }
+    private func turn(_ way:UIInterfaceOrientationMask) {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        Launch.turns = way
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            var top = scene.keyWindow?.rootViewController
+            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+            top?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations:way))
+        }
+    }
+    private func skip(_ seconds:Double) {
+        guard engine.seekable && !dragging && !item.live else { return }
+        if showing { reveal() }
+        engine.seek(engine.position + seconds)
+        feedback = seconds > 0 ? "+10 s" : "-10 s"
+        feedbackID += 1
+    }
+
+    // MARK: Pieces
+    private var opening:some View {
+        ZStack {
+            Art(address:item.episode?.thumbnail ?? item.movie.background,pixels:1400).opacity(0.35).ignoresSafeArea()
+            VStack(spacing:14) {
+                ProgressView().controlSize(.large)
+                Text(item.streams.isEmpty ? "Finding the best source for this \(Screen.here.name)" : "Opening").font(.subheadline)
+            }
+        }
+    }
+    private func trouble(_ title:String,_ text:String) -> some View {
+        VStack(spacing:14) {
+            Notice(icon:"exclamationmark.triangle",title:title,text:text)
+            HStack(spacing:10) {
+                if !nothing { Button("Try again",action:again).buttonStyle(PlayStyle(wide:false)) }
+                if attempt.index+1 < item.streams.count {
+                    Button("Next source") { engine.reset(); attempt = Try(video:item.video,index:attempt.index+1) }.buttonStyle(QuietStyle())
+                }
+            }
+        }
+    }
+    private func round(_ label:String,_ icon:String,size:CGFloat = PlayerChrome.button,_ action:@escaping () -> Void) -> some View {
+        Button { reveal(); action() } label: {
+            Image(systemName:icon).font(size > 60 ? .largeTitle : .title3).frame(width:size,height:size)
+                .background(Look.raised.opacity(0.75),in:Circle()).overlay(Circle().stroke(Look.line)).contentShape(Circle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
+    }
+    private var toolbar:some View {
+        HStack(spacing:12) {
+            if showing || !engine.ready {
+                round("Close","xmark") { engine.hold(false); dismiss() }.accessibilityIdentifier("player-close")
+                VStack(alignment:.leading,spacing:1) {
+                    Text(item.movie.name).font(.headline).lineLimit(1)
+                    if let episode = item.episode { Text(episode.code + " · " + episode.title).font(.subheadline).foregroundStyle(Look.muted).lineLimit(1) }
+                }.allowsHitTesting(false)
+                Spacer(minLength:0)
+                if engine.ready {
+                    round(fill ? "Fit" : "Fill",fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fill.toggle() }
+                    round("Audio and subtitles","captions.bubble") { panel = .tracks }.accessibilityIdentifier("tracks")
+                    if item.episode != nil { round("Episodes","list.bullet") { panel = .episodes } }
+                    if !item.live {
+                        Menu {
+                            Button("Speed",systemImage:"speedometer") { panel = .speed }
+                            Button("Stats",systemImage:"chart.bar") { panel = .stats }
+                        } label: {
+                            Image(systemName:"ellipsis").font(.title3).frame(width:PlayerChrome.button,height:PlayerChrome.button)
+                                .background(Look.raised.opacity(0.75),in:Circle()).overlay(Circle().stroke(Look.line))
+                        }.accessibilityLabel("More")
+                    }
+                }
+            }
+        }.padding(.horizontal,16).padding(.top,inset)
+    }
+    private var controls:some View {
+        ZStack {
+            LinearGradient(colors:[.black.opacity(0.75),.clear,.clear,.black.opacity(0.8)],startPoint:.top,endPoint:.bottom)
+                .ignoresSafeArea().allowsHitTesting(false)
+            VStack {
+                Spacer()
+                if item.live { Label("Live",systemImage:"circle.fill").font(.footnote.bold()).foregroundStyle(Look.down).frame(height:64) }
+                else if engine.seekable { TravelBar(engine:engine,dragging:$dragging) }
+                else { Text("This source can’t be scrubbed").font(.footnote).foregroundStyle(Look.muted).frame(height:50) }
+            }.padding(.horizontal,20)
+            HStack(spacing:36) {
+                if !item.live { round("Back 10 seconds","gobackward.10",size:56) { skip(-10) }.disabled(!engine.seekable) }
+                round(engine.playing ? "Pause" : "Play",engine.playing ? "pause.fill" : "play.fill",size:78) { engine.toggle() }
+                if !item.live { round("Forward 10 seconds","goforward.10",size:56) { skip(10) }.disabled(!engine.seekable) }
+            }.opacity(dragging ? 0 : 1)
+        }
+    }
+    private func nextButton(_ next:Episode) -> some View {
+        Button { open(next) } label: { Label("Next: " + next.code,systemImage:"forward.end.fill") }
+            .buttonStyle(PlayStyle(wide:false)).padding(.trailing,24).padding(.bottom,96)
+    }
+    private var touch:VideoTouch {
+        VideoTouch(top:inset,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill,shieldCenter:showing,toggle:{
+            if visible { visible = false } else { reveal() }
+        },skip:skip,hold:{ state in
+            if state == .began && !item.live { engine.hold(true) }
+            if [.ended,.cancelled,.failed].contains(state) { engine.hold(false) }
+        })
+    }
+
+    // MARK: Panels
+    private func sheet(_ page:Panel) -> some View {
+        NavigationStack {
+            List {
+                switch page {
+                case .speed:
+                    ForEach(["0.5","1","1.25","1.5","2"],id:\.self) { speed in
+                        pick(speed + "×",on:Double(engine.metrics["speed"] ?? "") == Double(speed)) { engine.hold(false); engine.set("speed",speed); panel = nil }
+                    }
+                case .tracks:
+                    ForEach(["audio","sub"],id:\.self) { kind in
+                        Section(kind == "audio" ? "Audio" : "Subtitles") {
+                            let now = engine.metrics[kind == "audio" ? "aid" : "sid"]
+                            if kind == "sub" { pick("Off",on:now == "no") { engine.choose(kind,"off") } }
+                            ForEach(engine.tracks.filter { $0.type == kind }) { track in pick(track.name,on:track.id == now) { engine.choose(kind,track.key) } }
+                            Button("Choose for me") { engine.choose(kind,"") }.foregroundStyle(Look.peach)
+                        }
+                    }
+                case .episodes:
+                    ForEach((item.movie.videos ?? []).filter { $0.season == item.episode?.season && $0.aired }) { episode in
+                        Button { open(episode) } label: {
+                            HStack(spacing:12) {
+                                Art(address:episode.thumbnail,title:episode.code,pixels:420).frame(width:112,height:64).clipShape(RoundedRectangle(cornerRadius:8))
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text("\(episode.number ?? 0) · \(episode.title)").font(.subheadline.weight(.semibold)).lineLimit(2)
+                                    if let kept = store.downloads.item(episode.id) { Text(kept.ready ? "On device" : "Downloading").font(.footnote).foregroundStyle(kept.ready ? Look.go : Look.muted) }
+                                }
+                            }
+                        }.listRowBackground(episode.id == item.episode?.id ? Look.raised : Look.surface)
+                    }
+                case .stats:
+                    ForEach(Self.fields,id:\.0) { key,name in LabeledContent(name,value:engine.metrics[key] ?? "Unknown") }
+                    LabeledContent("Stalls",value:String(engine.stalls))
+                    if let stream { LabeledContent("Source",value:stream.label) }
+                }
+            }
+            .sheetList().navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { panel = nil } }
+        }.foregroundStyle(Look.text).presentationDetents([.medium,.large])
+    }
+    private func pick(_ name:String,on:Bool,_ run:@escaping () -> Void) -> some View {
+        Button(action:run) { HStack { Text(name); Spacer(); if on { Image(systemName:"checkmark").foregroundStyle(Look.accent) } } }.foregroundStyle(Look.text)
+    }
+    private static let fields = [("file-format","Container"),("video-codec","Video"),("width","Width"),("height","Height"),
+                                 ("container-fps","Frames a second"),("video-bitrate","Video bits a second"),("hwdec-current","Hardware decoder"),
+                                 ("audio-codec","Audio"),("frame-drop-count","Dropped frames"),("demuxer-cache-duration","Seconds buffered")]
+}
