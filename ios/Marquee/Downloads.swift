@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 import Observation
+import UIKit
 
 /// One film or episode kept on this device
 struct Download:Codable,Identifiable,Equatable {
-    enum State:Codable,Equatable { case running, paused, ready, failed(String) }
+    enum State:Codable,Equatable { case running, paused, shrinking, ready, failed(String) }
     let id:String
     let movie:Movie
     let episode:Episode?
@@ -21,6 +22,13 @@ struct Download:Codable,Identifiable,Equatable {
     var watched:Date?
     /// Kept until the person removes it
     var pinned = false
+    /// Gigabytes an hour to shrink to after the download
+    var goal:Double?
+    var shrunk:Double?
+    /// What shrinking did
+    var note:String?
+    /// How far the step it is in has come
+    var part:Double { state == .shrinking || file != nil ? shrunk ?? 0 : bytes > 0 ? Double(received)/Double(bytes) : 0 }
     var ready:Bool { state == .ready }
     var name:String { episode.map { movie.name + " · " + $0.code } ?? movie.name }
 }
@@ -172,6 +180,10 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     /// What is being played is never removed
     var playing:String? { didSet { if playing != oldValue { tidy() } } }
     var problem:String?
+    @ObservationIgnored private let desk = ShrinkDesk()
+    @ObservationIgnored private var tries = [String:Int]()
+    /// Shrinking is held back until there is power for it
+    private(set) var resting = false
     static let rulesKey = "downloads.rules"
 
     init() {
@@ -196,9 +208,13 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         guard !loaded else { return }
         items = await Transfers.shared.read()
         let held = await Transfers.shared.running()
+        NotificationCenter.default.addObserver(forName:UIDevice.batteryStateDidChangeNotification,object:nil,queue:.main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.shrink() }
+        }
         for item in items where item.state == .running && !held.contains(item.id) { Transfers.shared.start(item) }
         loaded = true
         tidy()
+        shrink()
         for await event in Transfers.shared.events { take(event) }
     }
     private func change(_ id:String,save:Bool = true,_ edit:(inout Download) -> Void) {
@@ -212,17 +228,18 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
             change(id,save:false) { $0.received = got; if whole > 0 { $0.bytes = whole } }
         case .done(let id,let file,let size):
             guard item(id) != nil else { Transfers.shared.delete([file]); return }
-            change(id) { $0.state = .ready; $0.file = file; $0.bytes = size; $0.received = size; $0.link = nil; $0.agent = nil }
+            change(id) { $0.state = $0.goal == nil ? .ready : .shrinking; $0.file = file; $0.bytes = size; $0.received = size; $0.link = nil; $0.agent = nil }
             tidy()
+            shrink()
         case .failed(let id,let why): change(id) { $0.state = .failed(why) }
         case .stopped(let id): change(id) { if $0.state == .running { $0.state = .paused } }
         }
     }
 
     /// Adds a copy, making room first. False when it can't fit without touching a kept one.
-    @discardableResult func add(_ movie:Movie,_ episode:Episode?,_ stream:Stream,size:CopySize,wifiOnly:Bool) -> Bool {
+    @discardableResult func add(_ movie:Movie,_ episode:Episode?,_ stream:Stream,size:CopySize,wifiOnly:Bool,shrinks:Bool = false) -> Bool {
         let id = episode?.id ?? movie.id
-        if let old = item(id), old.ready || old.state == .running { return true }
+        if let old = item(id), old.ready || old.state == .running || old.state == .shrinking { return true }
         remove(id)
         let bytes = stream.byteCount ?? 0
         guard makeRoom(bytes) else {
@@ -231,18 +248,21 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         }
         var slim = movie
         slim.videos = nil
-        let item = Download(id:id,movie:slim,episode:episode,quality:stream.quality,picture:stream.picture,sound:stream.sound,
+        var item = Download(id:id,movie:slim,episode:episode,quality:stream.quality,picture:stream.picture,sound:stream.sound,
                             size:size,wifiOnly:wifiOnly,bytes:bytes,link:stream.url,agent:stream.userAgent)
+        if shrinks { item.goal = size.cap(Screen.here) }
         items.insert(item,at:0)
         Transfers.shared.write(items)
         Transfers.shared.start(item)
         return true
     }
     func pause(_ id:String) {
+        guard let item = item(id) else { return }
         change(id) { $0.state = .paused }
-        Transfers.shared.stop(id,keep:true)
+        if item.state == .shrinking { desk.stop(id) } else { Transfers.shared.stop(id,keep:true) }
     }
     func resume(_ id:String) {
+        if item(id)?.file != nil { change(id) { $0.state = .shrinking }; shrink(); return }
         change(id) { $0.state = .running }
         if let item = item(id) { Transfers.shared.start(item) }
     }
@@ -251,12 +271,49 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         let gone = items.filter { ids.contains($0.id) }
         guard !gone.isEmpty else { return }
         items.removeAll { ids.contains($0.id) }
-        for item in gone where !item.ready { Transfers.shared.stop(item.id,keep:false) }
-        Transfers.shared.delete(gone.compactMap(\.file))
+        for item in gone where !item.ready { desk.stop(item.id); Transfers.shared.stop(item.id,keep:false) }
+        Transfers.shared.delete(gone.compactMap(\.file) + gone.filter { !$0.ready && $0.goal != nil }.map { ShrinkDesk.part($0.id) })
         Transfers.shared.write(items)
     }
     func pin(_ id:String) { change(id) { $0.pinned.toggle() }; tidy() }
     func seen(_ id:String,_ done:Bool) { change(id) { $0.watched = done ? ($0.watched ?? Date()) : nil }; tidy() }
+
+    // MARK: Shrinking
+    /// The app came to the front or went away
+    func front(_ active:Bool) {
+        if active { tidy(); shrink() } else { desk.leave() }
+    }
+    /// Takes the next copy that is waiting to be made smaller
+    private func shrink() {
+        guard loaded, desk.current == nil, UIApplication.shared.applicationState != .background,
+              let item = items.last(where:{ $0.state == .shrinking }), let goal = item.goal else { return }
+        resting = !ShrinkDesk.power
+        guard !resting else { return }
+        let id = item.id
+        desk.start(item,goal) { [weak self] part in self?.change(id,save:false) { $0.shrunk = part } } end: { [weak self] in self?.shrunk(id,$0) }
+    }
+    private func shrunk(_ id:String,_ ending:ShrinkDesk.Ending) {
+        defer { shrink() }
+        switch ending {
+        case .done(let copy):
+            guard let old = item(id) else { Transfers.shared.delete([copy.file]); return }
+            let worth = copy.bytes < old.bytes
+            Transfers.shared.delete([worth ? old.file : copy.file].compactMap { $0 })
+            change(id) {
+                $0.state = .ready
+                $0.goal = nil
+                guard worth else { return }
+                $0.note = "Shrunk from " + gigabytes(old.bytes) + (copy.battery.map { ", used \($0)% battery" } ?? "")
+                $0.file = copy.file; $0.bytes = copy.bytes; $0.received = copy.bytes
+            }
+        case .stopped: change(id) { $0.shrunk = nil }
+        case .failed:
+            // Leaving the app can end it; that is no fault of the file
+            if desk.left { return }
+            tries[id,default:0] += 1
+            if tries[id]! > 1 { change(id) { $0.state = .ready; $0.goal = nil; $0.note = "Couldn’t be made smaller" } }
+        }
+    }
 
     /// When a copy goes by itself, nil when it stays
     func leaves(_ item:Download) -> Date? {

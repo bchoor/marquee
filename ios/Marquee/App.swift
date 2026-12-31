@@ -34,7 +34,7 @@ struct MarqueeApp:App {
             .foregroundStyle(Look.text).tint(Look.accent).preferredColorScheme(.dark)
             .task { await store.open() }
             .task { await store.downloads.run() }
-            .onChange(of:phase) { if phase == .active { store.downloads.tidy() } }
+            .onChange(of:phase) { if phase != .inactive { store.downloads.front(phase == .active) } }
             .onOpenURL { link in Task { await store.follow(link) } }
             .alert("Something went wrong",isPresented:Binding(get:{ store.failure != nil },set:{ if !$0 { store.failure = nil } })) {
                 Button("OK",role:.cancel) {}

@@ -206,8 +206,8 @@ struct KeepMark:View {
                 case nil: Image(systemName:"arrow.down.to.line")
                 case .ready: Image(systemName:"checkmark").foregroundStyle(Look.go)
                 case .failed: Image(systemName:"exclamationmark.triangle").foregroundStyle(Look.warn)
-                case .running,.paused:
-                    let part = item.map { $0.bytes > 0 ? Double($0.received)/Double($0.bytes) : 0 } ?? 0
+                case .running,.paused,.shrinking:
+                    let part = item?.part ?? 0
                     Circle().stroke(Look.raised,lineWidth:3).overlay {
                         Circle().trim(from:0,to:max(0.04,part)).stroke(Look.accent,style:.init(lineWidth:3,lineCap:.round)).rotationEffect(.degrees(-90))
                     }.frame(width:20,height:20)

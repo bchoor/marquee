@@ -108,14 +108,14 @@ struct CopyCard:View {
                     VStack(alignment:.leading,spacing:4) {
                         Text(name ?? item.name).font(.headline).lineLimit(2)
                         status
-                        if !item.ready { Bar(value:item.bytes > 0 ? Double(item.received)/Double(item.bytes) : 0).padding(.top,4) }
+                        if !item.ready { Bar(value:item.part).padding(.top,4) }
                     }
                     Spacer(minLength:0)
                 }.contentShape(Rectangle())
             }.buttonStyle(RowPress())
             switch item.state {
-            case .running: act("Pause","pause.fill") { keeper.pause(item.id) }
-            case .paused: act("Go on","arrow.down.to.line") { keeper.resume(item.id) }
+            case .running,.shrinking: act("Pause","pause.fill") { keeper.pause(item.id) }
+            case .paused: act("Go on",item.file == nil ? "arrow.down.to.line" : "play.fill") { keeper.resume(item.id) }
             case .failed: act("Try again","arrow.clockwise") { Task { await store.retry(item) } }
             case .ready: act(item.pinned ? "Kept" : "Play",item.pinned ? "pin.fill" : "play.fill") { play() }
             }
@@ -134,9 +134,11 @@ struct CopyCard:View {
         Button(name,systemImage:icon,action:run).labelStyle(.iconOnly).font(.title3).frame(width:44,height:44).contentShape(Rectangle()).buttonStyle(.plain)
     }
     private var status:some View {
-        let size = gigabytes(item.bytes)
+        let size = gigabytes(item.bytes), keeper = store.downloads
         let (text,color):(String,Color) = switch item.state {
         case .running: (item.received == 0 ? (item.wifiOnly ? "Waiting for Wi-Fi or its turn · \(size)" : "Starting · \(size)") : "Downloading · \(gigabytes(item.received)) of \(size)",Look.muted)
+        case .shrinking: (keeper.resting ? "Waits for a charger, then gets smaller" : item.shrunk.map { "Making it smaller · \(Int($0*100))%" } ?? "Waits to be made smaller",Look.muted)
+        case .paused where item.file != nil: ("Paused before getting smaller · \(size)",Look.muted)
         case .paused: ("Paused · \(gigabytes(item.received)) of \(size)",Look.muted)
         case .failed(let why): (why,Look.warn)
         case .ready: stays(size)
@@ -149,7 +151,7 @@ struct CopyCard:View {
         let left = Int((day.timeIntervalSinceNow/86400).rounded(.up))
         let when = left <= 0 ? "leaves today" : left == 1 ? "leaves tomorrow" : "leaves in \(left) days"
         if item.watched != nil { return (size + " · watched, " + when,Look.warn) }
-        return (left <= 5 ? "\(size) · \(when)" : [size,item.quality].compactMap { $0 }.joined(separator:" · "),left <= 5 ? Look.warn : Look.muted)
+        return (left <= 5 ? "\(size) · \(when)" : [size,item.note ?? item.quality].compactMap { $0 }.joined(separator:" · "),left <= 5 ? Look.warn : Look.muted)
     }
 }
 

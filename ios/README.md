@@ -52,7 +52,12 @@ If a source never shows a picture, the player tries the next best one, up to thr
 - When space runs out, watched copies go first, then the oldest. Copies marked Keep and the one playing stay.
 - Files are left out of device backups.
 
-There is no conversion yet: a title with no small enough source says so.
+When every source is too big, the sheet offers to shrink it here. `Shrinker.swift` turns the download into 1080p HEVC on the video chip, turns heavy sound into AAC, and keeps subtitles as they are. The original goes once the small copy is done.
+
+- One copy is shrunk at a time. A pause or closing the app starts that copy over.
+- With less than 20% battery, or in Low Power Mode, it waits for a charger.
+- The app asks the system to go on in the background. If refused, it works only while the app is open.
+- A file it can't convert is kept as it came.
 
 ## Player
 

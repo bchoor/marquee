@@ -292,6 +292,6 @@ struct Resume:Identifiable {
         await finder.find(item.movie,item.episode,account.sources,.keep(item.size))
         guard let best = finder.ranked.best.first ?? finder.ranked.closest else { downloads.problem = "No source answered for \(item.name)."; return }
         downloads.remove(item.id)
-        downloads.add(item.movie,item.episode,best,size:item.size,wifiOnly:item.wifiOnly)
+        downloads.add(item.movie,item.episode,best,size:item.size,wifiOnly:item.wifiOnly,shrinks:item.goal != nil && finder.ranked.best.isEmpty)
     }
 }
