@@ -82,6 +82,83 @@ struct Track:Identifiable,Equatable {
     }
 }
 
+/// Every word to and from libmpv goes through here, on its own queue. A busy decoder keeps callers waiting, and that must never be the screen.
+final class Wire:@unchecked Sendable {
+    struct Report:Sendable { var values = [String:String](); var failure:Int32?; var certificate = false; var http:Int? }
+    private let queue = DispatchQueue(label:"player.wire",qos:.userInitiated)
+    private var mpv:OpaquePointer?
+
+    /// Zero, or what libmpv said
+    func open(_ settings:[(String,String)],on layer:Int64,_ path:String) async -> Int32 {
+        await withCheckedContinuation { done in
+            queue.async {
+                guard let mpv = mpv_create() else { done.resume(returning:-1); return }
+                self.mpv = mpv
+                var wid = layer
+                var status = mpv_set_option(mpv,"wid",MPV_FORMAT_INT64,&wid)
+                for (key,value) in settings where status >= 0 { status = mpv_set_option_string(mpv,key,value) }
+                if status >= 0 { status = mpv_initialize(mpv) }
+                if status >= 0 { mpv_request_log_messages(mpv,"warn"); self.command(["loadfile",path,"replace"]) }
+                done.resume(returning:min(0,status))
+            }
+        }
+    }
+    func set(_ key:String,_ value:String) { queue.async { if let mpv = self.mpv { mpv_set_property_string(mpv,key,value) } } }
+    func send(_ words:[String]) { queue.async { self.command(words) } }
+    private func command(_ words:[String]) {
+        guard let mpv else { return }
+        var args:[UnsafePointer<CChar>?] = words.map { UnsafePointer<CChar>(strdup($0)) }
+        args.append(nil)
+        defer { for ptr in args { if let ptr { free(UnsafeMutablePointer(mutating:ptr)) } } }
+        mpv_command_async(mpv,0,&args)
+    }
+    /// What happened since the last one, and how things stand. The track list comes along when its length has changed.
+    func report(_ keys:[String],tracks known:Int) async -> Report {
+        await withCheckedContinuation { done in queue.async { done.resume(returning:self.look(keys,known)) } }
+    }
+    private func look(_ keys:[String],_ known:Int) -> Report {
+        var report = Report()
+        guard let mpv else { return report }
+        // libmpv delivers queued diagnostics after END_FILE. Drain before classifying.
+        while let event = mpv_wait_event(mpv,0), event.pointee.event_id != MPV_EVENT_NONE {
+            if event.pointee.event_id == MPV_EVENT_LOG_MESSAGE, let data = event.pointee.data {
+                Self.classify(String(cString:data.assumingMemoryBound(to:mpv_event_log_message.self).pointee.text),&report)
+            }
+            if event.pointee.event_id == MPV_EVENT_END_FILE, let data = event.pointee.data {
+                let end = data.assumingMemoryBound(to:mpv_event_end_file.self).pointee
+                if end.error < 0 { report.failure = end.error }
+            }
+            if event.pointee.error < 0 && report.failure == nil { report.failure = event.pointee.error }
+        }
+        func read(_ key:String) {
+            guard let text = mpv_get_property_string(mpv,key) else { return }
+            report.values[key] = String(cString:text)
+            mpv_free(text)
+        }
+        keys.forEach(read)
+        read("track-list/count")
+        let count = min(256,Int(report.values["track-list/count"] ?? "") ?? 0)
+        if count != known { for i in 0..<count { for part in ["type","lang","codec","id","forced","visual-impaired"] { read("track-list/\(i)/"+part) } } }
+        return report
+    }
+    // Keep only fixed classifications. Never log raw libmpv messages, addresses or headers.
+    private static func classify(_ line:String,_ report:inout Report) {
+        if line.hasPrefix("tls: Peer certificate failed verification") { report.certificate = true }
+        for prefix in ["http: HTTP error ","https: HTTP error ","HTTP error "] where line.hasPrefix(prefix) {
+            let digits = line.dropFirst(prefix.count).prefix(while:{ $0.isNumber })
+            if digits.count == 3, let code = Int(digits), (400...599).contains(code) { report.http = code }
+        }
+    }
+    /// The surface has to outlive libmpv
+    func close(keeping surface:UIView) {
+        queue.async {
+            if let mpv = self.mpv { mpv_terminate_destroy(mpv) }
+            self.mpv = nil
+            DispatchQueue.main.async { _ = surface }
+        }
+    }
+}
+
 @MainActor final class PlaybackSession:ObservableObject {
     @Published var surface = Surface()
     @Published var position = 0.0
@@ -96,17 +173,8 @@ struct Track:Identifiable,Equatable {
     @Published var seekable = false
     @Published var buffering = false
     @Published var errorCode:Int32?
-    // Keep only fixed classifications. Never log raw libmpv messages, addresses or headers.
     private var certificateRejected = false
     private var httpStatus:Int?
-    private func observeFailure(_ message:mpv_event_log_message) {
-        let line = String(cString:message.text)
-        if line.hasPrefix("tls: Peer certificate failed verification") { certificateRejected = true }
-        for prefix in ["http: HTTP error ","https: HTTP error ","HTTP error "] where line.hasPrefix(prefix) {
-            let digits = line.dropFirst(prefix.count).prefix(while:{ $0.isNumber })
-            if digits.count == 3, let code = Int(digits), (400...599).contains(code) { httpStatus = code }
-        }
-    }
     private var openFailure:String {
         if certificateRejected { return "The server certificate could not be verified. Check the device clock and the server certificate." }
         if let code = httpStatus {
@@ -124,7 +192,10 @@ struct Track:Identifiable,Equatable {
                 "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12" else { return nil }
         return url
     }()
-    private var handle:OpaquePointer?
+    private var wire:Wire?
+    /// How things stood at the last report, with what was asked for since
+    private var seen = [String:String]()
+    private var asked = 0
     private var previous:String?
     var seeking:Bool { pendingSeek != nil }
     private var pendingSeek:Double?
@@ -135,15 +206,15 @@ struct Track:Identifiable,Equatable {
     private let preferences = UserDefaults.standard
     private let keys = ["file-format","video-codec","width","height","video-params/aspect","container-fps","video-bitrate",
                         "hwdec-current","audio-codec","aid","sid","speed","frame-drop-count","demuxer-cache-duration"]
+    private let vitals = ["playlist-count","duration","seekable","time-pos","seeking","paused-for-cache","pause","eof-reached","vo-configured"]
     enum Failure:Error { case trust,setup,unsupported,stalled,decode,seek }
 
-    func value(_ key:String) -> String {
-        guard let handle, let ptr = mpv_get_property_string(handle,key) else { return "unknown" }
-        defer { mpv_free(ptr) }
-        return String(cString:ptr)
-    }
+    func value(_ key:String) -> String { seen[key] ?? "unknown" }
     func set(_ key:String,_ value:String) {
-        if let handle { mpv_set_property_string(handle,key,value) }
+        guard let wire else { return }
+        asked += 1
+        seen[key] = value
+        wire.set(key,value)
     }
     func hold(_ down:Bool) {
         if down && previous == nil && value("pause") == "no" {
@@ -155,16 +226,6 @@ struct Track:Identifiable,Equatable {
             self.previous = nil
             boosted = false
         }
-    }
-    private func open(_ path:String) throws {
-        guard send(["loadfile",path,"replace"]) else { throw Failure.decode }
-    }
-    @discardableResult private func send(_ words:[String]) -> Bool {
-        guard let handle else { return false }
-        var args:[UnsafePointer<CChar>?] = words.map { UnsafePointer<CChar>(strdup($0)) }
-        args.append(nil)
-        defer { for ptr in args { if let ptr { free(UnsafeMutablePointer(mutating:ptr)) } } }
-        return mpv_command_async(handle,0,&args) >= 0
     }
     private func updateMetrics() {
         metrics = Dictionary(uniqueKeysWithValues:keys.map { ($0,value($0)) })
@@ -225,10 +286,8 @@ struct Track:Identifiable,Equatable {
         let time = min(max(0,duration-0.10),max(0,target))
         resumeAfterSeek = resume ?? (pendingSeek == nil ? playing : resumeAfterSeek)
         set("pause","yes")
-        guard send(["seek",String(time),"absolute+exact"]) else {
-            pause(!resumeAfterSeek)
-            return
-        }
+        asked += 1
+        wire?.send(["seek",String(time),"absolute+exact"])
         pendingSeek = time
         seekStarted = Date()
         position = time
@@ -263,37 +322,29 @@ struct Track:Identifiable,Equatable {
             try await Task.sleep(for:.milliseconds(100))
         }
         try Task.checkCancellation()
-        guard surface.bounds.width > 1, surface.window != nil, let mpv = mpv_create() else { throw Failure.setup }
-        handle = mpv
+        guard surface.bounds.width > 1, surface.window != nil else { throw Failure.setup }
         surface.layoutIfNeeded()
         guard surface.metal.superlayer != nil else { throw Failure.setup }
-        var wid = Int64(Int(bitPattern:Unmanaged.passUnretained(surface.metal).toOpaque()))
-        guard mpv_set_option(mpv,"wid",MPV_FORMAT_INT64,&wid) >= 0 else { throw Failure.setup }
+        let wid = Int64(Int(bitPattern:Unmanaged.passUnretained(surface.metal).toOpaque()))
         let own = [("vo","gpu-next"),("gpu-api","vulkan"),("gpu-context","moltenvk"),("hwdec","videotoolbox"),("keep-open","yes"),("pause","yes")]
-        for (key,value) in shared.settings + own {
-            let status = mpv_set_option_string(mpv,key,value)
-            guard status >= 0 else { errorCode = status; throw Failure.setup }
-        }
-        guard mpv_initialize(mpv) >= 0 else { throw Failure.setup }
-        mpv_request_log_messages(mpv,"warn")
-        try open(shared.path)
+        let wire = Wire()
+        self.wire = wire
+        let status = await wire.open(shared.settings + own,on:wid,shared.path)
+        guard status == 0 else { errorCode = status; throw Failure.setup }
+        try Task.checkCancellation()
     }
 
-    private func poll() throws {
-        guard let handle else { throw CancellationError() }
-        // libmpv delivers queued diagnostics after END_FILE. Drain before classifying.
-        var failureCode:Int32?
-        while let event = mpv_wait_event(handle,0), event.pointee.event_id != MPV_EVENT_NONE {
-            if event.pointee.event_id == MPV_EVENT_LOG_MESSAGE, let data = event.pointee.data {
-                observeFailure(data.assumingMemoryBound(to:mpv_event_log_message.self).pointee)
-            }
-            if event.pointee.event_id == MPV_EVENT_END_FILE, let data = event.pointee.data {
-                let end = data.assumingMemoryBound(to:mpv_event_end_file.self).pointee
-                if end.error < 0 { failureCode = end.error }
-            }
-            if event.pointee.error < 0 && failureCode == nil { failureCode = event.pointee.error }
-        }
-        if let failureCode { errorCode = failureCode; throw Failure.decode }
+    private func poll() async throws {
+        guard let wire else { throw CancellationError() }
+        let before = asked
+        let report = await wire.report(vitals + keys,tracks:trackCount)
+        guard self.wire === wire else { throw CancellationError() }
+        if report.certificate { certificateRejected = true }
+        if let code = report.http { httpStatus = code }
+        if let failureCode = report.failure { errorCode = failureCode; throw Failure.decode }
+        // Something was asked for meanwhile, so this is already old
+        guard before == asked else { return }
+        seen = report.values
         guard (Int(value("playlist-count")) ?? 1) <= 1 else { throw Failure.unsupported }
         if let length = Double(value("duration")), length.isFinite && length > 0 { duration = length }
         seekable = duration > 0 && value("seekable") == "yes"
@@ -332,7 +383,7 @@ struct Track:Identifiable,Equatable {
             let deadline = Date().addingTimeInterval(45)
             while !Task.isCancelled {
                 try await Task.sleep(for:.milliseconds(150))
-                try poll()
+                try await poll()
                 if value("vo-configured") == "yes" && value("width") != "unknown" { break }
                 if Date() > deadline { throw Failure.stalled }
             }
@@ -340,7 +391,7 @@ struct Track:Identifiable,Equatable {
             loadTracks()
             if offset.isFinite && offset > 0 && offset < duration-1 && seekable {
                 seek(offset,resume:!paused)
-                while pendingSeek != nil { try await Task.sleep(for:.milliseconds(100)); try poll() }
+                while pendingSeek != nil { try await Task.sleep(for:.milliseconds(100)); try await poll() }
             } else { pause(paused) }
             updateMetrics()
             lastProgress = Date()
@@ -348,7 +399,7 @@ struct Track:Identifiable,Equatable {
             var ticks = 0
             while !Task.isCancelled {
                 try await Task.sleep(for:.milliseconds(200))
-                try poll()
+                try await poll()
                 ticks += 1
                 if ticks % 5 == 0 { loadTracks(); updateMetrics() }
             }
@@ -381,19 +432,15 @@ struct Track:Identifiable,Equatable {
         failure = nil
     }
     func close() {
-        guard let mpv = handle else { return }
+        guard let wire else { return }
         set("pause","yes")
         hold(false)
-        handle = nil
+        self.wire = nil
+        seen = [:]
         pendingSeek = nil
         ready = false
         playing = false
-        let address = Int(bitPattern:mpv)
-        let keepAlive = surface
-        DispatchQueue.global(qos:.userInitiated).async {
-            mpv_terminate_destroy(OpaquePointer(bitPattern:address))
-            DispatchQueue.main.async { _ = keepAlive }
-        }
+        wire.close(keeping:surface)
     }
 }
 enum PlayerChrome {

@@ -27,6 +27,7 @@ struct PlayerScreen:View {
     @State private var feedbackID = 0
     @State private var fill = false
     @State private var peek = Peek()
+    @State private var floating = Floating()
     @State private var hideAfter = Date.distantFuture
 
     init(first:PlayItem) {
@@ -37,17 +38,21 @@ struct PlayerScreen:View {
     private var stream:Stream? { item.streams.indices.contains(attempt.index) ? item.streams[attempt.index] : nil }
     private var next:Episode? { store.after(item.movie,item.episode) }
     private var ending:Bool { engine.ready && engine.duration > 300 && engine.position > engine.duration*0.96 }
-    private var showing:Bool { visible || voiceOver || dragging }
+    private var showing:Bool { visible || voiceOver || dragging || floating.step == .on }
     private var inset:CGFloat { PlayerChrome.top(height == .compact) }
 
     var body:some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            if let feed = floating.feed { FilmFeedView(feed:feed).ignoresSafeArea().allowsHitTesting(false) }
             CanvasView(surface:engine.surface,aspect:CGFloat(Double(engine.metrics["video-params/aspect"] ?? "") ?? 0),fill:fill)
-                .id(attempt).ignoresSafeArea().allowsHitTesting(false)
+                .id(attempt).ignoresSafeArea().allowsHitTesting(false).opacity(floating.step == .on ? 0 : 1)
             if nothing { trouble("No source found",item.live ? "" : "None of your add-ons has this one right now.") }
             else if let failure = engine.failure { trouble("This one won’t play",failure) }
-            else if engine.ready {
+            else if floating.step == .on {
+                // The floating window has its own controls
+                Button("Back to full screen") { floating.back() }.buttonStyle(QuietStyle()).frame(maxHeight:.infinity,alignment:.bottom).padding(.bottom,40).accessibilityIdentifier("unfloat")
+            } else if engine.ready {
                 touch.ignoresSafeArea().accessibilityHidden(true)
                 if showing { controls.transition(.opacity) }
                 if engine.buffering { ProgressView().controlSize(.large).offset(y:70).allowsHitTesting(false) }
@@ -70,17 +75,22 @@ struct PlayerScreen:View {
             let shows = engine.ready && !item.live && (stream?.url.isFileURL == true || !store.cellular)
             peek.ready(shows ? stream : nil,engine.duration)
         }
-        .onChange(of:engine.playing) { reveal(); UIApplication.shared.isIdleTimerDisabled = engine.playing }
+        .onChange(of:engine.playing) { floating.follow(); reveal(); UIApplication.shared.isIdleTimerDisabled = engine.playing }
         .onChange(of:dragging) { reveal() }
         .onChange(of:panel) { engine.hold(false); reveal() }
-        .onChange(of:phase) { if phase != .active { engine.hold(false); engine.pause(true); remember() } }
-        .onChange(of:engine.failure) { tryNext() }
+        .onChange(of:phase) {
+            if phase == .active { floating.wake() }
+            else { engine.hold(false); if floating.step == .off { engine.pause(true) }; remember() }
+        }
+        .onChange(of:engine.position) { floating.follow() }
+        .onChange(of:engine.failure) { floating.close(); tryNext() }
         .task(id:feedbackID) { do { try await Task.sleep(for:.milliseconds(800)); feedback = "" } catch {} }
         .onAppear { turn(.landscape) }
         .onDisappear {
             remember()
             UIApplication.shared.isIdleTimerDisabled = false
             store.downloads.playing = nil
+            floating.close()
             engine.close()
             peek.close()
             turn(.portrait)
@@ -117,6 +127,7 @@ struct PlayerScreen:View {
     private func open(_ episode:Episode) {
         remember()
         panel = nil
+        floating.close()
         engine.reset()
         fill = false
         item = PlayItem(movie:item.movie,episode:episode,streams:store.local(episode.id).map { [$0] } ?? [])
@@ -155,6 +166,15 @@ struct PlayerScreen:View {
         feedbackID += 1
     }
 
+    private func float() {
+        guard let stream else { return }
+        Task {
+            guard await !floating.open(stream,engine) else { return }
+            feedback = "This file can’t float"
+            feedbackID += 1
+        }
+    }
+
     // MARK: Pieces
     private var opening:some View {
         ZStack {
@@ -191,7 +211,8 @@ struct PlayerScreen:View {
                     if let episode = item.episode { Text(episode.code + " · " + episode.title).font(.subheadline).foregroundStyle(Look.muted).lineLimit(1) }
                 }.allowsHitTesting(false)
                 Spacer(minLength:0)
-                if engine.ready {
+                if engine.ready, floating.step != .on {
+                    if Floating.possible { round("Picture in Picture","pip.enter") { float() }.accessibilityIdentifier("float") }
                     round(fill ? "Fit" : "Fill",fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fill.toggle() }
                     round("Audio and subtitles","captions.bubble") { panel = .tracks }.accessibilityIdentifier("tracks")
                     if item.episode != nil { round("Episodes","list.bullet") { panel = .episodes } }

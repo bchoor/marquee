@@ -66,7 +66,8 @@ MPVKit 1.1.1 is pinned by revision. Swift Package Manager downloads libmpv, FFmp
 - Drag the timeline, double tap a side to skip ten seconds, or hold for double speed.
 - Automatic language picks English audio, forced English subtitles with it, and full English subtitles otherwise. A pick in the player is kept.
 - Dragging shows a picture of that moment. A second, silent player makes it from key frames, opened at the first drag. On cellular only a downloaded copy has pictures.
-- Picture in Picture and AirPlay video are not in yet.
+- Picture in Picture hands the same file, still compressed, to the system's floating window (`Floating.swift`). The player keeps the sound and the clock. It takes H.264, HEVC and, where the chip decodes it, AV1. Subtitles don't show in the window.
+- AirPlay carries the sound. For the picture, use Screen Mirroring.
 
 ## Live TV
 
