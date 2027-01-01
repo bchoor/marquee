@@ -80,6 +80,18 @@ Marquee is written from scratch in Kotlin for the remote and is small enough to 
 
 New builds install over the old one. To build it yourself, see [RELEASING.md](RELEASING.md).
 
+## iPhone and iPad
+
+There is also a native app for iOS 26 and iPadOS 26, in [ios/](ios/). No ready-made app is provided, so you build it from source and install it yourself.
+
+It signs in with your Stremio or Nuvio account, picks sources that suit the device, downloads titles to watch offline within a storage limit, and plays Live TV from M3U playlists.
+
+1. On a Mac with Xcode 26 or later, add your Apple Account in Xcode's settings.
+2. Open `ios/Marquee.xcodeproj`, pick your team under Signing & Capabilities, and change the bundle identifier if Xcode asks.
+3. Connect your iPhone or iPad, turn on Developer Mode if asked, and press Run.
+
+With a free Apple Account the app stops opening after 7 days, until you run it from Xcode again. A paid developer account lasts about a year. Trakt needs the client ID of your own Trakt app.
+
 ## Compatibility
 
 Runs on Android TV, Google TV and Fire OS. Tested on a handful of TVs and streaming boxes so far. [Tell us](https://github.com/bchoor/marquee/issues) how it runs on yours.
