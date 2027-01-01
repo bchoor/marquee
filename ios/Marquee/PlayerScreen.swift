@@ -260,7 +260,18 @@ struct PlayerScreen:View {
     private func face(_ index:Int) -> SourceFace {
         let on = index == attempt.index, line = sourceLine(index)
         return SourceFace(title:["Source \(index+1)",line].filter { !$0.isEmpty }.joined(separator:" · "),
-                          note:on ? "Playing now" : index == 0 ? "Best picture" : "Backup",on:on)
+                          note:on ? "Playing now" : index == sharpest ? "Best picture" : "Backup",on:on)
+    }
+    /// The biggest picture known: what a check found, else what the list says. Equals keep the list's order.
+    private var sharpest:Int? {
+        let known = item.streams.indices.compactMap { i -> (index:Int,lines:Int)? in
+            // The one playing shows its own size, which can be less than the list says
+            if i == attempt.index && engine.ready { return (i,pictureLines) }
+            let found = checks.result(item.streams[i].url)
+            if found?.failed == true { return nil }
+            return (i,found.map(\.lines).flatMap { $0 > 0 ? $0 : nil } ?? item.streams[i].lines ?? 0)
+        }
+        return known.max { ($0.lines,-$0.index) < ($1.lines,-$1.index) }?.index
     }
     private func sourceRow(_ index:Int) -> some View {
         let face = face(index), on = face.on
