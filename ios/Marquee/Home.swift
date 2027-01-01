@@ -4,13 +4,15 @@ import SwiftUI
 /// The big picture at the top of Home and of a title's page. The words sit in the faded part, never on bare art.
 struct Hero<Words:View>:View {
     let movie:Movie
+    /// The height of the bars over the picture. On an upright iPad they reach further down than in landscape
+    var bars:CGFloat = 0
     @ViewBuilder let words:Words
     @Environment(\.horizontalSizeClass) private var width
     var body:some View {
         let wide = width == .regular
         VStack(alignment:.leading,spacing:14) { words }
             .frame(maxWidth:wide ? 460 : .infinity,alignment:.leading)
-            .padding(.horizontal,Look.edge).padding(.top,wide ? 90 : 312)
+            .padding(.horizontal,Look.edge).padding(.top,wide ? max(90,bars+12) : 312)
             .frame(maxWidth:.infinity,alignment:.leading)
             .background(alignment:.top) {
                 Art(address:movie.background ?? movie.poster,pixels:wide ? 2200 : 1400)

@@ -19,6 +19,7 @@ struct TitleScreen:View {
     @State private var adding = false
     @State private var note:String?
     @State private var wide = false
+    @State private var bars:CGFloat = 0
 
     private var movie:Movie { whole ?? basic }
     private var show:Bool { movie.videos?.contains { $0.season != nil } == true }
@@ -29,7 +30,7 @@ struct TitleScreen:View {
     var body:some View {
         ScrollViewReader { page in ScrollView {
             VStack(alignment:.leading,spacing:22) {
-                Hero(movie:movie) {
+                Hero(movie:movie,bars:bars) {
                     Name(movie:movie)
                     Facts(movie:movie,seasons:show ? seasons.filter { $0 > 0 }.count : nil)
                     if let text = movie.description { Blurb(text:text) }
@@ -52,6 +53,7 @@ struct TitleScreen:View {
         } }
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately).ignoresSafeArea(edges:.top).background(Look.page)
         .onGeometryChange(for:Bool.self) { $0.size.width > 860 } action: { wide = $0 }
+        .onGeometryChange(for:CGFloat.self) { $0.safeAreaInsets.top } action: { bars = $0 }
         .toolbarBackground(.hidden,for:.navigationBar)
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) { ShareLink(item:movie.name).tint(Look.text) }
