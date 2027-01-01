@@ -64,7 +64,7 @@ struct HomeScreen:View {
             .overlay(alignment:.top) {
                 if width != .regular {
                     HStack {
-                        Text("Marquee").font(.title.bold())
+                        Logo()
                         Spacer()
                         WhoMenu(settings:$settings) {
                             HStack(spacing:8) {

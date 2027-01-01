@@ -9,11 +9,13 @@ enum Look {
     static let raised = Color(0x1F2647)
     static let text = Color(0xF2F3F5)
     static let muted = Color(0xA3A8B3)
-    static let accent = Color(0xFF8A3D)
-    static let peach = Color(0xFFD9C2)
+    static let accent = Color(0xF5B544)
+    /// Ticket paper: the chosen option, quiet links
+    static let peach = Color(0xFFE9BF)
     static let go = Color(0x6FE3BC)
     static let goBack = Color(0x173A30)
-    static let warn = Color(0xF5C46A)
+    /// Cautions only: far enough from the gold to be told apart
+    static let warn = Color(0xFF8A3D)
     static let down = Color(0xD64545)
     static let hdr = Color(0x7FB2FF)
     static let ink = Color(0x0B1026)

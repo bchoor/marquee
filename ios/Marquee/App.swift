@@ -91,7 +91,7 @@ struct Tabs:View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .defaultAdaptableTabBarPlacement(.sidebar)
-        .tabViewSidebarHeader { Text("Marquee").font(.title.bold()).frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,10) }
+        .tabViewSidebarHeader { Logo().frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,10) }
         .tabViewSidebarBottomBar {
             WhoMenu(settings:$settings) {
                 HStack(spacing:12) { Face(who:store.account.profile,size:34); Text(store.account.profile.name).font(.headline); Spacer(); Image(systemName:"chevron.up.chevron.down").font(.footnote).foregroundStyle(Look.muted) }

@@ -65,8 +65,7 @@ struct Connect: View {
             LinearGradient(colors:[Look.raised,Look.page],startPoint:.top,endPoint:.center).ignoresSafeArea()
             ScrollView {
                 VStack(spacing:22) {
-                    Image(systemName:"play.rectangle.fill").font(.system(size:54)).foregroundStyle(Look.accent)
-                    Text("Marquee").font(.largeTitle.bold())
+                    Logo(height:62,stacked:true)
                     if !profiles.isEmpty {
                         WhoPicker(people:profiles,current:nil) { who,pin in store.use(.nuvio,try await Nuvio.shared.load(who,pin:pin,fresh:true)) }
                         Text("This device gets the profile’s add-ons, list and progress. What you watch and add here goes back to this profile.")
