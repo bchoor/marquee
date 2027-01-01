@@ -100,6 +100,11 @@ or play a channel. Current and next listings match tvg-id to XMLTV channel IDs.
 Refresh in Settings to update the rolling 24-hour guide. Logo addresses are
 parsed without automatically contacting third-party image hosts.
 
+A channel the playlist carries more than once is one row with several sources,
+sharpest first: one group's rows with the same tvg-id (else the same name), and
+rows the playlist tags with the same `x-same-channel` value. The Sources button
+in the player lists them and switches between them.
+
 Use authorized feeds over HTTPS. The app uses the system network policy for
 playlist and guide imports and refuses HTTPS downgrades. Unencrypted HTTP
 channel playback requires a one-time confirmation for each opening. This
