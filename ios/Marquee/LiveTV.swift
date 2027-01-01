@@ -184,23 +184,28 @@ struct LiveGuide:View {
     private var account:Account { get { store.account } nonmutating set { store.account = newValue } }
     @State private var page = LivePage()
     @State private var query = LiveQuery()
-    @State private var warning:TVChannel?
+    @State private var warning:LiveChannel?
     private struct Request:Equatable {
         let query:LiveQuery
         let revision:Int
         let direct:[Source]
     }
-    private func open(_ channel:TVChannel) {
-        var source = Stream(url:channel.url,label:channel.name)
-        source.confirmedLiveHTTP = channel.url.scheme?.lowercased() == "http"
-        let channel = Movie(id:channel.id.uuidString,type:"tv",name:channel.name)
-        store.playing = PlayItem(movie:channel,streams:[source],live:true)
+    /// Every copy goes to the player, best first. Unencrypted ones open by themselves only after the warning.
+    private func open(_ channel:LiveChannel,plain:Bool = false) {
+        let sources = channel.copies.map { copy in
+            var source = Stream(url:copy.channel.url,label:channel.name)
+            source.lines = copy.lines > 0 ? copy.lines : nil
+            source.confirmedLiveHTTP = plain
+            return source
+        }
+        let movie = Movie(id:channel.id.uuidString,type:"tv",name:channel.name)
+        store.playing = PlayItem(movie:movie,streams:sources,live:true)
     }
     private func row(_ item:LiveRow) -> some View {
         let channel = item.channel
         return HStack(spacing:12) {
             Button {
-                if channel.url.scheme?.lowercased() == "http" { warning = channel }
+                if channel.copies[0].channel.url.scheme?.lowercased() == "http" { warning = channel }
                 else { open(channel) }
             } label: {
                 HStack(spacing:12) {
@@ -215,16 +220,16 @@ struct LiveGuide:View {
                         if let next = item.next {
                             HStack { Text(next.start,style:.time); Text(next.title).lineLimit(1) }.font(.caption)
                         }
-                        Text(channel.manualIndex == nil ? item.feed + " · " + channel.group : "Direct")
+                        Text(channel.manualIndex == nil ? item.feed + " · " + channel.group + (channel.copies.count > 1 ? " · \(channel.copies.count) sources" : "") : "Direct")
                             .font(.caption).foregroundStyle(Look.muted)
                     }
                     Spacer(minLength:0)
                 }.frame(minHeight:48).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("live-play-"+channel.name)
             Button {
-                if let i = channel.manualIndex, account.channels.indices.contains(i), M3U.address(account.channels[i].url) == channel.url {
+                if let i = channel.manualIndex, account.channels.indices.contains(i), M3U.address(account.channels[i].url) == channel.copies[0].channel.url {
                     account.channels[i].liveFavorite = !channel.favorite
-                } else if channel.manualIndex == nil { Task { await model.change(.favorite(channel.id)) } }
+                } else if channel.manualIndex == nil { Task { await model.change(.favorite(Set(channel.copies.map(\.channel.id)),!channel.favorite)) } }
             } label: {
                 Image(systemName:channel.favorite ? "star.fill" : "star").frame(width:44,height:44)
             }.buttonStyle(.borderless).disabled(model.busy)
@@ -275,7 +280,7 @@ struct LiveGuide:View {
                 }
             }
             .alert("Unencrypted channel",isPresented:Binding(get:{ warning != nil },set:{ if !$0 { warning = nil } }),presenting:warning) { channel in
-                Button("Play once") { open(channel) }
+                Button("Play once") { open(channel,plain:true) }
                 Button("Cancel",role:.cancel) {}
             } message: { _ in Text("This HTTP stream can be observed or modified on the network. Only continue if you trust it.") }
         }
