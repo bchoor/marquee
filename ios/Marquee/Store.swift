@@ -448,10 +448,14 @@ struct Resume:Identifiable {
         playing = PlayItem(movie:movie,episode:episode,streams:local(video).map { [$0] } ?? (coming(video) && !chosen ? [] : streams),chosen:chosen)
     }
     /// Keeps the next few episodes on the device, only where a small copy exists
-    func keepNext(_ movie:Movie,after episode:Episode?) async {
-        guard let all = movie.videos, downloads.rules.ahead > 0 else { return }
+    /// Says why when nothing was added.
+    @discardableResult func keepNext(_ movie:Movie,after episode:Episode?) async -> String? {
+        guard let all = movie.videos, downloads.rules.ahead > 0 else { return nil }
         let from = episode.flatMap { one in all.firstIndex { $0.id == one.id } }.map { $0+1 } ?? 0
-        await keep(movie,Array(all.dropFirst(from).filter { $0.aired && ($0.season ?? 0) > 0 }.prefix(downloads.rules.ahead)))
+        let next = Array(all.dropFirst(from).filter { $0.aired && ($0.season ?? 0) > 0 }.prefix(downloads.rules.ahead))
+        if await keep(movie,next) > 0 { return nil }
+        if let full = downloads.problem { downloads.problem = nil; return full }
+        return next.allSatisfy { downloads.item($0.id) != nil } ? "These are already in your downloads." : "No small copy was found. Use the arrow beside an episode to pick one."
     }
     @discardableResult func keep(_ movie:Movie,_ episodes:[Episode]) async -> Int {
         let rules = downloads.rules, sources = account.sources, rate = rules.rate(film:false)

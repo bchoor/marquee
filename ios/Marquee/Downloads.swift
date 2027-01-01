@@ -32,6 +32,11 @@ struct Download:Codable,Identifiable,Equatable {
     var note:String?
     /// How far the step it is in has come
     var part:Double { state == .shrinking || file != nil ? shrunk ?? 0 : bytes > 0 ? Double(received)/Double(bytes) : 0 }
+    /// How far the whole job has come, downloading and making it smaller together. It never goes back.
+    var shown:Double?
+    /// Where making it smaller began on that scale
+    var share:Double?
+    var whole:Double { ready ? 1 : shown ?? 0 }
     var ready:Bool { state == .ready }
     var film:Bool { episode == nil }
     var name:String { episode.map { movie.name + " · " + $0.code } ?? movie.name }
@@ -121,6 +126,14 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         files.async {
             guard let data = try? JSONEncoder().encode(items) else { return }
             try? data.write(to:self.list,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+    /// Everything that making a download smaller has left
+    func clear(_ id:String) {
+        files.async {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath:Self.folder.path)) ?? [] where name.hasPrefix(Self.safe(id) + ".small.") {
+                try? FileManager.default.removeItem(at:Self.folder.appending(path:name))
+            }
         }
     }
     func delete(_ names:[String]) {
@@ -399,6 +412,20 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     /// When each download had how much, over the last half minute
     @ObservationIgnored private var steps = [String:[(at:Date,got:Int64)]]()
     @ObservationIgnored private var measuring = Set<String>()
+    /// The run that makes one smaller
+    struct Work { let id:String; var at = 0.0, total = 0.0; var fps:Double?; var still = 0; var marks = [(time:Date,at:Double,frames:Int)](); var noted = Date.distantPast }
+    private(set) var work:Work?
+    /// Nothing has moved for a minute
+    var stuck:Bool { (work?.still ?? 0) >= 4 }
+    /// Seconds of film made smaller in a second, as measured here, for each size of source
+    @ObservationIgnored private var paces = UserDefaults.standard.dictionary(forKey:"shrink.paces") as? [String:Double] ?? [:]
+    /// Bytes a second of the last download
+    @ObservationIgnored private var flow = UserDefaults.standard.double(forKey:"download.pace")
+    @ObservationIgnored private var ends = [String:Date]()
+    /// What the live view has counted since it was put up
+    @ObservationIgnored private var batch = [String]()
+    /// The video chip was taken away while the app was not in front
+    @ObservationIgnored private var barred = false
     /// Shrinking is held back until there is power for it
     private(set) var resting = false
     static let rulesKey = "downloads.rules"
@@ -438,13 +465,95 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         edit(&items[i])
         if save { Transfers.shared.write(items) }
     }
-    /// Minutes until a download is here, once its pace is known
-    func left(_ item:Download) -> Int? {
-        guard item.state == .running, let all = steps[item.id], let first = all.first, let last = all.last, last.got > first.got,
-              last.at.timeIntervalSince(first.at) > 4, Date().timeIntervalSince(last.at) < 10 else { return nil }
-        let pace = Double(last.got-first.got)/last.at.timeIntervalSince(first.at)
-        return max(1,Int((Double(item.bytes-item.received)/pace/60).rounded()))
+    // MARK: How far, and how long still
+    /// Bytes a second, once it is steady
+    private func pace(_ id:String) -> Double? {
+        guard let all = steps[id], let first = all.first, let last = all.last, last.got > first.got, last.at.timeIntervalSince(first.at) > 4 else { return nil }
+        return Double(last.got-first.got)/last.at.timeIntervalSince(first.at)
     }
+    /// Seconds of film made smaller in a second, in the run that is on
+    private var quick:Double? {
+        guard let all = work?.marks, let first = all.first, let last = all.last, last.at > first.at, last.time.timeIntervalSince(first.time) >= 20 else { return nil }
+        return (last.at-first.at)/last.time.timeIntervalSince(first.time)
+    }
+    /// Seconds it takes to make a title this long smaller, when that has been measured here
+    func takes(_ minutes:Int?,_ quality:String?) -> Double? { minutes.flatMap { length in paces[quality ?? ""].map { Double(length)*60/$0 } } }
+    /// Seconds still to go, downloading and after it; nil while that can't be said
+    private func rest(_ item:Download) -> (coming:Double,making:Double)? {
+        if item.state == .shrinking {
+            if let work, work.id == item.id { return quick.map { (0,max(0,work.total-work.at)/$0) } }
+            return takes(item.movie.minutes,item.quality).map { (0,$0) }
+        }
+        guard item.state == .running, item.bytes > 0, let pace = pace(item.id) else { return nil }
+        let coming = Double(item.bytes-item.received)/pace
+        guard item.goal != nil else { return (coming,0) }
+        return takes(item.movie.minutes,item.quality).map { (coming,$0) }
+    }
+    /// Minutes until it is ready. Small swings are held back, so the number only moves when it means something.
+    func left(_ item:Download) -> Int? { ends[item.id].map { max(1,Int(($0.timeIntervalSinceNow/60).rounded(.up))) } }
+    /// Brings the one bar and the time up to date
+    private func move(_ id:String,save:Bool = false) {
+        guard let item = item(id) else { return }
+        var now = item.part
+        if item.goal != nil {
+            if item.state == .shrinking { let from = item.share ?? 0; now = from + (1-from)*item.part }
+            else {
+                // Both parts get the room that their time asks for
+                let all = Double(item.bytes)/(pace(id) ?? (flow > 0 ? flow : 10_000_000))
+                let making = takes(item.movie.minutes,item.quality) ?? Double(item.movie.minutes ?? 60)*60/3
+                now *= all/(all+making)
+            }
+        }
+        if let rest = rest(item) {
+            let seconds = rest.coming + rest.making, old = ends[id]?.timeIntervalSinceNow
+            if old == nil || abs(seconds-old!) > max(90,old!*0.15) { ends[id] = Date().addingTimeInterval(seconds) }
+        }
+        change(id,save:save) { $0.shown = min(0.999,max($0.shown ?? 0,now)) }
+    }
+    private func step(_ id:String,_ now:Shrinker.Step) {
+        guard var run = work, run.id == id else { return }
+        let time = Date()
+        if now.at > run.at { run.still = 0 }
+        run.at = now.at; run.total = now.total
+        run.marks = run.marks.filter { time.timeIntervalSince($0.time) < 60 } + [(time,now.at,now.frames)]
+        if let first = run.marks.first, time.timeIntervalSince(first.time) >= 3 { run.fps = Double(now.frames-first.frames)/time.timeIntervalSince(first.time) }
+        work = run
+        if let quick, time.timeIntervalSince(run.marks[0].time) > 45 {
+            paces[item(id)?.quality ?? ""] = quick
+            if time.timeIntervalSince(run.noted) > 60 {
+                work?.noted = time
+                UserDefaults.standard.set(paces,forKey:"shrink.paces")
+                Diary.note("smaller: \(Int(now.at/60)) of \(Int(now.total/60)) min, \(Int(run.fps ?? 0)) fps, \(String(format:"%.1f",quick))x, heat \(ProcessInfo.processInfo.thermalState.rawValue), app \(UIApplication.shared.applicationState == .background ? "away" : "open")")
+            }
+        }
+        change(id,save:false) { $0.shrunk = now.total > 0 ? min(1,now.at/now.total) : 0 }
+        move(id)
+        show()
+    }
+    /// Counts the quarter minutes in which a run gets nowhere. Time the app spends asleep doesn't count.
+    private func watch(_ id:String) {
+        Task {
+            while work?.id == id {
+                try? await Task.sleep(for:.seconds(15),clock:.suspending)
+                guard work?.id == id else { return }
+                work?.still += 1
+                if work?.still == 4 { Diary.note("smaller: stuck at \(Int(work?.at ?? 0)) s"); show() }
+            }
+        }
+    }
+    /// Leaves the file as it came
+    func keepFull(_ id:String) {
+        if desk.current == id { desk.abandon(); work = nil }
+        change(id) { $0.state = .ready; $0.goal = nil; $0.shrunk = nil }
+        Transfers.shared.clear(id)
+        shrink(); show()
+    }
+    /// Starts a stuck run again, from what it had done
+    func again(_ id:String) {
+        if desk.current == id { desk.abandon(); work = nil }
+        shrink(); show()
+    }
+
     /// What a copy will come to once it is made smaller, when the title's length is known
     func aim(_ item:Download) -> Int64? { item.goal.flatMap { goal in item.movie.minutes.map { Int64(goal*Double($0)/60*1e9) } } }
     private func take(_ event:Transfers.Event) {
@@ -455,11 +564,14 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
             let now = Date()
             steps[id] = (steps[id] ?? []).filter { now.timeIntervalSince($0.at) < 30 && $0.got <= got } + [(now,got)]
             change(id,save:false) { $0.received = got; if whole > 0 { $0.bytes = whole } }
+            move(id)
         case .shape(let id,let parts,let total):
             change(id) { $0.parts = parts; if total > 0 { $0.bytes = total } }
         case .done(let id,let file,let size):
             guard item(id) != nil else { Transfers.shared.delete([file]); return }
-            change(id) { $0.state = $0.goal == nil ? .ready : .shrinking; $0.file = file; $0.bytes = size; $0.received = size; $0.link = nil; $0.agent = nil }
+            if let pace = pace(id) { flow = pace; UserDefaults.standard.set(pace,forKey:"download.pace") }
+            steps[id] = nil
+            change(id) { $0.state = $0.goal == nil ? .ready : .shrinking; $0.share = $0.shown; $0.file = file; $0.bytes = size; $0.received = size; $0.link = nil; $0.agent = nil }
             tidy()
             measure(id)
         case .failed(let id,let why): change(id) { $0.state = .failed(why) }
@@ -491,7 +603,7 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
     func pause(_ id:String) {
         guard let item = item(id) else { return }
         defer { show() }
-        steps[id] = nil
+        steps[id] = nil; ends[id] = nil
         change(id) { $0.state = .paused }
         if item.state == .shrinking { desk.stop(id) } else { Transfers.shared.stop(id,keep:true) }
     }
@@ -534,9 +646,10 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         guard !gone.isEmpty else { return }
         items.removeAll { ids.contains($0.id) }
         defer { show() }
-        for id in ids { steps[id] = nil }
+        for id in ids { steps[id] = nil; ends[id] = nil }
         for item in gone where !item.ready { desk.stop(item.id); Transfers.shared.stop(item.id,keep:false) }
-        Transfers.shared.delete(gone.compactMap(\.file) + gone.filter { !$0.ready && $0.goal != nil }.map { ShrinkDesk.part($0.id) })
+        Transfers.shared.delete(gone.compactMap(\.file))
+        for item in gone where item.goal != nil { Transfers.shared.clear(item.id) }
         Transfers.shared.write(items)
     }
     func pin(_ id:String) { change(id) { $0.pinned.toggle() }; tidy() }
@@ -551,43 +664,59 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
             let over = await Task.detached(priority:.utility) { Shrinker.over(Transfers.folder.appending(path:name),goal) }.value
             measuring.remove(id)
             change(id) { if !over, $0.state == .shrinking { $0.state = .ready; $0.goal = nil } }
-            shrink()
+            shrink(); show()
         }
     }
     /// The app came to the front or went away
     func front(_ active:Bool) {
-        if active { tidy(); shrink() } else { desk.leave() }
+        if active { barred = false; tidy(); shrink(); show(ask:true) } else { desk.leave() }
     }
-    /// Takes the next copy that is waiting to be made smaller
+    /// Takes the next copy that is waiting to be made smaller. With the live view up it may begin while the app is away.
     private func shrink() {
-        guard loaded, desk.current == nil, UIApplication.shared.applicationState != .background,
+        guard loaded, !barred, desk.current == nil, UIApplication.shared.applicationState != .background || card.stands,
               let item = items.last(where:{ $0.state == .shrinking && !measuring.contains($0.id) && $0.id != playing }), let goal = item.goal else { return }
         resting = !ShrinkDesk.power
         guard !resting else { return }
         let id = item.id
-        desk.start(item,goal) { [weak self] part in self?.change(id,save:false) { $0.shrunk = part }; self?.show() } end: { [weak self] in self?.shrunk(id,$0) }
+        work = Work(id:id)
+        Diary.note("smaller: starts, \(item.quality ?? "?"), \(gigabytes(item.bytes))")
+        desk.start(item,goal) { [weak self] in self?.step(id,$0) } end: { [weak self] in self?.shrunk(id,$0) }
+        watch(id)
         show(ask:true)
+    }
+    /// What the live view stands for: all that is being worked on, from the first byte to the finished file
+    private var busy:[Download] {
+        items.filter { $0.state == .running || ($0.state == .shrinking && !resting && $0.id != playing && !barred) }
     }
     /// Keeps the system's live view in step with the work. `ask` starts one when there is none, which only an open app may do.
     private func show(ask:Bool = false) {
         guard loaded else { return }
-        let running = items.filter { $0.state == .running }
-        if let id = desk.current, let item = item(id) {
-            let size = aim(item).map { " · will be about " + gigabytes($0) } ?? ""
-            card.show("Making \(item.name) smaller","\(Int((item.shrunk ?? 0)*100))%" + size,item.shrunk ?? 0,ask) { [weak self] in
-                // With the app open it can only be the person; otherwise it goes on the next time the app is opened
-                if UIApplication.shared.applicationState == .active { self?.pause(id) } else { self?.desk.stop(id) }
-            }
-        } else if let item = running.last {
-            let all = running.reduce(Int64(0)) { $0 + $1.bytes }, got = running.reduce(Int64(0)) { $0 + $1.received }
-            let title = running.count == 1 ? item.name : "\(running.count) downloads"
-            card.show(title,progress(got,all) + (running.count == 1 ? left(item).map { " · about \($0) min left" } ?? "" : ""),all > 0 ? Double(got)/Double(all) : 0,ask) {}
-        } else { card.finish() }
+        let on = busy
+        guard let one = on.last else { batch = []; card.finish(); return }
+        // Those that finish meanwhile stay counted, so the bar doesn't fall back
+        batch = batch.filter { item($0) != nil } + on.map(\.id).filter { !batch.contains($0) }
+        let all = batch.compactMap(item), part = all.reduce(0) { $0 + $1.whole }/Double(all.count)
+        let text = all.count == 1 ? brief(one) : [percent(part,long:false),on.compactMap(left).max().map(lasts)].compactMap { $0 }.joined(separator:" · ")
+        card.show(all.count == 1 ? one.name : "\(one.name) and \(all.count-1) more",text,part,ask) { [weak self] in
+            guard let self else { return }
+            // With the app open it can only be the person. Otherwise downloads go on by themselves, and the rest waits for the app.
+            if UIApplication.shared.applicationState == .active { for item in self.busy { self.pause(item.id) } }
+            else if let id = self.desk.current { self.barred = true; self.desk.stop(id) }
+        }
+    }
+    /// "34% · about 38 min left · 78 fps"
+    private func brief(_ item:Download) -> String {
+        if stuck, work?.id == item.id { return "Stuck at " + percent(item) + ". Open Marquee to go on." }
+        let fps = item.state == .shrinking ? work.flatMap { $0.id == item.id ? $0.fps : nil }.map { "\(Int($0)) fps" } : nil
+        return [percent(item),left(item).map(lasts) ?? "estimating time",fps].compactMap { $0 }.joined(separator:" · ")
     }
     private func shrunk(_ id:String,_ ending:ShrinkDesk.Ending) {
+        work = nil; ends[id] = nil
         defer { shrink(); show() }
+        guard item(id) != nil else { Transfers.shared.clear(id); return }
         switch ending {
         case .done(let copy):
+            Diary.note("smaller: done, \(gigabytes(copy.bytes)), battery \(copy.battery.map(String.init) ?? "?")%")
             guard let old = item(id) else { Transfers.shared.delete([copy.file]); return }
             let worth = copy.bytes < old.bytes
             Transfers.shared.delete([worth ? old.file : copy.file].compactMap { $0 })
@@ -598,12 +727,12 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
                 $0.note = "Shrunk from " + gigabytes(old.bytes) + (copy.battery.map { ", used \($0)% battery" } ?? "")
                 $0.file = copy.file; $0.bytes = copy.bytes; $0.received = copy.bytes
             }
-        case .stopped: change(id) { $0.shrunk = nil }
+        case .stopped: break
         case .failed:
             // Leaving the app can end it; that is no fault of the file
-            if desk.left { return }
+            if desk.left { barred = UIApplication.shared.applicationState == .background; return }
             tries[id,default:0] += 1
-            if tries[id]! > 1 { change(id) { $0.state = .ready; $0.goal = nil; $0.note = "Couldn’t be made smaller" } }
+            if tries[id]! > 1 { change(id) { $0.state = .ready; $0.goal = nil; $0.note = "Couldn’t be made smaller" }; Transfers.shared.clear(id) }
         }
     }
 
@@ -633,6 +762,10 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         return true
     }
 }
+/// One decimal where a whole percent takes long. Never says it is all there before it is.
+func percent(_ part:Double,long:Bool) -> String { long ? String(format:"%.1f%%",min(99.9,part*100)) : "\(min(99,Int(part*100)))%" }
+func percent(_ item:Download) -> String { percent(item.whole,long:item.goal != nil && (item.movie.minutes ?? 0) > 60) }
+func lasts(_ minutes:Int) -> String { "about " + (minutes < 100 ? "\(minutes) min" : "\(minutes/60) h \(minutes%60) min") + " left" }
 /// "310 of 770 MB"
 func progress(_ got:Int64,_ all:Int64) -> String {
     let now = gigabytes(got), whole = gigabytes(all)

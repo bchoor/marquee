@@ -17,6 +17,7 @@ struct TitleScreen:View {
     @State private var sources = false
     @State private var keeping:Keeping?
     @State private var adding = false
+    @State private var note:String?
     @State private var wide = false
 
     private var movie:Movie { whole ?? basic }
@@ -33,6 +34,7 @@ struct TitleScreen:View {
                     Facts(movie:movie,seasons:show ? seasons.filter { $0 > 0 }.count : nil)
                     if let text = movie.description { Blurb(text:text) }
                     actions
+                    if !show, let item = store.downloads.item(video), !item.ready { KeepWords(item:item) }
                     if !wide { SourceLine(finder:finder,local:store.local(video)) { sources = true } }
                 }
                 HStack(alignment:.top,spacing:20) {
@@ -70,6 +72,7 @@ struct TitleScreen:View {
             }.padding(20) }.scrollDismissesKeyboard(.immediately).background(Look.surface).presentationDetents([.large]).presentationBackground(Look.surface)
         }
         .sheet(item:$keeping) { KeepSheet(item:$0) }
+        .alert("Next episodes",isPresented:Binding(get:{ note != nil },set:{ if !$0 { note = nil } })) { Button("OK",role:.cancel) {} } message: { Text(note ?? "") }
         .task {
             whole = await store.details(basic.type,basic.id)
             if let next = store.current(movie), show { picked = next; season = next.season ?? 1 } else if !show { part = .similar }
@@ -93,15 +96,12 @@ struct TitleScreen:View {
                 Label([(spot?.position ?? 0) > 0 ? "Resume" : "Play",picked?.code].compactMap { $0 }.joined(separator:" "),systemImage:"play.fill")
             }.buttonStyle(PlayStyle(wide:width != .regular)).disabled(loading || waits).accessibilityIdentifier("play")
             if show {
-                Button {
+                KeepNextButton(movie:movie,adding:adding) {
                     adding = true
-                    Task { store.follow(movie,true); await store.keepNext(movie,after:before); adding = false }
-                } label: {
-                    if adding { ProgressView() } else { Label("Next \(store.downloads.rules.ahead)",systemImage:"arrow.down.to.line") }
-                }.buttonStyle(QuietStyle()).disabled(adding || waits)
+                    Task { store.follow(movie,true); note = await store.keepNext(movie,after:before); adding = false }
+                }.buttonStyle(QuietStyle()).disabled(waits)
             } else {
-                Button("Download",systemImage:"arrow.down.to.line") { keeping = Keeping(movie:movie,episode:picked) }
-                    .labelStyle(.iconOnly).buttonStyle(QuietStyle(round:true)).disabled(loading || waits)
+                KeepButton(video:video,size:46) { keeping = Keeping(movie:movie,episode:picked) }.buttonStyle(QuietStyle(round:true)).disabled(loading || waits)
             }
             ListButton(movie:movie)
         }
@@ -183,7 +183,7 @@ struct EpisodeRow:View {
                     Spacer(minLength:0)
                 }.contentShape(Rectangle())
             }.buttonStyle(RowPress()).disabled(!episode.aired)
-            KeepMark(video:episode.id,keep:keep).disabled(!episode.aired)
+            KeepButton(video:episode.id,keep:keep).buttonStyle(.plain).disabled(!episode.aired)
         }
         .padding(10).background(on ? Look.raised : .clear,in:RoundedRectangle(cornerRadius:16))
         .opacity(episode.aired ? 1 : 0.5)
@@ -195,28 +195,5 @@ struct EpisodeRow:View {
         if !episode.aired, let day = episode.released?.prefix(10) { return "Airs \(day)" }
         let state = spot.flatMap { $0.position > 0 ? $0.left : nil } ?? (store.seen(episode.id) ? "Watched" : nil)
         return [state,episode.overview].compactMap { $0 }.joined(separator:". ")
-    }
-}
-/// Arrow, ring or tick: not here, on its way, here
-struct KeepMark:View {
-    let video:String
-    let keep:() -> Void
-    @Environment(Store.self) private var store
-    var body:some View {
-        let item = store.downloads.item(video)
-        Button(action:keep) {
-            Group {
-                switch item?.state {
-                case nil: Image(systemName:"arrow.down.to.line")
-                case .ready: Image(systemName:"checkmark").foregroundStyle(Look.go)
-                case .failed: Image(systemName:"exclamationmark.triangle").foregroundStyle(Look.warn)
-                case .running,.paused,.shrinking:
-                    let part = item?.part ?? 0
-                    Circle().stroke(Look.raised,lineWidth:3).overlay {
-                        Circle().trim(from:0,to:max(0.04,part)).stroke(Look.accent,style:.init(lineWidth:3,lineCap:.round)).rotationEffect(.degrees(-90))
-                    }.frame(width:20,height:20)
-                }
-            }.font(.body.weight(.semibold)).frame(width:44,height:44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(item == nil ? "Download" : item?.ready == true ? "On this device" : "Downloading")
     }
 }

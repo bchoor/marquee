@@ -11,7 +11,9 @@ enum Shrinker {
     struct Goal:Sendable { let gigabytesAnHour:Double }
     /// How far over the goal a file may be before shrinking it is worth the battery and the lost detail
     static let slack = 1.2
-    enum Failure:Error { case cancelled, unsupported, broken(Int32) }
+    enum Failure:Error { case cancelled, unsupported, changed, broken(Int32) }
+    /// How far it is, in seconds of the film, and how many pictures this run has made
+    struct Step:Sendable { let at,total:Double; let frames:Int }
 
     private static let again = -EAGAIN, ended:Int32 = -541478725 // AVERROR_EOF
     private static let none = Int64.min // AV_NOPTS_VALUE
@@ -31,8 +33,24 @@ enum Shrinker {
         return Double(bytes)/1e9/hours > gigabytesAnHour*slack
     }
 
-    /// Blocks until done. `step` gets the part done and says whether to go on.
-    static func run(from source:URL,to target:URL,_ goal:Goal,_ step:(Double) -> Bool) throws {
+    /// Blocks until done, going on from what an earlier run left. `step` says whether to go on.
+    static func run(from source:URL,to target:URL,_ goal:Goal,_ step:(Step) -> Bool) throws {
+        var pieces = Piece.kept(target)
+        if let cut = Piece.end(target), cut > (pieces.last?.until ?? 0) + 10_000 {
+            let piece = Piece(file:Piece.name(target,cut),until:cut)
+            try FileManager.default.moveItem(at:target,to:piece.file)
+            pieces.append(piece)
+        } else { try? FileManager.default.removeItem(at:target) }
+        do { try make(from:source,to:target,goal,pieces.last,step) }
+        catch Failure.changed {
+            // The pieces were made another way, so they can't be put together with this one
+            for piece in pieces { try? FileManager.default.removeItem(at:piece.file) }
+            pieces = []
+            try make(from:source,to:target,goal,nil,step)
+        }
+        if !pieces.isEmpty { try join(pieces,target) }
+    }
+    private static func make(from source:URL,to target:URL,_ goal:Goal,_ before:Piece?,_ step:(Step) -> Bool) throws {
         var opened:UnsafeMutablePointer<AVFormatContext>?
         try check(avformat_open_input(&opened,source.path,nil,nil))
         defer { avformat_close_input(&opened) }
@@ -63,6 +81,13 @@ enum Shrinker {
         av_dict_copy(&output.pointee.metadata,input.pointee.metadata,0)
         try check(avio_open(&output.pointee.pb,target.path,AVIO_FLAG_WRITE))
         try check(avformat_write_header(output,nil))
+        if let before {
+            guard try before.fits(picture.to) else { throw Failure.changed }
+            for lane in lanes.values { lane.begins = before.until }
+            // Without an index this fails, and it reads on from the start
+            let time = av_rescale_q(before.until,Piece.clock,film.pointee.time_base)
+            avformat_seek_file(input,index,Int64.min,time,time,0)
+        }
 
         var packet = av_packet_alloc()
         defer { av_packet_free(&packet) }
@@ -78,14 +103,14 @@ enum Shrinker {
             if i == index, packet!.pointee.pts != none, Date().timeIntervalSince(told) > 0.5 {
                 told = Date()
                 let time = Double(packet!.pointee.pts)*av_q2d(film.pointee.time_base)
-                guard step(length > 0 ? min(1,max(0,time/length)) : 0) else { throw Failure.cancelled }
+                guard step(.init(at:max(0,time),total:length,frames:picture.count)) else { throw Failure.cancelled }
             }
             try lane.take(packet)
         }
         for lane in lanes.values { try lane.take(nil) }
         try check(av_write_trailer(output))
         guard picture.count > 0 else { throw Failure.unsupported }
-        _ = step(1)
+        _ = step(.init(at:length,total:length,frames:picture.count))
     }
 
     /// The film's main sound, and the wanted language when that is another track
@@ -105,11 +130,112 @@ enum Shrinker {
         return [main] + (other.map { [$0] } ?? [])
     }
 
+    // MARK: Going on after a stop
+    /// What a run that was cut off left behind. It holds up to `until`, in thousandths of a second, where the next one starts with a whole picture.
+    private struct Piece {
+        let file:URL
+        let until:Int64
+        static let clock = AVRational(num:1,den:1000)
+        static func name(_ target:URL,_ until:Int64) -> URL { target.deletingPathExtension().appendingPathExtension("\(until).mkv") }
+        static func kept(_ target:URL) -> [Piece] {
+            let start = target.deletingPathExtension().lastPathComponent + "."
+            let all = (try? FileManager.default.contentsOfDirectory(at:target.deletingLastPathComponent(),includingPropertiesForKeys:nil)) ?? []
+            return all.compactMap { file in
+                let name = file.lastPathComponent
+                guard name.hasPrefix(start), let until = Int64(name.dropFirst(start.count).dropLast(4)) else { return nil }
+                return Piece(file:file,until:until)
+            }.sorted { $0.until < $1.until }
+        }
+        /// The last whole picture far enough from the end that the sound and subtitles up to it are there too
+        static func end(_ file:URL) -> Int64? {
+            guard FileManager.default.fileExists(atPath:file.path) else { return nil }
+            var opened:UnsafeMutablePointer<AVFormatContext>?
+            guard avformat_open_input(&opened,file.path,nil,nil) >= 0 else { return nil }
+            defer { avformat_close_input(&opened) }
+            guard let input = opened else { return nil }
+            let index = av_find_best_stream(input,AVMEDIA_TYPE_VIDEO,-1,-1,nil,0)
+            guard index >= 0 else { return nil }
+            var packet = av_packet_alloc(), whole = [Int64](), last = Int64.min
+            defer { av_packet_free(&packet) }
+            while av_read_frame(input,packet) >= 0 {
+                if let one = packet?.pointee, one.stream_index == index, one.pts != none {
+                    last = av_rescale_q(one.pts,input.pointee.streams[Int(index)]!.pointee.time_base,clock)
+                    if one.flags & AV_PKT_FLAG_KEY != 0 { whole.append(last) }
+                }
+                av_packet_unref(packet)
+            }
+            return whole.last { $0 <= last-15_000 }
+        }
+        /// Only pictures described the same way can follow one another
+        func fits(_ film:UnsafeMutablePointer<AVStream>) throws -> Bool {
+            var opened:UnsafeMutablePointer<AVFormatContext>?
+            try check(avformat_open_input(&opened,file.path,nil,nil))
+            defer { avformat_close_input(&opened) }
+            let index = av_find_best_stream(opened,AVMEDIA_TYPE_VIDEO,-1,-1,nil,0)
+            guard index >= 0, let old = opened?.pointee.streams[Int(index)]?.pointee.codecpar.pointee else { return false }
+            let new = film.pointee.codecpar.pointee
+            return old.width == new.width && old.height == new.height && old.extradata_size == new.extradata_size
+                && memcmp(old.extradata,new.extradata,Int(new.extradata_size)) == 0
+        }
+    }
+    /// Puts the pieces and the last run into one file, without touching the pictures
+    private static func join(_ pieces:[Piece],_ target:URL) throws {
+        let whole = target.deletingPathExtension().appendingPathExtension("whole.mkv")
+        try? FileManager.default.removeItem(at:whole)
+        var made:UnsafeMutablePointer<AVFormatContext>?
+        try check(avformat_alloc_output_context2(&made,nil,"matroska",whole.path))
+        guard let output = made else { throw Failure.unsupported }
+        defer { avio_closep(&output.pointee.pb); avformat_free_context(output) }
+        var packet = av_packet_alloc(), from = Int64.min
+        defer { av_packet_free(&packet) }
+        for piece in pieces + [Piece(file:target,until:Int64.max)] {
+            var opened:UnsafeMutablePointer<AVFormatContext>?
+            try check(avformat_open_input(&opened,piece.file.path,nil,nil))
+            defer { avformat_close_input(&opened) }
+            guard let input = opened else { throw Failure.unsupported }
+            if output.pointee.nb_streams == 0 {
+                for i in 0..<Int(input.pointee.nb_streams) {
+                    guard let old = input.pointee.streams[i], let new = avformat_new_stream(output,nil) else { throw Failure.unsupported }
+                    try check(avcodec_parameters_copy(new.pointee.codecpar,old.pointee.codecpar))
+                    new.pointee.codecpar.pointee.codec_tag = 0
+                    new.pointee.time_base = old.pointee.time_base
+                    new.pointee.avg_frame_rate = old.pointee.avg_frame_rate
+                    new.pointee.disposition = old.pointee.disposition
+                    av_dict_copy(&new.pointee.metadata,old.pointee.metadata,0)
+                    av_dict_set(&new.pointee.metadata,"DURATION",nil,0)
+                }
+                av_dict_copy(&output.pointee.metadata,input.pointee.metadata,0)
+                try check(avio_open(&output.pointee.pb,whole.path,AVIO_FLAG_WRITE))
+                try check(avformat_write_header(output,nil))
+            }
+            guard input.pointee.nb_streams == output.pointee.nb_streams else { throw Failure.changed }
+            while true {
+                let code = av_read_frame(input,packet)
+                if code == ended { break }
+                try check(code)
+                defer { av_packet_unref(packet) }
+                let i = Int(packet!.pointee.stream_index), base = input.pointee.streams[i]!.pointee.time_base
+                let time = av_rescale_q(packet!.pointee.pts,base,Piece.clock)
+                guard time >= from, time < piece.until else { continue }
+                av_packet_rescale_ts(packet,base,output.pointee.streams[i]!.pointee.time_base)
+                packet!.pointee.pos = -1
+                try check(av_interleaved_write_frame(output,packet))
+            }
+            from = piece.until
+        }
+        try check(av_write_trailer(output))
+        avio_closep(&output.pointee.pb)
+        _ = try FileManager.default.replaceItemAt(target,withItemAt:whole)
+        for piece in pieces { try? FileManager.default.removeItem(at:piece.file) }
+    }
+
     // MARK: One stream each
     private class Lane {
         let from:UnsafeMutablePointer<AVStream>
         let to:UnsafeMutablePointer<AVStream>
         let output:UnsafeMutablePointer<AVFormatContext>
+        /// Everything before this is in an earlier piece
+        var begins = Int64.min
         init(_ from:UnsafeMutablePointer<AVStream>,_ output:UnsafeMutablePointer<AVFormatContext>) throws {
             guard let to = avformat_new_stream(output,nil) else { throw Failure.unsupported }
             self.from = from; self.to = to; self.output = output
@@ -124,6 +250,7 @@ enum Shrinker {
             av_packet_rescale_ts(packet,base,to.pointee.time_base)
             packet.pointee.stream_index = to.pointee.index
             packet.pointee.pos = -1
+            if begins != Int64.min, packet.pointee.pts != none, av_rescale_q(packet.pointee.pts,to.pointee.time_base,Piece.clock) < begins { return }
             try check(av_interleaved_write_frame(output,packet))
         }
     }
@@ -253,6 +380,7 @@ enum Shrinker {
             let time = frame.pointee.best_effort_timestamp
             guard time != Int64.min, time > last else { return }
             last = time
+            if begins != Int64.min, av_rescale_q(time,from.pointee.time_base,Piece.clock) < begins { return }
             frame.pointee.pts = time
             frame.pointee.pict_type = AV_PICTURE_TYPE_NONE
             count += 1

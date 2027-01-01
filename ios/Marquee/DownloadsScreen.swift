@@ -109,7 +109,7 @@ struct CopyCard:View {
                         VStack(alignment:.leading,spacing:4) {
                             Text(name ?? item.name).font(.headline).lineLimit(2)
                             status
-                            if !item.ready { Bar(value:item.part).padding(.top,4) }
+                            if !item.ready { Bar(value:item.whole).padding(.top,4) }
                         }
                         Spacer(minLength:0)
                     }.contentShape(Rectangle())
@@ -118,7 +118,8 @@ struct CopyCard:View {
             }
             if !item.ready {
                 HStack(spacing:8) {
-                    if case .failed = item.state { wide("Try again","arrow.clockwise") { Task { await store.retry(item) } } }
+                    if keeper.stuck, keeper.work?.id == item.id { wide("Try again","arrow.clockwise") { keeper.again(item.id) } }
+                    else if case .failed = item.state { wide("Try again","arrow.clockwise") { Task { await store.retry(item) } } }
                     else { wide("Watch now","play.fill",play).accessibilityIdentifier("watch-now") }
                     switch item.state {
                     case .running,.shrinking: act("Pause","pause.fill",filled:true) { keeper.pause(item.id) }
@@ -132,6 +133,7 @@ struct CopyCard:View {
         .padding(12).background(Look.surface,in:RoundedRectangle(cornerRadius:18))
         .contextMenu {
             if item.ready { Button(item.pinned ? "Stop keeping" : "Keep until I remove it",systemImage:item.pinned ? "pin.slash" : "pin") { keeper.pin(item.id) } }
+            if !item.ready && item.file != nil { Button("Keep the full file, \(gigabytes(item.bytes))",systemImage:"checkmark") { keeper.keepFull(item.id) } }
             NavigationLink(value:item.movie) { Label("Go to title",systemImage:"info.circle") }
             Button("Remove from this \(Screen.here.name)",systemImage:"trash",role:.destructive) { keeper.remove(item.id) }
         }
@@ -148,19 +150,9 @@ struct CopyCard:View {
         Button(name,systemImage:icon,action:run).labelStyle(.iconOnly).font(filled ? .body.weight(.semibold) : .title3).frame(width:44,height:44)
             .background(filled ? Look.raised : .clear,in:Circle()).contentShape(Rectangle()).buttonStyle(.plain)
     }
-    private var status:some View {
-        let size = gigabytes(item.bytes), keeper = store.downloads, here = item.bytes > 0 ? progress(item.received,item.bytes) : gigabytes(item.received)
-        let aim = keeper.aim(item).map { ", will be about " + gigabytes($0) } ?? ""
-        let (text,color):(String,Color) = switch item.state {
-        case .running: (item.received == 0 ? (item.wifiOnly && store.cellular ? "Waiting for Wi-Fi" : "Starting") + (item.bytes > 0 ? " · \(size)" : "") : here + (keeper.left(item).map { " · about \($0) min left" } ?? ""),Look.muted)
-        case .shrinking where keeper.playing == item.id: ("Gets smaller after you watch",Look.muted)
-        case .shrinking: (keeper.resting ? "Waits for a charger, then gets smaller" : (item.shrunk.map { "Making it smaller · \(Int($0*100))%" } ?? "Waits to be made smaller") + aim,Look.muted)
-        case .paused where item.file != nil: ("Paused before getting smaller · \(size)",Look.muted)
-        case .paused: ("Paused · " + here,Look.muted)
-        case .failed(let why): (why,Look.warn)
-        case .ready: stays(size)
-        }
-        return Text(text).font(.footnote).foregroundStyle(color).lineLimit(2)
+    @ViewBuilder private var status:some View {
+        if item.ready { let (text,color) = stays(gigabytes(item.bytes)); Text(text).font(.footnote).foregroundStyle(color).lineLimit(2) }
+        else { KeepWords(item:item) }
     }
     private func stays(_ size:String) -> (String,Color) {
         if item.pinned { return (size + " · kept until you remove it",Look.muted) }

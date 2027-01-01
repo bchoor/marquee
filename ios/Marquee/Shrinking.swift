@@ -12,7 +12,7 @@ import UIKit
         var raised:Bool { lock.withLock { up } }
         func raise() { lock.withLock { up = true } }
     }
-    private let queue = DispatchQueue(label:"shrink",qos:.utility)
+    private var queue = DispatchQueue(label:"shrink",qos:.userInitiated)
     private var flag:Flag?
     private(set) var current:String?
     /// The app was left during this run, which can take the video chip away
@@ -28,8 +28,14 @@ import UIKit
     nonisolated static func part(_ id:String) -> String { Transfers.safe(id) + ".small.mkv" }
     func leave() { left = true }
     func stop(_ id:String) { if current == id { flag?.raise() } }
+    /// Gives up on a run that doesn't answer any more
+    func abandon() {
+        flag?.raise()
+        flag = nil; current = nil
+        queue = DispatchQueue(label:"shrink",qos:.userInitiated)
+    }
 
-    func start(_ item:Download,_ goal:Double,step:@escaping @MainActor (Double) -> Void,end:@escaping @MainActor (Ending) -> Void) {
+    func start(_ item:Download,_ goal:Double,step:@escaping @MainActor (Shrinker.Step) -> Void,end:@escaping @MainActor (Ending) -> Void) {
         guard current == nil, let name = item.file else { return }
         let flag = Flag(), source = Transfers.folder.appending(path:name), small = Self.part(item.id)
         let target = Transfers.folder.appending(path:small), before = UIDevice.current.batteryLevel
@@ -37,18 +43,20 @@ import UIKit
         current = item.id
         left = false
         queue.async {
-            var bytes:Int64?
+            var bytes:Int64?, why:String?
             do {
                 try Shrinker.run(from:source,to:target,.init(gigabytesAnHour:goal)) { part in
                     DispatchQueue.main.async {
-                        guard self.current == item.id, !flag.raised else { return }
+                        guard self.flag === flag, !flag.raised else { return }
                         step(part)
                     }
                     return !flag.raised
                 }
                 bytes = (try target.resourceValues(forKeys:[.fileSizeKey]).fileSize).map(Int64.init)
-            } catch { try? FileManager.default.removeItem(at:target) }
+            } catch { why = "\(error)" }
             DispatchQueue.main.async {
+                guard self.flag === flag else { return }
+                if let why { Diary.note("smaller: ended, \(why), app \(UIApplication.shared.applicationState == .active ? "open" : "away")") }
                 let after = UIDevice.current.batteryLevel, used = before > 0 && after > 0 && after < before ? Int(((before-after)*100).rounded()) : nil
                 self.current = nil
                 end(bytes.map { .done(.init(file:small,bytes:$0,battery:used)) } ?? (flag.raised ? .stopped : .failed))
@@ -57,8 +65,21 @@ import UIKit
     }
 }
 
+/// A few plain lines about long work, kept beside the downloads, so that a fault on a device can be explained afterwards
+enum Diary {
+    private static let queue = DispatchQueue(label:"diary",qos:.utility)
+    static func note(_ text:String) {
+        let line = Date().formatted(.iso8601) + " " + text + "\n"
+        queue.async {
+            let file = Transfers.folder.appending(path:"work.log")
+            let old = ((try? String(contentsOf:file,encoding:.utf8)) ?? "").split(separator:"\n").suffix(300)
+            try? (old.map { $0 + "\n" }.joined() + line).write(to:file,atomically:true,encoding:.utf8)
+        }
+    }
+}
+
 /// The system's own live view of the work, on the Lock Screen and in the Dynamic Island. While it stands, the app may go on after it is left.
-/// Its Stop button and the system running out of room look the same from here: downloads go on without it, shrinking waits for the app.
+/// One card stands from the first byte to the finished file. Its Stop button and the system running out of room look the same from here.
 @MainActor final class WorkCard {
     private struct Words:Equatable { var title,text:String; var part:Double }
     private var task:BGContinuedProcessingTask?
@@ -66,6 +87,7 @@ import UIKit
     private var words = Words(title:"",text:"",part:0)
     private var told = Words(title:"",text:"",part:0)
     private var stopped:() -> Void = {}
+    var stands:Bool { task != nil }
 
     func show(_ title:String,_ text:String,_ part:Double,_ ask:Bool,stopped:@escaping () -> Void) {
         words = Words(title:title,text:text,part:min(1,max(0,part)))
@@ -94,11 +116,13 @@ import UIKit
                 task.expirationHandler = {
                     Task { @MainActor in
                         guard self.asked == id else { return }
-                        self.stopped()
+                        Diary.note("card: stopped at \(self.words.text), app \(UIApplication.shared.applicationState == .active ? "open" : "away")")
                         self.task = nil; self.asked = nil
+                        self.stopped()
                         task.setTaskCompleted(success:false)
                     }
                 }
+                Diary.note("card: stands")
                 self.task = task
                 self.told = Words(title:"",text:"",part:0)
                 self.tell()
@@ -108,6 +132,6 @@ import UIKit
         request.strategy = .fail
         if BGTaskScheduler.supportedResources.contains(.gpu) { request.requiredResources = .gpu }
         asked = id
-        do { try BGTaskScheduler.shared.submit(request) } catch { asked = nil }
+        do { try BGTaskScheduler.shared.submit(request); Diary.note("card: asked for") } catch { asked = nil; Diary.note("card: refused, \(error)") }
     }
 }
