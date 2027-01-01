@@ -38,11 +38,38 @@ struct PlayerScreen:View {
     @State private var checks = LiveChecks()
     /// A better source than the one playing, offered once for each source tried
     @State private var offer:LiveOffer?
+    /// Live TV: whether the viewer chose the source, whether it already moved to a better one, and what failed to play
+    @State private var chosen = false
+    @State private var moved = false
+    @State private var dead = Set<Int>()
 
     init(first:PlayItem) {
         self.first = first
         _item = State(initialValue:first)
-        _attempt = State(initialValue:Try(video:first.video))
+        // A live channel starts on the best source the checks already know
+        let known = LiveChecks()
+        let start = first.live ? first.streams.indices.max { a,b in
+            let x = Self.rank(first.streams[a],known.result(first.streams[a].url),a), y = Self.rank(first.streams[b],known.result(first.streams[b].url),b)
+            return x < y
+        } ?? 0 : 0
+        _attempt = State(initialValue:Try(video:first.video,index:start))
+    }
+    /// Best first: one that answers, in your language, fast enough, then the biggest picture. Equals keep the list's order.
+    private static func rank(_ source:Stream,_ found:LiveProbe.Result?,_ index:Int,playing:(lines:Int,spoken:String?)? = nil) -> (Int,Int,Int,Int,Int) {
+        let spoken = playing?.spoken ?? found?.language
+        let lines = playing?.lines ?? found.map(\.lines).flatMap { $0 > 0 ? $0 : nil } ?? source.lines ?? 0
+        return (found?.failed == true ? 0 : 1, spoken == nil || spoken == Tongue.audio ? 1 : 0,
+                playing != nil || (found?.speed ?? 1.5) >= 1.5 ? 1 : 0, lines, -index)
+    }
+    /// The live sources in the order they are listed and tried
+    private var order:[Int] {
+        let ranks = item.streams.indices.map { i in
+            var one = Self.rank(item.streams[i],checks.result(item.streams[i].url),i,
+                                playing:i == attempt.index && engine.ready ? (pictureLines,spoken) : nil)
+            if dead.contains(i) { one.0 = 0 }
+            return one
+        }
+        return item.streams.indices.sorted { ranks[$0] > ranks[$1] }
     }
     private var stream:Stream? { item.streams.indices.contains(attempt.index) ? item.streams[attempt.index] : nil }
     private var next:Episode? { store.after(item.movie,item.episode) }
@@ -57,7 +84,7 @@ struct PlayerScreen:View {
             VStack(spacing:0) {
                 stage.frame(maxWidth:.infinity).frame(height:filled ? nil : min(box.size.width*9/16,box.size.height*0.6)).zIndex(1)
                 if !filled, item.live {
-                    LiveBeneath(item:item,index:attempt.index,sources:item.streams.indices.map(face),pick:tune) { other in floating.close(); engine.reset(); item = other; attempt = Try(video:other.video) }.equatable()
+                    LiveBeneath(item:item,index:order.firstIndex(of:attempt.index) ?? 0,sources:faces,pick:{ choose(order[$0]) }) { other in floating.close(); engine.reset(); chosen = false; moved = false; dead = []; item = other; attempt = Try(video:other.video) }.equatable()
                 } else if !filled {
                     Beneath(item:item,stream:stream,open:open) { change(to:$0) } leave: { movie in store.page = .home; store.asked = movie; dismiss() }.equatable()
                 }
@@ -201,11 +228,17 @@ struct PlayerScreen:View {
         engine.reset()
         attempt = Try(video:item.video,index:index,again:attempt.again+1)
     }
+    private func choose(_ index:Int) {
+        chosen = true
+        dead = []
+        tune(index)
+    }
     /// A live source that fails, at the start or later, gives way to the next one
     private func nextChannelSource() {
         guard engine.failure != nil, item.streams.count > 1 else { return }
-        guard let next = item.streams.indices.first(where:{ $0 > attempt.index }) else { return }
-        notice = "Trying source \(next+1) of \(item.streams.count)"
+        dead.insert(attempt.index)
+        guard let next = order.first(where:{ !dead.contains($0) }) else { return }
+        notice = "Trying source \((order.firstIndex(of:next) ?? 0)+1) of \(item.streams.count)"
         tune(next)
     }
     /// The other sources are checked one at a time while this one plays well, or at once while the list is open.
@@ -222,15 +255,24 @@ struct PlayerScreen:View {
             smooth = well ? smooth+1 : 0
             if engine.buffering { running?.cancel() }
             let asked = panel == .sources
-            guard asked || smooth >= 20 && !store.cellular else { continue }
+            // Until it has settled on a source, the checks start soon
+            let settling = !chosen && !moved
+            guard asked || smooth >= (settling ? 5 : 20) && !store.cellular else { continue }
             if checks.busy != nil { continue }
             if let next = item.streams.indices.first(where:{ $0 != attempt.index && checks.due(item.streams[$0].url) }) {
                 let url = item.streams[next].url
                 checks.busy = url
                 running = Task { await checks.run(url) }
-            } else if !offered && !asked && panel == nil && floating.step != .on {
-                offered = true
-                offer = better()
+            } else if !asked && panel == nil && floating.step != .on {
+                // A viewer who chose is only asked; otherwise it moves there by itself, once
+                if settling, let best = better() {
+                    moved = true
+                    notice = "Moved to a better source"
+                    tune(best.index)
+                } else if !offered {
+                    offered = true
+                    offer = better()
+                }
             }
         }
     }
@@ -257,25 +299,21 @@ struct PlayerScreen:View {
         if found.failed { return "No answer" }
         return LiveProbe.line(lines:found.lines > 0 ? found.lines : source.lines ?? 0,language:found.language,speed:found.speed)
     }
-    private func face(_ index:Int) -> SourceFace {
-        let on = index == attempt.index, line = sourceLine(index)
-        return SourceFace(title:["Source \(index+1)",line].filter { !$0.isEmpty }.joined(separator:" · "),
-                          note:on ? "Playing now" : index == sharpest ? "Best picture" : "Backup",on:on)
+    /// The one "Next source" goes to: the next in the live list's order, or simply the next
+    private var following:Int? {
+        guard item.live else { return attempt.index+1 < item.streams.count ? attempt.index+1 : nil }
+        let all = order
+        return all.firstIndex(of:attempt.index).flatMap { $0+1 < all.count ? all[$0+1] : nil }
     }
-    /// The biggest picture known: what a check found, else what the list says. Equals keep the list's order.
-    private var sharpest:Int? {
-        let known = item.streams.indices.compactMap { i -> (index:Int,lines:Int)? in
-            // The one playing shows its own size, which can be less than the list says
-            if i == attempt.index && engine.ready { return (i,pictureLines) }
-            let found = checks.result(item.streams[i].url)
-            if found?.failed == true { return nil }
-            return (i,found.map(\.lines).flatMap { $0 > 0 ? $0 : nil } ?? item.streams[i].lines ?? 0)
-        }
-        return known.max { ($0.lines,-$0.index) < ($1.lines,-$1.index) }?.index
+    private var faces:[SourceFace] { order.enumerated().map { face($1,at:$0) } }
+    private func face(_ index:Int,at place:Int) -> SourceFace {
+        let on = index == attempt.index, line = sourceLine(index)
+        return SourceFace(title:["Source \(place+1)",line].filter { !$0.isEmpty }.joined(separator:" · "),
+                          note:on ? "Playing now" : place == 0 ? "Best picture" : "Backup",on:on)
     }
     private func sourceRow(_ index:Int) -> some View {
-        let face = face(index), on = face.on
-        return Button { if on { panel = nil } else { tune(index) } } label: {
+        let face = face(index,at:order.firstIndex(of:index) ?? index), on = face.on
+        return Button { if on { panel = nil } else { choose(index) } } label: {
             HStack {
                 VStack(alignment:.leading,spacing:3) {
                     Text(face.title).font(.subheadline.weight(.semibold))
@@ -285,17 +323,17 @@ struct PlayerScreen:View {
                 if on { Image(systemName:"checkmark").foregroundStyle(Look.accent) }
             }
         }
-        .foregroundStyle(Look.text).accessibilityIdentifier("source-\(index+1)")
+        .foregroundStyle(Look.text).accessibilityIdentifier("source-\((order.firstIndex(of:index) ?? index)+1)")
         .swipeActions { if !on { Button("Check again") { checks.forget(item.streams[index].url) }.tint(Look.accent) } }
     }
     private func offerCard(_ offer:LiveOffer) -> some View {
         VStack(spacing:10) {
             VStack(spacing:3) {
                 Text("Better source found").font(.headline)
-                Text("Source \(offer.index+1) · \(offer.line)").font(.subheadline).foregroundStyle(Look.peach)
+                Text("Source \((order.firstIndex(of:offer.index) ?? offer.index)+1) · \(offer.line)").font(.subheadline).foregroundStyle(Look.peach)
             }
             HStack(spacing:10) {
-                Button("Switch") { tune(offer.index) }.buttonStyle(PlayStyle(wide:false)).accessibilityIdentifier("offer-switch")
+                Button("Switch") { choose(offer.index) }.buttonStyle(PlayStyle(wide:false)).accessibilityIdentifier("offer-switch")
                 Button("Stay") { self.offer = nil }.buttonStyle(QuietStyle())
             }
         }.padding(16).background(Look.surface.opacity(0.95),in:RoundedRectangle(cornerRadius:16)).padding(.bottom,90)
@@ -380,8 +418,8 @@ struct PlayerScreen:View {
             Notice(icon:"exclamationmark.triangle",title:title,text:text)
             HStack(spacing:10) {
                 if !nothing { Button("Try again",action:again).buttonStyle(PlayStyle(wide:false)) }
-                if attempt.index+1 < item.streams.count {
-                    Button("Next source") { engine.reset(); attempt = Try(video:item.video,index:attempt.index+1) }.buttonStyle(QuietStyle())
+                if let next = following {
+                    Button("Next source") { engine.reset(); attempt = Try(video:item.video,index:next) }.buttonStyle(QuietStyle())
                 }
             }
         }
@@ -496,7 +534,7 @@ struct PlayerScreen:View {
                         }.listRowBackground(episode.id == item.episode?.id ? Look.raised : Look.surface)
                     }
                 case .sources:
-                    ForEach(item.streams.indices,id:\.self) { sourceRow($0) }
+                    ForEach(order,id:\.self) { sourceRow($0) }
                 case .stats:
                     ForEach(Self.fields,id:\.0) { key,name in LabeledContent(name,value:engine.metrics[key] ?? "Unknown") }
                     LabeledContent("Stalls",value:String(engine.stalls))

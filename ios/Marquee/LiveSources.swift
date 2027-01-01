@@ -83,7 +83,7 @@ enum LiveProbe {
         return result
     }
     static func line(lines:Int,language:String?,speed:Double?) -> String {
-        [lines > 0 ? "\(lines)p" : "",language.map(Tongue.name) ?? "",speed.map { String(format:"%.1f×",$0) } ?? ""]
+        [lines > 0 ? "\(lines)p" : "",language.map(Tongue.name) ?? "",speed.map { $0 < 1.5 ? "Slow" : "" } ?? ""]
             .filter { !$0.isEmpty }.joined(separator:" · ")
     }
 }
@@ -119,7 +119,7 @@ struct LiveOffer:Equatable {
     static func pick(_ others:[(Int,LiveProbe.Result)],lines:Int,spoken:String?,want:String) -> LiveOffer? {
         let good = others.filter { !$0.1.failed && ($0.1.speed ?? 0) >= 1.5 }
         let bigger = good.filter { $0.1.lines > lines && ($0.1.language == nil || $0.1.language == want) }
-            .max { ($0.1.lines,$0.1.speed ?? 0) < ($1.1.lines,$1.1.speed ?? 0) }
+            .max { ($0.1.lines,-$0.0) < ($1.1.lines,-$1.0) }
         let speech = spoken == want ? nil : good.filter { $0.1.lines >= lines && $0.1.language == want }.max { ($0.1.speed ?? 0) < ($1.1.speed ?? 0) }
         return (bigger ?? speech).map { LiveOffer(index:$0.0,line:LiveProbe.line(lines:$0.1.lines,language:$0.1.language,speed:$0.1.speed)) }
     }
