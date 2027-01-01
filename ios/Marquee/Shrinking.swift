@@ -9,8 +9,15 @@ import UIKit
     private final class Flag:@unchecked Sendable {
         private let lock = NSLock()
         private var up = false
+        private var waits = false
         var raised:Bool { lock.withLock { up } }
         func raise() { lock.withLock { up = true } }
+        func hold(_ on:Bool) { lock.withLock { waits = on } }
+        /// Stands still while the run is held, and says whether to go on after it
+        func go() -> Bool {
+            while lock.withLock({ waits && !up }) { Thread.sleep(forTimeInterval:0.2) }
+            return !raised
+        }
     }
     private var queue = DispatchQueue(label:"shrink",qos:.userInitiated)
     private var flag:Flag?
@@ -27,6 +34,8 @@ import UIKit
     }
     nonisolated static func part(_ id:String) -> String { Transfers.safe(id) + ".small.mkv" }
     func leave() { left = true }
+    /// Pauses the run where it is, or lets it go on
+    func hold(_ on:Bool) { flag?.hold(on) }
     func stop(_ id:String) { if current == id { flag?.raise() } }
     /// Gives up on a run that doesn't answer any more
     func abandon() {
@@ -50,7 +59,7 @@ import UIKit
                         guard self.flag === flag, !flag.raised else { return }
                         step(part)
                     }
-                    return !flag.raised
+                    return flag.go()
                 }
                 bytes = (try target.resourceValues(forKeys:[.fileSizeKey]).fileSize).map(Int64.init)
             } catch { why = "\(error)" }

@@ -13,7 +13,9 @@ enum Shrinker {
     static let slack = 1.2
     enum Failure:Error { case cancelled, unsupported, changed, broken(Int32) }
     /// How far it is, in seconds of the film, and how many pictures this run has made
-    struct Step:Sendable { let at,total:Double; let frames:Int }
+    struct Step:Sendable { let at,total:Double; let frames:Int; var spent = Spent() }
+    /// Seconds each part of the work has taken, which shows what holds it up
+    struct Spent:Sendable { var reading = 0.0, decoding = 0.0, encoding = 0.0, sound = 0.0 }
 
     private static let again = -EAGAIN, ended:Int32 = -541478725 // AVERROR_EOF
     private static let none = Int64.min // AV_NOPTS_VALUE
@@ -34,23 +36,27 @@ enum Shrinker {
     }
 
     /// Blocks until done, going on from what an earlier run left. `step` says whether to go on.
-    static func run(from source:URL,to target:URL,_ goal:Goal,_ step:(Step) -> Bool) throws {
+    static func run(from source:URL,to target:URL,_ goal:Goal,quick:Bool = true,_ step:(Step) -> Bool) throws {
         var pieces = Piece.kept(target)
         if let cut = Piece.end(target), cut > (pieces.last?.until ?? 0) + 10_000 {
             let piece = Piece(file:Piece.name(target,cut),until:cut)
             try FileManager.default.moveItem(at:target,to:piece.file)
             pieces.append(piece)
         } else { try? FileManager.default.removeItem(at:target) }
-        do { try make(from:source,to:target,goal,pieces.last,step) }
+        do { try make(from:source,to:target,goal,pieces.last,quick:quick,step) }
+        catch is Frames.Failure {
+            // The quick way lost its chip or didn't take this file. What it made is kept, and the plain way goes on.
+            return try run(from:source,to:target,goal,quick:false,step)
+        }
         catch Failure.changed {
             // The pieces were made another way, so they can't be put together with this one
             for piece in pieces { try? FileManager.default.removeItem(at:piece.file) }
             pieces = []
-            try make(from:source,to:target,goal,nil,step)
+            try make(from:source,to:target,goal,nil,quick:quick,step)
         }
         if !pieces.isEmpty { try join(pieces,target) }
     }
-    private static func make(from source:URL,to target:URL,_ goal:Goal,_ before:Piece?,_ step:(Step) -> Bool) throws {
+    private static func make(from source:URL,to target:URL,_ goal:Goal,_ before:Piece?,quick:Bool,_ step:(Step) -> Bool) throws {
         var opened:UnsafeMutablePointer<AVFormatContext>?
         try check(avformat_open_input(&opened,source.path,nil,nil))
         defer { avformat_close_input(&opened) }
@@ -73,7 +79,7 @@ enum Shrinker {
             budget -= Double(lane.rate)
             lanes[one] = lane
         }
-        let picture = try Picture(film,input,output,rate:Int64(max(500_000,budget)))
+        let picture = try Picture(film,input,output,rate:Int64(max(500_000,budget)),quick:quick)
         lanes[index] = picture
         for i in 0..<Int32(input.pointee.nb_streams) where input.pointee.streams[Int(i)]!.pointee.codecpar.pointee.codec_type == AVMEDIA_TYPE_SUBTITLE {
             lanes[i] = try Copy(input.pointee.streams[Int(i)]!,output)
@@ -93,8 +99,11 @@ enum Shrinker {
         defer { av_packet_free(&packet) }
         let length = Double(input.pointee.duration)/Double(AV_TIME_BASE)
         var told = Date.distantPast
+        var spent = Spent()
         while true {
+            let from = now()
             let code = av_read_frame(input,packet)
+            spent.reading += now()-from
             if code == ended { break }
             try check(code)
             defer { av_packet_unref(packet) }
@@ -103,15 +112,19 @@ enum Shrinker {
             if i == index, packet!.pointee.pts != none, Date().timeIntervalSince(told) > 0.5 {
                 told = Date()
                 let time = Double(packet!.pointee.pts)*av_q2d(film.pointee.time_base)
-                guard step(.init(at:max(0,time),total:length,frames:picture.count)) else { throw Failure.cancelled }
+                spent.decoding = picture.decoding; spent.encoding = picture.encoding
+                guard step(.init(at:max(0,time),total:length,frames:picture.count,spent:spent)) else { throw Failure.cancelled }
             }
+            let start = now()
             try lane.take(packet)
+            if i != index { spent.sound += now()-start }
         }
         for lane in lanes.values { try lane.take(nil) }
         try check(av_write_trailer(output))
         guard picture.count > 0 else { throw Failure.unsupported }
-        _ = step(.init(at:length,total:length,frames:picture.count))
+        _ = step(.init(at:length,total:length,frames:picture.count,spent:spent))
     }
+    private static func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds)/1e9 }
 
     /// The film's main sound, and the wanted language when that is another track
     private static func pickSounds(_ input:UnsafeMutablePointer<AVFormatContext>,_ film:Int32) -> [Int32] {
@@ -174,8 +187,18 @@ enum Shrinker {
             let index = av_find_best_stream(opened,AVMEDIA_TYPE_VIDEO,-1,-1,nil,0)
             guard index >= 0, let old = opened?.pointee.streams[Int(index)]?.pointee.codecpar.pointee else { return false }
             let new = film.pointee.codecpar.pointee
-            return old.width == new.width && old.height == new.height && old.extradata_size == new.extradata_size
-                && memcmp(old.extradata,new.extradata,Int(new.extradata_size)) == 0
+            guard old.width == new.width, old.height == new.height, old.extradata_size > 0, new.extradata_size > 0 else { return false }
+            // The file keeps the encoder's three descriptions in a wrapping of its own, so each is looked for inside it
+            let kept = Data(bytes:old.extradata,count:Int(old.extradata_size)), made = Data(bytes:new.extradata,count:Int(new.extradata_size))
+            var parts = [Data](), from = made.range(of:Data([0,0,1]))
+            while let mark = from {
+                let next = made.range(of:Data([0,0,1]),in:mark.upperBound..<made.endIndex)
+                var part = made[mark.upperBound..<(next?.lowerBound ?? made.endIndex)]
+                while part.last == 0 { part.removeLast() }
+                if let first = part.first, (32...34).contains(first >> 1 & 63) { parts.append(part) }
+                from = next
+            }
+            return parts.count >= 3 && parts.allSatisfy { kept.range(of:$0) != nil }
         }
     }
     /// Puts the pieces and the last run into one file, without touching the pictures
@@ -271,6 +294,7 @@ enum Shrinker {
         var encoder:UnsafeMutablePointer<AVCodecContext>?
         private var frame = av_frame_alloc()
         private var out = av_packet_alloc()
+        fileprivate(set) var decoding = 0.0, encoding = 0.0
         deinit {
             avcodec_free_context(&decoder); avcodec_free_context(&encoder)
             av_frame_free(&frame); av_packet_free(&out)
@@ -292,10 +316,13 @@ enum Shrinker {
         func frame(_ frame:UnsafeMutablePointer<AVFrame>?) throws {}
         override func take(_ packet:UnsafeMutablePointer<AVPacket>?) throws {
             // One damaged packet isn't worth losing the film for
+            var start = now()
             let sent = avcodec_send_packet(decoder,packet)
             if sent < 0 && sent != -1094995529 { try check(sent) } // AVERROR_INVALIDDATA
             while true {
                 let code = avcodec_receive_frame(decoder,frame)
+                decoding += now()-start
+                defer { start = now() }
                 if code == again { return }
                 if code == ended { break }
                 try check(code)
@@ -306,6 +333,8 @@ enum Shrinker {
             try encode(nil)
         }
         func encode(_ frame:UnsafeMutablePointer<AVFrame>?) throws {
+            let start = now()
+            defer { encoding += now()-start }
             try check(avcodec_send_frame(encoder,frame))
             while true {
                 let code = avcodec_receive_packet(encoder,out)
@@ -319,7 +348,8 @@ enum Shrinker {
     private final class Picture:Remake {
         private(set) var count = 0
         private var last = Int64.min
-        init(_ from:UnsafeMutablePointer<AVStream>,_ input:UnsafeMutablePointer<AVFormatContext>,_ output:UnsafeMutablePointer<AVFormatContext>,rate:Int64) throws {
+        private var chip:Frames?
+        init(_ from:UnsafeMutablePointer<AVStream>,_ input:UnsafeMutablePointer<AVFormatContext>,_ output:UnsafeMutablePointer<AVFormatContext>,rate:Int64,quick:Bool) throws {
             try super.init(from,output)
             let par = from.pointee.codecpar!, sides = UnsafeBufferPointer(start:par.pointee.coded_side_data,count:Int(par.pointee.nb_coded_side_data))
             // Dolby Vision with no ordinary picture underneath would come out in the wrong colors
@@ -327,19 +357,9 @@ enum Shrinker {
                 let conf = UnsafeRawPointer(side.data!).load(as:AVDOVIDecoderConfigurationRecord.self)
                 if conf.dv_bl_signal_compatibility_id == 0 { throw Failure.unsupported }
             }
-            let decoder = try reader()
-            var chip:UnsafeMutablePointer<AVBufferRef>?
-            try check(av_hwdevice_ctx_create(&chip,AV_HWDEVICE_TYPE_VIDEOTOOLBOX,nil,nil,0))
-            decoder.pointee.hw_device_ctx = chip
-            decoder.pointee.get_format = { _,offered in
-                var one = offered
-                while let format = one?.pointee, format != AV_PIX_FMT_NONE {
-                    if format == AV_PIX_FMT_VIDEOTOOLBOX { return format }
-                    one = one?.advanced(by:1)
-                }
-                return AV_PIX_FMT_NONE
-            }
-            try check(avcodec_open2(decoder,decoder.pointee.codec,nil))
+            let deep = av_pix_fmt_desc_get(AVPixelFormat(par.pointee.format)).map { $0.pointee.comp.0.depth > 8 } ?? false
+            chip = quick ? Frames(par.pointee,deep:deep) : nil
+            if chip == nil { try plain() }
 
             let encoder = try maker("hevc_videotoolbox")
             // With few bits to go round, fewer pixels look better than smeared ones
@@ -349,7 +369,6 @@ enum Shrinker {
             encoder.pointee.height = Int32(Double(par.pointee.height)*scale/2)*2
             encoder.pointee.sample_aspect_ratio = par.pointee.sample_aspect_ratio
             encoder.pointee.pix_fmt = AV_PIX_FMT_VIDEOTOOLBOX
-            let deep = av_pix_fmt_desc_get(AVPixelFormat(par.pointee.format)).map { $0.pointee.comp.0.depth > 8 } ?? false
             encoder.pointee.sw_pix_fmt = deep ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12
             encoder.pointee.profile = deep ? AV_PROFILE_HEVC_MAIN_10 : AV_PROFILE_HEVC_MAIN
             encoder.pointee.color_range = AVCOL_RANGE_MPEG
@@ -373,6 +392,42 @@ enum Shrinker {
                 let kept = av_packet_side_data_new(&to.pointee.codecpar.pointee.coded_side_data,&to.pointee.codecpar.pointee.nb_coded_side_data,side.type,side.size,0)
                 if let kept { memcpy(kept.pointee.data,side.data,side.size) }
             }
+        }
+        /// Through FFmpeg, one picture at a time. It takes every format the chip knows.
+        private func plain() throws {
+            let decoder = try reader()
+            var chip:UnsafeMutablePointer<AVBufferRef>?
+            try check(av_hwdevice_ctx_create(&chip,AV_HWDEVICE_TYPE_VIDEOTOOLBOX,nil,nil,0))
+            decoder.pointee.hw_device_ctx = chip
+            decoder.pointee.get_format = { _,offered in
+                var one = offered
+                while let format = one?.pointee, format != AV_PIX_FMT_NONE {
+                    if format == AV_PIX_FMT_VIDEOTOOLBOX { return format }
+                    one = one?.advanced(by:1)
+                }
+                return AV_PIX_FMT_NONE
+            }
+            try check(avcodec_open2(decoder,decoder.pointee.codec,nil))
+        }
+        override func take(_ packet:UnsafeMutablePointer<AVPacket>?) throws {
+            guard let chip else { return try super.take(packet) }
+            var start = now()
+            if let packet { try chip.take(packet.pointee) }
+            while let one = try chip.next(all:packet == nil) {
+                decoding += now()-start
+                var made = av_frame_alloc()
+                defer { av_frame_free(&made); start = now() }
+                let held = Unmanaged.passRetained(one.picture).toOpaque()
+                made!.pointee.format = AV_PIX_FMT_VIDEOTOOLBOX.rawValue
+                made!.pointee.width = from.pointee.codecpar.pointee.width
+                made!.pointee.height = from.pointee.codecpar.pointee.height
+                made!.pointee.data.3 = held.assumingMemoryBound(to:UInt8.self)
+                made!.pointee.buf.0 = av_buffer_create(made!.pointee.data.3,1,{ _,data in Unmanaged<CVPixelBuffer>.fromOpaque(data!).release() },nil,0)
+                made!.pointee.best_effort_timestamp = one.time
+                try frame(made)
+            }
+            decoding += now()-start
+            if packet == nil { try encode(nil) }
         }
         override func frame(_ frame:UnsafeMutablePointer<AVFrame>?) throws {
             guard let frame else { return }

@@ -296,7 +296,7 @@ struct KeepSheet:View {
                 Image(systemName:"chevron.right").foregroundStyle(Look.muted)
             }.padding(16).background(Look.raised,in:RoundedRectangle(cornerRadius:18)).contentShape(Rectangle())
         }.buttonStyle(RowPress()).accessibilityIdentifier("made-from")
-        Label(says(chosen,shrinks),systemImage:shrinks ? "bolt.fill" : "checkmark").font(.footnote).foregroundStyle(shrinks || over(chosen) ? Look.warn : Look.go).padding(.horizontal,4)
+        Label(says(chosen,shrinks) + (store.downloads.expects(chosen.byteCount,shrinks ? minutes : nil,chosen.quality,shrinks).map { " Ready in " + lasts($0,"") + "." } ?? ""),systemImage:shrinks ? "bolt.fill" : "checkmark").font(.footnote).foregroundStyle(shrinks || over(chosen) ? Look.warn : Look.go).padding(.horizontal,4)
         Panel(fill:Look.raised) {
             if over(chosen) {
                 Setting(title:"Keep the full size",note:chosen.byteCount.map { "All " + gigabytes($0) + ", nothing made smaller" }) { Toggle("Keep the full size",isOn:$whole).labelsHidden().tint(Look.accent) }
