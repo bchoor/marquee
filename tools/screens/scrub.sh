@@ -31,7 +31,7 @@ trap 'kill $SERVER 2>/dev/null' EXIT
 sleep 2
 URL="http://10.0.2.2:8096/emby/Videos/scrubtest/stream.mp4?Static=true&api_key=test"
 $A shell am start -n dev.icaruslab.marquee/dev.icaruslab.marquee.PlayerActivity \
-  --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'"
+  --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#F5B544\"}'"
 sleep 12
 shot() { $A exec-out screencap -p > "$OUT/$1.png"; echo "$1"; }
 shot scrub-0-playing

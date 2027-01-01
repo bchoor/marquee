@@ -328,7 +328,7 @@ class StartGate(private val activity: AppCompatActivity) {
     companion object {
         private const val BASE = Ui.GATE_BASE
         private const val ELEVATED = Ui.GATE_ELEVATED
-        private const val GOLD = Ui.GATE_GOLD
+        private const val GOLD = Ui.ACCENT
         private const val SUPPORT = "Use your remote or keyboard to enter 4 digits."
         private val PALETTE = Ui.GATE_PALETTE
 

@@ -198,9 +198,9 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         words.addView(name, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(4) })
         // the foot: running time, bitrate, then the provider on the right (no release group: the maintainer, 2026-11-28)
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val runsIcon = ImageView(ctx).apply { setImageResource(R.drawable.ic_mq_timer); setColorFilter(Ui.PEACH) }
+        val runsIcon = ImageView(ctx).apply { setImageResource(R.drawable.ic_mq_timer); setColorFilter(Ui.PAPER) }
         foot.addView(runsIcon, LinearLayout.LayoutParams(ctx.dp(11), ctx.dp(11)).apply { marginEnd = ctx.dp(3) })
-        val runs = ctx.label("", 11f, Ui.PEACH).apply { typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) }
+        val runs = ctx.label("", 11f, Ui.PAPER).apply { typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) }
         foot.addView(runs, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = ctx.dp(12) })
         val rate = ctx.label("", 11f, Ui.MUTED)
         foot.addView(rate, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -264,7 +264,7 @@ class SourcesAdapter(private val onPlay: (Source) -> Unit, private val onFetch: 
         // the pill says DV, HDR or SDR (mock); a Blu-ray DV (profile 7) plays as HDR on this TV, so it says HDR
         h.pic.text = when { s.dv && !s.dv7 -> "DV"; s.hdr -> "HDR"; else -> "SDR" }
         val (pfg, pbg) = when {
-            s.dv && !s.dv7 -> Ui.BG to Ui.WARN
+            s.dv && !s.dv7 -> Ui.BG to Ui.ACCENT
             s.hdr -> Ui.BG to Ui.HDR
             else -> Ui.TEXT to Ui.SDR_PILL
         }
@@ -476,7 +476,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         thumb.addView(bar, FrameLayout.LayoutParams(0, ctx.dp(3), Gravity.BOTTOM or Gravity.START).apply { setMargins(ctx.dp(4), 0, 0, ctx.dp(3)) })
         val spin = android.widget.ProgressBar(ctx).apply {
             isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PAPER)
             visibility = View.GONE
         }
         thumb.addView(spin, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.CENTER))
@@ -569,7 +569,7 @@ class TitleRows(private val onFocus: (TitleRow) -> Unit, private val onPick: (Ti
         h.desc.skeleton(skel, 2)
         if (h.title.text.toString() != r.title) h.title.text = r.title
         h.title.scrollOnce(h.row.hasFocus())
-        h.title.setTextColor(if (trailer) Ui.PEACH else Ui.TEXT)
+        h.title.setTextColor(if (trailer) Ui.PAPER else Ui.TEXT)
         // the date line, then the TMDB score: "TMDB" muted, the score white and bold, as on the info line
         h.sub.text = if (r.score.isEmpty() || trailer) r.sub else SpannableStringBuilder(r.sub).apply {
             if (isNotEmpty()) append("  ·  ")

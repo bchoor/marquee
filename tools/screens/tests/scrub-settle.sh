@@ -25,7 +25,7 @@ URL="http://10.0.2.2:8096/jf/Videos/scrubtest/stream.mp4?Static=true&ApiKey=test
 open_player() {
   $A shell am force-stop dev.icaruslab.marquee
   $A shell am start -n dev.icaruslab.marquee/dev.icaruslab.marquee.PlayerActivity \
-    --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+    --es stream "'{\"url\":\"$URL\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#F5B544\"}'" >/dev/null
   # the controls come up at the start and hide after 6 s; Right then brings up the timeline, focused
   for i in $(seq 1 20); do
     sleep 1

@@ -238,7 +238,7 @@ object Live {
             .put("url", "live:")
             .put("title", "Live TV")
             .put("sourceKey", "live")
-            .put("accent", "#FF8A3D")
+            .put("accent", "#F5B544")
             .put("clock", true)
             .put("plain", true)
         // A channel already playing is brought back as it is (its buffer kept), never tuned again

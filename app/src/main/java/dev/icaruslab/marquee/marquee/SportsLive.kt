@@ -184,7 +184,7 @@ object SportsLive {
             .put("url", "live:")
             .put("title", "Sports")
             .put("sourceKey", "live")
-            .put("accent", "#FF8A3D")
+            .put("accent", "#F5B544")
             .put("clock", true)
             .put("plain", true)
             .put("sportsGame", id)

@@ -267,14 +267,14 @@ class DiscoverActivity : PageActivity() {
         focusGrow(Ui.PILL_GROW)
     }
 
-    /** "+ Add a title": a dashed peach outline */
-    private fun addChip() = label("+ Add a title", 12f, Ui.PEACH, bold = true).apply {
+    /** "+ Add a title": a dashed paper outline */
+    private fun addChip() = label("+ Add a title", 12f, Ui.PAPER, bold = true).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(11), 0, dp(11), 0)
         fun dashed(ring: Boolean) = GradientDrawable().apply {
             cornerRadius = dp(16).toFloat()
             setColor(if (ring) Ui.FILL_FOCUSED else Color.TRANSPARENT)
-            if (ring) setStroke(dp(2), Color.WHITE) else setStroke(dp(1), Ui.PEACH, dp(3).toFloat(), dp(2).toFloat())
+            if (ring) setStroke(dp(2), Color.WHITE) else setStroke(dp(1), Ui.PAPER, dp(3).toFloat(), dp(2).toFloat())
         }
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), dashed(true))

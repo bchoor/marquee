@@ -159,8 +159,8 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         cell.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(ImageView(ctx).apply { setImageResource(c.icon); setColorFilter(Ui.PEACH) }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) })
-            addView(text(c.label.uppercase(), 11f, Ui.PEACH, medium).apply { letterSpacing = 0.1f })
+            addView(ImageView(ctx).apply { setImageResource(c.icon); setColorFilter(Ui.PAPER) }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) })
+            addView(text(c.label.uppercase(), 11f, Ui.PAPER, medium).apply { letterSpacing = 0.1f })
         })
         cell.addView(text(c.headline, 22f, c.headColor, head).apply { setPadding(0, dp(6), 0, dp(8)) })
         if (c.chips.isNotEmpty()) {
@@ -213,7 +213,7 @@ class StatsPanel(private val ctx: Context, private val parent: FrameLayout) {
         val barColor = Ui.TEXT and 0x00FFFFFF or (0xB3 shl 24)
         val bars = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
         val dash = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Ui.PEACH; style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat()
+            color = Ui.PAPER; style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat()
             pathEffect = android.graphics.DashPathEffect(floatArrayOf(dp(4).toFloat(), dp(3).toFloat()), 0f)
         }
         val n = 30

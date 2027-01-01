@@ -113,7 +113,7 @@ while IFS= read -r line <&3; do
         fi
         $A shell am force-stop dev.icaruslab.marquee
         $A shell am start -n dev.icaruslab.marquee/dev.icaruslab.marquee.PlayerActivity \
-          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",$([ "$k" = PLAYEP ] && echo '"episode":"S1 E1",')\"plain\":true,\"accent\":\"#FF8A3D\"}'" >/dev/null
+          --es stream "'{\"url\":\"http://10.0.2.2:8096/stats-film.mp4\",\"title\":\"Stats test\",$([ "$k" = PLAYEP ] && echo '"episode":"S1 E1",')\"plain\":true,\"accent\":\"#F5B544\"}'" >/dev/null
         sleep 12 ;;
       STATSBTN)
         # bring up the controls, walk Right to the stats button (checked by focus, not by count)

@@ -30,7 +30,7 @@ cpu() { # utime+stime ticks per thread name, of the app's process
 S=$(date +%s.%N)
 echo "$S" > "$OUT/buffer-speed-start.txt"
 $A shell am start -n $P/dev.icaruslab.marquee.PlayerActivity \
-  --es stream "'{\"url\":\"http://10.0.2.2:8096/big.mp4\",\"title\":\"Buffer test\",\"plain\":true,\"accent\":\"#FF8A3D\",\"scrubKey\":\"fn-buffer\",\"scrubTitle\":\"Buffer test\"}'" >/dev/null
+  --es stream "'{\"url\":\"http://10.0.2.2:8096/big.mp4\",\"title\":\"Buffer test\",\"plain\":true,\"accent\":\"#F5B544\",\"scrubKey\":\"fn-buffer\",\"scrubTitle\":\"Buffer test\"}'" >/dev/null
 sleep 2
 cpu > "$OUT/buffer-speed-cpu0.txt"
 $A shell dumpsys gfxinfo $P reset >/dev/null
