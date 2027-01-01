@@ -319,7 +319,8 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         let (id,from) = Self.split(name)
         guard from != nil else { if due(id) { send.yield(.progress(id,got,whole)) }; return }
         lock.withLock { flying[name] = got }
-        if let part = part(named:PartFile.name(id)) { tell(id,part) } else if due(id) { send.yield(.progress(id,got,(task.response as? HTTPURLResponse).flatMap(Self.range)?.total ?? whole)) }
+        // After a restart the file is opened here, for what came before
+        if let part = part(id) { tell(id,part) } else if due(id) { send.yield(.progress(id,got,(task.response as? HTTPURLResponse).flatMap(Self.range)?.total ?? whole)) }
     }
     func urlSession(_ s:URLSession,downloadTask task:URLSessionDownloadTask,didFinishDownloadingTo place:URL) {
         guard let name = task.taskDescription else { return }

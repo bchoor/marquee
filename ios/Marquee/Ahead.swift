@@ -63,7 +63,7 @@ struct AheadNote:View {
         if ahead.fetching { bubble("Getting this part") }
         else if ahead.waiting {
             VStack(spacing:10) {
-                bubble(ahead.left.map { $0 > 90 ? "Starts in about \(Int((Double($0)/60).rounded())) min" : "Starts in about \(max(1,$0)) seconds" } ?? "Getting a head start")
+                bubble(ahead.left.map { $0 > 90 ? "Starts in about \(Int((Double($0)/60).rounded())) min" : $0 > 1 ? "Starts in about \($0) seconds" : "Starting" } ?? "Getting a head start")
                 Button("Start now",action:start).font(.subheadline.weight(.semibold)).foregroundStyle(Look.peach).frame(minWidth:120,minHeight:44).contentShape(Rectangle()).buttonStyle(.plain).accessibilityIdentifier("start-now")
             }
         }
