@@ -74,6 +74,9 @@ object Trakt {
     /** The current profile's Trakt name; "" when it isn't signed in here */
     val userName get() = if (available) token(Extensions.profile)?.user.orEmpty() else ""
 
+    /** [profile]'s Trakt name; "" when it isn't signed in here */
+    fun nameOf(profile: String) = token(profile)?.user.orEmpty()
+
     /** A profile's Trakt picture ("" = the main profile); "" when none is known */
     fun avatar(profile: String) = Prefs.text("trakt_avatar:$profile")
 
@@ -348,11 +351,12 @@ object Trakt {
     /** Sends what is waiting, oldest first; stops at the first that fails for now (no network, Trakt busy) */
     suspend fun flush() = sending.withLock {
         while (true) {
-            val (n, job) = Store.queueFirst() ?: return@withLock
+            val (n, job) = Store.queueFirst { !it.has("account") } ?: return@withLock
             val profile = job.optString("profile")
             val ok = try {
                 val a = if (token(profile) == null) null else user(job.optString("method"), job.optString("path"), job.optJSONObject("body"), profile)
                 // taken, or refused for good (a title Trakt doesn't know): either way it is done with
+                if (a != null && a.code >= 400) Timber.tag("MarqueeTrakt").w("${job.optString("path")} answered ${a.code}")
                 a == null || a.code < 300 || (a.code in 400..499 && a.code != 401 && a.code != 408 && a.code != 429)
             } catch (err: Exception) { LogFile.failed("Trakt.flush", err); false } // why: an unsent job stays queued and goes on the next run
             if (!ok) return@withLock
@@ -387,7 +391,7 @@ object Trakt {
         body(item, null)?.let { queue("POST", if (on) "/sync/watchlist" else "/sync/watchlist/remove", it) }
     }
 
-    /** A finished film, or an episode ("tt…:season:episode"), marked watched; [on] false takes the mark off */
+    /** A film, or an episode ("tt…:season:episode"), marked watched by hand; [on] false takes the mark off */
     fun watched(item: Item, videoId: String, on: Boolean = true) {
         if (!item.id.startsWith("tt")) return
         val b = body(item, if (item.type == "movie") null else videoId) ?: return
@@ -395,6 +399,10 @@ object Trakt {
         // a watched title has no paused spot left on Trakt
         if (on) WatchState.playbackId(if (item.type == "movie") item.id.substringBefore(':') else videoId)?.let { queue("DELETE", "/sync/playback/$it", JSONObject()) }
     }
+
+    /** Played to the end: a scrobble stop past 80% records the watch and takes the paused spot with it, in one call */
+    fun finished(item: Item, videoId: String, ms: Long, durationMs: Long) =
+        playing(item, videoId, maxOf(ms, durationMs * 9 / 10), durationMs, "stopped")
 
     /** Removed from Continue watching: the title's paused spots (their Trakt ids) go from Trakt too */
     fun dropPaused(playbackIds: Collection<Long>) { for (id in playbackIds) queue("DELETE", "/sync/playback/$id", JSONObject()) }
@@ -486,7 +494,8 @@ object Trakt {
     // ---- Watch state (WatchState.refresh) ----
 
     /** [cards]: the paused spots as Continue watching cards (newest first), with when each was paused, so a title only Trakt knows still shows */
-    class Progress(val playback: List<Triple<String, Float, Long>>, val playbackIds: Map<String, Long>, val watched: Set<String>, val cards: List<Pair<Item, Long>> = emptyList())
+    /** [complete]: false when the history is longer than was read, so a title missing from [watched] says nothing */
+    class Progress(val playback: List<Triple<String, Float, Long>>, val playbackIds: Map<String, Long>, val watched: Set<String>, val cards: List<Pair<Item, Long>> = emptyList(), val complete: Boolean = true)
 
     /** The profile's paused spots (id, 0..1, when) and watched films and episodes; null when Trakt didn't answer */
     suspend fun progress(): Progress? = withContext(Dispatchers.IO) {
@@ -508,7 +517,7 @@ object Trakt {
                             o.optJSONObject("episode")?.let { "$tt:${it.optInt("season")}:${it.optInt("number")}" }
                         }
                     if (id == null || !id.startsWith("tt")) continue
-                    val at = try { java.time.Instant.parse(o.optString("paused_at")).toEpochMilli() } catch (err: Exception) { LogFile.failed("Trakt.progress", err); 0L } // why: an unreadable value reads as the default
+                    val at = LogFile.field("Trakt.progress", o.optString("paused_at")) { java.time.Instant.parse(it).toEpochMilli() } ?: 0L
                     spots += Triple(id, (o.optDouble("progress") / 100).toFloat(), at)
                     val pct = (o.optDouble("progress") / 100).toFloat().coerceIn(0f, 1f)
                     val isEp = kind == "episodes"
@@ -531,6 +540,8 @@ object Trakt {
             if (m.code != 200) return@withContext null
             JSONArray(m.body).let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.optJSONObject("movie")?.optJSONObject("ids")?.optString("imdb")?.takeIf { it.startsWith("tt") }?.let(watched::add) }
             // episodes from the history, page by page
+            // why: set by the one loop below, not the state of a flow
+            var complete = false
             for (page in 1..40) {
                 val a = user("GET", "/sync/history/episodes?limit=500&page=$page") ?: return@withContext null
                 if (a.code != 200) return@withContext null
@@ -541,9 +552,9 @@ object Trakt {
                     val e = o.optJSONObject("episode") ?: continue
                     if (tt.startsWith("tt")) watched += "$tt:${e.optInt("season")}:${e.optInt("number")}"
                 }
-                if (arr.length() < 500) break
+                if (arr.length() < 500) { complete = true; break }
             }
-            Progress(spots.sortedByDescending { it.third }, pids, watched, cards.sortedByDescending { it.second })
+            Progress(spots.sortedByDescending { it.third }, pids, watched, cards.sortedByDescending { it.second }, complete)
         } catch (err: Exception) { LogFile.failed("Trakt.progress", err); null } // why: no answer leaves this part out; the screen shows what it has
     }
 }

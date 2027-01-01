@@ -2,6 +2,7 @@ package dev.icaruslab.marquee.marquee
 
 import android.content.Context
 import dev.icaruslab.marquee.BuildConfig
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -281,18 +282,20 @@ object Api {
      * One add-on answer, fetched and turned into what the page shows off the main thread, so the main thread only
      * draws (AGENTS.md, "Smooth lists"). Every add-on call goes through here; [parse] never touches a view.
      */
-    suspend fun <T> read(url: String, timeoutMs: Long = 0, fresh: Boolean = false, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs, fresh)) }
+    suspend fun <T> read(url: String, timeoutMs: Long = 0, fresh: Boolean = false, kept: Boolean = false, parse: (JSONObject) -> T): T = withContext(Dispatchers.Default) { parse(get(url, timeoutMs, fresh, kept)) }
 
     /** The raw answer; pages call [read], which also parses it off the main thread */
-    suspend fun get(url: String, timeoutMs: Long = 0, fresh: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, timeoutMs: Long = 0, fresh: Boolean = false, kept: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         if (preview && url.startsWith(PREVIEW_HOST)) return@withContext previewReply(url)
         val client = if (timeoutMs > 0) http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else http
         // fresh: skip the copy kept on the TV (a title's details are kept a day) and ask the add-on again
-        val req = Request.Builder().url(url).header("User-Agent", "Marquee").apply { if (fresh) cacheControl(okhttp3.CacheControl.FORCE_NETWORK) }.build()
+        val req = Request.Builder().url(url).header("User-Agent", "Marquee").apply { if (fresh) cacheControl(okhttp3.CacheControl.FORCE_NETWORK) }
+            // kept: only the copy on the TV, however old
+            .apply { if (kept) cacheControl(okhttp3.CacheControl.FORCE_CACHE) }.build()
         client.newCall(req).execute().use { r ->
             // a title's details: which add-on answered and whether the TV's copy did, so an empty page can be traced (host only, never the path)
             if (url.contains("/meta/")) Timber.tag("MarqueeMeta").i("answer from ${req.url.host}: ${if (r.cacheResponse != null && r.networkResponse == null) "kept copy" else "network"}, ${r.code}")
-            if (!r.isSuccessful) throw ApiError("${r.code} from ${req.url.host}")
+            if (!r.isSuccessful) throw ApiError("${r.code} from ${req.url.host}", r.code)
             JSONObject(r.body!!.string())
         }
     }
@@ -303,7 +306,7 @@ object Api {
             val json = JSONObject(r.body?.string() ?: "{}")
             json.optJSONObject("error")?.let { e ->
                 if (e.optInt("code") == 1) authKey = null // the session is gone: sign in again
-                throw ApiError(e.optString("message", "Stremio refused"))
+                throw ApiError(e.optString("message", "Stremio refused"), 400)
             }
             json.opt("result") ?: throw ApiError("no answer from Stremio")
         }
@@ -430,11 +433,22 @@ object Api {
         return (result as? JSONArray).objects()
     }
 
-    suspend fun libraryPut(item: JSONObject) {
-        val key = libraryKey() ?: return
+    /** One title's entry in the account's library, or null */
+    suspend fun libraryEntry(id: String): JSONObject? {
+        val key = libraryKey() ?: return null
+        val result = post("datastoreGet", JSONObject().put("authKey", key).put("collection", "libraryItem").put("ids", JSONArray().put(id)).put("all", false))
+        return (result as? JSONArray).objects().firstOrNull { it.optString("_id") == id }
+    }
+
+    // one write at a time, in the order asked: each puts a whole entry, so a late older one would undo a newer
+    private val libraryWrites = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun libraryPut(item: JSONObject) = libraryWrites.withLock {
+        val key = libraryKey() ?: return@withLock
         // a Marquee server extension's title never goes to the Stremio account
-        if (Extensions.ownsId(item.optString("_id"))) return
+        if (Extensions.ownsId(item.optString("_id"))) return@withLock
         post("datastorePut", JSONObject().put("authKey", key).put("collection", "libraryItem").put("changes", JSONArray().put(item)))
+        Unit
     }
 
     fun now(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
@@ -461,7 +475,7 @@ object Api {
     }
 }
 
-class ApiError(message: String) : Exception(message)
+class ApiError(message: String, val code: Int = 0) : Exception(message)
 
 /**
  * A module's work for a page (TMDB, Collections): fetching, parsing and turning answers into cards all run here,

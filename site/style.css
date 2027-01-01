@@ -4,10 +4,10 @@
 @font-face{font-family:"Inter";font-weight:500;font-display:swap;src:url(/fonts/inter-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:"Inter";font-weight:600;font-display:swap;src:url(/fonts/inter-latin-600-normal.woff2) format("woff2")}
 
-/* One look: the TV's own navy, with the ticket's tangerine as the only accent. */
+/* One look: the TV's own navy, with the ticket's gold as the only accent. */
 :root{
   --navy:#0B1026; --navy-2:#121939; --navy-3:#1B2450; --line:#263064;
-  --fg:#ECEDF3; --muted:#A3A8BD; --tang:#FF8A3D; --peach:#FFD9C2;
+  --fg:#ECEDF3; --muted:#A3A8BD; --gold:#F5B544; --paper:#FFE9BF;
   --display:"Space Grotesk",ui-sans-serif,system-ui,sans-serif;
   --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   color-scheme:dark;
@@ -15,8 +15,8 @@
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--navy);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.6}
-a{color:var(--peach)}
-a:focus-visible,.btn:focus-visible{outline:3px solid var(--peach);outline-offset:3px}
+a{color:var(--paper)}
+a:focus-visible,.btn:focus-visible{outline:3px solid var(--paper);outline-offset:3px}
 .wrap{max-width:1120px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
 h1,h2,h3{font-family:var(--display);margin:0;line-height:1.1;text-wrap:balance}
 p{margin:0}
@@ -25,7 +25,7 @@ p{margin:0}
 nav{display:flex;align-items:center;justify-content:space-between;padding-block:14px;gap:16px}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--fg)}
 .brand img{width:40px;height:40px;border-radius:10px}
-.brand b{font-family:var(--display);font-size:20px;letter-spacing:.14em;color:var(--tang)}
+.brand b{font-family:var(--display);font-size:20px;letter-spacing:.14em;color:var(--gold)}
 nav .links{display:flex;gap:20px;font-size:15px}
 nav .links a{color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;gap:8px}
 nav .links svg{width:16px;height:16px;flex:none}
@@ -36,11 +36,11 @@ html{scroll-padding-top:72px}
 .hero{padding-block:56px 72px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center}
 @media (max-width:860px){.hero{grid-template-columns:minmax(0,1fr);padding-top:24px}}
 .hero h1{font-size:clamp(40px,6vw,68px);letter-spacing:-.01em}
-.hero h1 span{color:var(--tang)}
+.hero h1 span{color:var(--gold)}
 .hero .lede{color:var(--muted);font-size:19px;max-width:34ch;margin-top:20px}
 .ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px}
 .btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:999px;font-weight:600;text-decoration:none;font-size:16px}
-.btn.primary{background:var(--tang);color:#1A0E05}
+.btn.primary{background:var(--gold);color:#1A0E05}
 .btn.ghost{border:1px solid var(--line);color:var(--fg)}
 .small{font-size:13px;color:var(--muted);margin-top:14px}
 
@@ -52,12 +52,12 @@ html{scroll-padding-top:72px}
 .beats{display:grid}
 .beat{grid-area:1/1;opacity:0;transform:translateY(14px);transition:opacity .45s,transform .45s;pointer-events:none}
 .beat.on{opacity:1;transform:none;pointer-events:auto}
-.beat .k{font-family:var(--display);font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--tang)}
+.beat .k{font-family:var(--display);font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold)}
 .beat h1,.beat h2{font-size:clamp(36px,5.4vw,62px);letter-spacing:-.01em;margin-top:10px}
 .beat p{color:var(--muted);font-size:18px;max-width:36ch;margin-top:16px}
 .dots{display:flex;gap:8px;margin-top:28px}
 .dots i{width:28px;height:4px;border-radius:2px;background:var(--line);transition:background .3s}
-.dots i.on{background:var(--tang)}
+.dots i.on{background:var(--gold)}
 .tv .screen{aspect-ratio:16/9;border-radius:12px;border:10px solid #05070F;overflow:hidden;position:relative;background:#000;box-shadow:0 30px 80px rgba(0,0,0,.55);animation:rise .9s ease-out both}
 .tv .stand{width:28%;height:10px;margin:0 auto;background:#05070F;border-radius:0 0 8px 8px}
 .tv video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .5s}
@@ -79,7 +79,7 @@ section{padding-block:72px;border-top:1px solid var(--line)}
 .txt{display:flex;flex-direction:column;gap:14px}
 .txt h2,.sec-h h2{font-size:clamp(28px,3.4vw,40px)}
 .txt p,.sec-h p{color:var(--muted)}
-.num{font-family:var(--display);font-size:13px;letter-spacing:.16em;color:var(--tang)}
+.num{font-family:var(--display);font-size:13px;letter-spacing:.16em;color:var(--gold)}
 figure{margin:0;display:flex;flex-direction:column;gap:10px}
 figure video,figure img{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);display:block;background:#000}
 figcaption{font-size:13px;color:var(--muted)}
@@ -95,7 +95,7 @@ figcaption{font-size:13px;color:var(--muted)}
 .chips span{border:1px solid var(--line);background:var(--navy-2);border-radius:10px;padding:10px 16px;font-weight:500}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;counter-reset:s}
 .step{background:var(--navy-2);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:8px;counter-increment:s;min-width:0}
-.step::before{content:counter(s);font-family:var(--display);font-weight:700;font-size:28px;color:var(--tang)}
+.step::before{content:counter(s);font-family:var(--display);font-weight:700;font-size:28px;color:var(--gold)}
 .step p{color:var(--muted)}
 code{white-space:nowrap;font-size:14px;background:var(--navy-3);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
 footer{border-top:1px solid var(--line);padding-block:36px 48px;color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:24px}

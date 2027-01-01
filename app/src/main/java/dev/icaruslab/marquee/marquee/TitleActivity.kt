@@ -373,9 +373,12 @@ open class TitleActivity : PageActivity() {
             }
             if (mode == Mode.COLLECTION) { loadFilms(); return@launch }
             if (Trakt.loadThumbs()) paintThumbs()
-            val m = Session.meta(item.type, item.id)
-            if (m != null) fill(m) else if (mode == Mode.SHOW) rows.set(emptyList())
-            if (m == null && mode == Mode.SHOW && videoId.isEmpty()) headNote.text = "Couldn't load the episodes"
+            val d = Session.details(item.type, item.id)
+            var m = d.meta
+            m?.let { fill(it) }
+            // an add-on ahead is still working: what it brings replaces what is shown
+            if (d.later != null) d.later.await()?.let { m = it; fill(it) }
+            if (m == null && mode == Mode.SHOW) { rows.set(emptyList()); if (videoId.isEmpty()) headNote.text = "Couldn't load the episodes" }
         }
     }
 
@@ -541,7 +544,7 @@ open class TitleActivity : PageActivity() {
         headBox.addView(headPic, match())
         headLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
         headText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        headText.addView(label("COLLECTION", 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.1f })
+        headText.addView(label("COLLECTION", 11f, Ui.PAPER, bold = true).apply { letterSpacing = 0.1f })
         val look = skin.title
         name = label("", look.collNameSp, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         headText.addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -559,6 +562,12 @@ open class TitleActivity : PageActivity() {
         head.addView(headBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(Ui.COLL_BANNER_H)))
         headDesc = label("", look.collDescSp, Ui.DESC, lines = look.collDescLines).apply { setLineSpacing(0f, 1.4f) }
         head.addView(headDesc, column(top = 10))
+        placeRetry = { words, retry ->
+            headText.addView(words, column(top = 8))
+            collIcons.addView(retry, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            val off = { headText.removeView(words); collIcons.removeView(retry) }
+            off
+        }
         updatePinButton()
         foldHead(open = true, force = true)
         return head
@@ -684,7 +693,7 @@ open class TitleActivity : PageActivity() {
         val s = Collections.standing(films)
         val years = films.mapNotNull { it.year.take(4).toIntOrNull() }
         val span = if (headOpen && years.isNotEmpty()) (if (years.min() == years.max()) "${years.min()}" else "${years.min()} – ${years.max()}") else ""
-        meta.set(listOf("${films.size} films", span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
+        meta.set(listOf(Collections.count(films.size), span, if (s.total > 0 && s.watched >= s.total) "All ${s.total} watched" else "${s.watched} of ${s.total} watched"))
         fitName()
     }
 
@@ -713,17 +722,17 @@ open class TitleActivity : PageActivity() {
         val lib = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         libIcon = ImageView(this)
         lib.addView(libIcon, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(7) })
-        libText = label("", 11f, Ui.WARN, bold = true)
+        libText = label("", 11f, Ui.ACCENT, bold = true)
         lib.addView(libText)
         libSub = label("", 11f, Ui.MUTED)
         lib.addView(libSub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7) })
         libBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(Ui.WARN)
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
             visibility = View.GONE
         }
         lib.addView(libBar, LinearLayout.LayoutParams(0, dp(3), 1f).apply { marginStart = dp(7) })
-        libPct = label("", 11f, Ui.WARN, bold = true).apply { visibility = View.GONE }
+        libPct = label("", 11f, Ui.ACCENT, bold = true).apply { visibility = View.GONE }
         lib.addView(libPct, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7) })
         libBox.addView(lib, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         extras.addView(libBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
@@ -840,7 +849,7 @@ open class TitleActivity : PageActivity() {
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.INVISIBLE }
         slot.addView(logo, FrameLayout.LayoutParams(dp(look.logoW), dp(slotH), Gravity.BOTTOM or Gravity.START))
         info.addView(slot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(slotH)))
-        kicker = label("", 12f, Ui.PEACH, bold = true).apply { letterSpacing = 0.08f; visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
+        kicker = label("", 12f, Ui.PAPER, bold = true).apply { letterSpacing = 0.08f; visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
         info.addView(kicker, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         epTitle = label("", 20f, bold = true).apply { visibility = if (mode == Mode.EPISODE) View.VISIBLE else View.GONE }
         info.addView(epTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
@@ -1057,7 +1066,7 @@ open class TitleActivity : PageActivity() {
             visibility = View.GONE
             addView(android.widget.ProgressBar(context).apply {
                 isIndeterminate = true
-                indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PAPER)
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(label("Searching your indexers…", 15f, Ui.TEXT).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
             addView(label("Each one is asked live, so this can take a minute", 12f, Ui.MUTED).apply { gravity = Gravity.CENTER })
@@ -1066,7 +1075,7 @@ open class TitleActivity : PageActivity() {
         // ...and once releases are listed, a thin moving bar along the top while the indexers are still out
         waitBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PEACH)
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Ui.PAPER)
             visibility = View.GONE
         }
         viewport.addView(waitBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(4), Gravity.TOP))
@@ -1460,6 +1469,21 @@ open class TitleActivity : PageActivity() {
         val row = mResumeRow.view
         mHeroButtons.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         hero.addView(mHeroButtons, column(top = 22))
+        // the hero's place for a collection that could not load: Try again where Resume sits, the message above it
+        if (mode == Mode.COLLECTION) placeRetry = { words, retry ->
+            val parts = (0 until mResumeRow.view.childCount).map { mResumeRow.view.getChildAt(it) }
+            parts.forEach { it.visibility = View.GONE }
+            mResumeRow.view.addView(retry)
+            mHeroButtons.addView(words, mHeroButtons.indexOfChild(mResumeRow.view), column(top = 12))
+            val off = {
+                val had = retry.hasFocus()
+                mHeroButtons.removeView(words)
+                mResumeRow.view.removeView(retry)
+                parts.forEach { it.visibility = View.VISIBLE }
+                if (had) mResume.requestFocus()
+            }
+            off
+        }
         page.addView(hero, FrameLayout.LayoutParams(dp(HERO_W), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(Ui.EDGE); topMargin = dp(HERO_TOP)
         })
@@ -1653,7 +1677,7 @@ open class TitleActivity : PageActivity() {
             if (s == season) chosen = list.size
             // the remote on a season shows it, as on a tab
             list += dev.icaruslab.marquee.marquee.skin.Anchors.Anchor(if (s == 0) "Specials" else "Season $s", n,
-                focus = { if (s != season) { showSeason(s); paintSeasonList() } }, pick = { if (s != season) { showSeason(s); paintSeasonList() } })
+                focus = { if (s != season) { showSeason(s); paintSeasonList() } }, pick = { if (s != season) { showSeason(s); paintSeasonList() } }, hold = { v -> seasonHeld(seasons.indexOf(s), v) })
             // a long season: its blocks of 100 under it, each a jump in the one list
             if (s == season && n > BLOCK) for (start in 0 until n step BLOCK) {
                 list += dev.icaruslab.marquee.marquee.skin.Anchors.Anchor("${start + 1}–${minOf(start + BLOCK, n)}", small = true,
@@ -1799,7 +1823,7 @@ open class TitleActivity : PageActivity() {
     private fun matineeZones() {
         val buttons = zone("buttons", icons)
         iconsZone = buttons
-        val play = zone("play", mResumeRow.view) { entry = { mResume } }
+        val play = zone("play", mResumeRow.view) { entry = { noFilms?.second ?: mResume } }
         playZone = play
         val drawerBack = Exit.Do { closeDrawer() }
         // the tabs: the drawer's strip (the bar under the hero only shows which one is open)
@@ -2070,12 +2094,22 @@ open class TitleActivity : PageActivity() {
     // ================================================================ the list: a show's episodes
 
     private fun loadEpisodes(m: JSONObject) {
+        // a second, fuller list (a late add-on) goes in under the remote: the season shown and the chosen episode stay
+        val again = episodes.isNotEmpty()
         val all = m.optJSONArray("videos").objects()
         // Specials (season 0) go last
         episodes = all.sortedWith(compareBy<JSONObject>({ if (it.optInt("season") == 0) Int.MAX_VALUE else it.optInt("season") }, { it.optInt("episode") }))
-        if (episodes.isEmpty()) { rows.set(emptyList()); return }
+        if (episodes.isEmpty()) { if (!again) rows.set(emptyList()); return }
         // the tabs a skin adds (More like this, Cast) stay; Trailers comes back below once found again
         seasons = episodes.map { it.optInt("season") }.distinct() + seasons.filter { it < 0 && it != TRAILERS }
+        if (again && (season < 0 || episodes.any { it.optInt("season") == season })) {
+            val onPills = !matinee && pills.view.hasFocus()
+            paintPills()
+            if (onPills) pills.chosenView()?.requestFocus()
+            if (season >= 0) showSeason(season, full = true, keepPlace = true)
+            loadSeasonTrailers()
+            return
+        }
         val current = upNextEpisode()
         val start = episodes.firstOrNull { it.optString("id") == videoId } ?: current ?: episodes.first()
         season = start.optInt("season")
@@ -2095,7 +2129,7 @@ open class TitleActivity : PageActivity() {
     private fun upNextEpisode(): JSONObject? {
         val state = Play.library[item.id]?.optJSONObject("state")
         val lib = state?.optString("video_id")?.takeIf { it.isNotEmpty() && it != "null" }
-        val libAt = try { java.time.Instant.parse(state?.optString("lastWatched")).toEpochMilli() } catch (err: Exception) { LogFile.failed("TitleActivity.upNextEpisode", err); 0L } // why: an unreadable value reads as the default
+        val libAt = LogFile.field("TitleActivity.upNextEpisode", state?.optString("lastWatched")) { java.time.Instant.parse(it).toEpochMilli() } ?: 0L
         val spot = WatchState.latestEpisode(item.id)
         val last = if (spot != null && spot.second > libAt) spot.first else lib
         var at = episodes.indexOfFirst { it.optString("id") == last }
@@ -2172,9 +2206,9 @@ open class TitleActivity : PageActivity() {
     /**
      * Lists season [s]. Only the rows around the one you're on (or UP NEXT) are built at once; the others keep their
      * rows from before (coming back from the player), or show as grey skeletons until all are built off the main thread
-     *. [full] rebuilds every row (marks changed)
+     *. [full] rebuilds every row (marks changed); [keepPlace] leaves the list where it is
      */
-    private fun showSeason(s: Int, full: Boolean = false) {
+    private fun showSeason(s: Int, full: Boolean = false, keepPlace: Boolean = false) {
         season = s
         if (single) paintPills() else pills.choose(seasons.indexOf(s))
         // another tab (Cast, More like this) owns the list: coming back to the page, or a watch-state refresh, never swaps in episodes
@@ -2203,7 +2237,8 @@ open class TitleActivity : PageActivity() {
         val at = list.indexOfFirst { it.id == videoId }.takeIf { it >= 0 } ?: list.indexOfFirst { it.id == next }.coerceAtLeast(0)
         val lz = listZone
         val playing = list.indexOfFirst { it.id == videoId }
-        if (matinee && lz != null) restart(lz, at) else if (playing > 0) rowsList.scrollToPosition(playing)
+        // why: the skin branch was already here; only a late list's keepPlace is new
+        if (!keepPlace) { if (matinee && lz != null) restart(lz, at) else if (playing > 0) rowsList.scrollToPosition(playing) }
         if (!full && list.none { it.skeleton }) { seasonScores(s); return }
         // the rest, built off the main thread; a newer listing meanwhile wins
         lifecycleScope.launch {
@@ -2224,7 +2259,7 @@ open class TitleActivity : PageActivity() {
         val left = minutesLeft(id)
         val day = ep.optString("released").take(10)
         // the air date, when the add-on has one
-        val aired = try { java.time.LocalDate.parse(day) } catch (err: Exception) { LogFile.failed("TitleActivity.episodeRow", err); null } // why: an unreadable value reads as the default
+        val aired = LogFile.field("TitleActivity.episodeRow", day) { java.time.LocalDate.parse(it) }
         val shown = aired?.format(DAY).orEmpty()
         val sub = when {
             aired != null && aired.isAfter(java.time.LocalDate.now()) -> "Coming $shown"
@@ -2258,8 +2293,10 @@ open class TitleActivity : PageActivity() {
 
     private suspend fun loadFilms() {
         try { Play.library = Api.library().associateBy { it.optString("_id") }.toMutableMap() } catch (err: Exception) { LogFile.failed("TitleActivity.loadFilms", err) } // why: no answer leaves this part out; the screen shows what it has
+        headNote.text = ""
         films = Collections.films(item.id)
-        if (films.isEmpty()) { headNote.text = "Couldn't load this collection's films"; return }
+        if (films.isEmpty()) { filmsFailed(); return }
+        filmsArrived()
         val next = Collections.standing(films).next ?: films.last()
         selectFilm(next)
         paintFilmsNow()
@@ -2289,6 +2326,31 @@ open class TitleActivity : PageActivity() {
         paintFilms()
     }
 
+    /** Nothing to list: say so where the remote is, with a way to ask again */
+    /** The page's "couldn't load" line and its Try again, kept up until films arrive */
+    private var noFilms: Pair<TextView, View>? = null
+    /** Each layout says where the two go on its page, and hands back how to take them off again */
+    private lateinit var placeRetry: (TextView, View) -> () -> Unit
+    private var removeRetry: () -> Unit = {}
+
+    private fun filmsFailed() {
+        noFilms?.let { it.first.text = FILMS_FAILED; return }
+        val words = label(FILMS_FAILED, 14f, Ui.TEXT)
+        val retry = pillButton(Icons.RESTART, "Try again", primary = true).apply {
+            isFocusable = true
+            setOnClickListener { words.text = "Loading…"; lifecycleScope.launch { loadFilms() } }
+        }
+        removeRetry = placeRetry(words, retry)
+        noFilms = words to retry
+        retry.requestFocus()
+    }
+
+    private fun filmsArrived() {
+        if (noFilms == null) return
+        noFilms = null
+        removeRetry()
+    }
+
     private var filmsPending = false
 
     /** An episode's sources without the files that name another episode or another day ([Source.otherEpisode]); a film's as they are */
@@ -2299,9 +2361,9 @@ open class TitleActivity : PageActivity() {
         // an episode page asks for sources before its episodes are filled in, so the show's meta (cached) is read then
         val eps = episodes.ifEmpty { Session.meta(item.type, item.id)?.optJSONArray("videos").objects() }
         val airDay = eps.firstOrNull { it.optString("id") == videoId }?.optString("released").orEmpty().let { r ->
-            try { java.time.Instant.parse(r).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() } catch (err: Exception) { LogFile.failed("TitleActivity.thisEpisode", err); "" } // why: an unreadable value reads as the default
+            LogFile.field("TitleActivity.thisEpisode", r) { java.time.Instant.parse(it).atZone(java.time.ZoneId.of("America/Los_Angeles")).toLocalDate().toString() }.orEmpty()
         }
-        return list.filterNot { it.otherEpisode(s, e, airDay) }
+        return withContext(Dispatchers.Default) { list.filterNot { it.otherEpisode(s, e, airDay) } }
     }
 
     /** Repaints the films once on the next frame, however many details, ratings and sources came in meanwhile */
@@ -2399,8 +2461,8 @@ open class TitleActivity : PageActivity() {
         val local = sources.firstOrNull { it.local }
         val state = when {
             dlPct >= 0 || dlLine.isNotEmpty() -> {
-                libIcon.setImageResource(R.drawable.ic_mq_download); libIcon.setColorFilter(Ui.WARN)
-                libText.setTextColor(Ui.WARN)
+                libIcon.setImageResource(R.drawable.ic_mq_download); libIcon.setColorFilter(Ui.ACCENT)
+                libText.setTextColor(Ui.ACCENT)
                 if (dlPct >= 0) {
                     libText.text = "Downloading to ${Emby.serverName}"
                     // the speed, time left and client, as the server measures them
@@ -2451,7 +2513,7 @@ open class TitleActivity : PageActivity() {
             append("  ·  $from  ·  $why")
             val b = length
             append("  ·  ▶ to change")
-            setSpan(ForegroundColorSpan(Ui.PEACH), b, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(Ui.PAPER), b, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
@@ -2528,13 +2590,9 @@ open class TitleActivity : PageActivity() {
     }
 
     private fun markFilmWatched(f: Collections.Film) {
-        val film = f.item()
-        val entry = Api.libraryItem(Play.library[film.id], film)
-        entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)
-        Play.library[film.id] = entry
-        lifecycleScope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
-        Trakt.watched(film, film.id)
+        Play.markedFilm(f.item())
         paintFilms()
+        paintPlay()
     }
 
     private fun markWatched(r: TitleRow) {
@@ -2542,7 +2600,7 @@ open class TitleActivity : PageActivity() {
             films.firstOrNull { it.id == r.id }?.let { markFilmWatched(it) }
         } else {
             WatchState.markedWatched(r.id)
-            Trakt.watched(item, r.id)
+            Play.markedByHand(item, listOf(r.id), true)
             // the library's one spot, when it is this episode, goes too: it kept the bar and kept
             // the episode as the one you're on, so it never showed as watched
             Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") == r.id }?.let { e ->
@@ -2563,7 +2621,7 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    /** Hold OK on a season chip: the whole season watched or not, in one go */
+    /** Hold OK on a season (its chip, or its line in the drawer): the whole season watched or not, in one go */
     private fun seasonHeld(i: Int, v: View) {
         val s = seasons.getOrNull(i)?.takeIf { it >= 0 } ?: return
         QuickMenu.menu(this, v, listOf(
@@ -2571,13 +2629,14 @@ open class TitleActivity : PageActivity() {
             QuickMenu.Entry(Icons.watched(true), "Mark season unwatched") { markSeason(s, false) }))
     }
 
-    /** Every episode of season [s] watched or not, here and on Trakt; UP NEXT then moves to the first one not watched */
+    /** Every episode of season [s] watched or not, here and on Trakt; UP NEXT then moves to the first one not watched.
+     *  In the drawer the remote and the list stay on the season that was held. */
     private fun markSeason(s: Int, on: Boolean) {
         val ids = episodes.filter { it.optInt("season") == s }.map { it.optString("id") }
         for (id in ids) {
             if (on) WatchState.markedWatched(id) else WatchState.unmarkedWatched(id)
-            Trakt.watched(item, id, on)
         }
+        Play.markedByHand(item, ids, on)
         // the library's one spot, when it is in this season, loses its place (as one episode's mark does)
         if (on) Play.library[item.id]?.takeIf { it.optJSONObject("state")?.optString("video_id") in ids }?.let { e ->
             val entry = Api.libraryItem(e, item)
@@ -2588,10 +2647,10 @@ open class TitleActivity : PageActivity() {
         if (LogFile.debugLogging) Timber.tag("Marquee").d("show: season $s ${if (on) "watched" else "unwatched"}, ${ids.size} episodes")
         val next = upNextEpisode()
         if (next != null) {
-            season = next.optInt("season")
+            season = if (matinee) s else next.optInt("season") // why: the drawer's season menu leaves the remote on its season
             showSeason(season, full = true)
             select(next.optString("id"))
-            rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) }
+            if (!matinee) rowsList.post { itemAt(rowsList, rows.items.indexOfFirst { it.id == next.optString("id") }.coerceAtLeast(0)) } // why: the drawer's season menu leaves the remote on its season
         } else showSeason(season, full = true)
         paintPlay()
     }
@@ -2599,7 +2658,7 @@ open class TitleActivity : PageActivity() {
     /** Marked watched by mistake: no longer watched, here and on Trakt */
     private fun markUnwatched(r: TitleRow) {
         WatchState.unmarkedWatched(r.id)
-        Trakt.watched(item, r.id, on = false)
+        Play.markedByHand(item, listOf(r.id), false)
         if (LogFile.debugLogging) Timber.tag("Marquee").d("show: ${r.id} unwatched, trakt on=false")
         showSeason(season, full = true)
         paintPlay()
@@ -2643,6 +2702,7 @@ open class TitleActivity : PageActivity() {
         } else if (load) loadSources() else {
             loadJob?.cancel()
             sources.clear(); counts.clear(); failed.clear()
+            forgetOrders()
             asking = 0
             pendingLoad = true
             render()
@@ -2681,7 +2741,11 @@ open class TitleActivity : PageActivity() {
         loadJob?.cancel()
         pendingLoad = false
         sources.clear(); counts.clear(); failed.clear()
+        forgetOrders()
         givenWay = false
+        original = ""
+        val imdb = videoId.substringBefore(':'); val type = target.type
+        originalAsk = lifecycleScope.async { Tmdb.language(imdb, type) }
         // another title (a collection's next film) brings its own filter; a title filtered before never gives way
         picked.clear()
         filtersTouched = TitleFilters.has(filterKey())
@@ -2691,7 +2755,7 @@ open class TitleActivity : PageActivity() {
         val t = target
         showAll = false
         // debug builds only: tools/screens/tests/providers.sh's stand-ins: add-ons A, B and C (one 4K release from A and from B,
-        // two 1080p files from C) and, with "1", a Jellyfin copy
+        // two 1080p files from C) and, with "1", a Jellyfin copy; "twins": add-on C's one file name at two sizes (twin-sources.sh)
         if (BuildConfig.DEBUG && Prefs.text("test_providers").isNotEmpty()) {
             val base = "http://10.0.2.2:8096"
             fun addon(id: String, name: String) = Addon("$base/$id/manifest.json", JSONObject().put("id", id).put("name", name))
@@ -2712,10 +2776,14 @@ open class TitleActivity : PageActivity() {
                 .put("name", "[XB download] Slow add-on\n4k DV").put("title", "Film.2160p.BluRay.REMUX.DV.mkv\n💾 58 GB")
                 .put("infoHash", "89abcdef0123456789abcdef0123456789abcdef")
                 .put("behaviorHints", JSONObject().put("filename", "Film.2160p.BluRay.REMUX.DV.mkv")))
-            merge(if (Prefs.text("test_providers") == "download") listOf(slowOne) else list)
-            Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
-            paintPlay()
-            if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+            fun twin(gb: Int, file: String) = Source(addon("c", "Add-on C"), JSONObject().put("url", "http://10.0.2.2:8197/$file").put("name", "Add-on C\n1080p")
+                .put("title", "Film.1080p.WEB.mkv\n💾 $gb GB").put("behaviorHints", JSONObject().put("filename", "Film.1080p.WEB.mkv")))
+            loadJob = lifecycleScope.launch {
+                merge(when (Prefs.text("test_providers")) { "download" -> listOf(slowOne); "twins" -> listOf(twin(9, "big.mp4"), twin(5, "small.mp4")); else -> list }) // why: debug builds only (BuildConfig.DEBUG gate), stand-ins for tools/screens/tests
+                Timber.tag("MarqueeProvider").i("keys: ${sources.joinToString(" ") { it.key }}")
+                paintPlay()
+                if (autoplay) { autoplay = false; pick()?.let { play(it) } }
+            }
             return
         }
         // debug builds only: tools/screens/tests/daily-show.sh's stand-in add-on, its rows through the same episode filter.
@@ -2764,28 +2832,30 @@ open class TitleActivity : PageActivity() {
         // debug builds only: tools/screens/tests/file-runs.sh's cards, shaped as an add-on's streams with no running time
         if (BuildConfig.DEBUG) Prefs.text("test_no_runtime").takeIf { it.isNotEmpty() }?.let { base ->
             val a = Addon("$base/manifest.json", JSONObject().put("id", "test.noruntime").put("name", "marquee-server"))
-            // two cards with no running time (the second's release name says FRENCH) and a card whose title carries flags and a running time
-            merge(listOf("long.mkv" to "Test.Event.long.mkv", "short.mkv" to "Test.Event.FRENCH.short.mkv").map { (f, n) -> Source(a, JSONObject().put("url", "$base/$f").put("name", "Stand-in\nno runtime").put("title", "$n\n💾 14 MB")) } +
-                Source(Addon("$base/t/manifest.json", JSONObject().put("id", "test.flags").put("name", "Flags")), JSONObject().put("url", "$base/flags.mkv").put("name", "Flags\n1080p").put("title", "Test.Event.Flags.1080p.mkv\n⏱ 1h 30m 👤 5 💾 1 GB\n🇬🇧 / 🇮🇹")))
-            paintPlay()
+            loadJob = lifecycleScope.launch {
+                // two cards with no running time (the second's release name says FRENCH) and a card whose title carries flags and a running time
+                merge(listOf("long.mkv" to "Test.Event.long.mkv", "short.mkv" to "Test.Event.FRENCH.short.mkv").map { (f, n) -> Source(a, JSONObject().put("url", "$base/$f").put("name", "Stand-in\nno runtime").put("title", "$n\n💾 14 MB")) } +
+                    Source(Addon("$base/t/manifest.json", JSONObject().put("id", "test.flags").put("name", "Flags")), JSONObject().put("url", "$base/flags.mkv").put("name", "Flags\n1080p").put("title", "Test.Event.Flags.1080p.mkv\n⏱ 1h 30m 👤 5 💾 1 GB\n🇬🇧 / 🇮🇹")))
+                paintPlay()
+            }
             return
         }
         // debug builds only (R8 drops it from the release): tools/playback/playback.sh's two test sources
         if (BuildConfig.DEBUG) Prefs.text("test_sources").takeIf { it.isNotEmpty() }?.let { base ->
             // "testOrder" (fallback.sh): one stand-in per letter, all alike so the list keeps this order; each its own add-on name for the log
             val order = Prefs.text("test_order").split(',').filter { it.isNotEmpty() }
-            if (order.isNotEmpty()) {
-                merge(order.map { n -> Source(Addon("$base/manifest.json", JSONObject().put("id", "test-$n").put("name", "Stand-in $n")),
-                    JSONObject().put("url", "$base/s/$n").put("name", "Stand-in $n").put("title", "standin.$n.1080p.mp4")) })
+            loadJob = lifecycleScope.launch {
+                if (order.isNotEmpty()) {
+                    merge(order.map { n -> Source(Addon("$base/manifest.json", JSONObject().put("id", "test-$n").put("name", "Stand-in $n")),
+                        JSONObject().put("url", "$base/s/$n").put("name", "Stand-in $n").put("title", "standin.$n.1080p.mp4")) })
+                } else {
+                    val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
+                    merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
+                }
                 paintPlay()
+                // opened by a home-screen card (tools/screens/tests/watch-next.sh): it plays, as with real sources
                 if (autoplay) { autoplay = false; pick()?.let { play(it) } }
-                return
             }
-            val a = Addon("$base/manifest.json", JSONObject().put("id", "test").put("name", "Test"))
-            merge(listOf("1080p", "720p").map { r -> Source(a, JSONObject().put("url", "$base/test.mp4?$r").put("name", "Test $r").put("title", "test.$r.mp4")) })
-            paintPlay()
-            // opened by a home-screen card (tools/screens/tests/watch-next.sh): it plays, as with real sources
-            if (autoplay) { autoplay = false; pick()?.let { play(it) } }
             return
         }
         val askers = Session.addons.filter { it.supports("stream", t.type, id) && Prefs.streamsOn(it.id) }
@@ -2805,9 +2875,7 @@ open class TitleActivity : PageActivity() {
                 }
                 if (got == null && "Replays" !in failed) failed["Replays"] = "timed out"
                 if (got != null) SourceCache.put(altKey, got)
-                asking--
-                if (!got.isNullOrEmpty()) counts["Replays"] = got.size
-                merge(got.orEmpty())
+                merge(got.orEmpty()) { asking--; if (!got.isNullOrEmpty()) counts["Replays"] = got.size }
                 playFirstAnswer()
             }
             // the maintainer's own Emby copies, matched by IMDb id, listed with the add-ons' sources
@@ -2818,9 +2886,7 @@ open class TitleActivity : PageActivity() {
                 }
                 if (got == null && EMBY !in failed) failed[EMBY] = "timed out"
                 if (got != null) SourceCache.put(embyKey, got)
-                asking--
-                if (!got.isNullOrEmpty()) counts[EMBY] = got.size
-                merge(got.orEmpty())
+                merge(got.orEmpty()) { asking--; if (!got.isNullOrEmpty()) counts[EMBY] = got.size }
                 playFirstAnswer()
             }
             val jobs = listOfNotNull(embyJob, altJob) + askers.map { a ->
@@ -2828,9 +2894,7 @@ open class TitleActivity : PageActivity() {
                     var http = "ok"
                     val cacheKey = "${a.id}|${t.type}|$id"
                     SourceCache.get(cacheKey)?.let { hit ->
-                        asking--
-                        if (hit.isNotEmpty()) counts[a.name] = hit.size
-                        merge(hit)
+                        merge(hit) { asking--; if (hit.isNotEmpty()) counts[a.name] = hit.size }
                         playFirstAnswer()
                         return@launch
                     }
@@ -2840,18 +2904,14 @@ open class TitleActivity : PageActivity() {
                     // the film after the chosen one was asked for already, in the background: its answer
                     val got = ahead.remove(cacheKey)?.let { try { it.await() } catch (err: Exception) { LogFile.failed("TitleActivity.ask", err); null } } ?: ask() // why: a failed early ask is asked again (ask())
                     if (got == null && http == "ok") http = "timed out"
-                    suspend fun playableOf(list: List<Source>?) = list.orEmpty().filter { it.url.isNotEmpty() }
-                        // add-ons that search by words may list another film that merely ends in this title: drop it
-                        .filterNot { it.otherFilm(t.name) }
-                        .let { thisEpisode(it) }
+                    // add-ons that search by words may list another film that merely ends in this title: drop it
+                    suspend fun playableOf(list: List<Source>?) = thisEpisode(withContext(Dispatchers.Default) { list.orEmpty().filter { it.url.isNotEmpty() && !it.otherFilm(t.name) } })
                     val playable = playableOf(got)
-                    asking--
                     // (Local Files only answers when the Stremio app's own server is running: not a failure worth showing)
                     val local = android.net.Uri.parse(a.base).host.let { it == "127.0.0.1" || it == "localhost" }
                     if (got == null && !local) failed[a.name] = http
-                    if (playable.isNotEmpty()) counts[a.name] = playable.size
                     if (playable.isNotEmpty()) SourceCache.put(cacheKey, playable)
-                    merge(playable)
+                    merge(playable) { asking--; if (playable.isNotEmpty()) counts[a.name] = playable.size }
                     playFirstAnswer()
                     // SerioussportSync answers in a few seconds with what it has ready, and asked again at once it searches
                     // live before answering: its later rows join this list as they come, no reopening
@@ -2859,13 +2919,9 @@ open class TitleActivity : PageActivity() {
                         asking++
                         paintHeading()
                         val more = playableOf(ask())
-                        asking--
-                        if (more.isNotEmpty()) {
-                            val all = (playable + more).distinctBy { it.same }
-                            counts[a.name] = all.size
-                            SourceCache.put(cacheKey, all)
-                        }
-                        merge(more)
+                        val all = if (more.isEmpty()) emptyList() else (playable + more).distinctBy { it.same }
+                        if (all.isNotEmpty()) SourceCache.put(cacheKey, all)
+                        merge(more) { asking--; if (all.isNotEmpty()) counts[a.name] = all.size }
                         paintPlay()
                         playFirstAnswer()
                     }
@@ -2888,50 +2944,90 @@ open class TitleActivity : PageActivity() {
         }
     }
 
-    private fun merge(got: List<Source>) = traced("mq.merge ${got.size}") {
-        val best = LinkedHashMap<String, Source>()
-        // one card per file, whichever add-on found it: a copy that plays beats one marked DOWN, then the better score
-        fun better(a: Source, b: Source): Boolean {
-            val da = DeadSources.isDead(a.key); val db = DeadSources.isDead(b.key)
-            return if (da != db) !da else a.score > b.score
+    /**
+     * Adds an answer to the list. Matching copies and ranking them run off the screen thread; only the result is
+     * painted there. Answers take turns, so none is lost when several arrive at once. [landed] runs on the screen
+     * thread just before the paint.
+     */
+    private suspend fun merge(got: List<Source>, landed: () -> Unit = {}) = merging.withLock {
+        // asked beside the add-ons; a slow answer ranks by your own language until it is in
+        original = withTimeoutOrNull(2_000) { originalAsk?.await() }.orEmpty()
+        val spoken = original
+        val had = sources.toList()
+        val runtime = adapter.runtimeMin
+        val keeps = listOf("", Prefs.text("last_source:$videoId")).distinct()
+        val (list, ranks) = withContext(Dispatchers.Default) {
+            val best = LinkedHashMap<String, Source>()
+            // one card per file, whichever add-on found it: a copy that plays beats one marked DOWN, then the better score
+            fun better(a: Source, b: Source): Boolean {
+                val da = DeadSources.isDead(a.key); val db = DeadSources.isDead(b.key)
+                return if (da != db) !da else a.score > b.score
+            }
+            for (s in had + got) { val old = best[s.same]; if (old == null || better(s, old)) best[s.same] = s }
+            val list = best.values.sortedByDescending { it.score }
+            list to keeps.associateWith { Source.limited(list, runtime, it, spoken) }
         }
-        for (s in sources + got) { val old = best[s.same]; if (old == null || better(s, old)) best[s.same] = s }
-        sources.clear()
-        sources.addAll(best.values.sortedByDescending { it.score })
-        render()
-        if (sheetOpen) buildSheet()
+        // debug builds: says the answer reached the page, however fast (tools/screens/mainthread.sh)
+        if (BuildConfig.DEBUG) Timber.tag("Marquee").i("mq.merge ${got.size}: ${list.size} listed")
+        traced("mq.merge ${got.size}") {
+            sources.clear()
+            sources.addAll(list)
+            forgetOrders()
+            ranks.forEach { (keep, order) -> order(keep, runtime) { order } }
+            landed()
+            render()
+            if (sheetOpen) buildSheet()
+        }
     }
+
+    private val merging = kotlinx.coroutines.sync.Mutex()
+
+    /** The listed title's original language ("Korean", "" unknown), for the ranking: [language] is the hero's, and a collection has none */
+    private var original = ""
+    private var originalAsk: kotlinx.coroutines.Deferred<String>? = null
+
+    /** [Source.limited] of [sources], worked out once: a paint asks for it many times over */
+    private val orders = HashMap<Pair<Int, String>, List<Source>>()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun forgetOrders() = orders.clear()
+
+    /** Kept until the screen thread's current work ends: settings and DOWN marks may differ after that */
+    private fun order(keep: String = "", runtime: Int = adapter.runtimeMin, make: () -> List<Source> = { Source.limited(sources, runtime, keep, original) }): List<Source> =
+        orders.getOrPut(runtime to keep) {
+            if (orders.isEmpty()) handler.postAtFrontOfQueue { forgetOrders() }
+            make()
+        }
 
     /** What the panel lists: sources to play, or releases to download */
     private fun listed(): List<Source> = if (downloading) releases else sources
 
-    /** Over the player: the key of the source playing now */
-    private fun playingKey(): String? =
-        if (asOverlay && !downloading && dev.icaruslab.marquee.PlaybackBus.player != null) Play.playingKey?.takeIf { k -> sources.any { it.key == k } } else null
+    /** Over the player: the source playing now, as this list has it */
+    private fun playingSource(): Source? =
+        if (asOverlay && !downloading && dev.icaruslab.marquee.PlaybackBus.player != null) Play.playingSource?.let { Source.copyOf(sources, it.key, it.sizeBytes.toLong()) } else null
 
-    private fun ranked(): List<Source> = Source.limited(listed(), if (downloading) -1 else adapter.runtimeMin, if (downloading) "" else playingKey() ?: Prefs.text("last_source:$videoId")).let { l ->
-        if (!downloading) l
+    private fun ranked(): List<Source> =
+        if (!downloading) order(playingSource()?.key ?: Prefs.text("last_source:$videoId"))
         // Download: the usual order, DTS last
-        else l.sortedWith(compareByDescending<Source> { it.resTier }
+        else Source.limited(releases, original = original).sortedWith(compareByDescending<Source> { it.resTier }
             .thenBy { it.audio.startsWith("DTS") })
-    }
 
     private fun render() {
         // debug builds: the From filter's chips (tools/screens/tests/providers.sh)
         if (BuildConfig.DEBUG && LogFile.debugLogging && Prefs.text("test_providers").isNotEmpty()) Timber.tag("MarqueeProvider").d("from: ${fromOptions().joinToString("|")}")
-        val playing = playingKey()
+        val playing = playingSource()
         // pinned to the top, in this order, never hidden behind "More":
         // the one playing, the one Play will use, your library copies (Emby/Jellyfin), then downloads under way (a stream
         // being fetched; a title's own download is its own card right after the library ones); the rest keep their order
-        val willKey = if (!downloading && playing == null) pick()?.key else null
+        val will = if (!downloading && playing == null) pick() else null
         var pinned = 0
         val all = ranked().let { l ->
-            val top = l.filter { it.key == playing } +
-                (if (downloading) emptyList() else l.filter { it.key != playing && it.key == willKey && matches(it) } +
-                    l.filter { it.key != playing && it.key != willKey && it.local && matches(it) })
-            val dl = l.filter { it !in top && it.key != playing && Downloads.status(it) != null && matches(it) }
+            val top = l.filter { it === playing } +
+                (if (downloading) emptyList() else l.filter { it !== playing && it === will && matches(it) } +
+                    l.filter { it !== playing && it !== will && it.local && matches(it) })
+            val dl = l.filter { it !in top && it !== playing && Downloads.status(it) != null && matches(it) }
             pinned = top.size
-            top + dl + l.filter { it.key != playing && it !in top && it !in dl && matches(it) }
+            top + dl + l.filter { it !== playing && it !in top && it !in dl && matches(it) }
         }
         downloadWatch = all
         // a default filter (Settings > Sources) never hides every source: it gives way
@@ -2948,19 +3044,19 @@ open class TitleActivity : PageActivity() {
             else all.filterNot(slow)
         } else if (per <= 0 || showAll) all else {
             val seen = HashMap<Int, Int>()
-            all.filter { s -> s.key == playing || s.key == willKey || s.local || Downloads.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
+            all.filter { s -> s === playing || s === will || s.local || Downloads.status(s) != null || (seen.merge(s.resTier, 1, Int::plus) ?: 0) <= per }
         }
         val wasWill = adapter.willPlay
         val wasFirst = adapter.firstDrawn()
         // the card the remote is on, if it is in the list
-        val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it)?.key }
+        val onCard = (if (::sourcesList.isInitialized) sourcesList.focusedChild else null)?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it) }
         // debug log: whether the list showed its top before the update
         val atTop = ::sourcesList.isInitialized && !sourcesList.canScrollVertically(-1) && !sourcesList.canScrollHorizontally(-1)
         adapter.items = shown
         adapter.more = all.size - shown.size
         adapter.download = downloading
         // WILL PLAY on the source Play starts, on every page (it was on collections only)
-        adapter.willPlay = willKey
+        adapter.willPlay = will
         adapter.fetchAt = pinned
         adapter.playing = playing
         adapter.compact = mode == Mode.COLLECTION
@@ -2977,9 +3073,8 @@ open class TitleActivity : PageActivity() {
         // sources arriving late never move the remote off WILL PLAY: a remote on the WILL PLAY card (or on the top
         // card) stays on the WILL PLAY card, with the list at its top so the card is in view; a remote that moved
         // to another card stays on it (the card slides to its new place)
-        val will = adapter.willPlay
         if (onCard != null && (onCard == wasWill || onCard == wasFirst) && will != null) {
-            val at = shown.indexOfFirst { it.key == will }
+            val at = shown.indexOfFirst { it === will }
             if (at >= 0) {
                 // the layout that lays out the new cards starts at the top (same frame, never drawn scrolled)
                 (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
@@ -2990,7 +3085,7 @@ open class TitleActivity : PageActivity() {
         // best first, with WILL PLAY in view, however it was scrolled before; the remote comes back into it at the top
         else if (onCard == null && ::sourcesList.isInitialized) {
             forgetSources()
-            val at = will?.let { k -> shown.indexOfFirst { it.key == k } } ?: -1
+            val at = will?.let { w -> shown.indexOfFirst { it === w } } ?: -1
             // now, not posted: the next layout (the one that lays out the new cards) starts at the top
             sourcesList.stopScroll()
             (sourcesList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
@@ -3001,9 +3096,9 @@ open class TitleActivity : PageActivity() {
             }
         }
         if (BuildConfig.DEBUG && ::sourcesList.isInitialized) afterLayout(sourcesList) {
-            val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it)?.key }
+            val now = sourcesList.focusedChild?.let { sourcesList.getChildAdapterPosition(it) }?.let { adapter.sourceAt(it) }
             val top = (sourcesList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
-            Timber.tag("MarqueeOrder").i("focus was=$onCard now=$now will was=$wasWill now=$will top was=$atTop first=$top")
+            Timber.tag("MarqueeOrder").i("focus was=${onCard?.key} now=${now?.key} will was=${wasWill?.key} now=${will?.key} top was=$atTop first=$top")
         }
         paintHeading()
         waiting()
@@ -3035,7 +3130,7 @@ open class TitleActivity : PageActivity() {
             return
         }
         statusLine.visibility = View.GONE
-        val total = Source.limited(listed()).size
+        val total = order().size
         val note = when {
             sources.isEmpty() && (asking > 0 || pendingLoad) -> "Finding sources…"
             sources.isEmpty() && failed.isNotEmpty() -> "None found  ·  " + failed.entries.joinToString("  ·  ") { "${short(it.key)} failed" }
@@ -3131,11 +3226,12 @@ open class TitleActivity : PageActivity() {
 
     /** What Play plays: when resuming, the source you were watching last (if it's still offered), else the best one */
     private fun pick(): Source? {
-        val order = Source.limited(sources, adapter.runtimeMin)
+        val order = order()
         val best = order.firstOrNull { matches(it) } ?: order.firstOrNull()
         // the source you used last for this film or episode, whenever it's still offered, else the best
         // (it used to apply only when resuming, so an episode whose progress was lost forgot its source too)
-        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() }?.let { k -> sources.firstOrNull { it.key == k && !DeadSources.isDead(k) } } ?: best
+        val size = Prefs.text("last_source_size:$videoId").toLongOrNull() ?: -1L
+        return Prefs.text("last_source:$videoId").takeIf { it.isNotEmpty() && !DeadSources.isDead(it) }?.let { Source.copyOf(sources, it, size) } ?: best
     }
 
     /**
@@ -3154,7 +3250,7 @@ open class TitleActivity : PageActivity() {
         // over the player: the pick goes back to it (it plays from where the video is now)
         if (asOverlay) {
             // the source playing now: the panel closes and the video goes on where it is
-            if (source.key == playingKey()) { finish(); return }
+            if (source === playingSource()) { finish(); return }
             if (dev.icaruslab.marquee.PlaybackBus.player != null) Play.switchTo = source else Play.pickWithoutPlayer(source)
             finish()
             return
@@ -3164,7 +3260,7 @@ open class TitleActivity : PageActivity() {
         val next = nextEpisode()
         val t = target
         // the sources a dead one falls back on, in the order Play would take them (pick's own order)
-        val order = Source.limited(sources, adapter.runtimeMin).let { l -> l.filter { matches(it) }.ifEmpty { l } }
+        val order = order().let { l -> l.filter { matches(it) }.ifEmpty { l } }
         fun go(from: Long) = lifecycleScope.launch {
             Play.candidates = order
             Play.titleMs = adapter.runtimeMin * 60_000L
@@ -3594,6 +3690,12 @@ open class TitleActivity : PageActivity() {
         }
     }
 
+    /** Watched marks changed elsewhere: the page's ticks again */
+    private fun paintMarks() {
+        if (mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season, full = true)
+        if (mode == Mode.COLLECTION && films.isNotEmpty()) paintFilms()
+    }
+
     override fun onResume() {
         super.onResume()
         if (!::playButton.isInitialized || asOverlay) return
@@ -3603,7 +3705,8 @@ open class TitleActivity : PageActivity() {
         if (mode == Mode.COLLECTION) updatePinButton()
         paintPlay()
         // Trakt's watch state may have changed meanwhile (the other TV): read it, then repaint once more
-        lifecycleScope.launch { if (WatchState.refresh() && mode == Mode.SHOW && episodes.isNotEmpty()) showSeason(season, full = true) }
+        lifecycleScope.launch { if (WatchState.refresh()) paintMarks() }
+        lifecycleScope.launch { if (AccountWatched.read()) paintMarks() }
         // back from the player: the rows' progress and ticks, rebuilt only around the episode played (the page is kept)
         when (mode) {
             Mode.SHOW -> if (episodes.isNotEmpty()) showSeason(season)
@@ -3632,7 +3735,8 @@ open class TitleActivity : PageActivity() {
         private const val TAB_BAR_H = 72
         private const val SEASONS_W = 230
         /** How far the drawer slides left to light the sources: the seasons keep a sliver */
-        private const val SLIDE = SEASONS_W - 48
+        private const val FILMS_FAILED = "Couldn't load this collection's films"
+        const val SLIDE = SEASONS_W - 48
         /** How much of a collection's sources shows at the right edge before ▶ slides them in */
         private const val COLL_PEEK = 260
         private const val GHOST = 0.35f

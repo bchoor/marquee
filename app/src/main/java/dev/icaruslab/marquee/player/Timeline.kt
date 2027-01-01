@@ -106,7 +106,7 @@ class Timeline(context: Context, attrs: AttributeSet? = null) : View(context, at
     private companion object {
         val TRACK = Color.argb(64, 255, 255, 255)
         val LOADED = Color.argb(96, 255, 255, 255)
-        val WAIT = Color.rgb(0xFF, 0xD9, 0xC2)
+        val WAIT = Color.rgb(0xFF, 0xE9, 0xBF)
         val WAIT_INSIDE = Color.rgb(0x0B, 0x10, 0x26)
     }
 }

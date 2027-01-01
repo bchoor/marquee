@@ -97,7 +97,7 @@ open class SettingsActivity : PageActivity() {
             Row.Action("Start before index", "Starts a film at once and reads its index on the side. Pick the add-ons it is for: it suits some sources and slows others",
                 Session.addons.filter { hasSources(it) && Prefs.fastFor(it.id) }.size.let { if (it == 0) "None" else "$it add-on${if (it > 1) "s" else ""}" }) { fastStartPicker() },
             Row.Head("Timeline"),
-            Row.Opt("Preview pictures", "How often a picture is made for the scrub card. Closer pictures take longer to make and use more storage. Applies from the next film", "scrub_pics", listOf("Every 10 s", "Every 15 s", "Every 30 s"), 0),
+            Row.Opt("Preview pictures", "Pictures on the scrub card. Closer ones take more time and storage. Off: none. If your TV cannot run a second video decoder, thumbnails drop to one per minute.", "scrub_pics", listOf("Every 10 s", "Every 15 s", "Every 30 s", "Off"), 0),
             Row.Chips("Scrub steps", "A press of Left or Right moves the smallest one on; holding the key moves up to the next every 1.5 s", listOf("5 s", "10 s", "30 s", "1 min", "2 min"),
                 { i -> Prefs.SCRUB_STEPS[i] in Prefs.scrubSteps },
                 { i, on -> Prefs.setScrubStep(Prefs.SCRUB_STEPS[i], on) }),
@@ -211,7 +211,11 @@ open class SettingsActivity : PageActivity() {
             Row.Sw("Debug logging", "Adds debug and verbose lines to the log kept on this TV (for a bug hunt; info, warnings and errors are always kept). Off by default", "debug_logging", BuildConfig.DEBUG) {
                 LogFile.debugLogging = Prefs.on("debug_logging", BuildConfig.DEBUG)
             },
-            Row.Soon("Send log", "For a bug report: coming in a later release"),
+            if (Diagnostics.available) Row.Sw("Send diagnostics", "When something fails, sends a report to Marquee's developer: this TV's model and video decoders and the app's log lines, without titles, searches, accounts or addresses", Diagnostics.ON, false) {
+                // turning it on shows what a report holds
+                if (Prefs.on(Diagnostics.ON, false)) LogReportView.show(this, "Close")
+            } else null,
+            if (Diagnostics.available) Row.Action("Send now", "For a problem the app didn't notice. You see the report first", "View") { LogReportView.show(this, "Cancel", { Diagnostics.send(Diagnostics.Kind.MANUAL) }) } else null,
             Row.Info("Version", "") { "Marquee ${BuildConfigVersion.name(this)}" },
             // the full build only: checks the newest release and installs it (Updater.kt; the Play build's stub is off)
             if (Updater.available) Row.Action("Updates", Updater.desc(), Updater.button()) { Updater.press(this) } else null,
@@ -405,17 +409,17 @@ open class SettingsActivity : PageActivity() {
         box.addView(w, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
-    private fun valueText(text: String, color: Int = Ui.PEACH) = label(text, 13f, color, bold = true).apply {
+    private fun valueText(text: String, color: Int = Ui.PAPER) = label(text, 13f, color, bold = true).apply {
         setPadding(dp(12), dp(5), dp(12), dp(5))
         background = round(Ui.BG, 14, this@SettingsActivity)
     }
 
     private fun viewFor(r: Row): View = when (r) {
-        is Row.Head -> label(r.title.uppercase(), 11f, Ui.PEACH, bold = true).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(12), 0, dp(6)) }
+        is Row.Head -> label(r.title.uppercase(), 11f, Ui.PAPER, bold = true).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(12), 0, dp(6)) }
         is Row.Opt -> rowBox().apply {
             words(this, r.title, r.desc.ifEmpty { if (r.key == "buf_mb") capNote() else "" })
             val i = Prefs.choice(r.key, r.default).coerceIn(0, r.options.size - 1)
-            addView(valueText(r.options[i], if (r.key == "buf_mb" && Prefs.MEMORY_CAP[i] >= 256) Ui.WARN else Ui.PEACH))
+            addView(valueText(r.options[i], if (r.key == "buf_mb" && Prefs.MEMORY_CAP[i] >= 256) Ui.WARN else Ui.PAPER))
             addView(label("›", 18f, Ui.ACCENT, bold = true).apply { tag = "arrow"; setPadding(dp(8), 0, 0, 0) })
             setOnClickListener { pick(r) }
         }
@@ -448,7 +452,7 @@ open class SettingsActivity : PageActivity() {
             val rank = Prefs.addonOrder(Session.addons).indexOfFirst { it.id == a.id }
             val lifted = moving == a.id
             // the number: the add-on's place in the order (only add-ons that give sources have one)
-            addView(label(if (rank >= 0) "${rank + 1}" else "·", 12f, if (lifted) Ui.BG else Ui.PEACH, bold = true).apply {
+            addView(label(if (rank >= 0) "${rank + 1}" else "·", 12f, if (lifted) Ui.BG else Ui.PAPER, bold = true).apply {
                 tag = "num"
                 gravity = Gravity.CENTER
                 background = round(if (lifted) Ui.ACCENT else Ui.BG, 12, this@SettingsActivity)
@@ -464,7 +468,7 @@ open class SettingsActivity : PageActivity() {
         is Row.CatalogLine -> rowBox().apply {
             val lifted = movingRow == HomeCatalogs.key(r.catalog)
             val on = HomeCatalogs.on(r.catalog)
-            addView(label("${r.place + 1}", 12f, if (lifted) Ui.BG else Ui.PEACH, bold = true).apply {
+            addView(label("${r.place + 1}", 12f, if (lifted) Ui.BG else Ui.PAPER, bold = true).apply {
                 gravity = Gravity.CENTER
                 background = round(if (lifted) Ui.ACCENT else Ui.BG, 12, this@SettingsActivity)
             }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(NUM - 24) })

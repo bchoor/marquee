@@ -44,9 +44,9 @@ class ScrubImages private constructor(
 
     fun start() {
         worker = thread(name = "ScrubImages") {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST)
             try { run() } catch (_: InterruptedException) {} catch (t: Throwable) {
-                if (!stopped) { log("images failed: ${t.javaClass.simpleName}"); onCannot(t.javaClass.simpleName) }
+                if (!stopped) { log("images failed: ${t.javaClass.simpleName}"); Diagnostics.problem(Diagnostics.Kind.THUMBNAILS, "images failed: ${t.javaClass.simpleName}"); onCannot(t.javaClass.simpleName) }
             }
         }
     }

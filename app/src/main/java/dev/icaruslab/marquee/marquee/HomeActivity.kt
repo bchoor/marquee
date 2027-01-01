@@ -294,7 +294,8 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             if (page == SPORTS) showPageAgain()
         }
         // the page as it last showed for this profile, at once; fresh rows replace it as they come
-        if (p == COLLECTIONS && collectionRows.isEmpty()) collectionRows += RowPlan.keptCards(COLLECTIONS).values
+        // (without TMDB the kept cards could not open, so none are drawn)
+        if (p == COLLECTIONS && collectionRows.isEmpty() && Tmdb.enabled) collectionRows += RowPlan.keptCards(COLLECTIONS).values
         // nothing kept yet (the first opening): the rows to come show as placeholder cards at once, each filled as it lands
         if (p == COLLECTIONS && collectionRows.isEmpty() && !collectionsLoading)
             collectionRows += COLLECTION_ROWS.map { RowPlan.placeholder(RowPlan.Planned(it, true, COLLECTIONS, 6)) }
@@ -468,10 +469,17 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
 
     /** Continue watching and My List: the library, Trakt's progress and the profile's list, read at once and placed together */
     private suspend fun fillOwn() = kotlinx.coroutines.coroutineScope {
+        AccountWatched.retry() // why: watched marks an account didn't take yet go again
         val library = async { try { Play.readLibrary() } catch (err: Exception) { LogFile.failed("HomeActivity.fillOwn", err); null } }
         val progress = async { if (Trakt.signedIn || MarqueeServer.connected) WatchState.refresh() }
         val list = async { if (Play.listSource != "stremio") withTimeoutOrNull(20_000) { Play.refreshList() } }
-        library.await()?.let { lib -> Play.library = lib.associateBy { it.optString("_id") }.toMutableMap() }
+        val lib = library.await()
+        // marks made in the account's other apps: read on its own, so the rows never wait for a long history.
+        // A Stremio library's are taken off it now, before its entries become the screens' to change
+        val stremio = lib?.takeUnless { Nuvio.signedIn && !Extensions.isStremio(Extensions.profile) }
+            ?.let { offMain { AccountWatched.marks(it) } }
+        lifecycleScope.launch { if (AccountWatched.read(stremio)) placeOwn() }
+        lib?.let { Play.library = it.associateBy { e -> e.optString("_id") }.toMutableMap() }
         progress.await(); list.await()
         placeOwn()
     }
@@ -546,7 +554,7 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
             var keep: List<Item> = emptyList()
             var f: List<Item> = emptyList()
             val lists = linkedMapOf<String, List<Item>>(*COLLECTION_ROWS.drop(1).map { it to emptyList<Item>() }.toTypedArray())
-            val kept = collectionsKept.orEmpty()
+            val kept = if (Tmdb.enabled) collectionsKept.orEmpty() else emptyMap()
             // a row not answered yet keeps last time's cards
             var done = false
             // (placeholder cards go once loading is over and the row's answer never came)
@@ -728,9 +736,9 @@ open class HomeActivity : PageActivity(), QuickMenu.Listener {
         if (!episode) return item to false
         val video = m.optJSONObject("behaviorHints")?.optString("defaultVideoId").orEmpty()
         val label = Regex("""^S\d+ E\d+""").find(item.description)?.value.orEmpty()
-        val day = try {
-            java.time.LocalDate.parse(item.year.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
-        } catch (err: Exception) { LogFile.failed("HomeActivity.extensionCard", err); "" } // why: an unreadable value reads as the default
+        val day = LogFile.field("HomeActivity.extensionCard", item.year) {
+            java.time.LocalDate.parse(it.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
+        }.orEmpty()
         return item.copy(videoId = video, subtitle = label, year = day) to true
     }
 

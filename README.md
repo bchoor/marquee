@@ -13,7 +13,7 @@ New here? [Install on Fire Stick and Google TV](https://marquee.icaruslab.dev/fi
 </p>
 
 <p align="center">
-  <a href="https://github.com/bchoor/marquee/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/bchoor/marquee?label=release&color=d9381e"></a>
+  <a href="https://github.com/bchoor/marquee/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/bchoor/marquee?label=release&color=f5b544"></a>
   <img alt="Android TV · Google TV · Fire OS" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20OS-222">
   <a href="LICENSE"><img alt="license GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-222"></a>
   <a href="https://buymeacoffee.com/bchoor"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00?logo=buymeacoffee&logoColor=white"></a>
@@ -54,7 +54,7 @@ Marquee is written from scratch in Kotlin for the remote and is small enough to 
 ### Under the hood
 
 ⚡&nbsp; Native Kotlin, about a 4 MB download  
-✂️&nbsp; FFmpeg trimmed to the three codecs it needs  
+✂️&nbsp; FFmpeg trimmed to the few codecs it needs  
 🎞️&nbsp; Scrub pictures from keyframes, playback first  
 🧵&nbsp; Network and parsing stay off the screen thread
 
@@ -94,7 +94,7 @@ Bugs and ideas go in [Issues](https://github.com/bchoor/marquee/issues). Pull re
 
 ## Privacy
 
-No analytics, no ads, no crash reporting. See the [privacy page](site/privacy.html).
+No analytics or ads. Nothing is sent to the developer unless you choose to send diagnostics. See the [privacy page](site/privacy.html).
 
 ## Support
 

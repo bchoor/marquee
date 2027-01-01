@@ -30,11 +30,13 @@ class MarqueeApp : Application() {
         super.onCreate()
         Prefs.init(this) // first: the log reads its Debug logging switch from it
         LogFile.init(this)
+        Diagnostics.init(this)
         Api.init(this)
         RowPlan.init(this)
         Play.init(this)
         Store.init(this)
         Tmdb.init(this)
+        Collections.init(this)
         DoneWatch.init(this)
         Night.init(this)
         WatchNext.init(this)
@@ -120,7 +122,7 @@ object Play : PlaybackBus.Listener {
     suspend fun info(type: String, id: String, videoId: String, poster: String, name: String): dev.icaruslab.marquee.PlayerControls.Info? = offMain {
         val m = Session.meta(type, id) ?: return@offMain null
         val ep = if (type == "series") m.optJSONArray("videos").objects().firstOrNull { it.optString("id") == videoId } else null
-        fun day(v: String) = try { java.time.LocalDate.parse(v.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) } catch (err: Exception) { LogFile.failed("Play.day", err); "" } // why: an unreadable value reads as the default
+        fun day(v: String) = LogFile.field("Play.day", v) { java.time.LocalDate.parse(it.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) }.orEmpty()
         fun cast(o: JSONObject?) = o?.optJSONArray("cast").strings().take(3).joinToString(", ")
         fun rating(v: String) = v.takeIf { it.isNotEmpty() && it != "null" && it != "0" }?.let { "★ $it" }.orEmpty()
         val show = m.optString("name").ifEmpty { name }
@@ -169,7 +171,7 @@ object Play : PlaybackBus.Listener {
      */
     fun liveChoices(): Pair<List<Source>, Int>? {
         val list = candidates.filter { it.url.isNotEmpty() }
-        val at = list.indexOfFirst { it.key == lastSource?.key }
+        val at = list.indexOf(lastSource?.let { Source.copyOf(list, it.key, it.sizeBytes.toLong()) })
         return if (list.size < 2 || at < 0) null else list to at
     }
 
@@ -198,7 +200,7 @@ object Play : PlaybackBus.Listener {
         deadRun = 0
         note("first frame: ${lastSource?.addon?.name}")
         lastSource?.let { DeadSources.clear(it.key) }
-        playingKey = lastSource?.key
+        playingSource = lastSource
         announce?.let { announce = null; Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
     }
 
@@ -238,6 +240,7 @@ object Play : PlaybackBus.Listener {
         playingLabel = episodeLabel
         // Resume picks this source again next time (a newer pick replaces it)
         Prefs.setText("last_source:$videoId", source.key)
+        Prefs.setText("last_source_size:$videoId", source.sizeBytes.toLong().toString())
         // no add-on subtitles up front: the file's own tracks play, and the subtitle
         // menu's "Find subtitles…" asks the add-ons (OpenSubtitles) only when he wants one. A stream's own
         // subtitle files (an extension's, marquee-server docs/extensions.md) are its tracks, like a file's, so they come along
@@ -254,7 +257,7 @@ object Play : PlaybackBus.Listener {
             .put("provider", source.provider)
             // Fast start is the add-on's own setting (Settings > Add-ons)
             .put("fast", Prefs.fastFor(source.addon.id))
-            .put("accent", "#FF8A3D")
+            .put("accent", "#F5B544")
             .put("clock", true)
             .put("plain", true)
             .put("videoId", videoId)
@@ -315,7 +318,7 @@ object Play : PlaybackBus.Listener {
         playingCut = WatchState.cut(source.edition)
         savedAt = 0L; sentAt = 0L; pausedAt = 0L; wasPaused = false; left = false
         lastSource = source
-        playingKey = null
+        playingSource = null
         // the next episode's sources are fetched quietly while this one plays, so Next starts at once
         prefetch = this.next?.let { n -> n.videoId to scope.async { delay(20_000); sourcesFor(item, n.videoId) } }
         val json = stream.toString()
@@ -340,7 +343,7 @@ object Play : PlaybackBus.Listener {
     /** What this episode is playing from, so the next one keeps the same add-on and resolution */
     private var lastSource: Source? = null
     /** The source whose first picture is up (the Sources panel over the player marks it PLAYING); null while one loads */
-    var playingKey: String? = null
+    var playingSource: Source? = null
         private set
     private var prefetch: Pair<String, kotlinx.coroutines.Deferred<List<Source>>>? = null
 
@@ -365,11 +368,13 @@ object Play : PlaybackBus.Listener {
         prefetch = null
         val found = (if (ready != null && ready.isCompleted) try { ready.await() } catch (err: Exception) { LogFile.failed("Play.playNext", err); null } else null) // why: a failed early ask is asked again below
             ?.takeIf { it.isNotEmpty() } ?: run { ready?.cancel(); sourcesFor(item, n.videoId) }
-        val ranked = Source.limited(found)
+        val original = Tmdb.language(n.videoId.substringBefore(':'), item.type)
+        val ranked = Source.limited(found, original = original)
+        val wanted = Source.wantedFlags(original)
         candidates = ranked
         val was = lastSource
         fun tier(s: Source) = when { s.res >= 2160 -> 4; s.res >= 1080 -> 2; s.res >= 720 -> 1; else -> 0 }
-        val best = was?.let { w -> ranked.firstOrNull { !it.pending && it.addon.id == w.addon.id && tier(it) == tier(w) } }
+        val best = was?.let { w -> ranked.firstOrNull { !it.pending && !Source.otherLanguage(it, wanted) && it.addon.id == w.addon.id && tier(it) == tier(w) } }
             ?: ranked.firstOrNull { !it.pending } ?: ranked.firstOrNull()
         if (best == null) { Toast.makeText(app, "No sources for ${n.label}", Toast.LENGTH_LONG).show(); return@launch }
         if (auto) autoInARow++ else autoInARow = 0
@@ -431,7 +436,7 @@ object Play : PlaybackBus.Listener {
                 .put("title", title.ifEmpty { "Trailer" })
                 .put("subtitle", "Trailer  ·  ${s.label}")
                 .put("sourceKey", "trailer/$ytId")
-                .put("accent", "#FF8A3D")
+                .put("accent", "#F5B544")
                 .put("clock", true)
                 .put("plain", true)
                 .put("trailer", true)
@@ -541,7 +546,7 @@ object Play : PlaybackBus.Listener {
         // its own spot and bar go too (WatchState also keeps it in the watched set)
         WatchState.markedWatched(video)
         save(entry, done)
-        Trakt.watched(item, video)
+        markedByHand(item, listOf(video), true)
         scope.launch { Emby.markPlayed(item, video) }
     }
 
@@ -551,7 +556,23 @@ object Play : PlaybackBus.Listener {
         entry.getJSONObject("state").put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0)
         WatchState.unmarkedWatched(item.id)
         save(entry, done)
-        Trakt.watched(item, item.id, on = false)
+        markedByHand(item, listOf(item.id), false)
+    }
+
+    /** A mark set or taken off by hand goes to Trakt and to the profile's account, each on its own */
+    fun markedByHand(item: Item, videos: List<String>, on: Boolean) {
+        videos.forEach { Trakt.watched(item, it, on) }
+        AccountWatched.mark(item, videos, on, byHand = true)
+    }
+
+    /** A collection's film marked by hand. Its spot goes, so a later finish is a new play, not this one counted twice */
+    fun markedFilm(item: Item) {
+        val entry = Api.libraryItem(library[item.id], item)
+        entry.optJSONObject("state")?.put("flaggedWatched", 1)?.put("timesWatched", 1)?.put("timeOffset", 0)
+        WatchState.markedWatched(item.id)
+        library[item.id] = entry
+        scope.launch { try { Api.libraryPut(entry) } catch (err: Exception) { LogFile.failed("library save", err) } }
+        markedByHand(item, listOf(item.id), true)
     }
 
     /** Hold OK → Remove from Continue: forgets where it stopped, nothing else (not marked as seen) */
@@ -746,7 +767,10 @@ object Play : PlaybackBus.Listener {
         toNuvio(entry, finished = done && item.type == "series")
         keep("progress") {
             if (done && item.type == "movie") offList(item)
-            if (done) Trakt.watched(item, video)
+            if (done) {
+                Trakt.finished(item, video, time, duration)
+                AccountWatched.mark(item, listOf(video), true, byHand = false)
+            }
             // one spot per film or episode, here and on Trakt (the library keeps only the last episode)
             WatchState.stopped(item, video, time, duration, done, cut = cut)
             // an episode finished: the home screen's card moves on to the next one

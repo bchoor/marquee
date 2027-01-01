@@ -15,3 +15,6 @@
 -dontwarn com.google.re2j.**
 -dontwarn org.jsoup.**
 -dontwarn org.schabi.newpipe.extractor.**
+
+# Exception class names stay readable: the log and the diagnostics report name a failure by its class
+-keepnames class * extends java.lang.Throwable

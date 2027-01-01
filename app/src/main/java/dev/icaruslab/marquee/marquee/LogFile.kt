@@ -61,7 +61,7 @@ object LogFile {
         synchronized(lock) { dir = folder }
         Timber.plant(LogcatTree(), FileTree())
         Thread({ writer() }, "LogFile").apply { isDaemon = true }.start()
-        installCrashHandler()
+        installCrashHandler(app)
         Timber.tag(TAG).i("start v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${Build.MODEL} sdk ${Build.VERSION.SDK_INT}")
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) { Timber.tag(TAG).i("screen ${a.javaClass.simpleName} open") }
@@ -152,10 +152,11 @@ object LogFile {
         size = 0
     }
 
-    private fun installCrashHandler() {
+    private fun installCrashHandler(app: Application) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
+                if (Diagnostics.available) Diagnostics.crashMark(app).writeText("${e.javaClass.simpleName} ${e.stackTrace.firstOrNull()}")
                 synchronized(lock) {
                     // lines still waiting go first, so the file reads in order
                     val waiting = ArrayList<Entry>()
@@ -179,7 +180,23 @@ object LogFile {
 
     /** "host" of a stream address, for the log: never the path or query (they can carry keys) */
     /** A failure nobody sees on screen, logged with what failed and the error's kind (never its message, which can hold an address) */
-    fun failed(what: String, e: Throwable) { Timber.tag("MarqueeFail").w("$what failed: ${e.javaClass.simpleName}") }
+    fun failed(what: String, e: Throwable) {
+        // a cancelled job (the screen closed, the remote moved on) is not a failure, and it must go on cancelling
+        if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        val line = "$what failed: ${e.javaClass.simpleName}"
+        Timber.tag("MarqueeFail").w(line)
+        // sending a report must not report itself
+        if (!what.startsWith("Diagnostics.") && !what.startsWith("LogReport.")) Diagnostics.problem(Diagnostics.Kind.ERROR, line)
+    }
+
+    /**
+     * A field a source may leave out, read with [read]: absent ("" or a JSON null) is normal and reads as null;
+     * a value that is there and can't be read is logged
+     */
+    fun <T> field(what: String, value: String?, read: (String) -> T): T? {
+        if (value.isNullOrEmpty() || value == "null") return null
+        return try { read(value) } catch (err: Exception) { failed(what, err); null } // why: an unreadable value reads as absent
+    }
 
     fun host(url: String): String = try { java.net.URI(url).host ?: "?" } catch (err: Exception) { LogFile.failed("LogFile.host", err); "?" } // why: an unreadable value reads as the default
 }

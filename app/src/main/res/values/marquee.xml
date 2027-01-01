@@ -6,7 +6,7 @@
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowAnimationStyle">@null</item>
-        <item name="colorAccent">#FF8A3D</item>
+        <item name="colorAccent">#F5B544</item>
     </style>
     <!-- Marquee's pages over a playing Live TV channel: the channel shows through -->
     <style name="Theme.Marquee.OverLive">

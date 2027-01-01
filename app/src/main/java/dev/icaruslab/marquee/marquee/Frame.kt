@@ -911,9 +911,9 @@ class SideMenu(private val act: android.app.Activity, private var here: String, 
     private fun paint() {
         for ((key, item) in items) {
             val gold = key == here
-            if (!(key == "profile" && pic().isNotEmpty())) (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.WARN else Color.WHITE)
+            if (!(key == "profile" && pic().isNotEmpty())) (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(if (gold) Ui.ACCENT else Color.WHITE)
             (item.getChildAt(1) as TextView).setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                intArrayOf(Color.WHITE, if (gold) Ui.WARN else Ui.MUTED)))
+                intArrayOf(Color.WHITE, if (gold) Ui.ACCENT else Ui.MUTED)))
             // a dot on the icon while that page needs the viewer (Settings: a sign-in a service ended)
             (item.getChildAt(0) as ImageView).foreground = if (needs(key)) dot() else null
         }
@@ -1018,7 +1018,7 @@ fun android.content.Context.pageTitle(text: String) = label(text, 20f, bold = tr
 
 /**
  * Tabs as a button group (Discover: Browse · Like these): equal buttons side by side in one outlined track,
- * the chosen one filled peach, the white ring on the one under the remote. [pick] gets the tab's index on OK.
+ * the chosen one filled paper, the white ring on the one under the remote. [pick] gets the tab's index on OK.
  */
 class Tabs(ctx: android.content.Context, names: List<String>, chosen: Int, private val pick: (Int) -> Unit) {
     private val tabs = mutableListOf<TextView>()
@@ -1037,7 +1037,7 @@ class Tabs(ctx: android.content.Context, names: List<String>, chosen: Int, priva
                 gravity = Gravity.CENTER
                 minWidth = ctx.dp(92)
                 setPadding(ctx.dp(14), ctx.dp(5), ctx.dp(14), ctx.dp(5))
-                background = ringed(Color.TRANSPARENT, Ui.PEACH, Ui.PILL_R, ctx)
+                background = ringed(Color.TRANSPARENT, Ui.PAPER, Ui.PILL_R, ctx)
                 setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.MUTED)))
                 setOnClickListener { choose(i); pick(i) }
                 focusGrow(Ui.PILL_GROW)
@@ -1055,7 +1055,7 @@ class Tabs(ctx: android.content.Context, names: List<String>, chosen: Int, priva
 /**
  * A pill on a line: Discover's filter summary ("Movies · Sci-Fi · 2010s ▶"), the sources' filter
  * ("All · Any quality ▶"), a recent search. Parts are joined by muted dots; [arrow] adds the ▶ that
- * says it opens a sheet. [on] paints it peach (a filter is set).
+ * says it opens a sheet. [on] paints it paper (a filter is set).
  */
 fun android.content.Context.pill(parts: List<String>, arrow: Boolean = false, sizeSp: Float = 12f, on: Boolean = false, icon: Int? = null, quiet: Boolean = false): TextView =
     label("", sizeSp, bold = true).apply {
@@ -1088,19 +1088,19 @@ fun TextView.setPillText(parts: List<String>, arrow: Boolean = false, on: Boolea
         if (i > 0) { val a = s.length; s.append("  ·  "); s.setSpan(ForegroundColorSpan(soft), a, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         s.append(p)
     }
-    if (arrow) { val a = s.length; s.append("  ▶"); s.setSpan(ForegroundColorSpan(if (on) Ui.BG else Ui.PEACH), a, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+    if (arrow) { val a = s.length; s.append("  ▶"); s.setSpan(ForegroundColorSpan(if (on) Ui.BG else Ui.PAPER), a, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
     text = s
     setTextColor(fg)
     compoundDrawablesRelative[0]?.setTint(if (on) Ui.BG else Ui.MUTED)
-    background = ringed(if (on) Ui.PEACH else Ui.FILL, if (on) Ui.PEACH else Ui.FILL, Ui.PILL_R, context)
-    // an on pill keeps its peach under the focus ring: its words are navy, and the plain focused fill is see-through
+    background = ringed(if (on) Ui.PAPER else Ui.FILL, if (on) Ui.PAPER else Ui.FILL, Ui.PILL_R, context)
+    // an on pill keeps its paper under the focus ring: its words are navy, and the plain focused fill is see-through
     isSelected = on
 }
 
-/** A chip in a sheet or a pill row: [on] is the chosen one (peach). Focused: the white ring. */
+/** A chip in a sheet or a pill row: [on] is the chosen one (paper). Focused: the white ring. */
 fun android.content.Context.chipOf(text: String, sizeSp: Float = 13f): TextView = label(text, sizeSp, bold = true).apply {
     setPadding(dp(11), dp(5), dp(11), dp(5))
-    background = ringed(Ui.CHIP, Ui.PEACH, Ui.PILL_R, this@chipOf)
+    background = ringed(Ui.CHIP, Ui.PAPER, Ui.PILL_R, this@chipOf)
     setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Ui.BG, Ui.TEXT)))
     focusGrow(Ui.PILL_GROW)
 }

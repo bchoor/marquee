@@ -303,6 +303,9 @@ class PlayerActivity : AppCompatActivity() {
     /** A film played from a link: the one reader every read of it goes through, and the scrub pictures made on this TV */
     private var reads: dev.icaruslab.marquee.marquee.SourceReads? = null
     private var maker: dev.icaruslab.marquee.marquee.ScrubMaker? = null
+    /** Starts a new maker for this film; and whether a decode error has had its one retry */
+    private var remake: (() -> Unit)? = null
+    private var decodeRetried = false // why: one retry per screen, a single yes or no, not a step in a flow
     /** A film on Fast start: played from the front at once, its index read on its own (FastIndex); null when it is off, for live TV and for a peer stream */
     private var easy: FastIndex? = null
     /** A Fast start resume before the first picture: where it goes (ms), -1 when none (R7) */
@@ -327,6 +330,8 @@ class PlayerActivity : AppCompatActivity() {
     @Volatile private var roomNow = false
     @Volatile private var positionNow = 0L
     private var lastError: String? = null
+    // why: the only record that the next resume must prepare again: the player's own state is idle after any error
+    private var decoderTaken = false
     private var subsPicked = false
     private var currentStream: JSONObject? = null
     /** Which source is playing (the page's sourceKey), for the audio track picked last time */
@@ -604,7 +609,9 @@ class PlayerActivity : AppCompatActivity() {
         // pictures); a stream that is not one file cannot be read that way. Each film not made says why in the log.
         val film = Uri.parse(url)
         val path = film.path.orEmpty().lowercase()
+        val picsOff = dev.icaruslab.marquee.marquee.ScrubMaker.off
         val noMaker = when {
+            picsOff -> "turned off in Settings"
             isLive -> "live TV"
             stream.optJSONObject("scrub") != null -> "the stream says how to get its pictures"
             dev.icaruslab.marquee.marquee.ScrubThumbs.isLibrary(url) -> "a library film, it has its own pictures"
@@ -620,7 +627,9 @@ class PlayerActivity : AppCompatActivity() {
         if (noMaker != null) Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("skipped: $noMaker")
         else {
             // its own calls, so cutting them never touches playback's; one connection kept open between its reads
-            val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher()).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
+            // its reads run on threads of the lowest priority, as everything the maker does
+            val lowest = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST); r.run() }, "ScrubRead") } // why: OkHttp needs an executor to set its threads' priority; idle threads end on their own and the maker cancels its calls
+            val scrubHttp = http.newBuilder().dispatcher(okhttp3.Dispatcher(lowest)).connectionPool(okhttp3.ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
             val scrubOnline = OkHttpDataSource.Factory(scrubHttp)
                 .setUserAgent(if (ownAgent) null else "Marquee/${BuildConfigVersion.name(this)}")
                 .setDefaultRequestProperties(headers)
@@ -663,7 +672,7 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive && sportsGame == null) liveOne = java.lang.ref.WeakReference(this) else liveOne?.get()?.takeIf { it !== this }?.yieldDecoder()
 
         val movie = AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).setUsage(C.USAGE_MEDIA).build()
-        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().let { f -> easy?.extractors(f) ?: dev.icaruslab.marquee.marquee.MkvFrontFirst.wrap(f) }
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().let { f -> dev.icaruslab.marquee.marquee.MkvSegmentEnd.wrap(easy?.extractors(f) ?: dev.icaruslab.marquee.marquee.MkvFrontFirst.wrap(f)) }
         Bitrates.reset()
         // the stats panel's measured bitrates count samples as they're read (Bitrates); every subtitle
         // track stays loaded, so picking one doesn't stop the picture (KeepTextFactory)
@@ -680,7 +689,7 @@ class PlayerActivity : AppCompatActivity() {
         subSource = dataSource
         overlay?.release()
         overlay = playerView.subtitleView?.let { SubOverlay(exo, it) { subtitleDelayMs + mainStartMs } }
-        val accent = try { Color.parseColor(stream.optString("accent")) } catch (err: Exception) { LogFile.failed("PlayerActivity.onCreate", err); Color.parseColor("#E50914") } // why: an unreadable value reads as the default
+        val accent = try { Color.parseColor(stream.optString("accent")) } catch (err: Exception) { LogFile.failed("PlayerActivity.onCreate", err); dev.icaruslab.marquee.marquee.Ui.ACCENT } // why: an unreadable value reads as the default
         zoom = dev.icaruslab.marquee.player.Framing(playerView)
         subtitlesOnScreen()
         val next = stream.optJSONObject("next")
@@ -714,13 +723,17 @@ class PlayerActivity : AppCompatActivity() {
             val scrubKey = stream.optString("scrubKey")
             val r = reads
             val hint = stream.optJSONObject("scrub")
-            if (r != null) {
+            if (picsOff) {
+                c.makerStatus = "Off in Settings"
+                Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).i("scrubbing rows: ${c.scrubbingLine()}")
+            } else if (r != null) {
                 val make = { fresh: Boolean -> maker = dev.icaruslab.marquee.marquee.ScrubMaker(r, Uri.parse(url), scrubKey, stream.optString("scrubTitle"), { lengthNow }, { positionNow },
                     { t -> runOnUiThread { if (!closed) c.thumbs = t } }, { why -> runOnUiThread { c.makerProgress = null; c.makerNote = if (why.startsWith("Dolby Vision")) "Not made: $why" else "Failed: $why" } },
                     // debug builds: the emulator tests shorten how often the pictures made so far go to the server
                     stream.optLong("scrubPartMs", 0).takeIf { BuildConfig.DEBUG && it > 0 } ?: dev.icaruslab.marquee.marquee.ScrubMaker.PART_EVERY_MS, fresh)
                     .also { m -> c.makerProgress = { m.shown }; m.firstMs = c.chapters.map { it.startMs }; m.start() } }
                 // Settings > Rebuild thumbnails: this film's pictures are dropped and made again
+                remake = { make(false) }
                 c.rebuildThumbs = { maker?.stop(); c.thumbs = null; c.makerNote = null; make(true) }
                 // Fast start: the final index is not available yet: no scrub pictures until it is (they would read the same cold file)
                 val e = easy
@@ -904,6 +917,8 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // the friendly words on screen do not say why; this line does, for the report
+                Timber.tag("MarqueeLog").w(PlayerCause.line(error, exo, cards.upNextShowing))
                 live?.let { l ->
                     if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { exo.seekToDefaultPosition(); exo.prepare(); return }
                     Timber.tag("MarqueeLive").w("live player error ${error.errorCodeName}: ${error.cause?.javaClass?.simpleName}")
@@ -912,15 +927,27 @@ class PlayerActivity : AppCompatActivity() {
                     if (error.cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException && now != null && now.mimeType == null) {
                         LiveCushion.hlsLinks += now.uri.toString().substringBefore('?'); l.retrying(); exo.setMediaItem(LiveCushion.item(now.uri.toString())); exo.prepare(); return
                     }
-                    if (!l.failed()) exo.stop()
+                    if (!l.failed()) { exo.stop(); dev.icaruslab.marquee.marquee.Diagnostics.problem(dev.icaruslab.marquee.marquee.Diagnostics.Kind.PLAYER, "live ${error.errorCodeName}") }
                     return
                 }
+                // Android takes the decoder back from an app that isn't on screen (the TV asleep, another app in front):
+                // the spot is kept and the video is prepared again on coming back
+                if (error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED &&
+                    !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) { decoderTaken = true; return }
                 lastError = troubleWords(error)
+                // the next report explains itself: what was playing, and whether the maker was at work
+                if (error.errorCode / 1000 == 4) (error as? androidx.media3.exoplayer.ExoPlaybackException)?.let { x ->
+                    val f = if (x.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER) x.rendererFormat else null
+                    val decoder = (x.cause as? androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException)?.codecInfo?.name
+                        ?: (x.cause as? androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException)?.codecInfo?.name
+                    Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).w("player ${error.errorCodeName}: ${f?.sampleMimeType} ${f?.codecs} ${f?.width}x${f?.height}, decoder $decoder, maker ${if (maker == null) "not started" else "started"}")
+                }
                 // a dead source: no other app, no waiting; Play marks it and tries the next one
                 // (a film or episode that already showed a picture is not dead: an error then keeps its retries and says why it stopped)
                 if (!judged() || !firstFrameSeen) deadReason(error, in503)?.let { sourceDead(it); return }
                 // anything that fails before the first picture (an HTTP error, a reset, bytes the decoder can't use) is dead
                 if (early()) { sourceDead(lastError ?: "failed before the picture"); return }
+                if (retryDecode(error, exo)) return
                 finishWith(error = lastError)
             }
 
@@ -1375,6 +1402,29 @@ class PlayerActivity : AppCompatActivity() {
         if (early() && easy == null) ticks.postDelayed(deadWatchdog, deadAfterMs)
     }
 
+    /** A decoder failed during the film: the maker gives its own back, and the film goes on from the same spot, once */
+    private fun retryDecode(error: PlaybackException, exo: ExoPlayer): Boolean {
+        val decoding = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        if (!decoding || decodeRetried || closed) return false
+        decodeRetried = true
+        val old = maker
+        val format = (error as? androidx.media3.exoplayer.ExoPlaybackException)?.takeIf { it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER }?.rendererFormat
+        if (old?.onChip == true && format?.sampleMimeType?.startsWith("audio/") != true)
+            dev.icaruslab.marquee.marquee.Prefs.setOnQuiet(dev.icaruslab.marquee.marquee.ScrubMaker.NO_CHIP, true)
+        old?.stop()
+        maker = null
+        Timber.tag(dev.icaruslab.marquee.marquee.SourceReads.TAG).w("player: trying again from ${exo.currentPosition} ms, the maker ${if (old?.onChip == true) "held the video decoder" else "did not hold the video decoder"}")
+        lifecycleScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { old?.join() }
+            if (closed) return@launch
+            exo.prepare()
+            if (old != null) remake?.invoke()
+        }
+        return true
+    }
+
     private fun note(text: String) { if (LogFile.debugLogging) Timber.tag("MarqueeFallback").d(text) }
 
     /** The Sources button, and a last try found dead: the title page's Sources panel opens over the video */
@@ -1449,6 +1499,8 @@ class PlayerActivity : AppCompatActivity() {
         val tick = object : Runnable {
             override fun run() {
                 if (closed) return
+                // turned Off while this film plays: the maker stops and gives its decoder back
+                if (dev.icaruslab.marquee.marquee.ScrubMaker.off) { maker?.stop(); maker = null; c.rebuildThumbs = null; c.thumbs = null; c.makerProgress = null; c.makerNote = null; c.barNote = null; c.makerStatus = "Off in Settings"; return }
                 positionNow = exo.currentPosition
                 val ahead = exo.totalBufferedDuration
                 val target = StreamBuffer.maxMs
@@ -1567,6 +1619,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (liveReleased) { recreate(); return }
         val exo = player ?: return
+        if (decoderTaken) { decoderTaken = false; exo.prepare() }
         if (live == null) return
         if (liveLeft) {
             liveLeft = false

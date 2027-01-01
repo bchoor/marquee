@@ -832,7 +832,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 val none = SportsLive.fetched(c) && c.copies.isEmpty() && !SportsLive.busy(c)
                 mid.addView(act.label(c.name + if (Sports.following(c.id)) " ●" else "", 16f, if (none && !f) Ui.MUTED else fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
                 val note = when { SportsLive.busy(c) -> "Finding sources…"; none -> "No sources yet"; c.copies.isEmpty() -> c.group.substringAfter(" / "); else -> "${c.copies.size} source${if (c.copies.size == 1) "" else "s"}" }
-                mid.addView(act.label(note, 13f, if (f) Ui.ON_WHITE_ACCENT else if (none) Ui.MUTED else Ui.PEACH).apply { setPadding(0, act.dp(3), 0, 0) })
+                mid.addView(act.label(note, 13f, if (f) Ui.ON_WHITE_ACCENT else if (none) Ui.MUTED else Ui.PAPER).apply { setPadding(0, act.dp(3), 0, 0) })
                 row.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 if (c.id == playing?.id) row.addView(act.label("▶", 14f, Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
                 if (SportsLive.fetched(c) || c.copies.isNotEmpty()) row.addView(count(c, f))
@@ -843,7 +843,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
             mid.addView(act.label(c.name, 16f, fg, bold = true).apply { ellipsize = TextUtils.TruncateAt.END })
             // the programme on now, from the guide
             val (now, _) = Epg.nowNext(c.tvg)
-            mid.addView(act.label(now?.title ?: if (Epg.ready) "No guide for this channel" else "", 13f, if (f) Ui.ON_WHITE_ACCENT else if (now != null) Ui.PEACH else Ui.MUTED).apply { setPadding(0, act.dp(3), 0, 0) })
+            mid.addView(act.label(now?.title ?: if (Epg.ready) "No guide for this channel" else "", 13f, if (f) Ui.ON_WHITE_ACCENT else if (now != null) Ui.PAPER else Ui.MUTED).apply { setPadding(0, act.dp(3), 0, 0) })
             if (f && now != null) mid.addView(progress(now, true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
             row.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (Live.isFavorite(c)) row.addView(act.label("★", 16f, if (f) Ui.BG else Ui.ACCENT, bold = true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = act.dp(8) })
@@ -907,7 +907,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
         top.addView(mark(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = act.dp(14) })
         mid.addView(top)
         val (now, next) = Epg.nowNext(c.tvg)
-        if (now != null) mid.addView(act.label("Now · ${now.title} · ${Epg.clock(now.start)}–${Epg.clock(now.stop)}", 16f, Ui.PEACH, bold = true).apply { setPadding(0, act.dp(8), 0, 0) })
+        if (now != null) mid.addView(act.label("Now · ${now.title} · ${Epg.clock(now.start)}–${Epg.clock(now.stop)}", 16f, Ui.PAPER, bold = true).apply { setPadding(0, act.dp(8), 0, 0) })
         if (next != null) mid.addView(act.label("Next · ${next.title} · ${Epg.clock(next.start)}", 14f, Ui.MUTED).apply { setPadding(0, act.dp(4), 0, 0) })
         val bits = listOfNotNull(c.group, c.copies.getOrNull(copy)?.res?.ifEmpty { null },
             if (c.copies.size > 1) "source ${copy + 1} of ${c.copies.size}" else null,
@@ -1050,7 +1050,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                     val a = maxOf(p.start, t0); val b = minOf(p.stop, t0 + span)
                     if (a > at) cells.addView(View(act), LinearLayout.LayoutParams(0, 1, (a - at).toFloat()))
                     val on = p.start <= nowT && nowT < p.stop
-                    cells.addView(act.label(p.title, 13f, if (f && on) Ui.BG else if (on) Ui.PEACH else Ui.TEXT, bold = on).apply {
+                    cells.addView(act.label(p.title, 13f, if (f && on) Ui.BG else if (on) Ui.PAPER else Ui.TEXT, bold = on).apply {
                         setPadding(act.dp(10), act.dp(9), act.dp(10), act.dp(9))
                         background = round(if (f && on) Color.WHITE else if (on) Ui.BUTTON_MAIN else Ui.TAG, 6, act)
                     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, (b - a).toFloat()).apply { marginEnd = act.dp(3) })
@@ -1100,7 +1100,7 @@ class LiveOverlay(private val act: Activity, parent: FrameLayout, private val ho
                 tile.addView(act.label(c.name + if (Live.isFavorite(c)) " ★" else "", 14f, if (f) Ui.BG else Ui.TEXT, bold = true).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1; setPadding(0, act.dp(6), 0, 0) })
                 // what is on now (else the group) and how much of it has aired, as on Home's Live TV cards
                 val now = Epg.nowNext(c.tvg).first
-                tile.addView(act.label(now?.title ?: Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else if (now != null) Ui.PEACH else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
+                tile.addView(act.label(now?.title ?: Live.Group(c.group, emptyList()).label, 12f, if (f) Ui.NOTE_ON_WHITE else if (now != null) Ui.PAPER else Ui.MUTED).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 1 })
                 if (now != null) tile.addView(progress(now, f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.dp(3)).apply { topMargin = act.dp(6) })
                 tile.background = round(if (f) Color.WHITE else Ui.BUTTON, 8, act)
                 tile

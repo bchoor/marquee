@@ -1,0 +1,10 @@
+# The screens the verify skill walks on both builds (.claude/skills/verify/SKILL.md). Format: capture.sh.
+# Every OK follows an AT: check, so the walk stops instead of acting on the wrong screen (run with GUARD=1).
+# "Who's watching?" shows with an account. With none, delete "AT:ProfilePickerActivity OK" from both lines.
+home: START AT:ProfilePickerActivity OK AT:HomeActivity/poster WAIT15
+search: LEFT AT:HomeActivity/Home UP UP AT:HomeActivity/Search OK AT:SearchActivity WAIT4
+results: TYPE:dune WAIT12
+title: RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT DOWN AT:SearchActivity/poster OK AT:TitleActivity WAIT12
+# empties the search box, which would otherwise still hold the word on the next run
+cleared: BACK AT:SearchActivity DEL DEL DEL DEL TEXT:Titles,_people
+settings: START AT:ProfilePickerActivity OK AT:HomeActivity/poster LEFT DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN AT:HomeActivity/Settings OK AT:SettingsActivity WAIT2

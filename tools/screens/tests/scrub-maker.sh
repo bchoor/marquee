@@ -69,7 +69,7 @@ play() {
   # (the emulator's own clock, which the app's log lines carry)
   $A shell date +%s.%N > "$OUT/scrub-maker-start$1.txt"; PLAYED=$(date +%s%3N)
   $A shell am start -n $P/dev.icaruslab.marquee.PlayerActivity \
-    --es stream "'{\"url\":\"http://10.0.2.2:8096/$2\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#FF8A3D\"$3}'" >/dev/null
+    --es stream "'{\"url\":\"http://10.0.2.2:8096/$2\",\"title\":\"Scrub test\",\"plain\":true,\"accent\":\"#F5B544\"$3}'" >/dev/null
 }
 key() { $A shell input keyevent "$@"; }
 

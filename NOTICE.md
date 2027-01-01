@@ -28,7 +28,7 @@ even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE
   [Coil](https://github.com/coil-kt/coil), [ZXing](https://github.com/zxing/zxing) and Kotlin coroutines:
   Apache 2.0.
 - [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor): GPL-3.0.
-- [FFmpeg](https://ffmpeg.org) (built by `native/ffmpeg/build.sh` with only the DTS and TrueHD decoders and the ac3
+- [FFmpeg](https://ffmpeg.org) (built by `native/ffmpeg/build.sh` with only the DTS, TrueHD, H.264 and HEVC decoders and the ac3
   encoder): LGPL-2.1-or-later.
 - Media3's FFmpeg extension, copied unchanged apart from one dropped annotation from
   [androidx/media 1.5.1](https://github.com/androidx/media/tree/1.5.1/libraries/decoder_ffmpeg)

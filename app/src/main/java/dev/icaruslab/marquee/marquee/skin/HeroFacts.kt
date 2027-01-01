@@ -105,7 +105,7 @@ class HeroFacts(private val act: AppCompatActivity, private val tmdbScore: Boole
             val films = Collections.films(item.id)
             if (shown != base.key || films.isEmpty()) return@launch
             val s = Collections.standing(films)
-            paint(base.copy(parts = listOf("${s.total} films", Collections.years(films)),
+            paint(base.copy(parts = listOf(Collections.count(s.total), Collections.years(films)),
                 plot = base.plot.ifEmpty { Collections.known(item.id)?.description.orEmpty() },
                 people = bold("Films", films.joinToString(" · ") { it.title }), details = true))
         }

@@ -75,7 +75,12 @@ object Extensions {
     /** The turned-on extensions as add-ons, after the account's own; an extension that is down is left out */
     suspend fun addons(): List<Addon> = on.mapNotNull { (id, _) ->
         val url = "$base/extensions/$id/stremio/manifest.json"
-        try { Api.read(url, 10_000) { Addon(url, it) } } catch (err: Exception) { LogFile.failed("Extensions.addons", err); null } // why: no answer leaves this part out; the screen shows what it has
+        try { Api.read(url, 10_000) { Addon(url, it) } } catch (err: Exception) {
+            // why: "not found" means the server no longer has an extension this TV turned on, which is normal (it is
+            // back if the server gets it again); no answer or a server error leaves this part out and is a failure
+            if ((err as? ApiError)?.code != 404) LogFile.failed("Extensions.addons", err)
+            null
+        }
     }
 
     // ---- Sign-in (device code) ----

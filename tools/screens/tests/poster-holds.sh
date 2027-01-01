@@ -68,7 +68,7 @@ res C1 $ok "badges $badges; Dune '$(f 'Dune: Part Two' 3)', Oppenheimer '$(f Opp
 # C4
 ok=0; f 'Breaking Bad' 4 | grep -q '•' && ! f 'The Bear' 4 | grep -q '•' && ok=1
 res C4 $ok "BB rating '$(f 'Breaking Bad' 4)', Bear rating '$(f 'The Bear' 4)'"
-# C5: accent pixels (FF8A3D) in the card's bottom 20 px
+# C5: accent pixels (F5B544) in the card's bottom 20 px
 bar() { python3 -I - "$WORK/rest.png" "$(f "$1" 1)" <<'PY'
 import sys; from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGB"); l, t, r, b = map(int, sys.argv[2].split(","))

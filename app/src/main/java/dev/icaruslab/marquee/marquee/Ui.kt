@@ -24,11 +24,12 @@ object Ui {
     const val SURFACE_2 = 0xFF1F2647.toInt()
     const val TEXT = 0xFFF2F3F5.toInt()
     const val MUTED = 0xFFA3A8B3.toInt()
-    const val ACCENT = 0xFFFF8A3D.toInt() // brand tangerine
-    const val PEACH = 0xFFFFD9C2.toInt()
+    const val ACCENT = 0xFFF5B544.toInt() // brand gold
+    const val PAPER = 0xFFFFE9BF.toInt() // ticket paper: the chosen option, quiet links
     const val GO = 0xFF6FE3BC.toInt()
     const val GO_BG = 0xFF173A30.toInt()
-    const val WARN = 0xFFF5C46A.toInt()
+    /** Cautions only, never decoration: far enough from the gold to be told apart */
+    const val WARN = 0xFFFF8A3D.toInt()
     const val WARN_BG = 0xFF3A2F1E.toInt()
     /** A source found dead: the red DOWN chip on its card */
     const val DOWN = 0xFFD64545.toInt()
@@ -54,7 +55,6 @@ object Ui {
     // the start gate (Who's watching?, PIN, loading), as NuvioTV has them
     const val GATE_BASE = 0xFF121212.toInt()
     const val GATE_ELEVATED = 0xFF1E1E1E.toInt()
-    const val GATE_GOLD = 0xFFFFB300.toInt()
     const val GATE_RING = 0x33FFFFFF
     const val GATE_PIN_BOX = 0x1AFFFFFF
     const val GATE_PIN_EDGE = 0x40FFFFFF
@@ -79,7 +79,7 @@ object Ui {
     /** A pill or chip with the remote on it (under the white ring) */
     const val FILL_FOCUSED = 0x22FFFFFF
     /** Words that the next key replaces (a search box's last search, selected) */
-    const val TEXT_SELECTED = 0x66FF8A3D
+    const val TEXT_SELECTED = 0x66F5B544
     /** The page behind an open menu */
     const val SCRIM = 0x99000000.toInt()
     /** The deep end of the shade behind words on a card's picture */
@@ -164,7 +164,7 @@ object Ui {
     const val EMBY_CARD_LINE = 0x556FE3BC
     // ---- Live TV, Settings and the splash (moved here from their screens) ----
     const val LIVE_SEE_2 = 0x990B1026.toInt()
-    const val ON_WHITE_ACCENT = 0xFF7A3D12.toInt()
+    const val ON_WHITE_ACCENT = 0xFF6B4A00.toInt()
     const val LIVE_RED = 0xFFE5484D.toInt()
     const val LIVE_CHIP = 0x24FFFFFF
     const val LIVE_BAR_ON = 0xFFD9DCE6.toInt()
@@ -356,13 +356,13 @@ fun Context.badge(text: String, kind: Badge) = label(text, 9f, bold = true).appl
         Badge.ON_ART -> Ui.TEXT to Ui.CARD_SCRIM
         Badge.LIB -> Ui.BG to Ui.GO
         Badge.IMAX -> Color.WHITE to Ui.IMAX
-        Badge.SOLID -> Ui.BG to Ui.PEACH
+        Badge.SOLID -> Ui.BG to Ui.PAPER
         Badge.WARN -> Ui.WARN to Ui.WARN_BG
-        Badge.GOLD -> Ui.BG to Ui.WARN
+        Badge.GOLD -> Ui.BG to Ui.ACCENT
         Badge.GO -> Ui.GO to Ui.GO_BG
         Badge.EXTENDED -> 0xFF1A1030.toInt() to 0xFFC79BFF.toInt()
         Badge.THEATRICAL -> 0xFF0B2622.toInt() to 0xFF5FD6C8.toInt()
-        Badge.CUT -> Ui.BG to Ui.WARN
+        Badge.CUT -> Ui.BG to Ui.ACCENT
         Badge.IMDB -> Color.BLACK to Ui.IMDB
         Badge.MC -> Color.BLACK to Ui.MC
         Badge.DOWN -> Color.WHITE to Ui.DOWN

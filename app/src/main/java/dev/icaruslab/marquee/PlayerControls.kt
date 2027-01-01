@@ -763,13 +763,16 @@ class PlayerControls(
         val p = makerProgress?.invoke()
         val shown = thumbs?.count ?: 0
         val total = p?.total?.takeIf { it > 0 }
-        val have = maxOf(p?.done ?: 0, shown)
+        // in software only the minute spots count, whatever else a server held
+        val have = if (p?.software != null) p.done else maxOf(p?.done ?: 0, shown)
+        // (two short rows: the column cuts a long value off)
+        val software = p?.software?.let { listOf("Software" to "1 per minute", "Why" to it) }.orEmpty()
         // every frame ready: the maker finished, or a whole set came from the server or the library with no maker at work
         val complete = shown > 0 && (p?.final == true || (total != null && have >= total) || (makerProgress == null && makerNote == null))
         if (complete) {
             val skipped = (p?.skippedMinutes ?: 0) + (p?.skippedFine ?: 0)
             val spots = total ?: shown
-            return "Active · ${spots - skipped} / $spots" to emptyList()
+            return "Active · ${spots - skipped} / $spots" to software
         }
         makerStatus?.let { return it to emptyList() }
         val status = if (have == 0) "Not available" else "Partial"
@@ -779,8 +782,8 @@ class PlayerControls(
             makerNote != null -> listOf("Progress" to makerNote!!)
             p != null && total != null && p.minutes > 0 -> {
                 val rest = total - p.minutes
-                listOf("1 min pass" to count(p.minutesDone, p.minutes),
-                    "${p.stepS} s pass" to count((p.done - p.minutesDone).coerceIn(0, rest), rest)) + left
+                listOfNotNull("1 min pass" to count(p.minutesDone, p.minutes),
+                    ("${p.stepS} s pass" to count((p.done - p.minutesDone).coerceIn(0, rest), rest)).takeIf { p.software == null }) + left
             }
             p != null && total != null -> listOf("Done" to count(have, total)) + left
             p != null && p.reading -> listOf("Progress" to "Reading the film's index")
@@ -788,7 +791,7 @@ class PlayerControls(
             p != null && !p.final -> listOf("Done" to "0 · 0%") + left
             else -> emptyList()
         }
-        return status to rows
+        return status to rows + software
     }
 
     /** The rows on one log line */
@@ -1059,10 +1062,10 @@ class PlayerControls(
             c?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
             else -> "SDR"
         }
-        val pictureColor = when (picture) { "Dolby Vision" -> 0xFFF5C46A.toInt(); "SDR" -> 0xFF9AA0AA.toInt(); else -> 0xFF7DB7FF.toInt() }
+        val pictureColor = when (picture) { "Dolby Vision" -> dev.icaruslab.marquee.marquee.Ui.ACCENT; "SDR" -> 0xFF9AA0AA.toInt(); else -> 0xFF7DB7FF.toInt() }
         val res = when { video.height >= 2000 || video.width >= 3500 -> "4K"; video.height > 0 -> "${maxOf(video.height, video.width * 9 / 16)}p"; else -> null }
         val chips = listOfNotNull(
-            res?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PEACH, true) },
+            res?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PAPER, true) },
             StatsPanel.Chip(picture + (if (dv && profile != null) " · P$profile" else ""), pictureColor, false),
             codecName(video.sampleMimeType)?.let { StatsPanel.Chip(it, 0xFFB8BDC7.toInt(), false) },
         )
@@ -1135,7 +1138,7 @@ class PlayerControls(
         val channels = audio.channelCount.takeIf { it > 0 }?.let { channelName(it) }
         val live = TvAudioSink.live
         val chips = listOfNotNull(
-            channels?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PEACH, true) },
+            channels?.let { StatsPanel.Chip(it, dev.icaruslab.marquee.marquee.Ui.PAPER, true) },
             when {
                 live.isNotEmpty() -> StatsPanel.Chip("Live encode", dev.icaruslab.marquee.marquee.Ui.ACCENT, true)
                 audioOut.contains("passthrough") -> StatsPanel.Chip("Passthrough", dev.icaruslab.marquee.marquee.Ui.GO, false)
