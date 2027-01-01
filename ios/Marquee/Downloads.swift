@@ -30,6 +30,12 @@ struct Download:Codable,Identifiable,Equatable {
     var shrunk:Double?
     /// What shrinking did
     var note:String?
+    /// Its smaller copy takes its place
+    mutating func shrank(_ file:String,_ size:Int64,_ battery:Int? = nil) {
+        note = "Shrunk from " + gigabytes(bytes) + (battery.map { ", used \($0)% battery" } ?? "")
+        self.file = file; bytes = size; received = size
+        state = .ready; goal = nil
+    }
     /// How far the step it is in has come
     var part:Double { state == .shrinking || file != nil ? shrunk ?? 0 : bytes > 0 ? Double(received)/Double(bytes) : 0 }
     /// How far the whole job has come, downloading and making it smaller together. It never goes back.
@@ -135,10 +141,32 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
         await withCheckedContinuation { done in
             files.async {
                 let kept = (try? Data(contentsOf:self.list)).flatMap { try? JSONDecoder().decode([Download].self,from:$0) } ?? []
-                done.resume(returning:kept)
+                let now = self.mend(kept)
+                if now != kept { self.write(now) }
+                done.resume(returning:now)
             }
         }
     }
+    /// Brings the list in line with the files, should the app have been ended between the two
+    private func mend(_ items:[Download]) -> [Download] {
+        let here = Set((try? FileManager.default.contentsOfDirectory(atPath:Self.folder.path)) ?? [])
+        return items.map { item in
+            var item = item
+            let small = ShrinkDesk.part(item.id)
+            // The full file goes only once its smaller copy is whole
+            if item.state == .shrinking, let file = item.file, !here.contains(file), here.contains(small),
+               let bytes = (try? Self.folder.appending(path:small).resourceValues(forKeys:[.fileSizeKey]))?.fileSize {
+                Diary.note("list: took the finished smaller copy")
+                item.shrank(small,Int64(bytes))
+            }
+            if item.ready, item.file == small {
+                for name in here where name.hasPrefix(Self.safe(item.id) + ".") && name != small { try? FileManager.default.removeItem(at:Self.folder.appending(path:name)) }
+            }
+            return item
+        }
+    }
+    /// Calls back once all that was asked of the disk so far is done
+    func settle(_ then:@escaping @MainActor () -> Void) { files.async { Task { @MainActor in then() } } }
     func write(_ items:[Download]) {
         files.async {
             guard let data = try? JSONEncoder().encode(items) else { return }
@@ -806,14 +834,9 @@ final class Transfers:NSObject,URLSessionDownloadDelegate,@unchecked Sendable {
             Diary.note("smaller: done, \(gigabytes(copy.bytes)), battery \(copy.battery.map(String.init) ?? "?")%")
             guard let old = item(id) else { Transfers.shared.delete([copy.file]); return }
             let worth = copy.bytes < old.bytes
+            // The list first: a file that it still names must be there
+            change(id) { if worth { $0.shrank(copy.file,copy.bytes,copy.battery) } else { $0.state = .ready; $0.goal = nil } }
             Transfers.shared.delete([worth ? old.file : copy.file].compactMap { $0 })
-            change(id) {
-                $0.state = .ready
-                $0.goal = nil
-                guard worth else { return }
-                $0.note = "Shrunk from " + gigabytes(old.bytes) + (copy.battery.map { ", used \($0)% battery" } ?? "")
-                $0.file = copy.file; $0.bytes = copy.bytes; $0.received = copy.bytes
-            }
         case .stopped: break
         case .failed:
             // Leaving the app can end it; that is no fault of the file

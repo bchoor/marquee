@@ -117,8 +117,11 @@ enum Diary {
     }
     func finish() {
         if let asked, task == nil { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:asked) }
-        task?.progress.completedUnitCount = 1000
-        task?.setTaskCompleted(success:true)
+        if let task {
+            task.progress.completedUnitCount = 1000
+            // The app may be put to sleep the moment this ends, so what it has to write comes first
+            Transfers.shared.settle { task.setTaskCompleted(success:true) }
+        }
         task = nil; asked = nil
     }
     private func begin() {
