@@ -222,6 +222,8 @@ final class Wire:@unchecked Sendable {
     private var patience = 1.0
     private var trackCount = -1
     private let preferences = UserDefaults.standard
+    /// Pictures the player had to skip, for work that should give way to it
+    static private(set) var dropped = 0
     private let keys = ["file-format","video-codec","width","height","video-params/aspect","container-fps","video-bitrate",
                         "hwdec-current","audio-codec","aid","sid","speed","frame-drop-count","demuxer-cache-duration"]
     private let vitals = ["playlist-count","duration","seekable","time-pos","seeking","paused-for-cache","pause","eof-reached","vo-configured"]
@@ -247,6 +249,7 @@ final class Wire:@unchecked Sendable {
     }
     private func updateMetrics() {
         metrics = Dictionary(uniqueKeysWithValues:keys.map { ($0,value($0)) })
+        Self.dropped = Int(value("frame-drop-count")) ?? 0
     }
     func trackName(_ type:String) -> String {
         let selected = metrics[type == "audio" ? "aid" : "sid"]

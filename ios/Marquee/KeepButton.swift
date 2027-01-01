@@ -111,7 +111,7 @@ extension Store {
     func stage(_ item:Download) -> KeepStage {
         switch item.state {
         case .running: item.received > 0 && item.bytes > 0 ? .moving(item.whole,Look.accent) : .waiting(item.wifiOnly && cellular ? "wifi" : "arrow.down")
-        case .shrinking: downloads.stuck && downloads.work?.id == item.id ? .failed : downloads.resting || downloads.playing == item.id ? .held(item.whole) : .moving(item.whole,Look.accent)
+        case .shrinking: downloads.stuck && downloads.work?.id == item.id ? .failed : downloads.resting || downloads.yielding ? .held(item.whole) : .moving(item.whole,Look.accent)
         case .paused: .held(item.whole)
         case .failed: .failed
         case .ready: .here
@@ -124,10 +124,10 @@ extension Store {
         switch item.state {
         case .running where item.received == 0: return (item.wifiOnly && cellular ? "Waiting for Wi-Fi" : "Starting",item.bytes > 0 ? size : nil,Look.peach)
         case .running: return (head,"Downloading · " + here,Look.peach)
-        case .shrinking where keeper.playing == item.id: return ("Paused at " + percent(item),"Gets smaller after you watch",Look.muted)
+        case .shrinking where keeper.yielding: return ("Paused at " + percent(item),"Paused while you watch, then it goes on",Look.muted)
         case .shrinking where keeper.resting: return ("Paused at " + percent(item),"Waits for a charger, then gets smaller",Look.muted)
         case .shrinking:
-            guard let work = keeper.work, work.id == item.id, work.total > 0 else { return (head,"Downloaded, next it gets smaller",Look.peach) }
+            guard let work = keeper.work, work.id == item.id, work.total > 0 else { return (head,item.shrunk == 1 && keeper.playing == item.id ? "Smaller file ready, used after you watch" : "Downloaded, next it gets smaller",Look.peach) }
             if keeper.stuck { return ("Stuck at " + percent(item),"Nothing has moved for a minute. Try again, or keep the full file.",Look.warn) }
             return (head,"Making it smaller · \(Int(work.at/60)) of \(Int((work.total/60).rounded())) min" + (work.fps.map { " · \(Int($0)) frames a second" } ?? ""),Look.peach)
         case .paused: return ("Paused at " + percent(item),item.file == nil ? here : "Downloaded, not yet smaller",Look.muted)

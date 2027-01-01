@@ -13,7 +13,9 @@ enum Shrinker {
     static let slack = 1.2
     enum Failure:Error { case cancelled, unsupported, changed, broken(Int32) }
     /// How far it is, in seconds of the film, and how many pictures this run has made
-    struct Step:Sendable { let at,total:Double; let frames:Int }
+    struct Step:Sendable { let at,total:Double; let frames:Int; var spent = Spent() }
+    /// Seconds each part of the work has taken, which shows what holds it up
+    struct Spent:Sendable { var reading = 0.0, decoding = 0.0, encoding = 0.0, sound = 0.0 }
 
     private static let again = -EAGAIN, ended:Int32 = -541478725 // AVERROR_EOF
     private static let none = Int64.min // AV_NOPTS_VALUE
@@ -93,8 +95,11 @@ enum Shrinker {
         defer { av_packet_free(&packet) }
         let length = Double(input.pointee.duration)/Double(AV_TIME_BASE)
         var told = Date.distantPast
+        var spent = Spent()
         while true {
+            let from = now()
             let code = av_read_frame(input,packet)
+            spent.reading += now()-from
             if code == ended { break }
             try check(code)
             defer { av_packet_unref(packet) }
@@ -103,15 +108,19 @@ enum Shrinker {
             if i == index, packet!.pointee.pts != none, Date().timeIntervalSince(told) > 0.5 {
                 told = Date()
                 let time = Double(packet!.pointee.pts)*av_q2d(film.pointee.time_base)
-                guard step(.init(at:max(0,time),total:length,frames:picture.count)) else { throw Failure.cancelled }
+                spent.decoding = picture.decoding; spent.encoding = picture.encoding
+                guard step(.init(at:max(0,time),total:length,frames:picture.count,spent:spent)) else { throw Failure.cancelled }
             }
+            let start = now()
             try lane.take(packet)
+            if i != index { spent.sound += now()-start }
         }
         for lane in lanes.values { try lane.take(nil) }
         try check(av_write_trailer(output))
         guard picture.count > 0 else { throw Failure.unsupported }
-        _ = step(.init(at:length,total:length,frames:picture.count))
+        _ = step(.init(at:length,total:length,frames:picture.count,spent:spent))
     }
+    private static func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds)/1e9 }
 
     /// The film's main sound, and the wanted language when that is another track
     private static func pickSounds(_ input:UnsafeMutablePointer<AVFormatContext>,_ film:Int32) -> [Int32] {
@@ -174,8 +183,18 @@ enum Shrinker {
             let index = av_find_best_stream(opened,AVMEDIA_TYPE_VIDEO,-1,-1,nil,0)
             guard index >= 0, let old = opened?.pointee.streams[Int(index)]?.pointee.codecpar.pointee else { return false }
             let new = film.pointee.codecpar.pointee
-            return old.width == new.width && old.height == new.height && old.extradata_size == new.extradata_size
-                && memcmp(old.extradata,new.extradata,Int(new.extradata_size)) == 0
+            guard old.width == new.width, old.height == new.height, old.extradata_size > 0, new.extradata_size > 0 else { return false }
+            // The file keeps the encoder's three descriptions in a wrapping of its own, so each is looked for inside it
+            let kept = Data(bytes:old.extradata,count:Int(old.extradata_size)), made = Data(bytes:new.extradata,count:Int(new.extradata_size))
+            var parts = [Data](), from = made.range(of:Data([0,0,1]))
+            while let mark = from {
+                let next = made.range(of:Data([0,0,1]),in:mark.upperBound..<made.endIndex)
+                var part = made[mark.upperBound..<(next?.lowerBound ?? made.endIndex)]
+                while part.last == 0 { part.removeLast() }
+                if let first = part.first, (32...34).contains(first >> 1 & 63) { parts.append(part) }
+                from = next
+            }
+            return parts.count >= 3 && parts.allSatisfy { kept.range(of:$0) != nil }
         }
     }
     /// Puts the pieces and the last run into one file, without touching the pictures
@@ -271,6 +290,7 @@ enum Shrinker {
         var encoder:UnsafeMutablePointer<AVCodecContext>?
         private var frame = av_frame_alloc()
         private var out = av_packet_alloc()
+        private(set) var decoding = 0.0, encoding = 0.0
         deinit {
             avcodec_free_context(&decoder); avcodec_free_context(&encoder)
             av_frame_free(&frame); av_packet_free(&out)
@@ -292,10 +312,13 @@ enum Shrinker {
         func frame(_ frame:UnsafeMutablePointer<AVFrame>?) throws {}
         override func take(_ packet:UnsafeMutablePointer<AVPacket>?) throws {
             // One damaged packet isn't worth losing the film for
+            var start = now()
             let sent = avcodec_send_packet(decoder,packet)
             if sent < 0 && sent != -1094995529 { try check(sent) } // AVERROR_INVALIDDATA
             while true {
                 let code = avcodec_receive_frame(decoder,frame)
+                decoding += now()-start
+                defer { start = now() }
                 if code == again { return }
                 if code == ended { break }
                 try check(code)
@@ -306,6 +329,8 @@ enum Shrinker {
             try encode(nil)
         }
         func encode(_ frame:UnsafeMutablePointer<AVFrame>?) throws {
+            let start = now()
+            defer { encoding += now()-start }
             try check(avcodec_send_frame(encoder,frame))
             while true {
                 let code = avcodec_receive_packet(encoder,out)
